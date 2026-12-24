@@ -90,7 +90,7 @@ const guide: CommandGuide = {
                 "ktlint 2.0.0",
                 "managed jar, runs on your Java",
               ],
-              ["Swift", "`.swift`", "swift-format", "toolchain"],
+              ["Swift", "`.swift`", "swift-format 6.4.4", "compiled in"],
               ["Dart", "`.dart`", "dart format", "toolchain"],
               [
                 "Ruby",

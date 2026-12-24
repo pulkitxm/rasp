@@ -8,7 +8,8 @@ Ported code
 - src/actions, except the parts named below: actionlint 1.7.12,
   https://github.com/rhysd/actionlint, MIT license, see LICENSE-ACTIONLINT.
 - src/actions/yaml and src/actions/decode.rs: go-yaml, https://github.com/yaml/go-yaml,
-  MIT license and Apache License 2.0, see LICENSE-GO-YAML and NOTICE-GO-YAML.
+  MIT license and Apache License 2.0, see LICENSE-GO-YAML, LICENSE-LIBYAML and
+  NOTICE-GO-YAML.
   The code was translated from Go to Rust and changed: nodes are kept in one
   list, aliases are resolved with a limit on their depth, and texts are shared.
 - src/actions/cron.rs: robfig/cron, https://github.com/robfig/cron, MIT license,

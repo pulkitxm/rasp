@@ -198,8 +198,7 @@ const noMatch =
   <p>
     The JSON report says the same in a form a script can read, with each pack's
     source and each engine's status: <code>ran</code>, <code>skipped</code> when
-    the project has no files for it, <code>unavailable</code> when the tool has
-    no build for this platform, or <code>failed</code>:
+    the project has no files for it, or <code>failed</code>:
   </p>
   <pre><code>{jsonReport}</code></pre>
 
@@ -556,11 +555,6 @@ const noMatch =
       </tr>
     </tbody>
   </table>
-  <p>
-    When a tool has no build for your platform, such as SwiftLint on Windows on
-    Arm, doctor skips it, marks the score as partial in every format, and the
-    gate still decides the exit code.
-  </p>
 
   <h2 id="team-packs">7. Write a team pack</h2>
   <p>
@@ -613,9 +607,9 @@ const noMatch =
       source.
     </li>
     <li>
-      <strong>Tools stay pinned.</strong> Which oxlint, ruff and SwiftLint
-      versions run, and where managed tools are downloaded from, is compiled
-      into rasp. A pack chooses rules and levels, never a different tool.
+      <strong>Tools stay pinned.</strong> Every engine that doctor runs is
+      compiled into rasp, so nothing is downloaded. A pack chooses rules and
+      levels, never a different tool.
     </li>
     <li>
       <strong>Published versions never change.</strong> The site publishes the

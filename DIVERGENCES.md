@@ -255,6 +255,122 @@ a {
 
 rasp prints the source. Real at-rules such as `@Media` still get small letters.
 
+## Swift: case patterns keep their labels
+
+Two cases of an enum may have the same name and differ only in their labels. swift-format 6.4.4 has the rule `NoLabelsInCasePatterns`, which removes a label that repeats the name of its variable. Without the label the pattern matches the first case of that name. The Swift compiler accepts the result with a warning, and the program takes the wrong branch.
+
+With the source:
+
+```swift
+enum Shape {
+  case box(x: Int)
+  case box(y: Int)
+}
+
+func name(_ shape: Shape) -> String {
+  switch shape {
+  case .box(x: let x): return "x \(x)"
+  case .box(y: let y): return "y \(y)"
+  }
+}
+```
+
+swift-format prints `case .box(let x)` and `case .box(let y)`, and `name(.box(y: 1))` then returns `x 1` instead of `y 1`. For `case let .box(x: x)` it writes `case .box(x: let x)` on the first run and loses the label on the second.
+
+rasp keeps every label, so one run is enough and the program stays the same.
+
+## Swift: a long range stays one expression
+
+When a range such as `(a)...(b)` does not fit on its line, swift-format 6.4.4 can break the line before the operator. An operator with a space before it and none after it is a prefix operator, so the second line becomes a statement of its own. The Swift compiler accepts that with a warning, and the variable holds only the first value.
+
+With the source, at a line length of 40:
+
+```swift
+let range = (first.lowerBound + offset)...(first.upperBound + offset)
+```
+
+swift-format prints the following, where `range` is an `Int` and not a `ClosedRange<Int>`:
+
+```swift
+let range =
+  (first.lowerBound + offset)
+  ...(first.upperBound + offset)
+```
+
+rasp breaks the line inside the parentheses, or lets it be too long.
+
+## Swift: attributes inside `#if` keep their lines
+
+swift-format 6.4.4 joins the line after `#endif` to it when the condition holds attributes, and joins the whole condition to one line before an `import`. The compiler rejects both.
+
+With the source:
+
+```swift
+#if compiler(>=6.3)
+  @inline(always)
+#endif
+@inlinable
+func run() {}
+```
+
+swift-format prints `#endif@inlinable` when `respectsExistingLineBreaks` is off. rasp keeps the line break, as later versions of swift-format do.
+
+## Swift: files that do not parse
+
+SwiftLint 0.65.1 lints a file that is not valid Swift: it guesses the tree and reports what it finds in the guess. rasp reports one error, `swiftlint/syntax_error`, with the place where the code stops being Swift, and no other finding for that file. The compiler rejects such a file too, so the findings of a guess do not help.
+
+Code that only this compiler does not read is no error. The compiler skips a branch such as `#if compiler(>=7)` without reading it, so rasp leaves it out when it does not parse, and reports nothing about the lines of that branch. Rules whose findings depend on code that the branch may hold, such as `unused_parameter`, report nothing in that file, and rasp names them. SwiftLint reports what it finds in its guess of the branch. `rasp lint --fix` and `rasp fmt` leave such a file as it is.
+
+## Swift: a named file that `.swiftlint.yml` leaves out
+
+`swiftlint lint Pods/a.swift` lints the file even when `excluded` holds `Pods`, unless `--force-exclude` is given. rasp always works as with `--force-exclude`, and applies `included` to named files as well, because Git hooks name every staged file and must not change vendored or generated code. When that leaves out every Swift file of a run, rasp says so.
+
+## Swift: a `.swiftlint.yml` below the root
+
+People run SwiftLint in the folder that holds their `.swiftlint.yml`, and rasp runs at the root of the repository. When the root has no `.swiftlint.yml`, rasp treats the topmost folder that has one as SwiftLint does when it runs there: `included`, `excluded`, `parent_config`, `child_config`, `baseline`, `warning_threshold`, `strict` and `lenient` apply to that folder. SwiftLint started at the root ignores these settings of the file, and so lints folders such as `ios/Pods` that the file leaves out.
+
+Two patterns differ as well. `included: ["Sources/.*"]` lints the whole project in SwiftLint, because `.*` also matches `..`; in rasp it names the hidden entries of `Sources`. A remote `parent_config` or `child_config` is an error in rasp, because `rasp lint` does not download configurations.
+
+## Swift: `OmitExplicitReturns` keeps a `return` that a result builder could read
+
+swift-format, with the rule `OmitExplicitReturns` turned on, removes every `return` that is the only statement of its body. An explicit `return` also switches a result builder off, so removing it can change what the program prints: with `func g(@B _ c: () -> Int)`, `g { return 3 }` passes 3 and `g { 3 }` passes what the builder makes of 3. rasp therefore keeps the `return` in closures, in declarations with attributes and in members of a type or extension that adopts something.
+
+## Swift: a `.swiftlint.yml` that cannot be read
+
+When a configuration contradicts itself (`only_rules` next to `disabled_rules` or `opt_in_rules`, one rule under two names, a cycle of files), rasp does what SwiftLint does: it says so and lints with the default configuration. `rasp lint --fix` changes no Swift file then and exits with code 2, because the default configuration knows nothing of `excluded`. A contradiction in a nested file stops SwiftLint with a crash; rasp lints the other folders, names the file and reports the run as incomplete.
+
+When a file cannot be read at all, SwiftLint uses the default configuration too, or crashes: invalid YAML, a remote file that cannot be loaded, `strict` together with `lenient`. rasp then lints no Swift file below the folder of that configuration, says why and reports the run as incomplete, because the default configuration would also report the folders and rules that the file turns off. The exit code is 2 whenever a Swift file was not linted or not fixed, also when a folder was named on the command line, and the summary says `incomplete`. A file with a syntax error is the one exception: it is reported as an error finding in that file, so the exit code is 1.
+
+SwiftLint drops a whole list, such as `excluded`, without a word when one of its entries is empty. rasp ignores only that entry and says so. SwiftLint also drops a custom rule that it cannot read, with a warning; rasp runs the other rules and reports the run as incomplete.
+
+## Swift: projects with `.swiftformat`
+
+`.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project as they are unless it also has a `.swift-format`, names each of them and exits with code 2, so that `rasp fmt --check` never passes a file that nobody checked. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
+
+## Swift: where swift-format changes code or loses comments
+
+swift-format 6.4.4 also deletes or moves some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.
+
+With the source:
+
+```swift
+func save() {
+  return;
+  close()
+}
+```
+
+swift-format prints the following, where `close()` is now the value that `return` takes, so it runs:
+
+```swift
+func save() {
+  return
+  close()
+}
+```
+
+rasp prints the source as it is.
+
 ## Markdown: MkDocs pages keep what their renderer reads
 
 MkDocs and Zensical render pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.

@@ -638,11 +638,14 @@ pub(crate) fn format_file(
         {
             return Ok(None);
         }
-        let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        let printer = external_printer(formatter, path, resolver.external());
-        return settled_text(resolver, rel, text, settled, |formatted| {
-            chosen_lines(path, text, formatted, range, &printer)
-        })
+        let config = resolver.external();
+        return on_large_stack(|| {
+            let settled = settle_external(root, formatter, path, rel, text, config)?;
+            let printer = external_printer(formatter, path, config);
+            settled_text(resolver, rel, text, settled, |formatted| {
+                chosen_lines(path, text, formatted, range, &printer)
+            })
+        })?
         .map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;

@@ -27,6 +27,7 @@ PREFERRED = [
     "BSD-3-Clause",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
+    "Apache-2.0 WITH Swift-exception",
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "MPL-2.0",
@@ -52,6 +53,7 @@ MARKS = {
     ],
     "Apache-2.0": ["apache license", "version 2.0"],
     "Apache-2.0 WITH LLVM-exception": ["apache license", "llvm exceptions"],
+    "Apache-2.0 WITH Swift-exception": ["apache license", "runtime library exception"],
     "Unicode-3.0": ["unicode license v3"],
     "Unicode-DFS-2016": [
         "data files or software",
@@ -495,6 +497,11 @@ def generate():
                 text,
             )
     check_kept(used)
+    names = {package["name"] for package in packages}
+    for component in components:
+        for name in component.get("stands_for", []):
+            if name not in names:
+                fail(f"{label(component)} stands for {name}, which is not linked")
 
     folders = [Path(package["manifest_path"]).parent for package in packages]
     found = [files_of(folder) for folder in folders]

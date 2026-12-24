@@ -1,0 +1,24 @@
+[
+{"config": "only_rules:\n  - legacy_constant\n", "examples": [
+{"path": "1.swift", "source": "CGRect.infinite", "findings": []},
+{"path": "2.swift", "source": "CGPoint.zero", "findings": []},
+{"path": "3.swift", "source": "CGRect.zero", "findings": []},
+{"path": "4.swift", "source": "CGSize.zero", "findings": []},
+{"path": "5.swift", "source": "NSPoint.zero", "findings": []},
+{"path": "6.swift", "source": "NSRect.zero", "findings": []},
+{"path": "7.swift", "source": "NSSize.zero", "findings": []},
+{"path": "8.swift", "source": "CGRect.null", "findings": []},
+{"path": "9.swift", "source": "CGFloat.pi", "findings": []},
+{"path": "10.swift", "source": "Float.pi", "findings": []},
+{"path": "11.swift", "source": "CGRectInfinite", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "CGRect.infinite"},
+{"path": "12.swift", "source": "CGPointZero", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "CGPoint.zero"},
+{"path": "13.swift", "source": "CGRectZero", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "CGRect.zero"},
+{"path": "14.swift", "source": "CGSizeZero", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "CGSize.zero"},
+{"path": "15.swift", "source": "NSZeroPoint", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "NSPoint.zero"},
+{"path": "16.swift", "source": "NSZeroRect", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "NSRect.zero"},
+{"path": "17.swift", "source": "NSZeroSize", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "NSSize.zero"},
+{"path": "18.swift", "source": "CGRectNull", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "CGRect.null"},
+{"path": "19.swift", "source": "CGFloat(M_PI)", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "CGFloat.pi"},
+{"path": "20.swift", "source": "Float(M_PI)", "findings": ["1:1 warning: Struct-scoped constants are preferred over legacy global constants"], "fixed": "Float.pi"}
+]}
+]

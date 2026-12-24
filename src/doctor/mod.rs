@@ -292,9 +292,6 @@ fn write(
                 &root.to_string_lossy(),
             )?;
             writeln!(out, "rasp doctor: {}/100 {}", report.score, report.label)?;
-            if let Some(note) = report.partial_note() {
-                writeln!(out, "::warning title=rasp doctor::{note}")?;
-            }
         }
     }
     out.flush()?;
@@ -517,10 +514,6 @@ fn build(
         .filter(|f| shown.is_empty() || shown.contains(&f.category))
         .cloned()
         .collect();
-    let partial = head
-        .engines
-        .iter()
-        .any(|engine| engine.status == engines::Status::Unavailable);
     let (base, fixed) = compared.map_or((None, Vec::new()), |(base, fixed)| (Some(base), fixed));
     let mut unsupported = effective.unsupported.clone();
     unsupported.extend(notes);
@@ -541,7 +534,6 @@ fn build(
         engines: head.engines,
         score: head.scored.score,
         label: head.scored.label,
-        partial,
         summary: Summary {
             errors: severity_count(&head.all, Severity::Error, false),
             warnings: severity_count(&head.all, Severity::Warn, false),
@@ -632,6 +624,9 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
 }
 
 fn exit(report: &Report) -> Result<ExitCode> {
+    for note in crate::tools::swift::take_notes() {
+        writeln!(std::io::stderr(), "rasp doctor: warning: {note}")?;
+    }
     let failed = |engine: &&engines::EngineRun| engine.status == engines::Status::Failed;
     if report.engines.iter().any(|engine| failed(&engine)) {
         let mut err = std::io::stderr().lock();

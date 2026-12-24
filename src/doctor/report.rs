@@ -135,28 +135,12 @@ pub(crate) struct Report {
     pub(crate) projects: Vec<ProjectScore>,
     pub(crate) score: u8,
     pub(crate) label: &'static str,
-    pub(crate) partial: bool,
     pub(crate) findings: Vec<Finding>,
     pub(crate) fixed: Vec<Finding>,
     pub(crate) summary: Summary,
 }
 
 impl Report {
-    pub(crate) fn partial_note(&self) -> Option<String> {
-        let missing: Vec<&str> = self
-            .engines
-            .iter()
-            .filter(|engine| engine.status == Status::Unavailable)
-            .map(|engine| engine.name)
-            .collect();
-        (!missing.is_empty()).then(|| {
-            format!(
-                "partial score: {} unavailable on this platform, so its files were not checked",
-                missing.join(" and ")
-            )
-        })
-    }
-
     pub(crate) fn project(&self) -> Option<&ProjectScore> {
         self.projects.first()
     }
@@ -262,7 +246,7 @@ pub(crate) fn sarif(out: &mut dyn Write, report: &Report) -> Result<()> {
                 }
             },
             "results": results,
-            "properties": { "score": report.score, "label": report.label, "partial": report.partial, "scoreVersion": report.score_version },
+            "properties": { "score": report.score, "label": report.label, "scoreVersion": report.score_version },
         }]
     });
     serde_json::to_writer_pretty(&mut *out, &document)?;
@@ -313,10 +297,6 @@ pub(crate) fn markdown(out: &mut dyn Write, report: &Report) -> Result<()> {
     writeln!(out, "{MARKER}")?;
     writeln!(out, "## rasp doctor: {}/100 {}", report.score, report.label)?;
     writeln!(out)?;
-    if let Some(note) = report.partial_note() {
-        writeln!(out, "**{}**", capitalized(&note))?;
-        writeln!(out)?;
-    }
     if let Some(project) = report.project() {
         writeln!(out, "| Category | Score | Findings |")?;
         writeln!(out, "| --- | ---: | --- |")?;
@@ -414,9 +394,6 @@ pub(crate) fn pretty(out: &mut dyn Write, report: &Report, verbose: bool) -> Res
     )?;
     if let Some(base) = &report.base {
         writeln!(out, "{}", style.dim(&compared(report, base)))?;
-    }
-    if let Some(note) = report.partial_note() {
-        writeln!(out, "{}", style.yellow(&note))?;
     }
     if let Some(project) = report.project() {
         writeln!(out)?;
@@ -526,7 +503,6 @@ fn footer(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
         .iter()
         .map(|engine| match (engine.status, &engine.reason) {
             (Status::Ran, _) => engine.name.to_owned(),
-            (Status::Unavailable, _) => format!("{} unavailable on this platform", engine.name),
             (Status::Failed, _) => format!("{} failed", engine.name),
             (Status::Skipped, Some(reason)) => format!("{} skipped ({reason})", engine.name),
             (Status::Skipped, None) => format!("{} skipped", engine.name),
@@ -561,75 +537,4 @@ fn footer(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
         )?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn partial_report() -> Report {
-        Report {
-            schema_version: 1,
-            score_version: 1,
-            preset_version: "rasp/strict@1.0.0 rasp/swift@1.0.0".to_owned(),
-            root: "/work/app".to_owned(),
-            name: "app".to_owned(),
-            scope: "full",
-            base: None,
-            packs: Vec::new(),
-            engines: vec![EngineRun::unavailable("swiftlint")],
-            projects: Vec::new(),
-            score: 100,
-            label: "Great",
-            partial: true,
-            findings: Vec::new(),
-            fixed: Vec::new(),
-            summary: Summary {
-                errors: 0,
-                warnings: 0,
-                new_errors: 0,
-                new_warnings: 0,
-                fixed: 0,
-                files: 1,
-                rules_off: Vec::new(),
-                unsupported: Vec::new(),
-                gate: Gate {
-                    passed: true,
-                    reasons: Vec::new(),
-                },
-            },
-        }
-    }
-
-    fn render(write: fn(&mut dyn Write, &Report) -> Result<()>) -> String {
-        let mut out = Vec::new();
-        write(&mut out, &partial_report()).unwrap();
-        String::from_utf8(out).unwrap()
-    }
-
-    #[test]
-    fn an_unavailable_engine_marks_the_score_partial_in_every_format() {
-        let pretty = render(|out, report| pretty(out, report, false));
-        assert!(pretty.contains("partial score: swiftlint unavailable on this platform, so its files were not checked"), "{pretty}");
-        assert!(
-            pretty.contains("engines swiftlint unavailable on this platform"),
-            "{pretty}"
-        );
-        let markdown = render(markdown);
-        assert!(
-            markdown.contains("**Partial score: swiftlint unavailable on this platform"),
-            "{markdown}"
-        );
-        let json: Value = serde_json::from_str(&render(json)).unwrap();
-        assert_eq!(json["partial"], true);
-        assert_eq!(json["engines"][0]["status"], "unavailable");
-        assert!(
-            json["engines"][0]["reason"]
-                .as_str()
-                .unwrap()
-                .starts_with("unavailable on this platform: no swiftlint build for ")
-        );
-        let sarif: Value = serde_json::from_str(&render(sarif)).unwrap();
-        assert_eq!(sarif["runs"][0]["properties"]["partial"], true);
-    }
 }

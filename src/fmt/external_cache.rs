@@ -165,9 +165,10 @@ fn namespace(
         }
         Formatter::Rustfmt => key.part(tools::rustfmt::identity(files))?,
         Formatter::SwiftFormat => {
-            tools::swift::format_identity(&mut key, root)?;
-            key.ancestors(files, &[".swift-format", ".swiftformat", ".swift-version"])?;
-            key.env(&["TOOLCHAINS", "DEVELOPER_DIR", "SWIFTLY_", "SDKROOT"]);
+            key.ancestors(
+                files,
+                &[".swift-format", ".swiftformat", ".swift-format-ignore"],
+            )?;
         }
         Formatter::Rubocop => {
             tools::ruby::format_identity(&mut key, root)?;

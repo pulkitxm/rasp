@@ -1,5 +1,4 @@
 mod actions;
-mod batch;
 pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
@@ -24,7 +23,6 @@ mod python_steps;
 #[cfg(not(feature = "python"))]
 #[path = "python_steps_lean.rs"]
 mod python_steps;
-pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 mod rust_scope;
@@ -344,7 +342,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if kotlin::is_kotlin(name) && kotlin::available() {
         return Some(Formatter::Ktlint);
     }
-    if swift::is_swift(name) && swift::can_format() {
+    if swift::is_swift(name) {
         return Some(Formatter::SwiftFormat);
     }
     shell::is_shell(name).then_some(Formatter::Shfmt)
@@ -481,14 +479,13 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 7] = [
+pub(crate) const BATCHED: [Formatter; 6] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
     Formatter::Dart,
-    Formatter::SwiftFormat,
 ];
 
 pub(crate) fn format_all(
@@ -504,7 +501,6 @@ pub(crate) fn format_all(
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
-        Formatter::SwiftFormat => swift::format_all(files),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -1116,9 +1112,7 @@ fn run_fixers(
         (Linter::Clippy, &|root, files| {
             rust::fix(root, files, online)
         }),
-        (Linter::Swiftlint, &|root, files| {
-            swift::fix(root, files).into()
-        }),
+        (Linter::Swiftlint, &swift::fix),
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &dart_fix::fix),
         (Linter::Mago, &php::fix),
@@ -1176,7 +1170,7 @@ pub(crate) fn lint(
     }
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
-        if error.is::<engine::Unsaved>() || is_refused_fix(&error) {
+        if error.is::<engine::Unsaved>() || error.is::<FileFailure>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }
@@ -1242,6 +1236,7 @@ pub(crate) fn lint(
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     warnings.extend(replaced_tools(files));
+    warnings.extend(take_notes());
     Ok((outcome, failures, warnings))
 }
 
@@ -1259,10 +1254,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "dockerfile",
         tools: &[&shell::SHELLCHECK],
-    },
-    Ecosystem {
-        name: "swift",
-        tools: &[&swift::SWIFTLINT],
     },
     Ecosystem {
         name: "kotlin",
@@ -1325,7 +1316,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
         "go",
         "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",
     ),
-    ("swift", "swift-format from your Swift toolchain"),
+    ("swift", "swift-format and SwiftLint, rewritten in rasp"),
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "cargo clippy from your Rust toolchain"),
