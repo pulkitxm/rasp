@@ -148,6 +148,15 @@ pub fn write_blocks<'a>(
             continue;
         }
 
+        if is_ignored(blocks, index, f) {
+            let end = list::last_of_split_list(blocks, index, f);
+            if end > index {
+                write_verbatim(Span::new(block.span().start, blocks[end].span().end), f);
+                index = end + 1;
+                continue;
+            }
+        }
+
         if let Some(end) = write_definition_list(blocks, index, f) {
             index = end + 1;
             continue;
