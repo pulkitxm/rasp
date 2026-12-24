@@ -38,7 +38,7 @@ License: public-domain
  the copyright notice and permission notice otherwise required by the
  license, and to use these files without any requirement of
  attribution. These files include substantial contributions from:
- .
+
  Bobby Bingham
  John Spencer
  Nicholas J. Kain
@@ -46,7 +46,7 @@ License: public-domain
  Richard Pennington
  Stefan Kristiansson
  Szabolcs Nagy
- .
+
  all of whom have explicitly granted such permission.
 
 Files: src/regex/reg*
@@ -156,12 +156,12 @@ License: public-domain
  in the public domain is deemed null and void, then the software is
  Copyright (c) 1998-2012 Solar Designer and it is hereby released to the
  general public under the following terms:
- .
+
  Redistribution and use in source and binary forms, with or without
  modification, are permitted.
- .
+
  There's ABSOLUTELY NO WARRANTY, express or implied.
- .
+
  It is my intent that you should be able to use this on your system,
  as part of a software package, or anywhere else to improve security,
  ensure compatibility, or for any other purpose.  I would appreciate
@@ -195,11 +195,6 @@ Files: src/string/arm/memcpy.S
 Copyright: 2008 The Android Open Source Project
 License: BSD-2-clause
 
-Files: debian/musl-fts/fts.*
-Copyright: 1989, 1990, 1993, 1994 The Regents of the University of California
-License: BSD-3-clause
-Comment: imported from https://github.com/void-linux/musl-fts tag v1.2.7
-
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a
  copy of this software and associated documentation files (the "Software"),
@@ -207,10 +202,10 @@ License: MIT
  the rights to use, copy, modify, merge, publish, distribute, sublicense,
  and/or sell copies of the Software, and to permit persons to whom the
  Software is furnished to do so, subject to the following conditions:
- .
+
  The above copyright notice and this permission notice shall be included
  in all copies or substantial portions of the Software.
- .
+
  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
  OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
@@ -223,7 +218,7 @@ License: ISC
  Permission to use, copy, modify, and distribute this software for any
  purpose with or without fee is hereby granted, provided that the above
  copyright notice and this permission notice appear in all copies.
- .
+
  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
@@ -236,14 +231,14 @@ License: BSD-2-clause
  Redistribution and use in source and binary forms, with or without
  modification, are permitted provided that the following conditions
  are met:
- .
+
  1. Redistributions of source code must retain the above copyright
     notice, this list of conditions and the following disclaimer.
- .
+
  2. Redistributions in binary form must reproduce the above copyright
     notice, this list of conditions and the following disclaimer in the
     documentation and/or other materials provided with the distribution.
- .
+
  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDER AND CONTRIBUTORS
  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
@@ -268,7 +263,7 @@ License: BSD-3-clause
  3. Neither the name of the author nor the names of other contributors
     may be used to endorse or promote products derived from this software
     without specific prior written permission.
- .
+
  THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE

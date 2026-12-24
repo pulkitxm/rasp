@@ -36,7 +36,6 @@ jobs:
       - run: cargo clippy --locked -p 'rasp-oxc-*' -p rasp-oxlint -- -D warnings
       - run: cargo test --locked --no-default-features --bin rasp
       - run: python3 -m unittest discover -s eval -p 'test_*.py'
-      - run: python3 scripts/third-party-notices.py --check
 
   test:
     name: Test (${{ matrix.os }})
@@ -242,25 +241,6 @@ jobs:
           cargo build --release --locked --bin rasp --config "$ONE_UNIT"
       - run: python3 scripts/bench.py count --base "$RUNNER_TEMP/rasp-base" --head target/release/rasp --limit 3
 
-  package-notices:
-    name: Packages contain the third-party notices
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - name: Install the packaging tools
-        run: |
-          sudo apt-get update && sudo apt-get install -y debhelper libarchive-tools
-          curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 180 -o nfpm.tar.gz https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz
-          echo "2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7  nfpm.tar.gz" | sha256sum -c -
-          tar -xzf nfpm.tar.gz -C "$RUNNER_TEMP" nfpm
-          rm nfpm.tar.gz
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - run: scripts/test-package-notices.sh
-
   versions:
     name: Versions match
     runs-on: ubuntu-latest
@@ -369,6 +349,10 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check
+      - name: Check the file with the third-party notices
+        run: python3 scripts/licenses.py --check
+      - name: Test the license checks
+        run: python3 scripts/test_licenses.py
 
   site:
     name: Site build
