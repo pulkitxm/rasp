@@ -245,3 +245,26 @@ fn a_condition_glued_to_text_gets_no_new_line_each_time() {
         "<div>\n  a<!--[if IE]><b><![endif]-->x\n</div>\n",
     );
 }
+
+#[test]
+fn a_comment_on_the_last_line_of_a_vue_value_stays_in_its_quotes() {
+    assert_formats(
+        "a.vue",
+        "<template><p v-for=\"(c, i) in d\n/* k */\" #a=\"{ b }\n/* k */\" :c=\"{ d }\n/* k */\">a</p></template>\n",
+        "<template>\n  <p\n    v-for=\"(c, i) in\n      d\n      /* k */\n    \"\n    #a=\"\n      { b }\n      /* k */\n    \"\n    :c=\"\n      { d }\n      /* k */\n    \"\n  >\n    a\n  </p>\n</template>\n",
+    );
+    assert_formats(
+        "a.vue",
+        "<template><p v-for=\"c in d /* k */\">a</p></template>\n",
+        "<template><p v-for=\"c in d /* k */\">a</p></template>\n",
+    );
+}
+
+#[test]
+fn a_block_that_closes_itself_takes_in_nothing_behind_it() {
+    assert_formats(
+        "a.vue",
+        "<i18n src=\"a\"/><html><b>a</b></html>\n",
+        "<i18n src=\"a\" />\n<html>\n  <b>a</b>\n</html>\n",
+    );
+}

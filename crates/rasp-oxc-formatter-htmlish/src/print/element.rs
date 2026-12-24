@@ -296,6 +296,9 @@ fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
 /// The source between the tags, adjusted for markers the edges borrow.
 fn node_content<'a>(t: &'a Tree<'a>, id: NodeId) -> &'a str {
     let item = &t[id];
+    if item.self_closing {
+        return "";
+    }
     let mut start = t.content_start(id) as usize;
     // An unclosed element's content runs to where the parser closed it
     let mut end = t.end_tag_start(id).unwrap_or(item.span.end) as usize;

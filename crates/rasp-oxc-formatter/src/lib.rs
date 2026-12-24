@@ -160,7 +160,7 @@ pub fn format_to_ir<'a>(
         }
         EmbeddedError::Syntax(err)
     })?;
-    let ends_in_line_comment = print::check_root(
+    let needs_own_lines = print::check_root(
         program,
         prefix.len()..prefix.len() + source_text.len(),
         root,
@@ -182,8 +182,7 @@ pub fn format_to_ir<'a>(
     }
 
     let node = AstNode::new(program, AstNodes::Dummy());
-    let content =
-        print::FormatRoot { program: &node, root, ends_in_line_comment, suffix: host_suffix };
+    let content = print::FormatRoot { program: &node, root, needs_own_lines, suffix: host_suffix };
     let (ir, js_context) = formatter::build_ir(
         js_context,
         session,

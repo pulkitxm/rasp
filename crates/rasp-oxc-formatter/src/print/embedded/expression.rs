@@ -179,7 +179,7 @@ pub(super) fn write_expression<'a>(
     program: &AstNode<'_, 'a, Program<'a>>,
     expression: &'a Expression<'a>,
     root: ExpressionRoot,
-    ends_in_line_comment: bool,
+    needs_own_lines: bool,
     suffix: &'a str,
     f: &mut JsFormatter<'_, 'a>,
 ) {
@@ -211,7 +211,7 @@ pub(super) fn write_expression<'a>(
         }
         layout => layout,
     };
-    write_in_layout(&expression, suffix, layout, hugs, ends_in_line_comment, f);
+    write_in_layout(&expression, suffix, layout, hugs, needs_own_lines, f);
     if tailwind.is_some() {
         f.context_mut().pop_tailwind_context();
     }
@@ -245,13 +245,13 @@ impl<'a> Visit<'a> for AngularEffect {
 }
 
 /// Writes `expression` and the host's `suffix` after it ([`crate::ExpressionRoot::host_suffix`]) in `layout`.
-/// `hugs`: it hugs under `ExpressionLayout::Hug`; `ends_in_line_comment`: on its own lines unless `Bare`.
+/// `hugs`: it hugs under `ExpressionLayout::Hug`; `needs_own_lines`: on its own lines unless `Bare`.
 fn write_in_layout<'a>(
     expression: &impl Format<'a, JsFormatContext<'a>>,
     suffix: &'a str,
     layout: ExpressionLayout,
     hugs: bool,
-    ends_in_line_comment: bool,
+    needs_own_lines: bool,
     f: &mut JsFormatter<'_, 'a>,
 ) {
     let expression = &format_with(|f| {
@@ -263,7 +263,7 @@ fn write_in_layout<'a>(
     match layout {
         ExpressionLayout::Bare | ExpressionLayout::Inline => write!(f, expression),
         ExpressionLayout::AngularStatement => write!(f, ["(", expression, ")"]),
-        _ if ends_in_line_comment => write!(f, soft_block_indent(expression)),
+        _ if needs_own_lines => write!(f, soft_block_indent(expression)),
         ExpressionLayout::Group | ExpressionLayout::JsxSpread => write!(f, group(expression)),
         ExpressionLayout::Hug { .. } | ExpressionLayout::JsxContainer { .. } if hugs => {
             write!(f, group(expression));
