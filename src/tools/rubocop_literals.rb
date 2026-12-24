@@ -2,8 +2,8 @@ require 'strscan'
 
 module Shape
   TEXTS = { str: :str, dstr: :str, xstr: :xstr, regexp: :regexp, sym: :sym, dsym: :sym }.freeze
-  OUTSIDE = /[^\\\[#(]+|\\.|\(\?#(?:\\.|[^)\\])*\)|#[^\n]*/m
-  INSIDE = /[^\\\[\]\n]+|\\[^\n]/
+  OUTSIDE = /[^\\\[#(]+|\\(?:c|C-|M-)*.|\(\?#(?:\\.|[^)\\])*\)|#[^\n]*/m
+  INSIDE = /[^\\\[\]\n]+|\\(?:c|C-|M-)*[^\n]/
 
   class << self
     def of(node)
@@ -25,7 +25,7 @@ module Shape
     def space_counts?(node)
       texts = node.children[0...-1].map { |part| part.type == :str ? part.children.first.b : 'x' }
       text = texts.join
-      text.match?(/\(\?[a-z]*-[a-z]*x/) || class_over_lines?(StringScanner.new(text))
+      text.gsub(/\\./m, '').match?(/\(\?[a-z]*-[a-z]*x/) || class_over_lines?(StringScanner.new(text))
     end
 
     def class_over_lines?(text)
