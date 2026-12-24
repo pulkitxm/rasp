@@ -241,6 +241,31 @@ fn a_range_is_formatted_alone() {
     assert_eq!(apply(text, &edits), "a   =   1\nb = 2\nc   =   3\n");
 }
 
+#[test]
+fn a_range_that_ends_on_a_wide_character_stays_alone() {
+    let text = "const  a = 1 // \u{e9}\nconst  b = 2\nconst  c = 3\n";
+    let dir = project(&[("a.ts", text)]);
+    let path = dir.path().join("a.ts");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    let edits = client
+        .ask(
+            "textDocument/rangeFormatting",
+            &json!({
+                "textDocument": { "uri": uri(&path) },
+                "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 17 } },
+                "options": { "tabSize": 2, "insertSpaces": true },
+            }),
+        )
+        .unwrap();
+    let updated = apply(text, &edits);
+    assert!(updated.starts_with("const a = 1"), "{updated}");
+    assert!(
+        updated.ends_with("\nconst  b = 2\nconst  c = 3\n"),
+        "{updated}"
+    );
+}
+
 fn edits_of(action: &Value, path: &Path) -> Value {
     let change = &action["edit"]["documentChanges"][0];
     assert_eq!(change["textDocument"]["uri"], uri(path).as_str());
@@ -587,4 +612,241 @@ fn malformed_messages_end_the_server_with_an_error() {
     assert_eq!(taken.unwrap()["serverInfo"]["name"], "rasp");
     client.tell("initialized", &json!({}));
     assert_eq!(client.stop(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_outside_tool_runs_when_only_line_endings_or_encoding_differ() {
+    let dir = project(&[]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = fake_shellcheck(tools.path());
+    let cache = tools.path().join("cache");
+    let path = dir.path().join("a.sh");
+    let cases: [(&[u8], &str); 3] = [
+        (b"#!/bin/sh\r\necho $1\r\n", "#!/bin/sh\necho $1\n"),
+        (b"#!/bin/sh\necho $1", "#!/bin/sh\necho $1\n"),
+        (
+            b"#!/bin/sh\necho $1 # caf\xe9\n",
+            "#!/bin/sh\necho $1 # caf\u{e9}\n",
+        ),
+    ];
+    for (disk, text) in cases {
+        std::fs::write(&path, disk).unwrap();
+        let mut client = Client::start_with(
+            dir.path(),
+            &json!({}),
+            &[("RASP_SHELLCHECK", &tool), ("RASP_CACHE_DIR", &cache)],
+        );
+        client.open(&path, text);
+        drop(client.published(&path, 1));
+        let found = client.published(&path, 1);
+        assert_eq!(rules(&found), ["shellcheck/SC2086"], "{text:?}");
+        assert_eq!(slice(text, &found[0]["range"]), "$1");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_saved_file_that_is_not_the_open_text_is_never_clean() {
+    let dir = project(&[("a.sh", "#!/bin/sh\n")]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = fake_shellcheck(tools.path());
+    let path = dir.path().join("a.sh");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
+    client.open(&path, "#!/bin/sh\necho $1\n");
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    let said = client.wait(|message| message["method"] == "window/logMessage");
+    assert!(
+        said["params"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("saved"),
+        "{said}"
+    );
+    client.save(&path);
+    assert_eq!(rules(&client.published(&path, 1)), ["rasp/unchecked"]);
+}
+
+#[test]
+fn every_file_without_its_tool_says_so() {
+    let dir = project(&[("a.rb", "x = 1\n"), ("b.rb", "y = 2\n")]);
+    let nowhere = dir.path().join("nowhere");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("PATH", &nowhere)]);
+    for name in ["a.rb", "b.rb"] {
+        let path = dir.path().join(name);
+        client.open(&path, "x = 1\n");
+        client.save(&path);
+        let found = client.wait(|message| {
+            message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["uri"] == uri(&path).as_str()
+                && message["params"]["diagnostics"][0]["code"] == "rasp/unchecked"
+        });
+        let first = &found["params"]["diagnostics"][0];
+        let text = first["message"].as_str().unwrap();
+        assert!(text.contains("RuboCop is not installed"), "{text}");
+        assert_eq!(first["severity"], 3);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn cancelling_a_format_ends_the_tool_it_started() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = project(&[("a.sh", "echo  1\n")]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("shfmt");
+    let started = tools.path().join("started");
+    std::fs::write(
+        &tool,
+        format!(
+            "#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n",
+            started.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = dir.path().join("a.sh");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHFMT", &tool)]);
+    client.open(&path, "echo  1\n");
+    let id = client.begin(
+        "textDocument/formatting",
+        &json!({ "textDocument": { "uri": uri(&path) }, "options": { "tabSize": 2, "insertSpaces": true } }),
+    );
+    let mut pid = String::new();
+    for _ in 0..6000 {
+        pid = std::fs::read_to_string(&started).unwrap_or_default();
+        if pid.ends_with('\n') {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(pid.ends_with('\n'), "the formatter never started");
+    client.tell("$/cancelRequest", &json!({ "id": id }));
+    assert_eq!(client.finish(id).unwrap_err()["code"], -32800);
+    let is_running = || {
+        let output = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", pid.trim()])
+            .output()
+            .unwrap();
+        let state = String::from_utf8(output.stdout).unwrap();
+        !state.trim().is_empty() && !state.trim().starts_with('Z')
+    };
+    for _ in 0..1000 {
+        if !is_running() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the formatter still runs");
+}
+
+#[test]
+fn only_files_are_read_from_disk() {
+    let text = "import os\n";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    let old = uri(&path).replace("file://", "git://");
+    client.tell(
+        "textDocument/didOpen",
+        &json!({ "textDocument": { "uri": old, "languageId": "python", "version": 1, "text": text } }),
+    );
+    client.open(&path, text);
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+    client.tell(
+        "textDocument/didClose",
+        &json!({ "textDocument": { "uri": old } }),
+    );
+    let first = client.wait(|message| message["params"]["uri"] == old.as_str());
+    assert_eq!(first["params"]["diagnostics"], json!([]));
+}
+
+#[test]
+fn requests_that_wait_at_shutdown_are_answered() {
+    let dir = project(&[("a.py", "x = 1\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, &"x  =  1\n".repeat(20_000));
+    let format = client.begin(
+        "textDocument/formatting",
+        &json!({ "textDocument": { "uri": uri(&path) }, "options": { "tabSize": 2, "insertSpaces": true } }),
+    );
+    let actions = client.begin(
+        "textDocument/codeAction",
+        &json!({ "textDocument": { "uri": uri(&path) }, "range": everywhere(), "context": { "diagnostics": [] } }),
+    );
+    assert_eq!(client.ask("shutdown", &Value::Null), Ok(Value::Null));
+    for id in [format, actions] {
+        assert_eq!(client.finish(id).unwrap_err()["code"], -32800);
+    }
+    client.tell("exit", &Value::Null);
+    assert_eq!(client.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_file_in_a_linked_folder_is_the_open_file() {
+    let text = "import os\n";
+    let dir = project(&[("real/a.py", text)]);
+    let real = dir.path().join("real");
+    std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+    std::os::unix::fs::symlink(real.join("a.py"), real.join("l.py")).unwrap();
+    let path = dir.path().join("link/l.py");
+    let unsaved = "x = 1\nimport os\nprint(x)\n";
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, unsaved);
+    let found = client.published(&path, 1);
+    let unused = found
+        .iter()
+        .find(|item| item["code"] == "ruff/F401")
+        .unwrap();
+    assert_eq!(slice(unsaved, &unused["range"]), "os");
+}
+
+#[test]
+fn changes_in_skipped_folders_do_not_stop_the_findings() {
+    let text = "import os\n";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    let mut is_done = false;
+    client.open(&path, text);
+    for at in 0..200 {
+        let name = if at % 2 == 0 {
+            format!("node_modules/p{at}/package.json")
+        } else {
+            "package.json".to_owned()
+        };
+        client.tell(
+            "workspace/didChangeWatchedFiles",
+            &json!({ "changes": [{ "uri": uri(&dir.path().join(name)), "type": 1 }] }),
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        if client.has_published(&path) {
+            is_done = true;
+            break;
+        }
+    }
+    assert!(is_done, "nothing was published during changes");
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+}
+
+#[test]
+fn findings_of_other_servers_do_not_matter() {
+    let text = "import os\n";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &modern());
+    client.open(&path, text);
+    let actions = client
+        .ask(
+            "textDocument/codeAction",
+            &json!({
+                "textDocument": { "uri": uri(&path) },
+                "range": everywhere(),
+                "context": { "diagnostics": [{ "message": "m", "codeDescription": { "href": "docs/x" } }] },
+            }),
+        )
+        .unwrap();
+    assert!(!actions.as_array().unwrap().is_empty());
 }

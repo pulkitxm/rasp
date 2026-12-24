@@ -209,6 +209,15 @@ impl Client {
         message["params"]["diagnostics"].as_array().unwrap().clone()
     }
 
+    pub(crate) fn has_published(&mut self, path: &Path) -> bool {
+        self.kept.extend(self.messages.try_iter());
+        let uri = uri(path);
+        self.kept.iter().any(|message| {
+            message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["uri"] == uri.as_str()
+        })
+    }
+
     pub(crate) fn format(&mut self, path: &Path) -> Result<Value, Value> {
         self.ask(
             "textDocument/formatting",
