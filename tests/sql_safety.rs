@@ -127,7 +127,7 @@ fn a_long_setting_or_hint_is_reported_and_kept() {
         "catalog.routines".repeat(5)
     );
     let hint = format!(
-        "SELECT /*+ COALESCE(500), {} */ * FROM t;",
+        "SELECT /*+ {}COALESCE(500) */ * FROM t;",
         "REPARTITION(100), ".repeat(4)
     );
     for (dialect, text) in [

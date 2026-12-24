@@ -214,6 +214,20 @@ fn a_column_with_a_template_value_is_not_judged_by_what_stands_in_its_place() {
         ("AL02", "SELECT a, {% if b %} c {% endif %} d FROM t\n"),
         ("AL02", "SELECT {b} c, d AS e FROM t\n"),
         ("AL09", "SELECT {{ a }} AS {{ a }}, b AS c FROM t\n"),
+        ("AL02", "SELECT a, b {{ from_t }}, other o\n"),
+        ("AL09", "SELECT a, b {{ from_t }}, other AS other\n"),
+        (
+            "AL09",
+            "SELECT {{ a }} {from}, f(b) AS c, d AS d WHERE c = 1;\nSELECT a FROM t\n",
+        ),
+        (
+            "AL02",
+            "SELECT a {{ from_t }}, (SELECT b FROM t) AS c, other o\n",
+        ),
+        (
+            "AL02",
+            "SELECT a {{ from_t }}, other o UNION SELECT b FROM t\n",
+        ),
         ("CV03", "SELECT a, {{ b }} FROM t\n"),
         ("CV03", "SELECT a, {% if b %} b {% endif %} FROM t\n"),
         ("ST08", "SELECT DISTINCT({{ columns }}) FROM t\n"),

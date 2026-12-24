@@ -21,7 +21,6 @@ const READ_TOKENS_ONLY: &[&str] = &["CV01", "CV02", "CV04", "CV05", "CV09", "CV1
 const RULES_WITHOUT_NAMES: &str =
     "the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV11";
 const READ_ONE_COLUMN: &[&str] = &["AL02", "AL09", "CV03", "ST08"];
-const EDGES_OF_COLUMNS: &[&str] = &["select", "from"];
 
 fn with_name(message: &str, shown: &str, source: &str) -> String {
     let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_';
@@ -151,7 +150,7 @@ pub(super) struct Covers {
     unjudged: Vec<Range<usize>>,
     holes: Vec<Range<usize>>,
     ends: Vec<usize>,
-    edges: Vec<usize>,
+    edges: Vec<(usize, Edge)>,
 }
 
 impl Covers {
@@ -192,12 +191,22 @@ impl Covers {
     }
 
     fn reads_the_columns_of(&self, place: &Range<usize>) -> bool {
-        let next = self.edges.partition_point(|edge| *edge <= place.start);
-        let start = next.checked_sub(1).and_then(|last| self.edges.get(last));
-        let last = self.edges.partition_point(|edge| *edge < place.end);
-        let end = self.edges.get(last.max(next)).copied();
-        self.last_before(end.unwrap_or(usize::MAX))
-            .is_none_or(|cover| cover.source.end <= start.copied().unwrap_or_default())
+        let next = self.edges.partition_point(|(at, _)| *at <= place.start);
+        let last = self.edges.partition_point(|(at, _)| *at < place.end);
+        let before = self.edges.get(..next).unwrap_or_default();
+        let after = self.edges.get(last.max(next)..).unwrap_or_default();
+        let is_literal = |start: Option<&(usize, Edge)>, end: usize| {
+            let start = start.map_or(0, |(at, _)| *at);
+            self.last_before(end)
+                .is_none_or(|cover| cover.source.end <= start)
+        };
+        let clause = after.iter().find(|(_, edge)| *edge != Edge::Comma);
+        let statement = before.iter().rfind(|(_, edge)| *edge == Edge::End);
+        is_literal(
+            before.last(),
+            after.first().map_or(usize::MAX, |(at, _)| *at),
+        ) && (clause.is_some_and(|(_, edge)| *edge == Edge::From)
+            || is_literal(statement, place.start))
     }
 
     pub(super) fn trusts_fixes_of(&self, code: &str, text: &str) -> bool {
@@ -407,11 +416,23 @@ fn ends_a_statement(token: &Token<'_>) -> bool {
     token.text == ";" || token.kind == Kind::Raw
 }
 
-fn is_an_edge(token: &Token<'_>) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    Comma,
+    Select,
+    From,
+    End,
+}
+
+fn edge(token: &Token<'_>) -> Option<Edge> {
     let is_word = |word: &str| token.kind == Kind::Word && token.text.eq_ignore_ascii_case(word);
-    token.text == ","
-        || ends_a_statement(token)
-        || EDGES_OF_COLUMNS.iter().any(|word| is_word(word))
+    match token.text {
+        "," => Some(Edge::Comma),
+        _ if ends_a_statement(token) => Some(Edge::End),
+        _ if is_word("select") => Some(Edge::Select),
+        _ if is_word("from") => Some(Edge::From),
+        _ => None,
+    }
 }
 
 fn first_word(text: &str) -> &str {
@@ -484,8 +505,10 @@ pub(super) fn covers(text: &str, dialect: DialectKind) -> Option<Covers> {
     let ends = tokens.iter().filter(|token| ends_a_statement(token));
     covers.ends.extend(ends.map(|token| token.start));
     covers.ends.sort_unstable();
-    let edges = tokens.iter().filter(|token| is_an_edge(token));
-    covers.edges.extend(edges.map(|token| token.start));
+    let edges = tokens.iter();
+    covers
+        .edges
+        .extend(edges.filter_map(|token| Some((token.start, edge(token)?))));
     (!covers.spans.is_empty()).then_some(covers)
 }
 
