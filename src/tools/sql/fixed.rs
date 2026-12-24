@@ -1,4 +1,3 @@
-use std::cell::LazyCell;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,7 +17,6 @@ use super::config::{self, Settings};
 use super::engine::{self, Fixer};
 use super::guard::{self, Allowed, Case, Difference};
 use super::lexer::Syntax;
-use super::names;
 use super::rows;
 use super::rules::{self, SeenCases, only_moves_text};
 use super::shapes::Shapes;
@@ -260,23 +258,6 @@ impl Setup {
         }
     }
 
-    pub(super) fn places_of_case(
-        &self,
-        path: &Path,
-        source: &str,
-    ) -> Result<Option<HashSet<usize>>> {
-        let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        let mark = source.len() - text.len();
-        let tables = Tables::default();
-        let parsed = self.parse(&tables, path, text)?;
-        let Some(tree) = parsed.tree.filter(|_| parsed.violations.is_empty()) else {
-            return Ok(None);
-        };
-        let file = parsed.templated_file;
-        let places = self.fixer(true).places_of_case(&tables, &tree, &file)?;
-        Ok(Some(places.into_iter().map(|start| start + mark).collect()))
-    }
-
     pub(super) fn syntax(&self) -> Syntax {
         Syntax::new(self.config.dialect_kind(), self.placeholders())
     }
@@ -338,7 +319,7 @@ impl Setup {
                 })
             };
             if let Some((text, seen)) = rows::format(piece.text, syntax, limit, one)?
-                && same_code(self, piece.text, &text).is_ok()
+                && same_code(self, piece.text, &text)
             {
                 return Ok((Rewritten::Text(text), seen));
             }
@@ -355,7 +336,7 @@ impl Setup {
         })?;
         match (found, other) {
             (_, Some(other)) => Ok(other),
-            (Some((text, seen)), _) if same_code(self, piece.text, &text).is_ok() => {
+            (Some((text, seen)), _) if same_code(self, piece.text, &text) => {
                 Ok((Rewritten::Text(text), seen))
             }
             _ => self.fix_and_look(path, piece),
@@ -503,15 +484,25 @@ pub(super) fn line_ending(text: &str) -> &'static str {
     if pairs * 2 > lines { "\r\n" } else { "\n" }
 }
 
-fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), Difference> {
-    let names = LazyCell::new(|| {
-        let dialect = setup.config.get_dialect();
-        let readings = Syntax::readings(dialect.name(), setup.placeholders());
-        let names = |syntax| names::of(before, dialect, syntax);
-        readings.into_iter().flat_map(names).collect::<HashSet<_>>()
-    });
+fn same_code(setup: &Setup, before: &str, after: &str) -> bool {
+    guard::changes_of_case(before, after, &setup.allowed()).is_ok()
+}
+
+pub(super) fn mixes(setup: &Setup, before: &str, formatted: &str, after: &str) -> bool {
     let allowed = setup.allowed();
-    guard::compare_except(before, after, &allowed, |start| !names.contains(&start))
+    let changes = |text| guard::changes_of_case(before, text, &allowed);
+    let Ok(made) = changes(after) else {
+        return false;
+    };
+    made.is_empty()
+        || changes(formatted).is_ok_and(|known| {
+            let known: HashSet<_> = known
+                .iter()
+                .map(|(old, new)| (old.start, new.text))
+                .collect();
+            made.iter()
+                .all(|(old, new)| known.contains(&(old.start, new.text)))
+        })
 }
 
 #[cfg(test)]

@@ -312,12 +312,13 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> bool {
+    !sql::is_sql(&path.to_string_lossy())
+        || sql::keeps_code(path, before, formatted, after).unwrap_or(false)
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> bool {
+pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str, _: &str) -> bool {
     true
 }
 

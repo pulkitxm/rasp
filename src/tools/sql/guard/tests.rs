@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::{Allowed, Case, compare, compare_except, keeps_operators};
+use super::{Allowed, Case, compare, compare_except, keeps_operators, read_side_by_side};
 use crate::tools::sql::{lexer::Syntax, names};
 
 fn config(dialect: DialectKind) -> Arc<FluffConfig> {
@@ -28,8 +28,8 @@ fn check_with(dialect: DialectKind, case: Case, before: &str, after: &str) -> Re
         case,
         placeholders: false,
     };
-    let names = names::of(before, allowed.dialect, Syntax::new(dialect, false));
-    compare_except(before, after, &allowed, |start| !names.contains(&start))
+    read_side_by_side(before, after, &allowed)
+        .map(drop)
         .map_err(|difference| difference.to_string())
 }
 
@@ -143,32 +143,6 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
         DialectKind::Oracle,
         "select --+ index(T ix)\n d",
         "select --+ INDEX(T ix)\n d",
-    ),
-    (
-        DialectKind::Clickhouse,
-        "select day, date, value from t",
-        "SELECT DAY, DATE, VALUE FROM t",
-    ),
-    (
-        DialectKind::Clickhouse,
-        "select a from t where value = 1",
-        "SELECT a FROM t WHERE VALUE = 1",
-    ),
-    (DialectKind::Clickhouse, "select value", "select VALUE"),
-    (
-        DialectKind::Clickhouse,
-        "select a as date from key",
-        "select a as DATE from key",
-    ),
-    (
-        DialectKind::Bigquery,
-        "select date_diff(day, b, day)",
-        "select date_diff(DAY, b, day)",
-    ),
-    (
-        DialectKind::Mysql,
-        "select a from status where a = 1",
-        "select a from STATUS where a = 1",
     ),
     (DialectKind::Ansi, "select name, b", "select NAME, b"),
     (
@@ -375,6 +349,62 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
         "select '''a 'b'''",
     ),
 ];
+
+const NAMES: &[(DialectKind, &str, &str)] = &[
+    (
+        DialectKind::Clickhouse,
+        "select day, date, value from t",
+        "SELECT DAY, DATE, VALUE FROM t",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "select a from t where value = 1",
+        "SELECT a FROM t WHERE VALUE = 1",
+    ),
+    (DialectKind::Clickhouse, "select value", "select VALUE"),
+    (
+        DialectKind::Clickhouse,
+        "select a as date from key",
+        "select a as DATE from key",
+    ),
+    (
+        DialectKind::Bigquery,
+        "select date_diff(day, b, day)",
+        "select date_diff(DAY, b, day)",
+    ),
+    (
+        DialectKind::Mysql,
+        "select a from status where a = 1",
+        "select a from STATUS where a = 1",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "select dateadd(DAY, 1, day)",
+        "select dateadd(DAY, 1, DAY)",
+    ),
+];
+
+fn changes_a_name(dialect: DialectKind, before: &str, after: &str) -> bool {
+    let config = config(dialect);
+    let allowed = Allowed {
+        dialect: config.get_dialect(),
+        case: Case::Keywords,
+        placeholders: false,
+    };
+    let names = names::of(before, allowed.dialect, Syntax::new(dialect, false));
+    let changes = read_side_by_side(before, after, &allowed).unwrap();
+    changes.iter().any(|(old, _)| names.contains(&old.start))
+}
+
+#[test]
+fn a_word_in_the_place_of_a_name_is_a_name() {
+    for (dialect, before, after) in NAMES {
+        assert!(changes_a_name(*dialect, before, after), "{before}");
+    }
+    for (dialect, before, after) in SAME {
+        assert!(!changes_a_name(*dialect, before, after), "{before}");
+    }
+}
 
 #[test]
 fn a_change_of_layout_is_no_difference() {

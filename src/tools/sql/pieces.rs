@@ -1,15 +1,14 @@
-use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use hashbrown::HashMap;
 use rayon::prelude::*;
 use sqruff_lib::core::config::Value;
 
 use super::config::Settings;
 use super::fixed::{Piece, Rewritten, Setup, Unparsed, Use, line_ending};
-use super::guard::{Difference, changes_of_case};
+use super::guard::Difference;
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::Seen;
 
@@ -105,65 +104,6 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
         line += lines_of(piece);
     }
     Ok(Rewritten::Text(fixed))
-}
-
-pub(super) fn changes_only_keywords(
-    path: &Path,
-    settings: &Settings,
-    before: &str,
-    after: &str,
-) -> Result<bool> {
-    let setup = Setup::of(settings.clone(), before, Use::Format)?;
-    let Ok(changes) = changes_of_case(before, after, &setup.allowed()) else {
-        return Ok(false);
-    };
-    if changes.is_empty() {
-        return Ok(true);
-    }
-    if before.contains("\r\n") {
-        let [before, after] = [before, after].map(|text| text.replace("\r\n", "\n"));
-        return changes_only_keywords(path, settings, &before, &after);
-    }
-    let setups = ["upper", "lower"].map(|policy| {
-        let mut settings = settings.clone();
-        for rule in [KEYWORDS, LITERALS] {
-            set_policy(&mut settings, rule, policy);
-        }
-        Setup::of(settings, before, Use::Format)
-    });
-    let places = |text: &str| -> Result<Option<HashSet<usize>>> {
-        let mut places = HashSet::new();
-        for setup in &setups {
-            let setup = setup.as_ref().map_err(|error| anyhow!("{error:#}"))?;
-            let Some(found) = setup.places_of_case(path, text)? else {
-                return Ok(None);
-            };
-            places.extend(found);
-        }
-        Ok(Some(places))
-    };
-    let mut left = changes.iter().map(|(old, _)| old.start).peekable();
-    let mut at = 0;
-    if setup.formats_by_piece(before) {
-        for piece in cut(before, setup.syntax()) {
-            let end = at + piece.len();
-            if left.peek().is_some_and(|start| *start < end) {
-                let Some(places) = places(piece)? else {
-                    break;
-                };
-                while let Some(start) = left.next_if(|start| *start < end) {
-                    if !places.contains(&(start - at)) {
-                        return Ok(false);
-                    }
-                }
-            }
-            at = end;
-        }
-    }
-    if left.peek().is_none() {
-        return Ok(true);
-    }
-    Ok(places(before)?.is_some_and(|places| left.all(|start| places.contains(&start))))
 }
 
 fn lines_of(text: &str) -> usize {

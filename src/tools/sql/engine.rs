@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib::core::linter::common::{ParsedString, RenderedFile};
 use sqruff_lib::core::linter::core::Linter;
@@ -10,7 +10,6 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
 use sqruff_lib_core::helpers::ToMatchable;
-use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::linter::compute_anchor_edit_info;
 use sqruff_lib_core::parser::Parser;
 use sqruff_lib_core::parser::context::ParseContext;
@@ -254,37 +253,6 @@ impl Fixer<'_> {
             }
         }
         Ok(version.tree)
-    }
-
-    pub(super) fn places_of_case(
-        &self,
-        tables: &Tables,
-        tree: &ErasedSegment,
-        file: &TemplatedFile,
-    ) -> Result<HashSet<usize>> {
-        let noqa = Noqa::of(self.linter, tree, &file.source_str)?;
-        let mut places = HashSet::new();
-        for rule in self.rules.iter().filter(|rule| changes_case(rule)) {
-            let config = self.linter.config();
-            let root = tree.clone();
-            crawl(
-                rule,
-                tables,
-                self.dialect,
-                file,
-                root,
-                config,
-                &mut |result| {
-                    if noqa.as_ref().is_none_or(|noqa| noqa.allows(rule, &result)) {
-                        let anchors = result.fixes.iter().map(LintFix::anchor);
-                        let markers = anchors.filter_map(ErasedSegment::get_position_marker);
-                        places.extend(markers.map(|marker| marker.source_slice.start));
-                    }
-                },
-            )
-            .map_err(|_| anyhow!("the rule {} failed", rule.code()))?;
-        }
-        Ok(places)
     }
 
     fn apply(&self, rule: &ErasedRule, tables: &Tables, version: &Version) -> Option<Applied> {

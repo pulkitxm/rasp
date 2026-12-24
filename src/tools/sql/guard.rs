@@ -189,12 +189,21 @@ pub(super) fn changes_of_case<'a>(
     after: &'a str,
     allowed: &Allowed<'_>,
 ) -> Result<Vec<ChangeOfCase<'a>>, Difference> {
+    if before == after {
+        return Ok(Vec::new());
+    }
+    read_side_by_side(before, after, allowed)
+}
+
+fn read_side_by_side<'a>(
+    before: &'a str,
+    after: &'a str,
+    allowed: &Allowed<'_>,
+) -> Result<Vec<ChangeOfCase<'a>>, Difference> {
+    let keywords = Keywords::new(allowed.dialect);
     let mut changes = Vec::new();
-    if before != after {
-        let keywords = Keywords::new(allowed.dialect);
-        for syntax in readings(before, allowed) {
-            compare_reading(before, after, syntax, allowed, &keywords, &mut changes)?;
-        }
+    for syntax in readings(before, allowed) {
+        compare_reading(before, after, syntax, allowed, &keywords, &mut changes)?;
     }
     Ok(changes)
 }

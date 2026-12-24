@@ -7,7 +7,7 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::settings;
-use self::fixed::{Rewritten, Setup, UNPARSABLE, Use};
+use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, mixes};
 use self::limits::Limits;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Found};
@@ -53,9 +53,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     }
 }
 
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
-    let settings = settings(path)?;
-    crate::fmt::on_large_stack(|| pieces::changes_only_keywords(path, &settings, before, after))?
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> Result<bool> {
+    let setup = Setup::of(settings(path)?, before, Use::Format)?;
+    Ok(mixes(&setup, before, formatted, after))
 }
 
 fn refused(difference: &guard::Difference) -> anyhow::Error {

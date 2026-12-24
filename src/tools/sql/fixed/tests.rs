@@ -192,38 +192,27 @@ fn only_a_word_that_the_tree_marks_as_a_keyword_changes_its_case() {
 }
 
 #[test]
-fn a_range_keeps_the_names_of_the_file() {
+fn a_range_changes_only_the_words_that_the_whole_file_changes() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-        dir.path().join(".sqruff"),
-        "[sqruff]\ndialect = clickhouse\n",
-    )
-    .unwrap();
+    let settings = "[sqruff]\ndialect = clickhouse\n";
+    std::fs::write(dir.path().join(".sqruff"), settings).unwrap();
     let path = dir.path().join("a.sql");
-    let keeps = |before: &str, after: &str| {
-        let ends = ["\n", "\r\n"].map(|end| {
-            let [before, after] = [before, after].map(|text| text.replace('\n', end));
-            let mark = "\u{feff}";
-            assert_eq!(
-                keeps_code(&path, &before, &after).unwrap(),
-                keeps_code(&path, &[mark, &before].concat(), &[mark, &after].concat()).unwrap()
-            );
-            keeps_code(&path, &before, &after).unwrap()
-        });
-        assert_eq!(ends[0], ends[1]);
-        ends[0]
-    };
     let text = "select a from t;\nselect extract(day from b), day from t where value is null;\n";
-    let good = "select a from t;\nSELECT extract(DAY FROM b), day FROM t WHERE value IS NULL;\n";
-    assert!(keeps(text, text));
-    assert!(keeps(text, good));
-    for (name, wrong) in [("), day", "), DAY"), ("value", "VALUE"), (" a ", " A ")] {
-        assert!(!keeps(text, &good.replace(name, wrong)), "{wrong}");
-        assert!(!keeps(text, &text.replace(name, wrong)), "{wrong}");
+    let whole = "SELECT a FROM t;\nSELECT extract(DAY FROM b), day FROM t WHERE value IS NULL;\n";
+    let first = "SELECT a FROM t;\nselect extract(day from b), day from t where value is null;\n";
+    let last = "select a from t;\nSELECT extract(DAY FROM b), day FROM t WHERE value IS NULL;\n";
+    for shape in [
+        |text: &str| text.to_owned(),
+        |text: &str| text.replace('\n', "\r\n"),
+        |text: &str| format!("\u{feff}{text}"),
+    ] {
+        let keeps =
+            |after: &str| keeps_code(&path, &shape(text), &shape(whole), &shape(after)).unwrap();
+        for good in [text, whole, first, last] {
+            assert!(keeps(good), "{good}");
+            for (name, wrong) in [("), day", "), DAY"), ("value", "VALUE"), ("day", "Day")] {
+                assert!(!keeps(&good.replace(name, wrong)), "{wrong}");
+            }
+        }
     }
-    let unread = "select a from t;\nselect from from from;\n";
-    assert!(!keeps(
-        unread,
-        &unread.replace("select from", "SELECT from")
-    ));
 }

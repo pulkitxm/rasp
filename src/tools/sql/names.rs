@@ -101,7 +101,7 @@ fn among(word: &str, names: &[&str]) -> bool {
     names.iter().any(|name| word.eq_ignore_ascii_case(name))
 }
 
-pub(super) struct Names<'a> {
+struct Names<'a> {
     counts_case: bool,
     dialect: DialectKind,
     reserved: HashSet<&'static str>,
@@ -122,7 +122,7 @@ struct Waiting<'a> {
 }
 
 impl<'a> Names<'a> {
-    pub(super) fn new(dialect: &Dialect) -> Self {
+    fn new(dialect: &Dialect) -> Self {
         let counts_case = !folds_names(dialect.name());
         let set = |name| {
             if counts_case {
@@ -148,7 +148,7 @@ impl<'a> Names<'a> {
         }
     }
 
-    pub(super) fn follow(&mut self, token: Option<Token<'a>>) -> Option<Token<'a>> {
+    fn follow(&mut self, token: Option<Token<'a>>) -> Option<Token<'a>> {
         if !self.counts_case {
             return None;
         }

@@ -187,3 +187,27 @@ fn a_range_changes_the_keywords_of_its_lines_and_no_name() {
         }
     }
 }
+
+#[test]
+fn a_statement_too_large_to_be_read_at_once_changes_its_keywords() {
+    for (dialect, start) in [
+        ("tsql", "<insert> <into> t <with> (<tablock>) <values>\n"),
+        ("clickhouse", "<insert> <into> t (day, value) <values>\n"),
+    ] {
+        let rows = "(1, 2),\n".repeat(700);
+        let text = format!("{start}{rows}(3, 4);\n");
+        let (before, wanted) = (in_policy(&text, "lower"), in_policy(&text, "upper"));
+        let dir = project(dialect, "upper", &before);
+        let settings = std::fs::read_to_string(dir.path().join(".sqruff")).unwrap();
+        let settings = settings.replacen("\nrules", "\nmax_parse_nodes = 4000\nrules", 1);
+        std::fs::write(dir.path().join(".sqruff"), settings).unwrap();
+        for args in [
+            &["fmt", "--range", "1-1", "a b/q.sql"][..],
+            &["fmt", "a b/q.sql"],
+        ] {
+            std::fs::write(dir.path().join("a b/q.sql"), &before).unwrap();
+            let output = rasp(dir.path(), args);
+            assert_eq!(read(dir.path()), wanted, "{dialect} {args:?}: {output:?}");
+        }
+    }
+}
