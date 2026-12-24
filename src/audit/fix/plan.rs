@@ -775,15 +775,20 @@ impl<'a> Planner<'a> {
             .filter(|(page, tag, _)| !covered.contains(&(*page, *tag)))
             .filter(|(page, _, _)| self.twin(*page).is_none_or(|file| file == spot.0))
             .find(|(page, tag, wanted)| {
-                fits(written, wanted, &ignoring)
-                    && self.belongs(spot.0, spot.1, *page)
-                    && located
+                let mut from_elsewhere = || {
+                    located
                         .entry((*page, *tag))
                         .or_insert_with(|| {
                             let found = self.locate(&written.name, *page, *tag, &ignoring);
                             found.ok().map(|(_, own)| own)
                         })
-                        .is_none_or(|own| own == spot)
+                        .is_some_and(|own| own != spot)
+                };
+                let at_home = self.origins.get(page).is_some_and(|own| *own != spot.0);
+                !(at_home && from_elsewhere())
+                    && fits(written, wanted, &ignoring)
+                    && self.belongs(spot.0, spot.1, *page)
+                    && (at_home || !from_elsewhere())
             });
         match other {
             Some((page, _, _)) => Err(format!(
