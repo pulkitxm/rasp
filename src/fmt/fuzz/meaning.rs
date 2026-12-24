@@ -393,7 +393,7 @@ fn cooked(text: &str) -> String {
         match code {
             0xD800..0xDC00 => high = code - 0xD800,
             0xDC00..0xE000 => {
-                cooked.extend(char::from_u32(0x1_0000 + (high << 10) + (code - 0xDC00)))
+                cooked.extend(char::from_u32(0x1_0000 + (high << 10) + (code - 0xDC00)));
             }
             _ => cooked.extend(char::from_u32(code)),
         }
@@ -678,7 +678,7 @@ fn page(text: &str) -> String {
             .chars()
             .fold(0, |column, c| {
                 if c == '\t' {
-                    column / 4 * 4 + 4
+                    (column + 4) & !3
                 } else {
                     column + 1
                 }

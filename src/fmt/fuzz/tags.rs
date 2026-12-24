@@ -434,7 +434,11 @@ impl<'a> Reader<'a> {
             || tag.attributes.iter().any(|(name, _)| *name == "is:raw");
         if is_raw {
             let close = format!("</{lower}");
-            let end = self.rest().to_ascii_lowercase().find(&close)?;
+            let rest = self.rest().to_ascii_lowercase();
+            let (end, _) = rest.match_indices(&close).find(|(at, _)| {
+                let after = rest[at + close.len()..].chars().next();
+                after.is_some_and(|c| is_space(c) || matches!(c, '>' | '/'))
+            })?;
             let content = self.take(end);
             self.pieces.push(Piece::Raw(content));
         }
@@ -529,13 +533,12 @@ fn code(dialect: Dialect, text: &str) -> String {
 fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
     let lower = name.to_ascii_lowercase();
     let is_code = match dialect {
-        Dialect::Html => false,
+        Dialect::Html | Dialect::Astro => false,
         Dialect::Vue => {
             name.starts_with(['@', ':', '#', '.'])
                 || name.starts_with("v-")
                 || matches!(name, "slot-scope" | "generic" | "setup" | "vars")
         }
-        Dialect::Astro => false,
         Dialect::Svelte => name.contains(':') || name == "generics",
     };
     match value {
@@ -580,19 +583,23 @@ fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
     }
 }
 
-#[derive(Default)]
-struct Units {
-    word: Option<usize>,
-    hidden: bool,
+struct Walk {
+    dialect: Dialect,
+    open: Vec<String>,
     units: Vec<String>,
+    sections: Vec<String>,
+    word: Option<usize>,
     gap: bool,
     free: bool,
-    sections: Vec<String>,
 }
 
-impl Units {
+impl Walk {
     fn visible(&mut self, free_before: bool, unit: String, free_after: bool) {
-        if self.gap && !self.free && !free_before && !self.hidden {
+        let hidden = self
+            .open
+            .last()
+            .is_some_and(|name| matches!(name.as_str(), "head" | "datalist"));
+        if self.gap && !self.free && !free_before && !hidden {
             self.units.push("(space)".to_owned());
         }
         self.gap = false;
@@ -600,7 +607,8 @@ impl Units {
         self.units.push(unit);
     }
 
-    fn word(&mut self, word: &str, outside: bool) {
+    fn word(&mut self, word: &str) {
+        let outside = self.dialect == Dialect::Vue && self.open.is_empty();
         let last = self.units.len().checked_sub(1);
         if !self.gap
             && last.is_some()
@@ -612,6 +620,189 @@ impl Units {
             self.visible(outside, word.to_owned(), outside);
         }
         self.word = self.units.len().checked_sub(1);
+    }
+
+    fn name(&self, name: &str) -> String {
+        if self.dialect == Dialect::Html {
+            name.to_ascii_lowercase()
+        } else {
+            name.to_owned()
+        }
+    }
+
+    fn piece(&mut self, piece: &Piece<'_>, previous: Option<&Piece<'_>>) -> Option<()> {
+        match piece {
+            Piece::Text(text) if self.open.iter().any(|name| is_kept(name)) => {
+                let first = matches!(previous, Some(Piece::Open(tag)) if tag.name.eq_ignore_ascii_case("pre"));
+                let text = text.strip_prefix('\n').filter(|_| first).unwrap_or(text);
+                self.units.push(format!("{text:?}"));
+                self.gap = false;
+                self.free = false;
+            }
+            Piece::Text(text) => {
+                let after_comment =
+                    matches!(previous, Some(Piece::Comment(_) | Piece::Declaration(_)));
+                self.text(text, after_comment);
+            }
+            Piece::Code(text) => self.code(text.trim()),
+            Piece::Comment(text) => {
+                let inner = text.trim();
+                let conditional = inner.starts_with("[if") || inner.ends_with("[endif]");
+                let unit = if conditional {
+                    format!("<!--{}-->", code(self.dialect, text))
+                } else {
+                    format!("<!--{text}-->")
+                };
+                if self.dialect == Dialect::Svelte && self.open.is_empty() {
+                    self.sections.push(unit);
+                } else {
+                    self.units.push(unit);
+                }
+            }
+            Piece::Declaration(text) => {
+                let text = text.trim_matches(['<', '!', '?', '>']);
+                self.units.push(match text.get(..7) {
+                    Some(start) if start.eq_ignore_ascii_case("doctype") => {
+                        format!("doctype {}", code(self.dialect, &text[7..]))
+                    }
+                    _ => code(self.dialect, text),
+                });
+            }
+            Piece::Raw(text) => self.raw(text),
+            Piece::Open(tag) => self.open(tag),
+            Piece::Close(name) => self.close(name)?,
+        }
+        Some(())
+    }
+
+    fn text(&mut self, text: &str, after_comment: bool) {
+        let astro = self.dialect == Dialect::Astro;
+        let edge = |text: &str| !(text.is_empty() || astro && text.contains('\n'));
+        let body = text.trim_start_matches(is_space);
+        let start = &text[..text.len() - body.len()];
+        self.gap |= edge(start) || after_comment && !start.is_empty() && !body.is_empty();
+        let trimmed = body.trim_end_matches(is_space);
+        for word in trimmed.split(is_space).filter(|word| !word.is_empty()) {
+            self.word(word);
+            self.gap = true;
+        }
+        if !trimmed.is_empty() {
+            self.gap = edge(&body[trimmed.len()..]);
+        }
+    }
+
+    fn code(&mut self, text: &str) {
+        if self.dialect == Dialect::Astro && matches!(text, "\" \"" | "' '") {
+            self.gap = true;
+            return;
+        }
+        let block = |marks: &[char]| self.dialect == Dialect::Svelte && text.starts_with(marks);
+        let (ends, starts) = (block(&['/', ':']), block(&['#', ':']));
+        let unit = format!("{{{}}}", code(self.dialect, text));
+        self.visible(ends, unit, starts);
+    }
+
+    fn raw(&mut self, text: &str) {
+        let unit = match self.open.last().map_or("", String::as_str) {
+            "textarea" => format!("{:?}", text.strip_prefix('\n').unwrap_or(text)),
+            "style" => text
+                .chars()
+                .filter(|c| c.is_alphanumeric() && *c != '0')
+                .flat_map(char::to_lowercase)
+                .collect(),
+            _ => {
+                let text = code(self.dialect, &text.replace("<\\/", "</"));
+                let mut words: Vec<&str> = text.split(' ').collect();
+                words.sort_unstable();
+                words.join(" ")
+            }
+        };
+        if self.in_section()
+            && let Some(last) = self.sections.last_mut()
+        {
+            last.push_str(&unit);
+        } else {
+            self.units.push(unit);
+        }
+    }
+
+    fn in_section(&self) -> bool {
+        self.dialect == Dialect::Svelte
+            && matches!(self.open.as_slice(), [only] if is_section(only))
+    }
+
+    fn open(&mut self, tag: &Tag<'_>) {
+        let name = self.name(tag.name);
+        let mut unit = format!("<{name}");
+        for (name, value) in &tag.attributes {
+            unit.push(' ');
+            unit.push_str(&attribute(self.dialect, &self.name(name), *value));
+        }
+        unit.push('>');
+        let top = self.open.is_empty();
+        if self.dialect == Dialect::Svelte && top && is_section(&name) {
+            self.sections.push(unit);
+            if !tag.closed {
+                self.open.push(name);
+            }
+            return;
+        }
+        match display(&name, &self.open) {
+            _ if self.dialect == Dialect::Vue && top => self.visible(true, unit, true),
+            Display::Hidden => self.units.push(unit),
+            Display::Inline => self.visible(false, unit, self.dialect == Dialect::Svelte),
+            Display::InlineBlock => self.visible(false, unit, true),
+            Display::Block => self.visible(true, unit, true),
+        }
+        if tag.closed && !VOID.contains(&name.as_str()) {
+            self.end(&name);
+        } else if !tag.closed && !VOID.contains(&name.as_str()) {
+            self.open.push(name);
+        }
+    }
+
+    fn close(&mut self, name: &str) -> Option<()> {
+        let name = match name {
+            "/" => self.open.last().cloned().unwrap_or_default(),
+            name => self.name(name),
+        };
+        let section = self.in_section();
+        if let Some(at) = self.open.iter().rposition(|open| *open == name) {
+            let closed = self.open.split_off(at);
+            if self.dialect == Dialect::Svelte && closed.len() > 1 {
+                return None;
+            }
+            let mut omitted = closed.iter().skip(1);
+            if omitted.any(|name| display(name, &[]) == Display::Block) {
+                self.gap = false;
+            }
+        }
+        if section {
+            return Some(());
+        }
+        let start = format!("<{name}");
+        let drops_spaces = self.dialect == Dialect::Astro
+            && self.units.last().is_some_and(|last| {
+                last.starts_with(&start)
+                    && (last.contains(" set:")
+                        || name == "slot"
+                        || name.starts_with(char::is_uppercase))
+            });
+        if drops_spaces {
+            self.gap = false;
+        }
+        self.end(&name);
+        Some(())
+    }
+
+    fn end(&mut self, name: &str) {
+        let unit = format!("</{name}>");
+        match display(name, &self.open) {
+            Display::Hidden => self.units.push(unit),
+            Display::Inline => self.visible(self.dialect == Dialect::Svelte, unit, false),
+            Display::InlineBlock => self.visible(true, unit, false),
+            Display::Block => self.visible(true, unit, true),
+        }
     }
 }
 
@@ -631,218 +822,34 @@ fn units(text: &str, dialect: Dialect) -> Option<Vec<String>> {
         depth: 0,
     }
     .read()?;
-    let mut found = Units {
+    let mut walk = Walk {
+        dialect,
+        open: Vec::new(),
+        units: Vec::new(),
+        sections: Vec::new(),
+        word: None,
+        gap: false,
         free: true,
-        ..Units::default()
     };
-    let mut kept = 0_usize;
-    let mut open: Vec<String> = Vec::new();
-    let mut section = false;
-    for (at, piece) in pieces.iter().enumerate() {
-        found.hidden = open
-            .last()
-            .is_some_and(|name| matches!(name.as_str(), "head" | "datalist"));
-        match piece {
-            Piece::Text(text) if kept > 0 => {
-                let first = at > 0
-                    && matches!(&pieces[at - 1], Piece::Open(tag) if tag.name.eq_ignore_ascii_case("pre"));
-                let text = if first {
-                    text.strip_prefix('\n').unwrap_or(text)
-                } else {
-                    text
-                };
-                found.units.push(format!("{text:?}"));
-                found.gap = false;
-                found.free = false;
-            }
-            Piece::Text(text) => {
-                let edge = |text: &str| {
-                    !text.is_empty() && (dialect != Dialect::Astro || !text.contains('\n'))
-                };
-                let body = text.trim_start_matches(is_space);
-                let start = &text[..text.len() - body.len()];
-                let after_comment =
-                    at > 0 && matches!(pieces[at - 1], Piece::Comment(_) | Piece::Declaration(_));
-                found.gap |= edge(start) || after_comment && !start.is_empty() && !body.is_empty();
-                let trimmed = body.trim_end_matches(is_space);
-                for word in trimmed.split(is_space).filter(|word| !word.is_empty()) {
-                    let outside = dialect == Dialect::Vue && open.is_empty();
-                    found.word(word, outside);
-                    found.gap = true;
-                }
-                if !trimmed.is_empty() {
-                    found.gap = edge(&body[trimmed.len()..]);
-                }
-            }
-            Piece::Code(text) => {
-                if matches!(text.trim(), "\" \"" | "' '") && dialect == Dialect::Astro {
-                    found.gap = true;
-                    continue;
-                }
-                let text = text.trim();
-                let free = |edge: &[char]| dialect == Dialect::Svelte && text.starts_with(edge);
-                let unit = format!("{{{}}}", code(dialect, text));
-                found.visible(free(&['/', ':']), unit, free(&['#', ':']));
-            }
-            Piece::Comment(text) => {
-                let inner = text.trim();
-                let conditional = inner.starts_with("[if") || inner.ends_with("[endif]");
-                let unit = if conditional {
-                    format!("<!--{}-->", code(dialect, text))
-                } else {
-                    format!("<!--{text}-->")
-                };
-                if dialect == Dialect::Svelte && open.is_empty() {
-                    found.sections.push(unit);
-                } else {
-                    found.units.push(unit);
-                }
-            }
-            Piece::Declaration(text) => {
-                let text = text.trim_matches(['<', '!', '?', '>']);
-                let unit = match text.get(..7) {
-                    Some(start) if start.eq_ignore_ascii_case("doctype") => {
-                        format!("doctype {}", code(dialect, &text[7..]))
-                    }
-                    _ => code(dialect, text),
-                };
-                found.units.push(unit);
-            }
-            Piece::Raw(text) => {
-                let name = open.last().map_or("", String::as_str);
-                let unit = match name {
-                    "textarea" => format!("{:?}", text.strip_prefix('\n').unwrap_or(text)),
-                    "style" => text
-                        .chars()
-                        .filter(|c| c.is_alphanumeric() && *c != '0')
-                        .flat_map(char::to_lowercase)
-                        .collect(),
-                    _ => {
-                        let text = code(dialect, text);
-                        let mut words: Vec<&str> = text.split(' ').collect();
-                        words.sort_unstable();
-                        words.join(" ")
-                    }
-                };
-                if section && let Some(last) = found.sections.last_mut() {
-                    last.push_str(&unit);
-                } else {
-                    found.units.push(unit);
-                }
-            }
-            Piece::Open(tag) => {
-                let name = if dialect == Dialect::Html {
-                    tag.name.to_ascii_lowercase()
-                } else {
-                    tag.name.to_owned()
-                };
-                let mut unit = format!("<{name}");
-                for (name, value) in &tag.attributes {
-                    unit.push(' ');
-                    let html = dialect == Dialect::Html;
-                    let lower = name.to_ascii_lowercase();
-                    let name = if html { &lower } else { *name };
-                    unit.push_str(&attribute(dialect, name, *value));
-                }
-                unit.push('>');
-                let void = VOID.contains(&name.as_str());
-                let top = open.is_empty();
-                if dialect == Dialect::Svelte
-                    && top
-                    && matches!(name.as_str(), "script" | "style" | "svelte:options")
-                {
-                    found.sections.push(unit);
-                    if !tag.closed {
-                        section = true;
-                        open.push(name);
-                    }
-                    continue;
-                }
-                match display(&name, &open) {
-                    _ if dialect == Dialect::Vue && top => {
-                        found.visible(true, unit, true);
-                    }
-                    Display::Hidden => found.units.push(unit),
-                    Display::Inline => {
-                        found.visible(false, unit, dialect == Dialect::Svelte);
-                    }
-                    Display::InlineBlock => found.visible(false, unit, true),
-                    Display::Block => found.visible(true, unit, true),
-                }
-                if void {
-                    continue;
-                }
-                if tag.closed {
-                    close(&name, dialect, &open, &mut found);
-                } else {
-                    kept += usize::from(is_kept(&name));
-                    open.push(name);
-                }
-            }
-            Piece::Close(name) => {
-                let name = if dialect == Dialect::Html {
-                    name.to_ascii_lowercase()
-                } else {
-                    (*name).to_owned()
-                };
-                let name = if name == "/" {
-                    open.last().cloned().unwrap_or(name)
-                } else {
-                    name
-                };
-                if let Some(at) = open.iter().rposition(|open| *open == name) {
-                    let closed = open.split_off(at);
-                    let omitted = closed.iter().skip(1);
-                    if omitted
-                        .into_iter()
-                        .any(|name| display(name, &[]) == Display::Block)
-                    {
-                        found.gap = false;
-                    }
-                    if dialect == Dialect::Svelte && closed.len() > 1 {
-                        return None;
-                    }
-                    kept -= closed.iter().filter(|name| is_kept(name)).count();
-                }
-                if std::mem::take(&mut section) {
-                    continue;
-                }
-                let is_empty = found
-                    .units
-                    .last()
-                    .filter(|last| last.starts_with(&format!("<{name}")))
-                    .is_some_and(|last| {
-                        last.contains(" set:")
-                            || name == "slot"
-                            || name.starts_with(|c: char| c.is_uppercase())
-                    });
-                if dialect == Dialect::Astro && is_empty {
-                    found.gap = false;
-                }
-                close(&name, dialect, &open, &mut found);
-            }
-        }
+    let mut previous = None;
+    for piece in &pieces {
+        walk.piece(piece, previous)?;
+        previous = Some(piece);
     }
-    if dialect == Dialect::Svelte && !open.is_empty() {
+    if dialect == Dialect::Svelte && !walk.open.is_empty() {
         return None;
     }
-    found.sections.sort_unstable();
-    found.units.append(&mut found.sections);
-    Some(found.units)
+    walk.sections.sort_unstable();
+    walk.units.append(&mut walk.sections);
+    Some(walk.units)
+}
+
+fn is_section(name: &str) -> bool {
+    matches!(name, "script" | "style" | "svelte:options")
 }
 
 fn is_kept(name: &str) -> bool {
     matches!(name, "pre" | "listing" | "plaintext")
-}
-
-fn close(name: &str, dialect: Dialect, within: &[String], found: &mut Units) {
-    let unit = format!("</{name}>");
-    match display(name, within) {
-        Display::Hidden => found.units.push(unit),
-        Display::Inline => found.visible(dialect == Dialect::Svelte, unit, false),
-        Display::InlineBlock => found.visible(true, unit, false),
-        Display::Block => found.visible(true, unit, true),
-    }
 }
 
 fn check(before: &str, after: &str, dialect: Dialect) -> Result<bool, String> {

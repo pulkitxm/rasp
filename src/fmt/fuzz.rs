@@ -548,7 +548,7 @@ fn report(target: &Target, tally: Tally, took: Duration, seed: u64) {
     }
     let skipped = tally.refused.load(Ordering::Relaxed) + tally.unread.load(Ordering::Relaxed);
     assert!(
-        skipped < cases / 10 * 9,
+        skipped * 10 < cases * 9,
         "{} compared too few files",
         target.name
     );
