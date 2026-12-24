@@ -1,7 +1,7 @@
 use std::borrow::Cow;
+use std::ops::Range;
 
 use hashbrown::{HashMap, HashSet};
-use sqruff_lib::core::rules::LintResult;
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
 use sqruff_lib_core::lint_fix::LintFix;
@@ -16,7 +16,13 @@ pub(super) type Fixes = HashMap<u32, AnchorEditInfo>;
 pub(super) struct Round<'a> {
     pub(super) code: &'static str,
     pub(super) root: &'a ErasedSegment,
-    pub(super) fixes: Fixes,
+    pub(super) change: Change,
+}
+
+pub(super) enum Change {
+    Layout,
+    Case(HashSet<u32>),
+    Code(Fixes),
 }
 
 pub(super) struct Trail<'a> {
@@ -26,11 +32,10 @@ pub(super) struct Trail<'a> {
     placeholders: bool,
     expected: Option<String>,
     refused: Option<Difference>,
-    keywords: HashSet<String>,
 }
 
 impl<'a> Trail<'a> {
-    pub(super) fn new(
+    pub(super) const fn new(
         source: &'a str,
         dialect: &'a Dialect,
         case: Case,
@@ -43,22 +48,14 @@ impl<'a> Trail<'a> {
             placeholders,
             expected: None,
             refused: None,
-            keywords: HashSet::new(),
         }
     }
 
-    const fn allowed(&self) -> Allowed<'_> {
+    const fn allowed(&self) -> Allowed<'a> {
         Allowed {
             dialect: self.dialect,
             case: self.case,
             placeholders: self.placeholders,
-            keywords: Some(&self.keywords),
-        }
-    }
-
-    pub(super) fn read_as_keywords(&mut self, result: &LintResult) {
-        for fix in &result.fixes {
-            _ = self.keywords.insert(fix.anchor().raw().to_lowercase());
         }
     }
 
@@ -66,7 +63,13 @@ impl<'a> Trail<'a> {
         if self.refused.is_some() {
             return;
         }
-        match self.settle(round, after) {
+        let Round { code, root, change } = round;
+        let settled = match change {
+            Change::Layout => return,
+            Change::Case(anchors) => self.settle_case(root, &anchors, after),
+            Change::Code(fixes) => self.settle(code, root, fixes, after),
+        };
+        match settled {
             Ok(expected) => self.expected = Some(expected),
             Err(difference) => self.refused = Some(difference),
         }
@@ -78,12 +81,37 @@ impl<'a> Trail<'a> {
             .map_or_else(|| unix(self.source), Cow::Borrowed)
     }
 
-    fn settle(&self, round: Round<'_>, after: &ErasedSegment) -> Result<String, Difference> {
+    fn settle(
+        &self,
+        code: &str,
+        root: &ErasedSegment,
+        fixes: Fixes,
+        after: &ErasedSegment,
+    ) -> Result<String, Difference> {
         let allowed = self.allowed();
-        guard::compare(&self.known(), &source_of(round.root), &allowed)?;
-        let expected = Expected::new(round, &allowed)?;
+        guard::compare(&self.known(), &source_of(root), &allowed)?;
+        let expected = Expected::new(code, root, fixes, &allowed)?;
         guard::compare(&expected.text, &source_of(after), &allowed)?;
         Ok(expected.text)
+    }
+
+    fn settle_case(
+        &self,
+        root: &ErasedSegment,
+        anchors: &HashSet<u32>,
+        after: &ErasedSegment,
+    ) -> Result<String, Difference> {
+        let allowed = self.allowed();
+        let (before, fixed) = with_places(root, |token| {
+            anchors.contains(&token.id()) && (self.case == Case::Any || !is_a_name(token))
+        });
+        guard::compare(&self.known(), &before, &allowed)?;
+        let after = source_of(after);
+        guard::compare_except(&before, &after, &allowed, |place| {
+            let next = fixed.partition_point(|word| word.end <= place);
+            fixed.get(next).is_some_and(|word| word.contains(&place))
+        })?;
+        Ok(after.into_owned())
     }
 
     pub(super) fn finish(mut self, fixed: &str) -> Result<(), Difference> {
@@ -105,6 +133,29 @@ fn unix(text: &str) -> Cow<'_, str> {
     } else {
         Cow::Borrowed(text)
     }
+}
+
+fn is_a_name(token: &ErasedSegment) -> bool {
+    token.is_type(SyntaxKind::NakedIdentifier)
+        || token.is_type(SyntaxKind::PropertiesNakedIdentifier)
+}
+
+fn with_places(
+    root: &ErasedSegment,
+    is_wanted: impl Fn(&ErasedSegment) -> bool,
+) -> (String, Vec<Range<usize>>) {
+    let mut view = View::default();
+    let mut places = Vec::new();
+    for token in root.get_raw_segments() {
+        view.push(&token);
+        if is_wanted(&token)
+            && !is_filled_in(&token)
+            && let Some(start) = view.text.len().checked_sub(token.raw().len())
+        {
+            places.push(start..view.text.len());
+        }
+    }
+    (view.text, places)
 }
 
 fn source_of(root: &ErasedSegment) -> Cow<'_, str> {
@@ -146,7 +197,7 @@ fn is_filled_in(token: &ErasedSegment) -> bool {
 #[derive(Default)]
 struct View {
     text: String,
-    filled_in: Option<std::ops::Range<usize>>,
+    filled_in: Option<Range<usize>>,
     after_comment: bool,
 }
 
@@ -204,21 +255,26 @@ struct Writer {
 }
 
 impl Expected {
-    fn new(round: Round<'_>, allowed: &Allowed<'_>) -> Result<Self, Difference> {
+    fn new(
+        code: &str,
+        root: &ErasedSegment,
+        fixes: Fixes,
+        allowed: &Allowed<'_>,
+    ) -> Result<Self, Difference> {
         let mut writer = Writer {
-            fixes: round.fixes,
+            fixes,
             view: View::default(),
             joints: Vec::new(),
             cut: false,
         };
-        writer.inside(round.root, Origin::Kept);
+        writer.inside(root, Origin::Kept);
         let expected = Self {
             text: writer.view.text,
             joints: writer.joints,
         };
         expected.check(allowed)?;
-        let before = source_of(round.root);
-        guard::keeps_operators(round.code, &before, &expected.text, allowed)?;
+        let before = source_of(root);
+        guard::keeps_operators(code, &before, &expected.text, allowed)?;
         Ok(expected)
     }
 

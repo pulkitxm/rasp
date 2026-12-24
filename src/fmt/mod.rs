@@ -690,7 +690,7 @@ fn formatted_range(
     span: Span,
 ) -> std::result::Result<String, &'static str> {
     let spliced = splice_range(text, formatted, span);
-    if crate::tools::keeps_code(path, text, &spliced) {
+    if crate::tools::keeps_code(path, text, formatted, &spliced) {
         Ok(spliced)
     } else {
         Err("needs more than the chosen lines to be formatted")

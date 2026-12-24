@@ -567,10 +567,16 @@ and after a fix with a reader of its own. It follows each fix that adds, removes
 or changes code from rule to rule, and expects exactly that change at exactly
 that place. When a word, a string, an operator or a comment is lost, added,
 moved or changed anywhere else, the file stays as it was, rasp names it with the
-line, and the run ends with exit code 2. `rasp fmt --check` also ends with exit
-code 2 for a file that could not be parsed or checked. sqruff also turns
-all line breaks of a file with Windows line endings into `\n`, those inside
-strings too; rasp changes only the parts that a rule fixed.
+line, and the run ends with exit code 2. The case of a word may change only
+where a capitalisation rule fixed that very word: `extract(DAY FROM a)` is no
+excuse for a changed column `day` on the same line. A `GO` line, the prefix of a
+string such as `N'a'` and `:new` or `:old` in a trigger mean the same in any
+case, so their case is not compared. With `rasp fmt --range` a
+word may change its case only where formatting the whole file changes it. `rasp
+fmt --check` also ends with exit code 2 for a file that could not be parsed or
+checked. sqruff also turns all line breaks of a file with Windows line endings
+into `\n`, those inside strings too; rasp changes only the parts that a rule
+fixed.
 
 ## SQL: comments and hints stay where they are
 
@@ -627,6 +633,15 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   part of a date, so the column in `f(a, day)` becomes `DAY`. Where the dialect
   does not fold case and the function takes no such part, `CP01` does not report
   the name, and `CP03` and `CP05` report it without changing it.
+- In the other dialects that do not fold case, a part of a date comes first in its
+  call, but sqruff reads `day` as one anywhere in the call and whatever the number
+  of arguments. So `DATEADD(DAY, 1, day)` becomes `DATEADD(DAY, 1, DAY)` in
+  ClickHouse, which does not find the column. `MONTH(day)` in T-SQL becomes
+  `MONTH(DAY)`, which a database with a case-sensitive collation does not find, and
+  `date_add(day, 1)` in Databricks becomes `date_add(DAY, 1)`, which names the
+  result differently. rasp changes the case of the first word only, and only in a
+  call with at least three arguments, or two for `DATEPART`, `DATENAME`,
+  `DATETRUNC` and `DATE_PART`. The part of a date in `EXTRACT(day FROM a)` follows the setting.
 - `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
   functions. In ClickHouse they change nothing. `CP03` also leaves the name in a
   statement such as `DROP FUNCTION myAvg` and the table functions of T-SQL,

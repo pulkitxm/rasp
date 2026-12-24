@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -249,6 +250,14 @@ impl Setup {
         self.config.get("templater", "core").as_string() == Some("placeholder")
     }
 
+    pub(super) fn allowed(&self) -> Allowed<'_> {
+        Allowed {
+            dialect: self.config.get_dialect(),
+            case: Case::Keywords,
+            placeholders: self.placeholders(),
+        }
+    }
+
     pub(super) fn syntax(&self) -> Syntax {
         Syntax::new(self.config.dialect_kind(), self.placeholders())
     }
@@ -310,7 +319,7 @@ impl Setup {
                 })
             };
             if let Some((text, seen)) = rows::format(piece.text, syntax, limit, one)?
-                && same_code(self, piece.text, &text).is_ok()
+                && same_code(self, piece.text, &text)
             {
                 return Ok((Rewritten::Text(text), seen));
             }
@@ -327,7 +336,7 @@ impl Setup {
         })?;
         match (found, other) {
             (_, Some(other)) => Ok(other),
-            (Some((text, seen)), _) if same_code(self, piece.text, &text).is_ok() => {
+            (Some((text, seen)), _) if same_code(self, piece.text, &text) => {
                 Ok((Rewritten::Text(text), seen))
             }
             _ => self.fix_and_look(path, piece),
@@ -475,17 +484,25 @@ pub(super) fn line_ending(text: &str) -> &'static str {
     if pairs * 2 > lines { "\r\n" } else { "\n" }
 }
 
-pub(super) fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), Difference> {
-    guard::compare(
-        before,
-        after,
-        &Allowed {
-            dialect: setup.config.get_dialect(),
-            case: Case::Keywords,
-            placeholders: setup.placeholders(),
-            keywords: None,
-        },
-    )
+fn same_code(setup: &Setup, before: &str, after: &str) -> bool {
+    guard::changes_of_case(before, after, &setup.allowed()).is_ok()
+}
+
+pub(super) fn mixes(setup: &Setup, before: &str, formatted: &str, after: &str) -> bool {
+    let allowed = setup.allowed();
+    let changes = |text| guard::changes_of_case(before, text, &allowed);
+    let Ok(made) = changes(after) else {
+        return false;
+    };
+    made.is_empty()
+        || changes(formatted).is_ok_and(|known| {
+            let known: HashSet<_> = known
+                .iter()
+                .map(|(old, new)| (old.start, new.text))
+                .collect();
+            made.iter()
+                .all(|(old, new)| known.contains(&(old.start, new.text)))
+        })
 }
 
 #[cfg(test)]
