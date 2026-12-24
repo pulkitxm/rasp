@@ -11,6 +11,7 @@ use crate::style::{BraceBreakingStyle, FormatStyle, LanguageKind, ShortRecordSty
 use crate::token::{BlockKind, FormatToken, OptTok, Tok};
 use crate::token_passes::starts_with_a_macro;
 
+use super::statements::Attributes;
 use super::{IfStmtKind, UnwrappedLineParser};
 
 #[derive(Default)]
@@ -509,11 +510,12 @@ impl<'a> UnwrappedLineParser<'a, '_> {
 
         let is_function_r_brace = self.format_tok.is(Kind::RBrace)
             && tok.is(TT::FunctionLBrace)
+            && !self.follows_a_directive(body - 1)
             && !starts_with_a_macro(tok.prev().or_else(|| self.last_code_token(body - 1)));
 
         if simple_block
             && !self.tokens.peek_next_token().is(Kind::Semi)
-            && !(self.style.may_be_c && self.declares_a_name(body))
+            && !self.belongs_to_its_braces(body)
             && !self.follows_a_directive(body - 1)
             && !self
                 .statements
@@ -536,7 +538,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         self.next_token_with_level(add_levels.cast_signed().wrapping_neg());
 
         if self.style.remove_semicolon && is_function_r_brace {
-            while self.format_tok.is(Kind::Semi) {
+            while self.format_tok.is(Kind::Semi)
+                && !self.follows_a_directive(self.tokens.position())
+            {
                 self.format_tok.optional.set(true);
                 self.next_token();
             }
@@ -574,6 +578,14 @@ impl<'a> UnwrappedLineParser<'a, '_> {
 
         self.leave_declaration_scope();
         if_l_brace
+    }
+
+    fn belongs_to_its_braces(&self, body: usize) -> bool {
+        match self.attributes_before(body - 1) {
+            Attributes::Others => true,
+            Attributes::Hints => self.declares_a_name(body),
+            Attributes::None => self.style.may_be_c && self.declares_a_name(body),
+        }
     }
 
     fn last_code_token(&self, before: usize) -> Option<Tok<'a>> {

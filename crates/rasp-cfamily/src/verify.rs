@@ -606,10 +606,13 @@ impl<'a> Scan<'a> {
     fn closes_template(&self, count: usize) -> bool {
         let mut open = count;
         let mut nested = 0_usize;
-        let mut items = self.items.iter().rev().take(4096);
-        while let Some(item) = items.next() {
+        let nearby = self.items.len().saturating_sub(4096);
+        let items = self.items.get(nearby..).unwrap_or_default();
+        let mut end = items.len();
+        while let Some((item, before)) = items.get(..end).and_then(<[_]>::split_last) {
+            end = before.len();
             if *item == Item::DirectiveEnd {
-                items.find(|item| item.is("#"));
+                end = rewrites::start_of_directive(before).unwrap_or(0);
                 continue;
             }
             match item.code() {

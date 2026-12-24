@@ -770,17 +770,23 @@ pub fn is_a_hint(attribute: &str) -> bool {
     )
 }
 
+pub fn is_decltype(name: &str) -> bool {
+    matches!(name, "decltype" | "__decltype")
+}
+
 pub fn takes_a_type(name: &str) -> bool {
-    matches!(
-        name,
-        "decltype"
-            | "typeof"
-            | "__typeof__"
-            | "__typeof"
-            | "typeof_unqual"
-            | "__attribute__"
-            | "__attribute"
-    )
+    is_decltype(name)
+        || matches!(
+            name,
+            "typeof"
+                | "__typeof__"
+                | "__typeof"
+                | "typeof_unqual"
+                | "__typeof_unqual"
+                | "__typeof_unqual__"
+                | "__attribute__"
+                | "__attribute"
+        )
 }
 
 pub fn may_need_double_parentheses(name: &str) -> bool {

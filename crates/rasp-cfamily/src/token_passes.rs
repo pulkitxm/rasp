@@ -239,11 +239,21 @@ impl Analyzer for SemiRemover {
     }
 }
 
+fn first_code<'a>(line: Line<'a>) -> Option<Tok<'a>> {
+    std::iter::successors(Some(line.first), |tok| tok.nxt()).find(|tok| tok.is_not(Kind::Comment))
+}
+
 fn remove_semi<'a>(annotator: &TokenAnnotator<'_>, lines: &[Line<'a>], result: &mut Replacements) {
     let mut headers = FxHashMap::default();
-    for (header, line) in lines.iter().zip(lines.iter().skip(1)) {
-        if line.first.is(TT::FunctionLBrace) {
-            headers.insert(line.first.loc.get(), header.last());
+    let mut header = None;
+    for &line in lines {
+        if line.first.is(TT::FunctionLBrace)
+            && let Some(header) = header
+        {
+            headers.insert(line.first.loc.get(), header);
+        }
+        if first_code(line).is_some_and(|tok| tok.is_not(Kind::Hash)) {
+            header = Some(line.last());
         }
     }
     let has_a_semicolon_to_remove = |tok: Tok<'a>| {
@@ -395,7 +405,7 @@ fn edit_enum_trailing_comma(
     let mut before_r_brace: Option<Tok<'_>> = None;
     for line in lines {
         edit_enum_trailing_comma(style, names, code, &line.children.borrow(), result);
-        if in_enum_braces && line.first.is(Kind::Hash) {
+        if in_enum_braces && first_code(line).is(Kind::Hash) {
             continue;
         }
         for tok in unfinalized(line) {

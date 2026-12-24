@@ -9,7 +9,7 @@ use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, TT};
 use crate::style::RemoveParenthesesStyle;
 use crate::token::{
-    BlockKind, OptTok, Tok, holds_an_angle, is_in_angles, may_name_a_macro,
+    BlockKind, OptTok, Tok, holds_an_angle, is_decltype, is_in_angles, may_name_a_macro,
     may_need_double_parentheses, starts_a_declaration, takes_a_type,
 };
 
@@ -146,7 +146,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let returns_decltype_auto = arrow.is_some()
             && self.format_tok.prev().is_some_and(|close| {
                 let words: Vec<&str> = codes_before(self.format_tok).take(4).collect();
-                close.is(Kind::RParen) && words == [")", "auto", "(", "decltype"]
+                close.is(Kind::RParen)
+                    && words.starts_with(&[")", "auto", "("])
+                    && words.last().is_some_and(|word| is_decltype(word))
             });
         self.nested_lambdas
             .push(self.line.seen_decltype_auto || returns_decltype_auto);

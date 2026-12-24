@@ -8,7 +8,7 @@ use crate::style::{
     SortUsingDeclarationsOptions,
 };
 use crate::token::{
-    follows_a_result_type, holds_an_angle, is_a_declaration, is_a_hint, is_in_angles,
+    follows_a_result_type, holds_an_angle, is_a_declaration, is_a_hint, is_decltype, is_in_angles,
     may_name_a_macro, may_need_double_parentheses, names_a_macro, starts_a_declaration,
     takes_a_type,
 };
@@ -420,7 +420,7 @@ fn ends_with_a_list_macro(items: &[Item<'_>], names: &Names<'_>) -> bool {
                 .is_none_or(|before| matches!(*before, "," | "{" | ")")))
 }
 
-fn start_of_directive(items: &[Item<'_>]) -> Option<usize> {
+pub fn start_of_directive(items: &[Item<'_>]) -> Option<usize> {
     items
         .iter()
         .enumerate()
@@ -675,7 +675,9 @@ fn names_of_deduced_types<'i>(items: &'i [Item<'_>]) -> FxHashSet<&'i str> {
 }
 
 fn is_deduced_type(items: &[Item<'_>], at: usize) -> bool {
-    is_at(items, at, "decltype") && is_at(items, at + 1, "(") && is_at(items, at + 2, "auto")
+    code_at(items, at).is_some_and(is_decltype)
+        && is_at(items, at + 1, "(")
+        && is_at(items, at + 2, "auto")
 }
 
 fn bodies_that_deduce_references(
@@ -1128,11 +1130,12 @@ impl Braces<'_, '_> {
                 .position(|item| item.is("]"))
                 .map_or(self.items.len(), |close| close + 2);
         }
-        let is_a_hint = self
-            .items
-            .get(self.at + 2)
-            .and_then(Item::code)
-            .is_some_and(is_a_hint);
+        let attributes = self.items.get(self.at..end).unwrap_or_default();
+        let is_a_hint = !attributes.is_empty()
+            && attributes
+                .iter()
+                .filter_map(Item::code)
+                .all(|code| matches!(code, "[" | "]" | ",") || is_a_hint(code));
         if is_a_hint || self.items.get(end).is_some_and(|item| item.is("{")) {
             while self.at < end {
                 self.copy();
@@ -1162,7 +1165,8 @@ impl Braces<'_, '_> {
         }
         let codes = self.items.iter().skip(start).filter_map(Item::code);
         if !self.statements.may_be_several(&(start..self.at)) {
-            self.bare_declarations += usize::from(self.may_be_c && is_a_declaration(codes));
+            self.bare_declarations +=
+                usize::from((self.may_be_c || is_a_hint) && is_a_declaration(codes));
             self.out.push(Item::new("}"));
         } else if let Some(brace) = self.out.get_mut(opened) {
             *brace = Item::Unbraced;

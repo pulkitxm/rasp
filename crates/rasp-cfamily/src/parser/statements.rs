@@ -44,20 +44,36 @@ fn is_partly_kept(line: &UnwrappedLine<'_>) -> bool {
     line.tokens.iter().any(|node| node.tok.finalized.get())
 }
 
-fn ends_with_another_attribute(line: &UnwrappedLine<'_>) -> bool {
-    if !last_non_comment(line).is(Kind::RSquare) {
-        return false;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Attributes {
+    None,
+    Hints,
+    Others,
+}
+
+fn last_attributes<'a>(tokens: impl DoubleEndedIterator<Item = Tok<'a>>) -> Attributes {
+    let mut tokens = tokens.rev().filter(|tok| tok.is_not(Kind::Comment));
+    if !tokens.next().is(Kind::RSquare) || !tokens.next().is(Kind::RSquare) {
+        return Attributes::None;
     }
-    let is_bracket = |at: usize| {
-        let node = line.tokens.get(at);
-        node.is_some_and(|node| node.tok.is(Kind::LSquare))
-    };
-    let start = (1..line.tokens.len())
-        .rev()
-        .find(|&at| is_bracket(at) && is_bracket(at - 1));
-    start
-        .and_then(|at| line.tokens.get(at + 1))
-        .is_some_and(|node| !is_a_hint(node.tok.text.get()))
+    let mut found = Attributes::Hints;
+    let mut depth = 0_usize;
+    while let Some(tok) = tokens.next() {
+        if tok.is(Kind::RSquare) {
+            depth += 1;
+        } else if tok.is(Kind::LSquare) && depth > 0 {
+            depth -= 1;
+        } else if tok.is(Kind::LSquare) {
+            return if tokens.next().is(Kind::LSquare) {
+                found
+            } else {
+                Attributes::None
+            };
+        } else if tok.is_not(Kind::Comma) && !is_a_hint(tok.text.get()) {
+            found = Attributes::Others;
+        }
+    }
+    Attributes::None
 }
 
 impl<'a> UnwrappedLineParser<'a, '_> {
@@ -137,6 +153,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             && !self.line.in_pp_directive
             && self.preprocessor_directives.is_empty()
             && self.format_tok.is_not(Kind::Semi)
+            && !self.is_at_an_attribute()
             && let Some(last) = self.line.tokens.last()
         {
             tok = if self.style.brace_wrapping.after_control_statement
@@ -149,7 +166,8 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             tok = tok.filter(|tok| {
                 tok.brace_count.get() >= 0
                     && !is_partly_kept(&self.line)
-                    && !ends_with_another_attribute(&self.line)
+                    && last_attributes(self.line.tokens.iter().map(|node| node.tok))
+                        != Attributes::Others
             });
             if let Some(tok) = tok {
                 tok.brace_count.set(-1);
@@ -204,6 +222,15 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 .map(|tok| tok.text.get())
                 .skip_while(|code| *code == "{"),
         )
+    }
+
+    fn is_at_an_attribute(&mut self) -> bool {
+        self.format_tok.is(Kind::LSquare) && self.tokens.peek_next_token().is(Kind::LSquare)
+    }
+
+    pub(super) fn attributes_before(&self, brace: usize) -> Attributes {
+        let tokens = self.all_tokens.get(..brace).unwrap_or_default();
+        last_attributes(tokens.iter().copied())
     }
 
     pub(super) fn follows_a_directive(&self, at: usize) -> bool {

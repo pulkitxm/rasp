@@ -455,3 +455,111 @@ fn a_tab_before_a_long_comment_does_not_make_a_documentation_comment() {
         "int a; //\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx !b\n",
     );
 }
+
+#[test]
+fn every_spelling_of_decltype_keeps_its_parentheses() {
+    becomes(
+        "RemoveParentheses: MultipleParentheses\n",
+        "x.cpp",
+        "int x;\n__decltype((x)) y = x;\n",
+        "int x;\n__decltype((x)) y = x;\n",
+    );
+    becomes(
+        "RemoveParentheses: ReturnStatement\n",
+        "x.cpp",
+        "int x;\nauto f = []() -> decltype(auto) { return (x); };\n",
+        "int x;\nauto f = []() -> decltype(auto) { return (x); };\n",
+    );
+    becomes(
+        "RemoveParentheses: ReturnStatement\n",
+        "x.cpp",
+        "int x;\nauto f = []() -> __decltype(auto) { return (x); };\n",
+        "int x;\nauto f = []() -> __decltype(auto) { return (x); };\n",
+    );
+}
+
+#[test]
+fn a_hint_beside_another_attribute_gets_no_braces() {
+    becomes(
+        "InsertBraces: true\n",
+        "x.cpp",
+        "int f(int a) {\n  if (a) [[likely, clang::musttail]] return f(1);\n  return 0;\n}\n",
+        "int f(int a) {\n  if (a) [[likely, clang::musttail]]\n    return f(1);\n  return 0;\n}\n",
+    );
+    becomes(
+        "InsertBraces: true\n",
+        "x.cpp",
+        "void f(int a) {\n  if (a) [[likely]] [[gnu::cold]] b();\n}\n",
+        "void f(int a) {\n  if (a) [[likely]]\n    [[gnu::cold]] b();\n}\n",
+    );
+    becomes(
+        "InsertBraces: true\n",
+        "x.cpp",
+        "void f(int a) {\n  do [[likely]] { h(); } while (a);\n}\n",
+        "void f(int a) {\n  do\n    [[likely]] { h(); }\n  while (a);\n}\n",
+    );
+}
+
+#[test]
+fn braces_behind_an_attribute_stay_when_it_would_change_its_target() {
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "void f(int a) {\n  if (a) [[gnu::cold]] {\n    h();\n  }\n}\n",
+        "void f(int a) {\n  if (a) [[gnu::cold]] {\n    h();\n  }\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "void f(int a) {\n  if (a) [[likely]] {\n    int x = p(1);\n  }\n}\n",
+        "void f(int a) {\n  if (a) [[likely]] {\n    int x = p(1);\n  }\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "void f(int a) {\n  if (a) [[likely]] { h(); }\n}\n",
+        "void f(int a) {\n  if (a) [[likely]]\n    h();\n}\n",
+    );
+}
+
+#[test]
+fn a_macro_that_quotes_does_not_hide_a_template_bracket() {
+    becomes(
+        "",
+        "x.cpp",
+        "A<\n#define S(x) (x > #x\n    B, C<D> > x;\n",
+        "A<\n#define S(x) (x > #x\n    B, C<D>>\n    x;\n",
+    );
+}
+
+#[test]
+fn a_semicolon_beside_a_directive_stays() {
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "void f() {\n  g();\n}\n#if X\n;\n#endif\nint x;\n",
+        "void f() {\n  g();\n}\n#if X\n;\n#endif\nint x;\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "void f0() {}\n#if X\nvoid f() {\n  g();\n}\n#endif\n;\nint x;\n",
+        "void f0() {}\n#if X\nvoid f() {\n  g();\n}\n#endif\n;\nint x;\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\nBreakBeforeBraces: Allman\n",
+        "x.cpp",
+        "TEST(a, b)\n#if defined(X)\n{\n  f();\n};\n#endif\nint x;\n",
+        "TEST(a, b)\n#if defined(X)\n{\n  f();\n};\n#endif\nint x;\n",
+    );
+}
+
+#[test]
+fn a_comment_before_a_directive_does_not_hide_it() {
+    becomes(
+        "EnumTrailingComma: Insert\nBreakBeforeBraces: Allman\n",
+        "x.cpp",
+        "enum E {\n  a,\n#if X\n  b\n/* c */ #endif\n};\n",
+        "enum E\n{\n  a,\n#if X\n  b,\n/* c */ #endif\n};\n",
+    );
+}
