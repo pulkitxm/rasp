@@ -262,7 +262,7 @@ fn declarations_of_every_shape_keep_their_braces() {
     let bare = |body: &str| format!("void g() {{\n  if (a)\n    {body}\n}}\n");
     for body in [
         "foo_t *x __attribute__((unused)) = f();",
-        "foo_t (*x)[3] = g();",
+        "foo_t(*x)[3] = g();",
         "foo_t (*x[3])(void);",
         "foo_t *__restrict x = f();",
         "[[maybe_unused]] int x = f();",
