@@ -108,7 +108,7 @@ impl Missing {
         cop == SYNTAX || !(self.syntax_only || self.skipped.iter().any(|skipped| skipped == cop))
     }
 
-    pub(super) fn severity(&self, told: Severity) -> Severity {
+    pub(super) const fn severity(&self, told: Severity) -> Severity {
         if self.syntax_only {
             Severity::Warn
         } else {
