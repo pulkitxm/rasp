@@ -7,8 +7,8 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::{Settings, settings};
-pub(crate) use self::dialect::{configure, take_note};
-use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
+pub(crate) use self::dialect::{configure, signs_of, take_note};
+use self::fixed::{Checked, Rewritten, Setup, UNCLEAR_HASH, UNPARSABLE, Unparsed, Use, same_code};
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
@@ -288,7 +288,7 @@ fn fix_until_it_stays(
         let next = match setup.fix(file, version) {
             Ok(rewritten) => rewritten,
             Err(error) if versions.len() == 1 => return Err(error),
-            Err(error) => Rewritten::Unparsed(error.downcast::<Left>()?.0.into()),
+            Err(error) => Rewritten::Unparsed(Unparsed::of(error.downcast::<Left>()?.0)),
         };
         let next = match next {
             Rewritten::Text(next) => next,
@@ -396,7 +396,10 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         result
             .violations()
             .filter(|violation| !misfires(violation.rule_code()))
-            .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
+            .filter(|violation| {
+                violation.rule.is_some()
+                    || ![UNPARSABLE, UNCLEAR_HASH].contains(&violation.description.as_str())
+            })
             .map(|violation| {
                 let severity = if violation.warning {
                     Severity::Warn

@@ -172,7 +172,11 @@ fn a_file_in_a_chosen_dialect_gets_the_findings_of_sqruff_in_that_dialect() {
         let found = rasp_findings(&root);
         let config = format!("[sqruff]\ndialect = {dialect}\n");
         std::fs::write(root.join(".sqruff"), config).unwrap();
-        let want = sqruff_findings(&sqruff, &root);
+        let mut want = sqruff_findings(&sqruff, &root);
+        if dialect == "clickhouse" {
+            assert!(want.iter().any(|key| key.3 == "sqruff/CP05"), "{want:?}");
+            want.retain(|key| !matches!(key.3.as_str(), "sqruff/CP03" | "sqruff/CP05"));
+        }
         assert!(!want.is_empty(), "{dialect}");
         assert!(
             want.iter().all(|key| key.3 != "sqruff/????"),

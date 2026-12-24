@@ -7,10 +7,12 @@ use sqruff_lib_core::dialects::init::DialectKind::{
 };
 
 use super::super::client;
+use super::hash::{is_an_operator, may_be_an_operator};
 
 type Sign = (&'static str, &'static [(DialectKind, u32)]);
 
 const LEAST: u32 = 2;
+const ANY_NAME: &str = "_";
 const MOST_WORDS: usize = 100_000;
 
 const SIGNS: &[Sign] = &[
@@ -22,6 +24,7 @@ const SIGNS: &[Sign] = &[
     ),
     ("$$", &[(Postgres, 2), (Snowflake, 1)]),
     ("@>", &[(Postgres, 2)]),
+    ("#>", &[(Postgres, 3)]),
     ("$1", &[(Postgres, 2), (Snowflake, 1), (Duckdb, 1)]),
     ("[ ]", &[(Postgres, 3), (Duckdb, 2)]),
     ("~SERIAL", &[(Postgres, 3)]),
@@ -143,6 +146,9 @@ const SIGNS: &[Sign] = &[
     ("SQLITE_SEQUENCE", &[(Sqlite, 6)]),
     ("DEFAULT ( DATETIME (", &[(Sqlite, 4)]),
     ("STRFTIME (", &[(Sqlite, 3), (Duckdb, 1)]),
+    ("DATETIME ( '", &[(Sqlite, 4)]),
+    ("JULIANDAY (", &[(Sqlite, 5)]),
+    ("UNIXEPOCH (", &[(Sqlite, 5)]),
     ("RAISE (", &[(Sqlite, 4)]),
     ("GO", &[(Tsql, 5)]),
     ("[X]", &[(Tsql, 4)]),
@@ -202,7 +208,7 @@ const SIGNS: &[Sign] = &[
     ("TIMESTAMP_TRUNC", &[(Bigquery, 4)]),
     ("TIMESTAMP_SUB", &[(Bigquery, 4)]),
     ("COUNTIF", &[(Bigquery, 4), (Clickhouse, 4)]),
-    ("SETTINGS", &[(Clickhouse, 2)]),
+    ("SETTINGS _ =", &[(Clickhouse, 2)]),
     ("*MERGETREE", &[(Clickhouse, 9)]),
     ("LOWCARDINALITY", &[(Clickhouse, 9)]),
     ("NULLABLE (", &[(Clickhouse, 6)]),
@@ -294,13 +300,21 @@ const HEADERS: &[(&str, DialectKind)] = &[
 ];
 
 pub(super) fn dialect(text: &str) -> Option<DialectKind> {
-    dialects(text).0
+    dialects(text).clear
 }
 
-pub(super) fn dialects(text: &str) -> (Option<DialectKind>, Vec<DialectKind>) {
+pub(super) struct Scores {
+    pub(super) clear: Option<DialectKind>,
+    pub(super) all: Vec<(DialectKind, u32)>,
+}
+
+pub(super) fn dialects(text: &str) -> Scores {
     let Tokens { words, header } = Tokens::of(text);
     if header.is_some() {
-        return (header, Vec::new());
+        return Scores {
+            clear: header,
+            all: Vec::new(),
+        };
     }
     let mut scores: Vec<(DialectKind, u32)> = Vec::new();
     for (sign, points) in SIGNS {
@@ -319,8 +333,7 @@ pub(super) fn dialects(text: &str) -> (Option<DialectKind>, Vec<DialectKind>) {
     let next = scores.get(1).map_or(0, |(_, score)| *score);
     let clear = scores.first().filter(|(_, score)| *score > next);
     let clear = clear.map(|(dialect, _)| *dialect);
-    let all = scores.into_iter().map(|(dialect, _)| dialect).collect();
-    (clear, all)
+    Scores { clear, all: scores }
 }
 
 struct Tokens {
@@ -366,10 +379,14 @@ impl Words {
                 parts
                     .clone()
                     .zip(place + 1..)
-                    .all(|(part, at)| self.list.get(at).is_some_and(|word| word == part))
+                    .all(|(part, at)| self.list.get(at).is_some_and(|word| fits(word, part)))
             })
         })
     }
+}
+
+fn fits(word: &str, part: &str) -> bool {
+    word == part || (part == ANY_NAME && word.starts_with(is_word))
 }
 
 fn ends_a_name(word: &str) -> bool {
@@ -436,10 +453,13 @@ fn bracketed(before: &str, rest: &str) -> Option<usize> {
     {
         return None;
     }
-    let end = rest.find(']')?;
+    let end = rest.find([']', '\n'])?;
     let name = rest.get(1..end)?;
+    if !rest.get(end..)?.starts_with(']') {
+        return None;
+    }
     (name.starts_with(|first: char| first.is_alphabetic() || first == '_')
-        && !name.contains(['\'', '"', ',', '[', '\n', '(']))
+        && !name.contains(['\'', '"', ',', '[', '(']))
     .then_some(end + 1)
 }
 
@@ -463,7 +483,12 @@ impl Tokens {
             {
                 words.push(if owner == Sqlite { ".X" } else { "\\X" });
                 line()
-            } else if rest.starts_with("--") || (letter == '#' && stands_alone(before, "")) {
+            } else if letter == '#' && is_an_operator(rest) {
+                words.push("#>");
+                2
+            } else if rest.starts_with("--")
+                || (letter == '#' && (stands_alone(before, "") || may_be_an_operator(rest)))
+            {
                 let end = line();
                 let comment = rest.get(..end).unwrap_or_default();
                 headers.extend(

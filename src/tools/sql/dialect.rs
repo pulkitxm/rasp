@@ -5,10 +5,14 @@ use std::str::FromStr as _;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
+use self::syntax::Scores;
+use super::config;
 
+mod hash;
 mod misread;
 mod names;
 mod project;
@@ -18,11 +22,13 @@ mod syntax;
 mod tests;
 mod text;
 
-pub(super) use self::misread::misread;
+pub(super) use self::hash::hides_an_operator;
+pub(super) use self::misread::{Guess, misread};
 
 const MOST_NEIGHBOURS: usize = 200;
 const LARGEST_NEIGHBOUR: u64 = 64 * 1024;
 const MOST_FOLDERS: usize = 64;
+const MOST_FOLDERS_BESIDE: usize = 1000;
 const MOST_REASONS: usize = 2;
 const MOST_TRIES: usize = 4;
 const FOLDERS_WITHOUT_A_PROJECT: usize = 3;
@@ -63,14 +69,20 @@ pub(super) struct Choice {
 
 #[derive(Debug)]
 pub(super) struct Signs {
-    settled: bool,
+    names_a_database: bool,
+    is_of_a_project: bool,
+    drivers: Vec<DialectKind>,
+    pub(super) shown: Option<DialectKind>,
     pub(super) choices: Vec<Choice>,
 }
 
 impl Signs {
     pub(super) const fn none() -> Self {
         Self {
-            settled: true,
+            names_a_database: false,
+            is_of_a_project: true,
+            drivers: Vec::new(),
+            shown: None,
             choices: Vec::new(),
         }
     }
@@ -113,7 +125,7 @@ pub(super) fn configured() -> Option<DialectKind> {
     run().configured
 }
 
-const CONFIGS_OF_SQLFLUFF: [&str; 3] = ["pep8.ini", "tox.ini", "setup.cfg"];
+const CONFIGS_OF_SQLFLUFF: [&str; 5] = [".sqruff", ".sqlfluff", "pep8.ini", "tox.ini", "setup.cfg"];
 
 fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {
     let mut paths = CONFIGS_OF_SQLFLUFF.iter().map(|name| folder.join(name));
@@ -246,7 +258,7 @@ fn folder(path: &Path) -> Arc<Folder> {
             let folders = sql_files(&below).1;
             let found = folders.iter().filter(|folder| !is_foreign(folder));
             found
-                .take(MOST_FOLDERS)
+                .take(MOST_FOLDERS_BESIDE)
                 .flat_map(|folder| project::evidence(folder))
                 .collect()
         })),
@@ -352,6 +364,14 @@ impl Project {
         agreed(found.iter().filter(|known| fits(known)))
     }
 
+    fn drivers(&self) -> Vec<DialectKind> {
+        let is_a_driver = |known: &&Evidence| known.rank == Rank::Driver;
+        let mut found = self.evidence();
+        let found = found.find(|found| found.iter().any(|known| is_a_driver(&known)));
+        let found = found.into_iter().flatten().filter(is_a_driver);
+        found.map(|known| known.dialect).collect()
+    }
+
     fn because(&self, evidence: &Evidence) -> Choice {
         let source = evidence.source.strip_prefix(&self.top).ok();
         let source = source.filter(|source| !source.as_os_str().is_empty());
@@ -416,6 +436,11 @@ const COMMON: &[DialectKind] = &[
     DialectKind::Trino,
 ];
 
+fn are_kin(one: DialectKind, other: DialectKind) -> bool {
+    let mut kin = KIN.iter();
+    one == other || kin.any(|kin| kin.contains(&one) && kin.contains(&other))
+}
+
 pub(super) fn is_postgres_of_sqlc(file: &Path) -> bool {
     let (file, project) = place(file);
     let covers = |known: &Evidence| known.rank == Rank::Sqlc && known.covers(&file);
@@ -428,6 +453,62 @@ fn place(file: &Path) -> (PathBuf, Project) {
     let file = project::normal(dunce::simplified(&absolute));
     let project = Project::of(&file);
     (file, project)
+}
+
+const IGNORE_FILES: [&str; 2] = [".sqruffignore", ".sqlfluffignore"];
+
+pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -> Option<String> {
+    let files = files.iter().filter(|file| super::is_sql(file));
+    let files: Vec<_> = files.map(|name| (name, folder.join(name))).collect();
+    if files.is_empty() {
+        return None;
+    }
+    configure(dialect);
+    let (_, project) = place(&folder.join("a.sql"));
+    let folders: BTreeSet<_> = files
+        .iter()
+        .flat_map(|(_, file)| dunce::simplified(file).ancestors().skip(1))
+        .filter(|folder| folder.starts_with(&project.top))
+        .collect();
+    let ignored: Vec<_> = folders
+        .into_iter()
+        .flat_map(|folder| IGNORE_FILES.map(|name| project::config(&folder.join(name))))
+        .collect();
+    let settings: BTreeMap<_, _> = files
+        .iter()
+        .map(|(_, file)| (file.parent(), file))
+        .collect::<BTreeMap<_, _>>()
+        .into_par_iter()
+        .map(|(parent, file)| (parent, config::settings(file).ok()))
+        .collect();
+    let signs = files.par_iter().map(|(name, file)| {
+        let settings = settings.get(&file.parent()).and_then(Option::as_ref);
+        let is_set = settings.is_none_or(config::sets_dialect);
+        let signs = (!is_set).then(|| choices(file, ""));
+        let near = signs.as_ref().map(|signs| near(file, "", signs));
+        format!("{name} {} {signs:?} {near:?}\n", is_postgres_of_sqlc(file))
+    });
+    let signs: String = signs.collect();
+    let settings: Vec<_> = settings
+        .values()
+        .map(|settings| settings.as_ref().map(config::sorted))
+        .collect();
+    Some(format!("{ignored:?}\n{settings:?}\n{signs}"))
+}
+
+pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
+    let shown = signs.shown.filter(|_| signs.names_a_database);
+    shown.is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
+}
+
+pub(super) fn may_be_postgres(signs: &Signs) -> bool {
+    let first = signs.choices.first();
+    first.is_some_and(|first| first.dialect == DialectKind::Postgres)
+}
+
+pub(super) fn may_be_clickhouse(signs: &Signs) -> bool {
+    let mut choices = signs.choices.iter();
+    choices.any(|choice| choice.dialect == DialectKind::Clickhouse)
 }
 
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
@@ -446,8 +527,14 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
-    let is_known = signs.settled || signs.choices.iter().any(|sign| sign.sign == Sign::Proof);
-    let common = COMMON.iter().filter(move |_| !is_known).copied();
+    let may_be = |dialect: &DialectKind| {
+        let mut drivers = signs.drivers.iter();
+        signs.drivers.is_empty() || drivers.any(|driver| are_kin(*driver, *dialect))
+    };
+    let common = COMMON
+        .iter()
+        .filter(move |dialect| !signs.is_of_a_project && may_be(dialect))
+        .copied();
     kin.copied()
         .map(because(Sign::Syntax))
         .chain(common.map(because(Sign::Parser)))
@@ -509,7 +596,10 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         let choice = project.because(evidence);
         if evidence.rank.settles() {
             return Signs {
-                settled: true,
+                names_a_database: true,
+                is_of_a_project: true,
+                drivers: Vec::new(),
+                shown: Some(choice.dialect),
                 choices: vec![choice],
             };
         }
@@ -523,25 +613,41 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
             &format!("the name `{}`", on_one_line(&name)),
         )
     }));
-    let (clear, others) = syntax::dialects(text);
+    let names_a_database = !choices.is_empty();
+    let nearest = RANKS.iter().filter_map(|rank| {
+        let nearest = project.nearest(|known| known.rank == *rank)?;
+        Some(Choice {
+            sign: Sign::Driver,
+            ..project.because(nearest)
+        })
+    });
+    let nearest: Vec<_> = nearest.collect();
+    let named = choices.first().map(|choice| choice.dialect);
+    let Scores { clear, all } = syntax::dialects(text);
     let syntax = |dialect| of(dialect, Sign::Syntax, SYNTAX);
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| neighbours(&folder.votes));
+    let around = around.filter(|around| named.is_none_or(|named| are_kin(named, *around)));
     choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
-    choices.extend(RANKS.iter().filter_map(|rank| {
-        let hint = project.nearest(|known| known.rank == *rank)?;
-        Some(Choice {
-            sign: Sign::Driver,
-            ..project.because(hint)
-        })
-    }));
-    choices.extend(others.into_iter().map(syntax));
+    let of_the_project = nearest.first().map(|choice| choice.dialect);
+    let known = named.or(of_the_project);
+    let shown = named.or(around).or(of_the_project);
+    choices.extend(nearest);
+    let of_known = all
+        .iter()
+        .filter(|(dialect, _)| known.is_some_and(|known| are_kin(known, *dialect)));
+    let least = of_known.map(|(_, score)| *score).max().unwrap_or(0);
+    let others = all.iter().filter(|(_, score)| *score > least);
+    choices.extend(others.map(|(dialect, _)| syntax(*dialect)));
     let mut seen = BTreeSet::from([DialectKind::Ansi]);
     choices.retain(|choice| seen.insert(choice.dialect));
     choices.truncate(MOST_TRIES);
     Signs {
-        settled: false,
+        names_a_database,
+        is_of_a_project: known.is_some(),
+        drivers: project.drivers(),
+        shown,
         choices,
     }
 }
