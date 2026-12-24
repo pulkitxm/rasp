@@ -295,6 +295,17 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
     }
 }
 
+const GUESSED: [u32; 2] = [2086, 2223];
+
+pub(super) const LEFT_OUT: &str =
+    "SC2071 between variables, SC2086, SC2218, SC2223, SC2248, SC2317 to SC2320, SC2324 and SC2329";
+
+pub(super) fn is_guess(message: &str) -> bool {
+    GUESSED
+        .iter()
+        .any(|code| message.contains(&format!(" SC{code}:")))
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let scripts: Vec<PathBuf> = files
         .iter()

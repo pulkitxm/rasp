@@ -112,6 +112,27 @@ Measured the cache in 3ms`;
     the default is used. The output is the same either way, and if one tool
     crashes, the others still report their findings.
   </p>
+  <p>
+    Files are handed to the official tools many at a time, split over the CPU
+    cores: ktlint, mago, rustfmt, <code>dart format</code> and
+    google-java-format start once for a batch of files, not once for each. When
+    a batch runs past a <a href="/docs/configuration/#limits">limit</a>, its
+    files are tried again alone or in smaller batches, so the others keep their
+    result.
+    <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts
+    with <code>-XX:+UseSerialGC</code>, <code>-Xss4m</code> and, except for
+    ktlint runs of more than 100 files, <code>-XX:TieredStopAtLevel=1</code>.
+    Options you set in <code>JAVA_TOOL_OPTIONS</code>,{" "}
+    <code>JDK_JAVA_OPTIONS</code> or <code>_JAVA_OPTIONS</code> win.
+  </p>
+  <p>
+    To see where the time goes, set <code>RASP_TIMINGS</code> to a file. Each
+    run adds one JSON line for every official tool <code>rasp lint</code> uses
+    and one for every process it starts for a tool, with its name, its length
+    and its start in milliseconds since the first of them, its number of files
+    or arguments and its last argument:
+  </p>
+  <pre><code>RASP_TIMINGS=timings.jsonl rasp lint</code></pre>
   <p>The fastest file is one rasp never reads. Scope runs whenever you can:</p>
   <pre><code>{`rasp check --staged
 rasp check --changed main

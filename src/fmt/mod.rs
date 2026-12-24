@@ -1185,6 +1185,38 @@ fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>)
     (rest, groups)
 }
 
+enum LookedUp {
+    Known(FileOutcome),
+    Unknown(Passes, Option<crate::cache::Pending>),
+    Skipped,
+}
+
+fn look_up(
+    caches: &external_cache::Caches,
+    tool: crate::tools::Formatter,
+    path: &Path,
+    rel: &str,
+    mode: &Mode,
+) -> LookedUp {
+    let pending = match caches.lookup(tool, path, rel) {
+        external_cache::Cached::Known(Settled::Clean) => {
+            return LookedUp::Known(FileOutcome::Clean);
+        }
+        external_cache::Cached::Known(settled) => {
+            if let Some(text) = source(tool, path, rel) {
+                return LookedUp::Known(finish(path, rel, &text, &settled, mode));
+            }
+            None
+        }
+        external_cache::Cached::Miss(pending) => pending,
+    };
+    match source(tool, path, rel) {
+        Some(text) => LookedUp::Unknown(Passes::new(&text), pending),
+        None if !engine::skip_by_name(rel) => LookedUp::Known(FileOutcome::NotText(rel.to_owned())),
+        None => LookedUp::Skipped,
+    }
+}
+
 fn format_batch(
     tool: crate::tools::Formatter,
     files: &[(PathBuf, String, Kind)],
@@ -1194,27 +1226,20 @@ fn format_batch(
 ) -> Outcomes {
     let mut outcomes = Vec::new();
     let mut active = Vec::with_capacity(files.len());
-    for (path, rel, _) in files {
-        let pending = match caches.lookup(tool, path, rel) {
-            external_cache::Cached::Known(Settled::Clean) => {
-                outcomes.push((FileOutcome::Clean, None));
-                continue;
-            }
-            external_cache::Cached::Known(settled) => {
-                if let Some(text) = source(tool, path, rel) {
-                    outcomes.push((finish(path, rel, &text, &settled, mode), None));
-                    continue;
-                }
-                None
-            }
-            external_cache::Cached::Miss(pending) => pending,
-        };
-        match source(tool, path, rel) {
-            Some(text) => active.push((path, rel, Passes::new(&text), pending)),
-            None if !engine::skip_by_name(rel) => {
-                outcomes.push((FileOutcome::NotText(rel.clone()), None));
-            }
-            None => {}
+    let looked_up: Vec<_> = files
+        .par_iter()
+        .filter_map(
+            |(path, rel, _)| match look_up(caches, tool, path, rel, mode) {
+                LookedUp::Known(outcome) => Some(Err(outcome)),
+                LookedUp::Unknown(passes, pending) => Some(Ok((path, rel, passes, pending))),
+                LookedUp::Skipped => None,
+            },
+        )
+        .collect();
+    for file in looked_up {
+        match file {
+            Ok(file) => active.push(file),
+            Err(outcome) => outcomes.push((outcome, None)),
         }
     }
     while !active.is_empty() {
@@ -1224,7 +1249,7 @@ fn format_batch(
             .collect();
         let formatted = crate::tools::format_all(tool, &sources, config);
         let mut results = match formatted {
-            Ok(results) => results.into_iter(),
+            Ok(results) => results,
             Err(error) => {
                 outcomes.extend(
                     active
@@ -1234,21 +1259,28 @@ fn format_batch(
                 break;
             }
         };
-        let mut unsettled = Vec::new();
-        for (path, rel, mut passes, pending) in active {
-            let output = results
-                .next()
-                .unwrap_or_else(|| bail!("the formatter returned no result"));
-            match passes.step(output) {
-                Ok(Some(settled)) => {
-                    caches.store(tool, pending, &settled);
-                    outcomes.push((finish(path, rel, passes.original(), &settled, mode), None));
-                }
-                Ok(None) => unsettled.push((path, rel, passes, pending)),
-                Err(error) => outcomes.push((FileOutcome::external_error(rel, &error), None)),
+        results.resize_with(active.len(), || bail!("the formatter returned no result"));
+        let stepped: Vec<_> = active
+            .into_par_iter()
+            .zip(results)
+            .map(
+                |((path, rel, mut passes, pending), output)| match passes.step(output) {
+                    Ok(Some(settled)) => {
+                        caches.store(tool, pending, &settled);
+                        Err(finish(path, rel, passes.original(), &settled, mode))
+                    }
+                    Ok(None) => Ok((path, rel, passes, pending)),
+                    Err(error) => Err(FileOutcome::external_error(rel, &error)),
+                },
+            )
+            .collect();
+        active = Vec::new();
+        for file in stepped {
+            match file {
+                Ok(file) => active.push(file),
+                Err(outcome) => outcomes.push((outcome, None)),
             }
         }
-        active = unsettled;
     }
     outcomes
 }

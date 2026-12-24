@@ -61,6 +61,7 @@ mod skipped;
 mod slash;
 mod spell;
 mod style;
+mod timings;
 mod tools;
 mod workspaces;
 mod write;

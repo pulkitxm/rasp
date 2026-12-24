@@ -4,8 +4,10 @@ mod checkstyle_compat;
 mod checkstyle_config;
 pub(crate) mod dart;
 mod dart_fix;
+mod dart_format;
 mod docker;
 pub(crate) mod golang;
+mod include_stamps;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
@@ -20,6 +22,7 @@ pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
+pub(crate) mod rust_format;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
@@ -354,6 +357,7 @@ pub(crate) fn format(
 
 fn format_groups<K: Ord + Copy + Sync>(
     files: &[(&Path, &str)],
+    per_run: usize,
     group: impl Fn(&Path) -> Option<K>,
     format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>> + Sync,
 ) -> Result<Vec<Result<String>>> {
@@ -376,7 +380,7 @@ fn format_groups<K: Ord + Copy + Sync>(
         let parts: Vec<Vec<usize>> = large
             .into_iter()
             .map(|at| vec![at])
-            .chain((!small.is_empty()).then_some(small))
+            .chain(small.chunks(per_run.max(1)).map(<[usize]>::to_vec))
             .collect();
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         let runs = run_bounded(parts, cores, |members| {
@@ -418,12 +422,15 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 5] = [
+pub(crate) const BATCHED: [Formatter; 8] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
+    Formatter::Mago,
+    Formatter::Dart,
+    Formatter::Rustfmt,
 ];
 
 pub(crate) fn format_all(
@@ -438,6 +445,9 @@ pub(crate) fn format_all(
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
+        Formatter::Mago => Ok(php::format_all(files)),
+        Formatter::Dart => Ok(dart_format::format_all(files)),
+        Formatter::Rustfmt => Ok(rust_format::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -609,7 +619,10 @@ fn collect(
     }
     let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
-        run_linter(linter, root, config, &files, options, track)
+        let timer = crate::timings::Timer::start();
+        let linted = run_linter(linter, root, config, &files, options, track);
+        timer.engine(linter.tool(), files.len());
+        linted
     });
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
@@ -734,6 +747,13 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+fn why_stopped(error: anyhow::Error) -> Result<String> {
+    Ok(match error.downcast::<Crashed>() {
+        Ok(crashed) => crashed.0,
+        Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
+    })
+}
+
 fn lint_batches(
     tool: &'static str,
     root: &Path,
@@ -741,14 +761,10 @@ fn lint_batches(
     check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
 ) -> Result<lint_cache::Linted> {
     let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let reason = match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.0,
-            Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
-        };
         Ok(FileFailure {
             tool,
             path: rel.clone(),
-            reason,
+            reason: why_stopped(error)?,
         })
     };
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
@@ -810,7 +826,7 @@ fn run_linter(
         Linter::Govet => return golang::lint(root, files, options.online),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
-        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Ktlint => return kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),

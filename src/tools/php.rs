@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
+use rayon::prelude::*;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -109,12 +110,13 @@ fn project_php(dir: &Path) -> Option<String> {
     })
 }
 
+fn has_config(dir: &Path) -> bool {
+    dir.ancestors()
+        .any(|dir| CONFIG_NAMES.iter().any(|name| dir.join(name).is_file()))
+}
+
 fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
-    let configured = std::env::var_os("MAGO_PHP_VERSION").is_some()
-        || dir
-            .ancestors()
-            .any(|dir| CONFIG_NAMES.iter().any(|name| dir.join(name).is_file()));
-    if configured {
+    if std::env::var_os("MAGO_PHP_VERSION").is_some() || has_config(dir) {
         return Vec::new();
     }
     project_php(dir)
@@ -159,6 +161,105 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         bail!("{}", super::reason(&output));
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+const BATCH: usize = 256;
+
+const CANARY: (&str, &str) = ("canary.php", "<?php\n$a=1;");
+
+pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
+    let mut groups: BTreeMap<Option<Vec<String>>, Vec<usize>> = BTreeMap::new();
+    let mut known: HashMap<&Path, Option<Vec<String>>> = HashMap::new();
+    for (at, (path, _)) in files.iter().enumerate() {
+        let dir = path.parent().unwrap_or_else(|| Path::new("."));
+        let version = known.entry(dir).or_insert_with(|| {
+            let dir = std::path::absolute(dir).ok()?;
+            (!has_config(&dir)).then(|| version_args(&dir, Some(OLDEST_PHP)))
+        });
+        groups.entry(version.clone()).or_default().push(at);
+    }
+    let mut results: Vec<(usize, Result<String>)> = groups
+        .par_iter()
+        .flat_map(|(version, members)| {
+            members.par_chunks(BATCH).flat_map(move |members| {
+                let sources: Vec<(&Path, &str)> = members
+                    .iter()
+                    .filter_map(|at| files.get(*at).copied())
+                    .collect();
+                let mut formatted = match version {
+                    Some(version) if sources.len() > 1 => {
+                        format_together(&sources, version).unwrap_or_default()
+                    }
+                    _ => Vec::new(),
+                };
+                formatted.resize(members.len(), None);
+                members
+                    .par_iter()
+                    .zip(sources)
+                    .zip(formatted)
+                    .map(|((at, (path, text)), formatted)| {
+                        let alone = || {
+                            if text.is_empty() {
+                                return Ok(String::new());
+                            }
+                            format(path, text)
+                        };
+                        (*at, formatted.map_or_else(alone, Ok))
+                    })
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    results.sort_unstable_by_key(|(at, _)| *at);
+    results.into_iter().map(|(_, result)| result).collect()
+}
+
+fn format_together(files: &[(&Path, &str)], version: &[String]) -> Result<Vec<Option<String>>> {
+    let dir = tempfile::tempdir()?;
+    let target = |at: usize| dir.path().join(format!("{at}.php"));
+    let canary = dir.path().join(CANARY.0);
+    std::fs::write(&canary, CANARY.1)?;
+    for (at, (_, text)) in files.iter().enumerate() {
+        std::fs::write(target(at), text)?;
+    }
+    let mut args = version.to_vec();
+    args.extend(["fmt", "."].map(str::to_owned));
+    let output = super::run_tool_with(
+        &MAGO,
+        &args,
+        &[("MAGO_LOG", Path::new("error"))],
+        None,
+        Some(dir.path()),
+        crate::child::Limits::per_batch(files.len()),
+    )?;
+    let said = String::from_utf8_lossy(&output.stderr);
+    let errors: Vec<&str> = said
+        .lines()
+        .filter(|line| line.starts_with("ERROR"))
+        .collect();
+    let broken: Vec<usize> = errors.iter().filter_map(|line| broken_file(line)).collect();
+    if broken.len() < errors.len()
+        || output.status.success() != errors.is_empty()
+        || std::fs::read_to_string(&canary)? == CANARY.1
+    {
+        bail!("{}", super::reason(&output));
+    }
+    files
+        .iter()
+        .enumerate()
+        .map(|(at, (_, text))| {
+            if text.is_empty() || broken.contains(&at) {
+                return Ok(None);
+            }
+            Ok(Some(std::fs::read_to_string(target(at))?))
+        })
+        .collect()
+}
+
+fn broken_file(error: &str) -> Option<usize> {
+    let (_, name) = error.split_once(" file '")?;
+    let (name, _) = name.split_once(".php'")?;
+    name.parse().ok()
 }
 
 #[derive(Deserialize)]

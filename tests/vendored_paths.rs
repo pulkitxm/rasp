@@ -4,12 +4,15 @@ use std::process::Command;
 const UNFORMATTED_JSON: &str = "{\"a\":1,\n\"b\":[1,2]}\n";
 const UNFORMATTED_PY: &str = "x = [1,2,\n  3]\n";
 
-const VENDORED: [&str; 5] = [
+const VENDORED: [&str; 8] = [
     "vendor/lib/data.json",
     "ios/Vendor/simde/data.json",
     "third_party/zlib/data.json",
     "third-party/fmt/data.json",
     "src/external/data.json",
+    "3rdparty/zlib/data.json",
+    "src/ThirdParty/zlib/data.json",
+    "thirdparty/zlib/data.json",
 ];
 
 fn project(config: Option<&str>) -> tempfile::TempDir {

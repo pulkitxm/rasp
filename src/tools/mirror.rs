@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::Result;
 
-const ARGS_BYTES: usize = if cfg!(windows) { 24_000 } else { 512_000 };
+pub(super) const ARGS_BYTES: usize = if cfg!(windows) { 24_000 } else { 512_000 };
 
 pub(crate) struct Mirror {
     dir: tempfile::TempDir,

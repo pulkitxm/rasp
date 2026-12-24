@@ -56,8 +56,29 @@ pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
     "bower_components",
 ];
 
-pub(crate) const VENDORED: &[&str] =
-    &["vendor", "Vendor", "third_party", "third-party", "external"];
+pub(crate) const VENDORED: &[&str] = &[
+    "vendor",
+    "Vendor",
+    "external",
+    "thirdparty",
+    "third_party",
+    "third-party",
+    "thirdParty",
+    "third_Party",
+    "third-Party",
+    "Thirdparty",
+    "Third_party",
+    "Third-party",
+    "ThirdParty",
+    "Third_Party",
+    "Third-Party",
+    "3rdparty",
+    "3rd_party",
+    "3rd-party",
+    "3rdParty",
+    "3rd_Party",
+    "3rd-Party",
+];
 
 const SKIPPED_NAMES: &[&str] = &[
     "package-lock.json",

@@ -55,7 +55,7 @@ pub(crate) fn available() -> bool {
     dart().is_some()
 }
 
-fn run(
+pub(super) fn run(
     args: &[&str],
     stdin: Option<&str>,
     dir: &Path,
@@ -94,7 +94,7 @@ fn lower_bound(constraint: &str) -> Option<String> {
     Some(format!("{major}.{minor}"))
 }
 
-fn language_version(path: &Path) -> Option<String> {
+pub(super) fn language_version(path: &Path) -> Option<String> {
     let path = std::path::absolute(path).ok()?;
     let resolved = |dir: &Path| dir.join(".dart_tool/package_config.json").is_file();
     if path.ancestors().skip(1).any(resolved) {

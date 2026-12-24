@@ -354,12 +354,13 @@ todo-comments = "error"`}</code></pre>
     </dt>
     <dd>
       Whether to check, format and lint vendored code: folders named{" "}
-      <code>vendor</code>, <code>Vendor</code>, <code>third_party</code>,{" "}
-      <code>third-party</code> or <code>external</code>, at any depth. It
-      defaults to <code>false</code>, so they are skipped, as GitHub's linguist
-      does. A path you pass on the command line is still checked, and so is a
-      folder whose Java or Kotlin files declare it as their package, such as{" "}
-      <code>org/acme/external</code>.
+      <code>vendor</code>, <code>Vendor</code>, <code>external</code>, or a
+      spelling of <code>third_party</code> or <code>3rdparty</code> with or
+      without <code>-</code> or <code>_</code> between the words, at any depth.
+      It defaults to <code>false</code>, so they are skipped, as GitHub's
+      linguist does. A path you pass on the command line is still checked, and
+      so is a folder whose Java or Kotlin files declare it as their package,
+      such as <code>org/acme/external</code>.
     </dd>
   </dl>
   <table>
@@ -440,10 +441,17 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     goes on; a skip does not fail <code>--check</code>. In{" "}
     <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
     run is incomplete, and a linter that checks a batch runs the batch's other
-    files again, the Java linters by halving the batch until the file is found.
-    A Dockerfile that crashes hadolint is listed the same way. When rasp itself
-    is interrupted or terminated, it stops these processes and their children
-    first.
+    files again, the Java linters and ktlint by halving the batch until the file
+    is found. A Dockerfile that crashes hadolint is listed the same way. When
+    rasp itself is interrupted or terminated, it stops these processes and their
+    children first.
+  </p>
+  <p>
+    A workflow whose <code>run</code> script takes ShellCheck past a limit under
+    actionlint is linted once more without following the data flow, which is
+    what grows without bound, and without ShellCheck when that does not end
+    either. The file is still listed under <code>failed</code>, with the rules
+    that were left out.
   </p>
   <dl>
     <dt>
@@ -452,9 +460,9 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     <dd>
       Seconds a tool may run per file. A tool that checks a batch of files gets
       that many seconds for each file in the batch. The Java and Kotlin tools,
-      buf and terraform share the time of a batch instead: one{" "}
-      <code>timeout</code> and a 64th of it for each file. Default{" "}
-      <code>120</code>; <code>0</code> turns the limit off.
+      rustfmt, <code>dart format</code>, mago, buf and terraform share the time
+      of a batch instead: one <code>timeout</code> and a 64th of it for each
+      file. Default <code>120</code>; <code>0</code> turns the limit off.
     </dd>
     <dt>
       <code>memory</code>

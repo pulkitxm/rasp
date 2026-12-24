@@ -288,7 +288,10 @@ pub(crate) fn output(
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
-        match attempt(command, stdin, limits, slot, &tool)? {
+        let timer = crate::timings::Timer::start();
+        let run = attempt(command, stdin, limits, slot, &tool)?;
+        timer.tool(&tool, command);
+        match run {
             Ok(output) => return Ok(output),
             Err(End::Crowded(rss)) => needed = needed.max(rss),
             Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
@@ -621,6 +624,15 @@ fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
     }
     drop(running);
     fitting
+}
+
+pub(crate) fn fitting_at_once(tool: &str) -> usize {
+    let least = if tool == "java" { LEAST_JAVA } else { LEAST };
+    budget().map_or(usize::MAX, |budget| {
+        usize::try_from(budget.div_euclid(least))
+            .unwrap_or(usize::MAX)
+            .max(1)
+    })
 }
 
 fn fits(
