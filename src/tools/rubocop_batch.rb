@@ -82,10 +82,10 @@ end
 
 request['files'].each do |path, text, folder, name|
   turn.synchronize { started = now.call }
-  SourceOnly.unparsed = nil
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
+  SourceOnly.unparsed = nil
   arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
   directory = File.absolute_path(File.dirname(path))
   refusal, status = Dir.chdir(folder) do
