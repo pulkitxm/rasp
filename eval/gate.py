@@ -26,6 +26,7 @@ COMPARED = {
 EXAMPLES = 5
 WHY = ("issue", "reason")
 STARTS = 0.8
+AGAIN = " (second run)"
 
 
 def load(path=GATE):
@@ -110,65 +111,97 @@ def compare(path, baseline, candidate):
 
 
 def matches(known, name, failure, message):
+    command = failure.get("command", "")
     return (
         known.get("repo", name) == name
-        and all(
-            known.get(key) == failure.get(key) for key in ("class", "command", "rule")
-        )
+        and name in known.get("repos", [name])
+        and all(known.get(key) == failure.get(key) for key in ("class", "rule"))
+        and known.get("command") in (command, command.removesuffix(AGAIN))
         and known.get("message", "") in message
+        and (
+            "files" not in known or any(names(file, message) for file in known["files"])
+        )
     )
 
 
-def split(known, name, failure):
-    messages = failure.get("messages") or [""]
-    parts = {}
-    for message in messages:
+def names(file, message):
+    return f" {file}: " in f" {message}"
+
+
+def parts(known, name, failure):
+    groups = {}
+    for message in failure.get("messages") or [""]:
         index = next(
             (
-                i
-                for i, entry in enumerate(known)
+                index
+                for index, entry in enumerate(known)
                 if matches(entry, name, failure, message)
             ),
             None,
         )
-        parts.setdefault(index, []).append(message)
-    if len(parts) == 1:
-        return [(*parts, failure)]
+        groups.setdefault(index, []).append(message)
+    if len(groups) == 1:
+        return [(index, failure) for index in groups]
     return [
-        (index, {**failure, "messages": part, "detail": "; ".join(part)[:300]})
-        for index, part in parts.items()
+        (index, {**failure, "messages": messages, "detail": "; ".join(messages)})
+        for index, messages in groups.items()
+    ]
+
+
+def read_again(entry, failures):
+    messages = [message for row in failures for message in row.get("messages", [])]
+    return [
+        file
+        for file in entry.get("files", [])
+        if not any(names(file, message) for message in messages)
     ]
 
 
 def judge(results, known, planned):
     swept = {result["name"]: result["failures"] for result in results}
-    new, expected, used = [], [], set()
+    new, expected, used = [], [], {}
     for name in planned:
         failures = swept.get(
             name, [{"class": "no result", "command": "gate", "detail": "did not run"}]
         )
-        parts = (part for failure in failures for part in split(known, name, failure))
-        for index, failure in parts:
+        split = [part for failure in failures for part in parts(known, name, failure)]
+        for index, failure in split:
             row = {"repo": name, **failure}
             if index is None:
                 new.append(row)
             else:
-                used.add(index)
+                used.setdefault(index, []).append(failure)
                 entry = known[index]
                 expected.append(
                     {**row, **{key: entry[key] for key in WHY if key in entry}}
                 )
     gone = [entry for index, entry in enumerate(known) if index not in used]
+    for index, failures in used.items():
+        if files := read_again(known[index], failures):
+            gone.append({**known[index], "files": files})
     return {
         "repos": len(planned),
         "new": new,
         "known": expected,
-        "gone": [entry for entry in gone if entry.get("repo") in (None, *planned)],
+        "gone": [entry for entry in gone if concerns(entry, planned)],
     }
+
+
+def concerns(entry, planned):
+    repos = entry.get("repos", [entry.get("repo")])
+    return repos == [None] or any(name in planned for name in repos)
+
+
+def place(entry):
+    return ", ".join(entry.get("repos", [entry.get("repo", "every repo")]))
 
 
 def why(entry):
     return f"#{entry['issue']}" if "issue" in entry else entry["reason"]
+
+
+def listed(entry):
+    return "".join(f"\n  - {file}" for file in entry.get("files", []))
 
 
 def cell(text):
@@ -199,7 +232,7 @@ def markdown(verdict):
         lines += ["", "Known failures that no longer happen, to remove from the list:"]
         for entry in verdict["gone"]:
             lines.append(
-                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, {why(entry)}"
+                f"- {place(entry)}: {entry['class']} in `{entry['command']}`, {why(entry)}{listed(entry)}"
             )
     return "\n".join(lines) + "\n"
 
