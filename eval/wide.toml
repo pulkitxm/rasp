@@ -293,6 +293,20 @@ reason = "the .inl files hold only array values, and the files that include them
 issue = 794
 
 [[known]]
+repo = "microsoft/PowerToys"
+class = "tool failure"
+command = "lint"
+reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs more than the limit of 120 s"
+issue = 794
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "tool failure"
+command = "lint (second run)"
+reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs more than the limit of 120 s"
+issue = 794
+
+[[known]]
 repo = "mudler/LocalAI"
 class = "tool failure"
 command = "lint"
@@ -598,4 +612,60 @@ repo = "vitejs/vite"
 class = "tool failure"
 command = "lint (second run)"
 reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 8 files that lost an error"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 4 files that lost an error"
+issue = 794
+
+[[known]]
+repo = "moby/moby"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 10 files that lost an error"
+issue = 794
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts both files that lost an error"
+issue = 794
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; of the 49 files that lost an error protoc 35.1 accepts 41, 2 keep the error for their missing import, and 6 need edition 2026, which protoc 35.1 cannot read"
+issue = 794
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 30 files that lost an error"
+issue = 794
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project; of the 55 files that lost an error protoc 35.1 accepts 54, and the other keeps the error for its missing import"
 issue = 794

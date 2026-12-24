@@ -11,7 +11,7 @@ use anyhow::{Result, bail};
 use twox_hash::XxHash3_128;
 
 use super::managed::{Archive, Asset, Tool};
-use super::tidy_sources::{Includers, Utf8Views, cleaned, unknown_to_clang, utf16_sources};
+use super::tidy_sources::{Includers, Utf8Views, cleaned, opened, unknown_to_clang, utf16_sources};
 use super::tool_key::Key;
 use super::{Found, run_bounded, run_tool};
 use crate::cache::{Lookup, ResultCache};
@@ -990,7 +990,7 @@ fn listing(database: &Path) -> Listing {
 }
 
 fn printed_path(folders: &[PathBuf], printed: &str) -> PathBuf {
-    let mut places = folders.iter().map(|folder| cleaned(&folder.join(printed)));
+    let mut places = folders.iter().map(|folder| opened(&folder.join(printed)));
     let first = places.next().unwrap_or_else(|| PathBuf::from(printed));
     if first.is_file() {
         return first;
