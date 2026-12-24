@@ -388,8 +388,16 @@ fn evaluate(
     effective: &Effective,
     tree: &crate::config::Tree,
 ) -> Result<Evaluated> {
-    let files = engines::Files::collect(root, paths, effective.ignore_patterns.clone(), tree)?;
-    let collected = engines::run(root, paths, &files, effective);
+    let project = tree.home(root)?;
+    let ignored = engines::ignored(effective, &project.config);
+    let files = engines::Files::collect(root, paths, ignored, tree)?;
+    let mut collected = engines::run(root, paths, &files, effective);
+    collected.diagnostics.retain(|found| {
+        let path = root.join(&found.path);
+        !path
+            .parent()
+            .is_some_and(|dir| tree.home(dir).is_ok_and(|home| home.excludes(&path)))
+    });
     let all = findings(root, collected.diagnostics, effective);
     let size = kloc(&files.all);
     let counted: Vec<score::Counted<'_>> = all

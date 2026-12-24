@@ -623,3 +623,85 @@ fn a_cached_answer_belongs_to_one_config() {
         );
     }
 }
+
+#[test]
+fn doctor_reads_the_excludes_of_every_config_and_still_finds_hidden_files() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"gen\"]\n"),
+        ("gen/g.ts", "debugger;\n"),
+        ("src/a.ts", "debugger;\n"),
+        (".storybook/m.js", "debugger;\n"),
+        (".eslintignore", "old/\n"),
+        ("old/o.js", "debugger;\n"),
+        ("web/rasp.toml", "[files]\nexclude = [\"made/**\"]\n"),
+        ("web/made/m.ts", "debugger;\n"),
+        ("web/w.ts", "debugger;\n"),
+    ]);
+    let run = repo.rasp("", &["doctor", "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+    let text = report.to_string();
+    for shown in ["src/a.ts", ".storybook/m.js", "web/w.ts"] {
+        assert!(text.contains(shown), "{shown}: {text}");
+    }
+    for hidden in ["gen/g.ts", "old/o.js", "web/made/m.ts"] {
+        assert!(!text.contains(hidden), "{hidden}: {text}");
+    }
+}
+
+#[test]
+fn standard_input_with_a_parent_folder_in_its_path_uses_the_config_of_that_file() {
+    let repo = Repo::new(&[
+        ("app/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("app/a.ts", "let a = 1;\n"),
+        ("lib/a.ts", "let a  = \"1\"\n"),
+    ]);
+    for (dir, path) in [("app", "../lib/a.ts"), ("", "app/../lib/a.ts")] {
+        for flag in ["--stdin-filepath", "--stdin-filename"] {
+            let run = repo.rasp_with(dir, &["fmt", flag, path], "let a  = \"1\"\n", |_| {});
+            assert_eq!(run.stdout, "let a = \"1\";\n", "{dir} {path} {flag}");
+        }
+    }
+}
+
+#[test]
+fn noqa_comments_stay_out_of_the_files_a_package_excludes() {
+    let source = "import os\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", "[lint.python]\nselect = [\"F\"]\n"),
+        ("a.py", source),
+        ("py/rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        ("py/b.py", source),
+        ("py/gen/m.py", source),
+    ]);
+    let run = repo.rasp("", &["lint", "--add-noqa"]);
+    let read = |path: &str| std::fs::read_to_string(repo.root.join(path)).unwrap();
+    assert_eq!(read("py/gen/m.py"), source, "{}", run.both());
+    for path in ["a.py", "py/b.py"] {
+        assert!(read(path).contains("noqa: F401"), "{path}: {}", run.both());
+    }
+}
+
+#[test]
+fn an_option_value_that_is_also_a_folder_stays_an_option_value() {
+    let repo = Repo::new(&[
+        ("F/rasp.toml", "[lint.python]\nselect = [\"E\"]\n"),
+        ("F/m.py", "import os\n"),
+        ("a.py", "x = 1\n"),
+    ]);
+    for args in [["--select", "F", "F"], ["F", "--select", "F"]] {
+        let run = repo.rasp("", &["lint", args[0], args[1], args[2]]);
+        assert_eq!(run.code, Some(1), "{}", run.both());
+        assert!(run.both().contains("F401"), "{}", run.both());
+    }
+}
+
+#[test]
+fn a_broken_config_below_an_excluded_folder_name_is_never_read() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"fixtures\"]\n"),
+        ("fixtures/bad/rasp.toml", "bogus = 1\n"),
+        ("fixtures/bad/a.ts", "export const a = 1;\n"),
+    ]);
+    let run = repo.rasp("", &["check"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}

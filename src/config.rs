@@ -571,7 +571,14 @@ impl Tree {
     }
 
     fn skips(&self, dir: &Path, file: &Path, above: Option<&Home>) -> bool {
-        self.inside(dir) && above.is_some_and(|home| home.excludes(dir) || home.excludes(file))
+        self.inside(dir)
+            && above.is_some_and(|home| {
+                home.excludes(file)
+                    || dir
+                        .ancestors()
+                        .take_while(|folder| self.inside(folder))
+                        .any(|folder| home.excludes(folder))
+            })
     }
 
     fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {

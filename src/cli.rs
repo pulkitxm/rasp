@@ -904,7 +904,9 @@ fn subject(rest: &[OsString], cwd: &Path) -> Option<PathBuf> {
             path = path.or_else(|| named(rest, cwd).pop());
         }
     }
-    let dir = cwd.join(path?).parent()?.to_path_buf();
+    let dir = engine::without_parents(&cwd.join(path?))
+        .parent()?
+        .to_path_buf();
     Some(dir.canonicalize().unwrap_or(dir))
 }
 
@@ -2407,12 +2409,13 @@ fn ruff_runs(
     files: &[PathBuf],
     prepared: &Prepared,
 ) -> Result<Vec<python::Invocation>> {
-    if invocation.stdin || invocation.range.is_some() || invocation.standalone {
+    if invocation.stdin || invocation.range.is_some() || invocation.one_config {
         return Ok(vec![invocation]);
     }
     let Some(homes) = ruff_homes(&prepared.tree, &prepared.root, files)? else {
         return Ok(vec![invocation]);
     };
+    let options = python::without_files(mode, &invocation);
     homes
         .into_iter()
         .map(|(home, files)| {
@@ -2422,17 +2425,7 @@ fn ruff_runs(
                 &prepared.scope,
                 &prepared.ruff_args,
             )?;
-            let mut args: Vec<OsString> = invocation
-                .user_args
-                .iter()
-                .filter(|arg| {
-                    !invocation
-                        .files
-                        .iter()
-                        .any(|file| file.as_os_str() == arg.as_os_str())
-                })
-                .cloned()
-                .collect();
+            let mut args = options.clone();
             if !args.iter().any(|arg| arg == "--force-exclude") {
                 args.push("--force-exclude".into());
             }
@@ -2450,7 +2443,7 @@ fn splits(setup: &Setup, found: &Scan, ruff: Option<&python::Invocation>) -> Res
 }
 
 fn ruff_files(invocation: &python::Invocation) -> Vec<PathBuf> {
-    if invocation.stdin || invocation.standalone {
+    if invocation.stdin || invocation.one_config {
         return Vec::new();
     }
     python::resolved(invocation).unwrap_or_default()
@@ -2885,7 +2878,7 @@ fn format_stdin(
             return Ok(0);
         }
     };
-    let absolute = std::env::current_dir()?.join(path);
+    let absolute = engine::without_parents(&std::env::current_dir()?.join(path));
     let rel = engine::relative(root, &absolute);
     let ignored = resolver.ignored(&absolute)
         || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
