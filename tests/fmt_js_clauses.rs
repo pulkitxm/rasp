@@ -2824,3 +2824,51 @@ fn a_comment_around_the_end_of_a_type_assertion_settles() {
         "x = <\n  T // k1\n>// k2\na;\n",
     );
 }
+
+#[test]
+fn a_comment_of_several_lines_stays_in_front_of_the_dot() {
+    for (source, expected) in [
+        (
+            "x = ((a // a\n .l as P) // b\n /* c\n */.e as P);\n",
+            "x = (\n  a // a\n  .l as P\n) // b\n  /* c\n   */\n  .e as P;\n",
+        ),
+        (
+            "x = (a as D) // b\n /* c\n */.b satisfies C;\n",
+            "x = (\n  a as D\n) // b\n  /* c\n   */\n  .b satisfies C;\n",
+        ),
+        (
+            "x = a // b\n /* c\n */?.b as C;\n",
+            "x =\n  a // b\n    /* c\n     */\n    ?.b as C;\n",
+        ),
+        (
+            "type T = A // b\n /* c\n */ .B extends C ? 1 : 2;\n",
+            "type T =\n  A // b\n  /* c\n   */ .B extends C\n    ? 1\n    : 2;\n",
+        ),
+        (
+            "type T = typeof a // b\n /* c\n */ .b extends C ? 1 : 2;\n",
+            "type T =\n  typeof a // b\n  /* c\n   */ .b extends C\n    ? 1\n    : 2;\n",
+        ),
+    ] {
+        assert_formats_to("input.ts", source, expected);
+    }
+}
+
+#[test]
+fn the_comments_around_the_parentheses_of_a_method_keep_their_order() {
+    assert_matches_prettier(
+        "input.ts",
+        "class c {\n  a\n  /* one */\n  ()\n  /* two */\n  {}\n}\n",
+    );
+    for (source, expected) in [
+        (
+            "class c {\n  a\n  /* one */\n  /* two */\n  (): void\n  /* three */\n  {}\n}\n",
+            "class c {\n  a /* one */ /* two */(): void /* three */ {}\n}\n",
+        ),
+        (
+            "class c {\n  a\n  /* one */\n  // two\n  ()\n  // three\n  { b(); }\n}\n",
+            "class c {\n  a() /* one */\n  {\n    // two\n    // three\n    b();\n  }\n}\n",
+        ),
+    ] {
+        assert_formats_to("input.ts", source, expected);
+    }
+}

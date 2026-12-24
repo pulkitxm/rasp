@@ -50,6 +50,17 @@ fn write_boundary_after_object(object: Span, f: &mut JsFormatter<'_, '_>) {
     }
 }
 
+/// Whether the pending comments go in front of the `.`.
+/// TypeScript refuses `a./* c` + a line break + `*/ b as T`, so one of several lines never goes behind it.
+fn keeps_comments_before_operator(property_start: u32, f: &JsFormatter<'_, '_>) -> bool {
+    let comments = f.comments();
+    comments.has_leading_own_line_comment(property_start)
+        || comments
+            .comments_before(property_start)
+            .iter()
+            .any(|comment| comment.is_multiline_block())
+}
+
 /// Writes `a.b` or `a.#b`.
 fn write_non_computed_member<'b, 'a, P: GetSpan>(
     object: AstNode<'b, 'a, Expression<'a>>,
@@ -88,7 +99,7 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
                 [group(&indent(&format_args!(
                     soft_line_break(),
                     &format_with(|f| {
-                        if f.comments().has_leading_own_line_comment(property_start) {
+                        if keeps_comments_before_operator(property_start, f) {
                             let comments = f.context().comments().comments_before(property_start);
                             write!(
                                 f,
@@ -139,7 +150,7 @@ fn layout<'a>(
     object_is_cast_target: bool,
     f: &JsFormatter<'_, 'a>,
 ) -> StaticMemberLayout {
-    if f.comments().has_leading_own_line_comment(property_start) {
+    if keeps_comments_before_operator(property_start, f) {
         return StaticMemberLayout::BreakAfterObject;
     }
 

@@ -1878,9 +1878,20 @@ fn is_leftmost_intrinsic_in_type_alias(reference: &AstNode<'_, '_, TSTypeReferen
     }
 }
 
+/// TypeScript refuses `A./* c` + a line break + `*/ B extends C`, so a comment of several lines stays in front of the `.`.
+fn write_comments_before_dot(right_start: u32, f: &mut JsFormatter<'_, '_>) {
+    let comments = f.context().comments().comments_before(right_start);
+    if comments.iter().any(|comment| comment.is_multiline_block()) {
+        write!(f, FormatLeadingComments::Comments(comments));
+    }
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSQualifiedName<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [self.left(), ".", self.right()]);
+        let right = self.right();
+        write!(f, self.left());
+        write_comments_before_dot(right.span().start, f);
+        write!(f, [".", right]);
     }
 }
 
