@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -118,6 +117,8 @@ fn an_edit_of_an_inherited_config_is_seen_in_the_home_folder() {
 #[cfg(unix)]
 #[test]
 fn folders_that_link_to_themselves_do_not_hang_the_cache() {
+    use std::fmt::Write as _;
+
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(base.join(".git")).unwrap();

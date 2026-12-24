@@ -531,13 +531,17 @@ impl<'a, 'l, 's> LineJoiner<'a, 'l, 's> {
         } else if is_wrappable_record_l_brace(last) {
             return self.merge_record(index, limit);
         } else {
-            let is_record =
-                line.first
-                    .is_one_of((Kind::KwClass, Kind::KwEnum, Kind::KwStruct, Kind::KwUnion));
-            let is_empty = next_line.first.is(Kind::RBrace);
-            (line.in_pp_directive.get() || !is_record)
+            let is_record = !line.in_pp_directive.get()
+                && !line.first.is_none_of((
+                    Kind::KwClass,
+                    Kind::KwEnum,
+                    Kind::KwStruct,
+                    Kind::KwUnion,
+                ));
+            let splits_empty = style.brace_wrapping.split_empty_function;
+            !is_record
                 && (!style.brace_wrapping.after_function
-                    || (is_empty && !style.brace_wrapping.split_empty_function))
+                    || (next_line.first.is(Kind::RBrace) && !splits_empty))
         };
         if should_merge {
             self.merge_simple_block(index, limit)
