@@ -260,6 +260,57 @@ const PHP_CONFIGS: &[(&str, Files)] = &[
         )],
     ),
     (
+        "a list of configs that share one",
+        &[
+            (
+                "mago.toml",
+                "extends = [\"one.toml\", \"two\"]\n[formatter]\nprint-width = 90\n",
+            ),
+            (
+                "one.toml",
+                "extends = \"common.json\"\n[formatter]\ntab-width = 2\nexcludes = [\"extra\"]\n",
+            ),
+            (
+                "two/mago.yaml",
+                "formatter:\n  tab-width: 3\n  excludes: [mixed]\n",
+            ),
+            ("common.json", "{\"formatter\": {\"use-tabs\": true}}\n"),
+        ],
+    ),
+    (
+        "two configs that extend the same one",
+        &[
+            ("mago.toml", "extends = [\"one.toml\", \"two.toml\"]\n"),
+            (
+                "one.toml",
+                "extends = \"common.toml\"\n[formatter]\ntab-width = 2\n",
+            ),
+            (
+                "two.toml",
+                "extends = \"common.toml\"\n[formatter]\nprint-width = 60\n",
+            ),
+            ("common.toml", "[formatter]\nuse-tabs = true\n"),
+        ],
+    ),
+    (
+        "a config that extends itself",
+        &[("mago.toml", "extends = \"mago.toml\"\n")],
+    ),
+    (
+        "folders that are only read",
+        &[(
+            "mago.toml",
+            "[source]\npaths = [\"src\"]\nincludes = [\"extra\"]\n",
+        )],
+    ),
+    (
+        "another workspace",
+        &[(
+            "mago.toml",
+            "[source]\nworkspace = \"src\"\nexcludes = [\"helpers.php\"]\n[formatter]\ntab-width = 7\n",
+        )],
+    ),
+    (
         "short tags switched off",
         &[("mago.toml", "[parser]\nenable-short-tags = false\n")],
     ),
@@ -303,56 +354,119 @@ fn php_files(root: &Path) -> BTreeMap<PathBuf, String> {
     files
 }
 
-#[test]
-fn php_configs_match_mago() {
-    let Some(mago) = official("RASP_PARITY_MAGO", "mago") else {
-        return;
-    };
+fn php_layout(
+    mago: &Path,
+    name: &str,
+    config: Files,
+    shared: Files,
+    variables: &[(&str, &str)],
+) -> String {
+    let files = [PHP_TREE, config].concat();
     let home = tempfile::tempdir().unwrap();
-    let mut layouts = BTreeSet::new();
-    for (name, config) in PHP_CONFIGS {
-        let files = [PHP_TREE, *config].concat();
-        let (_expected_dir, expected) = project(&files);
-        let official = Command::new(&mago)
-            .args(if config.iter().any(|(file, _)| file.contains("mago.")) {
-                &[][..]
-            } else {
-                &["--php-version=7.4", "--allow-unsupported-php-version"]
-            })
+    for (rel, text) in shared {
+        let path = home.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let run = |program: &Path, before: &[&str], root: &Path| {
+        Command::new(program)
+            .args(before)
             .args(["fmt", "."])
-            .current_dir(&expected)
-            .env("HOME", home.path())
-            .env("USERPROFILE", home.path())
-            .env_remove("XDG_CONFIG_HOME")
-            .output()
-            .unwrap();
-        let (_got_dir, got) = project(&files);
-        let ours = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["fmt", "."])
-            .current_dir(&got)
+            .current_dir(root)
             .env("HOME", home.path())
             .env("USERPROFILE", home.path())
             .env("RASP_NO_CACHE", "1")
             .env("RASP_MAGO", home.path().join("missing"))
             .env_remove("XDG_CONFIG_HOME")
+            .envs(variables.iter().copied())
             .output()
-            .unwrap();
-        assert_eq!(
-            ours.status.success(),
-            official.status.success(),
-            "{name}: {}{}",
-            String::from_utf8_lossy(&ours.stdout),
-            String::from_utf8_lossy(&official.stderr)
-        );
-        let want = php_files(&expected);
-        for (rel, text) in php_files(&got) {
-            if rel.extension().is_some_and(|ext| ext == "php") {
-                assert_eq!(text, want[&rel], "{name}: {} differs", rel.display());
-            }
+            .unwrap()
+    };
+    let configured = config
+        .iter()
+        .chain(shared)
+        .any(|(file, _)| file.contains("mago."))
+        || !variables.is_empty();
+    let (_expected_dir, expected) = project(&files);
+    let official = run(
+        mago,
+        if configured {
+            &[]
+        } else {
+            &["--php-version=7.4", "--allow-unsupported-php-version"]
+        },
+        &expected,
+    );
+    let (_got_dir, got) = project(&files);
+    let ours = run(Path::new(env!("CARGO_BIN_EXE_rasp")), &[], &got);
+    assert_eq!(
+        ours.status.success(),
+        official.status.success(),
+        "{name}: {}{}\nmago: {}",
+        String::from_utf8_lossy(&ours.stdout),
+        String::from_utf8_lossy(&ours.stderr),
+        String::from_utf8_lossy(&official.stderr)
+    );
+    let want = php_files(&expected);
+    for (rel, text) in php_files(&got) {
+        if rel.extension().is_some_and(|ext| ext == "php") {
+            assert_eq!(text, want[&rel], "{name}: {} differs", rel.display());
         }
-        _ = layouts.insert(want[Path::new("src/chain.php")].clone());
     }
+    want[Path::new("src/chain.php")].clone()
+}
+
+#[test]
+fn php_configs_match_mago() {
+    let Some(mago) = official("RASP_PARITY_MAGO", "mago") else {
+        return;
+    };
+    let layouts: BTreeSet<String> = PHP_CONFIGS
+        .iter()
+        .map(|(name, config)| php_layout(&mago, name, config, &[], &[]))
+        .collect();
     assert!(layouts.len() >= 11, "{} layouts", layouts.len());
+}
+
+#[test]
+fn php_settings_from_outside_the_project_match_mago() {
+    let Some(mago) = official("RASP_PARITY_MAGO", "mago") else {
+        return;
+    };
+    let narrow: Files = &[(".config/mago.toml", "[formatter]\nprint-width = 50\n")];
+    let wide: Files = &[("mago.toml", "[formatter]\ntab-width = 2\n")];
+    let old: Files = &[("mago.toml", "php-version = \"7.4\"\n")];
+    let pinned: Files = &[(
+        "mago.toml",
+        "version = \"1.2\"\nversion-drift-fail-level = \"minor\"\n",
+    )];
+    let cases: &[(&str, Files, Files, &[(&str, &str)])] = &[
+        ("a shared config", &[], narrow, &[]),
+        ("a shared config beside a project config", wide, narrow, &[]),
+        ("a PHP version that mago refuses", old, &[], &[]),
+        (
+            "a PHP version from the environment",
+            old,
+            &[],
+            &[("MAGO_PHP_VERSION", "8.2")],
+        ),
+        (
+            "a PHP version the environment allows",
+            old,
+            &[],
+            &[("MAGO_ALLOW_UNSUPPORTED_PHP_VERSION", "true")],
+        ),
+        ("a pin with a drift level", pinned, &[], &[]),
+        (
+            "a pin the environment ignores",
+            pinned,
+            &[],
+            &[("MAGO_NO_VERSION_CHECK", "1")],
+        ),
+    ];
+    for (name, config, shared, variables) in cases {
+        drop(php_layout(&mago, name, config, shared, variables));
+    }
 }
 
 const RUBY: &[(&str, &str)] = &[
