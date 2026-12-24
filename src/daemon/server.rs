@@ -201,11 +201,7 @@ impl Server {
                 self.tell(Event::Quit);
                 wire::send(stream, &Reply::<()>::Stopping)
             }
-            Ask::Check {
-                job,
-                top,
-                patience,
-            } => {
+            Ask::Check { job, top, patience } => {
                 let line = self.check(&job, top, arrived, patience)?;
                 let missed = line.is_none();
                 match line {
@@ -250,11 +246,7 @@ impl Server {
         Ok(found)
     }
 
-    fn found(
-        state: &mut State,
-        job: &Job,
-        arrived: Instant,
-    ) -> Result<Option<Vec<u8>>> {
+    fn found(state: &mut State, job: &Job, arrived: Instant) -> Result<Option<Vec<u8>>> {
         let held = |known: &Known| known.job == *job && matches!(known.kept, Kept::Answer(_));
         if !state.known.iter().any(held) || !state.sweep(arrived) {
             return Ok(None);

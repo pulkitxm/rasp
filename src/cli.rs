@@ -276,9 +276,7 @@ pub(crate) fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, daemon::check),
-        Some(Command::Check(args)) => {
-            diagnose(&args, "checking files", Gone::Check, daemon::check)
-        }
+        Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, daemon::check),
         Some(Command::Lint { args }) => {
             crate::slash::relay("lint", &args)?.map_or_else(|| lint_files(args), Ok)
         }

@@ -536,10 +536,11 @@ fn a_cache_by_content_does_not_trust_the_times() {
     let cache = ResultCache::at(dir.path().join("store"), 1);
     drop(compute(&cache, &file, &mut calls));
     std::fs::write(&file, "xyz").unwrap();
-    std::thread::sleep(super::RACY_WINDOW + Duration::from_millis(50));
-    let silent = super::Stamp::of(&file, &std::fs::metadata(&file).unwrap());
-    for shard in &cache.shards {
-        if let Some(entry) = shard.lock().unwrap().entries.get_mut("a.txt") {
+    std::thread::sleep(Duration::from_millis(2100));
+    let silent = super::FileState::of(&file, &std::fs::metadata(&file).unwrap()).stamp;
+    assert!(silent.known());
+    for shard in &cache.fresh {
+        if let Some(entry) = shard.lock().unwrap().get_mut("a.txt") {
             entry.stamp = silent;
         }
     }

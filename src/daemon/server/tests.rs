@@ -37,7 +37,6 @@ impl Scene {
         Job {
             key: "key".to_owned(),
             root: self.top.clone(),
-            paths: Vec::new(),
             rules: Vec::new(),
         }
     }
@@ -153,7 +152,7 @@ fn a_run_that_cannot_wait_for_the_comparison_counts_and_says_so() {
     let ask = |patience| {
         let arrived = Instant::now();
         let found = server
-            .check(&scene.job(), server.identity, None, arrived, patience)
+            .check(&scene.job(), server.identity, arrived, patience)
             .unwrap();
         assert_eq!(server.state().asked, arrived);
         found.is_some()

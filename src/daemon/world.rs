@@ -648,9 +648,10 @@ impl World {
                 .chain(&self.indexes)
                 .any(|rules| rules.moved > version)
             || !self.pruned.is_empty()
-                && self.files.iter().any(|file| {
-                    file.touched > version && Pruning::may_depend_on(plain(&file.path))
-                })
+                && self
+                    .files
+                    .iter()
+                    .any(|file| file.touched > version && Pruning::may_depend_on(plain(&file.path)))
     }
 
     pub(super) fn path(&self, index: usize) -> Option<PathBuf> {

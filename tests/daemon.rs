@@ -272,6 +272,7 @@ fn added_removed_and_ignored_files_change_the_answer() {
         }),
         ("virtualenv", &|| {
             project.write("src/pyvenv.cfg", "home = x\n");
+            project.write("src/bin/python", "");
         }),
         ("remove", &|| {
             std::fs::remove_file(project.path("src/two.py")).unwrap();
@@ -296,6 +297,7 @@ fn folders_that_an_ignore_file_brings_back_are_watched_too() {
     project.write("target/x.ts", &format!("{DASH}\n"));
     project.write("env/y.ts", &format!("{DASH}\n"));
     project.write("env/pyvenv.cfg", "");
+    project.write("env/bin/python", "");
     project.warm_up(&["check"]);
     let quiet = project.assert_served(&["check"], "pruned");
     assert!(!quiet.stdout.contains("no-em-dash"), "{quiet:?}");
@@ -306,6 +308,49 @@ fn folders_that_an_ignore_file_brings_back_are_watched_too() {
     std::fs::remove_file(project.path("env/pyvenv.cfg")).unwrap();
     let run = project.assert_right(&["check"], "no virtualenv");
     assert!(run.stdout.contains("env/y.ts"), "{run:?}");
+}
+
+#[test]
+fn what_decides_about_a_folder_is_followed() {
+    let project = Project::new();
+    for folder in ["build", "vendor/acme", "pkg/dist", "env/bin"] {
+        project.write(&format!("{folder}/x.ts"), &format!("{DASH}\n"));
+    }
+    project.write("vendor/acme/A.java", "class A {}\n");
+    project.write("env/pyvenv.cfg", "");
+    assert!(project.git(&["add", "-A"]));
+    let steps: [(&str, &str, bool, &dyn Fn()); 8] = [
+        ("build/x.ts", "a tracked build folder", true, &|| {}),
+        ("build/x.ts", "a manifest that ships it", false, &|| {
+            project.write("package.json", "{ \"main\": \"build/x.js\" }\n");
+        }),
+        ("build/x.ts", "a manifest that does not", true, &|| {
+            project.write("package.json", "{ \"main\": \"other/x.js\" }\n");
+        }),
+        ("build/x.ts", "no longer tracked", false, &|| {
+            assert!(project.git(&["rm", "-rq", "--cached", "build"]));
+        }),
+        ("vendor/acme/x.ts", "a Java package", true, &|| {
+            project.write("vendor/acme/A.java", "package vendor.acme;\n");
+        }),
+        ("vendor/acme/x.ts", "another Java package", false, &|| {
+            project.write("vendor/acme/A.java", "package org.acme;\n");
+        }),
+        ("pkg/dist/x.ts", "a Python package", true, &|| {
+            project.write("pkg/dist/__init__.py", "");
+        }),
+        ("env/bin/x.ts", "a virtual environment", false, &|| {
+            project.write("env/bin/python", "");
+        }),
+    ];
+    for (file, what, is_checked, step) in steps {
+        project.warm_up(&["check"]);
+        step();
+        let run = project.assert_right(&["check"], what);
+        assert_eq!(run.stdout.contains(file), is_checked, "{what}: {run:?}");
+        project.warm_up(&["check"]);
+        drop(project.assert_served(&["check"], what));
+    }
 }
 
 #[test]
@@ -388,16 +433,24 @@ fn a_long_running_mcp_server_is_served_too() {
 }
 
 #[test]
-fn staged_and_changed_runs_use_the_kept_file_list() {
+fn a_selection_or_a_path_runs_without_the_daemon() {
     let project = Project::warmed(&["check"]);
     _ = project.git(&["add", "."]);
     _ = project.git(&["commit", "-qm", "one"]);
     project.write("src/one.ts", &format!("// {DASH}\n"));
     _ = project.git(&["add", "."]);
     project.write("src/two.py", "two = 3  \n");
-    for args in [&["check", "--staged"][..], &["check", "--changed"]] {
-        let run = project.assert_served(args, "a selection");
+    let before = project.status();
+    for args in [
+        &["check", "--staged"][..],
+        &["check", "--changed"],
+        &["check", "src"],
+    ] {
+        let run = project.assert_right(args, "a selection");
         assert!(run.stdout.contains("src/one.ts"), "{run:?}");
+    }
+    for count in ["served", "missed"] {
+        assert_eq!(project.status()[count], before[count], "{count}");
     }
 }
 
@@ -408,24 +461,16 @@ fn paths_with_spaces_symlinks_and_nested_folders_are_right() {
     project.write("other/file.ts", "y  \n");
     std::os::unix::fs::symlink(project.path("other"), project.path("a folder/link")).unwrap();
     std::os::unix::fs::symlink(project.path("other/file.ts"), project.path("alias.ts")).unwrap();
-    for args in [
-        &["check"][..],
-        &["check", "a folder"],
-        &["check", "a folder", "other"],
-    ] {
-        project.warm_up(args);
-        drop(project.assert_served(args, "first"));
-        project.write("a folder/deep er/ünï.ts", &format!("{DASH}\n"));
-        drop(project.assert_served(args, "saved"));
-        project.write("other/file.ts", &format!("{DASH}{DASH}\n"));
-        drop(project.assert_served(args, "saved behind a link"));
-    }
+    project.warm_up(&["check"]);
+    drop(project.assert_served(&["check"], "first"));
+    project.write("a folder/deep er/ünï.ts", &format!("{DASH}\n"));
+    drop(project.assert_served(&["check"], "saved"));
+    project.write("other/file.ts", &format!("{DASH}{DASH}\n"));
+    drop(project.assert_served(&["check"], "saved behind a link"));
     project.cwd = project.path("a folder").canonicalize().unwrap();
-    for args in [&["check"][..], &["check", "."], &["check", "../other"]] {
-        project.warm_up(args);
-        let run = project.assert_served(args, "from a folder");
-        assert!(run.stdout.contains("no-em-dash"), "{run:?}");
-    }
+    project.warm_up(&["check"]);
+    let run = project.assert_served(&["check"], "from a folder");
+    assert!(run.stdout.contains("no-em-dash"), "{run:?}");
 }
 
 #[test]
@@ -759,6 +804,11 @@ const FOLDERS: &[&str] = &[
     "out/",
     "src/target/",
     "vendor/",
+    "vendor/acme/",
+    "build/",
+    "src/deep/build/",
+    "a folder/dist/",
+    "a folder/bin/",
     "packages/ünï/src/",
 ];
 const NAMES: &[&str] = &[
@@ -776,6 +826,21 @@ const NAMES: &[&str] = &[
     "pnpm-lock.yaml",
     "package.json",
     "pyvenv.cfg",
+    "python",
+    "__init__.py",
+    "A.java",
+];
+const MANIFESTS: &[&str] = &[
+    "{ \"main\": \"build/index.js\" }\n",
+    "{ \"files\": [\"./build\"] }\n",
+    "{ \"main\": \"index.js\" }\n",
+    "{\n",
+];
+const SOURCES: &[&str] = &[
+    "package vendor.acme;\n",
+    "package vendor;\n",
+    "package build;\n",
+    "class A {}\n",
 ];
 const RULES: &[&str] = &[
     "a.ts\n",
@@ -797,6 +862,15 @@ const CONFIGS: &[&str] = &[
     "root = true\n[rules]\ntrailing-whitespace = \"error\"\n",
     "broken = \n",
 ];
+
+fn content(path: &Path, random: &mut Random) -> String {
+    let known = match path.file_name().and_then(|name| name.to_str()) {
+        Some("package.json") => MANIFESTS,
+        Some("A.java") => SOURCES,
+        _ => return text(random),
+    };
+    (*random.pick(known)).to_owned()
+}
 
 fn text(random: &mut Random) -> String {
     let lines = [
@@ -851,7 +925,7 @@ fn mutate(project: &Project, random: &mut Random) -> String {
     match (random.next(20), some) {
         (0..=8, Some(path)) => {
             let modified = path.metadata().ok().and_then(|meta| meta.modified().ok());
-            drop(std::fs::write(&path, text(random)));
+            drop(std::fs::write(&path, content(&path, random)));
             if random.next(3) == 0
                 && let Some(modified) = modified
             {
@@ -867,7 +941,7 @@ fn mutate(project: &Project, random: &mut Random) -> String {
         (9 | 10, _) => {
             let path = project.path(&name);
             if std::fs::create_dir_all(path.parent().unwrap()).is_ok() {
-                drop(std::fs::write(path, text(random)));
+                drop(std::fs::write(&path, content(&path, random)));
             }
             format!("create {name}")
         }
