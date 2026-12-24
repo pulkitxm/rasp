@@ -51,7 +51,10 @@ MARKS = {
         "redistributions in binary form must reproduce",
         "endorse or promote",
     ],
-    "Spencer-94": ["henry spencer", "origin of this software must not be misrepresented"],
+    "Spencer-94": [
+        "henry spencer",
+        "origin of this software must not be misrepresented",
+    ],
     "Apache-2.0": ["apache license", "version 2.0"],
     "Apache-2.0 WITH LLVM-exception": ["apache license", "llvm exceptions"],
     "Unicode-3.0": ["unicode license v3"],

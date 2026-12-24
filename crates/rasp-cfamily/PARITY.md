@@ -4,15 +4,15 @@ Reference tool: clang-format 23.1.8. Formatting has to be byte-identical, with t
 
 ## Status on 2026-12-22
 
-| Measure                                                                                                      | Value                                                                                                |
-| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| Real files compared                                                                                          | 7,278 from 62 repositories                                                                           |
-| Identical                                                                                                    | 7,278                                                                                                |
-| Different                                                                                                    | 0                                                                                                    |
-| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                                                        |
-| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                                                                |
-| Speed                                                                                                        | `rasp fmt --check` took about 1.7 times the CPU time of one run of clang-format, now less, see below |
-| Size added to the binary                                                                                     | 1.0 MB for the formatter on 88.8 MB, Linux x86-64, without LTO                                       |
+| Measure                                                                                                      | Value                                                          |
+| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| Real files compared                                                                                          | 7,278 from 62 repositories                                     |
+| Identical                                                                                                    | 7,278                                                          |
+| Different                                                                                                    | 0                                                              |
+| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                  |
+| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                          |
+| Speed                                                                                                        | 0.96 times the CPU time of one run of clang-format, see below  |
+| Size added to the binary                                                                                     | 1.0 MB for the formatter on 88.8 MB, Linux x86-64, without LTO |
 
 4,195 of the 7,202 files below 200 KB needed changes and 2,895 were already formatted. On the other 112 both tools stop with the same message, because the style file does not cover Objective-C or has a key twice. Another 76 files are between 200 KB and 5.6 MB.
 
@@ -31,7 +31,7 @@ The files of the second set below on 4 cores, three runs each, with an empty ras
 
 rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. The table comes from the state before files with many `#if` branches became faster.
 
-Since then, `scripts/cfamily-parity.py` measures the CPU time of the formatter alone on 8,681 of these files: 136.0 s for rasp, until nothing changes and with its check, and 133.1 s for one run of clang-format. `doctest.h` takes 49 s of it, because its macros need two long searches. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute and now takes 1.4 s. One run of clang-format takes 3.2 s.
+Since then, `scripts/cfamily-parity.py` measures the CPU time of the formatter alone on 8,681 of these files, on 2026-12-24: 91.0 s for rasp, until nothing changes and with its check, and 94.9 s for one run of clang-format. One run of rasp without the check takes 49.5 s. `doctest.h` alone took 35 s of the first number on a busier machine, because its macros need two long searches. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute and now takes 1.6 s. One run of clang-format takes 3.4 s.
 
 ## Files left out
 
@@ -71,8 +71,16 @@ Two more, found by hand:
 - With `RemoveSemicolon`, the `;` after `auto f = SOME_MACRO(int i) { ... };` stays, and so does the one after a macro with a body that no result type precedes, as in `TEST(a, b) { ... };`. The macro can stand for a lambda or a type.
 - An escape with braces, such as `\N{LATIN SMALL LETTER E}` or `\x{1f}`, is never split over two strings.
 - With `InsertBraces` and `RemoveBracesLLVM`, the braces around a call of a macro stay as written, see "Macros" below.
+- With `RemoveParentheses`, the parentheses around an argument stay when it has a comma between braces, angles or brackets in it, as in `assert((v == F{1, 2}));`. If the name is a macro, the comma would end the argument.
+- With `RemoveParentheses`, a second pair of parentheses stays in a later member initialiser and after a comma of a declaration when the inner part ends in `)` or `]`, as in `A() : a(1), b((f(1))) {}`. The same text can declare a function.
+- With `QualifierAlignment`, a qualifier never moves across a comment, or across a macro of the same file that is no plain type. With `#define ptr int *`, `ptr const p` and `const ptr p` are two different types.
+- With `QualifierAlignment: Right`, `const vector<int>q;` becomes `vector<int> const q;`. clang-format writes `constq`.
 - With `QualifierAlignment: Left`, `enum X const e` stays as it is. clang-format writes `enum const X e`, which is not valid.
-- With `EnumTrailingComma: Insert`, no comma is added after a macro that lists the values, as in `enum F { LIST(X) }` or `enum F { LIST(X) LIST2(X) }`.
+- With `EnumTrailingComma: Insert`, no comma is added after a macro that lists the values, as in `enum F { LIST(X) }` or `enum F { LIST(X) LIST2(X) }`, or after a macro of the same file that ends with a comma or is empty.
+- With `InsertBraces`, a body gets no braces when a part of it is under `// clang-format off` or matches `OneLineFormatOffRegex`. clang-format adds the opening brace without the closing one.
+- With `RemoveBracesLLVM`, the braces before an `else` stay around a loop such as `foreach`. clang-format removes them, and an `if` in the loop takes the `else`.
+- With `IntegerLiteralSeparator`, a number at the start of a line that a backslash continues gets its separators. clang-format tears the line apart.
+- A comment is never broken right after a backslash, since the backslash would join the next line to it.
 - With `NumericLiteralCase`, numbers in the file names of includes and of `__has_include` stay as they are, and so do the suffixes `I8` to `I64` when digit separators are added.
 - The text of `_Pragma("...")` is never split into two strings.
 - Two equal includes in a row become one only when they name a header. Files such as `x.def` can be included twice for a reason.
@@ -99,6 +107,8 @@ The macros that the style names in `ForEachMacros` and `IfMacros` count as loops
 
 **Quoted text.** `#define S(x) #x` turns its argument into a string, so `S(a+b)` and `S(a + b)` are two different strings. rasp keeps the spaces in the arguments of every macro of the same file that quotes them, and no option that rewrites code, such as `NumericLiteralCase`, touches them. A line may still end where there was a space, since that gives the same string. This holds for `#__VA_ARGS__`, for a macro that hands its argument to one that quotes it, for one that is passed on by name, as in `LIST(NAME)`, for a name such as `#define M CAT(F, _n)` that stands for a quoting macro, and for the body of a macro that is quoted that way. The words after an `#include` that a macro completes are kept in the same way. `SPECSPEC(Normal, non-virtual)` in doxygen is one of these: clang-format makes `non - virtual` of it. A macro from a header that quotes its argument, such as `assert`, cannot be told from a function. The text it prints can change, as it does with clang-format.
 
+**Joined names.** With `#define REG(n) reg_##n`, the argument of `REG(10000)` becomes a part of a name. No option that rewrites code touches such an argument, also when it reaches the `##` through other macros of the file, and no number in a macro that is handed on to one of them.
+
 **Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project. It does not look for `__builtin_LINE()`, `std::source_location::current()` or a `__LINE__` that `##` puts together either. To format such a file all the same, put `// clang-format off` before the first line above the `__LINE__` that formatting would add or remove, and `// clang-format on` after it. Or list the file in `.clang-format-ignore` to have it skipped.
 
 `scripts/cfamily-quoted-text.py` writes random programs of macros that quote, paste and call each other, formats them, and compares the strings that `gcc -E` makes of them. It runs every night.
@@ -122,9 +132,9 @@ A second set of 19,983 files comes from the source packages of 145 projects in U
 
 The refused file is `src/init.c` of mimalloc. It has a comment inside a broken `#if` line, and clang-format pulls words of the comment into the condition.
 
-100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. One in six kept the style of its project, the others ran under five option sets that rewrite code. Every night `tests/broken_code.rs` breaks the C, C++ and Objective-C files of its fixtures 100,000 times with a new seed, in the same way.
+100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. One in six kept the style of its project, the others ran under five option sets that rewrite code. Every night `tests/broken_code.rs` breaks the C, C++ and Objective-C files of its fixtures 2,000,000 times with new seeds, in four parts.
 
-The table comes from the state before the rules under "Macros" were complete. Of these files, 8,681 from 64 projects were measured again with them. The workflow `C family parity` repeats this comparison, and [parity/known.txt](parity/known.txt) lists every file that differs or is refused:
+The table comes from the state before the rules under "Macros" were complete. Of these files, 8,681 from 64 projects were measured again with them. The workflow `C family parity` repeats this comparison, and [parity/known.txt](parity/known.txt) lists every file that differs, with the hash of its text, or is refused:
 
 | Result                                                                                                                            | Files |
 | --------------------------------------------------------------------------------------------------------------------------------- | ----- |
@@ -134,6 +144,14 @@ The table comes from the state before the rules under "Macros" were complete. Of
 | Emacs files with a form feed before a comment: 21 equal the first run of clang-format without the copied form feeds, 3 the second | 24    |
 | Text or braces of a macro, or a comment after a namespace, kept as written                                                        | 21    |
 | Only the layout of comments differs, in files where clang-format does not settle within a few runs                                | 10    |
+
+## Correct code that is refused
+
+The check stops these files, because clang-format changes their code. They are named, left as they are, and the run exits with 2:
+
+- Trigraphs such as `??=` and `??/` next to code that has to move.
+- With `InsertBraces`, an `if` without braces around another one whose body has an `#if` with an `#else` in it.
+- With `RemoveParentheses`, parentheses after a macro from a header that stands for `else`.
 
 ## Causes of differences
 
