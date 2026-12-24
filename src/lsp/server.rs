@@ -17,7 +17,7 @@ use lsp_types::{
     InitializeParams, InitializeResult, MessageType, NumberOrString, OneOf,
     PublishDiagnosticsParams, Registration, RegistrationParams, SaveOptions, ServerCapabilities,
     ServerInfo, ShowMessageParams, TextDocumentContentChangeEvent, TextDocumentSyncCapability,
-    TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, TextEdit, Url,
+    TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Url,
     WorkspaceFoldersServerCapabilities, WorkspaceServerCapabilities,
 };
 use serde::Serialize;
@@ -25,27 +25,26 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::actions::{self, FIX_ALL, FIX_SPELLING, Shape, Target, Wish};
-use super::analysis::{self, Analysis};
+use super::analysis::Analysis;
 use super::document::{Document, Run, Slot};
 use super::pool::{Cancel, Ended, Pool};
+use super::replies::{self, Refusal, Reply};
 use super::text::{Breaks, Encoding, Text};
 use super::wire;
 use super::worker::{Kind, Source, State};
 use crate::diagnostic::Fix;
 
 const CONFIG_FILES: &[&str] = &[
-    "**/{rasp.toml,.raspignore,.ignore,.gitignore,.editorconfig}",
+    "**/{rasp.toml,.rasp.toml,.raspignore,.ignore,.gitignore,.editorconfig}",
     "**/{pyproject.toml,ruff.toml,.ruff.toml,setup.cfg,tox.ini}",
     "**/{.oxlintrc.json,.oxlintrc.jsonc,oxlint.config.ts,tsconfig.json,jsconfig.json,package.json}",
     "**/{.prettierrc,.prettierrc.*,prettier.config.*,.prettierignore,biome.json,biome.jsonc,.oxfmtrc.json,.oxfmtrc.jsonc}",
     "**/{typos.toml,_typos.toml,.typos.toml,Cargo.toml,clippy.toml,.clippy.toml,rustfmt.toml,.rustfmt.toml,go.mod}",
     "**/{.sqlfluff,.sqlfluffignore,.sqruff,.shellcheckrc,shellcheckrc,.hadolint.yaml,.hadolint.yml,hadolint.yaml,hadolint.yml}",
     "**/{.swiftlint.yml,.swift-format,.swiftformat,.rubocop.yml,.rubocop_todo.yml,.clang-tidy,.clang-format,.clangd,compile_commands.json}",
-    "**/{analysis_options.yaml,pubspec.yaml,buf.yaml,buf.work.yaml,.tflint.hcl,lychee.toml,actionlint.yaml,actionlint.yml}",
+    "**/{analysis_options.yaml,pubspec.yaml,buf.yaml,buf.work.yaml,.tflint.hcl,lychee.toml,.lycheeignore,actionlint.yaml,actionlint.yml}",
     "**/{mago.*,mago.dist.*,checkstyle.xml,google_checks.xml,sun_checks.xml,pmd.xml,pmd-ruleset.xml}",
 ];
-
-const REFUSED: i32 = -32803;
 
 #[derive(Debug)]
 enum Event {
@@ -55,7 +54,7 @@ enum Event {
         run: u64,
         analysis: Box<Analysis>,
     },
-    Answered(RequestId, Ended),
+    Answered(RequestId, Result<Reply, Refusal>),
 }
 
 #[derive(Debug)]
@@ -74,28 +73,6 @@ struct Ask {
     cancel: Cancel,
 }
 
-#[derive(Debug)]
-struct Refusal {
-    code: i32,
-    message: String,
-}
-
-impl Refusal {
-    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self {
-            code: code as i32,
-            message: message.into(),
-        }
-    }
-
-    fn changed() -> Self {
-        Self::new(
-            ErrorCode::ContentModified,
-            "the file changed in the meantime",
-        )
-    }
-}
-
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Changes {
@@ -110,6 +87,7 @@ struct Changed {
 }
 
 type Digest = Box<dyn FnOnce(Ended) -> Event + Send>;
+type Reader = fn(Ended, &Text, Encoding) -> Result<Reply, Refusal>;
 type Answer = Result<Option<Value>, Refusal>;
 
 #[derive(Debug)]
@@ -145,12 +123,7 @@ pub(super) fn serve() -> Result<ExitCode> {
             version: Some(env!("CARGO_PKG_VERSION").to_owned()),
         }),
     };
-    if connection
-        .initialize_finish(id, serde_json::to_value(result)?)
-        .is_err()
-    {
-        return Ok(ExitCode::FAILURE);
-    }
+    drop(connection.sender.send(Response::new_ok(id, result).into()));
     let (done, finished) = unbounded();
     let mut server = Server {
         out: connection.sender.clone(),
@@ -510,6 +483,7 @@ impl Server {
                 .join(format!("untitled.{}", stand_in(&item.language_id)))
         });
         let document = Document {
+            is_inside: self.is_inside(&path),
             folder: self.folder_of(&path),
             path,
             is_file,
@@ -528,7 +502,14 @@ impl Server {
             waiting: Vec::new(),
             uri: item.uri.clone(),
         };
-        drop(self.documents.insert(item.uri, document));
+        let replaced = self.documents.insert(item.uri, document);
+        for (id, _) in replaced.into_iter().flat_map(|old| old.waiting) {
+            self.respond(id, Err(Refusal::changed()));
+        }
+    }
+
+    fn is_inside(&self, path: &Path) -> bool {
+        self.folders.iter().any(|folder| path.starts_with(folder))
     }
 
     fn folder_of(&self, path: &Path) -> PathBuf {
@@ -547,7 +528,8 @@ impl Server {
         let Some(document) = self.documents.get_mut(&params.text_document.uri) else {
             return;
         };
-        if document.is_lost {
+        let was_lost = document.is_lost;
+        if was_lost {
             let whole = params
                 .content_changes
                 .iter()
@@ -566,6 +548,7 @@ impl Server {
             .collect();
         let version = params.text_document.version.unwrap_or(document.version);
         document.changed(version, &edits, generation);
+        let was_untitled = was_lost && !document.is_file;
         let uri = &params.text_document.uri;
         let late: Vec<RequestId> = self
             .asks
@@ -574,6 +557,9 @@ impl Server {
             .collect();
         for id in late {
             self.respond(id, Err(Refusal::changed()));
+        }
+        if was_untitled {
+            self.publish(uri);
         }
     }
 
@@ -661,6 +647,10 @@ impl Server {
             .collect();
         for (uri, folder) in moved {
             if let Some(document) = self.documents.get_mut(&uri) {
+                document.is_inside = self
+                    .folders
+                    .iter()
+                    .any(|open| document.path.starts_with(open));
                 document.folder = folder;
                 document.refresh();
             }
@@ -748,9 +738,9 @@ impl Server {
                 run,
                 analysis,
             } => self.analyzed(&uri, slot, run, *analysis),
-            Event::Answered(id, ended) => {
+            Event::Answered(id, reply) => {
                 if let Some((id, ask)) = self.asks.remove(&id.to_string()) {
-                    let answer = self.complete(ask, ended);
+                    let answer = self.complete(ask, reply);
                     self.respond(id, answer);
                 }
             }
@@ -789,27 +779,30 @@ impl Server {
         } else {
             ("window/logMessage", MessageType::INFO)
         };
+        if slot == Slot::Buffer(Kind::Lint) && analysis.state != State::External {
+            drop(document.results.remove(&Slot::Disk));
+            drop(document.runs.remove(&Slot::Disk));
+        }
         if !is_unsaved {
             drop(document.results.insert(slot, analysis));
         }
         if document.is_settled() && slot != Slot::Disk {
             document.cost = document.started.elapsed();
         }
-        for note in notes {
-            if self.said.insert(note.clone()) {
-                self.tell(
-                    method,
-                    ShowMessageParams {
-                        typ,
-                        message: format!("rasp: {note}"),
-                    },
-                );
-            }
-        }
+        self.say(method, typ, notes);
         if !is_unsaved {
             self.publish(uri);
         }
         self.settle(uri);
+    }
+
+    fn say(&mut self, method: &str, typ: MessageType, notes: Vec<String>) {
+        for note in notes {
+            let message = format!("rasp: {note}");
+            if self.said.insert(note) {
+                self.tell(method, ShowMessageParams { typ, message });
+            }
+        }
     }
 
     fn publish(&self, uri: &Url) {
@@ -864,14 +857,10 @@ impl Server {
                 .any(|action| action.kind.as_ref() == Some(&FIX_ALL));
         if needs_edit {
             let job = actions::fix_all(document);
-            let generation = document.generation;
-            self.ask(
-                id,
-                uri,
-                generation,
-                Asked::Actions(actions),
-                |pool, digest| pool.analyze(Kind::Lint, &job, true, digest),
-            );
+            let now = (document.generation, document.text.clone());
+            self.ask(id, uri, now, Asked::Actions(actions), |pool, digest| {
+                pool.analyze(Kind::Lint, &job, true, digest)
+            });
             return Ok(None);
         }
         answer(
@@ -886,12 +875,19 @@ impl Server {
         &mut self,
         id: RequestId,
         uri: Url,
-        generation: u64,
+        (generation, text): (u64, Text),
         asked: Asked,
         start: impl FnOnce(&Pool<Event>, Digest) -> Cancel,
     ) {
         let asked_by = id.clone();
-        let digest = Box::new(move |ended| Event::Answered(asked_by, ended));
+        let read: Reader = match asked {
+            Asked::Format => replies::formatted,
+            Asked::Resolve(_) | Asked::Actions(_) => {
+                |ended, text, encoding| replies::fixed(&ended, text, encoding)
+            }
+        };
+        let encoding = self.shape.encoding;
+        let digest = Box::new(move |ended| Event::Answered(asked_by, read(ended, &text, encoding)));
         let cancel = start(&self.pool, digest);
         let ask = Ask {
             asked,
@@ -913,10 +909,11 @@ impl Server {
             .filter(|document| document.generation == target.generation)
             .ok_or_else(Refusal::changed)?;
         let job = actions::fix_all(document);
+        let now = (document.generation, document.text.clone());
         self.ask(
             id,
             target.uri,
-            target.generation,
+            now,
             Asked::Resolve(Box::new(action)),
             |pool, digest| pool.analyze(Kind::Lint, &job, true, digest),
         );
@@ -931,7 +928,11 @@ impl Server {
         if document.is_lost {
             return Err(Refusal::changed());
         }
-        if crate::engine::skip_by_name(&document.path.to_string_lossy().replace('\\', "/")) {
+        let name = document.path.to_string_lossy().replace('\\', "/");
+        let is_python = crate::python::is_python(&document.path);
+        let kind = crate::fmt::Kind::detect(&name);
+        let has_formatter = is_python || kind.is_some();
+        if !has_formatter || crate::engine::skip_by_name(&name) {
             return Ok(Some(Value::Array(Vec::new())));
         }
         let mut args = vec![
@@ -940,7 +941,6 @@ impl Server {
         ];
         if let Some(range) = range {
             let span = document.text.span(range, self.shape.encoding);
-            let is_python = crate::python::is_python(&document.path);
             let breaks = if is_python {
                 Breaks::Returns
             } else {
@@ -953,37 +953,34 @@ impl Server {
             };
             args.push(document.text.whole_lines(span.start, last, breaks).into());
         }
+        let is_slow = matches!(kind, Some(crate::fmt::Kind::External(_)));
         let folder = document.folder.clone();
         let text = document.text.body().to_owned();
-        let generation = document.generation;
-        self.ask(
-            id,
-            uri.clone(),
-            generation,
-            Asked::Format,
-            |pool, digest| pool.format(folder, args, text, digest),
-        );
+        let now = (document.generation, document.text.clone());
+        self.ask(id, uri.clone(), now, Asked::Format, |pool, digest| {
+            pool.format(folder, args, text, is_slow, digest)
+        });
         Ok(None)
     }
 
-    fn complete(&self, ask: Ask, ended: Ended) -> Answer {
+    fn complete(&mut self, ask: Ask, reply: Result<Reply, Refusal>) -> Answer {
         let document = self
             .documents
             .get(&ask.uri)
             .filter(|document| document.generation == ask.generation)
             .ok_or_else(Refusal::changed)?;
         match ask.asked {
-            Asked::Format => answer(self.formatted(document, ended)?),
+            Asked::Format => {
+                let reply = reply?;
+                self.say("window/showMessage", MessageType::WARNING, reply.notes);
+                answer(reply.edits)
+            }
             Asked::Resolve(mut action) => {
-                let edits = self.fixed(document, &ended)?;
-                action.edit = Some(self.shape.change(document, edits));
+                action.edit = Some(self.shape.change(document, reply?.edits));
                 answer(action)
             }
             Asked::Actions(mut actions) => {
-                let edit = self
-                    .fixed(document, &ended)
-                    .map(|edits| self.shape.change(document, edits));
-                match edit {
+                match reply.map(|reply| self.shape.change(document, reply.edits)) {
                     Ok(edit) => {
                         for action in &mut actions {
                             if action.kind.as_ref() == Some(&FIX_ALL) {
@@ -1003,52 +1000,17 @@ impl Server {
             }
         }
     }
+}
 
-    fn formatted(&self, document: &Document, ended: Ended) -> Result<Vec<TextEdit>, Refusal> {
-        let refused = |message: String| Refusal {
-            code: REFUSED,
-            message,
-        };
-        let output = match ended {
-            Ended::Finished(output) => output,
-            Ended::Cancelled => return Err(Refusal::changed()),
-            Ended::TimedOut => return Err(refused("formatting took too long".to_owned())),
-            Ended::Failed(reason) => return Err(refused(reason)),
-        };
-        if output.code != Some(0) {
-            let reason = output.stderr.trim();
-            return Err(refused(if reason.is_empty() {
-                "rasp fmt left this file alone".to_owned()
-            } else {
-                reason.to_owned()
-            }));
-        }
-        let updated = String::from_utf8(output.stdout)
-            .map_err(|_| refused("the formatted text is not valid UTF-8".to_owned()))?;
-        Ok(document.text.edits_to(&updated, self.shape.encoding))
-    }
+#[cfg(test)]
+mod tests {
+    use super::is_config;
 
-    fn fixed(&self, document: &Document, ended: &Ended) -> Result<Vec<TextEdit>, Refusal> {
-        let refused = |message: &str| Refusal {
-            code: REFUSED,
-            message: format!("rasp could not fix this file: {message}"),
-        };
-        let Ended::Finished(output) = ended else {
-            return Err(refused("the run did not finish"));
-        };
-        let Some((_, trailer)) = analysis::trailer(output) else {
-            return Err(refused(output.stderr.trim()));
-        };
-        if let Some(reason) = trailer.refused {
-            return Err(refused(if reason.is_empty() {
-                output.stderr.trim()
-            } else {
-                &reason
-            }));
+    #[test]
+    fn every_name_of_the_config_is_watched() {
+        for name in crate::config::FILE_NAMES {
+            assert!(is_config(&std::path::Path::new("/p").join(name)), "{name}");
         }
-        let updated = trailer
-            .text
-            .ok_or_else(|| refused("it is not a file rasp checks"))?;
-        Ok(document.text.edits_to(&updated, self.shape.encoding))
+        assert!(!is_config(std::path::Path::new("/p/main.py")));
     }
 }

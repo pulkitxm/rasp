@@ -50,6 +50,7 @@ struct Order<R> {
     work: Work,
     input: Vec<u8>,
     external: bool,
+    limit: Duration,
     urgent: bool,
     digest: Digest<R>,
     cancelled: Receiver<()>,
@@ -92,6 +93,7 @@ impl<R: Send + 'static> Pool<R> {
             work: Work::Worker(kind),
             input: serde_json::to_vec(job).unwrap_or_default(),
             external: job.source == Source::Disk,
+            limit: limit(job.source == Source::Disk),
             urgent,
             digest: Box::new(digest),
             cancelled,
@@ -104,6 +106,7 @@ impl<R: Send + 'static> Pool<R> {
         folder: PathBuf,
         args: Vec<OsString>,
         text: String,
+        is_slow: bool,
         digest: impl FnOnce(Ended) -> R + Send + 'static,
     ) -> Cancel {
         let (cancel, cancelled) = bounded(0);
@@ -111,6 +114,7 @@ impl<R: Send + 'static> Pool<R> {
             work: Work::Format(folder, args),
             input: text.into_bytes(),
             external: false,
+            limit: limit(is_slow),
             urgent: true,
             digest: Box::new(digest),
             cancelled,
@@ -222,7 +226,7 @@ impl<R: Send + 'static> Desk<R> {
         drop(thread::spawn(move || {
             let ended = child.map_or_else(
                 |error| Ended::Failed(format!("cannot start rasp: {error}")),
-                |child| follow(child, order.input, order.external, &order.cancelled),
+                |child| follow(child, order.input, order.limit, &order.cancelled),
             );
             drop(done.send((order.digest)(ended)));
             _ = freed.send(order.external);
@@ -257,6 +261,10 @@ fn start(work: &Work) -> std::io::Result<ProcessTree> {
     )
 }
 
+const fn limit(is_external: bool) -> Duration {
+    if is_external { EXTERNAL_LIMIT } else { LIMIT }
+}
+
 fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
     let (send, receive) = bounded(1);
     drop(thread::spawn(move || {
@@ -272,7 +280,7 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
 fn follow(
     mut child: ProcessTree,
     input: Vec<u8>,
-    external: bool,
+    limit: Duration,
     cancelled: &Receiver<()>,
 ) -> Ended {
     let stdin = child.take_stdin();
@@ -283,7 +291,7 @@ fn follow(
             drop(stdin.write_all(&input));
         }
     }));
-    let limit = after(if external { EXTERNAL_LIMIT } else { LIMIT });
+    let limit = after(limit);
     let stopped = |mut child: ProcessTree| {
         drop(crate::child::end(&mut child));
         child.kill();

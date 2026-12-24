@@ -518,30 +518,36 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
 }
 
 pub(crate) fn may_be_ignored(top: &Path, file: &Path, vendored: bool) -> bool {
-    let folders = file.ancestors().skip(1);
-    let pruned = folders
-        .clone()
+    is_in_pruned_dir(top, file, vendored) || is_ignored_below(top, file)
+}
+
+pub(crate) fn is_in_pruned_dir(top: &Path, file: &Path, vendored: bool) -> bool {
+    file.ancestors()
+        .skip(1)
         .take_while(|dir| *dir != top)
-        .any(|dir| is_pruned_dir(top, dir, vendored));
-    pruned
-        || folders
-            .flat_map(|dir| {
-                let above = dir != top && top.starts_with(dir);
-                [
-                    Some(".ignore"),
-                    Some(".raspignore"),
-                    above.then_some(".gitignore"),
-                ]
-                .into_iter()
-                .flatten()
-                .map(|name| dir.join(name))
-            })
-            .any(|rules| {
-                ignore::gitignore::Gitignore::new(rules)
-                    .0
-                    .matched_path_or_any_parents(file, false)
-                    .is_ignore()
-            })
+        .any(|dir| is_pruned_dir(top, dir, vendored))
+}
+
+pub(crate) fn is_ignored_below(top: &Path, file: &Path) -> bool {
+    file.ancestors()
+        .skip(1)
+        .flat_map(|dir| {
+            let above = dir != top && top.starts_with(dir);
+            [
+                Some(".ignore"),
+                Some(".raspignore"),
+                above.then_some(".gitignore"),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|name| dir.join(name))
+        })
+        .any(|rules| {
+            ignore::gitignore::Gitignore::new(rules)
+                .0
+                .matched_path_or_any_parents(file, false)
+                .is_ignore()
+        })
 }
 
 pub(crate) fn is_vendored(dir: &Path) -> bool {

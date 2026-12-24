@@ -3,6 +3,7 @@ mod analysis;
 pub(crate) mod details;
 mod document;
 mod pool;
+mod replies;
 mod server;
 mod text;
 mod wire;

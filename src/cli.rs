@@ -2340,7 +2340,16 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .paths
             .iter()
             .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
-    let python::Discovered { blocks, others } = if stdin || only_plain_files {
+    let markdown = flags
+        .stdin_filepath
+        .as_ref()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"));
+    let python::Discovered { blocks, others } = if let Some(path) = markdown {
+        python::Discovered {
+            blocks: python::blocks_of(path, &prepared.ruff_args, &prepared.overrides)?,
+            others: None,
+        }
+    } else if stdin || only_plain_files {
         python::Discovered::default()
     } else {
         python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()
@@ -2652,6 +2661,7 @@ fn native_report(
         .as_ref()
         .filter(|path| !python::is_python(path))
     {
+        let resolver = resolver.with_blocks(blocks);
         return format_stdin(flags, &resolver, &prepared.root, path, range, level)
             .map(Native::Stdin);
     }
@@ -2688,21 +2698,18 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) => {
-            if level >= LogLevel::Warn {
-                writeln!(
-                    std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
-                )?;
-            }
-            if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
-            }
-            return Ok(0);
+    let Some(text) = engine::decode(bytes.clone()) else {
+        if level >= LogLevel::Warn {
+            writeln!(
+                std::io::stderr().lock(),
+                "warning: {} is not UTF-8 text, so it was left unformatted",
+                path.display()
+            )?;
         }
+        if !flags.dry() {
+            std::io::stdout().lock().write_all(&bytes)?;
+        }
+        return Ok(0);
     };
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);

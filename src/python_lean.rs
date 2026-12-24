@@ -45,6 +45,10 @@ impl Blocks {
     }
 }
 
+pub(crate) const fn blocks_of(_: &Path, _: &[OsString], _: &[String]) -> Result<Blocks> {
+    Ok(Blocks)
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Discovered {
     pub(crate) blocks: Blocks,

@@ -49,6 +49,7 @@ pub(crate) enum Source {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Job {
     pub(crate) folder: PathBuf,
+    pub(crate) inside: bool,
     pub(crate) file: PathBuf,
     pub(crate) text: String,
     pub(crate) source: Source,
@@ -89,7 +90,7 @@ fn state(kind: Kind, job: &Job) -> State {
     if !job.file.is_file() {
         return State::Missing;
     }
-    if is_outside(&job.folder, &job.file) {
+    if is_outside(job) {
         return State::Outside;
     }
     let external = kind == Kind::Lint && is_external(&job.file);
@@ -112,6 +113,10 @@ fn is_marked(file: &Path) -> bool {
         .and_then(|file| file.take(3).read_to_end(&mut start))
         .is_ok()
         && start == MARK_BYTES
+}
+
+fn is_utf8(file: &Path) -> bool {
+    std::fs::read(file).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_ok())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +156,7 @@ fn perform(kind: Kind, job: Job) -> Trailer {
         };
     }
     let marked = job.marked || is_marked(&job.file);
+    let mut is_foreign = false;
     let saved = match job.source {
         Source::Buffer => {
             let mut text = job.text.into_bytes();
@@ -158,6 +164,7 @@ fn perform(kind: Kind, job: Job) -> Trailer {
                 drop(text.splice(..0, MARK.to_string().into_bytes()));
             }
             rasp_write::hold(rasp_write::names_of(&job.file), text);
+            is_foreign = kind == Kind::Check && !is_utf8(&job.file);
             Saved::Same
         }
         Source::Disk => {
@@ -184,6 +191,11 @@ fn perform(kind: Kind, job: Job) -> Trailer {
     }
     if job.fix.is_empty() {
         details::want();
+        if is_foreign {
+            let reason =
+                "on disk it is not valid UTF-8, so the command line may find something else";
+            details::unchecked(reason.to_owned(), false);
+        }
         let refused = command(kind, &job.file, false);
         let recorded = details::take();
         return Trailer {
@@ -233,15 +245,19 @@ fn command(kind: Kind, file: &Path, fix: bool) -> Option<String> {
     }
 }
 
-fn is_outside(folder: &Path, file: &Path) -> bool {
+fn is_outside(job: &Job) -> bool {
+    let folder = job.folder.as_path();
     let vendored =
         crate::config::load(folder, None).is_ok_and(|loaded| loaded.config.files.vendored);
-    let top = file
+    let top = job
+        .file
         .ancestors()
         .skip(1)
         .find(|dir| dir.join(".git").exists())
         .unwrap_or(folder);
-    crate::engine::may_be_ignored(top, file, vendored)
+    let base = if job.inside { folder } else { top };
+    crate::engine::is_in_pruned_dir(base, &job.file, vendored)
+        || crate::engine::is_ignored_below(top, &job.file)
 }
 
 #[cfg(test)]

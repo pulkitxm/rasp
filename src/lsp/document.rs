@@ -32,6 +32,7 @@ pub(super) struct Document {
     pub(super) path: PathBuf,
     pub(super) folder: PathBuf,
     pub(super) is_file: bool,
+    pub(super) is_inside: bool,
     pub(super) is_lost: bool,
     pub(super) version: i32,
     pub(super) generation: u64,
@@ -135,6 +136,7 @@ impl Document {
     pub(super) fn job(&self, source: Source) -> Job {
         Job {
             folder: self.folder.clone(),
+            inside: self.is_inside,
             file: self.path.clone(),
             text: self.text.body().to_owned(),
             source,

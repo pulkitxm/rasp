@@ -96,6 +96,10 @@ fn title(found: &Found, repair: &Repair) -> String {
     }
 }
 
+const fn is_empty(edit: &Fix) -> bool {
+    edit.start == edit.end && edit.replacement.is_empty()
+}
+
 fn quick(document: &Document, params: &Wish, shape: Shape) -> Vec<CodeAction> {
     let asked = document.text.span(params.range, shape.encoding);
     let touching = document
@@ -107,6 +111,7 @@ fn quick(document: &Document, params: &Wish, shape: Shape) -> Vec<CodeAction> {
                 .repairs
                 .iter()
                 .enumerate()
+                .filter(|(_, repair)| repair.edits.iter().any(|edit| !is_empty(edit)))
                 .map(move |(at, repair)| CodeAction {
                     title: title(found, repair),
                     kind: Some(CodeActionKind::QUICKFIX),

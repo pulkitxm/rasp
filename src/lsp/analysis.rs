@@ -227,16 +227,13 @@ impl Analysis {
 
     pub(super) fn follow(&mut self, fix: &Fix) {
         self.moved = true;
-        self.found.retain_mut(|found| {
-            if found.rule == UNCHECKED {
-                return true;
+        for found in &mut self.found {
+            if found.rule != UNCHECKED {
+                found.repairs.clear();
+                found.fixable = false;
+                found.span = shift(&found.span, fix);
             }
-            found.repairs.clear();
-            shift(&found.span, fix).is_some_and(|span| {
-                found.span = span;
-                true
-            })
-        });
+        }
     }
 }
 
@@ -247,14 +244,19 @@ fn ended_early(code: Option<i32>) -> String {
     )
 }
 
-fn shift(span: &Range<usize>, fix: &Fix) -> Option<Range<usize>> {
+fn shift(span: &Range<usize>, fix: &Fix) -> Range<usize> {
+    let moved = |at: usize| (at + fix.replacement.len()).saturating_sub(fix.end - fix.start);
     if span.end <= fix.start {
-        return Some(span.clone());
+        return span.clone();
     }
-    let moved = |at: usize| (at + fix.replacement.len()).checked_sub(fix.end - fix.start);
-    (span.start >= fix.end)
-        .then(|| Some(moved(span.start)?..moved(span.end)?))
-        .flatten()
+    if span.start >= fix.end {
+        return moved(span.start)..moved(span.end);
+    }
+    if span.start <= fix.start && fix.end <= span.end {
+        return span.start..moved(span.end);
+    }
+    let start = span.start.min(fix.start + fix.replacement.len());
+    start..start
 }
 
 const fn severity(diagnostic: &Diagnostic) -> DiagnosticSeverity {
@@ -417,4 +419,26 @@ pub(super) fn applied(text: &str, edits: &[Fix]) -> Option<String> {
     }
     updated.push_str(text.get(at..)?);
     Some(updated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shift;
+    use crate::diagnostic::Fix;
+
+    #[test]
+    fn a_finding_stays_near_its_place_through_edits() {
+        let edit = |start, end, replacement: &str| Fix {
+            start,
+            end,
+            replacement: replacement.to_owned(),
+        };
+        let span = 10..14;
+        assert_eq!(shift(&span, &edit(0, 0, "abc")), 13..17);
+        assert_eq!(shift(&span, &edit(20, 21, "")), 10..14);
+        assert_eq!(shift(&span, &edit(11, 12, "xyz")), 10..16);
+        assert_eq!(shift(&span, &edit(0, 30, "0123456789abcdef")), 10..10);
+        assert_eq!(shift(&span, &edit(0, 30, "abc")), 3..3);
+        assert_eq!(shift(&span, &edit(12, 30, "abc")), 10..10);
+    }
 }

@@ -57,7 +57,12 @@ def judge(binary, path, seed):
     is_alone = old[: first - 1] == new[: first - 1] and (
         after <= 0 or old[-after:] == new[-after:]
     )
-    return ("formatted" if is_alone else "formatted with its block"), path, chosen
+    if is_alone:
+        return "formatted", path, chosen
+    top = next((at for at, (a, b) in enumerate(zip(old, new)) if a != b), len(old))
+    end = next((at for at, (a, b) in enumerate(zip(old[::-1], new[::-1])) if a != b), 0)
+    outside = max(0, first - 1 - top) + max(0, after - end)
+    return ("over 50 lines more" if outside > 50 else "formatted with its block"), path, chosen
 
 
 def main():

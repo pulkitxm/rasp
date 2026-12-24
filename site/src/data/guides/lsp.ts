@@ -10,8 +10,8 @@ const guide: CommandGuide = {
         {
           list: [
             "Findings from `rasp check`, `rasp lint` and `rasp spell` for the open file, on the text in the editor, saved or not.",
-            "Formatting of a file or a selection with `rasp fmt`. Code that does not parse is refused with the reason and left as it is.",
-            "A quick fix for every finding that has one. Fixes that may change behavior say so in their title.",
+            "Formatting of a file or a selection with `rasp fmt`. Code that does not parse is left as it is, and the editor shows the reason.",
+            "A quick fix for findings of the rules in `rasp check`, of the Python and JavaScript linters, of the spell checker and of shellcheck when they have one. Fixes that may change behavior say so in their title. SQL findings, and Python findings in notebooks, are fixed by fix all.",
             "Fix all, as the code action `source.fixAll.rasp`. It makes the same edits as `rasp lint --fix` and `rasp check --fix` for the engines that are built in, and applies the safe fixes that shellcheck and other separate programs offered. `source.fixSpelling.rasp` corrects the misspelled words and never runs as part of fix all.",
             "New findings for every open file when `rasp.toml`, `ruff.toml`, `.oxlintrc.json` or another tool config is saved in the editor. Editors that watch files for language servers, such as VS Code, also pick up changes made elsewhere. In others, the next edit does.",
           ],
@@ -64,7 +64,7 @@ const guide: CommandGuide = {
       title: "How it works",
       blocks: [
         "The server keeps the text of each open file. After a change it runs the checks in short-lived child processes on the text in memory and publishes once all of them are done. A new change stops the runs it makes stale, so typing never waits for rasp.",
-        "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk. They run when the text in the editor is the text on disk, that is on open and after each save. Line endings and a missing last newline do not count as a difference. Their findings move along with your edits until the next save.",
+        "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk. They run when the text in the editor is the text on disk, that is on open and after each save. Line endings and a missing last newline do not count as a difference. Their findings move along with your edits and stay until the next save.",
         "The server never writes files. Fixes and formatting are sent to the editor as edits, and an edit made for an older text is refused.",
       ],
     },

@@ -641,8 +641,12 @@ fn an_outside_tool_runs_when_only_line_endings_or_encoding_differ() {
         client.open(&path, text);
         drop(client.published(&path, 1));
         let found = client.published(&path, 1);
-        assert_eq!(rules(&found), ["shellcheck/SC2086"], "{text:?}");
-        assert_eq!(slice(text, &found[0]["range"]), "$1");
+        let mut expected = vec!["shellcheck/SC2086"];
+        if std::str::from_utf8(disk).is_err() {
+            expected.insert(0, "rasp/unchecked");
+        }
+        assert_eq!(rules(&found), expected, "{text:?}");
+        assert_eq!(slice(text, &found.last().unwrap()["range"]), "$1");
     }
 }
 
@@ -993,4 +997,166 @@ fn a_mark_on_disk_changes_no_finding_and_no_place() {
 
 fn rules_of(found: &[(String, u64, u64, String, u64)]) -> Vec<&str> {
     found.iter().map(|item| item.0.as_str()).collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn findings_of_an_outside_tool_end_when_the_file_is_no_longer_checked() {
+    let text = "#!/bin/sh\necho $1\n";
+    let dir = project(&[("a.sh", text)]);
+    let path = dir.path().join("a.sh");
+    let tools = tempfile::tempdir().unwrap();
+    let tool = fake_shellcheck(tools.path());
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
+    client.open(&path, text);
+    drop(client.published(&path, 1));
+    assert_eq!(rules(&client.published(&path, 1)), ["shellcheck/SC2086"]);
+    let place =
+        json!({ "start": { "line": 1, "character": 6 }, "end": { "line": 1, "character": 7 } });
+    client.change(&path, 2, &json!([{ "range": place, "text": "9" }]));
+    assert_eq!(rules(&client.published(&path, 2)), ["shellcheck/SC2086"]);
+    let ignore = dir.path().join(".raspignore");
+    std::fs::write(&ignore, "a.sh\n").unwrap();
+    client.save(&ignore);
+    let uri = uri(&path);
+    let ended = client.wait(|message| {
+        message["params"]["uri"] == uri.as_str() && message["params"]["diagnostics"] == json!([])
+    });
+    assert_eq!(ended["params"]["version"], 2);
+    client.change(&path, 3, &json!([{ "range": place, "text": "8" }]));
+    assert_eq!(client.published(&path, 3), Vec::<Value>::new());
+}
+
+#[test]
+fn a_folder_opened_inside_a_skipped_name_is_checked() {
+    let text = "import os\n";
+    let dir = project(&[("build/app/x.py", text)]);
+    let folder = dir.path().join("build/app");
+    let path = folder.join("x.py");
+    let mut client = Client::start(&folder, &json!({}));
+    client.open(&path, text);
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+}
+
+#[test]
+fn formatting_a_file_without_a_formatter_changes_nothing() {
+    let dir = project(&[]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    for name in ["a.txt", "Makefile", "LICENSE"] {
+        let path = dir.path().join(name);
+        client.open(&path, "a  b\n");
+        assert_eq!(client.format(&path), Ok(json!([])), "{name}");
+    }
+}
+
+#[test]
+fn sql_that_does_not_parse_is_left_alone_with_a_reason() {
+    let text = "select a,, from from (\n";
+    let dir = project(&[("a.sql", text)]);
+    let path = dir.path().join("a.sql");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_eq!(client.format(&path), Ok(json!([])));
+    let said = client.wait(|message| message["method"] == "window/showMessage");
+    let said = said["params"]["message"].as_str().unwrap();
+    assert!(said.contains("a.sql"), "{said}");
+}
+
+#[test]
+fn a_reused_or_untitled_document_starts_clean() {
+    let dir = project(&[("a.py", "x = 1\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::spawn(dir.path());
+    let ready = client.ask("initialize", &json!({ "capabilities": {} }));
+    assert!(ready.is_ok(), "{ready:?}");
+    client.tell("$/setTrace", &json!({ "value": "off" }));
+    client.tell("initialized", &json!({}));
+    client.open(&path, "import os\n");
+    let waiting = client.begin(
+        "textDocument/codeAction",
+        &json!({ "textDocument": { "uri": uri(&path) }, "range": everywhere(), "context": { "diagnostics": [] } }),
+    );
+    client.open(&path, "import sys\n");
+    assert_eq!(client.finish(waiting).unwrap_err()["code"], -32801);
+    let untitled = "untitled:Untitled-1";
+    client.tell(
+        "textDocument/didOpen",
+        &json!({ "textDocument": { "uri": untitled, "languageId": "python", "version": 1, "text": "x" } }),
+    );
+    client.tell(
+        "textDocument/didChange",
+        &json!({ "textDocument": { "uri": untitled, "version": 2 }, "contentChanges": [{ "text": 3 }] }),
+    );
+    client.tell(
+        "textDocument/didChange",
+        &json!({ "textDocument": { "uri": untitled, "version": 3 }, "contentChanges": [{ "text": "y" }] }),
+    );
+    for (version, found) in [(1, 1), (3, 0)] {
+        let next = client.wait(|message| message["params"]["uri"] == untitled);
+        assert_eq!(next["params"]["version"], version);
+        assert_eq!(
+            next["params"]["diagnostics"].as_array().unwrap().len(),
+            found
+        );
+    }
+}
+
+#[test]
+fn a_large_reformat_is_answered() {
+    let blocks: Vec<String> = (0..12_000)
+        .map(|at| format!("function f{at}() {{\n      return {at};\n}}\n"))
+        .collect();
+    let text = blocks.concat();
+    let dir = project(&[("a.js", "")]);
+    let path = dir.path().join("a.js");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, &text);
+    let edits = client.format(&path).unwrap();
+    let expected = text.replace("      return", "  return");
+    assert!(
+        apply_lines(&text, &edits) == expected,
+        "the edits are wrong"
+    );
+}
+
+fn apply_lines(text: &str, edits: &Value) -> String {
+    let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+    for edit in edits.as_array().unwrap().iter().rev() {
+        let line = |end: &str| {
+            assert_eq!(edit["range"][end]["character"], 0);
+            usize::try_from(edit["range"][end]["line"].as_u64().unwrap()).unwrap()
+        };
+        drop(lines.splice(
+            line("start")..line("end"),
+            [edit["newText"].as_str().unwrap()],
+        ));
+    }
+    lines.concat()
+}
+
+#[test]
+fn a_notebook_that_is_not_python_is_left_as_it_is() {
+    let text = "{\"cells\":[],\"metadata\":{\"language_info\":{\"name\":\"R\"}},\"nbformat\":4,\"nbformat_minor\":5}\n";
+    let dir = project(&[("r.ipynb", text)]);
+    let path = dir.path().join("r.ipynb");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_eq!(client.format(&path), Ok(json!([])));
+}
+
+#[test]
+fn python_in_markdown_is_formatted_like_the_command_line_does() {
+    let text = "# T\n\n```python\nf( 'a' )\n```\n";
+    let dir = project(&[("a.md", text)]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    for name in ["a.md", "unsaved.md"] {
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        let edits = client.format(&path).unwrap();
+        assert_eq!(
+            apply_lines(text, &edits),
+            "# T\n\n```python\nf(\"a\")\n```\n",
+            "{name}"
+        );
+    }
 }

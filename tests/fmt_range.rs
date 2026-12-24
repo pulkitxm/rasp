@@ -141,3 +141,36 @@ fn no_choice_of_lines_loses_code() {
         }
     }
 }
+
+#[test]
+fn one_line_of_a_file_that_changes_everywhere_is_formatted_alone() {
+    let dir = messy_repo();
+    for (name, line, expected) in [
+        ("a.css", ".c{color:red}\n", ".c {\n  color: red;\n}\n"),
+        (
+            "a.js",
+            "function f(){return 0}\n",
+            "function f() {\n  return 0;\n}\n",
+        ),
+    ] {
+        let text = line.repeat(40);
+        let output = rasp(
+            dir.path(),
+            &["fmt", "--range", "20-20", "--stdin-filepath", name],
+            Some(&text),
+        );
+        let wanted = line.repeat(19) + expected + &line.repeat(20);
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), wanted, "{name}");
+    }
+}
+
+#[test]
+fn text_from_stdin_that_rasp_cannot_format_comes_back_unchanged() {
+    let dir = messy_repo();
+    let notebook = "{\"cells\":[],\"metadata\":{\"language_info\":{\"name\":\"R\"}},\"nbformat\":4,\"nbformat_minor\":5}\n";
+    for (name, text) in [("r.ipynb", notebook), ("a.md", "*  a\0b\n")] {
+        let output = rasp(dir.path(), &["fmt", "--stdin-filepath", name], Some(text));
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), text, "{name}");
+    }
+}

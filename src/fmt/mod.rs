@@ -635,7 +635,7 @@ pub(crate) fn format_file(
     let (settled, kept) = on_large_stack(|| {
         let kept = Cell::default();
         let settled = stable::settle(text, |text| {
-            format_or_leave(path, kind, text, &settings.options, &kept)
+            format_with_blocks(path, kind, text, &settings.options, &resolver.blocks, &kept)
         })
         .map(|settled| left_for_template(kind, text, &settings.options, settled));
         (settled, kept.get())
@@ -647,7 +647,10 @@ pub(crate) fn format_file(
         resolver.warn(note);
     }
     let format = |text: &str| {
-        on_large_stack(|| format_or_leave(path, kind, text, &settings.options, &Cell::default()))?
+        on_large_stack(|| {
+            let kept = Cell::default();
+            format_with_blocks(path, kind, text, &settings.options, &resolver.blocks, &kept)
+        })?
     };
     Ok(Some(settled_text(
         resolver,
@@ -984,7 +987,7 @@ fn native(
 ) -> (FileOutcome, Option<String>) {
     let kept = Cell::default();
     let settled = stable::settle(text, |text| {
-        format_with_blocks(path, kind, text, options, mode, &kept)
+        format_with_blocks(path, kind, text, options, &mode.python_blocks, &kept)
     })
     .map(|settled| left_for_template(kind, text, options, settled));
     let note = kept.get().note(rel);
@@ -994,7 +997,14 @@ fn native(
         }
         Ok(settled) => {
             let outcome = finish(path, rel, text, &settled, mode, |text| {
-                format_with_blocks(path, kind, text, options, mode, &Cell::default())
+                format_with_blocks(
+                    path,
+                    kind,
+                    text,
+                    options,
+                    &mode.python_blocks,
+                    &Cell::default(),
+                )
             });
             (outcome, note.filter(|_| kept.get() == Kept::Part))
         }
@@ -1034,15 +1044,14 @@ fn format_with_blocks(
     kind: Kind,
     text: &str,
     options: &Options,
-    mode: &Mode,
+    blocks: &crate::python::Blocks,
     kept: &Cell<Kept>,
 ) -> Result<String> {
     let formatted = format_or_leave(path, kind, text, options, kept)?;
     if !matches!(kind.group(), Group::Markdown) {
         return Ok(formatted);
     }
-    Ok(mode
-        .python_blocks
+    Ok(blocks
         .format(path, &formatted, verbatim_lines)
         .unwrap_or(formatted))
 }

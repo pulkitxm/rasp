@@ -1,9 +1,12 @@
 use std::ops::Range;
+use std::time::{Duration, Instant};
 
 use lsp_types::{Position, PositionEncodingKind, TextDocumentContentChangeEvent, TextEdit};
-use similar::{Algorithm, DiffOp, TextDiff};
+use similar::{Algorithm, DiffOp};
 
 use crate::diagnostic::Fix;
+
+const LONGEST_DIFF: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Encoding {
@@ -251,10 +254,8 @@ impl Text {
                 .collect()
         };
         let old_at = offsets(&old, self.base());
-        TextDiff::configure()
-            .algorithm(Algorithm::Histogram)
-            .diff_slices(&old, &new)
-            .ops()
+        let deadline = Instant::now() + LONGEST_DIFF;
+        similar::capture_diff_slices_deadline(Algorithm::Myers, &old, &new, Some(deadline))
             .iter()
             .filter(|op| !matches!(op, DiffOp::Equal { .. }))
             .filter_map(|op| {

@@ -504,7 +504,7 @@ impl Blocks {
         if self.0.is_empty() {
             return None;
         }
-        self.0.get(&path.canonicalize().ok()?)
+        self.0.get(&place(path))
     }
 
     pub(crate) fn format(
@@ -531,6 +531,36 @@ impl Blocks {
         self.settings(path)
             .map_or_else(String::new, |settings| format!("{settings:?}"))
     }
+}
+
+fn place(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub(crate) fn blocks_of(
+    path: &Path,
+    user_args: &[OsString],
+    overrides: &[String],
+) -> Result<Blocks> {
+    let path = std::path::absolute(path)?;
+    let mut args = user_args.to_vec();
+    args.push(path.as_os_str().to_owned());
+    let settings = if path.exists() {
+        candidates(&args, overrides, |_, settings| {
+            Some(settings.formatter.clone())
+        })?
+        .pop()
+    } else {
+        discover(&args, overrides, |_, resolver| {
+            Some(resolver.resolve(&path).formatter.clone())
+        })?
+    };
+    Ok(Blocks(
+        settings
+            .into_iter()
+            .map(|settings| (place(&path), settings))
+            .collect(),
+    ))
 }
 
 #[derive(Debug, Default)]
@@ -862,7 +892,10 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
         drop(stdin.write_all(&input));
     }
     let output = child.wait_with_output()?;
-    let stdout = sort_notebook(&output.stdout, &wide_integers(&input)).unwrap_or(output.stdout);
+    let stdout = Some(&output.stdout)
+        .filter(|stdout| **stdout != input)
+        .and_then(|stdout| sort_notebook(stdout, &wide_integers(&input)))
+        .unwrap_or(output.stdout);
     std::io::stdout().lock().write_all(&stdout)?;
     Ok(output
         .status
