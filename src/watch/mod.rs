@@ -45,6 +45,7 @@ const FIRST_LOOK_AT_THE_GATE: Duration = Duration::from_millis(30);
 const LAST_LOOK_AT_THE_GATE: Duration = Duration::from_secs(1);
 const MOST_ECHOES: usize = 20;
 const LONGEST_ECHO: Duration = Duration::from_secs(1);
+const FORGOTTEN_EACH_SECOND: usize = 2;
 const A_FEW: usize = 3;
 
 #[derive(Debug, Args)]
@@ -128,6 +129,26 @@ struct Echo {
     path: Option<PathBuf>,
     times: usize,
     waited: bool,
+}
+
+impl Echo {
+    fn holds_back(&mut self, path: Option<&PathBuf>, idle: Duration) -> bool {
+        if path.is_none() || path != self.path.as_ref() {
+            *self = Self {
+                path: path.cloned(),
+                ..Self::default()
+            };
+            return false;
+        }
+        if !self.waited {
+            let seconds = usize::try_from(idle.as_secs()).unwrap_or(usize::MAX);
+            let forgotten = seconds.saturating_mul(FORGOTTEN_EACH_SECOND);
+            self.times = self.times.saturating_sub(forgotten);
+        }
+        self.times = MOST_ECHOES.min(self.times + 1);
+        self.waited = !self.waited && self.times == MOST_ECHOES;
+        self.waited
+    }
 }
 
 struct Session<'a> {
@@ -408,23 +429,10 @@ impl<'a> Session<'a> {
         let only = paths
             .next()
             .filter(|_| paths.next().is_none() && !batch.lost);
-        let is_soon = self.echo.waited
-            || self
-                .last_run
-                .is_some_and(|last| last.elapsed() < LONGEST_ECHO);
-        if !is_soon || only.is_none() || only != self.echo.path.as_ref() {
-            self.echo = Echo {
-                path: only.cloned(),
-                ..Echo::default()
-            };
+        let idle = self.last_run.map(|last| last.elapsed());
+        if !self.echo.holds_back(only, idle.unwrap_or_default()) {
             return false;
         }
-        self.echo.times += 1;
-        if self.echo.waited || self.echo.times < MOST_ECHOES {
-            self.echo.waited = false;
-            return false;
-        }
-        self.echo.waited = true;
         self.again.add(Batch {
             lost: false,
             paths: batch.paths.clone(),
@@ -922,4 +930,45 @@ fn is_inside(starts: &[PathBuf], root: &Path, name: &str) -> bool {
         || starts
             .iter()
             .any(|start| root.join(name).starts_with(start))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runs(idle: &[u64], changes: usize) -> usize {
+        let (mut echo, path) = (Echo::default(), PathBuf::from("a"));
+        let idle = idle.iter().copied().cycle().take(changes);
+        idle.map(Duration::from_millis)
+            .filter(|idle| !echo.holds_back(Some(&path), *idle))
+            .count()
+    }
+
+    #[test]
+    fn a_pause_does_not_give_an_echo_all_of_its_runs_again() {
+        assert_eq!(runs(&[100], 20), 20);
+        assert_eq!(runs(&[100], 60), 40);
+        let mut one_pause = [100; 60];
+        one_pause[15] = 1100;
+        assert_eq!(runs(&one_pause, 60), 41);
+    }
+
+    #[test]
+    fn saves_with_a_pause_between_them_are_never_held_back() {
+        assert_eq!(runs(&[1000], 500), 500);
+        assert_eq!(runs(&[300, 300, 300, 2000], 500), 500);
+    }
+
+    #[test]
+    fn an_echo_that_ended_is_forgotten() {
+        let (mut echo, path) = (Echo::default(), PathBuf::from("a"));
+        for _ in 0..1000 {
+            _ = echo.holds_back(Some(&path), Duration::ZERO);
+        }
+        echo.waited = false;
+        assert!(!echo.holds_back(Some(&path), Duration::from_secs(10)));
+        assert_eq!(echo.times, 1);
+        assert!(!echo.holds_back(None, Duration::ZERO));
+        assert_eq!(echo.times, 0);
+    }
 }
