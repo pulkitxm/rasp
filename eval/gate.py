@@ -136,7 +136,8 @@ def judge(results, known, planned):
     unfinished = {
         row["repo"]
         for row in new
-        if row["class"] in ("gate error", "no result") or row["detail"] == UNREADABLE
+        if row["class"] in ("gate error", "no result")
+        or row.get("detail") == UNREADABLE
     }
     checked = {None, *planned} - unfinished
     gone = [entry for index, entry in enumerate(known) if index not in used]
