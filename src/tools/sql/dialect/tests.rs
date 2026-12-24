@@ -372,7 +372,6 @@ const SAMPLES_OF_EXTENSIONS: &[(&str, &str)] = &[
     ),
     ("UNIQUE KEY x", "CREATE TABLE t (a int, UNIQUE KEY k (a));"),
     ("AFTER x", "ALTER TABLE t ADD COLUMN a int AFTER b;"),
-    ("LIMIT 0 , 0", "SELECT a FROM t LIMIT 1, 2;"),
     ("REINDEX", "REINDEX TABLE t;"),
     ("VACUUM", "VACUUM t;"),
     ("CALL", "CALL p(1);"),

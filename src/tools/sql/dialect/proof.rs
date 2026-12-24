@@ -63,7 +63,6 @@ pub(super) const EXTENSIONS: &[&str] = &[
     "CREATE TYPE x AS ENUM (",
     "UNIQUE KEY x",
     "AFTER x",
-    "LIMIT 0 , 0",
     "REINDEX",
     "VACUUM",
     "CALL",
