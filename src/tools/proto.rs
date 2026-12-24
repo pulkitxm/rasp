@@ -351,6 +351,13 @@ fn local(dir: &Path, path: &Path) -> String {
 struct Workspace {
     directories: Vec<PathBuf>,
     modules: Vec<WorkspaceModule>,
+    build: Build,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Build {
+    roots: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -369,7 +376,11 @@ fn import_roots(root: &Path, dir: &Path) -> Vec<PathBuf> {
                 .modules
                 .into_iter()
                 .filter_map(|module| module.path);
-            let folders = workspace.directories.into_iter().chain(modules);
+            let folders = workspace
+                .directories
+                .into_iter()
+                .chain(workspace.build.roots)
+                .chain(modules);
             Some(folders.map(|folder| above.join(folder)).collect::<Vec<_>>())
         })
         .flatten()
@@ -416,12 +427,32 @@ fn needs_an_import(message: &str) -> bool {
         || message.starts_with("expected ")
 }
 
-fn is_own_error(annotation: &Annotation) -> bool {
-    annotation.kind == "COMPILE" && !needs_an_import(&annotation.message)
+fn names_a_type(message: &str) -> bool {
+    message
+        .strip_prefix("cannot find `")
+        .and_then(|rest| rest.strip_suffix("` in this scope"))
+        .is_some_and(|name| name.chars().any(char::is_lowercase))
 }
 
-fn is_left_to_the_build(annotation: &Annotation) -> bool {
-    annotation.kind == "COMPILE" && needs_an_import(&annotation.message)
+#[derive(Default)]
+struct LeftToTheBuild {
+    without_an_import: BTreeSet<String>,
+    options: BTreeSet<String>,
+    types: BTreeSet<String>,
+}
+
+impl LeftToTheBuild {
+    fn holds(&self, annotation: &Annotation) -> bool {
+        let files = if names_a_type(&annotation.message) {
+            &self.types
+        } else {
+            &self.options
+        };
+        annotation.kind == "COMPILE"
+            && needs_an_import(&annotation.message)
+            && (self.without_an_import.contains(&annotation.path)
+                || files.contains(&annotation.path))
+    }
 }
 
 fn broken_files(annotations: &[Annotation]) -> BTreeSet<String> {
@@ -441,14 +472,19 @@ fn without_an_import(annotations: &[Annotation]) -> BTreeSet<String> {
 }
 
 fn imports(text: &str) -> impl Iterator<Item = &str> {
+    all_imports(text).map(|(import, _)| import)
+}
+
+fn all_imports(text: &str) -> impl Iterator<Item = (&str, bool)> {
     static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
         compile(
-            r#"(?s)//[^\n]*|/\*.*?\*/|\bimport\s*(?:(?:public|weak|option)\s*)?["']([^"'\n]+)["']|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'"#,
+            r#"(?s)//[^\n]*|/\*.*?\*/|\bimport\s*(?:(public|weak|option)\s*)?["']([^"'\n]+)["']|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'"#,
         )
     });
-    IMPORT
-        .captures_iter(text)
-        .filter_map(|import| Some(import.get(1)?.as_str()))
+    IMPORT.captures_iter(text).filter_map(|import| {
+        let is_public = import.get(1).is_some_and(|word| word.as_str() == "public");
+        Some((import.get(2)?.as_str(), is_public))
+    })
 }
 
 struct Imports<'a> {
@@ -459,6 +495,39 @@ struct Imports<'a> {
 }
 
 impl Imports<'_> {
+    fn find(&self, file: &Path, import: &str) -> Option<PathBuf> {
+        std::iter::once(self.dir)
+            .chain(self.roots.iter().map(PathBuf::as_path))
+            .chain(
+                file.ancestors()
+                    .skip(1)
+                    .take_while(|folder| folder.starts_with(self.dir)),
+            )
+            .map(|folder| folder.join(import))
+            .find(|imported| imported.is_file())
+    }
+
+    fn sees_a_missing_file(&self, file: &Path) -> bool {
+        let read = |file: &Path| std::fs::read_to_string(file).unwrap_or_default();
+        let mut left: Vec<PathBuf> = imports(&read(file))
+            .filter_map(|import| self.find(file, import))
+            .collect();
+        let mut seen = BTreeSet::new();
+        while let Some(file) = left.pop() {
+            if !seen.insert(file.clone()) {
+                continue;
+            }
+            for (import, _) in all_imports(&read(&file)).filter(|(_, is_public)| *is_public) {
+                match self.find(&file, import) {
+                    Some(imported) => left.push(imported),
+                    None if import.starts_with("google/protobuf/") => {}
+                    None => return true,
+                }
+            }
+        }
+        false
+    }
+
     fn broken(&mut self, file: &Path) -> Option<String> {
         if let Some(found) = self.known.get(file) {
             return found.clone();
@@ -466,13 +535,7 @@ impl Imports<'_> {
         drop(self.known.insert(file.to_path_buf(), None));
         let text = std::fs::read_to_string(file).unwrap_or_default();
         let found = imports(&text).find_map(|import| {
-            let imported = file
-                .ancestors()
-                .skip(1)
-                .take_while(|folder| folder.starts_with(self.dir))
-                .chain(self.roots.iter().map(PathBuf::as_path))
-                .map(|folder| folder.join(import))
-                .find(|imported| imported.is_file())?;
+            let imported = self.find(file, import)?;
             let name = local(self.dir, &imported);
             if self.broken.contains(&name) {
                 Some(name)
@@ -560,6 +623,41 @@ fn annotate_rest(
     }
 }
 
+fn left_to_the_build(
+    dir: &Path,
+    roots: &[PathBuf],
+    annotations: &[Annotation],
+    files: &[String],
+    unread: &mut Unread,
+) -> LeftToTheBuild {
+    let missing = without_an_import(annotations);
+    let mut imports = Imports {
+        dir,
+        roots,
+        broken: &missing,
+        known: HashMap::new(),
+    };
+    let mut left = LeftToTheBuild::default();
+    for file in broken_files(annotations).difference(&missing) {
+        let path = dir.join(file);
+        let Some(cause) = imports.broken(&path) else {
+            continue;
+        };
+        _ = left.options.insert(file.clone());
+        if imports.sees_a_missing_file(&path) {
+            _ = left.types.insert(file.clone());
+        }
+        let is_left = annotations
+            .iter()
+            .any(|found| found.path == *file && left.holds(found));
+        if is_left && files.contains(file) {
+            drop(unread.insert(file.clone(), cause));
+        }
+    }
+    left.without_an_import = missing;
+    left
+}
+
 fn lint_module(
     root: &Path,
     module: &Module,
@@ -587,7 +685,7 @@ fn lint_module(
             return Ok(linted);
         }
     };
-    let mut incomplete = BTreeSet::new();
+    let mut left = LeftToTheBuild::default();
     if !broken_files(&annotations).is_empty() {
         let files: Vec<String> = wanted
             .iter()
@@ -598,35 +696,16 @@ fn lint_module(
         if let Err(reason) = annotate_rest(dir, &roots, &files, &mut annotations, &mut unread)? {
             linted.failed.push(failure(folder.clone(), reason));
         }
-        let missing = without_an_import(&annotations);
         if *build_adds_imports {
-            let mut imports = Imports {
-                dir,
-                roots: &roots,
-                broken: &missing,
-                known: HashMap::new(),
-            };
-            for file in broken_files(&annotations).difference(&missing) {
-                if annotations
-                    .iter()
-                    .any(|found| found.path == *file && is_left_to_the_build(found))
-                    && let Some(cause) = imports.broken(&dir.join(file))
-                {
-                    _ = incomplete.insert(file.clone());
-                    if files.contains(file) {
-                        drop(unread.insert(file.clone(), cause));
-                    }
-                }
-            }
-            incomplete.extend(missing);
+            left = left_to_the_build(dir, &roots, &annotations, &files, &mut unread);
         }
         for (file, cause) in unread {
             let needed = crate::engine::relative(root, &dir.join(&cause));
             let errors = annotations
                 .iter()
                 .filter(|found| found.path == cause && found.kind == "COMPILE");
-            let is_built = incomplete.contains(&cause) && !errors.clone().any(is_own_error);
-            let Some(error) = errors.min_by_key(|error| !is_own_error(error)) else {
+            let is_built = errors.clone().all(|error| left.holds(error));
+            let Some(error) = errors.min_by_key(|error| left.holds(error)) else {
                 continue;
             };
             linted.failed.push(FileFailure {
@@ -654,8 +733,7 @@ fn lint_module(
     }
     for annotation in &annotations {
         let path = crate::engine::relative(root, &dir.join(&annotation.path));
-        let is_hidden = incomplete.contains(&annotation.path) && is_left_to_the_build(annotation);
-        if !wanted.contains(&path) || is_hidden {
+        if !wanted.contains(&path) || left.holds(annotation) {
             continue;
         }
         linted.found.push(Found {

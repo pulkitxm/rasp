@@ -603,6 +603,15 @@ fn a_named_file_that_is_missing_or_unreadable_by_name_fails_and_changes_nothing(
         let after = std::fs::read_to_string(root.join("sub/a.sql")).unwrap();
         assert_eq!(after, text, "{output:?}");
     }
+    std::fs::write(root.join("sub/-y.sql"), text).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "--", "-y.sql"])
+        .current_dir(root.join("sub"))
+        .output()
+        .unwrap();
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_ne!(read("sub/-y.sql"), text, "{output:?}");
+    assert_eq!(read("sub/a.sql"), text, "{output:?}");
 }
 
 #[test]
@@ -626,5 +635,87 @@ fn a_named_link_is_linted_by_its_own_name_and_never_widens_the_run() {
         assert_eq!(code, Some(1), "{stdout}{stderr}");
         assert!(stdout.contains("No files found"), "{stdout}{stderr}");
         assert!(!stdout.contains("setup.sh"), "{stdout}{stderr}");
+    }
+}
+
+#[test]
+fn a_target_that_shares_a_wrong_module_with_another_one_is_linted() {
+    let wrong = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    let test = "mod common;\n\n#[test]\nfn one() {\n    assert_eq!(common::one(), 1);\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.clippy]\nneedless_return = \"deny\"\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", ""),
+        ("tests/a.rs", test),
+        ("tests/b.rs", test),
+        ("tests/common/mod.rs", wrong),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["tests/a.rs", "tests/b.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn unit_tests_that_were_not_built_are_never_clean() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        (
+            "src/lib.rs",
+            "pub mod shelf;\n#[cfg(test)]\nmod good;\n#[cfg(test)]\nmod wrong;\n",
+        ),
+        ("src/shelf.rs", "pub const SIZE: usize = 4;\n"),
+        ("src/good.rs", "const SIZE: usize = 4;\n"),
+        ("src/wrong.rs", "const SIZE: usize = \"4\";\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/good.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("clippy could not lint src/good.rs: "),
+        "{stdout}{stderr}"
+    );
+    let (code, stdout, stderr) = lint(&root, &["src/shelf.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_crate_that_two_workspaces_build_is_reported_once_and_each_broken_one_is_named() {
+    let manifest = |name: &str, more: &str| {
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n{more}"
+        )
+    };
+    let gone = "\n[dependencies]\ngone = { path = \"../gone\" }\n";
+    let (_dir, root) = project(&[
+        ("cart/Cargo.toml", &manifest("cart", "")),
+        (
+            "cart/src/lib.rs",
+            "pub fn one() -> i32 {\n    let unused = 1;\n    1\n}\n",
+        ),
+        (
+            "cart/fuzz/Cargo.toml",
+            &manifest("fuzz", "\n[dependencies]\ncart = { path = \"..\" }\n"),
+        ),
+        ("cart/fuzz/src/lib.rs", ""),
+        ("x/Cargo.toml", &manifest("x", gone)),
+        ("x/src/lib.rs", ""),
+        ("y/Cargo.toml", &manifest("y", gone)),
+        ("y/src/lib.rs", ""),
+        (".gitignore", "target\nCargo.lock\n"),
+    ]);
+    let (_, stdout, stderr) = lint(&root, &["--output-format", "concise", "cart"], &[]);
+    assert_eq!(
+        stdout.matches("unused_variables").count(),
+        1,
+        "{stdout}{stderr}"
+    );
+    let (code, stdout, stderr) = lint(&root, &["x", "y"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    for name in ["x", "y"] {
+        let message = format!("clippy could not lint {name}/Cargo.toml: ");
+        assert!(stderr.contains(&message), "{stdout}{stderr}");
     }
 }

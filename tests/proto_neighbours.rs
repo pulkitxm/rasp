@@ -304,3 +304,58 @@ fn a_broken_file_in_another_module_fails_only_the_files_that_need_it() {
         );
     }
 }
+
+#[test]
+fn a_wrong_name_is_reported_when_the_missing_import_cannot_cause_it() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let folder = root.join("src/main/proto/x");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(root.join("build.gradle"), "").unwrap();
+    for (name, body) in [
+        (
+            "common",
+            "import \"google/api/annotations.proto\";\nmessage Common { string id = 1; }\n",
+        ),
+        (
+            "cart",
+            "import \"x/common.proto\";\nmessage Cart { Common c = 1; Cartt item = 2; }\n",
+        ),
+    ] {
+        let text = format!("syntax = \"proto3\";\npackage x;\n{body}");
+        std::fs::write(folder.join(format!("{name}.proto")), text).unwrap();
+    }
+    let (found, failed) = lint(root, &["."]);
+    assert_eq!(found, ["src/main/proto/x/cart.proto buf/COMPILE"]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].contains("common.proto"), "{failed:?}");
+}
+
+#[test]
+fn an_import_is_read_from_the_root_of_the_module_first() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::create_dir_all(root.join("shop")).unwrap();
+    std::fs::write(root.join("buf.yaml"), "version: v1\n").unwrap();
+    for (name, body) in [
+        (
+            "common",
+            "package common;\nmessage Common { string id = 1; }\n",
+        ),
+        (
+            "shop/common",
+            "package shop;\nmessage Common { Nope id = 1; }\n",
+        ),
+        (
+            "shop/cart",
+            "package shop;\nimport \"common.proto\";\nmessage Cart { string A = 1; }\n",
+        ),
+    ] {
+        let text = format!("syntax = \"proto3\";\n{body}");
+        std::fs::write(root.join(format!("{name}.proto")), text).unwrap();
+    }
+    let (found, failed) = lint(root, &["."]);
+    let finding = "shop/cart.proto buf/FIELD_LOWER_SNAKE_CASE".to_owned();
+    assert!(found.contains(&finding), "{found:?}");
+    assert!(failed.is_empty(), "{failed:?}");
+}

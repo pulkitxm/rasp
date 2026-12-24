@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -383,13 +383,19 @@ struct Event {
     package_id: String,
     message: Option<Message>,
     target: Option<Target>,
+    #[serde(default)]
+    profile: Profile,
+}
+
+#[derive(Default, Deserialize)]
+struct Profile {
+    test: bool,
 }
 
 #[derive(Deserialize)]
 struct Target {
+    kind: Vec<String>,
     src_path: PathBuf,
-    #[serde(default, rename = "required-features")]
-    required_features: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -402,6 +408,7 @@ struct Package {
 struct Checked {
     found: Vec<Found>,
     reached: BTreeSet<PathBuf>,
+    tested: BTreeSet<PathBuf>,
     failure: Option<anyhow::Error>,
 }
 
@@ -602,6 +609,7 @@ fn clippy(
     }
     let mut found = Vec::new();
     let mut reached = BTreeSet::new();
+    let mut tested = BTreeSet::new();
     let mut refused = BTreeSet::new();
     let mut broken = BTreeSet::new();
     let mut seen = BTreeSet::new();
@@ -611,6 +619,7 @@ fn clippy(
             package_id,
             message,
             target,
+            profile,
         }) = serde_json::from_str::<Event>(line)
         else {
             continue;
@@ -618,14 +627,14 @@ fn clippy(
         let source = target.and_then(|target| dunce::canonicalize(target.src_path).ok());
         if reason == "compiler-artifact" {
             reached.extend(source.clone());
+            if profile.test {
+                tested.extend(source.clone());
+            }
         }
         let Some(message) = message else {
             continue;
         };
         if reason != "compiler-message" || !matches!(message.level.as_str(), "error" | "warning") {
-            continue;
-        }
-        if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
             continue;
         }
         let Some(span) = message.spans.iter().find(|span| span.is_primary) else {
@@ -644,10 +653,13 @@ fn clippy(
                 refused.extend(source);
             }
         }
+        if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
+            continue;
+        }
         if let Ok(Suggested { message }) = serde_json::from_str(line)
             && let Some(suggestion) = rustfix::collect_suggestions(
                 &message,
-                &std::collections::HashSet::<String>::new(),
+                &HashSet::<String>::new(),
                 rustfix::Filter::MachineApplicableOnly,
             )
         {
@@ -655,7 +667,9 @@ fn clippy(
         }
         found.push(finding(path, code, &message, span));
     }
-    reached.extend(&refused - &broken);
+    let refused = &refused - &broken;
+    reached.extend(refused.iter().cloned());
+    tested.extend(refused);
     let failure = (!output.status.success()).then(|| {
         let failed = format!(
             "cargo clippy failed in {}: {}",
@@ -667,6 +681,7 @@ fn clippy(
     Ok(Checked {
         found,
         reached,
+        tested,
         failure,
     })
 }
@@ -775,7 +790,7 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
     Ok(edits)
 }
 
-fn modules(source: &Path) -> BTreeSet<PathBuf> {
+fn modules(source: &Path, with_tests: bool) -> BTreeSet<PathBuf> {
     static MODULE: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(r"(?m)^\s*((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r#)?(\w+)\s*;")
             .ok()
@@ -797,19 +812,30 @@ fn modules(source: &Path) -> BTreeSet<PathBuf> {
             file.with_extension("")
         };
         for module in MODULE.iter().flat_map(|module| module.captures_iter(&text)) {
-            let name = &module[2];
-            let named = PATH
-                .as_ref()
-                .and_then(|path| path.captures(&module[1]))
-                .map(|path| dir.join(&path[1]));
+            let (attributes, name) = (&module[1], &module[2]);
+            if !with_tests && attributes.contains("cfg(test)") {
+                continue;
+            }
+            let mut named = PATH
+                .iter()
+                .flat_map(|path| path.captures_iter(attributes))
+                .map(|path| dir.join(&path[1]))
+                .peekable();
+            if named.peek().is_some() {
+                left.extend(
+                    named
+                        .filter_map(|place| dunce::canonicalize(place).ok())
+                        .map(|place| (place, false)),
+                );
+                continue;
+            }
             let places = [
                 below.join(format!("{name}.rs")),
                 below.join(name).join("mod.rs"),
             ];
             left.extend(
-                named
+                places
                     .into_iter()
-                    .chain(places)
                     .find_map(|place| dunce::canonicalize(place).ok())
                     .map(|place| (place, false)),
             );
@@ -821,7 +847,20 @@ fn modules(source: &Path) -> BTreeSet<PathBuf> {
 struct Sources {
     root: PathBuf,
     package: PathBuf,
+    is_build: bool,
     files: BTreeSet<PathBuf>,
+    tests: BTreeSet<PathBuf>,
+}
+
+impl Sources {
+    fn is_linted(&self, file: &Path, checked: &Checked) -> bool {
+        let reached = if self.tests.contains(file) {
+            &checked.tested
+        } else {
+            &checked.reached
+        };
+        reached.contains(&self.root)
+    }
 }
 
 fn sources(cargo: &Path, workspace: &Path) -> Vec<Sources> {
@@ -835,17 +874,37 @@ fn sources(cargo: &Path, workspace: &Path) -> Vec<Sources> {
             ))
         })
         .flat_map(|(package, targets)| {
-            targets
-                .into_iter()
-                .filter(|target| target.required_features.is_empty())
-                .filter_map(|target| dunce::canonicalize(target.src_path).ok())
-                .map(move |root| Sources {
-                    files: modules(&root),
+            targets.into_iter().filter_map(move |target| {
+                let root = dunce::canonicalize(target.src_path).ok()?;
+                let files = modules(&root, true);
+                Some(Sources {
+                    tests: &files - &modules(&root, false),
+                    files,
+                    is_build: target.kind == ["custom-build"],
                     package: package.clone(),
                     root,
                 })
+            })
         })
         .collect()
+}
+
+fn unreached<'a>(targets: &'a [Sources], file: &Path, checked: &Checked) -> Vec<&'a Sources> {
+    let package = manifest(file);
+    let near = |target: &Sources| {
+        target
+            .root
+            .parent()
+            .filter(|dir| file.starts_with(dir))
+            .map(|dir| dir.components().count())
+    };
+    let mut owners: Vec<&Sources> = targets
+        .iter()
+        .filter(|target| !target.is_build && package.as_ref() == Some(&target.package))
+        .collect();
+    let nearest = owners.iter().filter_map(|target| near(target)).max();
+    owners.retain(|target| near(target) == nearest && !checked.reached.contains(&target.root));
+    owners
 }
 
 fn unlinted(
@@ -865,35 +924,34 @@ fn unlinted(
         let Ok(file) = dunce::canonicalize(file) else {
             continue;
         };
-        let mut owners: Vec<&Sources> = targets
+        let owners: Vec<&Sources> = targets
             .iter()
             .filter(|target| target.files.contains(&file))
             .collect();
-        if owners.is_empty() {
-            let package = manifest(&file);
-            owners.extend(
-                targets
-                    .iter()
-                    .filter(|target| package.as_ref() == Some(&target.package)),
-            );
-        }
-        if owners
-            .iter()
-            .any(|target| checked.reached.contains(&target.root))
-        {
-            continue;
-        }
-        unlinted.extend(
+        let missed = if owners.is_empty() {
+            unreached(targets, &file, checked)
+        } else if owners.iter().any(|target| target.is_linted(&file, checked)) {
+            Vec::new()
+        } else {
             owners
+        };
+        unlinted.extend(
+            missed
                 .into_iter()
                 .filter(|target| target.files.is_disjoint(&wrong))
-                .map(|target| target.root.as_path()),
+                .map(|target| {
+                    if target.tests.contains(&file) {
+                        file.clone()
+                    } else {
+                        target.root.clone()
+                    }
+                }),
         );
     }
     let base = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     unlinted
         .into_iter()
-        .map(|source| crate::engine::relative(&base, source))
+        .map(|source| crate::engine::relative(&base, &source))
         .collect()
 }
 
@@ -939,10 +997,23 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         );
         linted.found.extend(checked.found);
     }
-    match unbuilt {
-        Some(error) if !has_run => Err(error),
-        _ => Ok(linted),
+    if let Some(error) = unbuilt
+        && !has_run
+        && linted.failed.len() == 1
+    {
+        return Err(error);
     }
+    let mut seen = HashSet::new();
+    linted.found.retain(|item| {
+        seen.insert((
+            item.path.clone(),
+            item.line,
+            item.column,
+            item.rule.clone(),
+            item.message.clone(),
+        ))
+    });
+    Ok(linted)
 }
 
 #[cfg(test)]

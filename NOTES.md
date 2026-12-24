@@ -6,7 +6,7 @@ Choices made where the brief left one open:
 - `go vet` and `cargo clippy` need a project that builds. When it does not, a run over the whole project warns and says `incomplete`, and a named file fails. `cargo clippy` goes on past a crate that does not build, so rasp names each library, program or test that it did not reach.
 - A protobuf file that needs a broken file cannot be linted, so it is always named, also when the broken file is reported next to it. In a project whose build adds imports, only a missing import, and the errors about names and types that it can cause, are left to the build. Every other error in such a file is a finding.
 - When none of the named files exists, `rasp lint` fails and touches nothing else. Before, it linted, and with `--fix` changed, the whole folder. A link that leads nowhere is still skipped beside JavaScript files that exist.
-- A link whose target has another file type, such as `Dockerfile -> notes.txt`, is linted under its own name. `rasp lint --fix` never changes a file through such a link.
+- A link whose target has another file type, such as `Dockerfile -> notes.txt`, is linted under its own name. The tools that rasp runs next to Ruff and oxlint never change a file through such a link.
 - A Vue or Astro script or style that does not parse stays as written with a warning, as Svelte components already did, and the rest of the file is formatted.
 - `==` alone on a line marks a section in every HTML file except `.vue`, `.astro` and `.component.html`, whatever parser the settings name. Text in an Astro or Vue file can wrap to such a line. In an HTML page a layout that would create one is not used, and the page stays as it was.
 - The smoke test runs on Linux and Windows with the whole suite in ci.yml, and on macOS in smoke.yml, with the tests for stopped tools, because ci.yml tests macOS only after a merge.
@@ -14,6 +14,10 @@ Choices made where the brief left one open:
 
 Found on the way and not changed:
 
+- `rasp lint --staged` in a subfolder gives Ruff and oxlint every staged file of the repository, and the other linters only those of the subfolder. The report counts only the second group.
+- A script that does not parse in an Astro component is moved to the right with the rest, so the text inside its template literals changes. The warning says that it stays as written.
+- An example or program whose `required-features` are off is not linted, and `rasp lint` does not say so.
+- In a file with a missing import that the build adds, a wrong type of an option is left to the build too, because buf words it like one that the import causes.
 - The nightly fuzz run also stops at `@import/**/url()` in SCSS. The branch `fuzz-comments-1` fixes it.
 - A broken Go file outside every module is not vetted, and `rasp lint` does not say so.
 - `[limits] timeout` does not stop `go vet`.
