@@ -67,7 +67,7 @@ const guide: CommandGuide = {
             "Checkstyle and PMD, while `CLASSPATH` is set or one of those Java option variables holds more than memory, proxy, encoding and language settings;",
             "Checkstyle, while its config has a `cacheFile`, a file named by a URL, an unknown property, or a file in a property that is not known to name one;",
             "PMD, while a ruleset refers to one outside PMD, or the project has a `category` or `rulesets` folder that PMD could read instead of its own;",
-            "Checkstyle and PMD, while a rule reads other files through an XPath function or an XML entity, or rasp had to leave out a rule the config names;",
+            "Checkstyle and PMD, while a rule reads other files through an XPath function or an XML entity, a file they read is not UTF-8 or names a document type that Checkstyle does not ship, or rasp had to leave out a rule the config names;",
             "any linter's findings for a file that changed while it ran.",
           ],
         },

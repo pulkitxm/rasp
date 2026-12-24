@@ -452,7 +452,11 @@ fn lint_modules(
         let error = reports.into_iter().flatten().find_map(Result::err);
         return error.map_or_else(|| Ok(Linted::default()), Err);
     }
-    let linted_here: HashSet<&str> = modules.iter().copied().collect();
+    let linted_here: HashSet<&str> = modules
+        .iter()
+        .copied()
+        .filter(|dir| files.contains_key(dir))
+        .collect();
     let wanted = |path: &str| {
         linted_here.contains(dir_of(path)) && (selected.contains(path) || !root.join(path).exists())
     };
@@ -507,7 +511,7 @@ fn lint_modules(
         };
         let (path, line, column, end_line, end_column) = position(root, range);
         if !wanted(&path) {
-            let stops = modules.contains(&dir_of(&path))
+            let stops = linted_here.contains(dir_of(&path))
                 || config.is_some_and(|config| crate::engine::relative(root, config) == path);
             if stops && linted.failed.iter().all(|failed| failed.path != path) {
                 linted.failed.push(FileFailure {

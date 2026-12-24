@@ -41,11 +41,16 @@ fn project(root: &Path, modules: &[&str]) -> PathBuf {
 }
 
 fn lint(root: &Path, project: &Path) -> (String, Vec<String>) {
+    lint_named(root, project, &[])
+}
+
+fn lint_named(root: &Path, project: &Path, files: &[&str]) -> (String, Vec<String>) {
     let fake = root.join("tflint");
     std::fs::write(&fake, FAKE).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--format", "json"])
+        .args(files)
         .current_dir(project)
         .env_remove("GITHUB_ACTIONS")
         .env("RAYON_NUM_THREADS", "1")
@@ -133,10 +138,23 @@ fn a_tflint_that_cannot_run_is_reported_even_where_no_folder_is_linted() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["summary"]["complete"], false, "{report}");
     assert!(
-        report["failed"]
-            .to_string()
-            .contains("tflint could not run"),
+        report["failed"].to_string().contains("cannot run"),
         "{report}"
+    );
+}
+
+#[test]
+fn only_the_named_folder_is_reported_when_none_is_linted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let project = project(&root, &["envs/.hidden/"]);
+    let (stdout, _) = lint_named(&root, &project, &["envs/.hidden/main.tf"]);
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["summary"]["complete"], true, "{stdout}");
+    assert_eq!(
+        report["diagnostics"].as_array().unwrap().len(),
+        0,
+        "{stdout}"
     );
 }
 

@@ -100,6 +100,7 @@ struct Run {
 #[derive(Default)]
 struct Runs {
     local: Run,
+    user: Run,
     password: Run,
     scheme: Run,
     host: Run,
@@ -251,8 +252,8 @@ impl<'c> Scanner<'c> {
         (end > at + 1).then(|| self.closed(end)).flatten()
     }
 
-    fn user_info(&mut self, from: usize) -> Option<usize> {
-        let mut end = self.known_end(from, LOCAL, |runs| &mut runs.local);
+    fn user_info(&mut self, from: usize, run: fn(&mut Runs) -> &mut Run) -> Option<usize> {
+        let mut end = self.known_end(from, LOCAL, run);
         if !(1..=NEVER_LONGER).contains(&(end - from)) {
             return None;
         }
@@ -268,8 +269,14 @@ impl<'c> Scanner<'c> {
     fn url(&mut self, from: usize) -> Option<usize> {
         let scheme = self.known_end(from, SCHEME, |runs| &mut runs.scheme);
         let has_scheme = (1..=NEVER_LONGER).contains(&(scheme - from)) && self.has(scheme, "://");
-        let start = if has_scheme { scheme + 3 } else { from };
-        let host = self.user_info(start).unwrap_or(start);
+        let (start, user) = if has_scheme {
+            let after: fn(&mut Runs) -> &mut Run = |runs| &mut runs.user;
+            (scheme + 3, after)
+        } else {
+            let here: fn(&mut Runs) -> &mut Run = |runs| &mut runs.local;
+            (from, here)
+        };
+        let host = self.user_info(start, user).unwrap_or(start);
         let mut end = self
             .known_end(host, DOMAIN, |runs| &mut runs.host)
             .min(host + NEVER_LONGER);

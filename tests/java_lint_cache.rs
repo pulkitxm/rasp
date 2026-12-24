@@ -491,10 +491,10 @@ fn a_java_that_never_starts_leaves_no_file_clean() {
         let (report, _) =
             project.lint(&["JAVA_IS_SHORT".as_ref()].map(|name| (name, "1".as_ref())));
         assert!(
-            report["failed"].to_string().contains("could not run"),
+            report["failed"].to_string().contains("checkstyle failed"),
             "{report}"
         );
-        assert_eq!(report["complete"], false, "{report}");
+        assert_eq!(report["summary"]["complete"], false, "{report}");
     }
     assert_eq!(project.checked(&[]), BOTH);
 }

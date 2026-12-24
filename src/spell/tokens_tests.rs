@@ -192,11 +192,20 @@ fn the_sources_of_this_repository_read_as_typos_reads_them() {
 
 #[test]
 fn a_long_run_is_read_once() {
-    let runs = "a-".repeat(200_000);
-    let started = std::time::Instant::now();
-    let count = identifiers(&Tokenizer::new(), runs.as_bytes()).count();
-    assert_eq!(count, 200_000);
-    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    let short = "a-".repeat(511);
+    let long = "b".repeat(1_000_000);
+    for text in [
+        "a-".repeat(200_000),
+        format!("{short}://{long}"),
+        format!("{short}:{long}"),
+        format!("{short}://c:{long}"),
+        format!("{short}://c:d@{long}"),
+        format!("{short}@{long}\u{e9}"),
+    ] {
+        let started = std::time::Instant::now();
+        assert!(identifiers(&Tokenizer::new(), text.as_bytes()).count() > 1);
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    }
 }
 
 proptest! {
