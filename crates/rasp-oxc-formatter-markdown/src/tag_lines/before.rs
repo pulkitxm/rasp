@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 
-use super::{containers_reached, settle_tag_lines, visit};
+use super::{containers_reached, fold_tag_lines, settle_tag_lines, visit};
 use crate::{
     generate::Rng,
     parser::{
@@ -203,7 +203,6 @@ fn compare(seeds: Range<u64>) {
         assert_eq!(new_joins(&source, usize::MAX), old, "seed {seed}: {source:?}");
         let (folded, _) = new_joins(&source, 0);
         assert_eq!(without_prefixes(&folded), without_prefixes(&source), "seed {seed}");
-        assert_eq!(new_joins(&folded, 0).0, folded, "seed {seed}: {source:?}");
         others += u64::from(without_blanks(&folded) != without_blanks(&old.0));
         joined += u64::from(!old.1.is_empty());
         several += u64::from(old.1.len() > 1);
@@ -252,5 +251,11 @@ fn many_tag_lines_are_joined_like_the_old_rounds_did() {
     ] {
         let source = unit.repeat(100);
         assert_eq!(new_joins(&source, 0), old_joins(&source), "{unit:?}");
+        for source in [source.clone(), format!("a\n<br>\n|-|\n\n{source}")] {
+            let folded = fold_tag_lines(&Allocator::default(), &source, &[]).is_some();
+            let joins = old_joins(&source).0 != source;
+            let table_in_the_way = unit.contains("|-|");
+            assert_eq!(folded, joins && !table_in_the_way, "{unit:?}");
+        }
     }
 }

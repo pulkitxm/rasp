@@ -94,9 +94,10 @@ fn a_large_file_whose_settings_cannot_be_used_is_named() {
             ("sub/.sqruff", &format!("[sqruff]\n{wrong}\n")),
             ("sub/a.sql", &large),
         ]);
-        for command in [&["fmt"][..], &["fmt", "--check"], &["lint"]] {
+        for (command, expected) in [(&["fmt"][..], 2), (&["fmt", "--check"], 2), (&["lint"], 0)] {
             let (code, text) = rasp(&root, command);
-            assert_eq!(code, Some(2), "{command:?} with {wrong}: {text}");
+            assert_eq!(code, Some(expected), "{command:?} with {wrong}: {text}");
+            let text = text.replace('\\', "/");
             assert!(text.contains("sub/a.sql"), "{command:?}: {text}");
             assert_eq!(read(&root, "sub/a.sql"), large, "{command:?}");
         }

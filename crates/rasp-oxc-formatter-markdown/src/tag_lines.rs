@@ -115,7 +115,10 @@ fn join_tag_lines(lines: &[TagLine], source: &str, outside: &[(usize, usize)]) -
         if let Some(depth) = line.depth {
             moved.push((joined.len(), depth));
         }
-        placed.push((text, joined.len()));
+        if !joined.ends_with(&source[line.start..line.tag]) || line.tag - line.start != prefix.len()
+        {
+            placed.push((text, joined.len()));
+        }
         copied = line.tag;
     }
     copy(&mut joined, &mut moved, copied..source.len());

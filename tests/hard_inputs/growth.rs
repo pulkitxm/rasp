@@ -39,6 +39,7 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.md", "stars_closed"),
     ("a.md", "tag_lines_below_definitions"),
     ("a.md", "tag_lines_below_lists"),
+    ("a.md", "tag_lines_below_open_titles"),
     ("a.md", "tag_lines_below_quotes"),
     ("a.svelte", "attributes"),
     ("a.svelte", "class_directives"),
