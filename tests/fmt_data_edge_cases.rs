@@ -718,3 +718,30 @@ fn an_ignored_yaml_text_that_counts_its_indent_keeps_its_value() {
         ],
     );
 }
+
+#[test]
+fn markdown_next_to_open_rows_tags_and_blank_quotes_stays_in_its_block() {
+    becomes(
+        "a.md",
+        &[
+            (">{{}}\n[l]:[\ni\n", "> {{}}\n[l]:[\ni\n"),
+            (
+                ">e||\n>-|-\n>|\n[r]:x\n~\n",
+                "> | e   |     |\n> | --- | --- |\n> |\n[r]:x\n~\n",
+            ),
+            (
+                "<!--prettier-ignore-->\n ```\n b\n",
+                "<!--prettier-ignore-->\n ```\n b\n",
+            ),
+            ("{%%}\n*\n**\n", "{%%}\n*\n**\n"),
+            (">\"\n>\n{{}}\n", "> \"\n\n{{}}\n"),
+            ("> {% x %}\n>\n{% y %}\n", "> {% x %}\n\n{% y %}\n"),
+            ("- - > a\n    >\n  b\n", "- - > a\n    >\n  b\n"),
+            (": x\n [^1]:\n", ": x\n\n[^1]:\n"),
+            ("|||\n|\n    - |-\n", "|||\n|\n    - |-\n"),
+            ("- >t\n><0>\n", "- > t\n\n> <0>\n"),
+            ("><0>\n    <!--\nk\n", "> <0>\n>     <!--\n> k\n"),
+            (">\n<0>\n- a\n\n  -\n", ">\n\n<0>\n\n- a\n\n  -\n"),
+        ],
+    );
+}

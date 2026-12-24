@@ -175,7 +175,10 @@ fn write_list_item<'a>(
             );
             if lazy_html && !blank {
                 write!(f, dedent(&hard_line_break()));
-            } else if !blank && block::ends_quote_with_a_blank(&item.children, i, f) {
+            } else if !blank
+                && matches!(item.children[i - 1], Block::Blockquote(_))
+                && block::ends_quote_with_a_blank(&item.children, i, f)
+            {
                 let column = if i == 1 { 0 } else { alignment };
                 write!(
                     f,
@@ -188,7 +191,8 @@ fn write_list_item<'a>(
             }
         }
         let kept = block::definition_end(&item.children, i, f)
-            .or_else(|| list_end_below_false_tag(&item.children, i, f));
+            .or_else(|| list_end_below_false_tag(&item.children, i, f))
+            .or_else(|| list_ends_in_a_blank_quote(&item.children, i, f).then_some(i + 1));
         next = kept.unwrap_or(i) + 1;
         // The first block follows the checkbox on its line: its first line is not a line start
         let child_parent = if i == 0 && !checkbox.is_empty() {
@@ -525,6 +529,16 @@ fn pad_to_min_indent(prefix: &mut String, min_indent: usize) {
     if leading > 0 {
         prefix.insert_str(0, &" ".repeat(leading));
     }
+}
+
+fn list_ends_in_a_blank_quote(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> bool {
+    matches!(siblings[index], Block::List(_))
+        && matches!(siblings.get(index + 1), Some(Block::Paragraph(_) | Block::Liquid(_)))
+        && block::ends_quote_with_a_blank(siblings, index + 1, f)
 }
 
 fn list_end_below_false_tag(

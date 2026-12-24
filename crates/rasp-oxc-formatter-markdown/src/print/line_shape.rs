@@ -56,7 +56,10 @@ fn is_split_delimiter_row(line: &PrintedLine<'_>, f: &MarkdownFormatter<'_, '_>)
         return false;
     }
     let source = f.context().source_text().as_str();
-    let inside = |line: &str| is_row(line.trim_start_matches([' ', '\t', '>']));
+    let inside = |line: &str| {
+        let line = line.trim_start_matches([' ', '\t', '>']);
+        is_row(line) || line.starts_with('|') && line.trim_matches(['|', ' ', '\t']).is_empty()
+    };
     source[..line.base as usize].rsplit('\n').nth(1).is_some_and(inside)
         || source[line.base as usize..].lines().nth(1).is_some_and(inside)
 }

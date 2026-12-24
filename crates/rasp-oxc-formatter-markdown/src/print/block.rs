@@ -176,18 +176,29 @@ fn ends_in_open_tag(block: &Block<'_>) -> bool {
     }
 }
 
-fn definition_below_tag(
+const LONGEST_LAZY_CHAIN: usize = 64;
+
+fn below_an_open_line(
     siblings: &[Block<'_>],
     index: usize,
+    tags: bool,
     f: &MarkdownFormatter<'_, '_>,
 ) -> bool {
-    index > 0
-        && matches!(siblings[index], Block::Definition(_))
-        && !f
-            .context()
-            .has_blank_between(siblings[index - 1].span().end, siblings[index].span().start)
-        && (matches!(siblings[index - 1], Block::Liquid(_))
-            || definition_below_tag(siblings, index - 1, f))
+    for at in (1..=index).rev().take(LONGEST_LAZY_CHAIN) {
+        let (above, block) = (&siblings[at - 1], &siblings[at]);
+        if f.context().has_blank_between(above.span().end, block.span().start) {
+            return false;
+        }
+        if tags && ends_in_liquid(above) || ends_in_open_row(above, f) {
+            return true;
+        }
+        let is_bare_marker = matches!(above, Block::List(_))
+            && matches!(f.context().slice(above.span()).trim_end(), "*" | "+" | "-");
+        if !matches!(above, Block::Definition(_)) && !is_indented_code(above) && !is_bare_marker {
+            return false;
+        }
+    }
+    false
 }
 
 fn opens_below_its_marker(list: &List<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
@@ -257,12 +268,25 @@ pub fn ends_quote_with_a_blank(
     index: usize,
     f: &MarkdownFormatter<'_, '_>,
 ) -> bool {
-    let Block::Blockquote(quote) = &siblings[index - 1] else { return false };
+    let above = &siblings[index - 1];
+    if !ends_in_quote(above) {
+        return false;
+    }
     let before = f.context().source_text().slice_range(0, siblings[index].span().start);
     let mut lines = before.rsplit('\n').skip(1);
     lines.next().is_some_and(|line| {
         line.contains('>') && line.trim_matches([' ', '\t', '>', '\r']).is_empty()
-    }) && quote.children.last().is_some_and(ends_in_paragraph)
+    }) && (ends_in_paragraph(above) || ends_in_liquid(above))
+}
+
+fn ends_in_quote(block: &Block<'_>) -> bool {
+    match block {
+        Block::Blockquote(_) => true,
+        Block::List(list) => {
+            list.children.last().and_then(|item| item.children.last()).is_some_and(ends_in_quote)
+        }
+        _ => false,
+    }
 }
 
 fn ends_in_paragraph(block: &Block<'_>) -> bool {
@@ -471,6 +495,9 @@ pub fn definition_end(
     let inside = siblings[index + 1..]
         .iter()
         .take_while(|block| {
+            if matches!(block, Block::FootnoteDefinition(note) if note.children.is_empty()) {
+                return false;
+            }
             let text = &source[block.span().start as usize..];
             let indent = text.len() - text.trim_start_matches(' ').len();
             column_of(source, block.span().start) + indent > column
@@ -589,7 +616,7 @@ pub fn double_gap(
     }
 
     let is_sibling_node = matches!((previous, node), (Block::Definition(_), Block::Definition(_)))
-        && (adjacent || !definition_below_tag(siblings, index - 1, f));
+        && (adjacent || !below_an_open_line(siblings, index - 1, true, f));
     let in_tight_list_item = match parent {
         Parent::ListItem { loose, .. } => matches!(node, Block::List(_)) || !loose,
         _ => false,
@@ -613,7 +640,8 @@ pub fn double_gap(
         matches!((previous, node), (Block::Paragraph(_), Block::HtmlBlock(h)) if h.kind != 7);
     let list_in_python_paragraph = f.options().python_markdown
         && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
-    let liquid = ends_in_liquid(previous) || matches!(node, Block::Liquid(_));
+    let liquid = (ends_in_liquid(previous) || matches!(node, Block::Liquid(_)))
+        && !ends_quote_with_a_blank(siblings, index, f);
     let directive_in_text = matches!(
         (previous, node),
         (Block::ContainerDirective(_) | Block::Paragraph(_), Block::ContainerDirective(_))
@@ -647,9 +675,9 @@ pub fn double_gap(
                 || directive_in_text
                 || code_below_tag
                 || (matches!(node, Block::Paragraph(_))
-                    && definition_below_tag(siblings, index - 1, f))
+                    && below_an_open_line(siblings, index, true, f))
                 || ((lazily_continues(node) || is_indented_code(node))
-                    && ends_in_open_row(previous, f))
+                    && below_an_open_line(siblings, index, false, f))
                 || remainder_after_definition())))
 }
 
@@ -720,7 +748,8 @@ pub fn write_block<'a>(
             write!(f, text("    "));
         }
         if parent == Parent::Root
-            && matches!(block, Block::List(_))
+            && (matches!(block, Block::List(_))
+                || matches!(block, Block::CodeBlock(_)) && !is_indented_code(block))
             && f.context().slice(block.span()).trim_end().contains('\n')
             && let Some(indent) = line_indent(block, f)
         {
@@ -785,10 +814,7 @@ pub fn write_block<'a>(
         Block::CodeBlock(code)
             if index > 0
                 && is_indented_code(block)
-                && ends_in_open_row(&siblings[index - 1], f)
-                && !f
-                    .context()
-                    .has_blank_between(siblings[index - 1].span().end, code.span.start) =>
+                && below_an_open_line(siblings, index, false, f) =>
         {
             write!(f, text("    "));
             write_verbatim(code.span, f);
@@ -816,12 +842,7 @@ pub fn write_block<'a>(
             write_kept_blocks(&siblings[index..=index], column, f);
         }
         Block::List(l) => list::write_list(l, siblings, index, f),
-        Block::Definition(d)
-            if index > 0
-                && (matches!(siblings[index - 1], Block::Liquid(_))
-                    || ends_in_open_row(&siblings[index - 1], f))
-                && !f.context().has_blank_between(siblings[index - 1].span().end, d.span.start) =>
-        {
+        Block::Definition(d) if below_an_open_line(siblings, index, true, f) => {
             write_verbatim(d.span, f);
         }
         Block::Definition(d) => link::write_definition(d, f),

@@ -36,7 +36,7 @@ fn list_below(source: &str, tag: Range<usize>) -> Option<Edit> {
     }
     let above = source[..line_start].trim_end_matches('\n');
     if above.len() + 1 == line_start
-        && above.lines().next_back().is_some_and(|l| !l.trim().is_empty())
+        && above.lines().next_back().is_some_and(|l| !l.trim_matches([' ', '\t', '>']).is_empty())
     {
         return None;
     }
@@ -92,7 +92,8 @@ pub fn join_tag_lines(
             let before_text = &source[line_start..start];
             let before_tag = &source[next..tag];
             let opens_nothing = before_tag.chars().all(|c| matches!(c, ' ' | '\t' | '>'))
-                && before_tag.matches('>').count() <= before_text.matches('>').count();
+                && before_tag.matches('>').count() <= before_text.matches('>').count()
+                && !opens_a_quote(before_tag, containers);
             let below = source[next_end..].lines().nth(1).unwrap_or_default().trim();
             let underlines = !below.is_empty()
                 && ['-', '='].iter().any(|&mark| below.chars().all(|c| c == mark));
@@ -140,8 +141,9 @@ pub fn join_tag_lines(
             let text = source.len() - text.len();
             let start = tag.start as usize;
             let opens_tag = |line: &str| {
-                let line = line.trim_start_matches([' ', '\t', '>']);
-                line.starts_with('<') && opens_or_underlines(line)
+                let text = line.trim_start_matches([' ', '\t', '>']);
+                let is_indented = line[..line.len() - text.len()].ends_with("    ");
+                !is_indented && text.starts_with('<') && opens_or_underlines(text)
             };
             if source[start..end].lines().skip(1).any(opens_tag) {
                 continue;
@@ -243,6 +245,24 @@ fn containers_reached(before: &str, containers: &[Container]) -> Option<usize> {
         }
     }
     None
+}
+
+fn opens_a_quote(before: &str, containers: &[Container]) -> bool {
+    let mut column = 0;
+    for container in containers {
+        let rest = &before[column..];
+        let spaces = rest.len() - rest.trim_start_matches(' ').len();
+        match container {
+            Container::Quote if rest[spaces..].starts_with('>') => {
+                column += spaces + 1;
+                column += usize::from(before[column..].starts_with(' '));
+            }
+            Container::Item(content) if column + spaces >= *content => column = *content,
+            Container::Other => return false,
+            _ => break,
+        }
+    }
+    before[column..].contains('>')
 }
 
 fn content_column(item: &ListItem<'_>, source: &str) -> usize {

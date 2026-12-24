@@ -1826,6 +1826,7 @@ impl Page {
                     && item_width(text) <= text.len()
                     && !last.contains("]:")
                     && !last.contains("-->")
+                    && !last[quotes(last)..].starts_with("<!--")
                     && !last.trim_start().starts_with("```")
                     && !last.trim_start().starts_with("~~~")
                     && !last[quotes(last)..].starts_with('#')
@@ -1939,9 +1940,11 @@ impl Page {
         if inside.starts_with("\\)") {
             line = line.replacen("\\)", "&#41;", 1);
         }
-        if inside.trim_matches([' ', '\t', '\u{c}']) == "[^" {
-            line = line.replace("[^", "[x");
+        let bare = inside.trim_matches([' ', '\t', '\u{c}']);
+        if matches!(bare, "[^" | "\\[^") {
+            line = line.replace("\\[^", "[^").replace("[^", "[x");
         }
+        line = line.replace("[^ ", "[x ");
         if ends_in_address {
             line.push('\\');
         }
@@ -2073,7 +2076,7 @@ fn page(text: &str) -> String {
         };
         let front = lines(1, end);
         let front = if front.trim().is_empty() {
-            "+++\n\n+++\n".to_owned()
+            "+++\n\n+++\n\n".to_owned()
         } else {
             format!("```\n{front}\n```\n\n")
         };
