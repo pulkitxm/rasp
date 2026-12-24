@@ -162,10 +162,16 @@ fn check(rule: &str, config: &Configuration, project: &Path, example: &Example) 
         .filter(|_| !is_kept)
         .unwrap_or(&example.source);
     let expected = partly.map_or(expected.as_str(), |(_, _, fixed)| fixed);
-    let fixed = fix(&path, &example.source, config).expect("valid source");
+    let fixed = match fix(&path, &example.source, config) {
+        Ok(fixed) => fixed,
+        Err(error) => return Some(format!("cannot fix the source: {error}")),
+    };
     if fixed != expected {
         return Some(format!("fixed to {fixed:?} instead of {expected:?}"));
     }
-    let again = fix(&path, &fixed, config).expect("valid fixed source");
+    let again = match fix(&path, &fixed, config) {
+        Ok(again) => again,
+        Err(error) => return Some(format!("cannot fix the fixed source: {error}")),
+    };
     (again != fixed).then(|| format!("a second fix gives {again:?}"))
 }

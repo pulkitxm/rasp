@@ -19,7 +19,7 @@ struct Options {
 }
 
 fn main() -> Result<(), String> {
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(|| {
             let options = parse_arguments()?;
@@ -29,9 +29,10 @@ fn main() -> Result<(), String> {
             }
             Ok(())
         })
-        .expect("the worker thread starts")
+        .map_err(|error| format!("the worker thread did not start: {error}"))?;
+    worker
         .join()
-        .expect("the worker thread does not panic")
+        .unwrap_or_else(|_| Err("the worker thread panicked".to_owned()))
 }
 
 fn parse_arguments() -> Result<Options, String> {

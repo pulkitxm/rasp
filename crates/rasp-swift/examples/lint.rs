@@ -8,12 +8,13 @@ use rasp_swift::lint::{fix, lint};
 const STACK_SIZE: usize = 64 << 20;
 
 fn main() -> Result<(), String> {
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(run)
-        .expect("the worker thread starts")
+        .map_err(|error| format!("the worker thread did not start: {error}"))?;
+    worker
         .join()
-        .expect("the worker thread does not panic")
+        .unwrap_or_else(|_| Err("the worker thread panicked".to_owned()))
 }
 
 fn run() -> Result<(), String> {

@@ -27,7 +27,7 @@ fn every_configuration_gives_what_swiftlint_gives() {
             fs::create_dir_all(path.parent().expect("a folder")).expect("a new folder");
             fs::write(path, text).expect("a new file");
         }
-        let findings = findings(&root, &case.files);
+        let findings = findings(&root, &case.files).unwrap_or_else(|error| vec![error]);
         if findings != case.findings {
             failures.push(format!(
                 "{}\n  found    {findings:#?}\n  expected {:#?}",
@@ -38,11 +38,8 @@ fn every_configuration_gives_what_swiftlint_gives() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-fn findings(root: &Path, files: &BTreeMap<PathBuf, String>) -> Vec<String> {
-    let project = match Project::open(root) {
-        Ok(project) => project,
-        Err(error) => return vec![error],
-    };
+fn findings(root: &Path, files: &BTreeMap<PathBuf, String>) -> Result<Vec<String>, String> {
+    let project = Project::open(root)?;
     let mut findings = Vec::new();
     for (path, text) in files {
         if path
@@ -51,10 +48,11 @@ fn findings(root: &Path, files: &BTreeMap<PathBuf, String>) -> Vec<String> {
         {
             continue;
         }
-        let Some(folder) = project.folder(path).expect("a valid configuration") else {
+        let Some(folder) = project.folder(path).map_err(|broken| broken.reason)? else {
             continue;
         };
-        let found = lint(&root.join(path), text, &folder.configuration).expect("valid source");
+        let found = lint(&root.join(path), text, &folder.configuration)
+            .map_err(|error| error.to_string())?;
         for violation in folder.without_known(path, text, found) {
             let location = &violation.location;
             findings.push(format!(
@@ -71,5 +69,5 @@ fn findings(root: &Path, files: &BTreeMap<PathBuf, String>) -> Vec<String> {
         }
     }
     findings.sort();
-    findings
+    Ok(findings)
 }
