@@ -1,0 +1,225 @@
+{
+ "category": "shell",
+ "language": "Shell",
+ "stars": 19521,
+ "group": 3,
+ "url": "https://github.com/tj/n",
+ "commit": "443f75e6bb425f1a2d6e36c4b2032e6e9b6e1e99",
+ "name": "tj/n",
+ "languages": {
+  "BASH": 4,
+  "JSON": 2,
+  "Makefile": 1,
+  "Markdown": 7,
+  "SVG": 1,
+  "YAML": 2
+ },
+ "code_lines": 1430,
+ "has_js": false,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05352129088714719,
+    "rss_mb": 16.1875,
+    "stderr": "",
+    "median_s": 0.007172375,
+    "mean_s": 0.0071058168,
+    "stddev_s": 0.00031616883091292275,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.016382125206291676,
+     "rss_mb": 14.21875,
+     "stderr": "",
+     "median_s": 0.007069437500000001,
+     "mean_s": 0.007094687400000001,
+     "stddev_s": 0.00024363285822601554,
+     "runs": 10,
+     "prime_s": 0.0170287499204278
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.12729920912533998,
+    "rss_mb": 28.71875,
+    "stderr": "",
+    "stdout_tail": "would reformat .github/ISSUE_TEMPLATE/bug_report.md  +0 -1\nwould reformat .github/ISSUE_TEMPLATE/support.md  +0 -1\nwould reformat .github/PULL_REQUEST_TEMPLATE.md  +2 -2\nwould reformat CHANGELOG.md  +3 -3\nwould reformat README.md  +22 -22\nwould reformat docs/changing-node-location.md  +5 -3\nwould reformat test/docker-base.yml  +1 -1\nwould reformat test/tests.md  +5 -4\nwould reformat test/tests/install-contents.bats  +0 -2\nwould reformat test/tests/install-options.bats  +0 -9\nwould reformat test/tests/install-versions.bats  +0 -5\nwould reformat test/tests/lookup.bats  +0 -4\nwould reformat test/tests/ls.bats  +0 -3\nwould reformat test/tests/lsr-alpha.bats  +0 -1\nwould reformat test/tests/lsr.bats  +0 -5\nwould reformat test/tests/run-which.bats  +0 -4\nwould reformat test/tests/shared-functions.bash  +15 -19\nwould reformat test/tests/uninstall.bats  +0 -2\nwould reformat test/tests/version-auto-priority.bats  +16 -17\nwould reformat test/tests/version-resolve-auto-engine.bats  +6 -7\nwould reformat test/tests/version-resolve-auto-file.bats  +8 -10\nwould reformat test/tests/version-resolve-auto-nvmrc.bats  +7 -8\nwould reformat test/tests/version-resolve.bats  +0 -2\n\u2717 23 files need formatting\nScanned 32 files in 71ms",
+    "stderr_tail": "",
+    "median_s": 0.054804354,
+    "mean_s": 0.06021853330000001,
+    "stddev_s": 0.015167042584288066,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.032837999984622,
+     "rss_mb": 29.0625,
+     "stderr": "",
+     "stdout_tail": "would reformat .github/ISSUE_TEMPLATE/bug_report.md  +0 -1\nwould reformat .github/ISSUE_TEMPLATE/support.md  +0 -1\nwould reformat .github/PULL_REQUEST_TEMPLATE.md  +2 -2\nwould reformat CHANGELOG.md  +3 -3\nwould reformat README.md  +22 -22\nwould reformat docs/changing-node-location.md  +5 -3\nwould reformat test/docker-base.yml  +1 -1\nwould reformat test/tests.md  +5 -4\nwould reformat test/tests/install-contents.bats  +0 -2\nwould reformat test/tests/install-options.bats  +0 -9\nwould reformat test/tests/install-versions.bats  +0 -5\nwould reformat test/tests/lookup.bats  +0 -4\nwould reformat test/tests/ls.bats  +0 -3\nwould reformat test/tests/lsr-alpha.bats  +0 -1\nwould reformat test/tests/lsr.bats  +0 -5\nwould reformat test/tests/run-which.bats  +0 -4\nwould reformat test/tests/shared-functions.bash  +15 -19\nwould reformat test/tests/uninstall.bats  +0 -2\nwould reformat test/tests/version-auto-priority.bats  +16 -17\nwould reformat test/tests/version-resolve-auto-engine.bats  +6 -7\nwould reformat test/tests/version-resolve-auto-file.bats  +8 -10\nwould reformat test/tests/version-resolve-auto-nvmrc.bats  +7 -8\nwould reformat test/tests/version-resolve.bats  +0 -2\n\u2717 23 files need formatting\nScanned 32 files in 7ms",
+     "stderr_tail": "",
+     "median_s": 0.024446416500000002,
+     "mean_s": 0.025166583300000007,
+     "stddev_s": 0.0028277595569659825,
+     "runs": 10,
+     "prime_s": 0.08036112505942583
+    }
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.46178808412514627,
+    "rss_mb": 31.484375,
+    "stderr": "",
+    "stdout_tail": "test/tests/install-contents.bats\n     47:12  error  Declare and assign separately to avoid masking return values.  shellcheck/SC2155\n         \u2502  readonly N_CACHE_PREFIX=\"$(mktemp -d)\"\n         \u2502           ^^^^^^^^^^^^^^\n\ntest/tests/shared-functions.bash\n      75:9  error  fetchdisplay_remote_version appears unused. Verify use (or export if used externally).  shellcheck/SC2034\n         \u2502  local fetchdisplay_remote_version\n         \u2502        ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n\u2717 2 errors and 0 warnings in 2 files\nChecked 27 files in 438ms",
+    "stderr_tail": "",
+    "median_s": 0.3379045625,
+    "mean_s": 0.337975821,
+    "stddev_s": 0.021519696905393425,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.019647165900096297,
+     "rss_mb": 18.078125,
+     "stderr": "",
+     "stdout_tail": "test/tests/install-contents.bats\n     47:12  error  Declare and assign separately to avoid masking return values.  shellcheck/SC2155\n         \u2502  readonly N_CACHE_PREFIX=\"$(mktemp -d)\"\n         \u2502           ^^^^^^^^^^^^^^\n\ntest/tests/shared-functions.bash\n      75:9  error  fetchdisplay_remote_version appears unused. Verify use (or export if used externally).  shellcheck/SC2034\n         \u2502  local fetchdisplay_remote_version\n         \u2502        ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n\u2717 2 errors and 0 warnings in 2 files\nChecked 27 files in 1ms",
+     "stderr_tail": "",
+     "median_s": 0.011943896,
+     "mean_s": 0.011910495799999999,
+     "stddev_s": 0.0002391284759430469,
+     "runs": 10,
+     "prime_s": 0.3473240421153605
+    }
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.03978266683407128,
+    "rss_mb": 23.703125,
+    "stderr": "",
+    "stdout_tail": "bin/n\n     93:28  error  `Overriden` should be `Overridden` (fixable)  typos\n         \u2502  # Not setting to readonly. Overriden by CLI flags, and update_xz_settings_for_version.\n         \u2502                             ^^^^^^^^^\n     195:3  error  `Synposis` should be `Synopsis` (fixable)  typos\n         \u2502  # Synposis: display_major_version numeric-version\n         \u2502    ^^^^^^^^\n   1553:34  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  echo \"- define N_PREFIX to a writeable location, or\"\n         \u2502                               ^^^^^^^^^\n   1555:51  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  echo \"- define N_PREFIX and N_CACHE_PREFIX to writeable locations, or\"\n         \u2502                                                ^^^^^^^^^\n   1649:14  error  `wth` should be `with` (fixable)  typos\n         \u2502  local path_wth_guards=\":${PATH}:\"\n         \u2502             ^^^\n   1650:17  error  `wth` should be `with` (fixable)  typos\n         \u2502  if [[ \"${path_wth_guards}\" =~ :${install_bin}/?: ]]; then\n         \u2502                ^^^\n   1728:19  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  local install_writeable=\"true\"\n         \u2502                ^^^^^^^^^\n   1731:17  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  install_writeable=\"false\"\n         \u2502          ^^^^^^^^^\n   1736:17  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  install_writeable=\"false\"\n         \u2502          ^^^^^^^^^\n   1741:22  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  if [[ \"${install_writeable}\" = \"true\" ]]; then\n         \u2502                   ^^^^^^^^^\n\ntest/tests/version-resolve-auto-file.bats\n      3:68  error  `currenly` should be `currently` (fixable)  typos\n         \u2502  # Not testing all the permutations on both files, as know they are currenly implemented using same c\n         \u2502                                                                     ^^^^^^^^\n\n\u2717 11 errors and 0 warnings in 2 files \u00b7 11 fixable with --fix\nChecked 37 files in 25ms",
+    "stderr_tail": "",
+    "median_s": 0.0227275205,
+    "mean_s": 0.022506458200000003,
+    "stddev_s": 0.0011214939077074139,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.024517707992345095,
+     "rss_mb": 22.28125,
+     "stderr": "",
+     "stdout_tail": "bin/n\n     93:28  error  `Overriden` should be `Overridden` (fixable)  typos\n         \u2502  # Not setting to readonly. Overriden by CLI flags, and update_xz_settings_for_version.\n         \u2502                             ^^^^^^^^^\n     195:3  error  `Synposis` should be `Synopsis` (fixable)  typos\n         \u2502  # Synposis: display_major_version numeric-version\n         \u2502    ^^^^^^^^\n   1553:34  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  echo \"- define N_PREFIX to a writeable location, or\"\n         \u2502                               ^^^^^^^^^\n   1555:51  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  echo \"- define N_PREFIX and N_CACHE_PREFIX to writeable locations, or\"\n         \u2502                                                ^^^^^^^^^\n   1649:14  error  `wth` should be `with` (fixable)  typos\n         \u2502  local path_wth_guards=\":${PATH}:\"\n         \u2502             ^^^\n   1650:17  error  `wth` should be `with` (fixable)  typos\n         \u2502  if [[ \"${path_wth_guards}\" =~ :${install_bin}/?: ]]; then\n         \u2502                ^^^\n   1728:19  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  local install_writeable=\"true\"\n         \u2502                ^^^^^^^^^\n   1731:17  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  install_writeable=\"false\"\n         \u2502          ^^^^^^^^^\n   1736:17  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  install_writeable=\"false\"\n         \u2502          ^^^^^^^^^\n   1741:22  error  `writeable` should be `writable` (fixable)  typos\n         \u2502  if [[ \"${install_writeable}\" = \"true\" ]]; then\n         \u2502                   ^^^^^^^^^\n\ntest/tests/version-resolve-auto-file.bats\n      3:68  error  `currenly` should be `currently` (fixable)  typos\n         \u2502  # Not testing all the permutations on both files, as know they are currenly implemented using same c\n         \u2502                                                                     ^^^^^^^^\n\n\u2717 11 errors and 0 warnings in 2 files \u00b7 11 fixable with --fix\nChecked 37 files in 11ms",
+     "stderr_tail": "",
+     "median_s": 0.016814937500000002,
+     "mean_s": 0.017568595800000003,
+     "stddev_s": 0.001458086180829881,
+     "runs": 10,
+     "prime_s": 0.031044375151395798
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.04710025014355779,
+    "rss_mb": 19.640625,
+    "stderr": "",
+    "stdout_tail": "error: `writeable` should be `writable`\n     \u256d\u25b8 ./bin/n:1553:34\n     \u2502\n1553 \u2502     echo \"- define N_PREFIX to a writeable location, or\"\n     \u2570\u2574                                 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `writeable` should be `writable`\n     \u256d\u25b8 ./bin/n:1555:51\n     \u2502\n1555 \u2502     echo \"- define N_PREFIX and N_CACHE_PREFIX to writeable locations, or\"\n     \u2570\u2574                                                  \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `wth` should be `with`\n     \u256d\u25b8 ./bin/n:1649:14\n     \u2502\n1649 \u2502   local path_wth_guards=\":${PATH}:\"\n     \u2570\u2574             \u2501\u2501\u2501\nerror: `wth` should be `with`\n     \u256d\u25b8 ./bin/n:1650:17\n     \u2502\n1650 \u2502   if [[ \"${path_wth_guards}\" =~ :${install_bin}/?: ]]; then\n     \u2570\u2574                \u2501\u2501\u2501\nerror: `writeable` should be `writable`\n     \u256d\u25b8 ./bin/n:1728:19\n     \u2502\n1728 \u2502     local install_writeable=\"true\"\n     \u2570\u2574                  \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `writeable` should be `writable`\n     \u256d\u25b8 ./bin/n:1731:17\n     \u2502\n1731 \u2502         install_writeable=\"false\"\n     \u2570\u2574                \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `writeable` should be `writable`\n     \u256d\u25b8 ./bin/n:1736:17\n     \u2502\n1736 \u2502         install_writeable=\"false\"\n     \u2570\u2574                \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `writeable` should be `writable`\n     \u256d\u25b8 ./bin/n:1741:22\n     \u2502\n1741 \u2502     if [[ \"${install_writeable}\" = \"true\" ]]; then\n     \u2570\u2574                     \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.027986000000000004,
+    "mean_s": 0.0271766793,
+    "stddev_s": 0.001556240574744724,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.031102290842682123,
+    "rss_mb": 11.875,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 0.016530771,
+    "mean_s": 0.0157075915,
+    "stddev_s": 0.001953056675076746,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.0269528329372406,
+    "rss_mb": 6.265625,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 0.013741521,
+    "mean_s": 0.012786820800000001,
+    "stddev_s": 0.0029714073770944456,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.02455595787614584,
+    "rss_mb": 12.59375,
+    "stderr": "",
+    "median_s": 0.016623250500000002,
+    "mean_s": 0.0169530544,
+    "stddev_s": 0.0012237494870693461,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.024058499839156866,
+    "rss_mb": 8.78125,
+    "stderr": "",
+    "median_s": 0.015224062500000001,
+    "mean_s": 0.015540104000000002,
+    "stddev_s": 0.001186285157205561,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.019481916911900043,
+    "rss_mb": 13.921875,
+    "stderr": "",
+    "median_s": 0.0155686455,
+    "mean_s": 0.015318154,
+    "stddev_s": 0.0025528025978613306,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.013563374988734722,
+    "rss_mb": 5.984375,
+    "stderr": "",
+    "median_s": 0.009095167000000001,
+    "mean_s": 0.008400921,
+    "stddev_s": 0.0012369488723201134,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {}
+}
