@@ -71,7 +71,7 @@ fn reading_lines(text: &str) -> impl Iterator<Item = &str> {
     text.lines().filter(|line| READS.is_match(line))
 }
 
-const ALIKE: usize = 8;
+const ALIKE: usize = 64;
 
 pub(super) struct Links<'a>(HashMap<&'a str, Vec<&'a String>>);
 
@@ -288,12 +288,12 @@ mod tests {
     #[test]
     fn of_many_scripts_with_one_name_the_nearest_is_linked() {
         let dir = tempfile::tempdir().unwrap();
-        let mut scripts: Vec<String> = (0..40).map(|at| format!("p{at}/lib.sh")).collect();
+        let mut scripts: Vec<String> = (0..90).map(|at| format!("p{at}/lib.sh")).collect();
         scripts.extend(["lib.sh".to_owned(), "p7/sub/run.sh".to_owned()]);
         std::fs::create_dir_all(dir.path().join("p7/sub")).unwrap();
         std::fs::write(dir.path().join("p7/sub/run.sh"), ". ../lib.sh\n").unwrap();
         let links = Links::read(dir.path(), &scripts);
-        assert_eq!(links.beside(&scripts[41..]), ["lib.sh", "p7/lib.sh"]);
+        assert_eq!(links.beside(&scripts[91..]), ["lib.sh", "p7/lib.sh"]);
     }
 
     #[test]
