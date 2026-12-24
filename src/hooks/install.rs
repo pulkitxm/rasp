@@ -189,6 +189,7 @@ pub(crate) fn list(json_output: bool) -> Result<ExitCode> {
                         "name": c.label(i),
                         "run": c.run,
                         "glob": c.glob,
+                        "shebang": c.shebang,
                         "exclude": c.exclude,
                         "root": c.root,
                     })).collect::<Vec<_>>(),
@@ -243,8 +244,14 @@ pub(crate) fn list(json_output: bool) -> Result<ExitCode> {
             if !command.glob.is_empty() {
                 _ = write!(line, " [glob {}]", command.glob.join(", "));
             }
+            if !command.shebang.is_empty() {
+                _ = write!(line, " [shebang {}]", command.shebang.join(", "));
+            }
             if let Some(root) = &command.root {
                 _ = write!(line, " [root {root}]");
+            }
+            if command.always_run {
+                line.push_str(" [always run]");
             }
             writeln!(out, "{line}")?;
         }

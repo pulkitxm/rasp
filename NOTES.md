@@ -10,7 +10,7 @@ Decisions of this lane, each made without asking:
 - On Linux, Java runs in the locale `C.UTF-8` wherever it is installed. A name such as `en_US.UTF-8` says nothing about whether that locale exists, and without it Java cannot open a file with an accent in its name.
 - The four lints that clippy 1.101 adds are followed with the same commit as on the other branches, because the format and lint job fails on main without it.
 - A PMD rule that cannot run is a `pmd/config` warning on the ruleset, as an old Checkstyle rule is a `checkstyle/config` warning. Before, one such rule ended the whole run.
-- `eval/wide.toml` is also added by other lanes. A merge keeps one copy of each entry.
+- `eval/wide.toml` lists the 15 Java files by name with the message of Checkstyle, so another failure in the same repository is still shown. In bat, `go vet` and `cargo clippy` fail too, which is not about Java and stays visible.
 - Commits carry the git identity of the machine they were made on, as the lane asks.
 
 Known and left as they are, because they are not about Java syntax and are the same in release 0.1.6 unless noted:

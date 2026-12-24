@@ -1,83 +1,377 @@
 [[known]]
-repo = "apache/kafka"
+repo = "apache/spark"
 class = "tool failure"
 command = "lint"
-reason = "the files under archetype-resources are Velocity templates that start with package ${package}, not Java"
-issue = 794
+message = "could not be parsed"
+reason = "Statements that Spark rejects, which test its error messages. A `$` without quotes in the value of SET, which the lexer of sqruff cannot read. A table named `from` without quotes, which Spark reads only outside its ANSI mode."
+files = [
+  "sql/core/src/test/resources/sql-tests/inputs/bitwise.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/comments.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/cte.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/execute-immediate.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/grouping_set.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/ignored.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/join-asof-errors.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/join-asof-grammar.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/join-nearest-by.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/literals.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/non-excludable-rule.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/postgreSQL/window_part3.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/predicate-functions.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/selectExcept.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/show-tables.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/sql-compatibility-functions.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/sql-session-variables.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/timezone.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/transform.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/udaf/udaf-grouping-set.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/variant-field-extractions.sql",
+]
+
+[[known]]
+repo = "AppFlowy-IO/AppFlowy"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A type after `DROP COLUMN`, which SQLite does not accept."
+files = [
+  "frontend/rust-lib/flowy-sqlite/migrations/2024-03-09-031208_user_workspace_icon/down.sql",
+]
+
+[[known]]
+repo = "calcom/cal.com"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Statements without a separator between them."
+files = ["scripts/delete-empty-google-credentials.sql"]
+
+[[known]]
+repo = "dbeaver/dbeaver"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A separator is missing between an UPDATE and a SELECT."
+files = [
+  "plugins/org.jkiss.dbeaver.ui.editors.sql/src/org/jkiss/dbeaver/ui/editors/sql/preferences/format_preview.sql",
+]
+
+[[known]]
+repo = "denoland/deno"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Broken SQL that tests the ignore comments of the formatter. A comma is missing between two columns, on purpose."
+files = [
+  "tests/specs/fmt/sql/ignore_file.sql",
+  "tests/specs/fmt/sql/ignore_file2.sql",
+  "tests/specs/fmt/sql/ignore_file3.sql",
+  "tests/specs/fmt/sql/ignore_file4.sql",
+  "tests/specs/fmt/sql/wrong_file_ignore.sql",
+  "tests/testdata/fmt/badly_formatted.sql",
+  "tests/testdata/fmt/badly_formatted_fixed.sql",
+]
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "DuckDB SQL with no file near it that shows the dialect: `dialect = \"duckdb\"` reads it."
+files = [
+  "test/api/serialized_plans/cases/geo_update_3.sql",
+  "test/api/serialized_plans/cases/lambda_invoke.sql",
+  "test/api/serialized_plans/cases/lambda_invoke_capture.sql",
+  "test/api/serialized_plans/cases/optimized_topn_struct_field_filter.sql",
+  "test/api/serialized_plans/cases/struct_update_existing_field.sql",
+  "test/api/serialized_plans/cases/struct_update_new_field.sql",
+  "test/load.sql",
+  "test/schema.sql",
+  "test/sql/storage_version/generate_storage_version.sql",
+]
+
+[[known]]
+repo = "ente/ente"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A comma is missing between two actions of ALTER TABLE. `DROP INDEX IF NOT EXISTS`, which Postgres does not accept."
+files = [
+  "server/migrations/3_add_encypted_collection_name.down.sql",
+  "server/migrations/44_trash_add_index.down.sql",
+]
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "`DROP TABLE y CASCADE`, which Oracle does not accept. Db2 SQL PL whose statements end with `!`, which no dialect of sqruff reads."
+files = [
+  "samples/SQL/drop_stuff.sql",
+  "samples/SQLPL/check_reorg.sql",
+  "samples/SQLPL/runstats.sql",
+  "samples/SQLPL/sleep.sql",
+  "samples/SQLPL/trigger.sql",
+]
+
+[[known]]
+repo = "gkd-kit/gkd"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "`CREATE PERFETTO TABLE`, which only the trace processor of Perfetto reads."
+files = ["scripts/desktop/queries/android-benchmark.sql"]
+
+[[known]]
+repo = "immich-app/immich"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Lists of queries with no separator between them."
+files = [
+  "server/src/queries/access.repository.sql",
+  "server/src/queries/activity.repository.sql",
+  "server/src/queries/album.repository.sql",
+  "server/src/queries/api.key.repository.sql",
+  "server/src/queries/asset.edit.repository.sql",
+  "server/src/queries/asset.repository.sql",
+  "server/src/queries/asset.upload.repository.sql",
+  "server/src/queries/auth.challenge.repository.sql",
+  "server/src/queries/cluster.group.repository.sql",
+  "server/src/queries/database.repository.sql",
+  "server/src/queries/duplicate.repository.sql",
+  "server/src/queries/integrity.repository.sql",
+  "server/src/queries/library.repository.sql",
+  "server/src/queries/map.repository.sql",
+  "server/src/queries/memory.repository.sql",
+  "server/src/queries/move.repository.sql",
+  "server/src/queries/notification.repository.sql",
+  "server/src/queries/ocr.repository.sql",
+  "server/src/queries/partner.repository.sql",
+  "server/src/queries/passkey.repository.sql",
+  "server/src/queries/person.user.repository.sql",
+  "server/src/queries/plugin.repository.sql",
+  "server/src/queries/session.repository.sql",
+  "server/src/queries/shared.link.repository.sql",
+  "server/src/queries/stack.repository.sql",
+  "server/src/queries/sync.checkpoint.repository.sql",
+  "server/src/queries/system.metadata.repository.sql",
+  "server/src/queries/tag.repository.sql",
+  "server/src/queries/user.repository.sql",
+  "server/src/queries/version.history.repository.sql",
+  "server/src/queries/video.stream.repository.sql",
+  "server/src/queries/view.repository.sql",
+  "server/src/queries/workflow.repository.sql",
+]
+
+[[known]]
+repo = "jeecgboot/JeecgBoot"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "FreeMarker templates: the whole file is one `<#include>`."
+files = [
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/one/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/one/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/one/java/${bussiPackage}/${entityPackage}/vue3Native/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/tree/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/tree/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/tree/java/${bussiPackage}/${entityPackage}/vue3Native/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/erp/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/erp/onetomany/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/erp/onetomany/java/${bussiPackage}/${entityPackage}/vue3Native/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/inner-table/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/inner-table/onetomany/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/jvxe/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/jvxe/onetomany/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/jvxe/onetomany/java/${bussiPackage}/${entityPackage}/vue3Native/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/tab/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/tab/onetomany/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+]
+
+[[known]]
+repo = "matomo-org/matomo"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Statements separated by `//` without a DELIMITER command."
+files = ["misc/package/WebAppGallery/install.sql"]
+
+[[known]]
+repo = "netdata/netdata"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "CockroachDB, which no dialect of sqruff reads."
+files = ["src/go/tools/functions-validation/seed/cockroachdb/seed.sql"]
+
+[[known]]
+repo = "playframework/playframework"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A statement that is wrong on purpose, to fail a migration."
+files = [
+  "dev-mode/sbt-plugin/src/sbt-test/play-sbt-plugin/evolutions-auto-apply-false/changes/3.sql",
+]
+
+[[known]]
+repo = "snowplow/snowplow"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A `);` that is left over after its INSERT was commented out."
+files = [
+  "5-data-modeling/deduplication-queries/sql/02-events-without-fingerprint.sql",
+]
+
+[[known]]
+repo = "spring-projects/spring-boot"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Comments that start with `**`, which test a script splitter. One statement a line without a separator, as Hibernate imports them."
+files = [
+  "module/spring-boot-quartz/src/test/resources/org/springframework/boot/quartz/autoconfigure/tables_custom_comment_prefix.sql",
+  "smoke-test/spring-boot-smoke-test-data-rest/src/main/resources/import.sql",
+  "smoke-test/spring-boot-smoke-test-hibernate/src/main/resources/import.sql",
+]
+
+[[known]]
+repo = "spring-projects/spring-framework"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Statement separators that no database has, which test the script parser of Spring. Comment signs that no database has, which test the script parser of Spring. `CREATE ALIAS` with Java source, which only H2 reads."
+files = [
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/config/db-test-data-endings.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/embedded/db-schema-block-comments.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/embedded/db-schema-custom-comments.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-endings.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-h2-alias.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-multi-newline.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-newline.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/test-data-with-multi-prefix-comments.sql",
+  "spring-r2dbc/src/test/resources/org/springframework/r2dbc/connection/init/db-test-data-endings.sql",
+  "spring-r2dbc/src/test/resources/org/springframework/r2dbc/connection/init/db-test-data-multi-newline.sql",
+  "spring-r2dbc/src/test/resources/org/springframework/r2dbc/connection/init/test-data-with-multi-prefix-comments.sql",
+  "spring-test/src/test/resources/org/springframework/test/context/jdbc/data-add-users-with-custom-script-syntax.sql",
+]
+
+[[known]]
+repo = "syncthing/syncthing"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Go templates with `{{.X}}`."
+files = [
+  "internal/db/sqlite/sql/migrations/folder/02-remove-invalid.sql",
+  "internal/db/sqlite/sql/migrations/folder/03-drop-bad-invalid.sql",
+]
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "BigQuery templates with `$start_time$`, which are SQL only after they are rendered. BigQuery templates with `{NAME}`, which are SQL only after they are rendered."
+files = [
+  "src/scala/com/twitter/interaction_graph/bqe/training/candidates.sql",
+  "src/scala/com/twitter/interaction_graph/bqe/training/check_candidates_exist.sql",
+  "src/scala/com/twitter/interaction_graph/bqe/training/check_labels_exist.sql",
+  "src/scala/com/twitter/interaction_graph/bqe/training/labeled_candidates.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/ftr_tweet/sql/ftr_tweet_embeddings.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/ads_user_tweet_action_pair_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/cluster_top_tweets.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/cluster_top_tweets_intersection_with_fav_based_index.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/combined_user_tweet_action_pair_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/engagement_based_index_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/evergreen_content_user_tweet_action_pair_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/tweet_embeddings_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/tweets_ann.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/unified_user_tweet_action_pair_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/user_video_tweet_fav_engagement_generation.sql",
+]
+
+[[known]]
+repo = "xkcoding/spring-boot-demo"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Two statements without a separator between them. A comma after the last column, which only H2 1 reads. Informix comments in braces, which no dialect of sqruff reads."
+files = [
+  "demo-task-quartz/init/dbTables/tables_db2.sql",
+  "demo-task-quartz/init/dbTables/tables_h2.sql",
+  "demo-task-quartz/init/dbTables/tables_informix.sql",
+]
 
 [[known]]
 repo = "apache/kafka"
 class = "tool failure"
-command = "lint (second run)"
-reason = "the files under archetype-resources are Velocity templates that start with package ${package}, not Java"
-issue = 794
+command = "lint"
+message = "checkstyle could not lint"
+reason = "The files under archetype-resources are Velocity templates that start with `package ${package}`, not Java."
+files = [
+  "streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/LineSplit.java",
+  "streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/Pipe.java",
+  "streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/WordCount.java",
+]
 
 [[known]]
 repo = "bilibili/ijkplayer"
 class = "tool failure"
 command = "lint"
-reason = "the files under ijkj4a/java are input of a generator and hold constructors without a body, which javac refuses too"
-issue = 794
-
-[[known]]
-repo = "bilibili/ijkplayer"
-class = "tool failure"
-command = "lint (second run)"
-reason = "the files under ijkj4a/java are input of a generator and hold constructors without a body, which javac refuses too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "Input of a generator with constructors without a body, which javac refuses too."
+files = [
+  "ijkmedia/ijkj4a/java/android/media/AudioTrack.java",
+  "ijkmedia/ijkj4a/java/android/media/MediaCodec.java",
+  "ijkmedia/ijkj4a/java/android/media/MediaFormat.java",
+  "ijkmedia/ijkj4a/java/android/os/Bundle.java",
+  "ijkmedia/ijkj4a/java/java/util/ArrayList.java",
+]
 
 [[known]]
 repo = "sbt/sbt"
 class = "tool failure"
 command = "lint"
-reason = "the test Fail.java is broken on purpose, and javac refuses it too"
-issue = 794
-
-[[known]]
-repo = "sbt/sbt"
-class = "tool failure"
-command = "lint (second run)"
-reason = "the test Fail.java is broken on purpose, and javac refuses it too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "A test that is broken on purpose, and javac refuses it too."
+files = [
+  "sbt-app/src/sbt-test/java/error/changes/Fail.java",
+]
 
 [[known]]
 repo = "scala/scala"
 class = "tool failure"
 command = "lint"
-reason = "the compiler tests keep Java files that javac refuses too"
-issue = 794
-
-[[known]]
-repo = "scala/scala"
-class = "tool failure"
-command = "lint (second run)"
-reason = "the compiler tests keep Java files that javac refuses too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "Tests of the Scala compiler with Java that javac refuses too."
+files = [
+  "test/files/neg/i20026/JTest.java",
+  "test/files/neg/text-blocks/Invalid2.java",
+  "test/files/presentation/parse-invariants/src/a/A.java",
+]
 
 [[known]]
 repo = "scala/scala3"
 class = "tool failure"
 command = "lint"
-reason = "the compiler tests keep Java files that javac refuses too"
-issue = 794
-
-[[known]]
-repo = "scala/scala3"
-class = "tool failure"
-command = "lint (second run)"
-reason = "the compiler tests keep Java files that javac refuses too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "Tests of the Scala compiler with Java that javac refuses too."
+files = [
+  "tests/neg/i18533/Non_SCALA_ONLY.java",
+  "tests/neg/t12290/SCALA_ONLY_Invalid2.java",
+]
 
 [[known]]
 repo = "sharkdp/bat"
 class = "tool failure"
 command = "lint"
-reason = "the files under tests/syntax-tests/highlighted are coloured terminal output, so javac refuses test.java and go refuses go.mod too"
-issue = 794
-
-[[known]]
-repo = "sharkdp/bat"
-class = "tool failure"
-command = "lint (second run)"
-reason = "the files under tests/syntax-tests/highlighted are coloured terminal output, so javac refuses test.java and go refuses go.mod too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "Coloured terminal output, which javac refuses too."
+files = [
+  "tests/syntax-tests/highlighted/Java/test.java",
+]
