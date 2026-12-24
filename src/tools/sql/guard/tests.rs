@@ -144,7 +144,6 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
         "select --+ index(T ix)\n d",
         "select --+ INDEX(T ix)\n d",
     ),
-    (DialectKind::Ansi, "select name, b", "select NAME, b"),
     (
         DialectKind::Bigquery,
         "select #legacySQL\n a",
@@ -351,6 +350,7 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
 ];
 
 const NAMES: &[(DialectKind, &str, &str)] = &[
+    (DialectKind::Ansi, "select name, b", "select NAME, b"),
     (
         DialectKind::Clickhouse,
         "select day, date, value from t",

@@ -194,12 +194,12 @@ fn a_statement_too_large_to_be_read_at_once_changes_its_keywords() {
         ("tsql", "<insert> <into> t <with> (<tablock>) <values>\n"),
         ("clickhouse", "<insert> <into> t (day, value) <values>\n"),
     ] {
-        let rows = "(1, 2),\n".repeat(700);
+        let rows = "(1, 2),\n".repeat(300);
         let text = format!("{start}{rows}(3, 4);\n");
         let (before, wanted) = (in_policy(&text, "lower"), in_policy(&text, "upper"));
         let dir = project(dialect, "upper", &before);
         let settings = std::fs::read_to_string(dir.path().join(".sqruff")).unwrap();
-        let settings = settings.replacen("\nrules", "\nmax_parse_nodes = 4000\nrules", 1);
+        let settings = settings.replacen("\nrules", "\nmax_parse_nodes = 1700\nrules", 1);
         std::fs::write(dir.path().join(".sqruff"), settings).unwrap();
         for args in [
             &["fmt", "--range", "1-1", "a b/q.sql"][..],
