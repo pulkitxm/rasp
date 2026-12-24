@@ -67,10 +67,14 @@ async function start(): Promise<void> {
 async function stop(): Promise<void> {
   const running = client;
   client = undefined;
-  if (running?.state === State.Running) {
-    await running.stop();
+  try {
+    if (running?.state === State.Running) {
+      await running.stop();
+    }
+    await running?.dispose();
+  } catch (error) {
+    log.warn(String(error));
   }
-  await running?.dispose();
 }
 
 async function explain(command: string): Promise<void> {

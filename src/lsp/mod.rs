@@ -42,7 +42,7 @@ pub(crate) fn run(args: LspArgs) -> Result<ExitCode> {
             file,
             ..worker::Job::default()
         };
-        return worker::format(&job, args.rest);
+        return worker::format(job, args.rest);
     }
     args.worker.map_or_else(server::serve, worker::run)
 }

@@ -916,6 +916,53 @@ fn a_lockfile_is_removed_only_by_the_run_that_made_it() {
 
 #[cfg(unix)]
 #[test]
+fn runs_that_make_no_lockfile_do_not_wait_for_each_other() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = project(&[
+        ("src/a.rs", ""),
+        ("src/b.rs", ""),
+        ("Cargo.toml", ""),
+        ("Cargo.lock", "version = 4\n"),
+    ]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("cargo");
+    let log = tools.path().join("log");
+    let shown = log.display();
+    let script = format!("#!/bin/sh\n{FAKE_CARGO}echo \"$@\" >> '{shown}'\nexec sleep 600\n");
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_CARGO", &tool)]);
+    client.open(&dir.path().join("src/a.rs"), "");
+    client.open(&dir.path().join("src/b.rs"), "");
+    until("one run waited for the other", || {
+        std::fs::read_to_string(&log).is_ok_and(|runs| runs.lines().count() == 2)
+    });
+    assert_eq!(client.stop(), Some(0));
+    assert!(dir.path().join("Cargo.lock").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_opened_through_a_link_keeps_its_excludes() {
+    let dir = project(&[
+        ("real/rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        ("real/gen/a.py", "import os \n"),
+        ("real/b.py", "import os \n"),
+    ]);
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(dir.path().join("real"), &link).unwrap();
+    let mut client = Client::start(&link, &json!({}));
+    let left_out = link.join("gen/a.py");
+    client.open(&left_out, "import os \n");
+    assert_eq!(client.published(&left_out, 1), Vec::<Value>::new());
+    let checked = link.join("b.py");
+    client.open(&checked, "import os \n");
+    let found = client.published(&checked, 1);
+    assert!(rules(&found).contains(&"ruff/F401"), "{found:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_tool_that_reads_the_whole_project_ends_with_its_run_and_leaves_nothing() {
     use std::os::unix::fs::PermissionsExt as _;
     let slow_to_lock = FAKE_CARGO.replace("> Cargo.lock; exit ;;", "> Cargo.lock ;;");

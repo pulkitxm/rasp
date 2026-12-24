@@ -6,6 +6,12 @@ Shows what [rasp](https://rasp.pulkit.page) finds in the open file as you type, 
 
 The extension needs the `rasp` program, version 0.1.7 or newer. [Install it](https://rasp.pulkit.page/docs/) and check that `rasp lsp --help` works. If VS Code cannot find it, set `rasp.path` to the full path of the program.
 
+On Windows an install with npm puts a `rasp.cmd` on your `PATH`, which VS Code cannot start. Set `rasp.path` to the program that this prints:
+
+```sh
+node -p "require(require('path').join(require('child_process').execSync('npm root -g',{encoding:'utf8'}).trim(),'@pulkitxm/rasp/platform.js')).binaryPath()"
+```
+
 ## Format and fix on save
 
 ```json

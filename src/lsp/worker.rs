@@ -78,6 +78,20 @@ pub(crate) struct Trailer {
     pub(crate) text: Option<String>,
 }
 
+impl Job {
+    fn in_real_folder(mut self) -> Self {
+        let place = std::env::current_dir().ok().and_then(|folder| {
+            let inside = self.file.strip_prefix(&self.folder).ok()?;
+            Some((folder.join(inside), folder))
+        });
+        if let Some((file, folder)) = place {
+            self.file = file;
+            self.folder = folder;
+        }
+        self
+    }
+}
+
 pub(super) fn run(kind: Kind) -> Result<ExitCode> {
     rayon::join(|| (), crate::cli::warm);
     let mut input = Vec::new();
@@ -90,7 +104,7 @@ pub(super) fn run(kind: Kind) -> Result<ExitCode> {
     std::env::set_current_dir(&job.folder)
         .with_context(|| format!("cannot open {}", job.folder.display()))?;
     crate::child::stop_whole_projects_with_rasp();
-    let trailer = perform(kind, &job);
+    let trailer = perform(kind, &job.in_real_folder());
     let mut out = std::io::stdout().lock();
     writeln!(out)?;
     serde_json::to_writer(&mut out, &trailer)?;
@@ -100,8 +114,9 @@ pub(super) fn run(kind: Kind) -> Result<ExitCode> {
 
 pub(super) const ASIDE: &str = "note: ";
 
-pub(super) fn format(job: &Job, rest: Vec<OsString>) -> Result<ExitCode> {
-    if is_unformatted(job) {
+pub(super) fn format(job: Job, rest: Vec<OsString>) -> Result<ExitCode> {
+    let job = job.in_real_folder();
+    if is_unformatted(&job) {
         _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::stdout().lock())?;
         writeln!(
             std::io::stderr().lock(),

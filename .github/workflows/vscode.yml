@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "editors/vscode/**"
+      - "src/lsp/**"
       - ".github/workflows/vscode.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "editors/vscode/**"
+      - "src/lsp/**"
       - ".github/workflows/vscode.yml"
 
 permissions:

@@ -500,12 +500,19 @@ fn compile_error(code: &str) -> bool {
 const LONGEST_WAIT: Duration = Duration::from_mins(1);
 
 #[cfg(unix)]
-fn alone(workspace: &Path) -> Option<std::fs::File> {
+fn beside_others(workspace: &Path, lock: &Path) -> Option<std::fs::File> {
     let folder = std::fs::File::open(workspace).ok()?;
     let asked = Instant::now();
     while asked.elapsed() < LONGEST_WAIT {
-        match folder.try_lock() {
-            Ok(()) => return Some(folder),
+        let had_lock = lock.is_file();
+        let entered = if had_lock {
+            folder.try_lock_shared()
+        } else {
+            folder.try_lock()
+        };
+        match entered {
+            Ok(()) if lock.is_file() == had_lock => return Some(folder),
+            Ok(()) => folder.unlock().ok()?,
             Err(std::fs::TryLockError::WouldBlock) => {
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -516,7 +523,7 @@ fn alone(workspace: &Path) -> Option<std::fs::File> {
 }
 
 #[cfg(not(unix))]
-const fn alone(_: &Path) -> Option<std::fs::File> {
+const fn beside_others(_: &Path, _: &Path) -> Option<std::fs::File> {
     None
 }
 
@@ -540,8 +547,8 @@ fn clippy(
     online: bool,
     fixes: &mut Fixes,
 ) -> Result<Vec<Found>> {
-    let _alone = alone(workspace);
     let lock = workspace.join("Cargo.lock");
+    let _entered = beside_others(workspace, &lock);
     let had_lock = lock.is_file();
     let is_absent = std::fs::symlink_metadata(&lock).is_err();
     let is_kept = !ignored(root, &lock);
