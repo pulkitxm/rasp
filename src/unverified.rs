@@ -128,11 +128,11 @@ pub(crate) fn stop_and_take_back() -> Stopped {
     let edits = edits();
     let writes = rasp_write::wait_and_block();
     for (path, edit) in edits.iter() {
-        let text = std::fs::read(path)
-            .ok()
-            .and_then(|now| taken_out(&edit.before, &edit.after, &now));
-        if let Some(text) = text
-            && writes.replace(path, text).is_ok()
+        let Ok(now) = std::fs::read(path) else {
+            continue;
+        };
+        if taken_out(&edit.before, &edit.after, &now)
+            .is_some_and(|text| writes.update(path, &now, text).is_ok())
         {
             crate::journal::close([path.as_path()]);
         }

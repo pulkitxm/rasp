@@ -60,14 +60,17 @@ fn a_python_fix_that_cannot_be_saved_is_named_whatever_rules_are_on() {
     if !lock(&locked) {
         return;
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--fix"])
-        .current_dir(dir.path())
-        .env("RASP_CACHE_DIR", dir.path().join("cache"))
-        .output()
-        .unwrap();
-    let found = String::from_utf8_lossy(&output.stdout);
-    assert!(!output.status.success(), "{found}");
-    assert!(found.contains("locked.py"), "{found}");
-    assert_eq!(std::fs::read_to_string(&locked).unwrap(), text);
+    for how in ["--fix", "--fix-only"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", how])
+            .current_dir(dir.path())
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .output()
+            .unwrap();
+        let said = [output.stdout, output.stderr].concat();
+        let said = String::from_utf8_lossy(&said);
+        assert!(!output.status.success(), "{how}: {said}");
+        assert!(said.contains("locked.py"), "{how}: {said}");
+        assert_eq!(std::fs::read_to_string(&locked).unwrap(), text);
+    }
 }

@@ -10,6 +10,7 @@ mod erb;
 mod external_cache;
 #[cfg(feature = "js")]
 mod liquid_code;
+mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;
 #[cfg(feature = "js")]
@@ -25,6 +26,8 @@ mod range;
 mod same_js;
 #[cfg(feature = "js")]
 mod server_tags;
+#[cfg(feature = "js")]
+mod shortcodes;
 mod sort_order;
 mod stable;
 #[cfg(feature = "js")]
@@ -676,7 +679,7 @@ fn chosen_lines(
         return Ok(formatted.to_owned());
     };
     let part = formatted_part(text, formatted, span, printer)?;
-    if crate::tools::keeps_code(path, text, &part) {
+    if crate::tools::keeps_code(path, text, formatted, &part) {
         Ok(part)
     } else {
         Err(Left("needs more than the chosen lines to be formatted".to_owned()).into())

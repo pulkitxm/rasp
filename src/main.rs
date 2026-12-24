@@ -95,12 +95,13 @@ fn main() -> ExitCode {
     }
     let ended = cli::run();
     child::wait_while_stopping();
+    write::name_left_texts();
     match ended {
         Ok(code) => {
             footer::finish();
             code
         }
-        Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
+        Err(error) if closed_stdout(&error) => write::name_unsaved(),
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));

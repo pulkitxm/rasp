@@ -25,6 +25,7 @@ struct Desk {
     unsaved: Mutex<Vec<Unsaved>>,
     crowded: Mutex<Vec<Job>>,
     rooms: Rooms,
+    merges: bool,
 }
 
 pub struct Writers {
@@ -40,6 +41,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Default for Writers {
     fn default() -> Self {
+        Self::new(true)
+    }
+}
+
+impl Writers {
+    pub fn of_whole_texts() -> Self {
+        Self::new(false)
+    }
+
+    fn new(merges: bool) -> Self {
         let (jobs, waiting) = sync_channel(THREADS);
         Self {
             jobs: Some(jobs),
@@ -50,12 +61,11 @@ impl Default for Writers {
                 unsaved: Mutex::default(),
                 crowded: Mutex::default(),
                 rooms: Rooms::default(),
+                merges,
             }),
         }
     }
-}
 
-impl Writers {
     pub fn update(&self, path: &Path, read: impl Into<Vec<u8>>, contents: impl Into<Vec<u8>>) {
         let job = Job {
             path: path.to_path_buf(),
@@ -100,6 +110,7 @@ impl Writers {
                 self.desk.fail(job, error);
             }
         }
+        crate::swap::tidy();
     }
 }
 
@@ -136,10 +147,17 @@ impl Desk {
     }
 
     fn put(&self, job: &Job) -> io::Result<()> {
-        crate::put(&self.rooms, &job.path, Some(&job.read), &job.contents)
+        crate::put(
+            &self.rooms,
+            &job.path,
+            Some(&job.read),
+            &job.contents,
+            self.merges,
+        )
     }
 
     fn fail(&self, job: Job, error: io::Error) {
+        crate::note_unsaved(&job.path);
         lock(&self.unsaved).push(Unsaved {
             path: job.path,
             error,
