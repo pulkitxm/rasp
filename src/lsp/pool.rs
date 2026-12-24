@@ -19,6 +19,7 @@ const GLANCE: Duration = Duration::from_millis(500);
 const LAST_WORDS: Duration = Duration::from_secs(1);
 const MOST_EXTERNAL: usize = 2;
 const REFILL_AFTER: Duration = Duration::from_millis(40);
+const LONGEST_PAUSE: Duration = Duration::from_mins(1);
 
 #[derive(Debug)]
 pub(super) struct Cancel(#[expect(dead_code, reason = "dropping it cancels the run")] Sender<()>);
@@ -131,6 +132,7 @@ struct Desk<R> {
     running: usize,
     running_external: usize,
     most: usize,
+    pause: Duration,
 }
 
 const KINDS: [Kind; 3] = [Kind::Check, Kind::Lint, Kind::Spell];
@@ -146,10 +148,11 @@ fn attend<R: Send + 'static>(orders: &Receiver<Order<R>>, done: Sender<R>) {
         running_external: 0,
         most: thread::available_parallelism()
             .map_or(KINDS.len(), |cores| cores.get().max(KINDS.len())),
+        pause: REFILL_AFTER,
     };
     loop {
         let refill = if desk.running == desk.running_external && desk.missing().is_some() {
-            after(REFILL_AFTER)
+            after(desk.pause)
         } else {
             never()
         };
@@ -187,10 +190,14 @@ impl<R: Send + 'static> Desk<R> {
     }
 
     fn refill(&mut self) {
-        if let Some(kind) = self.missing()
-            && let Ok(spare) = start(&Work::Worker(kind))
-        {
+        let Some(kind) = self.missing() else {
+            return;
+        };
+        if let Ok(spare) = start(&Work::Worker(kind)) {
             drop(self.spares.insert(kind, spare));
+            self.pause = REFILL_AFTER;
+        } else {
+            self.pause = (self.pause * 2).min(LONGEST_PAUSE);
         }
     }
 

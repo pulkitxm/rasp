@@ -70,7 +70,6 @@ pub(super) fn formatted(ended: Ended, text: &Text, encoding: Encoding) -> Result
         .stderr
         .lines()
         .filter_map(|line| line.strip_prefix("warning: "))
-        .filter(|line| line.contains("left unformatted") || line.contains("left as it was"))
         .map(str::to_owned)
         .collect();
     Ok(Reply {

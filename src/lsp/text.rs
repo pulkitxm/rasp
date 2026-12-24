@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -108,10 +109,19 @@ impl<'t> Places<'t> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
+struct Measured {
+    encoding: Encoding,
+    start: usize,
+    offset: usize,
+    width: usize,
+}
+
+#[derive(Debug, Clone)]
 pub(super) struct Text {
     content: String,
     lines: Vec<usize>,
+    last: Cell<Option<Measured>>,
 }
 
 pub(super) const MARK: char = '\u{feff}';
@@ -119,7 +129,11 @@ pub(super) const MARK: char = '\u{feff}';
 impl Text {
     pub(super) fn new(content: String) -> Self {
         let lines = line_starts(&content);
-        Self { content, lines }
+        Self {
+            content,
+            lines,
+            last: Cell::new(None),
+        }
     }
 
     pub(super) fn base(&self) -> usize {
@@ -183,11 +197,35 @@ impl Text {
             .partition_point(|start| *start <= offset)
             .saturating_sub(1);
         let start = self.lines.get(line).copied().unwrap_or(0);
-        let before = self.content.get(start..offset).unwrap_or_default();
         Position {
             line: u32::try_from(line).unwrap_or(u32::MAX),
-            character: u32::try_from(encoding.measure(before)).unwrap_or(u32::MAX),
+            character: u32::try_from(self.width(start, offset, encoding)).unwrap_or(u32::MAX),
         }
+    }
+
+    fn width(&self, start: usize, offset: usize, encoding: Encoding) -> usize {
+        let measure = |span: Range<usize>| {
+            let text = self.content.get(span).unwrap_or_default();
+            encoding.measure(text)
+        };
+        let near = self
+            .last
+            .get()
+            .filter(|last| last.start == start && last.encoding == encoding);
+        let width = match near {
+            Some(last) if last.offset <= offset => last.width + measure(last.offset..offset),
+            Some(last) if last.offset - offset < offset - start => {
+                last.width - measure(offset..last.offset)
+            }
+            _ => measure(start..offset),
+        };
+        self.last.set(Some(Measured {
+            encoding,
+            start,
+            offset,
+            width,
+        }));
+        width
     }
 
     pub(super) fn range(&self, span: &Range<usize>, encoding: Encoding) -> lsp_types::Range {
@@ -228,6 +266,7 @@ impl Text {
         let span = self.span(range, encoding);
         self.content.replace_range(span.clone(), &change.text);
         self.lines = line_starts(&self.content);
+        self.last.set(None);
         Fix {
             start: span.start,
             end: span.end,

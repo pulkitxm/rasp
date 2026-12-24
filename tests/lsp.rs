@@ -816,7 +816,11 @@ fn changes_in_skipped_folders_do_not_stop_the_findings() {
     let mut client = Client::start(dir.path(), &json!({}));
     let mut is_done = false;
     client.open(&path, text);
-    for at in 0..200 {
+    let started = std::time::Instant::now();
+    for at in 0.. {
+        if started.elapsed() > client::PATIENCE {
+            break;
+        }
         let name = if at % 2 == 0 {
             format!("node_modules/p{at}/package.json")
         } else {
@@ -1056,10 +1060,12 @@ fn sql_that_does_not_parse_is_left_alone_with_a_reason() {
     let path = dir.path().join("a.sql");
     let mut client = Client::start(dir.path(), &json!({}));
     client.open(&path, text);
-    assert_eq!(client.format(&path), Ok(json!([])));
-    let said = client.wait(|message| message["method"] == "window/showMessage");
-    let said = said["params"]["message"].as_str().unwrap();
-    assert!(said.contains("a.sql"), "{said}");
+    for _ in 0..2 {
+        assert_eq!(client.format(&path), Ok(json!([])));
+        let said = client.wait(|message| message["method"] == "window/showMessage");
+        let said = said["params"]["message"].as_str().unwrap();
+        assert!(said.contains("a.sql"), "{said}");
+    }
 }
 
 #[test]
@@ -1159,4 +1165,45 @@ fn python_in_markdown_is_formatted_like_the_command_line_does() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_formatter_that_is_not_installed_is_named_as_missing() {
+    let dir = project(&[]);
+    let none = Path::new("");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("PATH", none)]);
+    let path = dir.path().join("a.dart");
+    client.open(&path, "void  main() {}\n");
+    let refused = client.format(&path).unwrap_err();
+    assert!(
+        refused["message"].as_str().unwrap().contains("a.dart"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_file_in_a_folder_that_does_not_exist_yet_is_formatted() {
+    let dir = project(&[]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let path = elsewhere.path().join("new/deep/a.js");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "let a  = 1;\n");
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    let edits = client.format(&path).unwrap();
+    assert_eq!(edits[0]["newText"], "let a = 1;\n");
+}
+
+#[test]
+fn many_findings_on_one_long_line_have_exact_places() {
+    let text = "// \u{e9} teh \u{1f600} teh ".to_owned() + &"\u{e9} teh ".repeat(3000) + "\n";
+    let dir = project(&[("a.js", &text)]);
+    let path = dir.path().join("a.js");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, &text);
+    let found = client.published(&path, 1);
+    let words = found
+        .iter()
+        .filter(|item| slice(&text, &item["range"]) == "teh")
+        .count();
+    assert_eq!(words, 3002, "{} findings", found.len());
 }

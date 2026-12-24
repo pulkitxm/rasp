@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::path::PathBuf;
@@ -384,27 +385,25 @@ impl Found {
 }
 
 pub(super) fn safe_fixes(found: &[Found]) -> Vec<Fix> {
-    let mut chosen: Vec<&Repair> = Vec::new();
+    let mut chosen: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut edits: Vec<Fix> = Vec::new();
     for repair in found
         .iter()
         .filter_map(|found| found.repairs.iter().find(|repair| repair.safe))
     {
-        let clashes = chosen.iter().any(|other| {
-            other.edits.iter().any(|a| {
-                repair
-                    .edits
-                    .iter()
-                    .any(|b| a.start <= b.end && b.start <= a.end)
-            })
+        let clashes = repair.edits.iter().any(|edit| {
+            let before = chosen.range(..=edit.end).next_back();
+            before.is_some_and(|(_, end)| *end >= edit.start)
         });
-        if !clashes {
-            chosen.push(repair);
+        if clashes {
+            continue;
+        }
+        for edit in &repair.edits {
+            let end = chosen.entry(edit.start).or_default();
+            *end = edit.end.max(*end);
+            edits.push(edit.clone());
         }
     }
-    let mut edits: Vec<Fix> = chosen
-        .into_iter()
-        .flat_map(|repair| repair.edits.iter().cloned())
-        .collect();
     edits.sort_by_key(|edit| (edit.start, edit.end));
     edits
 }

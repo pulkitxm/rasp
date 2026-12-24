@@ -132,12 +132,15 @@ pub(super) fn offered(document: &Document, params: &Wish, shape: Shape) -> Vec<C
     } else {
         Vec::new()
     };
-    let spelling: Vec<Found> = document
-        .results
-        .get(&Slot::Buffer(Kind::Spell))
-        .map_or_default(|spell| spell.found.clone());
-    let words = safe_fixes(&spelling);
-    if !words.is_empty() && wants(params, &FIX_SPELLING) {
+    let words = if wants(params, &FIX_SPELLING) {
+        document
+            .results
+            .get(&Slot::Buffer(Kind::Spell))
+            .map_or_default(|spell| safe_fixes(&spell.found))
+    } else {
+        Vec::new()
+    };
+    if !words.is_empty() {
         actions.push(CodeAction {
             title: "Correct every misspelled word in this file".to_owned(),
             kind: Some(FIX_SPELLING),

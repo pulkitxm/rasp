@@ -25,7 +25,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::actions::{self, FIX_ALL, FIX_SPELLING, Shape, Target, Wish};
-use super::analysis::Analysis;
+use super::analysis::{Analysis, Found};
 use super::document::{Document, Run, Slot};
 use super::pool::{Cancel, Ended, Pool};
 use super::replies::{self, Refusal, Reply};
@@ -96,6 +96,7 @@ struct Server {
     pool: Pool<Event>,
     shape: Shape,
     resolves: bool,
+    watches: bool,
     folders: Vec<PathBuf>,
     documents: BTreeMap<Url, Document>,
     asks: BTreeMap<String, (RequestId, Ask)>,
@@ -133,6 +134,7 @@ pub(super) fn serve() -> Result<ExitCode> {
             versioned: takes_versions(capabilities),
         },
         resolves: resolves_edits(capabilities),
+        watches: watches_files(capabilities),
         folders: folders(&params),
         documents: BTreeMap::new(),
         asks: BTreeMap::new(),
@@ -140,9 +142,6 @@ pub(super) fn serve() -> Result<ExitCode> {
         said: BTreeSet::new(),
         is_down: false,
     };
-    if watches_files(capabilities) {
-        server.watch()?;
-    }
     let mut code = ExitCode::FAILURE;
     loop {
         let timer = server.next_due().map_or_else(never, |due| {
@@ -448,6 +447,9 @@ impl Server {
     fn notified(&mut self, note: Notification) -> Result<(), Refusal> {
         let Notification { method, params } = note;
         match method.as_str() {
+            "initialized" if self.watches => self
+                .watch()
+                .map_err(|error| Refusal::new(ErrorCode::InternalError, error.to_string()))?,
             "textDocument/didOpen" => self.open(read(params)?),
             "textDocument/didChange" => {
                 let uri = params.pointer("/textDocument/uri").cloned();
@@ -518,7 +520,10 @@ impl Server {
             .filter(|folder| path.starts_with(folder))
             .max_by_key(|folder| folder.components().count())
             .cloned()
-            .or_else(|| path.parent().map(Path::to_path_buf))
+            .or_else(|| {
+                let above = path.ancestors().skip(1).find(|folder| folder.is_dir());
+                above.map(Path::to_path_buf)
+            })
             .unwrap_or_default()
     }
 
@@ -600,7 +605,11 @@ impl Server {
         let is_config = file_path(uri).is_some_and(|path| is_config(&path));
         if is_config {
             self.refresh();
-        } else if let Some(document) = self.documents.get_mut(uri) {
+            return;
+        }
+        let folder = file_path(uri).map(|path| self.folder_of(&path));
+        if let Some(document) = self.documents.get_mut(uri) {
+            document.folder = folder.unwrap_or_else(|| document.folder.clone());
             document.saved();
             self.settle(uri);
         }
@@ -813,10 +822,12 @@ impl Server {
         else {
             return;
         };
-        let mut diagnostics: Vec<lsp_types::Diagnostic> = Vec::new();
-        for (_, found) in document.found() {
-            diagnostics.push(found.diagnostic(&document.text, self.shape.encoding));
-        }
+        let mut found: Vec<&Found> = document.found().map(|(_, found)| found).collect();
+        found.sort_by_key(|found| found.span.start);
+        let mut diagnostics: Vec<lsp_types::Diagnostic> = found
+            .into_iter()
+            .map(|found| found.diagnostic(&document.text, self.shape.encoding))
+            .collect();
         diagnostics.sort_by_key(|item| (item.range.start, item.range.end));
         self.tell(
             "textDocument/publishDiagnostics",
@@ -929,9 +940,14 @@ impl Server {
             return Err(Refusal::changed());
         }
         let name = document.path.to_string_lossy().replace('\\', "/");
+        let file = name.rsplit('/').next().unwrap_or(&name);
         let is_python = crate::python::is_python(&document.path);
-        let kind = crate::fmt::Kind::detect(&name);
-        let has_formatter = is_python || kind.is_some();
+        let is_slow = crate::tools::needs_toolchain(file)
+            || matches!(
+                crate::fmt::Kind::detect(file),
+                Some(crate::fmt::Kind::External(_))
+            );
+        let has_formatter = is_python || is_slow || crate::fmt::Kind::detect(file).is_some();
         if !has_formatter || crate::engine::skip_by_name(&name) {
             return Ok(Some(Value::Array(Vec::new())));
         }
@@ -953,7 +969,6 @@ impl Server {
             };
             args.push(document.text.whole_lines(span.start, last, breaks).into());
         }
-        let is_slow = matches!(kind, Some(crate::fmt::Kind::External(_)));
         let folder = document.folder.clone();
         let text = document.text.body().to_owned();
         let now = (document.generation, document.text.clone());
@@ -972,7 +987,17 @@ impl Server {
         match ask.asked {
             Asked::Format => {
                 let reply = reply?;
-                self.say("window/showMessage", MessageType::WARNING, reply.notes);
+                let name = document.path.file_name().unwrap_or_default();
+                let name = name.to_string_lossy();
+                let (own, others): (Vec<String>, Vec<String>) = reply
+                    .notes
+                    .into_iter()
+                    .partition(|note| note.contains(name.as_ref()));
+                for note in &own {
+                    _ = self.said.remove(note);
+                }
+                self.say("window/showMessage", MessageType::WARNING, own);
+                self.say("window/logMessage", MessageType::WARNING, others);
                 answer(reply.edits)
             }
             Asked::Resolve(mut action) => {
