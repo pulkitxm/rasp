@@ -443,7 +443,7 @@ pub(super) fn crates(
             let roots = package.targets.iter().map(|target| real(&target.src_path));
             roots.filter(move |root| !root.starts_with(dir))
         })
-        .filter_map(|root| root.parent().map(Path::to_path_buf))
+        .filter_map(|root| super::manifest(&root))
         .collect();
     let mut asked: BTreeSet<&Path> = BTreeSet::new();
     let mut unread = BTreeSet::new();

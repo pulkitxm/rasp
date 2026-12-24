@@ -1,5 +1,9 @@
+require 'strscan'
+
 module Shape
   TEXTS = { str: :str, dstr: :str, xstr: :xstr, regexp: :regexp, sym: :sym, dsym: :sym }.freeze
+  OUTSIDE = /[^\\\[#(]+|\\.|\(\?#(?:\\.|[^)\\])*\)|#[^\n]*/m
+  INSIDE = /[^\\\[\]\n]+|\\[^\n]/
 
   class << self
     def of(node)
@@ -20,22 +24,19 @@ module Shape
 
     def space_counts?(node)
       texts = node.children[0...-1].map { |part| part.type == :str ? part.children.first.b : 'x' }
-      text = texts.join.gsub(/\\./m, '').gsub(/\(\?#[^)]*\)/, '').gsub(/\[\^?\]/, '[')
-      text.match?(/\(\?[a-z]*-[a-z]*x/) || class_over_lines?(text)
+      text = texts.join
+      text.match?(/\(\?[a-z]*-[a-z]*x/) || class_over_lines?(StringScanner.new(text))
     end
 
     def class_over_lines?(text)
       depth = 0
-      comment = false
-      text.scan(/[\[\]#\n]/) do |sign|
-        return true if sign == "\n" && depth.positive?
+      until text.eos?
+        next if text.skip(depth.zero? ? OUTSIDE : INSIDE)
+        return true if depth.positive? && text.skip(/\\?\n/)
 
-        comment &&= sign != "\n"
-        next if comment
-
-        depth += { '[' => 1, ']' => -1 }.fetch(sign, 0)
-        depth = 0 if depth.negative?
-        comment = sign == '#' && depth.zero?
+        sign = text.skip(/\[\^?\]?/) ? '[' : text.getch
+        depth += 1 if sign == '['
+        depth -= 1 if sign == ']' && depth.positive?
       end
       false
     end

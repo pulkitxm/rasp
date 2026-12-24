@@ -523,11 +523,9 @@ impl Fixes {
     }
 
     fn is_shared(&self, file: &Path) -> bool {
-        let file = unchecked::real(file);
-        self.failure
-            .iter()
-            .flat_map(|failure| &failure.borrowed)
-            .any(|folder| file.starts_with(folder))
+        let manifest = manifest(&unchecked::real(file));
+        let failure = self.failure.as_ref().zip(manifest);
+        failure.is_some_and(|(failure, manifest)| failure.borrowed.contains(&manifest))
     }
 }
 

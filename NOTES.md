@@ -30,9 +30,12 @@ Found on the way and not changed:
 - `rasp fmt` exits 2 for a Ruby file that RuboCop cannot parse. Without a Ruby version in the project, a file that only the old version RuboCop assumes refuses is read as the lowest newer version that accepts it, so correct new code is no error.
 - `rasp fmt` compares the code of a Ruby file before and after RuboCop's layout corrections: the syntax tree and the text of every string, symbol and regular expression. It leaves out the corrections of a cop that change them. So `Layout/ClassStructure`, which moves the parts of a class, does nothing in `rasp fmt` when a project turns it on. When one correction of a cop changes the code, all corrections of that cop in that file are left out in that round.
 - What rasp accepts as the same text: a string that is split over several lines, `#{'  '}` for spaces at the end of a heredoc line, two strings joined with `+`, the indentation in a regular expression with the `x` flag outside `[...]` and `(?-x:...)`, and whitespace in a heredoc that `squish` folds.
+- `rasp lint --fix` keeps a clippy fix only when clippy checked the whole crate in the run after it. A crate that clippy could not check in full gets fixes only when a denied lint of its own is what stopped it. When another denied lint stays, all fixes of that crate are taken back.
 
 Known limits:
 
+- A clippy fix in a file that an unchecked crate also compiles is taken back only when the file belongs to a package that holds the root of a target of that crate. A file that such a crate reads by `#[path]` or `include!` alone is not known.
+- When a fix lets cargo reach a crate with a compile error of its own, rasp takes back all fixes of that workspace, because it cannot tell which one is to blame.
 - A Rust file that rustc opens without compiling it is not named: one that starts with `#![cfg(windows)]`, or one that is only the text of `include_str!`.
 - The JSON report does not hold these warnings; they are on the standard error only.
 - With `--remap-path-prefix` in the rustflags, clippy names its files by paths that rasp does not know, and their findings are lost. This is older than this work.
