@@ -135,18 +135,25 @@ const FILES_PER_RUN: usize = 2000;
 
 const OPTIONS: &str = "analysis_options.yaml";
 
-#[derive(Default, serde::Deserialize)]
-#[serde(default)]
 struct Options {
     include: Option<serde_yaml_ng::Value>,
-    analyzer: Option<Analyzer>,
-    plugins: Option<serde_yaml_ng::Value>,
+    exclude: Vec<String>,
+    has_plugins: bool,
 }
 
-#[derive(Default, serde::Deserialize)]
-#[serde(default)]
-struct Analyzer {
-    exclude: Option<Vec<String>>,
+impl From<&serde_yaml_ng::Value> for Options {
+    fn from(options: &serde_yaml_ng::Value) -> Self {
+        let set = |key: &str| options.get(key).filter(|value| !value.is_null());
+        let exclude = set("analyzer").and_then(|analyzer| analyzer.get("exclude")?.as_sequence());
+        let exclude = exclude.into_iter().flatten();
+        Self {
+            include: set("include").cloned(),
+            exclude: exclude
+                .filter_map(|pattern| pattern.as_str().map(str::to_owned))
+                .collect(),
+            has_plugins: set("plugins").is_some(),
+        }
+    }
 }
 
 pub(super) fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
@@ -169,7 +176,7 @@ fn plugin_scope(root: &Path, file: &Path) -> Option<PathBuf> {
     file.ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
-        .filter(|dir| options(dir).is_some_and(|options| options.plugins.is_some()))
+        .filter(|dir| options(dir).is_some_and(|options| options.has_plugins))
         .last()
         .map(Path::to_path_buf)
 }
@@ -180,7 +187,8 @@ fn options(dir: &Path) -> Option<Options> {
 
 fn parsed(file: &Path) -> Option<Options> {
     let text = crate::engine::read_text(file).ok()?;
-    serde_yaml_ng::from_str(&text).ok()
+    let options: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).ok()?;
+    Some(Options::from(&options))
 }
 
 fn is_unreadable(file: &Path) -> bool {
@@ -193,10 +201,11 @@ fn reads_unreadable(options: &Path) -> bool {
     option_files(folder).iter().any(|file| is_unreadable(file))
 }
 
-fn excluded(options: Options) -> Option<globset::GlobSet> {
+fn excluded(options: &Options) -> Option<globset::GlobSet> {
     let mut set = globset::GlobSetBuilder::new();
-    for pattern in options.analyzer?.exclude? {
-        if let Ok(glob) = globset::GlobBuilder::new(&crossing(&pattern))
+    let patterns = options.exclude.iter();
+    for pattern in patterns.filter_map(|pattern| understood(pattern)) {
+        if let Ok(glob) = globset::GlobBuilder::new(&pattern)
             .literal_separator(true)
             .build()
         {
@@ -206,19 +215,33 @@ fn excluded(options: Options) -> Option<globset::GlobSet> {
     set.build().ok()
 }
 
-fn crossing(pattern: &str) -> String {
-    let across = |part: &str| {
-        let is_closed = part.matches('{').count() == part.matches('}').count();
-        match part.split_once("**").filter(|_| is_closed && part != "**") {
-            Some((before, after)) => {
-                let after = after.replace("**", "*");
-                format!("{{{before}*{after},{before}*/**/*{after}}}")
-            }
-            None => part.to_owned(),
+fn understood(pattern: &str) -> Option<String> {
+    let opened = pattern.matches('{').count();
+    let is_read_alike = !pattern.contains(['(', ')', '[', ']', '?', '\\'])
+        && opened == pattern.matches('}').count();
+    let parts = pattern.split('/').enumerate();
+    let parts = parts.filter(|(at, part)| *at == 0 || !part.is_empty());
+    let parts: Vec<String> = parts.map(|(_, part)| crossing(part)).collect();
+    is_read_alike.then(|| parts.join("/"))
+}
+
+fn crossing(part: &str) -> String {
+    let mut depth = 0;
+    let has_plain_comma = part.chars().any(|c| {
+        depth += match c {
+            '{' => 1,
+            '}' => -1,
+            _ => 0,
+        };
+        depth < 0 || depth == 0 && c == ','
+    });
+    match part.split_once("**").filter(|_| part != "**") {
+        Some((before, after)) if depth == 0 && !has_plain_comma => {
+            let after = after.replace("**", "*");
+            format!("{{{before}*{after},{before}*/**/*{after}}}")
         }
-    };
-    let parts: Vec<String> = pattern.split('/').map(across).collect();
-    parts.join("/")
+        _ => part.to_owned(),
+    }
 }
 
 fn matches(set: &globset::GlobSet, folder: &Path, file: &Path) -> bool {
@@ -257,8 +280,10 @@ impl Included {
                 continue;
             };
             let is_hidden = |set: &globset::GlobSet| {
-                let ignored = matching(set, folder, target);
-                !matching(set, folder, file).is_subset(&ignored)
+                matches(set, folder, file) && {
+                    let ignored = matching(set, folder, target);
+                    !matching(set, folder, file).is_subset(&ignored)
+                }
             };
             if sets.iter().any(is_hidden) {
                 return true;
@@ -339,7 +364,7 @@ fn option_files(dir: &Path) -> Vec<PathBuf> {
 
 fn included_excludes(dir: &Path) -> Vec<globset::GlobSet> {
     let files = option_files(dir).into_iter().skip(1);
-    files.filter_map(|file| excluded(parsed(&file)?)).collect()
+    files.filter_map(|file| excluded(&parsed(&file)?)).collect()
 }
 
 pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
@@ -355,7 +380,7 @@ pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
                 .any(|dir| {
                     options
                         .entry(dir.to_path_buf())
-                        .or_insert_with(|| excluded(self::options(dir)?))
+                        .or_insert_with(|| excluded(&self::options(dir)?))
                         .as_ref()
                         .is_some_and(|set| matches(set, dir, file))
                 })
@@ -564,10 +589,20 @@ mod tests {
             ("lib/m**dart", "lib/m/a.dart", true),
             ("lib/*.dart", "lib/m/a.dart", false),
             ("packages", "packages/q/lib/a.dart", true),
+            ("lib/gen/", "lib/gen/a.dart", true),
+            ("lib//gen/**", "lib/gen/a.dart", true),
+            ("**.g.dart,**.freezed.dart", "lib/a.g.dart", false),
+            ("lib/**.g.dart, **.freezed.dart", "lib/a.g.dart", false),
+            ("lib/gen/**,**.g.dart", "lib/gen/a.dart", false),
+            ("a,lib**", "lib/a.dart", false),
+            ("lib/??.dart", "lib/\u{e9}.dart", false),
+            ("lib/[!a]?.dart", "lib/\u{e9}.dart", false),
+            ("lib/(old)/**", "lib/(old)/a.dart", false),
+            ("lib/{a", "lib/{a", false),
         ] {
             let text = format!("analyzer:\n  exclude: [\"{pattern}\"]\n");
-            let options: Options = serde_yaml_ng::from_str(&text).unwrap();
-            let set = excluded(options).unwrap();
+            let options: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).unwrap();
+            let set = excluded(&Options::from(&options)).unwrap();
             let found = matches(&set, Path::new("/p"), &Path::new("/p").join(file));
             assert_eq!(found, expected, "{pattern} {file}");
         }

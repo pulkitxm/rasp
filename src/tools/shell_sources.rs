@@ -240,7 +240,7 @@ fn after_source(line: &str) -> Vec<String> {
         .flat_map(|word| line.match_indices(word))
         .filter(|(at, _)| {
             let before = line.get(..*at).unwrap_or("");
-            !before.ends_with(|c: char| c.is_alphanumeric() || "._-/$\"'".contains(c))
+            !before.ends_with(|c: char| c.is_alphanumeric() || "._-/$".contains(c))
         })
         .filter_map(|(at, word)| line.get(at + word.len()..))
         .filter_map(|rest| words(rest).into_iter().find(|word| word != "--"))
@@ -259,10 +259,12 @@ fn words(text: &str) -> Vec<String> {
     let mut is_quoted = false;
     while let Some(c) = chars.next() {
         match c {
-            '"' => is_quoted = !is_quoted,
-            '\'' if !is_quoted => word.extend(chars.by_ref().take_while(|c| *c != '\'')),
+            '"' if is_quoted || has_another(&chars, '"') => is_quoted = !is_quoted,
+            '\'' if !is_quoted && has_another(&chars, '\'') => {
+                word.extend(chars.by_ref().take_while(|c| *c != '\''));
+            }
             '\\' => word.extend(chars.next()),
-            '`' => {
+            '`' if has_another(&chars, '`') => {
                 _ = chars.by_ref().find(|c| *c == '`');
                 word.push('\0');
             }
@@ -273,7 +275,7 @@ fn words(text: &str) -> Vec<String> {
                 skip_expansion(&mut chars);
                 word.push('\0');
             }
-            _ if !is_quoted && (c.is_whitespace() || ";&|()<>".contains(c)) => {
+            _ if !is_quoted && (c.is_whitespace() || ";&|()<>'\"`".contains(c)) => {
                 words.push(std::mem::take(&mut word));
             }
             _ => word.push(c),
@@ -282,6 +284,10 @@ fn words(text: &str) -> Vec<String> {
     words.push(word);
     words.retain(|word| !word.is_empty());
     words
+}
+
+fn has_another(chars: &std::iter::Peekable<std::str::Chars<'_>>, quote: char) -> bool {
+    chars.clone().any(|c| c == quote)
 }
 
 fn skip_expansion(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
@@ -345,6 +351,9 @@ mod tests {
             "echo \"a . b\"; . lib/a.sh",
             "x=$(. ./lib/a.sh; echo)",
             "source -- ./lib/a.sh",
+            "x=`. ./lib/a.sh`",
+            "trap '. ./lib/a.sh' EXIT",
+            "sh -c \". ./lib/a.sh\"",
             ". ./lib/../lib/a.sh",
             "# shellcheck source=lib/a.sh\nif true; then\n  . \"$x\"\nfi",
             ":\n# shellcheck source=/dev/null\necho\n. ./lib/a.sh",
@@ -389,8 +398,8 @@ mod tests {
             let scripts = [("run.sh", line), ("a b.sh", "")];
             assert_eq!(reached(&scripts, "run.sh"), ["a b.sh"], "{line}");
         }
-        assert_eq!(words("\"open $(x"), ["open \0"]);
-        assert_eq!(words("$ a$b'c"), ["\0", "a\0c"]);
+        assert_eq!(words("\"open $(x"), ["open", "\0"]);
+        assert_eq!(words("$ a$b'c"), ["\0", "a\0", "c"]);
     }
 
     #[test]
