@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import run
+import shards
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
@@ -29,7 +30,9 @@ def load(path=GATE):
 
 
 def shard(repos, index, count):
-    return repos[index - 1 :: count]
+    if not 1 <= index <= count:
+        raise SystemExit(f"there is no shard {index} of {count}")
+    return shards.pack(repos, count)[0][index - 1]
 
 
 def findings(report):
@@ -214,7 +217,9 @@ def cmd_run(args):
         (out / f"{run.slug(repo['name'])}.json").write_text(
             json.dumps({"name": repo["name"], "failures": failures}, indent=1) + "\n"
         )
-        print(f"{repo['name']}: {len(failures)} failures", flush=True)
+        broken = any(failure["class"] == "gate error" for failure in failures)
+        outcome = "gate error" if broken else f"{len(failures)} failures"
+        print(f"{repo['name']}: {outcome}", flush=True)
 
 
 def cmd_report(args):
