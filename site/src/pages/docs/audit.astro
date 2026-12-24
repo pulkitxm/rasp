@@ -449,7 +449,10 @@ const S = {
           <code>image-dimensions</code>
         </td>
         <td>safe</td>
-        <td>Set width and height from the image file.</td>
+        <td>
+          Set width and height from the image file. In a flex or grid container
+          only when no style can stretch or shrink the image differently then.
+        </td>
       </tr>
       <tr>
         <td>
@@ -528,20 +531,22 @@ const S = {
     files of the project and looks for the tag that made the element. Values
     that the source computes match any value, and fixed ones have to be equal. A
     fix needs exactly one possible source tag, and it has to suit every page
-    that the tag is on. A tag that writes out the address of the image or link
-    wins over tags that compute it, and an HTML page is matched to the file at
-    its own path first. Tags in comments do not count. When two tags could have
-    made the element, or the same tag makes elements that need different values,
-    rasp changes nothing and lists the places. It never edits generated files,
-    ignored files, files outside the project, symbolic links or read-only files.
-    A page that names its generator, such as Hugo or TypeDoc, counts as
-    generated. A folder counts as built when git ignores it, when a build
-    script, a Makefile, a workflow or another program of the project writes it,
-    when its pages load scripts or styles that a bundler names, or when the text
-    of its pages is also in other files. rasp then needs the build command. Set{" "}
-    <code>built = false</code> when it takes pages for built that you write by
-    hand, and <code>built = true</code> when it misses a build. In a folder that
-    you write by hand, a part that a program writes, such as{" "}
+    that the tag is on. When only one tag writes out the address of the image or
+    link, and no other file of the project says that address, it wins over tags
+    that compute theirs. When every page of the built folder has an HTML file at
+    the same path in the source, each page is matched to its own file, unless a
+    component could have made the tag. Tags in comments do not count. When two
+    tags could have made the element, or the same tag makes elements that need
+    different values, rasp changes nothing and lists the places. It never edits
+    generated files, ignored files, files outside the project, symbolic links or
+    read-only files. A page that names its generator, such as Hugo or TypeDoc,
+    counts as generated. A folder counts as built when git ignores it, when a
+    build script, a Makefile, a workflow or another program of the project
+    writes it, when its pages load scripts or styles that a bundler names, or
+    when the text of its pages is also in other files. rasp then needs the build
+    command. Set <code>built = false</code> when it takes pages for built that
+    you write by hand, and <code>built = true</code> when it misses a build. In
+    a folder that you write by hand, a part that a program writes, such as{" "}
     <code>docs/api</code>, stays as it is. In a layout that other packages of a
     monorepo use too, rasp sets no language, title, description, alt or image
     size.
@@ -902,7 +907,8 @@ const S = {
         <td>warning</td>
         <td>
           A script in <code>head</code> without <code>defer</code>,{" "}
-          <code>async</code> or <code>type="module"</code>.
+          <code>async</code>, <code>type="module"</code> or{" "}
+          <code>nomodule</code>.
         </td>
       </tr>
       <tr>

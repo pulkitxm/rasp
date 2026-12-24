@@ -36,7 +36,7 @@ pub(crate) fn own_code(path: &Path, text: String) -> String {
     if is_runtime(path, &text) {
         return String::new();
     }
-    if !OF_NEXT.iter().any(|mark| text.contains(mark)) {
+    if !is_one_call(&text) || !OF_NEXT.iter().any(|mark| text.contains(mark)) {
         return text;
     }
     modules(&text)
@@ -69,11 +69,17 @@ pub(crate) fn lazy_chunks(path: &Path) -> Vec<PathBuf> {
     found
 }
 
+fn is_one_call(text: &str) -> bool {
+    text.lines()
+        .rfind(|line| !line.trim().is_empty() && !line.trim_start().starts_with("//"))
+        .is_some_and(|line| line.trim_end().trim_end_matches(';').ends_with("])"))
+}
+
 fn modules(text: &str) -> Vec<&str> {
     static START: OnceLock<Option<Regex>> = OnceLock::new();
     let start = START.get_or_init(|| {
         Regex::new(
-            r#"[,{(\[](?:\d[\de]*|"(?:\.{0,2}/|\[project\]|\()[^"\n]*")(?:[,:]\(?(?:async )?(?:\([^()]*\)=>|[\w$]+=>|function\b)|\([\w$,\s]*\)\{)|\]\);"#,
+            r#"[,{(\[](?:\d[\de]*|"(?:\.{0,2}/|\[project\]|\()[^"\n]*")(?:[,:]\(?(?:async )?(?:\([^()]*\)=>|[\w$]+=>|function\b)|\([\w$,\s]*\)\{)"#,
         )
         .ok()
     });
@@ -139,19 +145,22 @@ mod tests {
             ",7:(e)=>{own()}",
             ",\"./app/x.js\":function(e){own()}",
             ",\"[project]/app/x.js [app-client] (ecmascript)\",((e)=>{own()}",
-            "]);own()",
         ] {
             let text = own_code(
                 Path::new("a/_next/static/chunks/a.js"),
-                format!("push([[1],{{{framework}{own}"),
+                format!("push([[1],{{{framework}{own}}}])"),
             );
             assert!(text.contains("own()") && !text.contains("Props"), "{text}");
         }
+        let more = format!("push([[1],{{{framework}}}]);own()");
+        let kept = own_code(Path::new("a/_next/static/chunks/a.js"), more.clone());
+        assert_eq!(kept, more);
     }
 
     #[test]
     fn a_link_to_the_docs_of_the_framework_is_own_code() {
-        let text = "push([[1],{4711:(e,t)=>{own();href=\"https://nextjs.org/docs?utm_source=x\"}}";
+        let text =
+            "push([[1],{4711:(e,t)=>{own();href=\"https://nextjs.org/docs?utm_source=x\"}}])";
         let own = own_code(Path::new("a/_next/static/chunks/a.js"), text.to_owned());
         assert_eq!(own, text);
         assert!(loads_more("n.e(123)") && loads_more("e.A(9)") && !loads_more("a.e(b)"));
