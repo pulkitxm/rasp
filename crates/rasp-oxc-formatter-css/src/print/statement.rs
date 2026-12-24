@@ -73,6 +73,20 @@ pub(super) fn end_with_semicolon(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
     if i < bytes.len() && bytes[i] == b';' { u32::try_from(i + 1).unwrap_or(end) } else { end }
 }
 
+/// [`end_with_semicolon`] for a statement printed as written: a `//` comment before its `;` stays inside it, too.
+fn suppressed_end(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
+    let source = f.context().source_text();
+    let is_blank = |from: u32, to: u32| source.slice_range(from, to).trim_ascii().is_empty();
+    let mut tail_end = end;
+    for comment in f.context().comments().iter_remaining().skip_while(|c| c.span.start < end) {
+        if !is_blank(tail_end, comment.span.start) {
+            break;
+        }
+        tail_end = comment.span.end;
+    }
+    end_with_semicolon(tail_end, f).max(end)
+}
+
 fn is_else(statement: &Statement<'_>, source: SourceText<'_>) -> bool {
     matches!(statement, Statement::AtRule(at_rule) if source.text_for(&to_span(at_rule.name.span())) == "else")
 }
@@ -99,11 +113,11 @@ pub(super) fn write_statement_sequence_bounded<'a>(
     // Track that run so swallowed declarations keep a source-driven `;`.
     let mut swallowed = false;
     let mut follows_swallowed = false;
+    let mut prev_end = 0;
     for (i, stmt) in statements.iter().enumerate() {
         let start = stmt.span().start;
         let mut is_glued = false;
         if i > 0 {
-            let prev_end = stmt_end(&statements[i - 1], f);
             is_glued = prev_end == start;
             let joins_else =
                 is_else(stmt, source) && f.context().comments().iter_before(start).next().is_none();
@@ -144,8 +158,10 @@ pub(super) fn write_statement_sequence_bounded<'a>(
             let gap = classify_gap(source.bytes_range(last.span.end, start));
             write_statement_separator(gap, style_attribute, f);
         }
-        let end = stmt_end(stmt, f);
-        // `stmt_end` already consumes a trailing `;`,
+        let end =
+            if is_suppressed { suppressed_end(stmt.span().end, f) } else { stmt_end(stmt, f) };
+        prev_end = end;
+        // `end` already consumes a trailing `;`,
         // so a source `;` is present exactly when it advanced past the raw statement span.
         let has_source_semicolon = end > stmt.span().end;
         if is_suppressed {
@@ -180,8 +196,8 @@ pub(super) fn write_statement_sequence_bounded<'a>(
             value::flush_trailing_value_comments(end, f);
         }
     }
-    if let Some(last) = statements.last() {
-        write_trailing_same_line_comments(stmt_end(last, f), upper, f);
+    if !statements.is_empty() {
+        write_trailing_same_line_comments(prev_end, upper, f);
     }
 }
 
