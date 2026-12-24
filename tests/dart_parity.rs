@@ -1139,7 +1139,7 @@ fn lint_and_fix_skip_hidden_folders_as_dart_does() {
         drop(rasp(&root, &dart, &["lint", "--fix", "."]));
         for (rel, _) in &files {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
-            let is_fixed = rel.ends_with(".dart") && !rel.contains("entry");
+            let is_fixed = !rel.contains("pubspec") && !rel.contains("entry");
             assert_eq!(!text.contains("import") && is_fixed, is_fixed, "{rel}");
             assert!(is_fixed || files.contains(&(*rel, text.as_str())), "{rel}");
         }
