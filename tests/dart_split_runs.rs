@@ -395,6 +395,12 @@ fn a_dart_file_that_is_not_utf8_is_named() {
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join("bad.dart"), b"int a = 1; // \xe9\n").unwrap();
     std::fs::write(root.join("good.dart"), "int b = 1; // \u{e9}\n").unwrap();
+    let options = "include: shared.yaml\n";
+    std::fs::write(root.join("analysis_options.yaml"), options).unwrap();
+    let shared = "analyzer:\n  exclude: [out.dart]\n";
+    std::fs::write(root.join("shared.yaml"), shared).unwrap();
+    std::fs::write(root.join("pubspec.yaml"), "name: demo\n").unwrap();
+    std::fs::write(root.join("out.dart"), b"int c = 1; // \xe9\n").unwrap();
     let tools = tempfile::tempdir().unwrap();
     for (target, code) in [("bad.dart", 2), (".", 1)] {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -411,6 +417,7 @@ fn a_dart_file_that_is_not_utf8_is_named() {
         let expected = "dart could not lint bad.dart: it is not UTF-8 text";
         assert!(stderr.contains(expected), "{stderr}");
         assert!(!stderr.contains("good.dart"), "{stderr}");
+        assert!(!stderr.contains("out.dart"), "{stderr}");
         assert_eq!(output.status.code(), Some(code), "{stderr}");
     }
 }

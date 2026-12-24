@@ -317,7 +317,10 @@ fn an_error_in_the_config_is_kept_beside_a_script_that_is_too_large() {
     let text = std::fs::read_to_string(&shellcheck).unwrap();
     let config = root.join(".shellcheckrc");
     let broken = comment(1, 1134).replace("deep flow.sh", &config.to_string_lossy());
-    let with_config = text.replace(&comment(2, 2046), &format!("{},{broken}", comment(2, 2046)));
+    let with_config = text.replace(
+        &comment(2, 2046),
+        &format!("{},{broken},{broken}", comment(2, 2046)),
+    );
     std::fs::write(&shellcheck, with_config).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--no-cache", "--output-format", "json", "."])

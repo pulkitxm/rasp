@@ -602,4 +602,10 @@ fn a_file_read_without_a_broken_database_is_not_called_unlinted() {
         "{stderr}"
     );
     assert!(!stderr.contains("not linted"), "{stderr}");
+    let printed = format!("{}{stderr}", String::from_utf8_lossy(&output.stdout));
+    assert!(
+        printed.contains("clang-tidy could not use its setup"),
+        "{printed}"
+    );
+    assert!(!printed.contains("could not lint"), "{printed}");
 }

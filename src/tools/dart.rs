@@ -566,13 +566,13 @@ fn analyzed(output: &Output) -> Result<String> {
     Ok(text)
 }
 
-fn not_text(root: &Path, file: &Path) -> Option<super::FileFailure> {
-    let bytes = std::fs::read(file).ok()?;
+fn not_text(root: &Path, rel: &str) -> Option<super::FileFailure> {
+    let bytes = std::fs::read(root.join(rel)).ok()?;
     std::str::from_utf8(&bytes)
         .is_err()
         .then(|| super::FileFailure {
             tool: "dart",
-            path: crate::engine::relative(root, file),
+            path: rel.to_owned(),
             reason: "it is not UTF-8 text, and Dart reports nothing for such a file".to_owned(),
         })
 }
@@ -690,7 +690,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             path: super::shown(root, &path),
             reason,
         })
-        .chain(files.iter().filter_map(|file| not_text(root, file)))
+        .chain(wanted.iter().filter_map(|rel| not_text(root, rel)))
         .collect();
     Ok(linted)
 }

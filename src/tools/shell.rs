@@ -393,7 +393,11 @@ fn together<'a>(
         .map(|(script, _)| (script, of.remove(script).unwrap_or_default()))
         .collect();
     if let Some((_, found)) = runs.first_mut() {
-        found.extend(of.into_values().flatten());
+        let mut places = BTreeSet::new();
+        let elsewhere = of.into_values().flatten();
+        found.extend(elsewhere.filter(|item| {
+            places.insert((item.path.clone(), item.rule.clone(), item.line, item.column))
+        }));
     }
     Ok(runs
         .into_iter()
