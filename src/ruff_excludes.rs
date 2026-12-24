@@ -67,12 +67,13 @@ fn listed(
         .ancestors()
         .chain(targets.iter().flat_map(|target| target.ancestors().skip(1)))
         .collect();
+    let left_out = config::globset(&config.files.exclude)?;
     let above = dirs.iter().any(|dir| dir.join(".raspignore").is_file());
     if config.files.exclude.is_empty() && !above && targets.iter().all(|target| target.is_file()) {
         let excluded = Excluded {
             globs: Vec::new(),
             unreadable: if nested_configs {
-                unreadable_configs(&[], root, targets)
+                unreadable_configs(&[], root, targets, &left_out)
             } else {
                 Vec::new()
             },
@@ -82,14 +83,11 @@ fn listed(
     let start = [root.to_path_buf()];
     let kept = engine::walk_with(&start, targets, true, true, config.files.vendored);
     let unreadable = if nested_configs {
-        unreadable_configs(&kept, root, targets)
+        unreadable_configs(&kept, root, targets, &left_out)
     } else {
         Vec::new()
     };
-    let mut out: Vec<String> = unreadable
-        .iter()
-        .map(|config| literal(&config.dir))
-        .collect();
+    let mut out: Vec<String> = unreadable.iter().map(Unreadable::glob).collect();
     let raspignore = above
         || kept.iter().any(|entry| {
             entry
@@ -149,12 +147,23 @@ impl Unreadable {
         path.starts_with(&self.dir)
     }
 
-    pub(crate) fn message(&self, root: &Path, undone: &str) -> String {
+    pub(crate) fn glob(&self) -> String {
+        literal(&self.dir)
+    }
+
+    pub(crate) fn cause(&self, root: &Path) -> String {
         format!(
-            "the Python files under {} were not {undone}, because ruff cannot read {}: {}",
-            engine::relative(root, &self.dir),
+            "ruff cannot read {}: {}",
             engine::relative(root, &self.config),
             self.reason.lines().next().unwrap_or_default(),
+        )
+    }
+
+    pub(crate) fn message(&self, root: &Path, undone: &str) -> String {
+        format!(
+            "the Python files under {} were not {undone}, because {}",
+            engine::relative(root, &self.dir),
+            self.cause(root),
         )
     }
 }
@@ -178,7 +187,12 @@ fn configured_dir<'a>(root: &Path, target: &'a Path) -> Option<&'a Path> {
         .find(|dir| !matches!(settings_toml(dir), Ok(None)))
 }
 
-fn unreadable_configs(entries: &[WalkEntry], root: &Path, targets: &[PathBuf]) -> Vec<Unreadable> {
+fn unreadable_configs(
+    entries: &[WalkEntry],
+    root: &Path,
+    targets: &[PathBuf],
+    left_out: &GlobSet,
+) -> Vec<Unreadable> {
     let configs: HashSet<&Path> = entries
         .iter()
         .filter(|entry| {
@@ -209,8 +223,11 @@ fn unreadable_configs(entries: &[WalkEntry], root: &Path, targets: &[PathBuf]) -
                 holds_python: entries
                     .iter()
                     .map(|entry| &entry.path)
-                    .chain(targets)
-                    .any(|path| path.starts_with(dir) && crate::python::is_python(path)),
+                    .filter(|path| {
+                        path.starts_with(dir) && !left_out.is_match(engine::relative(root, path))
+                    })
+                    .chain(targets.iter().filter(|path| path.starts_with(dir)))
+                    .any(|path| crate::python::is_python(path)),
                 dir: dir.to_path_buf(),
                 config: ["ruff.toml", ".ruff.toml"]
                     .iter()

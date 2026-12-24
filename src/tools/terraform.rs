@@ -338,19 +338,61 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let modules: BTreeSet<&str> = selected.iter().map(|file| dir_of(file)).collect();
+    let modules: BTreeSet<&str> = selected
+        .iter()
+        .map(|file| dir_of(file))
+        .filter(|dir| dir.split('/').all(|part| part != ".terraform"))
+        .collect();
     let (own, shared): (Vec<&str>, Vec<&str>) = modules.into_iter().partition(|dir| {
         options.config.is_none() && !dir.is_empty() && root.join(dir).join(CONFIG).is_file()
     });
-    let mut linted = if shared.is_empty() {
-        Linted::default()
-    } else {
+    let mut linted = Linted::default();
+    if !shared.is_empty() {
         let config = config_file(root, options)?;
         if let Some(config) = &config {
             init_plugins(root, config, None)?;
         }
-        lint_modules(root, config.as_deref(), None, &selected, &shared)?
-    };
+        let (hidden, seen): (Vec<&str>, Vec<&str>) = shared
+            .into_iter()
+            .partition(|dir| dir.split('/').any(|part| part.starts_with('.')));
+        let mut runs: Vec<Result<Linted>> = hidden
+            .par_iter()
+            .map(|dir| {
+                lint_modules(root, config.as_deref(), Some(dir), &selected, &[dir]).or_else(
+                    |error| {
+                        if error.is::<super::managed::NotInstalled>() {
+                            return Err(error);
+                        }
+                        let mut linted = Linted::default();
+                        linted.failed.push(FileFailure {
+                            tool: TFLINT.name,
+                            path: (*dir).to_owned(),
+                            reason: format!("{error:#}"),
+                        });
+                        Ok(linted)
+                    },
+                )
+            })
+            .collect();
+        if !seen.is_empty() {
+            runs.push(lint_modules(
+                root,
+                config.as_deref(),
+                None,
+                &selected,
+                &seen,
+            ));
+        }
+        for run in runs {
+            let run = run?;
+            linted.found.extend(run.found);
+            for failure in run.failed {
+                if !linted.failed.contains(&failure) {
+                    linted.failed.push(failure);
+                }
+            }
+        }
+    }
     let ready: Vec<Result<PathBuf>> = own
         .iter()
         .map(|dir| {
@@ -413,6 +455,7 @@ fn lint_modules(
         });
     }
     let mut problems = Vec::new();
+    let mut runs = Vec::new();
     for problem in report.errors {
         let Some(failed) = failed_dir(&problem.message).filter(|_| problem.place().is_none())
         else {
@@ -426,7 +469,7 @@ fn lint_modules(
         }
         let errors = self::report(root, config, Some(failed), 1)?.errors;
         match errors.iter().find(|error| error.place().is_none()) {
-            None if !errors.is_empty() => problems.extend(errors),
+            None if !errors.is_empty() => runs.push((module, errors)),
             error => linted.failed.push(FileFailure {
                 tool: TFLINT.name,
                 path: module,
@@ -434,14 +477,38 @@ fn lint_modules(
             }),
         }
     }
+    if let Some(dir) = dir {
+        runs.push((dir.to_owned(), std::mem::take(&mut problems)));
+    }
+    let config = config.map(|config| crate::engine::relative(root, config));
+    for (module, errors) in runs {
+        let known = if module == "." { "" } else { &module };
+        let (own, others): (Vec<Problem>, Vec<Problem>) = errors.into_iter().partition(|error| {
+            error.place().is_none_or(|range| {
+                let path = position(root, range).0;
+                dir_of(&path) == known || config.as_ref() == Some(&path)
+            })
+        });
+        if own.is_empty()
+            && let Some(error) = others.first()
+            && let Some(range) = error.place()
+        {
+            let (path, line, ..) = position(root, range);
+            linted.failed.push(FileFailure {
+                tool: TFLINT.name,
+                path: module,
+                reason: format!("{path}, line {line}: {}", error.text()),
+            });
+        }
+        problems.extend(own);
+    }
     for problem in problems {
         let Some(range) = problem.place() else {
             bail!("tflint failed: {}", problem.text());
         };
         let (path, line, column, end_line, end_column) = position(root, range);
         if !wanted(&path) {
-            let stops = modules.contains(&dir_of(&path))
-                || config.is_some_and(|config| crate::engine::relative(root, config) == path);
+            let stops = modules.contains(&dir_of(&path)) || config.as_ref() == Some(&path);
             if stops && linted.failed.iter().all(|failed| failed.path != path) {
                 linted.failed.push(FileFailure {
                     tool: TFLINT.name,

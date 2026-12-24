@@ -113,7 +113,7 @@ impl Linter {
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
@@ -736,6 +736,26 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+fn without_parents(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        if part == std::path::Component::ParentDir {
+            _ = plain.pop();
+        } else {
+            plain.push(part);
+        }
+    }
+    plain
+}
+
+fn argument(rel: &str) -> String {
+    if rel.starts_with(['-', '@', '!', '~']) {
+        format!("./{rel}")
+    } else {
+        rel.to_owned()
+    }
+}
+
 fn lint_batches(
     tool: &'static str,
     root: &Path,
@@ -809,14 +829,14 @@ fn run_linter(
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
-        Linter::Govet => return golang::lint(root, files, options.online),
+        Linter::Govet => return Ok(golang::lint(root, files, options.online)),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
-        Linter::Mago => php::lint(root, files),
+        Linter::Mago => return php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {

@@ -21,7 +21,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BlockStatement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         if is_template_tag(self, f) {
             write!(f, FormatSuppressedNode(self.span));
-            if f.source_text().next_byte_skipping(self.span.end, |_| false) == Some(b';') {
+            if f.source_text().next_byte_skipping(self.span.end, |b| matches!(b, b' ' | b'\t'))
+                == Some(b';')
+            {
                 write!(f, ";");
             }
             return;

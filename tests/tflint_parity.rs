@@ -359,3 +359,118 @@ fn a_file_beside_one_that_does_not_parse_is_not_reported_as_clean() {
     );
     assert_eq!(failures(&root, &["main.tf"]), Vec::<String>::new());
 }
+
+#[test]
+fn a_module_that_calls_one_that_does_not_parse_is_not_reported_as_clean() {
+    let Some(tflint) = official() else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let caller = "module \"n\" {\n  source = \"../broken\"\n}\n\nvariable \"unused\" {}\n";
+    for (rel, text) in [
+        ("caller/main.tf", caller),
+        ("broken/main.tf", "variable \"z\" {\n"),
+    ] {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    assert_eq!(module_findings(&tflint, &root, "caller"), BTreeSet::new());
+    for args in [&["."][..], &["caller"], &["caller/main.tf"]] {
+        let failed = failures(&root, args);
+        assert_eq!(failed.len(), 1, "{args:?}: {failed:?}");
+        assert!(
+            failed[0].starts_with("tflint could not lint caller: broken/main.tf, line 1: "),
+            "{args:?}: {failed:?}"
+        );
+    }
+    assert_eq!(failures(&root, &["modules"]), Vec::<String>::new());
+
+    let stuck = "module \"n\" {\n  source = \"file:///%%BASE%%/child\"\n}\n";
+    std::fs::create_dir_all(root.join("caller/mid")).unwrap();
+    std::fs::write(root.join("caller/mid/main.tf"), stuck).unwrap();
+    let failed = failures(&root, &["caller"]);
+    assert!(
+        failed
+            .iter()
+            .any(|failure| failure.starts_with("tflint could not lint caller: ")),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn a_variable_file_that_does_not_parse_is_reported() {
+    if official().is_none() {
+        return;
+    }
+    let (_dir, root) = project(Some("config {\n  varfile = [\"vars/p.tfvars\"]\n}\n"));
+    std::fs::create_dir_all(root.join("vars")).unwrap();
+    std::fs::write(root.join("vars/p.tfvars"), "x = [\n").unwrap();
+    let failed = failures(&root, &["main.tf"]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].starts_with("tflint could not lint "),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn a_module_in_a_folder_whose_name_starts_with_a_dot_is_linted() {
+    let Some(tflint) = official() else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    std::fs::create_dir_all(root.join(".hidden/sub")).unwrap();
+    std::fs::write(root.join(".hidden/main.tf"), "variable \"a\" {}\n").unwrap();
+    std::fs::write(root.join(".hidden/sub/main.tf"), "x = \n").unwrap();
+    let downloaded = root.join(".terraform/modules/x");
+    std::fs::create_dir_all(&downloaded).unwrap();
+    std::fs::write(downloaded.join("main.tf"), "x = \n").unwrap();
+    assert!(!module_findings(&tflint, &root, ".hidden").is_empty());
+    for args in [&["."][..], &[".hidden"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "concise"])
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
+        assert!(stdout.contains(".hidden/main.tf:1:1: "), "{stdout}");
+        assert!(stdout.contains(".hidden/sub/main.tf:1:"), "{stdout}");
+        assert!(!stdout.contains(".terraform"), "{stdout}");
+    }
+}
+
+#[test]
+fn a_module_that_tflint_cannot_load_in_a_dot_folder_keeps_the_findings_of_the_others() {
+    let Some(_) = official() else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    for (name, text) in [
+        ("a/main.tf", "variable \"a\" {}\n"),
+        (
+            ".hidden/main.tf",
+            "module \"n\" {\n  source = \"file:///%%BASE%%/child\"\n}\n",
+        ),
+        (".other/main.tf", "variable \"b\" {}\n"),
+    ] {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "concise", "."])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for path in ["a/main.tf:1:1: ", ".other/main.tf:1:1: "] {
+        assert!(stdout.contains(path), "{stdout}{stderr}");
+    }
+    assert!(
+        stderr.contains("tflint could not lint .hidden: "),
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("incomplete"), "{stdout}{stderr}");
+}

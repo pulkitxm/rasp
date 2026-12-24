@@ -52,10 +52,11 @@ pub use oxc_formatter_core::spec::{Gap, classify_gap};
 /// `true` when the source between `from` and `to` holds nothing but whitespace and comments
 /// (every line blank or `#`-only after indentation).
 fn gap_is_trivia_only(source: &str, from: u32, to: u32) -> bool {
-    source[from as usize..to as usize].lines().all(|line| {
-        let trimmed = line.trim_start();
-        trimmed.is_empty() || trimmed.starts_with('#')
-    })
+    from <= to
+        && source[from as usize..to as usize].lines().all(|line| {
+            let trimmed = line.trim_start();
+            trimmed.is_empty() || trimmed.starts_with('#')
+        })
 }
 
 /// One line break, widened to a blank line when the source gap holds one.
@@ -290,14 +291,19 @@ pub fn suppression_flush_bound(
 /// The suppressed range covers exactly one node (Prettier bug #13008 — ignore
 /// bleeding into ALL following nodes — is intentionally not reproduced).
 pub fn write_suppressed_node(span: Span, f: &mut YamlFormatter<'_, '_>) {
+    write_suppressed_text(span, false, f);
+    // The verbatim text already includes inside-span comments;
+    // advance the cursor so they aren't re-emitted later.
+    let _ = f.context().comments().take_before(span.end);
+}
+
+/// Emits a node's leading comments and its text, without the whitespace after it unless `keep_end` is set.
+pub fn write_suppressed_text(span: Span, keep_end: bool, f: &mut YamlFormatter<'_, '_>) {
     flush_leading_comments(span.start, f);
     // The source is already normalized to `\n`-only line breaks before parsing,
     // so the raw slice is safe for the IR (which forbids `\r`).
     let raw = f.context().source_text().text_for(&span);
-    write!(f, text(raw.trim_end()));
-    // The verbatim text already includes inside-span comments;
-    // advance the cursor so they aren't re-emitted later.
-    let _ = f.context().comments().take_before(span.end);
+    write!(f, text(if keep_end { raw } else { raw.trim_end() }));
 }
 
 pub fn has_container_end_comment(
