@@ -285,14 +285,13 @@ fn analyzed(output: &Output) -> Result<String> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    let files = in_scope(root, files);
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
-    for file in &files {
+    for file in files {
         let scope = scopes
             .entry(file.parent().unwrap_or(root))
             .or_insert_with(|| plugin_scope(root, file));

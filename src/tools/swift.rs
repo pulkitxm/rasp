@@ -257,7 +257,7 @@ fn included(root: &Path) -> Option<GlobSet> {
         .matcher()
 }
 
-fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     let included = included(root);
     files
         .iter()
@@ -327,7 +327,7 @@ fn crashed(output: &Output) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    super::lint_batches(SWIFTLINT.name, root, &in_scope(root, files), |rels| {
+    super::lint_batches(SWIFTLINT.name, root, files, |rels| {
         check(root, rels, None)
     })
 }

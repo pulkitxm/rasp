@@ -771,6 +771,10 @@ fn collect(
     let mut left_out: BTreeMap<Linter, Vec<Skipped>> = BTreeMap::new();
     let mut work = Vec::new();
     for (linter, files) in by_linter {
+        let files = needed::in_scope(root, linter, files, &mut collected.skipped);
+        if files.is_empty() {
+            continue;
+        }
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
         let mut ready = if options.fix || online {
             lint_cache::Prepared::uncached(files)
@@ -1111,7 +1115,7 @@ fn run_linter(
         Linter::Clippy => return rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee | Linter::Actionlint => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);

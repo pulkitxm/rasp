@@ -7,10 +7,12 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{Corrected, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
+use crate::skipped::Skipped;
 
 const EXTENSIONS: &[&str] = &[
     "axlsx",
@@ -737,21 +739,28 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) const LEFT_OUT: &str = "left out by RuboCop";
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let projects = by_project(root, files);
     let chunks: Vec<(&Path, &[PathBuf])> = projects
         .iter()
         .flat_map(|(dir, files)| files.chunks(256).map(|chunk| (*dir, chunk)))
         .collect();
-    let found: Vec<Vec<Found>> = chunks
+    let runs: Vec<Linted> = chunks
         .par_iter()
         .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
         .collect::<Result<_>>()?;
-    Ok(found.into_iter().flatten().collect())
+    let mut linted = Linted::default();
+    for run in runs {
+        linted.found.extend(run.found);
+        linted.skipped.extend(run.skipped);
+    }
+    Ok(linted)
 }
 
-fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> {
-    let mut found = Vec::new();
+fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Linted> {
+    let mut linted = Linted::default();
     let report = tempfile::NamedTempFile::new()?.into_temp_path();
     let mut args = vec![
         "--format=json".to_owned(),
@@ -769,10 +778,15 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> 
     let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
         bail!("rubocop {}", failure(dir, &output));
     };
+    let mut left_out: BTreeSet<String> = chunk
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
     for file in report.files {
         let path = crate::engine::relative(root, &dir.join(&file.path));
+        _ = left_out.remove(&path);
         for offense in file.offenses {
-            found.push(Found {
+            linted.found.push(Found {
                 rule: format!("rubocop/{}", offense.cop_name),
                 severity: if matches!(offense.severity.as_str(), "fatal" | "error" | "warning") {
                     Severity::Error
@@ -789,7 +803,11 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> 
             });
         }
     }
-    Ok(found)
+    linted.skipped = left_out
+        .iter()
+        .map(|path| Skipped::by_design(path, LEFT_OUT))
+        .collect();
+    Ok(linted)
 }
 
 #[cfg(test)]

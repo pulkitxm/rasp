@@ -24,7 +24,7 @@ pub(super) fn to_lint(
                 .map(|file| Skipped::by_design(&crate::engine::relative(root, file), reason)),
         );
     };
-    match linter {
+    let files = match linter {
         Linter::Clippy => {
             let (packaged, outside): (Vec<_>, Vec<_>) =
                 files.into_iter().partition(|file| rust::in_package(file));
@@ -35,27 +35,69 @@ pub(super) fn to_lint(
             skipped.extend(rust::in_a_template(root, &templates));
             needed
         }
-        Linter::Dart => {
-            let needed = dart::in_scope(root, &files);
-            let in_scope: HashSet<&PathBuf> = needed.iter().collect();
-            files.retain(|file| !in_scope.contains(file));
-            leave_out(files, "left out by analysis_options.yaml");
-            needed
-        }
         Linter::Rubocop => {
             let (excluded, needed) = files
                 .into_iter()
                 .partition(|file| rubocop_leaves_out(file, Some(root)));
-            leave_out(excluded, "left out by RuboCop");
-            needed
-        }
-        Linter::Ktlint => {
-            let (disabled, needed) = files.into_iter().partition(|file| turns_ktlint_off(file));
-            leave_out(disabled, "left out by .editorconfig");
+            leave_out(excluded, ruby::LEFT_OUT);
             needed
         }
         _ => files,
+    };
+    in_scope(root, linter, files, skipped)
+}
+
+pub(super) fn in_scope(
+    root: &Path,
+    linter: Linter,
+    files: Vec<PathBuf>,
+    skipped: &mut Vec<Skipped>,
+) -> Vec<PathBuf> {
+    let (needed, reason) = match linter {
+        Linter::Dart => (
+            dart::in_scope(root, &files),
+            "left out by analysis_options.yaml",
+        ),
+        Linter::Swiftlint => (swift::in_scope(root, &files), "left out by .swiftlint.yml"),
+        Linter::Ktlint => (with_ktlint(&files), "left out by .editorconfig"),
+        _ => return files,
+    };
+    if needed.len() < files.len() {
+        let known: HashSet<&PathBuf> = needed.iter().collect();
+        skipped.extend(
+            files
+                .iter()
+                .filter(|file| !known.contains(file))
+                .map(|file| Skipped::by_design(&crate::engine::relative(root, file), reason)),
+        );
     }
+    needed
+}
+
+fn with_ktlint(files: &[PathBuf]) -> Vec<PathBuf> {
+    let mut known = HashMap::new();
+    files
+        .iter()
+        .filter(|file| {
+            let is_named = std::path::absolute(file)
+                .is_ok_and(|file| file.parent().is_some_and(|dir| names_ktlint(dir, &mut known)));
+            !is_named || !turns_ktlint_off(file)
+        })
+        .cloned()
+        .collect()
+}
+
+fn names_ktlint(dir: &Path, known: &mut HashMap<PathBuf, bool>) -> bool {
+    if let Some(is_named) = known.get(dir) {
+        return *is_named;
+    }
+    let is_named = std::fs::read(dir.join(".editorconfig"))
+        .is_ok_and(|text| memchr::memmem::find(&text, b"ktlint").is_some())
+        || dir
+            .parent()
+            .is_some_and(|parent| names_ktlint(parent, known));
+    _ = known.insert(dir.to_path_buf(), is_named);
+    is_named
 }
 
 pub(super) fn formatted_here(formatter: Formatter, path: &Path) -> Result<(), LeftAlone> {
