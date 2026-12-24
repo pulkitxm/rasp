@@ -8,6 +8,8 @@ use crate::python;
 
 const CONFIGS: [&str; 3] = ["pyproject.toml", "ruff.toml", ".ruff.toml"];
 
+const SELECTS: [&str; 3] = ["include", "extend-include", "extend"];
+
 #[derive(Debug, Default)]
 pub(super) struct PythonFiles {
     state: Mutex<State>,
@@ -33,12 +35,18 @@ fn is_config(path: &Path) -> bool {
 }
 
 fn may_select(config: &Path) -> bool {
-    std::fs::read_to_string(config).is_ok_and(|text| {
-        text.lines().any(|line| {
-            let line = line.trim_start();
-            line.contains("include") || line.contains("extend =") || line.contains("extend=")
-        })
-    })
+    let Ok(text) = std::fs::read_to_string(config) else {
+        return false;
+    };
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return true;
+    };
+    let settings = if config.ends_with("pyproject.toml") {
+        table.get("tool").and_then(|tool| tool.get("ruff"))
+    } else {
+        return SELECTS.iter().any(|key| table.contains_key(*key));
+    };
+    settings.is_some_and(|ruff| SELECTS.iter().any(|key| ruff.get(key).is_some()))
 }
 
 impl PythonFiles {
@@ -103,6 +111,27 @@ mod tests {
             .iter()
             .map(|name| Path::new("/r").join(name))
             .collect()
+    }
+
+    #[test]
+    fn only_settings_of_ruff_select_files() {
+        let folder = tempfile::tempdir().unwrap();
+        for (name, text, selects) in [
+            (
+                "pyproject.toml",
+                "[tool.setuptools.packages.find]\ninclude = [\"a*\"]\n",
+                false,
+            ),
+            ("pyproject.toml", "[tool.ruff]\ninclude = [\"a*\"]\n", true),
+            ("pyproject.toml", "[tool.ruff]\nextend = \"b.toml\"\n", true),
+            ("ruff.toml", "line-length = 80\n", false),
+            ("ruff.toml", "extend-include = [\"*.pyw\"]\n", true),
+            ("ruff.toml", "include = [", true),
+        ] {
+            let config = folder.path().join(name);
+            std::fs::write(&config, text).unwrap();
+            assert_eq!(may_select(&config), selects, "{text}");
+        }
     }
 
     #[test]

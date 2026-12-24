@@ -369,3 +369,27 @@ fn ruff_s_listing_modes_run_ruff_alone_in_a_mixed_project() {
         assert!(!text.contains("Linted "), "{flag}: {text}");
     }
 }
+
+#[test]
+fn showing_the_files_or_settings_of_python_runs_no_other_linter() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("a.py"), "x = 1\n").unwrap();
+    std::fs::write(root.join("b.js"), "debugger;\n").unwrap();
+    std::fs::write(root.join("c.sql"), "SELECT  1\n").unwrap();
+    for flag in ["--show-files", "--show-settings"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", flag])
+            .current_dir(&root)
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{flag}: {stdout}");
+        assert!(!stdout.contains("no-debugger"), "{flag}: {stdout}");
+        if flag == "--show-files" {
+            assert_eq!(stdout.lines().count(), 1, "{stdout}");
+            assert!(stdout.trim_end().ends_with("a.py"), "{stdout}");
+        }
+    }
+}

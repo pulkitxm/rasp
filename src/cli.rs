@@ -1917,7 +1917,13 @@ fn lint_with(
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let (external, incomplete) = lint_external(&setup)?;
+    let only_shows = ruff.as_ref().is_some_and(|python| python.only_shows);
+    let script = script.filter(|_| !only_shows);
+    let (external, incomplete) = if only_shows {
+        (0, None)
+    } else {
+        lint_external(&setup)?
+    };
     let quiet = setup
         .extras
         .rest
