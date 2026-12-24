@@ -7,7 +7,7 @@ use std::panic::resume_unwind;
 use std::path::Path;
 use std::thread;
 
-const PASSES: usize = 512;
+const PASSES: usize = 128;
 const DRIFTING_PASSES: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

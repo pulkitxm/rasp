@@ -1,6 +1,6 @@
 mod common;
 
-use common::{becomes, formatted};
+use common::{becomes, formatted, stays};
 use rasp_cfamily::budget::Limits;
 
 #[test]
@@ -665,4 +665,59 @@ fn a_long_list_of_macro_calls_settles() {
         formatted("BasedOnStyle: LLVM\n", "x.cpp", &text, Limits::default()).unwrap(),
         text
     );
+}
+
+#[test]
+fn a_function_with_an_exception_list_loses_its_semicolon() {
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "A::~A() throw() { g(); };\nint x;\n",
+        "A::~A() throw() { g(); }\nint x;\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "struct B : C {\n  void f() const throw(std::bad_alloc) override { g(); };\n  auto operator co_await() { return g(); };\n  int a;\n};\n",
+        "struct B : C {\n  void f() const throw(std::bad_alloc) override { g(); }\n  auto operator co_await() { return g(); }\n  int a;\n};\n",
+    );
+    stays(
+        "RemoveSemicolon: true\n",
+        "DECL(Foo) final : Base { int g(); };\nint z;\n",
+    );
+}
+
+#[test]
+fn a_message_to_the_result_of_a_message_is_no_attribute() {
+    for name in ["x.m", "x.mm"] {
+        becomes(
+            "InsertBraces: true\n",
+            name,
+            "void f(id a) {\n  if (a) { b(); } else [[x a] b];\n}\n",
+            "void f(id a) {\n  if (a) {\n    b();\n  } else {\n    [[x a] b];\n  }\n}\n",
+        );
+    }
+}
+
+#[test]
+fn a_declaration_behind_a_hint_keeps_its_braces() {
+    for body in [
+        "using ::g;",
+        "using T = int;",
+        "std::string s(q);",
+        "::a::B c = 1;",
+    ] {
+        stays(
+            "RemoveBracesLLVM: true\n",
+            &format!("void f(int a) {{\n  if (a) [[likely]] {{\n    {body}\n  }}\n}}\n"),
+        );
+    }
+    for body in ["a::b(1);", "return a::b(3);", "*p = 1;"] {
+        becomes(
+            "RemoveBracesLLVM: true\n",
+            "x.cpp",
+            &format!("void f(int a) {{\n  if (a) [[likely]] {{ {body} }}\n}}\n"),
+            &format!("void f(int a) {{\n  if (a) [[likely]]\n    {body}\n}}\n"),
+        );
+    }
 }

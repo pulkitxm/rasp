@@ -80,7 +80,7 @@ Two more, found by hand:
 - With `InsertBraces`, a body gets no braces when a part of it is under `// clang-format off` or matches `OneLineFormatOffRegex`. clang-format adds the opening brace without the closing one. The same goes for a body that ends inside an `#if`, where clang-format closes the brace in only one of the branches. When an `else` follows a body and an `#if` splits an `if` in that body, the body gets no braces either, because the `else` could belong to another `if` in the other branch.
 - With `RemoveBracesLLVM`, braces stay when a directive such as `#endif` is on the line before the opening one. The `if` in front of it may be in one branch only.
 - With `RemoveBracesLLVM`, a pair of braces stays when one of the two is under `// clang-format off`. clang-format removes only the other one.
-- With `RemoveSemicolon`, the `;` after a type behind a macro stays, as in `ALIGNED16(struct) Foo { ... };` and `DECL(Foo) : Base { ... };`. Without it the code does not compile.
+- With `RemoveSemicolon`, the `;` after a type behind a macro stays, as in `ALIGNED16(struct) Foo { ... };` and `DECL(Foo) : Base { ... };`. It also stays after a constructor whose name has only capitals. Without it the code does not compile.
 - With `RemoveParentheses`, a second pair of parentheses stays when an `#if` puts other code beside it, as in `if ((a && b)` with `|| c)` in the branch.
 - With `EnumTrailingComma`, no comma changes before an `#include` that ends the list of values, before an `#else` or `#elif`, or when a value in another `#if` follows.
 - With `RemoveBracesLLVM`, `else{return 2;}` becomes `else return 2;` over two lines. clang-format writes `elsereturn 2;`.
@@ -175,7 +175,7 @@ The check stops these files, because clang-format changes their code. These are 
 - With `InsertBraces`, a label in front of a block or of `;` as the body of an `if` or a loop, as in `if (a) b: { c(); }`, and bodies nested more than about 110 levels deep.
 - `<<<` and `>>>` as shifts in CUDA files, as in `a<<<b>>1`.
 - With `RemoveBracesLLVM`, a body in a lambda that starts in two branches of an `#if` and ends after it.
-- More than about 250 macro calls in a row without semicolons and with several on a line, as in `X(0) X(1) X(2)`. Each run of clang-format moves only one of them to its own line, so the file reaches the time limit.
+- More than about 125 macro calls in a row without semicolons and with several on a line, as in `X(0) X(1) X(2)`. Each run of clang-format moves only one of them to its own line, and rasp stops after 128 runs.
 - Includes in a comment that starts behind code, when their order changes.
 - Files whose lines end in a bare carriage return and that define macros.
 

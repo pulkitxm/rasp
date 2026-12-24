@@ -507,6 +507,22 @@ pub fn is_a_declaration<'t>(codes: impl Iterator<Item = &'t str>) -> bool {
     }
 }
 
+pub fn is_a_declaration_with_a_scope<'t>(codes: impl Iterator<Item = &'t str>) -> bool {
+    let mut codes = codes
+        .take(NEARBY)
+        .skip_while(|code| *code == "::")
+        .peekable();
+    if matches!(codes.peek(), Some(&("using" | "typename" | "class"))) {
+        return true;
+    }
+    while let Some(word) = codes.next_if(|code| is_word(code)) {
+        if codes.next_if_eq(&"::").is_none() {
+            return is_a_declaration(std::iter::once(word).chain(codes));
+        }
+    }
+    is_a_declaration(codes)
+}
+
 fn is_a_statement_word(code: &str) -> bool {
     matches!(
         code,

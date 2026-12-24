@@ -8,6 +8,7 @@ use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, Pp, TT};
 use crate::line::{AnnotatedLine, UnwrappedLine};
 use crate::style::{BraceBreakingStyle, FormatStyle, LanguageKind, ShortRecordStyle};
+use crate::token::is_a_declaration_with_a_scope;
 use crate::token::{BlockKind, FormatToken, OptTok, Tok};
 use crate::token_passes::starts_with_a_macro;
 
@@ -583,7 +584,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     fn belongs_to_its_braces(&self, body: usize) -> bool {
         match self.attributes_before(body - 1) {
             Attributes::Others => true,
-            Attributes::Hints => self.declares_a_name(body),
+            Attributes::Hints => is_a_declaration_with_a_scope(self.codes_of_a_body(body)),
             Attributes::None => self.style.may_be_c && self.declares_a_name(body),
         }
     }

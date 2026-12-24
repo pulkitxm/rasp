@@ -360,9 +360,11 @@ fn parameters_before_a_colon(last: Option<Tok<'_>>) -> Option<Tok<'_>> {
         } else if tok.is((Kind::LParen, Kind::LSquare, Kind::LBrace)) {
             depth = depth.checked_sub(1)?;
         } else if depth == 0 && tok.is(Kind::Colon) {
-            return tok
-                .previous_non_comment()
-                .filter(|before| before.is(Kind::RParen));
+            return std::iter::successors(tok.previous_non_comment(), |tok| {
+                tok.previous_non_comment()
+            })
+            .find(|tok| !follows_parameters(tok))
+            .filter(|before| before.is(Kind::RParen));
         }
     }
     None

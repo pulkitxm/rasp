@@ -59,6 +59,9 @@ fn last_attributes<'a>(tokens: impl DoubleEndedIterator<Item = Tok<'a>>) -> Attr
     let mut found = Attributes::Hints;
     let mut depth = 0_usize;
     while let Some(tok) = tokens.next() {
+        if tok.is((Kind::Semi, Kind::LBrace, Kind::RBrace)) {
+            return Attributes::None;
+        }
         if tok.is(Kind::RSquare) {
             depth += 1;
         } else if tok.is(Kind::LSquare) && depth > 0 {
@@ -214,18 +217,44 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     }
 
     pub(super) fn declares_a_name(&self, start: usize) -> bool {
-        let tokens = self.all_tokens.get(start..).unwrap_or_default();
-        is_a_declaration(
-            tokens
-                .iter()
-                .filter(|tok| tok.is_not(Kind::Comment))
-                .map(|tok| tok.text.get())
-                .skip_while(|code| *code == "{"),
-        )
+        is_a_declaration(self.codes_of_a_body(start))
     }
 
-    fn is_at_an_attribute(&mut self) -> bool {
-        self.format_tok.is(Kind::LSquare) && self.tokens.peek_next_token().is(Kind::LSquare)
+    pub(super) fn codes_of_a_body(&self, start: usize) -> impl Iterator<Item = &'a str> {
+        let tokens = self.all_tokens.get(start..).unwrap_or_default();
+        tokens
+            .iter()
+            .filter(|tok| tok.is_not(Kind::Comment))
+            .map(|tok| tok.text.get())
+            .skip_while(|code| *code == "{")
+    }
+
+    fn is_at_an_attribute(&self) -> bool {
+        let tokens = self.all_tokens.get(self.tokens.position()..);
+        let mut tokens = tokens
+            .unwrap_or_default()
+            .iter()
+            .filter(|tok| tok.is_not(Kind::Comment));
+        if !tokens.next().is_some_and(|tok| tok.is(Kind::LSquare))
+            || !tokens.next().is_some_and(|tok| tok.is(Kind::LSquare))
+        {
+            return false;
+        }
+        let mut depth = 1_usize;
+        while let Some(tok) = tokens.next() {
+            if tok.is((Kind::Semi, Kind::LBrace, Kind::RBrace)) {
+                return false;
+            }
+            if tok.is(Kind::LSquare) {
+                depth += 1;
+            } else if tok.is(Kind::RSquare) {
+                depth -= 1;
+                if depth == 0 {
+                    return tokens.next().is_some_and(|tok| tok.is(Kind::RSquare));
+                }
+            }
+        }
+        false
     }
 
     pub(super) fn attributes_before(&self, brace: usize) -> Attributes {

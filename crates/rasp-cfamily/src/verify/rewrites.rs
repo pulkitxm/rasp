@@ -8,9 +8,9 @@ use crate::style::{
     SortUsingDeclarationsOptions,
 };
 use crate::token::{
-    follows_a_result_type, holds_an_angle, is_a_declaration, is_a_hint, is_decltype, is_in_angles,
-    may_name_a_macro, may_need_double_parentheses, names_a_macro, starts_a_declaration,
-    takes_a_type,
+    follows_a_result_type, holds_an_angle, is_a_declaration, is_a_declaration_with_a_scope,
+    is_a_hint, is_decltype, is_in_angles, may_name_a_macro, may_need_double_parentheses,
+    names_a_macro, starts_a_declaration, takes_a_type,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
@@ -323,8 +323,9 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
                 }
             }
             "namespace" | "extern" | "else" | "do" | "try" => return true,
-            "return" | "co_return" | "co_yield" | "co_await" | "throw" => return false,
-            "=" if code_before(items, index) != Some("operator") => return false,
+            "return" | "co_return" | "co_yield" => return false,
+            "throw" if code_at(items, index + 1) != Some("(") => return false,
+            "=" | "co_await" if code_before(items, index) != Some("operator") => return false,
             "const" | "volatile" | "noexcept" | "override" | "final" | "&" | "&&" => {}
             "->" | ":" | "requires" => {
                 has_colon |= code == ":";
@@ -1164,10 +1165,16 @@ impl Braces<'_, '_> {
         {
             self.copy();
         }
-        let codes = self.items.iter().skip(start).filter_map(Item::code);
+        let body = self.items.get(start..).unwrap_or_default();
+        let mut codes = body.iter().filter_map(Item::code);
         if !self.statements.may_be_several(&(start..self.at)) {
-            self.bare_declarations +=
-                usize::from((self.may_be_c || is_a_hint) && is_a_declaration(codes));
+            let is_bare = if is_a_hint {
+                matches!(body.first(), Some(Item::Usings(..)))
+                    || is_a_declaration_with_a_scope(&mut codes)
+            } else {
+                self.may_be_c && is_a_declaration(&mut codes)
+            };
+            self.bare_declarations += usize::from(is_bare);
             self.out.push(Item::new("}"));
         } else if let Some(brace) = self.out.get_mut(opened) {
             *brace = Item::Unbraced;
