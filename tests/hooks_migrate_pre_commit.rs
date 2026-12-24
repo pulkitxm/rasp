@@ -54,8 +54,8 @@ fn words<'a>(command: &'a toml::Table, key: &str) -> Vec<&'a str> {
 
 #[test]
 fn python_hooks_keep_to_python_files_and_scripts() {
-    let python = ["*.py", "*.pyi"];
-    let notebooks = ["*.py", "*.pyi", "*.ipynb"];
+    let python = ["*.py", "*.pyi", "*.pyw"];
+    let notebooks = ["*.py", "*.pyi", "*.pyw", "*.ipynb"];
     for (hook, run, expected) in [
         ("black", "rasp fmt {files}", &python[..]),
         ("isort", "rasp lint --fix --select I {files}", &python),
@@ -82,7 +82,7 @@ fn a_files_pattern_or_always_run_does_not_lift_the_language_of_a_hook() {
     ] {
         let (commands, text) = migrated(&remote(hook));
         assert_eq!(commands[0]["regex"].as_str(), Some("^src/"), "{text}");
-        assert_eq!(globs(&commands[0]), ["*.py", "*.pyi"], "{text}");
+        assert_eq!(globs(&commands[0]), ["*.py", "*.pyi", "*.pyw"], "{text}");
         assert_eq!(words(&commands[0], "shebang"), ["python"], "{text}");
     }
 }
@@ -246,6 +246,70 @@ fn the_exclude_of_the_file_and_of_the_hook_both_count() {
     ));
     let run = commands[0]["run"].as_str().unwrap();
     assert!(run.starts_with("pre-commit run ruff-format"), "{text}");
+}
+
+#[test]
+fn a_file_that_a_verbose_exclude_names_is_not_formatted() {
+    for shared in [
+        "(?x: ^vendor/ )",
+        "(?x)^vendor/ # built",
+        "((?x) ^vendor/ )",
+    ] {
+        let config = format!(
+            "exclude: '{shared}'\n{}",
+            remote("{id: ruff-format, exclude: ^docs/}")
+        );
+        let ugly = "x  = 1\n";
+        let names = ["vendor/a.py", "docs/a.py", "b.py"];
+        let dir = staged(&config, &names.map(|name| (name, ugly)));
+        let (passed, text) = run_hook(dir.path());
+        assert!(passed, "{shared}: {text}");
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(read("vendor/a.py"), ugly, "{shared}: {text}");
+        assert_eq!(read("docs/a.py"), ugly, "{shared}: {text}");
+        assert_eq!(read("b.py"), "x = 1\n", "{shared}: {text}");
+    }
+}
+
+#[test]
+fn a_pyw_file_is_still_checked_by_a_python_hook() {
+    let dir = staged(&remote("id: flake8"), &[("a.pyw", "import os\n")]);
+    let (passed, text) = run_hook(dir.path());
+    assert!(!passed && text.contains("F401"), "{text}");
+}
+
+#[test]
+fn a_prettier_hook_formats_the_less_common_files_of_prettier() {
+    let json = "{\"a\":1,   \"b\":2}\n";
+    let css = "a  { b : c }\n";
+    let files = [
+        (".babelrc", json),
+        (".prettierrc", json),
+        ("web/a.webmanifest", json),
+        ("a.importmap", json),
+        ("a.code-snippets", json),
+        ("a.pcss", css),
+        ("a.postcss", css),
+        ("a.es6", "let  a=1\n"),
+        ("a.graphqls", "type   A { a : Int }\n"),
+    ];
+    let dir = staged(&remote("id: prettier"), &files);
+    let (passed, text) = run_hook(dir.path());
+    assert!(passed, "{text}");
+    for (name, before) in files {
+        let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_ne!(after, before, "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_biome_ci_hook_reports_and_does_not_write() {
+    let ugly = "export const  a = 1\n";
+    let dir = staged(&remote("id: biome-ci"), &[("a.js", ugly)]);
+    let (passed, text) = run_hook(dir.path());
+    assert!(!passed, "{text}");
+    let after = std::fs::read_to_string(dir.path().join("a.js")).unwrap();
+    assert_eq!(after, ugly, "{text}");
 }
 
 #[test]

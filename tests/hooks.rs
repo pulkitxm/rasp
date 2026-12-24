@@ -1055,7 +1055,7 @@ repos:
         Some("^vendor/"),
         "global exclude"
     );
-    assert_eq!(mypy["glob"].as_array().unwrap().len(), 2, "python types");
+    assert_eq!(mypy["glob"].as_array().unwrap().len(), 3, "python types");
     let prettier = commands
         .iter()
         .find(|c| c["name"].as_str() == Some("prettier"))
@@ -1340,5 +1340,41 @@ fn a_file_in_the_place_of_the_folder_of_a_staged_file_is_not_lost() {
     let said = text(&out.stderr);
     assert!(!out.status.success(), "{said}");
     assert!(said.contains("notes is no folder any more"), "{said}");
+    assert_eq!(read(dir.path(), "notes"), "precious\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_place_of_the_folder_of_a_staged_file_is_not_lost() {
+    let dir = repo("[[hooks.pre-commit.commands]]\nrun = \"echo {files}\"\nglob = \"*.py\"\n");
+    for folder in ["notes", "other"] {
+        std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        std::fs::write(dir.path().join(folder).join("a.py"), folder).unwrap();
+    }
+    drop(git(dir.path(), &["add", "notes/a.py"]));
+    std::fs::remove_dir_all(dir.path().join("notes")).unwrap();
+    std::os::unix::fs::symlink("other", dir.path().join("notes")).unwrap();
+    let out = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+    let said = text(&out.stderr);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("notes is no folder any more"), "{said}");
+    assert!(dir.path().join("notes").is_symlink());
+    assert_eq!(read(dir.path(), "other/a.py"), "other");
+}
+
+#[test]
+fn a_shebang_filter_passes_over_a_file_whose_folder_is_gone() {
+    let dir = repo(
+        "[hooks.pre-commit]\nstash_unstaged = false\n[[hooks.pre-commit.commands]]\nrun = \"echo {files}\"\nshebang = \"python\"\n",
+    );
+    std::fs::create_dir_all(dir.path().join("notes")).unwrap();
+    std::fs::write(dir.path().join("notes/tool"), "x\n").unwrap();
+    drop(git(dir.path(), &["add", "notes/tool"]));
+    std::fs::remove_dir_all(dir.path().join("notes")).unwrap();
+    std::fs::write(dir.path().join("notes"), "precious\n").unwrap();
+    let out = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("no matching files"), "{said}");
     assert_eq!(read(dir.path(), "notes"), "precious\n");
 }

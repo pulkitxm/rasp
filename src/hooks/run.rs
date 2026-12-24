@@ -352,7 +352,14 @@ impl Script<'_> {
         }
         let unreadable = || format!("cannot read {}", path.display());
         let meta = match std::fs::symlink_metadata(&path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return Ok(None);
+            }
             meta => meta.with_context(unreadable)?,
         };
         if !meta.is_file() || !is_executable(&meta) {

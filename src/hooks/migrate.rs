@@ -673,7 +673,7 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
     Ok(())
 }
 
-const PYTHON: &[&str] = &["*.py", "*.pyi"];
+const PYTHON: &[&str] = &["*.py", "*.pyi", "*.pyw"];
 const JAVASCRIPT: &[&str] = &["*.js", "*.mjs", "*.cjs"];
 const PRETTIER: &[&str] = &[
     "*.js",
@@ -702,6 +702,22 @@ const PRETTIER: &[&str] = &[
     "*.graphql",
     "*.gql",
     "*.hbs",
+    "*.es6",
+    "*.jsm",
+    "*.geojson",
+    "*.importmap",
+    "*.webmanifest",
+    "*.code-snippets",
+    "*.pcss",
+    "*.postcss",
+    "*.wxss",
+    "*.graphqls",
+    "*.mkd",
+    ".babelrc",
+    ".swcrc",
+    ".prettierrc",
+    ".stylelintrc",
+    ".lintstagedrc",
 ];
 const BIOME: &[&str] = &[
     "*.js",
@@ -851,8 +867,12 @@ fn hook_filters(spec: &Yaml, doc: &Yaml, id: &str, local: bool) -> Option<Filter
 }
 
 fn grouped(pattern: &str) -> String {
-    let verbose = Regex::new(r"\(\?[a-zA-Z]*x").is_ok_and(|flag| flag.is_match(pattern));
-    format!("(?:{pattern}{})", if verbose { "\n" } else { "" })
+    let plain = format!("(?:{pattern})");
+    if Regex::new(&plain).is_ok() {
+        plain
+    } else {
+        format!("(?:{pattern}\n)")
+    }
 }
 
 fn rasp_check(rule: &str, fix: bool) -> String {
@@ -926,7 +946,8 @@ fn known_pre_commit(id: &str, args: &[String]) -> Option<Mapped> {
         "ruff-format" => map_tool(&line("ruff format"), "{files}"),
         "prettier" => map_tool(&line("prettier --write"), "{files}"),
         "eslint" => map_tool(&line("eslint"), "{files}"),
-        "biome-check" | "biome-ci" => map_tool("biome check --write", "{files}"),
+        "biome-check" => map_tool("biome check --write", "{files}"),
+        "biome-ci" => map_tool("biome ci", "{files}"),
         "biome-format" => map_tool("biome format --write", "{files}"),
         "biome-lint" => map_tool("biome lint --write", "{files}"),
         "black" => map_tool(&line("black"), "{files}"),
