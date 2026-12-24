@@ -43,6 +43,7 @@ fn rasp(root: &Path, rubocop: &Path, args: &[&str]) -> (Option<i32>, String) {
         .env("RASP_RUBOCOP", rubocop)
         .env("RASP_CACHE_DIR", root.join(".git/cache"))
         .env("NO_COLOR", "1")
+        .env("RAYON_NUM_THREADS", "1")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -140,4 +141,62 @@ fn a_ruby_file_that_parses_or_is_left_out_does_not_fail_the_check() {
     assert_eq!(code, Some(0), "{text}");
     let (code, text) = rasp(dir.path(), &rubocop, &["fmt", "--check"]);
     assert_eq!(code, Some(0), "{text}");
+}
+
+const PROBE: &str = "module RuboCop
+  module Cop
+    module Layout
+      class Probe < Base
+        extend AutoCorrector
+
+        def on_new_investigation
+          raise LoadError, 'too new' if processed_source.path.end_with?('late.rb') && target_ruby_version > 3
+
+          comment = processed_source.comments.find { |found| found.text == '# version' }
+          return unless comment
+
+          add_offense(comment, message: 'version') do |corrector|
+            corrector.replace(comment, \"# #{target_ruby_version}\")
+          end
+        end
+      end
+    end
+  end
+end
+";
+
+#[test]
+fn a_file_read_as_the_newest_ruby_leaves_the_version_of_the_next_file_alone() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let config =
+        "require: ./probe.rb\nAllCops:\n  TargetRubyVersion: 2.7\nLayout/Probe:\n  Enabled: true\n";
+    let dir = project(&[
+        (".rubocop.yml", config),
+        ("probe.rb", PROBE),
+        ("a.rb", "# version\ndef add(x)  =  x + 1\n"),
+        ("b.rb", "# version\nx  =  1\n"),
+        ("late.rb", "def add(x)  =  x + 1\n"),
+        (
+            "long.rb",
+            &format!("X = /\n{}(\n/x\n", "  word\n".repeat(300)),
+        ),
+    ]);
+    let (code, text) = rasp(dir.path(), &rubocop, &["fmt"]);
+    assert_eq!(code, Some(2), "{text}");
+    let read = |rel: &str| std::fs::read_to_string(dir.path().join(rel)).unwrap();
+    let newest = read("a.rb");
+    assert!(newest.ends_with("\ndef add(x) = x + 1\n"), "{newest}");
+    assert!(!newest.starts_with("# 2.7\n"), "{newest}");
+    assert_eq!(read("b.rb"), "# 2.7\nx = 1\n", "{text}");
+    for name in ["late.rb", "long.rb"] {
+        let told = text
+            .lines()
+            .find(|line| line.contains(&format!("failed {name}  Error: line ")))
+            .unwrap_or_else(|| panic!("{name}: {text}"));
+        assert!(told.len() < 500, "{name}: {told}");
+    }
+    assert!(!text.contains("too new"), "{text}");
+    assert!(text.lines().count() < 20, "{text}");
 }

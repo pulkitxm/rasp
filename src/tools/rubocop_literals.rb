@@ -89,7 +89,7 @@ module SourceOnly
         SourceOnly.newest = true
         begin
           status = super
-        rescue StandardError
+        rescue StandardError, ScriptError
           SourceOnly.unparsed = first
         end
       end

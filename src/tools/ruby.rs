@@ -406,7 +406,7 @@ fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
                 .into_par_iter()
                 .zip(rest)
                 .map(|(answer, (path, text))| match answer {
-                    Answer::Unparsed(reason) => Err(anyhow!(reason)),
+                    Answer::Unparsed(reason) => Err(anyhow!(super::message::message(&reason))),
                     Answer::Text(Some(printed)) => Ok(undo_text_mode(printed)),
                     Answer::Text(None) => format(path, text),
                     Answer::TimedOut(_) => Err(timed_out()),
