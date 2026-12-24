@@ -40,7 +40,8 @@ impl Level {
             .place
             .filter(|_| problem.reason.starts_with("Encountered "))?;
         let line = text.lines().nth(line.checked_sub(1)?)?;
-        let before: String = line.chars().take(column.checked_sub(1)?).collect();
+        let units: Vec<u16> = line.encode_utf16().take(column.checked_sub(1)?).collect();
+        let before = String::from_utf16_lossy(&units);
         let word = before
             .trim_end()
             .rsplit(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
@@ -186,18 +187,18 @@ mod tests {
             reason: reason.to_owned(),
         };
         let dot = "Encountered \".\".";
-        let text = "class T {\r\n  é.f(); enum.next();\r\n  var [] a;\r\n  myenum.next();\r\n}\r\n";
+        let text = "class T {\r\n  é😀; enum.next();\r\n  var [] a;\r\n  myenum.next();\r\n}\r\n";
         for (level, problem, want) in [
-            (Level::Newest, at(2, 14, dot), Some(Level::Release(4))),
-            (Level::Release(9), at(2, 14, dot), Some(Level::Release(4))),
-            (Level::Release(4), at(2, 14, dot), None),
+            (Level::Newest, at(2, 12, dot), Some(Level::Release(4))),
+            (Level::Release(9), at(2, 12, dot), Some(Level::Release(4))),
+            (Level::Release(4), at(2, 12, dot), None),
             (Level::Newest, at(3, 7, dot), Some(Level::Release(9))),
             (Level::Release(9), at(3, 7, dot), None),
             (Level::Newest, at(4, 9, dot), None),
             (Level::Newest, at(2, 4, dot), None),
             (Level::Newest, at(9, 1, dot), None),
             (Level::Newest, at(0, 0, dot), None),
-            (Level::Newest, at(2, 14, "\".\" (46), after : \"\""), None),
+            (Level::Newest, at(2, 12, "\".\" (46), after : \"\""), None),
         ] {
             assert_eq!(level.before_keyword(&problem, text), want, "{problem}");
         }

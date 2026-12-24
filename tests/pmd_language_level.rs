@@ -325,7 +325,7 @@ fn pmd_checks_valid_java_of_every_level() {
     let new = "class New {\n    int f(Object o) {\n        return switch (o) {\n            case int i when i > 3 -> i;\n            case String _ -> 1;\n            default -> 0;\n        };\n    }\n    void g() {\n        String spare = \"\"\"\n            é\n            \"\"\";\n    }\n}\n";
     let sealed = "sealed interface Shape permits Dot {}\n\nrecord Dot(int x) implements Shape {\n    void g() {\n        int spare = 1;\n    }\n}\n";
     let older = "class Older {\n    void f(java.util.Enumeration enum) {\n        String spare = \"x\";\n        while (enum.hasMoreElements()) {\n            Object next = enum.nextElement();\n        }\n    }\n}\n";
-    let statement = "class Statement {\n    void f(java.util.Enumeration enum) {\n        enum.nextElement();\n        String spare = \"x\";\n    }\n}\n";
+    let statement = "class Statement {\n    void f(java.util.Enumeration enum) {\n        String wide = \"😀\"; enum.nextElement();\n        String spare = \"x\";\n    }\n}\n";
     let array = "class Array {\n    static class var {}\n    var[] held;\n    void f() {\n        String spare = \"x\";\n    }\n}\n";
     write(
         dir.path(),
