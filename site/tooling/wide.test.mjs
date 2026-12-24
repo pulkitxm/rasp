@@ -76,11 +76,28 @@ describe("wide benchmark data", () => {
   test("times every command that has no tool to compare with", () => {
     for (const runner of runners) {
       const names = commands(runner).map((row) => row.case);
-      for (const name of ["check", "fmt", "lint", "spell", "doctor", "deadcode"])
+      for (const name of [
+        "check",
+        "fmt",
+        "lint",
+        "spell",
+        "doctor",
+        "deadcode",
+      ])
         expect(names).toContain(name);
       expect(Object.values(leftOut(runner)).every((count) => count > 0)).toBe(
         true,
       );
+    }
+  });
+
+  test("tells every row of the whole repository table apart", () => {
+    for (const runner of runners) {
+      const names = commands(runner).map((row) => {
+        const { command, subject } = describeCase(row.case);
+        return `${command} ${subject}`;
+      });
+      expect(new Set(names).size).toBe(names.length);
     }
   });
 
