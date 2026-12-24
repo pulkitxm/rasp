@@ -491,7 +491,13 @@ fn part(pieces: &[Piece], has_block: bool) -> Part {
         || match pieces {
             [.., last] if last.kind == Kind::Sign(':') => true,
             [_, colon, value, ..] if colon.kind == Kind::Sign(':') => {
-                value.apart || matches!(value.kind, Kind::Number(_))
+                let is_value = |piece: &Piece| {
+                    matches!(piece.kind, Kind::Number(_) | Kind::Sign('%')) && !piece.apart
+                };
+                value.apart
+                    || matches!(value.kind, Kind::Number(_))
+                    || pieces.get(3).is_some_and(is_value) && pieces.len() == 4
+                    || matches!(pieces.get(3), Some(next) if matches!(next.kind, Kind::Number(_)))
             }
             _ => false,
         };
@@ -505,9 +511,11 @@ fn part(pieces: &[Piece], has_block: bool) -> Part {
 fn statement(pieces: &[Piece], has_block: bool, found: &mut Vec<String>) {
     let Some(first) = pieces.first() else { return };
     let part = part(pieces, has_block);
-    let colon = pieces
-        .iter()
-        .position(|piece| piece.kind == Kind::Sign(':'));
+    let colon = (1..pieces.len()).find(|&at| {
+        pieces
+            .get(at)
+            .is_some_and(|piece| piece.kind == Kind::Sign(':'))
+    });
     for (at, piece) in pieces.iter().enumerate() {
         let starts = part == Part::Value && colon.is_some_and(|colon| at < colon);
         let before = at.checked_sub(1).and_then(|at| pieces.get(at));
@@ -569,7 +577,13 @@ fn squeezed(address: &str) -> String {
     let inner = inner.strip_suffix(')').unwrap_or(inner);
     let mut found = String::from("url(");
     for (at, word) in inner.split_ascii_whitespace().enumerate() {
-        if at > 0 && !found.ends_with([',', '+']) && !word.starts_with([',', '+']) {
+        let joins = found.ends_with([',', '+']) || found.ends_with("*/");
+        if at > 0
+            && !joins
+            && !word.starts_with([',', '+'])
+            && !word.starts_with("/*")
+            && !word.starts_with("//")
+        {
             found.push(' ');
         }
         found.push_str(word);

@@ -1785,9 +1785,9 @@ prettier-plugin-svelte 4.2.0 wraps the value of a `style:` directive like text. 
 
 prettier-plugin-svelte 4.2.0 moves the script of `Hello <script>let x = 1;</script>world` out of the text and drops the space, so the page shows `Helloworld`. rasp keeps the space.
 
-## SCSS and Less: a percentage taken away after a comment gets a space on both sides
+## SCSS: a percentage taken away after a comment gets a space on both sides
 
-Sass and Less read `1/**/-5%` as a subtraction. Prettier 3.10.3 prints `1 /**/-5%`. rasp prints `1 /**/ - 5%`, as it does for `1/**/-5px`.
+Sass reads `1/**/-5%` as a subtraction. Prettier 3.10.3 prints `1 /**/-5%`, which Sass refuses as ambiguous. rasp prints `1 /**/ - 5%`, as it does for `1/**/-5px` and for `$a/* c */ -$b`.
 
 ## Less: a number with two dots stays
 

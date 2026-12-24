@@ -535,6 +535,7 @@ pub(super) fn write_declaration_until<'a>(
             value::write_requoted_verbatim(Span::new(value_start, value_end), f);
         } else if is_custom_property && value_text.starts_with('{') {
             if value_text.trim_ascii_end().ends_with('}')
+                && !["\\ ", "\\\n", "\\\t"].iter().any(|blank| value_text.contains(blank))
                 && value_text.bytes().filter(|&b| b == b'{').count() == 1
                 && !f
                     .context()
@@ -614,7 +615,8 @@ pub(super) fn write_declaration_until<'a>(
                 let mut is_apart = true;
                 for (i, next) in values.iter().enumerate().skip(1) {
                     let v = &values[i - 1];
-                    if i > 1 && value::subtracts_percentage(&values[i - 2], v, ctx, source) {
+                    let prev = i.checked_sub(2).map(|at| &values[at]);
+                    if prev.is_some_and(|prev| value::subtracts_percentage(prev, v, ctx, source)) {
                         value::write_subtracted(v, f);
                     } else if is_apart {
                         value::write_list_element(v, ctx, f);
@@ -622,7 +624,9 @@ pub(super) fn write_declaration_until<'a>(
                         value::write_verbatim(to_span(v.span()), f);
                     }
                     let is_block = matches!(next, ComponentValue::SassNestingDeclaration(_));
-                    is_apart = is_block || !is_glued(v.span(), next.span());
+                    is_apart = is_block
+                        || !is_glued(v.span(), next.span())
+                        || value::subtracts_percentage(v, next, ctx, source);
                     if is_apart {
                         write!(f, space());
                     }

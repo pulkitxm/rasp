@@ -980,6 +980,31 @@ fn is_glued_minus(
                 if source.text_for(&to_span(dimension.unit.span)).starts_with('-'))
 }
 
+fn keeps_sign_after_comment(
+    prev: &ComponentValue<'_>,
+    curr: &ComponentValue<'_>,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    let start = curr.span().start;
+    let sign = source.as_str().as_bytes().get(start as usize);
+    matches!(sign, Some(b'+' | b'-'))
+        && (ctx.is_less && !is_less_keyword_minus(curr, source)
+            || ctx.adds_percentages
+                && matches!(leftmost_operand(curr), ComponentValue::Percentage(_)))
+        && raw_token(curr).is_none()
+        && raw_token(prev).is_none()
+        && !is_comma(prev)
+        && !is_solidus(prev)
+        && !is_less_keyword_minus(prev, source)
+        && is_sign_glued_after_comment(prev.span().end, Span::new(start, start + 1), source)
+}
+
+fn starts_comment(at: u32, source: SourceText<'_>) -> bool {
+    let rest = &source.as_bytes()[at as usize..];
+    rest.starts_with(b"/*") || rest.starts_with(b"//")
+}
+
 /// The gaps around the `+` that starts a percentage (`$a+50%`), which the parser reads as a sign
 fn percentage_sign_gaps(
     prev: &ComponentValue<'_>,
@@ -988,30 +1013,20 @@ fn percentage_sign_gaps(
     source: SourceText<'_>,
 ) -> Option<(bool, bool)> {
     let sign = source.as_str().as_bytes().get(curr.span().start as usize);
-    if !matches!(sign, Some(b'+' | b'-'))
-        || !(ctx.adds_percentages || ctx.is_less)
-        || !matches!(leftmost_operand(curr), ComponentValue::Percentage(_))
-    {
+    if !matches!(sign, Some(b'+' | b'-')) || !(ctx.adds_percentages || ctx.is_less) {
         return None;
     }
-    let start = curr.span().start;
     let is_plus = ctx.adds_percentages
         && matches!(curr, ComponentValue::Percentage(_))
         && source.text_for(&to_span(curr.span())).starts_with('+');
-    if !is_plus
-        && raw_token(prev).is_none()
-        && !is_comma(prev)
-        && !is_solidus(prev)
-        && is_sign_glued_after_comment(
-            to_span(prev.span()).end,
-            Span::new(start, start + 1),
-            source,
-        )
-    {
-        return Some((true, true));
+    if !is_plus && keeps_sign_after_comment(prev, curr, ctx, source) {
+        return Some((true, !ctx.is_less));
     }
     let before = !is_glued(prev.span(), curr.span());
-    is_plus.then(|| operator_gaps(prev, "+", curr, before, false, source))
+    is_plus.then(|| {
+        let after = starts_comment(prev.span().end, source);
+        operator_gaps(prev, "+", curr, before, after, source)
+    })
 }
 
 pub(super) fn function_name_text<'a>(func: &Function<'a>, source: SourceText<'a>) -> &'a str {
@@ -2038,10 +2053,31 @@ pub(super) fn write_led_comma_group<'a>(
                     {
                         // A prefix token hugs it, as it hugs an element (AGENTS.md "Comment placement")
                         let prev = &run[j - 1];
-                        if !is_raw_opener(prev) && !is_glued_less_keyword_minus(prev, source) {
-                            write!(f, space());
+                        if ctx.is_less && keeps_sign_after_comment(prev, v, ctx, source) {
+                            for (k, &comment) in f
+                                .context()
+                                .comments()
+                                .take_before(v.span().start)
+                                .iter()
+                                .enumerate()
+                            {
+                                if k > 0 || sep != Some(Separator::Space) {
+                                    write!(f, " ");
+                                }
+                                write!(
+                                    f,
+                                    FormatCommentBeforeContent::new(
+                                        comment,
+                                        BlockCommentAfter::None
+                                    )
+                                );
+                            }
+                        } else {
+                            if !is_raw_opener(prev) && !is_glued_less_keyword_minus(prev, source) {
+                                write!(f, space());
+                            }
+                            flush_value_comments(v.span().start, f);
                         }
-                        flush_value_comments(v.span().start, f);
                     }
                     if run_start + j > 0
                         && subtracts_percentage(&values[run_start + j - 1], v, ctx, source)
@@ -2246,8 +2282,15 @@ fn is_less_keyword_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> 
 /// less.js reads a `-` with a space before it and none after it as no operator, a comment counting as no space,
 /// so the glue is the value's: `1 -/* c */ 2` stays as written, never `1 - /* c */ 2` (`-1`).
 fn is_glued_less_keyword_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
-    is_less_keyword_minus(value, source)
-        && source.as_bytes()[value.span().end as usize..].starts_with(b"/*")
+    is_less_keyword_minus(value, source) && is_no_less_operator(to_span(value.span()), source)
+}
+
+/// less.js reads a sign with whitespace before it and a comment right after it as no operator.
+fn is_no_less_operator(sign: Span, source: SourceText<'_>) -> bool {
+    let bytes = source.as_bytes();
+    let after = &bytes[sign.end as usize..];
+    bytes[..sign.start as usize].last().is_some_and(u8::is_ascii_whitespace)
+        && (after.starts_with(b"/*") || after.starts_with(b"//"))
 }
 
 /// Whether the `+` / `-` at `op`, after an operand ending at `operand_end`, is glued to a comment before it
@@ -2316,6 +2359,19 @@ fn grid_separator(prev_end: u32, start: u32, source: SourceText<'_>) -> Separato
     if source.bytes_contain(prev_end, start, b'\n') { Separator::Hard } else { Separator::Space }
 }
 
+fn joins_address(values: &[ComponentValue<'_>], i: usize, source: SourceText<'_>) -> bool {
+    const REACH: usize = 32;
+    if raw_token(&values[i - 1]).is_none() && raw_token(&values[i]).is_none() {
+        return false;
+    }
+    let is_paren = |value| matches!(raw_token(value), Some(Token::LParen(_) | Token::RParen(_)));
+    let start = values[..i].iter().rev().take(REACH).find(|&value| is_paren(value));
+    start.is_some_and(|paren| {
+        let before = &source.as_str().as_bytes()[..=paren.span().start as usize];
+        before.len() >= 4 && before[before.len() - 4..].eq_ignore_ascii_case(b"url(")
+    })
+}
+
 /// The separator rules WITHOUT the grid line-structure override (`separator_between` applies that on top).
 fn base_separator(
     values: &[ComponentValue<'_>],
@@ -2328,6 +2384,9 @@ fn base_separator(
     // `hasEmptyRawBefore(iNextNode)`
     let gap_empty = is_glued(prev.span(), curr.span());
     if gap_empty && matches!(raw_token(rightmost_operand(prev)), Some(Token::Dot(_))) {
+        return Separator::Tight;
+    }
+    if gap_empty && joins_address(values, i, source) {
         return Separator::Tight;
     }
     if let Some((before, _)) = percentage_sign_gaps(prev, curr, ctx, source) {
@@ -3092,7 +3151,8 @@ fn binary_gaps<'a>(
     let glued_before = left.span().end == operator.start && !ends_with_space(left, source);
     if source.text_for(&operator) == "/" && glued_before {
         if is_font_slash(left, ctx, source) {
-            return (false, false);
+            let gap = source.slice_range(operator.end, right.span().start);
+            return (false, !gap.trim_ascii().is_empty());
         }
         if operator.end == right.span().start {
             if keeps_word(left, right, source) && is_in_glued_word(parts, k) {
@@ -3116,9 +3176,14 @@ pub(super) fn sass_operator_gaps<'a>(
     source: SourceText<'a>,
 ) -> (bool, bool) {
     let before = left.span().end != operator.start || ends_with_space(left, source);
+    let sign = source.text_for(&operator);
     let after = operator.end != right.span().start
-        || is_sign_glued_after_comment(left.span().end, operator, source);
-    operator_gaps(left, source.text_for(&operator), right, before, after, source)
+        || matches!(sign, "+" | "-")
+            && !source.slice_range(left.span().end, operator.start).trim_ascii().is_empty();
+    let (before, after) = operator_gaps(left, sign, right, before, after, source);
+    let divides_before_comment = sign == "/"
+        && !source.slice_range(operator.end, right.span().start).trim_ascii().is_empty();
+    (before, after || divides_before_comment)
 }
 
 fn is_logical(op: &SassBinaryOperator) -> bool {
@@ -3395,11 +3460,35 @@ fn write_less_binary_operation<'a>(
             LessOperationOperatorKind::Plus => left_operand.is_some_and(is_func_like),
         };
         // A `+` / `-` glued after a comment, an operator, takes a space after it (`1 /* c */ - 2`)
-        let after = forced
-            || source_after
-            || is_sign_glued_after_comment(op.left.span().end, to_span(op.op.span), source);
-        out.push_op(op.op.span, forced || source_before, false, after);
+        if matches!(op.op.kind, LessOperationOperatorKind::Plus | LessOperationOperatorKind::Minus)
+            && is_no_less_operator(to_span(op.op.span), source)
+        {
+            out.push_op(op.op.span, true, false, false);
+            push_operand(&op.right, ctx, source, out);
+            return;
+        }
+        let is_glued_to_comment =
+            is_sign_glued_after_comment(op.left.span().end, to_span(op.op.span), source);
+        let keeps_glue = is_glued_to_comment && !source_after && !subtracts(&op.left);
+        let after = forced || source_after || is_glued_to_comment && !keeps_glue;
+        out.push_op(op.op.span, forced || source_before, keeps_glue, after);
         push_operand(&op.right, ctx, source, out);
+    }
+
+    fn subtracts(left: &ComponentValue<'_>) -> bool {
+        matches!(
+            rightmost_operand(left),
+            ComponentValue::Number(_)
+                | ComponentValue::Dimension(_)
+                | ComponentValue::Percentage(_)
+                | ComponentValue::HexColor(_)
+                | ComponentValue::Function(_)
+                | ComponentValue::LessVariable(_)
+                | ComponentValue::LessVariableVariable(_)
+                | ComponentValue::LessPropertyVariable(_)
+                | ComponentValue::LessNamespaceValue(_)
+                | ComponentValue::LessParenthesizedOperation(_)
+        )
     }
 
     /// postcss-values-parser's `atword`: `@var`, `@@var`, `$prop` and lookups (`@config[key]`)
@@ -3483,7 +3572,8 @@ pub(super) fn write_function<'a>(
     let is_apart = f.context().source_text().as_bytes().get(name_span.end as usize) != Some(&b'(');
     let is_url = name_text.eq_ignore_ascii_case("url");
     let is_open = |arg| matches!(raw_token(arg), Some(Token::StrTemplate(_)));
-    let open = (is_url || func.args.iter().any(is_open))
+    let has_open_string = func.args.iter().any(is_open);
+    let open = (is_url || has_open_string)
         .then(|| {
             let call = f.context().source_text().text_for(&to_span(func.span()));
             unclosed(call, f.options().variant)
@@ -3492,7 +3582,7 @@ pub(super) fn write_function<'a>(
     if let Some((at, "interpolation")) = open {
         f.context().open_interpolation().set(Some(func.span().start as usize + at));
     }
-    if open.is_some() || (is_url && is_apart) {
+    if open.is_some() || has_open_string || (is_url && is_apart) {
         write_verbatim(to_span(func.span()), f);
         return;
     }
@@ -3769,6 +3859,8 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
                     // Prettier keeps the raw url contents verbatim.
                     if matches!(f.options().variant, crate::options::CssVariant::Scss)
                         && ![" ", "/+", "+/"].iter().any(|kept| trimmed.contains(kept))
+                        && !trimmed.starts_with('+')
+                        && !trimmed.ends_with('+')
                         && let Some(spaced) = spaced_concatenation(trimmed)
                     {
                         write!(f, text(f.allocator().alloc_str(&spaced)));

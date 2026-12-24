@@ -209,9 +209,8 @@ fn an_address_with_blanks_keeps_its_dots() {
 
 #[test]
 fn a_percentage_after_a_comment_is_still_taken_away() {
-    let kept = "a {\n  b: 1 /**/ - 5%;\n}\n";
-    assert_formats("a.scss", "a{b:1/**/-5%}", kept);
-    assert_formats("a.less", "a{b:1/**/-5%}", kept);
+    assert_formats("a.scss", "a{b:1/**/-5%}", "a {\n  b: 1 /**/ - 5%;\n}\n");
+    assert_formats("a.less", "a{b:1/**/-5%}", "a {\n  b: 1 /**/-5%;\n}\n");
     assert_formats("a.scss", "a{b:1 -5%}", "a {\n  b: 1 -5%;\n}\n");
 }
 
@@ -291,4 +290,23 @@ fn a_number_glued_to_a_sign_or_a_name_stays() {
 fn an_interpolated_address_keeps_its_blanks() {
     let expected = "a {\n  b: url(#{$p}/a 1.50.png);\n}\n";
     assert_formats("a.scss", "a{b:url(#{$p}/a 1.50.png)}", expected);
+}
+
+#[test]
+fn a_less_sign_after_a_comment_keeps_its_meaning() {
+    let source = "a{b:auto/* x */-5%;c:auto/* x */-5px;d:auto/* x */-@e;f:1px/* x */-5px}";
+    let expected = "a {\n  b: auto /* x */-5%;\n  c: auto /* x */-5px;\n  d: auto /* x */-@e;\n  f: 1px /* x */ - 5px;\n}\n";
+    assert_formats("a.less", source, expected);
+}
+
+#[test]
+fn a_division_before_a_comment_stays() {
+    let source = "a{font:$i+5px/ // c\n$h{x:y}}";
+    let expected = "a {\n  font: $i + 5px/ // c\n    $h {\n    x: y;\n  }\n}\n";
+    assert_formats("a.scss", source, expected);
+}
+
+#[test]
+fn a_plus_after_a_line_comment_is_no_sign() {
+    assert_formats("a.scss", "$a:1px// c\n+2px;", "$a: 1px // c\n  + 2px;\n");
 }

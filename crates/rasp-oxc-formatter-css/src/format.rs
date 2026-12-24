@@ -431,6 +431,14 @@ fn mask_selectors(source: &str) -> Option<String> {
         return None;
     }
     let mut masked = source.to_owned();
+    let mut parens = OpenParens::default();
+    let mut boundary = 0;
+    let mut is_before_block = |at: usize| {
+        if boundary <= at {
+            boundary = source[at..].find(['{', '}', ';']).map_or(source.len(), |end| at + end);
+        }
+        source.as_bytes().get(boundary) == Some(&b'{')
+    };
     let mut at = 0;
     while let Some(offset) = source[at..].find(['"', '\'', '/', '>', '(']) {
         at += offset;
@@ -441,19 +449,19 @@ fn mask_selectors(source: &str) -> Option<String> {
             _ if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
             _ if rest.starts_with("/deep/")
                 && !source[..at].ends_with('(')
-                && is_before_block(rest) =>
+                && is_before_block(at) =>
             {
                 masked.replace_range(at..at + 6, ".xdeep");
                 6
             }
             b'>' => {
                 let length = rest.len() - rest.trim_start_matches('>').len();
-                if length == 3 && is_before_block(rest) && !is_in_value_block(&source[..at]) {
+                if length == 3 && is_before_block(at) && !parens.holds_value(source, at) {
                     masked.replace_range(at + 1..at + 3, "  ");
                 }
                 length
             }
-            b'(' if is_empty_selector_list(&source[..at], rest) => {
+            b'(' if is_empty_selector_list(&source[..at], rest) && is_before_block(at) => {
                 masked.replace_range(at - 1..at, "_");
                 1
             }
@@ -464,21 +472,28 @@ fn mask_selectors(source: &str) -> Option<String> {
     Some(masked)
 }
 
-fn is_in_value_block(before: &str) -> bool {
-    let mut closed = 0_usize;
-    for (at, byte) in before.bytes().enumerate().rev() {
-        match byte {
-            b'{' | b'}' | b';' => return false,
-            b')' | b']' => closed += 1,
-            b'(' | b'[' if closed > 0 => closed -= 1,
-            b'[' => return true,
-            b'(' => {
-                return !before[..at].ends_with(|c: char| c.is_alphanumeric() || "-_".contains(c));
+#[derive(Default)]
+struct OpenParens {
+    read: usize,
+    open: Vec<usize>,
+}
+
+impl OpenParens {
+    fn holds_value(&mut self, source: &str, at: usize) -> bool {
+        for (offset, byte) in source.as_bytes()[self.read..at].iter().enumerate() {
+            match byte {
+                b'{' | b'}' | b';' => self.open.clear(),
+                b'(' | b'[' => self.open.push(self.read + offset),
+                b')' | b']' => drop(self.open.pop()),
+                _ => {}
             }
-            _ => {}
         }
+        self.read = at;
+        let Some(&paren) = self.open.last() else { return false };
+        source.as_bytes()[paren] == b'['
+            || source[at + 3..].trim_ascii_start().starts_with('{')
+            || !source[..paren].ends_with(|c: char| c.is_alphanumeric() || "-_".contains(c))
     }
-    false
 }
 
 fn is_empty_selector_list(before: &str, rest: &str) -> bool {
@@ -486,7 +501,6 @@ fn is_empty_selector_list(before: &str, rest: &str) -> bool {
         && ["deep", "global", "has", "host", "is", "local", "not", "slotted", "where"]
             .iter()
             .any(|name| before.strip_suffix(name).is_some_and(|before| before.ends_with(':')))
-        && is_before_block(rest)
 }
 
 fn string_length(text: &str, quote: u8) -> usize {
@@ -501,10 +515,6 @@ fn string_length(text: &str, quote: u8) -> usize {
         }
     }
     text.len()
-}
-
-fn is_before_block(text: &str) -> bool {
-    text.find(['{', '}', ';']).is_some_and(|end| text.as_bytes()[end] == b'{')
 }
 
 fn end_calls_with_mixins<'a>(
@@ -946,6 +956,9 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
     let mut in_value = false;
     let mut in_query = false;
     let mut in_extend = false;
+    let mut statement = 0;
+    let mut has_call = false;
+    let mut has_address = false;
     let mut reads_as_selector = false;
     let mut arguments = 0_usize;
     let mut depth = 0_usize;
@@ -960,6 +973,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             b'/' if starts_with(at, b"/*") => at = end_of(2, b"*/"),
             b'/' if variant != CssVariant::Css && starts_with(at, b"//") => at = end_of(2, b"\n"),
             b'"' | b'\'' => {
+                has_address = true;
                 let start = at + 1;
                 at = start;
                 while let Some(&inner) = source.get(at)
@@ -979,13 +993,17 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 let is_plain = source[end - 1] == b')'
                     && !address.iter().any(|byte| b"\"'(".contains(byte))
                     && (opens_comment || !address.iter().any(u8::is_ascii_whitespace))
-                    && !(less && !in_value && reads_address_as_call(&source[..at]))
+                    && !(less
+                        && !in_value
+                        && reads_address_as_call(&source[statement..at], has_call, has_address))
                     && !source[..at].last().is_some_and(|&byte| {
                         byte == b'.'
                             || byte.is_ascii_alphanumeric()
                             || b"-_".contains(&byte)
                             || !byte.is_ascii()
                     });
+                has_call |= is_plain;
+                has_address = true;
                 at = if is_plain { end } else { at + 3 };
             }
             b'.' if slashes(at) => return Some(offsets((at, at + 3))),
@@ -997,8 +1015,12 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 at += 2;
             }
             b'!' if in_extend && lone_hyphen(at + 1) => return Some(offsets((at, at + 2))),
-            b'@' if source.get(at + 1) == Some(&b'{') => at = end_of(2, b"}"),
+            b'@' if source.get(at + 1) == Some(&b'{') => {
+                has_call = true;
+                at = end_of(2, b"}");
+            }
             b'@' => {
+                has_call = true;
                 in_extend = starts_with(at, b"@extend");
                 let name = name_length(&source[at + 1..]);
                 let end = at + 1 + name;
@@ -1017,6 +1039,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 in_extend = false;
                 depth += 1;
                 at += 1;
+                (statement, has_call, has_address) = (at, false, false);
             }
             b';' if depth == 0 && candidate.is_some() => break,
             b';' | b'}' => {
@@ -1028,6 +1051,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 in_query = false;
                 in_extend = false;
                 at += 1;
+                (statement, has_call, has_address) = (at, false, false);
             }
             b':' => {
                 at += 1;
@@ -1038,6 +1062,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 }
             }
             b'(' => {
+                has_call = true;
                 let name = name_before(&source[..at]);
                 if name.len() > 4 && name[..4].eq_ignore_ascii_case(b"nth-") {
                     let start = after_blanks(source, at + 1, variant);
@@ -1060,19 +1085,15 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
     candidate.map(|at| offsets((at, at + 2)))
 }
 
-fn reads_address_as_call(before: &[u8]) -> bool {
-    let start = before.iter().rposition(|byte| b";{}".contains(byte)).map_or(0, |at| at + 1);
-    let statement = before[start..].trim_ascii();
+fn reads_address_as_call(statement: &[u8], has_call: bool, has_address: bool) -> bool {
+    let statement = statement.trim_ascii_start();
     let is_query = |name: &[u8]| {
         statement.get(..name.len()).is_some_and(|start| start.eq_ignore_ascii_case(name))
     };
-    let joins_import = is_query(b"@import")
-        && (statement.iter().any(|&byte| is_quote(byte))
-            || memmem::find(statement, b"url(").is_some());
-    joins_import
+    is_query(b"@import") && has_address
         || is_query(b"@media")
         || is_query(b"@custom-media")
-        || !statement.iter().any(|b| b"@(".contains(b))
+        || !has_call
 }
 
 fn ends_front_matter(source: &str) -> bool {

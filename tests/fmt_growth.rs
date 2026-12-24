@@ -102,6 +102,15 @@ fn a_long_value_of_loose_numbers_formats_in_linear_time() {
 }
 
 #[test]
+fn long_style_statements_with_odd_names_format_in_linear_time() {
+    let addresses = " url()".repeat(100_000);
+    assert_formats_in_time("addresses.less", &format!("a{{b:'+-';e:{addresses}}}\n"));
+    let selectors = repeated(100_000, |at| format!(">>> .a{at},\n"));
+    assert_formats_in_time("selectors.css", &format!("{selectors}b{{c:d}}\n"));
+    assert_formats_in_time("nested.scss", &format!("a{{{selectors}b{{c:d}}}}\n"));
+}
+
+#[test]
 fn many_open_braces_of_a_fluid_template_are_paired_once() {
     let open = "{a ".repeat(120_000);
     assert_formats_in_time(

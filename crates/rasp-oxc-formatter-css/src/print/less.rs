@@ -229,8 +229,13 @@ pub(super) fn write_less_mixin_call_statement<'a>(
 fn open_combinator_end(call_end: u32, source: SourceText<'_>) -> Option<u32> {
     let rest = &source.as_str()[call_end as usize..];
     let mut after = rest.trim_ascii_start();
-    while after.starts_with("/*") {
-        after = after[block_comment_end(after, 0)..].trim_ascii_start();
+    while after.starts_with("/*") || after.starts_with("//") {
+        let length = if after.starts_with("/*") {
+            block_comment_end(after, 0)
+        } else {
+            after.find('\n').unwrap_or(after.len())
+        };
+        after = after[length..].trim_ascii_start();
     }
     let after = after.strip_prefix('>')?;
     Some(call_end + u32::try_from(rest.len() - after.len()).ok()?)
