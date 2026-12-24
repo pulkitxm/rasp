@@ -636,3 +636,59 @@ fn a_finding_of_a_source_that_the_compile_database_lacks_stays_in_its_own_header
         );
     }
 }
+
+#[test]
+fn a_changed_header_is_seen_when_the_flags_hide_the_folder_of_the_build() {
+    let good = "#pragma once\ninline int f(int a) { return a; }\n";
+    let bad = "#pragma once\r\ninline int f(int a) { if (a = 1) { return 2; } return a; }";
+    let flags = [
+        "-DPLAIN",
+        "-ffile-compilation-dir=.",
+        "-fdebug-compilation-dir=/elsewhere",
+    ];
+    for (folder, flag) in flags
+        .map(|flag| ("lib b", flag))
+        .into_iter()
+        .chain((!cfg!(windows)).then_some(("lib \"$b", "-DPLAIN")))
+    {
+        let header = format!("{folder}/inc/common.h");
+        let use_it = b"#include \"common.h\"\nint use() { return f(1); }\n";
+        let (_dir, root) = project(&[
+            ("a/inc/common.h", good.as_bytes()),
+            ("a/x.cpp", use_it),
+            (&header, bad.as_bytes()),
+            (&format!("{folder}/y.cpp"), use_it),
+            (&format!("{folder}/new.cpp"), use_it),
+        ]);
+        let entry = |folder: &str, file: &str| {
+            serde_json::json!({
+                "directory": root.join(folder),
+                "file": file,
+                "arguments": ["clang++", "-Iinc", flag, "-c", file],
+            })
+        };
+        let database = serde_json::json!([entry("a", "x.cpp"), entry(folder, "y.cpp")]);
+        std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        for (text, wrong) in [(bad, true), (bad, true), (good, false), (bad, true)] {
+            std::fs::write(root.join(&header), text).unwrap();
+            for file in ["y.cpp", "new.cpp"] {
+                let file = format!("{folder}/{file}");
+                let linted = lint(&root, &[&file], Some(cache.path()));
+                assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+                let expected: &[u64] = if wrong { &[2] } else { &[] };
+                assert_eq!(
+                    linted.lines(RULE, &header),
+                    expected,
+                    "{flag} {file} {:?}",
+                    linted.found
+                );
+                assert!(
+                    linted.found.iter().all(|found| found.1 == header),
+                    "{flag} {file} {:?}",
+                    linted.found
+                );
+            }
+        }
+    }
+}

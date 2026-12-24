@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -365,7 +366,8 @@ fn lint_cached(
             return Ok(Some((rel, reason)));
         }
         let pending = pending.filter(|_| run.main == rel && !tidy.lacks_cuda(&rel));
-        let found = match (pending, watched(&run.stderr, &root.join(&run.main))) {
+        let main = root.join(&run.main);
+        let found = match (pending, watched(&run.stderr, &main, tidy.folder_of(&main))) {
             (Some(pending), Some((deps, bases))) => {
                 let missing: Vec<String> = run
                     .found
@@ -399,7 +401,7 @@ fn lint_cached(
     reason = "the pattern is a constant exercised by the tests"
 )]
 static COMPILATION_DIR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r#""-fdebug-compilation-dir=([^"]*)""#)
+    regex::Regex::new(r#""-fdebug-compilation-dir=((?:[^"\\]|\\.)*)""#)
         .expect("valid compilation dir pattern")
 });
 
@@ -411,14 +413,36 @@ static NOT_FOUND: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|
     regex::Regex::new("^'(.+?)' file not found").expect("valid missing include pattern")
 });
 
-fn watched(stderr: &str, main: &Path) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
-    let dir = PathBuf::from(COMPILATION_DIR.captures(stderr)?.get(1)?.as_str());
+fn compiled_in(stderr: &str) -> impl Iterator<Item = PathBuf> {
+    COMPILATION_DIR
+        .captures_iter(stderr)
+        .filter_map(|found| Some(PathBuf::from(unescaped(found.get(1)?.as_str()))))
+        .filter(|folder| folder.is_absolute())
+}
+
+fn shared_parts(one: &Path, other: &Path) -> usize {
+    one.components()
+        .zip(other.components())
+        .take_while(|(one, other)| one == other)
+        .count()
+}
+
+fn watched(
+    stderr: &str,
+    main: &Path,
+    folder: Option<&PathBuf>,
+) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let dir = folder.cloned().or_else(|| compiled_in(stderr).next())?;
     let mut bases = BTreeSet::new();
     let mut deps = vec![main.to_path_buf()];
     let mut listing = false;
     for line in stderr.lines() {
         if let Some(header) = header(line) {
-            deps.push(dir.join(header));
+            let header = dir.join(header);
+            if !header.is_file() {
+                return None;
+            }
+            deps.push(header);
         } else if line.starts_with("#include ") && line.ends_with("search starts here:") {
             listing = true;
         } else if line == "End of search list." {
@@ -536,8 +560,7 @@ impl Tidy<'_> {
     }
 
     fn listed(&self, rel: &str) -> bool {
-        self.listing()
-            .is_some_and(|listing| listing.files.contains_key(&self.root.join(rel)))
+        self.folder_of(&self.root.join(rel)).is_some()
     }
 
     fn listing(&self) -> Option<&Listing> {
@@ -545,14 +568,24 @@ impl Tidy<'_> {
         Some(self.listing.get_or_init(|| listing(database)))
     }
 
+    fn folder_of(&self, file: &Path) -> Option<&PathBuf> {
+        self.listing()?.files.get(file)
+    }
+
     fn folders(&self, rel: &str, stderr: &str) -> Vec<PathBuf> {
         let listing = self.listing();
-        let own = listing.and_then(|listing| listing.files.get(&self.root.join(rel)));
-        let ran_in = COMPILATION_DIR
-            .captures_iter(stderr)
-            .filter_map(|found| Some(PathBuf::from(unescaped(found.get(1)?.as_str()))));
-        let ran_in: Vec<PathBuf> = ran_in.filter(|_| listing.is_some()).collect();
-        let others = listing.into_iter().flat_map(|listing| &listing.folders);
+        let file = self.root.join(rel);
+        let own = self.folder_of(&file);
+        let ran_in: Vec<PathBuf> = if listing.is_some() {
+            compiled_in(stderr).collect()
+        } else {
+            Vec::new()
+        };
+        let mut others: Vec<&PathBuf> = listing
+            .into_iter()
+            .flat_map(|listing| &listing.folders)
+            .collect();
+        others.sort_by_key(|folder| Reverse(shared_parts(folder, &file)));
         let folders = own.into_iter().chain(&ran_in).chain(others);
         let folders = folders.map(PathBuf::as_path);
         folders.chain([self.root]).map(Path::to_path_buf).collect()
@@ -993,7 +1026,7 @@ fn unescaped(printed: &str) -> String {
     let mut chars = printed.chars().peekable();
     let mut path = String::with_capacity(printed.len());
     while let Some(c) = chars.next() {
-        let escaped = chars.next_if(|next| c == '\\' && matches!(next, '\\' | '"'));
+        let escaped = chars.next_if(|next| c == '\\' && matches!(next, '\\' | '"' | '$'));
         path.push(escaped.unwrap_or(c));
     }
     path
