@@ -212,16 +212,15 @@ fn listed(database: &Path) -> Option<Listed> {
     Some(listed)
 }
 
-pub(super) fn is_passed_on(flag: &str, stderr: &str) -> bool {
+fn is_passed_on(flag: &str, stderr: &str) -> bool {
     let escaped = flag
         .replace('\\', r"\\")
         .replace('"', "\\\"")
         .replace('$', "\\$");
     let quoted = format!("\"{escaped}\"");
-    !flag.starts_with("-std=")
-        && stderr
-            .lines()
-            .any(|line| line.contains("\"-cc1\"") && line.contains(&quoted))
+    stderr
+        .lines()
+        .any(|line| line.contains("\"-cc1\"") && line.contains(&quoted))
 }
 
 pub(super) struct Given(String);
@@ -269,6 +268,11 @@ impl Given {
 
     pub(super) fn renames_folders(&self) -> bool {
         self.has(&["-compilation-dir"]) && !self.passes_folders()
+    }
+
+    pub(super) fn passes(&self, flag: &str, stderr: &str) -> bool {
+        static STANDARD: LazyLock<Regex> = LazyLock::new(|| compile(r#"-Xclang["',\s]+-std="#));
+        (!flag.starts_with("-std=") || STANDARD.is_match(&self.0)) && is_passed_on(flag, stderr)
     }
 
     pub(super) fn passes_folders(&self) -> bool {

@@ -494,3 +494,37 @@ fn a_found_folder_may_start_with_a_sign() {
         clean(&lint(&root, &["src/a.c"], None));
     }
 }
+
+#[test]
+fn a_standard_passed_on_to_clang_leaves_the_other_flags_whole() {
+    let main =
+        b"#include \"d.h\"\n#ifdef Q\nint q(void) { return (int)sizeof(sizeof(int)); }\n#endif\n";
+    let (_dir, root) = project(&[("a.c", main), ("inc/d.h", b"#define P\n")]);
+    for given in [
+        ["-DQ", "-Iinc", "-Xclang", "-std=c++17"],
+        ["-Xclang", "-std=c++17", "-Iinc", "-DQ"],
+    ] {
+        listed(&root, "a.c", &given);
+        let linted = lint(&root, &["a.c"], None);
+        clean(&linted);
+        assert_eq!(linted.lines(RULE, "a.c"), [3]);
+    }
+}
+
+#[test]
+fn a_header_filter_sees_a_found_folder_as_written() {
+    let header = b"static inline int h(void) { return (int)sizeof(sizeof(int)); }\n";
+    let (_dir, root) = project(&[
+        (
+            "src/a.c",
+            b"#include \"h.h\"\nint a(void) { return h(); }\n",
+        ),
+        ("inc/h.h", header),
+        (
+            ".clang-tidy",
+            b"Checks: bugprone-*\nHeaderFilterRegex: '^inc/'\n",
+        ),
+    ]);
+    let linted = lint(&root, &["src/a.c"], None);
+    assert_eq!(linted.lines(RULE, "inc/h.h"), [1]);
+}

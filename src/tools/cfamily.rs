@@ -11,8 +11,8 @@ use twox_hash::XxHash3_128;
 
 use super::managed::{Archive, Asset, Tool};
 use super::tidy_commands::{
-    DATABASE, Database, FLAGS, Flags, Folders, Given, Refusal, flags_file, is_passed_on,
-    system_folders, unknown_flags,
+    DATABASE, Database, FLAGS, Flags, Folders, Given, Refusal, flags_file, system_folders,
+    unknown_flags,
 };
 use super::tidy_sources::{
     Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
@@ -1222,7 +1222,7 @@ impl Tidy<'_> {
             for flag in [&stdout, &stderr]
                 .into_iter()
                 .flat_map(|text| unknown_flags(text))
-                .filter(|flag| !is_passed_on(flag, &stderr))
+                .filter(|flag| !self.given.passes(flag, &stderr))
             {
                 again |= learned.unknown.insert(flag);
             }
@@ -1268,7 +1268,7 @@ impl Tidy<'_> {
             stdout
                 .lines()
                 .chain(stderr.lines())
-                .filter(|line| !unknown_flags(line).any(|flag| is_passed_on(&flag, &stderr)))
+                .filter(|line| !unknown_flags(line).any(|flag| self.given.passes(&flag, &stderr)))
                 .filter_map(|line| line.strip_prefix("error: "))
                 .find_map(|error| match error.rsplit_once(" [clang-diagnostic-") {
                     Some((text, tag)) => tag.starts_with("error").then(|| text.to_owned()),
@@ -1413,10 +1413,14 @@ fn found_folders(reach: &Reach) -> Result<tempfile::NamedTempFile> {
         let flag = flag.replace('\\', r"\\").replace('"', "\\\"");
         format!("\"{flag}\"\n")
     };
-    let folders = reach
-        .folders
-        .iter()
-        .flat_map(|folder| [quoted("-idirafter"), quoted(&format!("./{folder}"))]);
+    let folders = reach.folders.iter().flat_map(|folder| {
+        let sign = if folder.starts_with(['@', '$']) {
+            "./"
+        } else {
+            ""
+        };
+        [quoted("-idirafter"), quoted(&format!("{sign}{folder}"))]
+    });
     let names = reach
         .names
         .iter()
