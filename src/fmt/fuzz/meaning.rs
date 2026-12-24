@@ -339,11 +339,12 @@ pub(super) fn markup_words(text: &str) -> Vec<String> {
                     .strip_prefix(&closed)
             })
             .any(|rest| rest.starts_with(':') || !rest.starts_with(name));
-        let ends =
-            |c: char| c.is_whitespace() || matches!(c, '>' | '<' | '"' | '\'' | '=' | '+' | ')');
+        let ends = |c: char| {
+            c.is_whitespace() || matches!(c, '>' | '<' | '"' | '\'' | '=' | '+' | ')' | ';')
+        };
         let rest = &after[end..];
         let is_end = rest.is_empty()
-            || rest.starts_with(ends) && !(blank > 0 && rest.starts_with('<'))
+            || rest.starts_with(ends) && !(blank > 0 && rest.trim_start().starts_with('<'))
             || rest.starts_with('/') && (rest.len() == 1 || rest[1..].starts_with(ends));
         let is_code = closed.is_empty() && !rest.starts_with('>');
         if is_code || !is_opened || !is_end {
@@ -362,15 +363,20 @@ pub(super) fn sorted_markup(before: &str, after: &str) -> Result<bool, String> {
         words.sort_unstable();
         words
     };
-    let names = tag_names(before) + &tag_names(after);
+    let (tags, tags_after) = (tag_names(before), tag_names(after));
     let (mut before, mut after) = (read(before), read(after));
-    let count = |words: &[String], name: &str| words.iter().filter(|word| *word == name).count();
-    for name in names.split(' ').filter(|name| !name.is_empty()) {
-        let (left, right) = (count(&before, name), count(&after, name));
-        let longer = match left.abs_diff(right) {
-            1 if left > right => &mut before,
-            1 => &mut after,
-            _ => continue,
+    let is_one_more = |left: &[String], right: &[String], name: &str| {
+        let count = |words: &[String]| words.iter().filter(|word| *word == name).count();
+        count(left) == count(right) + 1
+    };
+    for name in tags.iter().chain(&tags_after) {
+        let longer = if is_one_more(&before, &after, name) && is_one_more(&tags, &tags_after, name)
+        {
+            &mut before
+        } else if is_one_more(&after, &before, name) && is_one_more(&tags_after, &tags, name) {
+            &mut after
+        } else {
+            continue;
         };
         if let Some(at) = longer.iter().position(|word| word == name) {
             drop(longer.remove(at));
@@ -379,14 +385,14 @@ pub(super) fn sorted_markup(before: &str, after: &str) -> Result<bool, String> {
     first_difference(&before, &after)
 }
 
-fn tag_names(text: &str) -> String {
+fn tag_names(text: &str) -> Vec<String> {
     let text = text.to_ascii_lowercase();
-    let names = text.split('<').skip(1).flat_map(|tag| {
+    let names = text.split('<').skip(1).map(|tag| {
         let tag = tag.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
         let end = tag.find(|c: char| !c.is_alphanumeric());
-        [" ", &tag[..end.unwrap_or(tag.len())]]
+        tag[..end.unwrap_or(tag.len())].to_owned()
     });
-    names.collect()
+    names.filter(|name| !name.is_empty()).collect()
 }
 
 pub(super) fn sorted_words(before: &str, after: &str) -> Result<bool, String> {

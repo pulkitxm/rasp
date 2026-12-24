@@ -233,7 +233,7 @@ fn code_end_behind(dialect: Dialect, text: &str, mut before: u8) -> Option<usize
     let start = behind_comments(text);
     let read_as_page = dialect == Dialect::Astro
         && start.strip_prefix('<').is_some_and(|tag| {
-            let tag = tag.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+            let tag = behind_comments(tag);
             tag.starts_with("!--") || tag.starts_with(|c: char| c == '>' || c.is_alphabetic())
         });
     if read_as_page {
@@ -374,13 +374,19 @@ fn fence_end(text: &str) -> Option<usize> {
             b'`' => template_end(bytes, at + 1, &mut Vec::new()),
             b'/' if rest.starts_with(b"//") => text[at..].find('\n').map(|end| at + end),
             b'/' if rest.starts_with(b"/*") => Some(at + 4 + text.get(at + 2..)?.find("*/")?),
-            b'/' if follows_keyword(&text[..at]) || b"(,=:[!&|?{};+-*%~^\n".contains(&before) => {
+            b'/' if follows_keyword(&text[..at])
+                || !(before.is_ascii_alphanumeric()
+                    || !before.is_ascii()
+                    || b"_$)]\"'`".contains(&before)) =>
+            {
                 regex_end(rest).map(|length| at + length)
             }
             _ => None,
         };
-        if !byte.is_ascii_whitespace() {
-            before = byte;
+        let is_comment = byte == b'/' && matches!(rest.get(1), Some(b'/' | b'*'));
+        if !byte.is_ascii_whitespace() && !is_comment {
+            let is_pattern = byte == b'/' && skipped.is_some();
+            before = if is_pattern { b')' } else { byte };
         }
         at = skipped.unwrap_or(at + 1);
     }
@@ -481,7 +487,8 @@ impl<'a> Reader<'a> {
         if let Some((start, end)) = self.fence() {
             let front_matter = &self.text[start..end];
             let last = front_matter.rsplit('\n').next().unwrap_or_default();
-            if last.contains('/') && !parses(front_matter) {
+            let kind = oxc_span::SourceType::ts().with_module(true);
+            if last.contains('/') && !is_program(front_matter, kind) {
                 return None;
             }
             if front_matter.contains("</") && front_matter.contains("/*") {
@@ -1352,7 +1359,10 @@ impl Walk {
                     .chars()
                     .filter(|c| c.is_alphanumeric() && *c != '0')
                     .flat_map(char::to_lowercase);
-                if text.contains("/*") {
+                let packed = text.replace(is_space, "");
+                let mut lines = packed.match_indices("//");
+                let has_line = lines.any(|(at, _)| !packed[at + 2..].starts_with('*'));
+                if has_line && packed.contains("/*") {
                     let mut letters: Vec<char> = letters.collect();
                     letters.sort_unstable();
                     letters.into_iter().collect()
@@ -1668,10 +1678,7 @@ fn may_stay_open(name: &str) -> bool {
 fn comments_last(text: &str) -> String {
     let (mut code, mut comments, mut rest) = (String::new(), String::new(), text);
     while let Some((before, comment)) = rest.split_once("/*") {
-        if let Some(line) = before
-            .find("//")
-            .or_else(|| before.ends_with('/').then_some(before.len()))
-        {
+        if let Some(line) = before.find("//") {
             let end = rest[line..].find('\n').map_or(rest.len(), |end| line + end);
             code.push_str(&rest[..end]);
             rest = &rest[end..];
@@ -1813,7 +1820,11 @@ fn is_kept(name: &str) -> bool {
 fn check(before: &str, after: &str, dialect: Dialect) -> Result<bool, String> {
     compared(before, after, dialect).or_else(|difference| {
         if dialect == Dialect::Svelte && holds_broken_code(before) {
-            return Ok(false);
+            if before.contains("await") {
+                return Ok(false);
+            }
+            let read = |text| decoded_spaces(text, dialect);
+            return sorted_markup(&read(before), &read(after)).map(|_| false);
         }
         Err(difference)
     })
@@ -1895,9 +1906,13 @@ fn parses(code: &str) -> bool {
 }
 
 fn parses_as(code: &str, kind: oxc_span::SourceType) -> bool {
+    is_program(&format!("({code}\n)"), kind)
+}
+
+fn is_program(code: &str, kind: oxc_span::SourceType) -> bool {
     let allocator = oxc_allocator::Allocator::default();
-    let parser = oxc_parser::Parser::new(&allocator, code, kind);
-    parser.parse_expression().is_ok()
+    let parsed = oxc_parser::Parser::new(&allocator, code, kind).parse();
+    parsed.diagnostics.is_empty()
 }
 
 fn compared(before: &str, after: &str, dialect: Dialect) -> Result<bool, String> {
@@ -1952,7 +1967,7 @@ pub(super) fn html(before: &str, after: &str) -> Result<bool, String> {
     } else {
         _ = words(body, body_after)?;
     }
-    if page.contains("{%%}") || page.contains("{{{}}") {
+    if page.contains("{%%}") || page.contains("{%>") || page.contains("{{{}}") {
         return Ok(false);
     }
     check(page, page_after, Dialect::Html)
