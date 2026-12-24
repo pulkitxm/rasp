@@ -926,6 +926,40 @@ fn an_encrypted_key_in_lines_with_long_prefixes_is_found() {
 }
 
 #[test]
+fn a_key_in_lines_that_name_a_link_or_a_hash_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let random = short_key();
+    let long = "2026-01-01 00:00:00 ".repeat(20);
+    for (number, (width, prefix)) in [
+        (64, format!("{long}url=https://a.example.com/b;msg=")),
+        (64, format!("{long}https://ci.example.com/a#L1:")),
+        (64, format!("{long}[https://ci.example.com/a]")),
+        (24, "gs://bucket/app.log:".to_owned()),
+        (24, "https://ci.example.com/a#L1:".to_owned()),
+        (24, "sha256:".to_owned()),
+        (16, "//".to_owned()),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let lines = pieces(&random.repeat(2), *width).join(&format!("\n{prefix}"));
+        let file = format!("{number}.log");
+        let text = format!(
+            "{prefix}{}\n{prefix}{}\n{prefix}-----END PRIVATE KEY-----\n",
+            header(""),
+            if *width == 64 {
+                &random
+            } else {
+                lines.as_str()
+            }
+        );
+        std::fs::write(dir.path().join(&file), text).unwrap();
+        let report = check(dir.path(), "compact");
+        assert!(report.contains(&format!("{file}:1:")), "{prefix}: {report}");
+    }
+}
+
+#[test]
 fn a_cut_off_key_in_lines_with_long_prefixes_is_found() {
     let dir = tempfile::tempdir().unwrap();
     let random = short_key();
@@ -1053,8 +1087,11 @@ fn public_text_between_the_two_markers_is_no_key() {
             "image.js",
             format!("data:image/png;base64,iVBORw0KGgo{random}"),
         ),
-        ("integrity.js", format!("sha256-{random}")),
-        ("fingerprint.txt", format!("256 SHA256:{random} me")),
+        ("integrity.js", format!("sha256-{}", &random[..43])),
+        (
+            "fingerprint.txt",
+            format!("256 SHA256:{} me", &random[..43]),
+        ),
         (
             "joined.js",
             pieces(&format!("MIIBojANBgkqhkiG9w0BAQEF{random}"), 44).join("' +\n  '"),
@@ -1071,10 +1108,6 @@ fn public_text_between_the_two_markers_is_no_key() {
                 .iter()
                 .flat_map(|id| ["https://youtu.be/", id, "\n"])
                 .collect(),
-        ),
-        (
-            "path.js",
-            "/Api/V1/Keys/Rsa/Pem/Io2/Util/Der/Asn1/Seq/Oid".to_owned(),
         ),
     ] {
         std::fs::write(

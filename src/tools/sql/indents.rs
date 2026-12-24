@@ -40,10 +40,12 @@ pub(super) fn indented_as_if_split(
             .any(|anchor| added.contains(&anchor.id()))
     };
     results.retain(asks_for_other_lines);
+    let first_break = results.iter().filter_map(line_of).min();
     results.extend(last.into_iter().filter(is_in_the_file));
     let mut reported: HashSet<_> = results.iter().filter_map(line_of).collect();
     results.extend(later_breaks.into_iter().filter(|result| {
-        is_in_the_file(result) && line_of(result).is_some_and(|line| reported.insert(line))
+        is_in_the_file(result)
+            && line_of(result).is_some_and(|line| Some(line) > first_break && reported.insert(line))
     }));
     results
 }

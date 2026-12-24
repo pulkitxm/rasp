@@ -36,7 +36,11 @@ static HERE_DOCUMENT: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?:^|[^<])<<(-?)\s*["'\\]?([A-Za-z_]\w*)"#).ok());
 
 static OPEN_QUOTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r#"^(?:(?:export|local|readonly)\s+)?[A-Za-z_]\w*=(?:"[^"]*|'[^']*)$"#).ok()
+    Regex::new(concat!(
+        r"^(?:(?:(?:declare|export|local|readonly|typeset)\s+(?:-\w+\s+)*)?[A-Za-z_]\w*=",
+        r#"|(?:echo|printf)\s[^"']*)(?:"[^"]*|'[^']*)$"#,
+    ))
+    .ok()
 });
 
 static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -304,6 +308,8 @@ mod tests {
             "#define the dir\n# Say hello.\nhello\n",
             "#define the page\nxdg-open https://example.com\n",
             "SRC=\"#version 330\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "declare -r SRC=\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "printf %s \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "export SRC='// Probe.\n#include <a.h>\nint a;\nint b;\nint c;\n'\n",
             "# Write the \"probe\"\necho '\n#define A 1\nint a;\nint b;\n' >a.c\n",
         ] {

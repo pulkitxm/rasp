@@ -71,8 +71,11 @@ static ESCAPED_CHAR: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"%2[BbFf]|\\+(?:/|u002[BbFf])").ok());
 static PUBLIC_TEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r#"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s"'`<>()\\,|]*"#,
-        r"|\b(?i:sha(?:256|384|512))[-:][A-Za-z0-9+/=]+|;base64,[A-Za-z0-9+/=]+",
+        r#"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s"'`<>()\\,|:;=#%\[\]]*"#,
+        r"|\b(?i:sha256)[-:][A-Za-z0-9+/]{43}=?(?:[^A-Za-z0-9+/=]|$)",
+        r"|\b(?i:sha384)[-:][A-Za-z0-9+/]{64}(?:[^A-Za-z0-9+/=]|$)",
+        r"|\b(?i:sha512)[-:][A-Za-z0-9+/]{86}(?:==)?(?:[^A-Za-z0-9+/=]|$)",
+        "|;base64,[A-Za-z0-9+/=]+",
         "|\\b(?:MIIBIjAN|MIIBojAN|MIICIjAN|MIGfMA0G|MFkwEwYH|MHYwEAYH|MIGbMBAG|MCowBQYD",
         "|AAAA(?:[BC]3Nz|E2Vj|[GI]nNr))",
         r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|\r?\n[ \t]*[A-Za-z0-9+/]{16}|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
@@ -376,8 +379,7 @@ fn is_random(key: &str, shortest: usize) -> bool {
     let share = |kind: fn(&u8) -> bool| key.bytes().filter(kind).count();
     key.len() >= shortest
         && (starts_like_a_key(key)
-            || share(|c| *c == b'/') * 8 <= key.len()
-                && share(u8::is_ascii_digit) * 30 >= key.len()
+            || share(u8::is_ascii_digit) * 30 >= key.len()
                 && share(u8::is_ascii_uppercase) * 8 >= key.len()
                 && share(u8::is_ascii_lowercase) * 8 >= key.len()
                 && changes(key) * 100 >= (key.len() - 1) * 44)
