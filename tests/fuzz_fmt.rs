@@ -1,7 +1,9 @@
 use std::collections::HashSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -11,6 +13,8 @@ const BATCH: usize = 48;
 const LONGEST_SEED: usize = 8000;
 const SEED_DIRECTORIES: &[&str] = &["tests/fixtures", "site/src", "docs"];
 const SAVED: &str = "tests/fixtures/fuzz";
+const MINUTES: &str = "RASP_FUZZ_MINUTES";
+const CASES_PER_ROUND: u32 = 20;
 const PIECES: &[&str] = &[
     "\u{e9}",
     "\u{65e5}\u{672c}",
@@ -130,6 +134,7 @@ fn case() -> impl Strategy<Value = Case> {
 }
 
 struct Language {
+    name: &'static str,
     extension: &'static str,
     comment: (&'static str, &'static str),
     nest: (&'static str, &'static str),
@@ -346,40 +351,80 @@ fn fuzz(language: &Language) {
         .collect();
     let defaults = Config::default();
     let cases = std::env::var_os("PROPTEST_CASES").map_or(4, |_| defaults.cases);
+    let first_seed = match defaults.rng_seed {
+        RngSeed::Random => 1,
+        RngSeed::Fixed(seed) => seed,
+    };
+    let Some(limit) = time_limit() else {
+        run_cases(language, &seeds, &names, cases, first_seed);
+        return;
+    };
+    let start = Instant::now();
+    let mut rounds = 0;
+    while start.elapsed() < limit {
+        run_cases(
+            language,
+            &seeds,
+            &names,
+            CASES_PER_ROUND,
+            first_seed.wrapping_add(rounds),
+        );
+        rounds += 1;
+    }
+    writeln!(
+        std::io::stderr(),
+        "{}: {rounds} rounds of {CASES_PER_ROUND} batches in {} s, first seed {first_seed}",
+        language.extension,
+        start.elapsed().as_secs()
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn time_limit() -> Option<Duration> {
+    let minutes = std::env::var(MINUTES).ok()?;
+    let minutes: u64 = minutes
+        .parse()
+        .unwrap_or_else(|error| panic!("{MINUTES}={minutes}: {error}"));
+    assert!(minutes > 0, "{MINUTES} must be at least 1");
+    Some(Duration::from_secs(minutes * 60))
+}
+
+fn run_cases(language: &Language, seeds: &[&str], names: &[String], cases_per_run: u32, seed: u64) {
     let config = Config {
-        cases: cases.div_ceil(if language.extension == "sql" { 10 } else { 1 }),
-        rng_seed: match defaults.rng_seed {
-            RngSeed::Random => RngSeed::Fixed(1),
-            fixed @ RngSeed::Fixed(_) => fixed,
-        },
+        cases: cases_per_run.div_ceil(if language.extension == "sql" { 10 } else { 1 }),
+        rng_seed: RngSeed::Fixed(seed),
         failure_persistence: None,
         max_shrink_iters: 2000,
-        ..defaults
+        ..Config::default()
     };
     let batch = proptest::collection::vec(case(), 1..=BATCH);
     let outcome = TestRunner::new(config).run(&batch, |cases| {
         let sources: Vec<String> = cases
             .iter()
-            .map(|case| language.build(case, &seeds))
+            .map(|case| language.build(case, seeds))
             .collect();
         match problem(&names[..sources.len()], &sources) {
             Ok(None) => Ok(()),
             Ok(Some((_, message))) | Err(message) => Err(TestCaseError::fail(message)),
         }
     });
+    let again = format!(
+        "again: PROPTEST_CASES={cases_per_run} PROPTEST_RNG_SEED={seed} cargo test --test fuzz_fmt -- --exact {}",
+        language.name
+    );
     let Err(TestError::Fail(reason, cases)) = outcome else {
-        outcome.unwrap_or_else(|error| panic!("{error}"));
+        outcome.unwrap_or_else(|error| panic!("{error}\n{again}"));
         return;
     };
     let sources: Vec<String> = cases
         .iter()
-        .map(|case| language.build(case, &seeds))
+        .map(|case| language.build(case, seeds))
         .collect();
     let failing = sources
         .iter()
         .find(|source| failure(&names[0], source).is_some());
     let Some(source) = failing else {
-        panic!("{reason}\nonly these files together: {sources:?}");
+        panic!("{reason}\nonly these files together: {sources:?}\n{again}");
     };
     let (source, message) = smallest(&names[0], source);
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fuzz");
@@ -387,7 +432,7 @@ fn fuzz(language: &Language) {
     let path = directory.join(format!("found.{}", language.extension));
     std::fs::write(&path, source).unwrap_or_else(|error| panic!("{error}"));
     panic!(
-        "{message}\nsaved as {}, keep it in {SAVED} once it is fixed",
+        "{message}\n{again}\nsaved as {}, keep it in {SAVED} once it is fixed",
         path.display()
     );
 }
@@ -427,6 +472,7 @@ macro_rules! languages {
             #[test]
             fn $name() {
                 fuzz(&Language {
+                    name: stringify!($name),
                     extension: $extension,
                     comment: ($open, $close),
                     nest: ($left, $right),

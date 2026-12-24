@@ -255,15 +255,20 @@ pub enum FormatTrailingComments<'a> {
     // (enclosing_span, preceding_span, following_span_start)
     Node((Span, Span, u32)),
     Comments(&'a [Comment]),
+    TypeOperand(&'a [Comment]),
 }
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        fn format_trailing_comments_impl<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
+        fn format_trailing_comments_impl<'a>(
+            comments: &'a [Comment],
+            tokens: &[u8],
+            f: &mut JsFormatter<'_, 'a>,
+        ) {
             let mut total_lines_before = 0;
             let mut previous_comment = comments
                 .first()
-                .and_then(|first| line_comment_before_semicolon(first.span.start, f));
+                .and_then(|first| line_comment_before_token(first.span.start, tokens, f));
             let starts_on_new_line = previous_comment.is_some();
 
             for comment in comments {
@@ -332,33 +337,27 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
             }
         }
 
-        match self {
-            Self::Node((enclosing_span, preceding_span, following_span_start)) => {
-                let comments = f.context().comments().get_trailing_comments(
+        let (comments, tokens): (_, &[u8]) = match self {
+            Self::Node((enclosing_span, preceding_span, following_span_start)) => (
+                f.context().comments().get_trailing_comments(
                     *enclosing_span,
                     *preceding_span,
                     *following_span_start,
-                );
-
-                if comments.is_empty() {
-                    return;
-                }
-
-                format_trailing_comments_impl(comments, f);
-            }
-            Self::Comments(comments) => {
-                if comments.is_empty() {
-                    return;
-                }
-
-                format_trailing_comments_impl(comments, f);
-            }
+                ),
+                b"|&(",
+            ),
+            Self::Comments(comments) => (*comments, b"|&("),
+            Self::TypeOperand(comments) => (*comments, b"|&()"),
+        };
+        if !comments.is_empty() {
+            format_trailing_comments_impl(comments, tokens, f);
         }
     }
 }
 
-fn line_comment_before_semicolon<'a>(
+fn line_comment_before_token<'a>(
     position: u32,
+    tokens: &[u8],
     f: &JsFormatter<'_, 'a>,
 ) -> Option<&'a Comment> {
     let comment = f.context().comments().printed_comments().last()?;
@@ -366,8 +365,11 @@ fn line_comment_before_semicolon<'a>(
         && !comment.preceded_by_newline()
         && comment.span.end < position
         && !f.comments().has_semicolon_in_place_between(comment.span.end, position)
-        && f.source_text().slice_range(comment.span.end, position).trim() == ";")
-        .then_some(comment)
+        && (f.source_text().slice_range(comment.span.end, position).trim() == ";"
+            || f.source_text().all_bytes_match(comment.span.end, position, |b| {
+                b.is_ascii_whitespace() || tokens.contains(&b)
+            })))
+    .then_some(comment)
 }
 
 /// Formats the dangling comments of `node`.

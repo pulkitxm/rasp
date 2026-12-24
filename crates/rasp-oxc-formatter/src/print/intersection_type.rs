@@ -3,8 +3,16 @@ use oxc_ast::ast::*;
 use oxc_span::GetSpan;
 
 use crate::{
-    ast_nodes::AstNode, format_args, formatter::prelude::*, print::FormatWrite,
-    utils::typescript::is_object_like_type, write,
+    ast_nodes::AstNode,
+    format_args,
+    formatter::{
+        prelude::*,
+        trivia::{FormatLeadingComments, FormatTrailingComments},
+    },
+    parentheses::NeedsParentheses,
+    print::FormatWrite,
+    utils::{typecast::outer_leading_comments_len, typescript::is_object_like_type},
+    write,
 };
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIntersectionType<'a>> {
@@ -40,9 +48,14 @@ fn format_intersection_types<'a>(
         if index == 0 {
             write!(f, item);
         } else {
+            let operand = union_operand(item.as_ref());
+            let start = operand.map_or(item.span().start, |union| union.span.start);
+            if !operator_leads_break && operand.is_some() {
+                write_line_ending_comments(start, f);
+            }
             // If no object is involved, go to the next line if it breaks
             if !(is_prev_object_like || is_object_like)
-                || f.comments().has_leading_own_line_comment(item.span().start)
+                || f.comments().has_leading_own_line_comment(start)
             {
                 if operator_leads_break {
                     // The hoist keeps own-line comments own-line, like binary-like chains.
@@ -50,7 +63,7 @@ fn format_intersection_types<'a>(
                     write!(
                         f,
                         soft_line_indent_or_space(&format_args!(
-                            format_hoisted_leading_comments(item.span()),
+                            format_with(|f| write_hoisted_comments(&item, f)),
                             "&",
                             space(),
                             item
@@ -76,5 +89,53 @@ fn format_intersection_types<'a>(
         }
 
         is_prev_object_like = is_object_like;
+    }
+}
+
+pub fn union_operand<'b, 'a>(ty: &'b TSType<'a>) -> Option<&'b TSUnionType<'a>> {
+    match sole_member(ty) {
+        TSType::TSUnionType(union) => Some(union),
+        _ => None,
+    }
+}
+
+pub fn sole_member<'b, 'a>(mut ty: &'b TSType<'a>) -> &'b TSType<'a> {
+    loop {
+        ty = match ty {
+            TSType::TSUnionType(union) if union.types.len() == 1 => &union.types[0],
+            TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
+                &intersection.types[0]
+            }
+            _ => return ty,
+        };
+    }
+}
+
+fn write_line_ending_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
+    let comments = f.context().comments().comments_before(start);
+    if comments.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
+        return;
+    }
+    let inline_len =
+        comments.iter().position(Comment::preceded_by_newline).unwrap_or(comments.len());
+    let len = comments[..inline_len]
+        .iter()
+        .rposition(|comment| {
+            comment.followed_by_newline() && !f.comments().has_type_cast_tag(comment)
+        })
+        .map_or(0, |index| index + 1);
+    write!(f, [FormatTrailingComments::TypeOperand(&comments[..len])]);
+}
+
+fn write_hoisted_comments<'a>(item: &AstNode<'_, 'a, TSType<'a>>, f: &mut JsFormatter<'_, 'a>) {
+    let start = item.span().start;
+    if !(matches!(item.as_ref(), TSType::TSUnionType(_)) && item.needs_parentheses(f)) {
+        write!(f, [format_hoisted_leading_comments(item.span())]);
+        return;
+    }
+    let comments = f.context().comments().comments_before(start);
+    let outside = &comments[..outer_leading_comments_len(comments, start, true, f)];
+    if outside.iter().any(Comment::followed_by_newline) {
+        write!(f, [FormatLeadingComments::Comments(outside)]);
     }
 }

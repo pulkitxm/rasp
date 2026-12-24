@@ -24,7 +24,7 @@ use crate::{
         },
         semicolon::{
             OptionalSemicolon, assignment_chain_leaf_end,
-            trailing_comments_to_move_behind_semicolon,
+            trailing_comments_to_move_behind_semicolon, write_unprinted_trailing_comments,
         },
     },
     utils::{
@@ -564,8 +564,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
 fn should_group<'a>(class: &AstNode<'_, 'a, Class<'a>>, f: &JsFormatter<'_, 'a>) -> bool {
     let heritage = class.heritage.as_ref();
 
-    if usize::from(heritage.is_some()) + class.implements.len() > 1 {
-        return true;
+    match usize::from(heritage.is_some()) + class.implements.len() {
+        0 => return false,
+        1 => {}
+        _ => return true,
     }
 
     if heritage.is_some_and(|heritage| {
@@ -776,7 +778,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
                 trailing_comments_to_move_behind_semicolon(f, content_end, node_end)
             {
                 format_content_without_comments_after(element, content_end, f);
-                write!(f, [";", FormatTrailingComments::Comments(trailing_comments)]);
+                write!(f, ";");
+                write_unprinted_trailing_comments(trailing_comments, f);
             } else {
                 write!(f, [FormatNodeWithoutTrailingComments(element), ";"]);
             }

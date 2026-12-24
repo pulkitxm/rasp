@@ -389,6 +389,17 @@ impl<'a> Comments<'a> {
         self.comment_run_before_closing_paren(self.comments_after(pos), pos)
     }
 
+    pub(crate) fn closing_paren_after(&self, pos: u32, last: bool) -> Option<u32> {
+        let source_end = u32::try_from(self.source_text.len()).unwrap();
+        gap_segments(self.all_comments_after(pos), pos, source_end)
+            .flat_map(|(from, to)| (from..to).zip(self.source_text.bytes_range(from, to)))
+            .filter(|(_, byte)| !byte.is_ascii_whitespace())
+            .take_while(|(_, byte)| **byte == b')')
+            .map(|(start, _)| start)
+            .take(if last { usize::MAX } else { 1 })
+            .last()
+    }
+
     /// Gets trailing comments for a node based on its context.
     /// Returns comments that should be printed as trailing comments for `preceding_node`.
     ///
@@ -817,7 +828,7 @@ impl Comments<'_> {
         self.has_type_casts && self.has_type_cast_tag(comment)
     }
 
-    fn has_type_cast_tag(&self, comment: &Comment) -> bool {
+    pub fn has_type_cast_tag(&self, comment: &Comment) -> bool {
         const TYPE_PATTERN: &[u8] = b"@type";
         const SATISFIES_PATTERN: &[u8] = b"@satisfies";
 
