@@ -817,6 +817,7 @@ impl Parser {
         {
             ExprKind::Paren(expr)
         } else {
+            self.mark_single(lo, exprs.len());
             ExprKind::Tup(exprs)
         };
         Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))

@@ -10,6 +10,7 @@ pub(crate) struct Marks {
     is_parsed: bool,
     splits: Vec<usize>,
     optional: Vec<usize>,
+    singles: Vec<usize>,
     macros: Vec<Range<usize>>,
 }
 
@@ -22,6 +23,10 @@ impl Marks {
         self.optional.push(at);
     }
 
+    pub(crate) fn single(&mut self, at: usize) {
+        self.singles.push(at);
+    }
+
     pub(crate) fn tokens_of_macro(&mut self, range: Range<usize>) {
         self.macros.push(range);
     }
@@ -29,13 +34,19 @@ impl Marks {
     pub(crate) fn extend(&mut self, other: Self) {
         self.splits.extend(other.splits);
         self.optional.extend(other.optional);
+        self.singles.extend(other.singles);
         self.macros.extend(other.macros);
     }
 
     pub(crate) fn of(mut self, text: &str) -> Self {
         self.base = text.as_ptr().addr();
         self.is_parsed = true;
+        self.singles.sort_unstable();
         self
+    }
+
+    pub(crate) fn is_parsed(&self) -> bool {
+        self.is_parsed
     }
 
     pub(crate) fn knows(&self, token: &str) -> bool {
@@ -52,6 +63,10 @@ impl Marks {
 
     pub(crate) fn is_optional(&self, token: &str) -> bool {
         self.optional.binary_search(&self.offset(token)).is_ok()
+    }
+
+    pub(crate) fn is_single(&self, open: &str) -> bool {
+        self.singles.binary_search(&self.offset(open)).is_ok()
     }
 
     fn offset(&self, token: &str) -> usize {

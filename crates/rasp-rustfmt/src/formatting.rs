@@ -143,15 +143,18 @@ fn format_checked(text: &str, config: &Config) -> Result<String, Error> {
         return Ok(formatted);
     }
     bug::start(text.len().max(formatted.len()));
-    bug::guard(|| {
+    let changed = bug::guard(|| {
         changed_token(
             SnippetProvider::new(text).entire_snippet(),
             &formatted,
             config,
         )
     })
-    .map_err(|bug| Error::from(bug.to_string()))?
-    .map_or(Ok(formatted), |token| {
+    .map_err(|bug| Error::from(bug.to_string()))?;
+    if let Some(reason) = bug::stopped() {
+        return Err(reason.into());
+    }
+    changed.map_or(Ok(formatted), |token| {
         let token: String = token
             .lines()
             .next()

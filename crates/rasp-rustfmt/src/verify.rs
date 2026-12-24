@@ -1,5 +1,6 @@
 /*! Written for rasp, not ported. MIT OR Apache-2.0, see `NOTICE`. */
 
+use crate::bug;
 use crate::count::Count;
 use std::borrow::Cow;
 
@@ -26,6 +27,7 @@ pub(crate) enum Node<'a> {
 use Node::{Group, Leaf};
 
 const MAX_NESTING: usize = 1 << 12;
+const WORK_PER_NODE: usize = 1 << 4;
 
 pub(crate) struct Source<'a> {
     pub(crate) nodes: Vec<Node<'a>>,
@@ -46,7 +48,7 @@ struct Comment<'a> {
     starts_line: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "every option allows one kind of change"
@@ -63,6 +65,13 @@ struct Allowed {
     imports: bool,
     loop_semicolons: bool,
     tries: bool,
+    fields: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Rules<'r> {
+    marks: &'r Marks,
+    allowed: Allowed,
 }
 
 impl Allowed {
@@ -81,6 +90,7 @@ impl Allowed {
             imports: config.imports_granularity() != ImportGranularity::Preserve,
             loop_semicolons: config.style_edition() >= StyleEdition::Edition2027,
             tries: config.use_try_shorthand(),
+            fields: config.use_field_init_shorthand(),
         }
     }
 }
@@ -128,8 +138,9 @@ fn difference(
     let exact = first_difference(&exact_tokens(&before), &exact_tokens(&after));
     let unknown = Marks::default();
     let [before_marks, after_marks] = marks.map_or([&unknown; 2], <[Marks; 2]>::each_ref);
-    let before_tokens = normal_tokens(before.nodes, before_marks);
-    let after_tokens = normal_tokens(after.nodes, after_marks);
+    let rules = |marks| Rules { marks, allowed };
+    let before_tokens = normal_tokens(before.nodes, rules(before_marks));
+    let after_tokens = normal_tokens(after.nodes, rules(after_marks));
     first_difference(&before_tokens, &after_tokens)
         .or_else(|| {
             let joins = Joins::new(before_text, &before_tokens);
@@ -167,7 +178,15 @@ pub(crate) fn digest(code: &str) -> Option<String> {
     let source = read_whole(code)?;
     let mut parts = vec![prose(&[source.comment_texts()])];
     parts.extend(exact_tokens(&source).into_iter().map(str::to_owned));
-    let tokens = normal_tokens(source.nodes, &Marks::default());
+    let rules = Rules {
+        marks: &Marks::default(),
+        allowed: Allowed {
+            imports: true,
+            fields: true,
+            ..Allowed::default()
+        },
+    };
+    let tokens = normal_tokens(source.nodes, rules);
     parts.extend(Joins::new(code, &tokens).operators());
     Some(format!("{}\n{}", tokens.join(" "), parts.join(" ")))
 }
@@ -451,9 +470,9 @@ fn first_difference<T: AsRef<str> + PartialEq>(before: &[T], after: &[T]) -> Opt
     Some(changed.as_ref().to_owned())
 }
 
-fn normal_tokens<'a>(nodes: Vec<Node<'a>>, marks: &Marks) -> Vec<&'a str> {
+fn normal_tokens<'a>(nodes: Vec<Node<'a>>, rules: Rules<'_>) -> Vec<&'a str> {
     let mut tokens = Vec::new();
-    flatten(&normalize(nodes, Place::Other, marks), &mut tokens);
+    flatten(&normalize(nodes, Place::Other, rules), &mut tokens);
     tokens
 }
 
@@ -921,8 +940,9 @@ fn comment_lines(text: &str) -> impl Iterator<Item = String> + '_ {
     text.lines()
         .flat_map(|line| line.split("//"))
         .filter_map(|line| {
-            let words: String = line.split_whitespace().collect();
-            let words = words.trim_matches(['/', '*', '!']);
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let words = words.join(" ");
+            let words = words.trim_matches(['/', '*', '!', ' ']);
             (!words.is_empty()).then(|| words.to_owned())
         })
         .chain(marker(text))
@@ -959,8 +979,9 @@ pub(crate) fn is_word(node: &Node<'_>) -> bool {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
-    Tuple,
+    Tuple { is_single: Option<bool> },
     MacroArms,
+    MacroCall,
     Fields,
     Other,
 }
@@ -969,12 +990,15 @@ enum Place {
     clippy::too_many_lines,
     reason = "every kind of token is handled in one place"
 )]
-fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<'a>> {
-    let may_be_tuple = place == Place::Tuple;
+fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, rules: Rules<'_>) -> Vec<Node<'a>> {
+    let marks = rules.marks;
+    let is_call = place == Place::MacroCall;
     let mut nodes = nodes;
-    nodes.dedup_by(|node, previous| *node == Leaf(";") && previous == node);
-    let nodes = sort_items(&nodes);
-    let has_arms = nodes.windows(2).any(|pair| pair == [Leaf("="), Leaf(">")]);
+    if !is_call {
+        nodes.dedup_by(|node, previous| *node == Leaf(";") && previous == node);
+    }
+    let nodes = sort_items(&nodes, rules);
+    let has_arms = !is_call && nodes.windows(2).any(|pair| pair == [Leaf("="), Leaf(">")]);
     let mut out: Vec<Node<'a>> = Vec::with_capacity(nodes.len());
     let mut leaves_block = false;
     let mut opened = 0_usize;
@@ -984,6 +1008,8 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<
     let mut previous: Option<Node<'a>> = None;
     let mut pipes = 0_usize;
     let mut after_operator = false;
+    let mut angles = 0_usize;
+    let mut has_outer_comma = false;
     while let Some(node) = nodes.next() {
         if matches!(node, Leaf(token @ ("|" | "+")) if marks.is_optional(token)) {
             continue;
@@ -996,6 +1022,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<
         };
         if let Leaf(text) = node {
             header.word(text, previous.as_ref(), next, after_arrow);
+            angles = angles_after(text, previous.as_ref(), angles, marks);
         }
         match node {
             Leaf(",") => {
@@ -1004,10 +1031,12 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<
                     || is_leaf(next, "|") && pipes & 1 == 1
                     || is_group(next, "{") && has_where(&out)
                     || next.is_none() && out == [Leaf("."), Leaf(".")];
-                if !(has_arms
-                    || ends_list
-                    || next.is_none() && (!may_be_tuple || out.contains(&node)))
-                {
+                has_outer_comma |= next.is_some() && angles == 0 && pipes & 1 == 0;
+                let is_kept = match place {
+                    Place::Tuple { is_single } => is_single.unwrap_or(!has_outer_comma),
+                    _ => false,
+                };
+                if !(has_arms || ends_list || next.is_none() && !is_kept) {
                     out.push(node);
                 }
             }
@@ -1016,7 +1045,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<
                     || after_loop && matches!(out.last(), Some(Group("{", _)));
                 leaves_block = false;
                 header = LoopHeader::default();
-                if !(redundant || matches!(previous, None | Some(Leaf(";")))) {
+                if is_call || !(redundant || matches!(previous, None | Some(Leaf(";")))) {
                     out.push(node);
                 }
             }
@@ -1060,7 +1089,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<
             Leaf(text) => {
                 match text {
                     "return" | "break" | "continue" => {
-                        leaves_block = true;
+                        leaves_block = matches!(previous, None | Some(Leaf(";") | Group(..)));
                         opened = 0;
                     }
                     "<" => opened = opened.plus(1),
@@ -1082,7 +1111,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<
                 out.push(node);
             }
             Group(_, inner) if place == Place::MacroArms && after_arrow => {
-                out.push(Group("{", normalize(inner, Place::Other, marks)));
+                out.push(Group("{", normalize(inner, Place::Other, rules)));
             }
             Group(open, inner) => {
                 if open == "{" {
@@ -1091,15 +1120,42 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<
                             && is_leaf(next, ";")
                             && may_break_with_value(&inner));
                 }
-                push_group(&mut out, open, inner, [previous.as_ref(), next], marks);
+                let around = Around {
+                    previous: previous.as_ref(),
+                    next,
+                    closes_closure: is_leaf(previous.as_ref(), "|")
+                        && pipes & 1 == 0
+                        && !after_operator,
+                };
+                push_group(&mut out, open, inner, around, rules);
             }
         }
-        if place == Place::Fields {
+        if place == Place::Fields && rules.allowed.fields {
             shorten_field(&mut out, next_ends_field(nodes.peek()));
         }
         previous = Some(raw);
     }
     out
+}
+
+fn angles_after(text: &str, previous: Option<&Node<'_>>, angles: usize, marks: &Marks) -> usize {
+    match text {
+        "<" if angles > 0
+            || !marks.is_parsed()
+            || matches!(previous, None | Some(Leaf("::" | "," | "&"))) =>
+        {
+            angles.plus(1)
+        }
+        ">" if !matches!(previous, Some(Leaf("-" | "="))) => angles.saturating_sub(1),
+        _ => angles,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Around<'n, 'a> {
+    previous: Option<&'n Node<'a>>,
+    next: Option<&'n Node<'a>>,
+    closes_closure: bool,
 }
 
 fn next_ends_field(next: Option<&Node<'_>>) -> bool {
@@ -1117,14 +1173,8 @@ fn shorten_field(out: &mut Vec<Node<'_>>, ends: bool) {
     }
 }
 
-fn push_group<'a>(
-    out: &mut Vec<Node<'a>>,
-    open: &'a str,
-    inner: Vec<Node<'a>>,
-    [previous, next]: [Option<&Node<'a>>; 2],
-    marks: &Marks,
-) {
-    let is_call = match previous {
+fn is_call(out: &[Node<'_>], previous: Option<&Node<'_>>) -> bool {
+    match previous {
         Some(Leaf(text)) => {
             matches!(*text, "!" | "?" | "fn")
                 || *text == ">" && !out.ends_with(&[Leaf("="), Leaf(">")])
@@ -1150,24 +1200,47 @@ fn push_group<'a>(
         }
         Some(Group(open, _)) => *open != "{",
         None => false,
-    };
-    let place = if matches!(
-        out.as_slice(),
+    }
+}
+
+fn place_of(out: &[Node<'_>], open: &str, is_call: bool, marks: &Marks) -> Place {
+    if matches!(
+        out,
         [.., Leaf("macro_rules"), Leaf("!"), Leaf(_)] | [.., Leaf("macro"), Leaf(_)]
     ) {
         Place::MacroArms
+    } else if matches!(out, [.., name, Leaf("!")] if names_macro(name)) {
+        Place::MacroCall
     } else if open == "(" && !is_call {
-        Place::Tuple
+        Place::Tuple {
+            is_single: marks.knows(open).then(|| marks.is_single(open)),
+        }
     } else if open == "{" {
         Place::Fields
     } else {
         Place::Other
-    };
+    }
+}
+
+fn push_group<'a>(
+    out: &mut Vec<Node<'a>>,
+    open: &'a str,
+    inner: Vec<Node<'a>>,
+    around: Around<'_, 'a>,
+    rules: Rules<'_>,
+) {
+    let Around {
+        previous,
+        next,
+        closes_closure,
+    } = around;
+    let is_call = is_call(out, previous);
+    let place = place_of(out, open, is_call, rules.marks);
     let binds_weaker = open == "("
         && matches!(out.as_slice(), [.., Leaf("try" | "r#try"), Leaf("!")])
         && binds_weaker_than_try(&inner);
     let closures = closures_in(&inner);
-    let inner = normalize(inner, place, marks);
+    let inner = normalize(inner, place, rules);
     match open {
         "(" if inner.is_empty() && out.ends_with(&[Leaf("-"), Leaf(">")]) => {
             out.truncate(out.len().minus(2));
@@ -1219,7 +1292,7 @@ fn push_group<'a>(
                     .filter(|node| !matches!(node, Leaf("=" | ">"))),
             );
         }
-        "{" if is_value_position(out) && !is_one_of(next, &[".", "?"]) && unwraps(&inner) => {
+        "{" if ends_value(out, closes_closure, next) && unwraps(&inner) => {
             let is_arm = out.last() == Some(&Leaf(">"));
             let mut body = inner;
             let mut depth = 0;
@@ -1274,11 +1347,23 @@ fn has_where(out: &[Node<'_>]) -> bool {
 }
 
 fn unwraps(block: &[Node<'_>]) -> bool {
-    !block.is_empty() && !block.contains(&Leaf(";"))
+    !matches!(block.first(), None | Some(Leaf("#"))) && !block.contains(&Leaf(";"))
 }
 
-fn is_value_position(out: &[Node<'_>]) -> bool {
-    out.ends_with(&[Leaf("="), Leaf(">")]) || out.ends_with(&[Leaf("|")])
+fn names_macro(name: &Node<'_>) -> bool {
+    is_word(name)
+        && !matches!(
+            name,
+            Leaf("return" | "in" | "match" | "if" | "while" | "break" | "else" | "yield")
+        )
+}
+
+fn ends_value(out: &[Node<'_>], closes_closure: bool, next: Option<&Node<'_>>) -> bool {
+    if closes_closure {
+        next.is_none() || is_one_of(next, &[",", ";"])
+    } else {
+        out.ends_with(&[Leaf("="), Leaf(">")]) && !is_one_of(next, &[".", "?"])
+    }
 }
 
 fn is_operator(node: &Node<'_>) -> bool {
@@ -1477,7 +1562,7 @@ fn push_brackets<'a>(out: &mut Vec<Node<'a>>, inner: Vec<Node<'a>>) {
     out.push(Group("[", inner));
 }
 
-fn sort_items<'a>(nodes: &[Node<'a>]) -> Vec<Node<'a>> {
+fn sort_items<'a>(nodes: &[Node<'a>], rules: Rules<'_>) -> Vec<Node<'a>> {
     let mut out = Vec::with_capacity(nodes.len());
     let mut run: Vec<Vec<Node<'a>>> = Vec::new();
     let mut rest = nodes;
@@ -1485,11 +1570,11 @@ fn sort_items<'a>(nodes: &[Node<'a>]) -> Vec<Node<'a>> {
     while let Some(first) = rest.first() {
         if starts_item && let Some(length) = sortable_item(rest) {
             let (item, tail) = rest.split_at(length);
-            expand_item(item, &mut run);
+            expand_item(item, &mut run, rules);
             rest = tail;
             continue;
         }
-        flush(&mut run, &mut out);
+        flush(&mut run, &mut out, rules);
         let length = if starts_item {
             prefix_length(rest).max(1)
         } else {
@@ -1500,13 +1585,15 @@ fn sort_items<'a>(nodes: &[Node<'a>]) -> Vec<Node<'a>> {
         out.extend(prefix.iter().cloned());
         rest = tail;
     }
-    flush(&mut run, &mut out);
+    flush(&mut run, &mut out, rules);
     out
 }
 
-fn flush<'a>(run: &mut Vec<Vec<Node<'a>>>, out: &mut Vec<Node<'a>>) {
+fn flush<'a>(run: &mut Vec<Vec<Node<'a>>>, out: &mut Vec<Node<'a>>, rules: Rules<'_>) {
     run.sort_by_cached_key(|item| format!("{item:?}"));
-    run.dedup();
+    if rules.allowed.imports {
+        run.dedup();
+    }
     for item in run.drain(..) {
         out.extend(item);
         out.push(Leaf(";"));
@@ -1555,28 +1642,41 @@ fn applies_macro_use(attribute: &[Node<'_>]) -> bool {
     }
 }
 
-fn expand_item<'a>(nodes: &[Node<'a>], run: &mut Vec<Vec<Node<'a>>>) {
+fn expand_item<'a>(nodes: &[Node<'a>], run: &mut Vec<Vec<Node<'a>>>, rules: Rules<'_>) {
     let nodes = nodes.strip_suffix(&[Leaf(";")]).unwrap_or(nodes);
     let (prefix, item) = nodes.split_at(prefix_length(nodes));
-    let prefix = normalize(prefix.to_vec(), Place::Other, &Marks::default());
+    let prefix = normalize(prefix.to_vec(), Place::Other, rules);
     if let [Leaf("use"), tree @ ..] = item {
         let mut path = prefix;
         path.push(Leaf("use"));
-        expand_tree(path, tree, run);
+        let mut leaves = Vec::new();
+        expand_tree(path, tree, &mut leaves, rules.allowed);
+        leaves.sort_by_cached_key(|item| format!("{item:?}"));
+        leaves.dedup();
+        run.append(&mut leaves);
     } else {
         run.push(prefix.into_iter().chain(item.iter().cloned()).collect());
     }
 }
 
-fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec<Node<'a>>>) {
+fn expand_tree<'a>(
+    mut path: Vec<Node<'a>>,
+    tree: &[Node<'a>],
+    run: &mut Vec<Vec<Node<'a>>>,
+    allowed: Allowed,
+) {
+    if !bug::enter_text(path.len().times(WORK_PER_NODE)) {
+        return;
+    }
+    let is_listed = path.last() == Some(&Leaf("::"));
     let is_root = path.last() == Some(&Leaf("use")) && current_edition() == Edition::Edition2015;
     match tree {
-        [Leaf("::"), tree @ ..] if is_root => expand_tree(path, tree, run),
+        [Leaf("::"), tree @ ..] if is_root => expand_tree(path, tree, run, allowed),
         [segments @ .., Group("{", trees)] => {
             path.extend(segments.iter().cloned());
             for tree in trees.split(|node| *node == Leaf(",")) {
                 if !tree.is_empty() {
-                    expand_tree(path.clone(), tree, run);
+                    expand_tree(path.clone(), tree, run, allowed);
                 }
             }
         }
@@ -1605,6 +1705,10 @@ fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec
         ] => {
             path.extend(segments.iter().cloned());
             path.extend([Leaf("$"), Leaf("crate")]);
+            run.push(path);
+        }
+        [Leaf("self")] if is_listed && !allowed.imports => {
+            path.push(Leaf("self"));
             run.push(path);
         }
         _ => {
@@ -1728,6 +1832,34 @@ mod tests {
                 "macro_rules! m { ($n:ident) => { macro_rules! $n { (a,) => {} } } }",
                 "macro_rules! m { ($n:ident) => { macro_rules! $n { (a) => {} } } }",
             ),
+        ]);
+    }
+
+    #[test]
+    fn a_change_that_only_looks_harmless_is_noticed() {
+        assert_noticed(&[
+            ("fn f() { (a::<b, c>(),) }", "fn f() { (a::<b, c>()) }"),
+            ("fn f() { (|a, b| c,) }", "fn f() { (|a, b| c) }"),
+            ("fn f(a: (A<B, C>,)) {}", "fn f(a: (A<B, C>)) {}"),
+            (
+                "fn f() { let (A::<B, C>(..),) = x; }",
+                "fn f() { let (A::<B, C>(..)) = x; }",
+            ),
+            ("fn f() { (a(b, c),) }", "fn f() { (a(b, c)) }"),
+            ("m!((a::<b, c>(),));", "m!((a::<b, c>()));"),
+            ("fn f() { a | { b } + c }", "fn f() { a | b + c }"),
+            ("fn f() { |a| { b } + c }", "fn f() { |a| b + c }"),
+            ("fn f() { |a| { #[d] b } }", "fn f() { |a| #[d] b }"),
+            ("fn f() { || return a; }", "fn f() { || return a }"),
+            ("use a::{self};", "use a;"),
+            ("use a;\nuse a;", "use a;"),
+            ("mod a;\nmod a;", "mod a;"),
+            ("fn f() { S { a: a } }", "fn f() { S { a } }"),
+            ("m!(a;; b);", "m!(a; b);"),
+            ("m!(; a);", "m!(a);"),
+            ("m! { a => b, c => d }", "m! { a => b c => d }"),
+            ("m! { a: a }", "m! { a }"),
+            ("// a b\nfn f() {}", "// ab\nfn f() {}"),
         ]);
     }
 
@@ -1891,6 +2023,24 @@ mod tests {
                 "fn f() { vec![& &a, |a||b||c|a] }",
                 "fn f() { vec![&&a, |a| |b| |c| a] }",
             ),
+        ]);
+    }
+
+    #[test]
+    fn a_list_that_is_not_a_tuple_may_lose_its_comma() {
+        assert_not_noticed(&[
+            ("fn f() { (a, b,) }", "fn f() { (a, b) }"),
+            ("fn f(a: (A, B,)) {}", "fn f(a: (A, B)) {}"),
+            ("fn f() { let (a, b,) = x; }", "fn f() { let (a, b) = x; }"),
+            (
+                "fn f() { let (a, ..,) = x; }",
+                "fn f() { let (a, ..) = x; }",
+            ),
+            ("fn f() { let (..,) = x; }", "fn f() { let (..) = x; }"),
+            ("fn f() { (a < b, c > d,) }", "fn f() { (a < b, c > d) }"),
+            ("m!((a < b, c,));", "m!((a < b, c));"),
+            ("fn f() { a((b,),) }", "fn f() { a((b,)) }"),
+            ("use a::{b, b};", "use a::{b};"),
         ]);
     }
 

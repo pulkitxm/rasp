@@ -212,6 +212,7 @@ impl Parser {
 
     fn parse_paren_start_ty(&mut self, lo: Span, allow_plus: AllowPlus) -> PResult<TyKind> {
         let mut trailing_plus = false;
+        let open = self.token.span;
         let (mut tys, trailing) = self.parse_paren_comma_seq(|this| {
             let ty = this.parse_ty()?;
             trailing_plus = this.prev_token.kind == token::Plus;
@@ -219,6 +220,7 @@ impl Parser {
         })?;
 
         if tys.len() != 1 || trailing == Trailing::Yes {
+            self.mark_single(open, tys.len());
             return Ok(TyKind::Tup(tys));
         }
         let Some(ty) = tys.pop() else {

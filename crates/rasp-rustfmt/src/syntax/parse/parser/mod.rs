@@ -284,6 +284,12 @@ impl Parser {
         }
     }
 
+    fn mark_single(&mut self, open: Span, length: usize) {
+        if length == 1 {
+            self.marks.single(open.lo().to_usize());
+        }
+    }
+
     fn expect_and(&mut self) -> PResult<()> {
         if self.break_and_eat(token::And) {
             Ok(())

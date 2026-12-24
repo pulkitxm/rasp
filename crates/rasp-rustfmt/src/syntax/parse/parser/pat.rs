@@ -187,12 +187,16 @@ impl Parser {
     }
 
     fn parse_pat_tuple_or_parens(&mut self) -> PResult<PatKind> {
+        let lo = self.token.span;
         let (mut fields, trailing) = self.parse_paren_comma_seq(Self::parse_pat_allow_top_guard)?;
         let is_paren =
             trailing == Trailing::No && matches!(fields.as_slice(), [pat] if !pat.is_rest());
         if is_paren && let Some(pat) = fields.pop() {
             Ok(PatKind::Paren(Box::new(pat)))
         } else {
+            if trailing == Trailing::Yes {
+                self.mark_single(lo, fields.len());
+            }
             Ok(PatKind::Tuple(fields))
         }
     }
