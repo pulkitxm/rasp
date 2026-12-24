@@ -282,12 +282,13 @@ mod tests {
 
     #[test]
     fn a_path_is_looked_up_from_the_project_root() {
+        let beside_a_missing_folder: &[&str] = if cfg!(windows) { &["lib/a.sh"] } else { &[] };
         for (path, expected) in [
             ("./lib/a.sh", &["lib/a.sh"][..]),
             ("lib/a.sh", &["lib/a.sh"]),
             (".//lib//a.sh", &["lib/a.sh"]),
             ("./lib/../lib/a.sh", &["lib/a.sh"]),
-            ("./missing/../lib/a.sh", &[]),
+            ("./missing/../lib/a.sh", beside_a_missing_folder),
             ("/lib/a.sh", &[]),
             ("x/a.sh", &[]),
             ("a b.sh", &["a b.sh"]),

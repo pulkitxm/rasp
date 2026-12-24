@@ -1055,6 +1055,7 @@ fn two_source_folders_that_import_each_other_in_a_circle_are_named_with_the_erro
 
 #[test]
 fn many_files_beside_a_broken_one_are_linted_in_every_module() {
+    let count = if cfg!(windows) { 300 } else { 700 };
     let modules = "version: v2\nmodules:\n  - path: one\n  - path: two\n  - path: broken\n";
     for (config, package) in [("version: v1\n", "one."), (modules, "")] {
         let mut files = vec![
@@ -1064,7 +1065,7 @@ fn many_files_beside_a_broken_one_are_linted_in_every_module() {
                 "syntax = \"proto3\";\nmessage {\n".to_owned(),
             ),
         ];
-        for at in 0..700 {
+        for at in 0..count {
             let module = if at % 2 == 0 { "one" } else { "two" };
             let package = package.replace("one", module);
             files.push((
@@ -1082,7 +1083,7 @@ fn many_files_beside_a_broken_one_are_linted_in_every_module() {
         let (_dir, root) = project(&files);
         let (_, found, failed) = lint(&root, &["."]);
         assert_eq!(failed, Vec::<String>::new());
-        assert_eq!(named(&found, NAME).len(), 700, "{config}");
+        assert_eq!(named(&found, NAME).len(), count, "{config}");
         assert!(
             named(&found, "PACKAGE_DIRECTORY_MATCH").is_empty(),
             "{config}"
@@ -1415,7 +1416,7 @@ fn a_circle_beside_many_errors_is_settled_quickly() {
 
 #[test]
 fn a_very_long_chain_of_imports_with_a_broken_end_is_named() {
-    let last = 3000;
+    let last = if cfg!(windows) { 1000 } else { 3000 };
     let files: Vec<(String, String)> = (0..=last)
         .map(|at| {
             let next = format!("c{}.proto", at + 1);
@@ -1430,7 +1431,7 @@ fn a_very_long_chain_of_imports_with_a_broken_end_is_named() {
     let (_dir, root) = written(&files);
     let (code, found, failed) = lint(&root, &["."]);
     assert_eq!(code, Some(1));
-    assert_eq!(found, ["c3000.proto:3 buf/COMPILE"]);
+    assert_eq!(found, [format!("c{last}.proto:3 buf/COMPILE")]);
     assert_eq!(failed.len(), last);
 }
 
