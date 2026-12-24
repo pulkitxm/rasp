@@ -1416,14 +1416,21 @@ issue = 794
 repo = "microsoft/PowerToys"
 class = "tool failure"
 command = "lint"
-reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs more than the limit of 120 s"
+reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs about the limit of 120 s"
 issue = 794
 
 [[known]]
 repo = "microsoft/PowerToys"
 class = "tool failure"
 command = "lint (second run)"
-reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs more than the limit of 120 s"
+reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs about the limit of 120 s"
+issue = 794
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "nondeterministic"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, so one run can report it and the next can name it as unchecked"
 issue = 794
 
 [[known]]
