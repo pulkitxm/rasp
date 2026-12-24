@@ -1067,6 +1067,73 @@ fn crates_that_need_a_download_are_named_and_the_other_workspaces_are_linted() {
     assert_eq!(report.code, Some(1));
 }
 
+const RETURNS: &str = "pub fn one() -> u8 {\n    return 1;\n}\n";
+const RETURNED: &str = "pub fn one() -> u8 {\n    1\n}\n";
+
+fn good_and_stuck() -> Project {
+    Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"good\", \"stuck\"]\nresolver = \"2\"\n",
+        ),
+        ("good/Cargo.toml", &package("good", "")),
+        ("good/src/lib.rs", RETURNS),
+        ("stuck/Cargo.toml", &package("stuck", "")),
+        (
+            "stuck/build.rs",
+            "fn main() {\n    std::process::exit(1);\n}\n",
+        ),
+        ("stuck/src/lib.rs", "pub fn two() {}\n"),
+    ])
+}
+
+#[test]
+fn a_crate_that_never_built_does_not_take_back_the_fixes_of_another() {
+    for path in ["good", "."] {
+        let project = good_and_stuck();
+        let report = project.lint_paths(&["--fix", path], &[]);
+        let text = std::fs::read_to_string(project.root().join("good/src/lib.rs")).unwrap();
+        assert_eq!(text, RETURNED, "{path}: {}", report.stderr);
+        let told = report.failed.iter().any(|told| told.contains("stuck"));
+        assert_eq!(told, path == ".", "{path}: {:?}", report.failed);
+        assert_eq!(
+            report.code,
+            Some(i32::from(told)),
+            "{path}: {}",
+            report.stderr
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fix_is_taken_back_when_clippy_stops_checking_its_crate() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let project = good_and_stuck();
+    let tools = empty();
+    let cargo = tools.path().join("cargo.sh");
+    let runs = tools.path().join("runs");
+    let script = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" clippy \"*) ;; *) exec cargo \"$@\" ;; esac\necho >> '{0}'\n[ \"$(wc -l < '{0}')\" -eq 2 ] && exit 101\nexec cargo \"$@\"\n",
+        runs.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let report = project.lint_paths(&["--fix", "."], &[("RASP_CARGO", &cargo)]);
+    let text = std::fs::read_to_string(project.root().join("good/src/lib.rs")).unwrap();
+    assert_eq!(text, RETURNS, "{}", report.stderr);
+    assert!(
+        report
+            .rules
+            .iter()
+            .any(|rule| rule.ends_with("needless_return")),
+        "{:?}",
+        report.rules
+    );
+    assert_ne!(report.code, Some(0), "{}", report.stderr);
+}
+
 #[test]
 fn crates_behind_one_that_does_not_build_are_named_next_to_the_findings() {
     let project = Project::new(&[
