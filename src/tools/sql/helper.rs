@@ -73,11 +73,23 @@ const PAUSES: [Duration; 3] = [
     Duration::from_millis(200),
 ];
 
+enum NotStarted {
+    Failed(String),
+    Hung(String),
+}
+
+impl NotStarted {
+    fn reason(self) -> String {
+        let (Self::Failed(reason) | Self::Hung(reason)) = self;
+        reason
+    }
+}
+
 impl Helper {
-    fn start(threads: usize) -> Result<Self, String> {
+    fn start(threads: usize) -> Result<Self, NotStarted> {
         let mut started = Self::start_once(threads);
         for pause in PAUSES {
-            if started.is_ok() {
+            if !matches!(started, Err(NotStarted::Failed(_))) {
                 break;
             }
             std::thread::sleep(pause);
@@ -86,9 +98,9 @@ impl Helper {
         started
     }
 
-    fn start_once(threads: usize) -> Result<Self, String> {
+    fn start_once(threads: usize) -> Result<Self, NotStarted> {
         static STARTING: Mutex<()> = Mutex::new(());
-        let told = |error: std::io::Error| error.to_string();
+        let told = |error: std::io::Error| NotStarted::Failed(error.to_string());
         let one_at_a_time = lock(&STARTING);
         let open = Arc::new(Mutex::new(Open::new(threads)));
         let questions = Arc::clone(&open);
@@ -123,9 +135,9 @@ impl Helper {
                     warm: Mutex::new(BTreeSet::new()),
                 });
             }
-            Ok(Ok(_)) => "its process gave no answer".to_owned(),
+            Ok(Ok(_)) => NotStarted::Failed("its process gave no answer".to_owned()),
             Ok(Err(error)) => told(error),
-            Err(stopped) => stopped.to_string(),
+            Err(stopped) => NotStarted::Hung(stopped.to_string()),
         };
         drop(served.end());
         Err(reason)
@@ -246,9 +258,16 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared::None);
 pub(super) fn shared() -> Result<Arc<Helper>, String> {
     let mut shared = lock(&SHARED);
     if matches!(*shared, Shared::None) {
-        *shared = match Helper::start(crate::fmt::worker_threads()) {
+        let threads = crate::fmt::worker_threads();
+        let started = Helper::start(threads).or_else(|_| {
+            let place = Place::wait_for(1);
+            let started = Helper::start(threads);
+            drop(place);
+            started
+        });
+        *shared = match started {
             Ok(helper) => Shared::Runs(Arc::new(helper)),
-            Err(reason) => Shared::CannotStart(reason),
+            Err(error) => Shared::CannotStart(error.reason()),
         };
     }
     match &*shared {
@@ -286,8 +305,7 @@ struct Place {
 }
 
 impl Place {
-    fn wait_for() -> Self {
-        let most = most_alone();
+    fn wait_for(most: usize) -> Self {
         let mut alone = ONE_LESS
             .wait_while(lock(&ALONE), |alone| alone.running >= most)
             .unwrap_or_else(PoisonError::into_inner);
@@ -301,7 +319,7 @@ impl Place {
 impl Drop for Place {
     fn drop(&mut self) {
         lock(&ALONE).running -= 1;
-        ONE_LESS.notify_one();
+        ONE_LESS.notify_all();
     }
 }
 
@@ -323,8 +341,14 @@ pub(super) fn ask_alone(
     request: &Request,
     limits: Limits,
 ) -> Result<(Outcome, std::io::Result<ExitStatus>), String> {
-    let place = Place::wait_for();
-    let helper = Helper::start(place.threads)?;
+    let mut place = Place::wait_for(most_alone());
+    let mut started = Helper::start(place.threads);
+    if started.is_err() {
+        drop(place);
+        place = Place::wait_for(1);
+        started = Helper::start(place.threads);
+    }
+    let helper = started.map_err(NotStarted::reason)?;
     let outcome = helper.ask(request, limits);
     let ended = helper.end();
     drop(place);

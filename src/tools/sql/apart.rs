@@ -245,26 +245,30 @@ pub(crate) fn serve() -> ExitCode {
 }
 
 fn answer_all() -> Result<(), Error> {
+    let (requests, waiting) = mpsc::channel();
+    let waiting = Arc::new(Mutex::new(waiting));
+    let start_a_worker = || {
+        let waiting = Arc::clone(&waiting);
+        let worker = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
+        worker.spawn(move || answer_each(&waiting)).map(drop)
+    };
+    start_a_worker()?;
     let mut out = std::io::stdout();
     out.write_all(READY.as_bytes())?;
     out.flush()?;
-    let (requests, waiting) = mpsc::channel();
-    let waiting = Arc::new(Mutex::new(waiting));
-    let (mut workers, mut most) = (0, crate::fmt::worker_threads());
+    let (mut asked_before, mut workers) = (0, 1);
+    let mut most = crate::fmt::worker_threads();
     for line in std::io::stdin().lock().lines() {
         let asked = serde_json::from_str(&line?)?;
-        if workers < most {
-            let waiting = Arc::clone(&waiting);
-            let worker = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
-            match worker.spawn(move || answer_each(&waiting)) {
-                Ok(_) => workers += 1,
-                Err(error) if workers == 0 => return Err(error),
-                Err(_) => {
-                    most = workers;
-                    send(&Answer::Workers(most))?;
-                }
+        if workers < most && asked_before >= workers {
+            if start_a_worker().is_ok() {
+                workers += 1;
+            } else {
+                most = workers;
+                send(&Answer::Workers(most))?;
             }
         }
+        asked_before += 1;
         requests.send(asked).map_err(Error::other)?;
     }
     Ok(())
