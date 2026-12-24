@@ -50,6 +50,11 @@ fn a_tool_that_cannot_start_does_not_stop_the_others() {
     assert!(output.status.success(), "{said}");
     assert_eq!(said.matches(reason).count(), 1, "{said}");
 
+    for name in ["a.sh", "b.sh"] {
+        fs::write(project.join(name), "echo   1\n").unwrap();
+    }
+    script(&root.join("shfmt"), "#!/nonexistent/loader\n");
+    let env = [("RASP_SHFMT", root.join("shfmt"))];
     let (output, said) = rasp(root, &["fmt"], &env);
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(said.contains(reason), "{said}");
