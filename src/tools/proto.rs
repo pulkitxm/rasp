@@ -322,16 +322,21 @@ struct ModuleSettings {
 impl Settings {
     fn leaves_out(&self, path: &str) -> bool {
         let holds = |folders: &[String]| folders.iter().any(|folder| is_below(path, folder));
-        let is_ignored =
-            |lint: Option<&Ignored>| lint.is_some_and(|lint| holds(lint.ignore.as_slice()));
+        let is_ignored = |module: &str, lint: Option<&Ignored>| {
+            lint.is_some_and(|lint| {
+                lint.ignore
+                    .iter()
+                    .any(|folder| is_below(path, folder) && is_below(folder, module))
+            })
+        };
         if self.version == "v1" {
-            return holds(&self.build.excludes) || is_ignored(self.lint.as_ref());
+            return holds(&self.build.excludes) || is_ignored(".", self.lint.as_ref());
         }
         if self.version != "v2" {
             return false;
         }
         if self.modules.is_empty() {
-            return is_ignored(self.lint.as_ref());
+            return is_ignored(".", self.lint.as_ref());
         }
         self.modules
             .iter()
@@ -339,12 +344,13 @@ impl Settings {
             .all(|module| {
                 holds(&module.excludes)
                     || (!module.includes.is_empty() && !holds(&module.includes))
-                    || is_ignored(module.lint.as_ref().or(self.lint.as_ref()))
+                    || is_ignored(&module.path, module.lint.as_ref().or(self.lint.as_ref()))
             })
     }
 }
 
 fn is_below(path: &str, folder: &str) -> bool {
+    let path = path.trim_start_matches("./");
     let folder = folder.trim_start_matches("./").trim_end_matches('/');
     matches!(folder, "" | ".")
         || path
