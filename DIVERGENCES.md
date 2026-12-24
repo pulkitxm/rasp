@@ -758,7 +758,7 @@ result.should
 
 ## HTML: elements that end an svg keep their spaces
 
-```html
+```text
 <svg><b> a </b></svg>
 <svg><pre>  a  b </pre></svg>
 ```
@@ -767,7 +767,7 @@ A browser ends an `<svg>` at a `<b>`, a `<pre>`, a `<p>` or another of the HTML 
 
 ## HTML: dashes that would become front matter are refused
 
-```html
+```text
 ---<div></div>---<html>
 ```
 
@@ -878,7 +878,7 @@ prettier-plugin-astro 1.1.2 prints `<a href="/">Home</a>|<a href="/about">About<
 
 ## Astro: markup in parentheses keeps them before other code
 
-```astro
+```text
 {(<b>x</b>) || fallback}
 {(<b>y</b>) /* note */}
 ```
