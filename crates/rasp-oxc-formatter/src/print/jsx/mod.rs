@@ -432,8 +432,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXText<'a>> {
             write!(f, text(self.value().as_str()));
             return;
         };
-        for piece in pieces {
-            write!(f, text(piece));
-        }
+        crate::print::host_markup::write_pieces(pieces, f);
     }
 }

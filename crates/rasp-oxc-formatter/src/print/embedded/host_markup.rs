@@ -13,7 +13,10 @@ use oxc_ast::ast::{JSXElement, JSXElementName};
 use oxc_formatter_core::FormatElement;
 use oxc_span::Span;
 
-use crate::formatter::{JsFormatter, prelude::*};
+use crate::{
+    formatter::{JsFormatter, prelude::*},
+    write,
+};
 
 /// `span` as it prints as written: as the host wrote it where the code holds its syntax ([`crate::formatter::HostText`]), the source's otherwise.
 /// A printer writing the code as written goes through this: a slice of the source would print the host's masks.
@@ -30,6 +33,22 @@ pub fn printed_pieces<'a>(span: Span, f: &JsFormatter<'_, 'a>) -> Option<Vec<&'a
     let host = f.context().host_text().filter(|host| !host.preformatted.masked.is_empty())?;
     let source_text = f.source_text();
     host.printed_pieces(span, |from, to| source_text.slice_range(from, to))
+}
+
+pub fn write_pieces<'a>(pieces: Vec<&'a str>, f: &mut JsFormatter<'_, 'a>) {
+    for piece in pieces {
+        if !is_line_break(piece) {
+            write!(f, text(piece));
+        } else if piece.matches('\n').count() == 1 {
+            write!(f, hard_line_break());
+        } else {
+            write!(f, empty_line());
+        }
+    }
+}
+
+pub fn is_line_break(piece: &str) -> bool {
+    piece.contains('\n') && piece.trim_ascii().is_empty()
 }
 
 /// Writes the host's markup the JSX element or attribute starting at `start` stands for, if it is a hole; `false` for any other.

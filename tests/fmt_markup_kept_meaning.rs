@@ -69,7 +69,7 @@ fn the_space_around_a_comment_in_astro_text_stays() {
         "Increment for the next instance and more.\nlocals[currentGroupIndexSymbol] <!-- a -->=\n",
         "Increment for the next instance and more.\nlocals[currentGroupIndexSymbol] <!-- a -->=\n",
     );
-    assert_formats("a.astro", "x\n<!-- c -->y\n", "x<!-- c -->y\n");
+    assert_formats("a.astro", "x\n<!-- c -->y\n", "x\n<!-- c -->y\n");
 }
 
 #[test]
@@ -104,17 +104,48 @@ fn an_astro_end_tag_keeps_its_comment() {
 }
 
 #[test]
-fn an_astro_line_break_after_a_comment_does_not_become_a_space() {
+fn an_astro_line_break_next_to_a_comment_stays_a_line_break() {
     assert_formats(
         "a.astro",
-        "<p>x<!-- c -->\ny</p>\n",
-        "<p>x<!-- c -->y</p>\n",
+        "{sold && (\n  <p>\n    Sold out<!-- TODO -->\n    since yesterday\n  </p>\n)}\n",
+        "{sold && (\n  <p>\n    Sold out<!-- TODO -->\n    since yesterday\n  </p>\n)}\n",
+    );
+    assert_formats(
+        "a.astro",
+        "<p>\n  {i.name},<!-- name -->\n    born\n</p>\n",
+        "<p>\n  {i.name},<!-- name -->\n  born\n</p>\n",
+    );
+    assert_formats(
+        "a.astro",
+        "<p>b\n<!-- c -->e</p>\n",
+        "<p>\n  b\n  <!-- c -->e\n</p>\n",
+    );
+    assert_formats(
+        "a.astro",
+        "<p>b\r\n<!-- c -->\r\ne</p>\r\n",
+        "<p>\n  b\n  <!-- c -->\n  e\n</p>\n",
     );
     assert_formats(
         "a.astro",
         "<p>x<!-- c --> y</p>\n",
         "<p>x<!-- c --> y</p>\n",
     );
+}
+
+#[test]
+fn an_astro_line_break_before_a_bracket_in_text_stays_a_line_break() {
+    assert_formats("a.astro", "<p>a\n<= c</p>\n", "<p>\n  a\n  <= c\n</p>\n");
+    let words = "aaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccc";
+    assert_formats(
+        "a.astro",
+        &format!("<p>{words} dddd <= e</p>\n"),
+        &format!("<p>\n  {words}\n  dddd <= e\n</p>\n"),
+    );
+}
+
+#[test]
+fn an_astro_attribute_with_an_equals_sign_and_no_value_stays_so() {
+    assert_formats("a.astro", "<meta t=>\n", "<meta t=>\n");
 }
 
 #[test]

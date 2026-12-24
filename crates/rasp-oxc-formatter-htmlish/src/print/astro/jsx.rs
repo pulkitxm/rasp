@@ -29,6 +29,8 @@ use super::{
 use crate::print::{HtmlishFormatter, attribute, end_with_content, format_ir, write_child};
 use crate::tree::Tree;
 
+const WHITESPACE: &[char] = &[' ', '\t', '\n', '\r', '\u{c}'];
+
 /// Writes the host's children element around what `content` writes.
 fn children<'a>(s: &mut JsText<'a>, content: impl FnOnce(&mut JsText<'a>)) {
     s.push("<");
@@ -123,7 +125,10 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
                     .and_then(|tag| tag.trim_start().strip_prefix(name))
                     .is_none_or(|after| after.trim() != ">")
             });
+            let ends_in_equals =
+                |attribute: &Attribute<'_>| attribute.span().slice(source).ends_with('=');
             if closes_oddly
+                || el.attributes.iter().any(ends_in_equals)
                 || before_name.contains('/')
                 || name != el.key
                 || !jsx_element_name(name)
@@ -243,7 +248,15 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
         // `{`, `}`, `<`, `>`, which JSX reads as syntax, masked
         NodeKind::Text(_) => {
             s.anchor(start(t, id));
-            s.mask(t.text(id).trim_ascii(), &['{', '}', '<', '>']);
+            let syntax = &['{', '}', '<', '>'];
+            let words = t.text(id).trim_ascii();
+            let raw = t.astro_element(t.parent(id)) == AstroElement::Component;
+            let bracket = words.find('<').filter(|_| !raw).unwrap_or(0);
+            let (before, from_bracket) = words.split_at(bracket);
+            let head = before.trim_ascii_end();
+            s.mask(head, syntax);
+            s.mask(&before[head.len()..], WHITESPACE);
+            s.mask(from_bracket, syntax);
             s.anchor(end(t, id));
         }
         // A comment of one line reads as a word in a text, as JSX's printer lays out one in `prettier-plugin-astro`
@@ -260,27 +273,9 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     }
 }
 
-/// Comment `id` is on one line with a text next to it on that line (`a <!-- c --> b`).
+/// Comment `id` has a text next to it (`a <!-- c --> b`).
 fn in_text(t: &Tree<'_>, id: NodeId) -> bool {
-    let span = t[id].span;
-    let text_on_line = |neighbor: Option<NodeId>, before: bool| {
-        neighbor.is_some_and(|other| {
-            t.is_text(other) && {
-                let (from, to) =
-                    if before { (end(t, other), span.start) } else { (span.end, start(t, other)) };
-                from <= to && t.line_breaks(from, to) == 0
-            }
-        })
-    };
-    let glued_to = |neighbor: Option<NodeId>, before: bool| {
-        neighbor.is_some_and(|other| {
-            t.is_text(other)
-                && if before { end(t, other) == span.start } else { span.end == start(t, other) }
-        })
-    };
-    let glued = glued_to(t[id].prev, true) || glued_to(t[id].next, false);
-    (glued || t.line_breaks(span.start, span.end) == 0)
-        && (text_on_line(t[id].prev, true) || text_on_line(t[id].next, false))
+    [t[id].prev, t[id].next].into_iter().flatten().any(|other| t.is_text(other))
 }
 
 /// An attribute of element `element` JSX reads as Astro does: a name JSX reads (`a`, `a-b`, `a:b`), and a string JSX can quote,
@@ -398,10 +393,10 @@ fn list<'a>(
         } else {
             let to = start(t, child);
             let sensitive = t[child].leading_sensitive;
-            if !glues_a_comment(t, prev, child) {
+            if glues_a_comment(t, prev, child) {
+                s.mask(Span::new(at, to).slice(t.source()), WHITESPACE);
+            } else {
                 gap(t, at, to, sensitive, s);
-            } else if renders_a_space(t, at, to, sensitive) {
-                s.mask(Span::new(at, to).slice(t.source()), &[' ', '\t']);
             }
         }
         node(t, child, s, f);
@@ -435,7 +430,10 @@ fn glues_a_comment(t: &Tree<'_>, prev: Option<NodeId>, child: NodeId) -> bool {
     let Some(prev) = prev.filter(|&prev| is_word(prev) || is_word(child) && t.is_text(prev)) else {
         return false;
     };
-    is_word(child) || t.is_text(child) && !has_rendered_gap(t, t[prev].prev, Some(prev))
+    is_word(child)
+        || t.is_text(child)
+            && (t.line_breaks(end(t, prev), start(t, child)) > 0
+                || !has_rendered_gap(t, t[prev].prev, Some(prev)))
 }
 
 fn needs_a_written_space(t: &Tree<'_>, chunk: NodeId) -> bool {

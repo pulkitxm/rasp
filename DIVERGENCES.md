@@ -790,19 +790,27 @@ rasp prints:
 <![endif]-->
 ```
 
-## Astro: the only space next to a comment is no place to break the line
+## Astro: a line break next to a comment in text stays, and a space there stays a space
 
-Astro 7 renders no space for a line break next to a comment. Where a line has to break at such a space, prettier-plugin-astro 1.1.2 writes the space as `{" "}`. rasp keeps the comment, the space and the word next to it together and breaks the line before them, so the text stays plain text. With a space on both sides of the comment, rasp breaks the line after the comment.
+Whether Astro renders a line break next to a comment in text depends on the version and on `compressHTML`: Astro 7 drops it, while Astro 3 to 6, and `compressHTML: true` or `false` in any version, show it as a space. A line break that is added, removed or turned into a space there changes the page for some projects. rasp keeps a line break where the source has one, and keeps a space on its line, so the page stays the same in every version. The same goes for the whitespace before the first `<` of a text that opens no tag, as in `a <= b`.
 
 With the source:
 
 ```text
+<p>
+  Sold out<!-- TODO -->
+  since yesterday
+</p>
 <p>aaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb Row<!-- comment --> more text</p>
 ```
 
-prettier-plugin-astro prints:
+prettier-plugin-astro 1.1.2 prints:
 
 ```text
+<p>
+  Sold out<!-- TODO -->
+  since yesterday
+</p>
 <p>
   aaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb Row<!-- comment -->{" "}
   more text
@@ -813,10 +821,16 @@ rasp prints:
 
 ```text
 <p>
+  Sold out<!-- TODO -->
+  since yesterday
+</p>
+<p>
   aaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   Row<!-- comment --> more text
 </p>
 ```
+
+With a space on both sides of the comment, rasp may break the line after the comment, as the other space still shows.
 
 ## Astro: the project decides which line breaks are spaces
 

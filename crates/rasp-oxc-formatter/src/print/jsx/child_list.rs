@@ -79,6 +79,9 @@ impl FormatJsxChildList {
             children.pop();
         }
         force_multiline |= host_raw_text::trim_edges(parent, &mut children, f);
+        force_multiline |= children
+            .iter()
+            .any(|child| matches!(child, JsxChild::Word(word) if word.keeps_line_break(f)));
 
         if children.len() == 1 {
             return FormatChildrenResult::SingleChild(FormatSingleChild {
