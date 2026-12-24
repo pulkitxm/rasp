@@ -7,7 +7,7 @@ use regex::Regex;
 
 use super::Unusable;
 use super::lint_cache::Linted;
-use super::tidy_sources::{cleaned, compile, unescaped};
+use super::tidy_sources::{cleaned, compile, unescaped_argument};
 
 pub(super) const DATABASE: &str = "compile_commands.json";
 
@@ -213,10 +213,15 @@ fn listed(database: &Path) -> Option<Listed> {
 }
 
 pub(super) fn is_passed_on(flag: &str, stderr: &str) -> bool {
-    let quoted = format!("\"{}\"", flag.replace('\\', r"\\").replace('"', "\\\""));
-    stderr
-        .lines()
-        .any(|line| line.contains("\"-cc1\"") && line.contains(&quoted))
+    let escaped = flag
+        .replace('\\', r"\\")
+        .replace('"', "\\\"")
+        .replace('$', "\\$");
+    let quoted = format!("\"{escaped}\"");
+    !flag.starts_with("-std=")
+        && stderr
+            .lines()
+            .any(|line| line.contains("\"-cc1\"") && line.contains(&quoted))
 }
 
 pub(super) struct Given(String);
@@ -301,7 +306,7 @@ pub(super) fn system_folders(stderr: &str) -> impl Iterator<Item = String> {
     });
     SYSTEM
         .captures_iter(stderr)
-        .filter_map(|caught| Some(unescaped(caught.get(1)?.as_str())))
+        .filter_map(|caught| Some(unescaped_argument(caught.get(1)?.as_str())))
 }
 
 pub(super) struct Folders {
@@ -317,7 +322,7 @@ impl Folders {
         let mut run_in: Vec<PathBuf> = Vec::new();
         let mut relative = BTreeSet::new();
         for caught in COMPILATION_DIR.captures_iter(stderr) {
-            let shown = unescaped(caught.get(1).map_or("", |dir| dir.as_str()));
+            let shown = unescaped_argument(caught.get(1).map_or("", |dir| dir.as_str()));
             let folder = PathBuf::from(&shown);
             if !folder.is_absolute() {
                 _ = relative.insert(shown);

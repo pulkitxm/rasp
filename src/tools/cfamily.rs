@@ -1416,7 +1416,7 @@ fn found_folders(reach: &Reach) -> Result<tempfile::NamedTempFile> {
     let folders = reach
         .folders
         .iter()
-        .flat_map(|folder| [quoted("-idirafter"), quoted(folder)]);
+        .flat_map(|folder| [quoted("-idirafter"), quoted(&format!("./{folder}"))]);
     let names = reach
         .names
         .iter()

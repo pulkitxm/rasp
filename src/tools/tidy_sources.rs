@@ -29,10 +29,18 @@ pub(super) fn cleaned(path: &Path) -> PathBuf {
 }
 
 pub(super) fn unescaped(printed: &str) -> String {
+    without_escapes(printed, &['\\', '"'])
+}
+
+pub(super) fn unescaped_argument(printed: &str) -> String {
+    without_escapes(printed, &['\\', '"', '$'])
+}
+
+fn without_escapes(printed: &str, known: &[char]) -> String {
     let mut chars = printed.chars().peekable();
     let mut path = String::with_capacity(printed.len());
     while let Some(c) = chars.next() {
-        let escaped = chars.next_if(|next| c == '\\' && matches!(next, '\\' | '"'));
+        let escaped = chars.next_if(|next| c == '\\' && known.contains(next));
         path.push(escaped.unwrap_or(c));
     }
     path

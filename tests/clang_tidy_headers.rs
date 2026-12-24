@@ -444,3 +444,53 @@ fn a_database_with_text_after_its_list_is_used() {
         assert_eq!(linted.lines(RULE, "a.c"), [2], "{after}");
     }
 }
+
+#[test]
+fn a_standard_of_the_other_language_does_not_change_the_language() {
+    let c = b"int f(void) { int class = 1; void *v = 0; int *p = v; return class + (p == v); }\n";
+    let cpp = b"class A { public: int n = 0; };\n";
+    let (_dir, root) = project(&[("a.c", c), ("a.h", c), ("b.cpp", cpp)]);
+    for standard in ["-std=c++17", "-std=c11"] {
+        std::fs::write(root.join("compile_flags.txt"), standard).unwrap();
+        clean(&lint(&root, &["."], None));
+    }
+    std::fs::remove_file(root.join("compile_flags.txt")).unwrap();
+    for (file, standard) in [("a.c", "-std=c++17"), ("b.cpp", "-std=c11")] {
+        listed(&root, file, &[standard]);
+        clean(&lint(&root, &[file], None));
+    }
+}
+
+#[test]
+fn a_dollar_in_a_folder_hides_nothing() {
+    let main =
+        b"#include \"d.h\"\n#ifdef Q\nint q(void) { return (int)sizeof(sizeof(int)); }\n#endif\n";
+    let (dir, root) = project(&[("src/a$b/a.c", main), ("src/inc/d.h", b"#define P\n")]);
+    let folder = root.join("src/a$b");
+    let entry = serde_json::json!([{
+        "directory": dunce::simplified(&folder),
+        "file": "a.c",
+        "arguments": ["cc", "-I../inc", "-Xclang", "-fnosuch=$x", "-c", "a.c"],
+    }]);
+    std::fs::write(root.join("compile_commands.json"), entry.to_string()).unwrap();
+    let cache = dir.path().join("cache");
+    let run = || lint(&root, &["src/a$b/a.c"], Some(&cache));
+    clean(&run());
+    std::fs::write(root.join("src/inc/d.h"), "#define P\n#define Q\n").unwrap();
+    let linted = run();
+    clean(&linted);
+    assert_eq!(linted.lines(RULE, "src/a$b/a.c"), [3]);
+}
+
+#[test]
+fn a_found_folder_may_start_with_a_sign() {
+    for folder in ["@native", "$native", "#native", "a native"] {
+        let header = format!("{folder}/u.h");
+        let (_dir, root) = project(&[
+            ("src/a.c", b"#include \"u.h\"\n#include \"good.h\"\nU a;\n"),
+            (&header, b"typedef int U;\n"),
+            ("inc/good.h", b"#define P\n"),
+        ]);
+        clean(&lint(&root, &["src/a.c"], None));
+    }
+}
