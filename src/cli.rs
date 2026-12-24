@@ -1090,7 +1090,11 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, Some(scripts)) => scripts.paths(),
         (None, None) => &[],
     };
-    let missing = |path: &PathBuf| setup.cwd.join(path).symlink_metadata().is_err();
+    let nothing_exists = !given.iter().any(|path| setup.cwd.join(path).exists());
+    let missing = |path: &PathBuf| {
+        let path = setup.cwd.join(path);
+        !path.exists() && (nothing_exists || !path.is_symlink())
+    };
     let nothing_given =
         !setup.flag("--exit-zero") && !setup.extras.scoped() && given.iter().all(missing);
     let left_to_oxlint = nothing_given
@@ -1145,6 +1149,11 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
+    let named = named(&setup.extras.rest, &setup.cwd);
+    if named.iter().any(|path| oxlint::is_lintable(path)) && !named.iter().any(|path| path.exists())
+    {
+        return Vec::new();
+    }
     targets(&setup.extras.rest, &setup.cwd)
 }
 
@@ -1231,7 +1240,15 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             continue;
         }
         let path = if linted || resolve {
-            canonical.path(&path).unwrap_or(path)
+            let target = canonical.path(&path).unwrap_or_else(|_| path.clone());
+            if linted
+                && target.file_name() != path.file_name()
+                && tools::linter(&target) != tools::linter(&path)
+            {
+                canonical.entry(&path).unwrap_or(path)
+            } else {
+                target
+            }
         } else {
             path
         };

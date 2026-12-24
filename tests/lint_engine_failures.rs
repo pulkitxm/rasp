@@ -523,3 +523,27 @@ fn a_crate_that_clippy_did_not_reach_is_never_clean() {
     assert!(!stdout.contains("could not lint cart"), "{stdout}");
     assert!(!stdout.contains("could not lint stock"), "{stdout}");
 }
+
+#[test]
+fn a_named_link_is_linted_by_its_own_name_and_never_widens_the_run() {
+    let broken = "FROM alpine\nRUN cd /tmp\n";
+    let (_dir, root) = project(&[("notes.txt", broken), ("setup.sh", "echo $1\n")]);
+    std::os::unix::fs::symlink("notes.txt", root.join("Dockerfile")).unwrap();
+    std::os::unix::fs::symlink("gone.sh", root.join("lost.sh")).unwrap();
+    std::os::unix::fs::symlink("gone.js", root.join("lost.js")).unwrap();
+
+    let (code, stdout, stderr) = lint(&root, &["Dockerfile"], &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("Dockerfile"), "{stdout}{stderr}");
+    assert!(stdout.contains("hadolint/"), "{stdout}{stderr}");
+
+    let (code, stdout, stderr) = lint(&root, &["lost.sh"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("no such path lost.sh"), "{stdout}{stderr}");
+    for name in ["gone.js", "lost.js"] {
+        let (code, stdout, stderr) = lint(&root, &[name], &[]);
+        assert_eq!(code, Some(1), "{stdout}{stderr}");
+        assert!(stdout.contains("No files found"), "{stdout}{stderr}");
+        assert!(!stdout.contains("setup.sh"), "{stdout}{stderr}");
+    }
+}
