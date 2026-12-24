@@ -517,7 +517,8 @@ todo-comments = "warn"`}</code></pre>
     <code>checkstyle.xml</code>, <code>.tflint.hcl</code> or{" "}
     <code>.swiftlint.yml</code>, comes from the package, or else from the
     nearest folder above it that has one, up to the git root or a config with{" "}
-    <code>root = true</code>.
+    <code>root = true</code>. When none has one, the linter runs from the folder
+    of the topmost <code>rasp.toml</code>.
   </p>
   <h3 id="per-run">What comes from the folder you run in</h3>
   <p>
@@ -534,9 +535,10 @@ todo-comments = "warn"`}</code></pre>
     <li>
       Taken from the nearest config for the run: <code>[hooks]</code>,{" "}
       <code>[tasks]</code>, <code>[pipelines]</code>, the rest of{" "}
-      <code>[agents]</code>, <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
-      <code>[audit]</code>, <code>[loc]</code>, <code>[doctor]</code>,{" "}
-      <code>[limits]</code> and <code>[files] vendored</code>.
+      <code>[agents]</code>, <code>[env]</code>, <code>[schema]</code>,{" "}
+      <code>[i18n]</code>, <code>[audit]</code>, <code>[loc]</code>,{" "}
+      <code>[doctor]</code>, <code>[limits]</code> and{" "}
+      <code>[files] vendored</code>.
     </li>
   </ul>
   <p>
