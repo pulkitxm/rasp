@@ -20,6 +20,7 @@ mod oxc;
 mod python;
 #[cfg(feature = "js")]
 mod server_tags;
+mod settings_last;
 mod sort_order;
 mod stable;
 #[cfg(feature = "js")]
@@ -798,8 +799,25 @@ pub(crate) fn run(
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
+    let (settings, files): (Files, Files) = files
+        .into_iter()
+        .partition(|(_, rel, _)| mode.write && settings_last::holds_settings(rel));
     let (c_family, files) = split_small_c_family(files);
     let results = result_cache(request.root, mode);
+    let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
+        let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+        if count.is_multiple_of(64) {
+            progress(count);
+        }
+        if let Kind::External(formatter) = kind {
+            return external(&caches, *formatter, path, rel, resolver.external(), mode)
+                .map(|outcome| (outcome, None));
+        }
+        if let Some(results) = &results {
+            return cached(results, resolver, mode, path, rel, *kind);
+        }
+        uncached(resolver, mode, path, rel, *kind)
+    };
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -810,20 +828,7 @@ pub(crate) fn run(
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
             files
                 .par_iter()
-                .filter_map(|(path, rel, kind)| {
-                    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if count.is_multiple_of(64) {
-                        progress(count);
-                    }
-                    if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), mode)
-                            .map(|outcome| (outcome, None));
-                    }
-                    if let Some(results) = &results {
-                        return cached(results, resolver, mode, path, rel, *kind);
-                    }
-                    uncached(resolver, mode, path, rel, *kind)
-                })
+                .filter_map(format_one)
                 .chain(clang_format_batches(&c_family).flat_map_iter(|batch| {
                     progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
                     let tool = crate::tools::Formatter::ClangFormat;
@@ -841,7 +846,15 @@ pub(crate) fn run(
             .collect();
         (outcomes, batched)
     });
-    let outcomes = outcomes?;
+    let mut outcomes = outcomes?;
+    if !settings.is_empty() {
+        outcomes.extend(on_large_stacks(|| {
+            settings
+                .par_iter()
+                .filter_map(format_one)
+                .collect::<Outcomes>()
+        })?);
+    }
     progress(total);
     let mut report = Report {
         notes: resolver.notes(),
