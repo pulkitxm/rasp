@@ -24,7 +24,7 @@ use crate::{
         },
         semicolon::{
             OptionalSemicolon, assignment_chain_leaf_end,
-            trailing_comments_to_move_behind_semicolon,
+            trailing_comments_to_move_behind_semicolon, write_unprinted_trailing_comments,
         },
     },
     utils::{
@@ -778,7 +778,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
                 trailing_comments_to_move_behind_semicolon(f, content_end, node_end)
             {
                 format_content_without_comments_after(element, content_end, f);
-                write!(f, [";", FormatTrailingComments::Comments(trailing_comments)]);
+                write!(f, ";");
+                write_unprinted_trailing_comments(trailing_comments, f);
             } else {
                 write!(f, [FormatNodeWithoutTrailingComments(element), ";"]);
             }

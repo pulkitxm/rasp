@@ -287,12 +287,16 @@ where
         // So they are not printed before the semicolon.
         format_content_without_comments_after(self.content, self.content_end, f);
 
-        let printed_len =
-            f.comments().first_unprinted_span().map_or(trailing_comments.len(), |next| {
-                trailing_comments.partition_point(|comment| comment.span.start < next.start)
-            });
-        write!(f, [semicolon, FormatTrailingComments::Comments(&trailing_comments[printed_len..])]);
+        write!(f, semicolon);
+        write_unprinted_trailing_comments(trailing_comments, f);
     }
+}
+
+pub fn write_unprinted_trailing_comments<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
+    let printed_len = f.comments().first_unprinted_span().map_or(comments.len(), |next| {
+        comments.partition_point(|comment| comment.span.start < next.start)
+    });
+    write!(f, FormatTrailingComments::Comments(&comments[printed_len..]));
 }
 
 /// Prints a statement when it is suppressed (`oxfmt-ignore` / `prettier-ignore`, leading or trailing comment)

@@ -85,7 +85,7 @@ use crate::{
         format_node_without_trailing_comments::{
             FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
             format_content_without_comments_after, is_suppressed_across_lines,
-            write_type_behind_keyword,
+            write_type_behind_keyword, write_type_behind_line_comments,
         },
         is_keyword_property_key,
         object::{
@@ -1606,7 +1606,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexedAccessType<'a>> {
             FormatSuppressedNode(self.span).fmt(f);
             return;
         }
-        write!(f, [object_type, "[", self.index_type(), "]"]);
+        if union_operand(&self.index_type).is_none()
+            && let Some(run_start) = object_type.line_comment_run_start(f)
+        {
+            let index_type = self.index_type();
+            write_type_behind_line_comments(&object_type, run_start, &"[", &index_type, f);
+            write!(f, [hard_line_break(), "]"]);
+        } else {
+            write!(f, [object_type, "[", self.index_type(), "]"]);
+        }
     }
 }
 

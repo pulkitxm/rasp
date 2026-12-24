@@ -337,34 +337,20 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
             }
         }
 
-        match self {
-            Self::Node((enclosing_span, preceding_span, following_span_start)) => {
-                let comments = f.context().comments().get_trailing_comments(
+        let (comments, tokens): (_, &[u8]) = match self {
+            Self::Node((enclosing_span, preceding_span, following_span_start)) => (
+                f.context().comments().get_trailing_comments(
                     *enclosing_span,
                     *preceding_span,
                     *following_span_start,
-                );
-
-                if comments.is_empty() {
-                    return;
-                }
-
-                format_trailing_comments_impl(comments, b"|&(", f);
-            }
-            Self::Comments(comments) => {
-                if comments.is_empty() {
-                    return;
-                }
-
-                format_trailing_comments_impl(comments, b"|&(", f);
-            }
-            Self::TypeOperand(comments) => {
-                if comments.is_empty() {
-                    return;
-                }
-
-                format_trailing_comments_impl(comments, b"|&()", f);
-            }
+                ),
+                b"|&(",
+            ),
+            Self::Comments(comments) => (*comments, b"|&("),
+            Self::TypeOperand(comments) => (*comments, b"|&()"),
+        };
+        if !comments.is_empty() {
+            format_trailing_comments_impl(comments, tokens, f);
         }
     }
 }

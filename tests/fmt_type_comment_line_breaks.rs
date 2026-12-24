@@ -63,11 +63,15 @@ fn a_suppressed_type_before_a_comment_of_several_lines_stays_as_written() {
             "type X = (A /* prettier-ignore */ /* c\n d */) extends B?C:D\n",
             "type X = (A /* prettier-ignore */ /* c\n d */) extends B?C:D;\n",
         ),
+        (
+            "type X = A <B> [/* c\n d */ /* prettier-ignore */ 'a'];\n",
+            "type X = A<B>[/* c\n d */ /* prettier-ignore */ 'a'];\n",
+        ),
     ]);
 }
 
 #[test]
-fn line_comments_behind_extends_and_is_stay_in_order() {
+fn line_comments_behind_a_keyword_or_a_bracket_stay_in_order() {
     assert_formats(&[
         (
             include_str!("fixtures/fuzz/comment-lines-behind-extends.ts"),
@@ -93,6 +97,10 @@ fn line_comments_behind_extends_and_is_stay_in_order() {
             "class C { n(): asserts this is // a\n// b\nB { return 1 } }\n",
             "class C {\n  n(): asserts this is // a\n    // b\n    B {\n    return 1;\n  }\n}\n",
         ),
+        (
+            "type X = A[ // a\n// b\n'c'];\n",
+            "type X = A[ // a\n  // b\n  \"c\"\n];\n",
+        ),
     ]);
 }
 
@@ -106,6 +114,10 @@ fn a_comment_behind_a_suppressed_arrow_body_is_printed_once() {
         (
             "const f = () => (\n// prettier-ignore\n{a :1} /* c */ // d\n); // e\n",
             "const f = () =>\n  // prettier-ignore\n  ({a :1} /* c */ // d\n  ); // e\n",
+        ),
+        (
+            "class A { p = () => (\n// prettier-ignore\n{a :1} // c\n); // d\n}\n",
+            "class A {\n  p = () =>\n    // prettier-ignore\n    ({a :1} // c\n    ); // d\n}\n",
         ),
     ]);
 }
