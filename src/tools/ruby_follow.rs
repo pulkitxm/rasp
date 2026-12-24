@@ -64,6 +64,14 @@ const WRITES: &[&str] = &[
 
 const SELECTS: &[&str] = &["--lint", "--only"];
 
+const REPLACES_EXCLUDES: &[(&str, &str)] = &[
+    ("-c", "-c"),
+    ("--con", "--config"),
+    ("--force-d", "--force-default-config"),
+];
+
+const IGNORES_PARENTS: &[(&str, &str)] = &[("--ignore-p", "--ignore-parent-exclusion")];
+
 const CHANGES: &[&str] = &["--config", "--except", "--plugin", "--require", "--safe"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,43 +134,35 @@ pub(super) struct CommandLine {
     pub(super) held_back: Vec<String>,
 }
 
-fn folder_of_the_options_file(start: &Path) -> Option<PathBuf> {
-    let start = std::path::absolute(start).ok()?;
-    for dir in start.ancestors() {
-        if dir.join(".rubocop").is_file() {
-            return Some(dir.to_path_buf());
-        }
-        if dir.join(".git").exists() {
-            break;
-        }
-    }
-    None
-}
+pub(super) const OPTIONS_FILE: &str = ".rubocop";
 
 impl CommandLine {
-    pub(super) fn read(dir: &Path, formatting: bool) -> Self {
-        let dir = formatting
-            .then(|| folder_of_the_options_file(dir))
-            .flatten()
-            .unwrap_or_else(|| dir.to_path_buf());
-        let file = std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
-        let variable = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-        Self {
-            dir,
-            ..Self::parse(&file, &variable, formatting)
-        }
+    pub(super) fn for_lint(project: &Path) -> Self {
+        Self::read(project, false)
     }
 
-    pub(super) fn options_of_a_folder(dir: &Path) -> Vec<String> {
-        let file = std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
-        let line = Self::parse(&file, "", true);
-        let mut options = line.in_file;
-        for name in line.held_back {
-            if !options.contains(&name) {
-                options.push(name);
+    pub(super) fn for_fmt(run_folder: &Path, project: &Path) -> Self {
+        let mut nearest = None;
+        for dir in super::rubocop::folders_of_the_project(run_folder) {
+            let line = Self::read(dir, true);
+            if !line.in_file.is_empty() {
+                return line;
             }
+            _ = nearest.get_or_insert(line);
         }
-        options
+        nearest
+            .filter(|line| line.in_variable.is_empty())
+            .unwrap_or_else(|| Self::read(project, true))
+    }
+
+    fn read(dir: &Path, formatting: bool) -> Self {
+        let file = std::fs::read(dir.join(OPTIONS_FILE)).unwrap_or_default();
+        let file = String::from_utf8_lossy(&file);
+        let variable = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
+        Self {
+            dir: dir.to_path_buf(),
+            ..Self::parse(&file, &variable, formatting)
+        }
     }
 
     fn parse(file: &str, variable: &str, formatting: bool) -> Self {
@@ -200,13 +200,38 @@ impl CommandLine {
         }
     }
 
+    fn names_one_of(&self, options: &[(&str, &str)]) -> bool {
+        let is_listed = |name: &String| {
+            options
+                .iter()
+                .any(|(shortest, full)| name.starts_with(shortest) && full.starts_with(&**name))
+        };
+        self.in_file.iter().chain(&self.in_variable).any(is_listed)
+    }
+
+    pub(super) fn replaces_the_excludes(&self) -> bool {
+        self.names_one_of(REPLACES_EXCLUDES)
+    }
+
+    pub(super) fn ignores_parents(&self) -> bool {
+        self.names_one_of(IGNORES_PARENTS)
+    }
+
     pub(super) const fn changes_results(&self) -> bool {
         !self.in_file.is_empty() || !self.in_variable.is_empty()
     }
 
-    pub(super) fn gaps(&self) -> Vec<String> {
+    pub(super) fn source_of_gaps(&self) -> PathBuf {
+        self.dir.join(if self.in_file.is_empty() {
+            "RUBOCOP_OPTS"
+        } else {
+            OPTIONS_FILE
+        })
+    }
+
+    pub(super) fn gaps(&self, options_file: &str) -> Vec<String> {
         [
-            (".rubocop", &self.in_file),
+            (options_file, &self.in_file),
             ("RUBOCOP_OPTS", &self.in_variable),
         ]
         .into_iter()
@@ -336,6 +361,22 @@ mod tests {
         );
         assert_eq!(shown, CommandLine::default());
 
+        for (options, replaces) in [
+            ("--config a.yml", true),
+            ("--conf=a.yml", true),
+            ("-ca.yml", true),
+            ("--force-default-config", true),
+            ("--ignore-parent", false),
+            ("--force-exclusion --ignore-disable-comments", false),
+            ("--only Style --color", false),
+        ] {
+            let line = CommandLine::parse(options, "", false);
+            assert_eq!(line.replaces_the_excludes(), replaces, "{options}");
+            assert_eq!(line.ignores_parents(), options == "--ignore-parent");
+            let line = CommandLine::parse("", options, false);
+            assert_eq!(line.replaces_the_excludes(), replaces, "{options}");
+        }
+
         let writing = CommandLine::parse("-DA --auto --fix-lay", "-x", false);
         assert_eq!(writing.held_back, ["-A", "--auto", "--fix-lay", "-x"]);
         assert!(!writing.changes_results());
@@ -348,7 +389,7 @@ mod tests {
 
         let linting = CommandLine::parse("--only Style -l --safe", "-ccfg.yml", false);
         assert_eq!(
-            linting.gaps(),
+            linting.gaps(".rubocop"),
             ["--only and -l and --safe in .rubocop", "-c in RUBOCOP_OPTS"]
         );
         assert_eq!(linting.held_back, Vec::<String>::new());

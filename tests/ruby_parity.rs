@@ -15,6 +15,9 @@ const KEPT: [(&str, &str); 5] = [
     ("$`", "Regexp.last_match.pre_match"),
 ];
 
+const SAME_LINE_ENDS_IN_EVERY_PASS: &str =
+    "RuboCop::Util.define_singleton_method(:emulate_write_read_cycle) { |source| source }\n";
+
 fn official() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("RASP_PARITY_RUBOCOP") {
         return Some(PathBuf::from(path));
@@ -162,10 +165,19 @@ fn safe_corrections_match_rubocop() {
     let (_theirs, theirs, _) = project();
     drop(rasp(&ours, &["lint", "--fix", "."]));
     let guard = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tools/rubocop_literals.rb");
+    let scripts = tempfile::tempdir().unwrap();
+    let same_line_ends = scripts.path().join("same_line_ends.rb");
+    std::fs::write(&same_line_ends, SAME_LINE_ENDS_IN_EVERY_PASS).unwrap();
     drop(rubocop(
         &program,
         &theirs,
-        &["--require", guard, "--autocorrect"],
+        &[
+            "--require",
+            guard,
+            "--require",
+            same_line_ends.to_str().unwrap(),
+            "--autocorrect",
+        ],
     ));
     for file in &files {
         let (got, want) = (read(&ours, file), read(&theirs, file));

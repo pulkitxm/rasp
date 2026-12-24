@@ -62,7 +62,7 @@ pub(super) fn version() -> Option<&'static str> {
         .get_or_init(|| {
             let args = ["--version".to_owned()];
             let limits = crate::child::Limits::per_file(1);
-            let output = run(&args, None, Path::new("."), None, limits).ok()?;
+            let output = run(&args, None, Path::new("."), &[], limits).ok()?;
             let text = String::from_utf8(output.stdout).ok()?;
             text.lines().last().map(|line| line.trim().to_owned())
         })
@@ -73,12 +73,15 @@ fn run(
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
-    settings: Option<(&str, &Path)>,
+    settings: &[(&str, &Path)],
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let rubocop = rubocop().context("RuboCop is not installed; run `gem install rubocop`")?;
     let mut command = Command::new(rubocop);
-    _ = command.args(args).envs(settings).current_dir(dir);
+    _ = command
+        .args(args)
+        .envs(settings.iter().copied())
+        .current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", rubocop.display()))
 }
@@ -102,7 +105,7 @@ fn nearest_folder(path: &Path, wanted: impl Fn(&Path) -> bool) -> Option<&Path> 
         return None;
     }
     for dir in path.ancestors().skip(1) {
-        if dir.as_os_str().is_empty() || HOMES.iter().any(|home| home == dir) {
+        if dir.as_os_str().is_empty() || is_home(dir) {
             break;
         }
         if wanted(dir) {
@@ -119,27 +122,119 @@ fn holds(dir: &Path, names: &[&str]) -> bool {
     names.iter().any(|name| dir.join(name).is_file())
 }
 
+fn configs_above(path: &Path) -> impl Iterator<Item = PathBuf> {
+    path.ancestors()
+        .skip(1)
+        .take_while(|dir| !is_home(dir))
+        .flat_map(|dir| CONFIGS.iter().chain([&STANDARD]).map(|name| dir.join(name)))
+        .filter(|config| config.is_file())
+}
+
+pub(super) fn unreadable_config(path: &Path, run_folder: &Path) -> Option<PathBuf> {
+    let last_with = |name| {
+        let folders = run_folder.ancestors();
+        folders.filter(|dir| dir.join(name).is_file()).last()
+    };
+    let root = last_with("Gemfile")
+        .or_else(|| last_with("gems.rb"))
+        .filter(|root| path.starts_with(root));
+    let is_in_reach = |config: &PathBuf| {
+        config.ends_with(STANDARD) || root.is_none_or(|root| config.starts_with(root))
+    };
+    configs_above(path)
+        .find(is_in_reach)
+        .filter(|config| config.to_str().is_none())
+}
+
 pub(super) fn config_folder(path: &Path) -> Option<&Path> {
     nearest_folder(path, |dir| holds(dir, &CONFIGS) || holds(dir, &[STANDARD]))
         .filter(|dir| holds(dir, &CONFIGS))
 }
 
-pub(super) fn project_folder<'a>(root: &'a Path, path: &'a Path) -> &'a Path {
-    nearest_folder(path, |dir| {
-        holds(dir, &CONFIGS) && holds(dir, &["Gemfile", "gems.rb"])
-    })
-    .unwrap_or(root)
+pub(super) fn has_config_outside_its_repository(path: &Path) -> bool {
+    configs_above(path)
+        .next()
+        .is_some_and(|config| !config.ends_with(STANDARD))
 }
 
-pub(super) fn run_folder(path: &Path) -> (&Path, String) {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let globbed = path
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().contains('*'));
-    let dir = nearest_folder(path, |dir| holds(dir, &CONFIGS))
-        .filter(|_| !globbed)
-        .unwrap_or(parent);
-    (dir, format!("./{}", crate::engine::relative(dir, path)))
+pub(super) fn project_folder<'a>(root: &'a Path, path: &'a Path) -> &'a Path {
+    nearest_folder(path, is_own_project).unwrap_or(root)
+}
+
+fn is_own_project(dir: &Path) -> bool {
+    holds(dir, &CONFIGS) && holds(dir, &["Gemfile", "gems.rb"])
+}
+
+fn is_home(dir: &Path) -> bool {
+    HOMES.iter().any(|home| home == dir)
+}
+
+pub(super) fn folders_of_the_project(start: &Path) -> impl Iterator<Item = &Path> {
+    let mut is_done = false;
+    start.ancestors().take_while(move |dir| {
+        if is_done || (*dir != start && is_home(dir)) {
+            return false;
+        }
+        is_done = is_own_project(dir) || dir.join(".git").exists();
+        true
+    })
+}
+
+pub(super) fn run_folder(path: &Path) -> &Path {
+    nearest_folder(path, |dir| holds(dir, &CONFIGS))
+        .or_else(|| path.parent())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+fn plain_name_from(dir: &Path, path: &Path) -> String {
+    let name = crate::engine::relative(dir, path);
+    if path.starts_with(dir) {
+        format!("./{name}")
+    } else {
+        name
+    }
+}
+
+fn name_from(dir: &Path, path: &Path) -> String {
+    escaped(plain_name_from(dir, path))
+}
+
+const EXCLUDED: &str = include_str!("rubocop_excluded.rb");
+
+pub(super) fn excluded(dir: &Path, files: &[PathBuf], ignores_parents: bool) -> Result<Vec<bool>> {
+    let own = tempfile::tempdir()?;
+    let script = own.path().join("excluded.rb");
+    std::fs::write(&script, EXCLUDED)?;
+    let mut args = Vec::new();
+    if asks_for_a_server(dir) {
+        args.push("--no-server".to_owned());
+    }
+    args.extend(["--require".to_owned(), script.display().to_string()]);
+    let names: Vec<String> = files
+        .iter()
+        .map(|file| plain_name_from(dir, file))
+        .collect();
+    let request = serde_json::json!({ "names": names, "ignore_parents": ignores_parents });
+    let cache = std::env::var_os("RUBOCOP_CACHE_ROOT").map(PathBuf::from);
+    let mut settings = vec![
+        ("RUBOCOP_OPTS", Path::new("")),
+        ("RUBOCOP_CACHE_ROOT", own.path()),
+    ];
+    settings.extend(
+        cache
+            .as_deref()
+            .map(|cache| ("RASP_RUBOCOP_CACHE_ROOT", cache)),
+    );
+    let limits = crate::child::Limits::per_batch(files.len());
+    let output = run(&args, Some(&request.to_string()), dir, &settings, limits)?;
+    let Ok(answer) = std::fs::read(own.path().join("excluded")) else {
+        bail!("rubocop {}", failure(dir, &output));
+    };
+    let excluded: Vec<bool> = serde_json::from_slice(&answer)?;
+    if excluded.len() != files.len() {
+        bail!("RuboCop did not say for every file whether it is excluded");
+    }
+    Ok(excluded)
 }
 
 fn by_project<'a>(root: &'a Path, files: &'a [PathBuf]) -> BTreeMap<&'a Path, Vec<PathBuf>> {
@@ -154,21 +249,18 @@ fn by_project<'a>(root: &'a Path, files: &'a [PathBuf]) -> BTreeMap<&'a Path, Ve
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let (dir, name) = run_folder(path);
-    format_in(dir, name, text)
+    format_from(run_folder(path), path, text)
 }
 
 pub(super) fn format_from(dir: &Path, path: &Path, text: &str) -> Result<String> {
-    let name = path.strip_prefix(dir).map_or_else(
-        |_| path.display().to_string(),
-        |_| format!("./{}", crate::engine::relative(dir, path)),
-    );
-    format_in(dir, name, text)
-}
-
-fn format_in(dir: &Path, name: String, text: &str) -> Result<String> {
     if other_encoding(text.as_bytes()).is_some() {
         return Ok(text.to_owned());
+    }
+    let name = name_from(dir, path);
+    if name.contains('*') && !path.exists() {
+        bail!(
+            "RuboCop takes the * in this name for a pattern, which matches only a file that exists"
+        );
     }
     let args = [
         "--fix-layout".to_owned(),
@@ -474,8 +566,8 @@ fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
     let sources: Vec<(&str, &str, &str, String)> = files
         .iter()
         .map(|(path, text)| {
-            let (dir, name) = run_folder(path);
-            Some((path.to_str()?, *text, dir.to_str()?, name))
+            let dir = run_folder(path);
+            Some((path.to_str()?, *text, dir.to_str()?, name_from(dir, path)))
         })
         .collect::<Option<_>>()?;
     let seconds = crate::child::Limits::per_file(1).seconds();
@@ -491,7 +583,7 @@ fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
     drop(run_correction(
         &args,
         Some(&request),
-        run_folder(first).0,
+        run_folder(first),
         limits,
     ));
     Some(())
@@ -513,8 +605,8 @@ fn run_correction(
         guarded.push("--no-server".to_owned());
     }
     guarded.extend_from_slice(args);
-    let no_server = Some(("RUBOCOP_CACHE_ROOT", own.path()));
-    run(&guarded, stdin, dir, no_server, limits)
+    let no_server = [("RUBOCOP_CACHE_ROOT", own.path())];
+    run(&guarded, stdin, dir, &no_server, limits)
 }
 
 #[derive(Deserialize)]
@@ -574,11 +666,14 @@ struct Location {
 
 fn argument(root: &Path, file: &Path) -> String {
     let path = crate::engine::relative(root, file);
-    let path = if path.starts_with('-') {
+    escaped(if path.starts_with('-') {
         format!("./{path}")
     } else {
         path
-    };
+    })
+}
+
+fn escaped(path: String) -> String {
     if !path.contains('*') {
         return path;
     }
@@ -739,7 +834,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> 
         &args,
         None,
         dir,
-        None,
+        &[],
         crate::child::Limits::per_file(chunk.len()),
     )?;
     let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {

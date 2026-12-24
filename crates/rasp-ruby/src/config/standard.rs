@@ -1,9 +1,12 @@
+use std::path::Path;
+
 use super::gems::GemVersion;
-use super::loader::{File, Layer, Loader, extension_names, invalid, make_absolute};
+use super::loader::{Context, File, Layer, Loader, extension_names, invalid, make_absolute};
 use super::merge::{apply_preview, merge, set_enabled};
-use super::path::{basename, dirname, find_upwards, join};
+use super::path::{basename, dirname, expand, find_upwards, join, parents, slashes};
+use super::target_ruby::smart_path;
 use super::value::{Map, Value, float_text, union};
-use super::{Config, ConfigError, presets};
+use super::{Config, ConfigError, Unsupported, presets};
 
 pub(super) const FILE: &str = ".standard.yml";
 const TODO: &str = ".standard_todo.yml";
@@ -187,7 +190,80 @@ impl Loader<'_> {
                 exclude(&mut map, &cop, &pattern, &root)?;
             }
         }
+        let above = Value::Array(self.excluded_above(path));
+        let all_cops = section(&mut map, "AllCops")?;
+        let known = all_cops.get("Exclude").map(|known| union(known, &above));
+        all_cops.insert("Exclude".to_owned(), known.unwrap_or(above));
         self.finish(map, Some(path.to_owned()))
+    }
+
+    fn rubocop_configs_above(&self, path: &str) -> Vec<String> {
+        let home = self.context.environment.home();
+        let resolved = home.as_deref().and_then(|home| {
+            let home = std::fs::canonicalize(home).ok()?;
+            Some(slashes(&home))
+        });
+        let is_home = |dir: &str| [&home, &resolved].contains(&&Some(dir.to_owned()));
+        let mut configs = Vec::new();
+        for dir in parents(path).skip(1) {
+            if is_home(dir) {
+                break;
+            }
+            let config = join(dir, ".rubocop.yml");
+            if Path::new(&config).is_file() {
+                configs.push(config);
+            }
+            let git = join(dir, ".git");
+            let is_submodule = std::fs::read_to_string(&git).is_ok_and(|link| {
+                let link = slashes(Path::new(link.trim().trim_start_matches("gitdir:").trim()));
+                let folder = expand(&link, dir);
+                let is_worktree = if Path::new(&folder).is_dir() {
+                    Path::new(&join(&folder, "commondir")).exists()
+                } else {
+                    basename(dirname(&link)) == "worktrees"
+                };
+                link.contains("/modules/") && !is_worktree
+            });
+            if Path::new(&git).exists() && !is_submodule {
+                break;
+            }
+        }
+        configs
+    }
+
+    fn excluded_above(&mut self, path: &str) -> Vec<Value> {
+        let mut excluded = Vec::new();
+        for config in self.rubocop_configs_above(path) {
+            let context = Context::new(
+                dirname(&config).to_owned(),
+                self.context.options.clone(),
+                self.context.environment.clone(),
+            );
+            let mut extensions = Vec::new();
+            let mut defaults = self.defaults.clone();
+            let loader = Loader::new(&context, &mut extensions, &mut defaults);
+            let (mut patterns, gaps) = loader.excludes(config.clone());
+            excluded.append(&mut patterns);
+            let shown = |file: &str| {
+                let file = expand(file, dirname(&config));
+                smart_path(&file, &self.context.cwd)
+            };
+            let gaps = gaps.into_iter().map(|gap| match gap {
+                Unsupported::Erb { file, code } => Unsupported::Erb {
+                    file: shown(&file),
+                    code,
+                },
+                Unsupported::Pattern { cop, pattern } => Unsupported::Pattern {
+                    cop: format!("{cop} in {}", shown(&config)),
+                    pattern,
+                },
+                gap => gap,
+            });
+            for gap in gaps.collect::<Vec<_>>() {
+                self.leave_out(gap);
+            }
+        }
+        excluded
     }
 
     fn ruby_version(&self, own: &Map, path: &str) -> Result<(f64, (u32, u32)), ConfigError> {

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 
 use super::defaults::{DEFAULTS, PLUGINS};
@@ -9,7 +10,7 @@ use super::merge::{
 };
 use super::obsoletion::is_deprecated;
 use super::path::{
-    basename, dirname, expand, find_upwards, glob, is_absolute, join, parents, relative,
+    Patterns, basename, dirname, expand, find_upwards, glob, is_absolute, join, parents, relative,
 };
 use super::presets;
 use super::standard::{is_off, is_standard};
@@ -29,6 +30,7 @@ pub(super) struct File {
     pub(super) uri: Option<String>,
 }
 
+#[derive(Clone)]
 pub(super) struct Layer {
     pub(super) map: Map,
     path: String,
@@ -131,6 +133,75 @@ fn excludes_beside_files(map: &mut Map) {
     }
 }
 
+fn sure_settings(text: &str) -> Value {
+    if let Ok(sure) = yaml::parse(text) {
+        return sure.value;
+    }
+    let mut sections: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let starts = line.starts_with(|c: char| c.is_alphabetic() || c == '"' || c == '\'');
+        match sections.last_mut().filter(|_| !starts) {
+            Some(section) => section.push_str(line),
+            None => sections.push(line.to_owned()),
+        }
+        if let Some(section) = sections.last_mut() {
+            section.push('\n');
+        }
+    }
+    let mut anchors = String::new();
+    let mut settings = Map::new();
+    for section in sections {
+        let alone = yaml::parse(&section);
+        let sure = if alone.is_err() && section.contains('*') {
+            yaml::parse(&format!("{anchors}{section}"))
+        } else {
+            alone
+        };
+        if let Ok(yaml::Document {
+            value: Value::Map(sure),
+            ..
+        }) = sure
+        {
+            settings.extend(sure);
+            if section.contains('&') {
+                anchors.push_str(&section);
+            }
+        }
+    }
+    Value::Map(settings)
+}
+
+fn forget_unsure(value: &mut Value, sure: Option<&Value>) {
+    let Value::Map(map) = value else {
+        return;
+    };
+    map.retain(|key, value| {
+        let sure = sure.and_then(|sure| sure.get(key));
+        if key == "inherit_gem"
+            && let Value::Map(gems) = value
+        {
+            gems.retain(|gem, paths| sure.and_then(|sure| sure.get(gem)) == Some(&*paths));
+            return true;
+        }
+        if !["Exclude", "Excludes", "Include", "ignore", "inherit_from"].contains(&key.as_str()) {
+            forget_unsure(value, sure);
+            return true;
+        }
+        let known = sure.map(Value::list).unwrap_or_default();
+        match value {
+            Value::Array(patterns) if key == "Include" => {
+                patterns.iter().all(|pattern| known.contains(pattern))
+            }
+            Value::Array(patterns) => {
+                patterns.retain(|pattern| known.contains(pattern));
+                true
+            }
+            Value::Str(_) => known.contains(value),
+            _ => true,
+        }
+    });
+}
+
 fn excludes_absolute(map: &mut Map, base: &str) {
     for section in map.values_mut() {
         if let Value::Map(section) = section
@@ -172,7 +243,9 @@ pub(super) struct Loader<'a> {
     warnings: Vec<String>,
     unknown: Vec<String>,
     left_out: Vec<Unsupported>,
-    depth: usize,
+    is_lenient: bool,
+    open: Vec<String>,
+    finished: HashMap<String, Result<Layer, ConfigError>>,
 }
 
 impl<'a> Loader<'a> {
@@ -188,8 +261,39 @@ impl<'a> Loader<'a> {
             warnings: Vec::new(),
             unknown: Vec::new(),
             left_out: Vec::new(),
-            depth: 0,
+            is_lenient: false,
+            open: Vec::new(),
+            finished: HashMap::new(),
         }
+    }
+
+    pub(super) fn excludes(mut self, path: String) -> (Vec<Value>, Vec<Unsupported>) {
+        self.is_lenient = true;
+        let base = dirname(&path).to_owned();
+        let layer = self.load(&File { path, uri: None });
+        let settings = layer
+            .ok()
+            .and_then(|mut layer| layer.map.shift_remove("AllCops"));
+        let patterns = settings.and_then(|settings| settings.get("Exclude").map(Value::list));
+        let mut patterns = patterns.unwrap_or_default();
+        make_absolute(&mut patterns, &base);
+        let mut gaps = self.left_out;
+        gaps.retain(|gap| matches!(gap, Unsupported::Erb { .. } | Unsupported::Remote(_)));
+        patterns.retain(|pattern| {
+            let is_known = Patterns::new(&Value::Array(vec![pattern.clone()]), "Exclude").is_ok();
+            if !is_known {
+                gaps.push(Unsupported::Pattern {
+                    cop: "AllCops/Exclude".to_owned(),
+                    pattern: pattern.inspect(),
+                });
+            }
+            is_known
+        });
+        (patterns, gaps)
+    }
+
+    fn unless_lenient(&self, result: Result<(), ConfigError>) -> Result<(), ConfigError> {
+        if self.is_lenient { Ok(()) } else { result }
     }
 
     pub(super) fn default_config(self) -> Result<Config, ConfigError> {
@@ -262,15 +366,22 @@ impl<'a> Loader<'a> {
     }
 
     pub(super) fn load(&mut self, file: &File) -> Result<Layer, ConfigError> {
-        if self.depth > MAX_INHERITANCE {
+        if let Some(layer) = self.finished.get(&file.path) {
+            return layer.clone();
+        }
+        let is_open = self.is_lenient && self.open.contains(&file.path);
+        if is_open || self.open.len() > MAX_INHERITANCE {
             return Err(invalid(format!(
                 "{} inherits from itself",
                 self.smart_path(file)
             )));
         }
-        self.depth += 1;
+        self.open.push(file.path.clone());
         let layer = self.load_nested(file);
-        self.depth -= 1;
+        self.open.truncate(self.open.len().saturating_sub(1));
+        if self.is_lenient {
+            self.finished.insert(file.path.clone(), layer.clone());
+        }
         layer
     }
 
@@ -295,8 +406,9 @@ impl<'a> Loader<'a> {
         self.inherit_gems(&mut map)?;
         self.inherit_files(&mut map, file)?;
         map.shift_remove("inherit_from");
-        self.add_namespaces(&mut map, path)?;
-        self.check(&mut map, path)?;
+        let checked = self.add_namespaces(&mut map, path);
+        let checked = checked.and_then(|()| self.check(&mut map, path));
+        self.unless_lenient(checked)?;
         Ok(Layer {
             map,
             path: file.path.clone(),
@@ -331,7 +443,7 @@ impl<'a> Loader<'a> {
         self.extensions.iter().any(|name| !is_built_in(name))
     }
 
-    fn leave_out(&mut self, item: Unsupported) {
+    pub(super) fn leave_out(&mut self, item: Unsupported) {
         if !self.left_out.contains(&item) {
             self.left_out.push(item);
         }
@@ -354,13 +466,17 @@ impl<'a> Loader<'a> {
             cwd: &self.context.cwd,
         };
         let rendered = erb::render(&text, &scope);
-        let document = yaml::parse(&rendered.text).map_err(|error| error.within(path))?;
         let smart = smart_path(path, &self.context.cwd);
+        let is_unsure = !rendered.unknown.is_empty();
         for code in rendered.unknown {
             self.leave_out(Unsupported::Erb {
                 file: smart.clone(),
                 code,
             });
+        }
+        let mut document = yaml::parse(&rendered.text).map_err(|error| error.within(path))?;
+        if is_unsure {
+            forget_unsure(&mut document.value, Some(&sure_settings(&rendered.sure)));
         }
         self.warnings
             .extend(document.duplicates.iter().map(|duplicate| {
@@ -387,8 +503,10 @@ impl<'a> Loader<'a> {
             }
             let paths = paths.strings();
             if !paths.is_empty() {
-                let paths = self.gem_files(gem, &paths)?;
-                files.splice(0..0, paths.into_iter().map(Value::Str));
+                match self.gem_files(gem, &paths) {
+                    Ok(paths) => drop(files.splice(0..0, paths.into_iter().map(Value::Str))),
+                    Err(error) => self.unless_lenient(Err(error))?,
+                }
             }
         }
         map.insert("inherit_from".to_owned(), Value::Array(files));
@@ -500,7 +618,10 @@ impl<'a> Loader<'a> {
     fn inherit_files(&mut self, map: &mut Map, file: &File) -> Result<(), ConfigError> {
         let mut layers = Vec::new();
         for file in self.inherited_files(map, file)? {
-            layers.push(self.load(&file)?);
+            match self.load(&file) {
+                Ok(layer) => layers.push(layer),
+                Err(error) => self.unless_lenient(Err(error))?,
+            }
         }
         let preview = self.inherited_preview(map, &layers);
         for layer in layers.iter().rev() {

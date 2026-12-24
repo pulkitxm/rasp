@@ -186,8 +186,11 @@ fn write_dictionary(out: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn is(key: &str, value: &str) -> bool {
+    std::env::var(key).is_ok_and(|found| found == value)
+}
+
 fn drop_unwind_tables(out: &Path) -> Result<(), Box<dyn Error>> {
-    let is = |key: &str, value: &str| std::env::var(key).is_ok_and(|found| found == value);
     if is("CARGO_CFG_TARGET_ENV", "musl") && is("PROFILE", "release") {
         let script = out.join("drop-unwind-tables.ld");
         std::fs::write(&script, DROP_UNWIND_TABLES)?;
@@ -195,6 +198,18 @@ fn drop_unwind_tables(out: &Path) -> Result<(), Box<dyn Error>> {
         println!("cargo:rustc-link-arg-bins=-Wl,--no-eh-frame-hdr");
     }
     Ok(())
+}
+
+fn start_without_relocating() {
+    let is_static = std::env::var("CARGO_CFG_TARGET_FEATURE")
+        .is_ok_and(|features| features.split(',').any(|feature| feature == "crt-static"));
+    if is("CARGO_CFG_TARGET_OS", "linux")
+        && is("CARGO_CFG_TARGET_ENV", "gnu")
+        && is("PROFILE", "release")
+        && !is_static
+    {
+        println!("cargo:rustc-link-arg-bins=-no-pie");
+    }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -218,5 +233,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     std::fs::write(target.join("languages.rs"), out)?;
     #[cfg(feature = "spell")]
     write_dictionary(&target)?;
+    start_without_relocating();
     drop_unwind_tables(&target)
 }

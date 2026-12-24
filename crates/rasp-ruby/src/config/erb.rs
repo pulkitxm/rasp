@@ -1,5 +1,6 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::Path;
 
 use super::environment::Environment;
@@ -10,6 +11,19 @@ use crate::kind::Kind;
 
 const RUBOCOP_VERSION: &str = "1.93.0";
 const RUBY: u16 = 40;
+const WRITES: [&str; 11] = [
+    "<<",
+    "[]=",
+    "concat",
+    "replace",
+    "insert",
+    "prepend",
+    "clear",
+    "store",
+    "delete",
+    "update",
+    "force_encoding",
+];
 
 pub(super) struct Scope<'a> {
     pub(super) environment: &'a Environment,
@@ -18,6 +32,7 @@ pub(super) struct Scope<'a> {
 
 pub(super) struct Rendered<'a> {
     pub(super) text: Cow<'a, str>,
+    pub(super) sure: String,
     pub(super) unknown: Vec<String>,
 }
 
@@ -123,11 +138,53 @@ struct Run<'a> {
     scope: &'a Scope<'a>,
     parts: &'a [Part<'a>],
     locals: HashMap<String, Data>,
+    changed_variables: HashSet<String>,
+    changes_environment: bool,
     out: String,
+    gaps: Vec<usize>,
+    branches: Vec<Range<usize>>,
     unknown: Vec<String>,
 }
 
 impl Run<'_> {
+    fn forget_assigned(&mut self, node: Node<'_>) {
+        let changed = if node.is_any(&[Kind::Send, Kind::Csend]) {
+            let receiver = node.node(0).filter(|receiver| receiver.is(Kind::Lvar));
+            receiver.filter(|_| node.sym(1).is_some_and(is_write))
+        } else {
+            Some(node).filter(|node| node.is(Kind::Lvasgn))
+        };
+        if let Some(name) = changed.and_then(|node| node.sym(0)) {
+            self.locals.remove(name);
+        }
+        self.forget_variables(node);
+        for child in node.child_nodes() {
+            self.forget_assigned(child);
+        }
+    }
+
+    fn forget_variables(&mut self, node: Node<'_>) {
+        let call = if node.is_any(&[Kind::OrAsgn, Kind::AndAsgn, Kind::OpAsgn]) {
+            node.node(0)
+        } else {
+            Some(node).filter(|node| node.sym(1).is_some_and(is_write))
+        };
+        let call = call.filter(|call| {
+            let receiver = call.node(0);
+            receiver.is_some_and(|receiver| ["ENV", "::ENV"].contains(&receiver.source()))
+        });
+        let Some(call) = call else {
+            return;
+        };
+        let takes_a_name = !["update", "merge!", "replace"].contains(&call.sym(1).unwrap_or(""));
+        let name = call.node(2).filter(|_| takes_a_name);
+        if let Some(Data::Text(name)) = name.and_then(|name| self.value(name)) {
+            self.changed_variables.insert(name);
+        } else {
+            self.changes_environment = true;
+        }
+    }
+
     fn name_unknown(&mut self, node: Node<'_>) {
         if node.is(Kind::Begin)
             && node.child_count() == 1
@@ -160,8 +217,13 @@ impl Run<'_> {
                 self.name_unknown(condition);
             }
             let taken = if truth == Some(true) { 1 } else { 2 };
+            let start = self.out.len();
             if let Some(branch) = node.node(taken) {
                 self.statement(branch);
+            }
+            if truth.is_none() {
+                self.branches.push(start..self.out.len());
+                self.forget_assigned(node);
             }
             return;
         }
@@ -172,9 +234,7 @@ impl Run<'_> {
                 Some(data) => {
                     self.locals.insert(name.to_owned(), data);
                 }
-                None => {
-                    self.locals.remove(name);
-                }
+                None => self.forget_assigned(node),
             }
             return;
         }
@@ -193,12 +253,18 @@ impl Run<'_> {
                 let printed = node.node(2);
                 match printed.and_then(|node| self.value(node)?.print()) {
                     Some(text) => self.out.push_str(&text),
-                    None => self.name_unknown(printed.unwrap_or(node)),
+                    None => {
+                        self.gaps.push(self.out.len());
+                        self.name_unknown(printed.unwrap_or(node));
+                        self.forget_assigned(node);
+                    }
                 }
                 return;
             }
         }
+        self.forget_assigned(node);
         if node.source().contains("_rasp_") {
+            self.gaps.push(self.out.len());
             self.name_unknown(node);
         }
     }
@@ -314,18 +380,18 @@ impl Run<'_> {
             (Data::Text(text), "+", [Data::Text(other)]) => {
                 Some(Data::Text(format!("{text}{other}")))
             }
-            (Data::Environment, "[]", [Data::Text(name)]) => Some(self.variable(name)),
+            (Data::Environment, "[]", [Data::Text(name)]) => self.variable(name),
             (Data::Environment, "fetch", [Data::Text(name)]) => {
-                Some(self.variable(name)).filter(|value| *value != Data::Nil)
+                self.variable(name).filter(|value| *value != Data::Nil)
             }
             (Data::Environment, "fetch", [Data::Text(name), default]) => {
-                Some(match self.variable(name) {
+                Some(match self.variable(name)? {
                     Data::Nil => default.clone(),
                     found => found,
                 })
             }
             (Data::Environment, "key?" | "has_key?" | "include?", [Data::Text(name)]) => {
-                Some(Data::Bool(self.variable(name) != Data::Nil))
+                Some(Data::Bool(self.variable(name)? != Data::Nil))
             }
             (Data::Gems, "fetch" | "[]", [Data::Text(name)]) if name == "rubocop" => {
                 Some(Data::Gem(RUBOCOP_VERSION.to_owned()))
@@ -381,9 +447,12 @@ impl Run<'_> {
         Some(Some(data))
     }
 
-    fn variable(&self, name: &str) -> Data {
+    fn variable(&self, name: &str) -> Option<Data> {
+        if self.changes_environment || self.changed_variables.contains(name) {
+            return None;
+        }
         let value = self.scope.environment.get(name);
-        value.map_or(Data::Nil, |value| Data::Text(value.to_owned()))
+        Some(value.map_or(Data::Nil, |value| Data::Text(value.to_owned())))
     }
 
     fn is_equal(&self, one: &Data, two: &Data) -> bool {
@@ -399,10 +468,59 @@ impl Run<'_> {
     }
 }
 
+fn is_write(method: &str) -> bool {
+    let is_named_so = method.ends_with('!') || method.ends_with("_if");
+    method != "!" && (is_named_so || WRITES.contains(&method))
+}
+
+fn sure_lines(text: &str, gaps: &[usize], branches: &[Range<usize>]) -> String {
+    let mut sure = String::new();
+    let mut dropped: Option<(usize, bool)> = None;
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        let length = line.len();
+        let line = line.trim_end_matches(['\r', '\n']);
+        let end = start + line.len();
+        let comment = line
+            .find(" #")
+            .or_else(|| line.starts_with('#').then_some(0));
+        let code = start + comment.unwrap_or(line.len());
+        let has_gap = gaps.iter().any(|gap| (start..=code).contains(gap));
+        let is_in_branch = branches.iter().any(|branch| {
+            if branch.is_empty() {
+                (start..=end).contains(&branch.start)
+            } else {
+                branch.start < end && start < branch.end
+            }
+        });
+        let item = line.trim_start();
+        let indent = line.len() - item.len();
+        let is_item = item.starts_with("- ");
+        let is_text = !item.is_empty() && !item.starts_with('#');
+        let is_orphan = dropped.is_some_and(|(parent, parent_is_item)| {
+            indent > parent || indent == parent && is_item && !parent_is_item
+        });
+        if has_gap || is_in_branch {
+            if is_text && !is_orphan {
+                dropped = Some((indent, is_item));
+            }
+        } else if !is_orphan || !is_text {
+            sure.push_str(line);
+            if is_text {
+                dropped = None;
+            }
+        }
+        sure.push('\n');
+        start += length;
+    }
+    sure
+}
+
 pub(super) fn render<'a>(text: &'a str, scope: &Scope<'_>) -> Rendered<'a> {
     if !text.contains("<%") {
         return Rendered {
             text: Cow::Borrowed(text),
+            sure: String::new(),
             unknown: Vec::new(),
         };
     }
@@ -423,6 +541,7 @@ pub(super) fn render<'a>(text: &'a str, scope: &Scope<'_>) -> Rendered<'a> {
             _ => None,
         });
         return Rendered {
+            sure: String::new(),
             text: Cow::Owned(texts.collect()),
             unknown: vec!["code with a syntax error".to_owned()],
         };
@@ -431,13 +550,18 @@ pub(super) fn render<'a>(text: &'a str, scope: &Scope<'_>) -> Rendered<'a> {
         scope,
         parts: &parts,
         locals: HashMap::new(),
+        changed_variables: HashSet::new(),
+        changes_environment: false,
         out: String::new(),
+        gaps: Vec::new(),
+        branches: Vec::new(),
         unknown: Vec::new(),
     };
     if let Some(root) = parsed.tree.root() {
         run.statement(root);
     }
     Rendered {
+        sure: sure_lines(&run.out, &run.gaps, &run.branches),
         text: Cow::Owned(run.out),
         unknown: run.unknown,
     }

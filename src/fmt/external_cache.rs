@@ -99,7 +99,6 @@ const RUBOCOP_FILES: &[&str] = &[
     ".standard.yml",
     ".config/.rubocop.yml",
     ".config/rubocop/config.yml",
-    ".rubocop",
     ".ruby-version",
     ".tool-versions",
     "mise.toml",
@@ -210,7 +209,8 @@ fn namespace(
             key.env(&["TOOLCHAINS", "DEVELOPER_DIR", "SWIFTLY_", "SDKROOT"]);
         }
         Formatter::Rubocop => {
-            if tools::ruby::has_result_options() || !tools::ruby::needs_rubocop(files, config.ruby)
+            if !tools::ruby::needs_rubocop(files, config.ruby)
+                || tools::ruby::has_result_options(files)
             {
                 return None;
             }
