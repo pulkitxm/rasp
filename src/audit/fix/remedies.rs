@@ -11,8 +11,8 @@ use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
 use super::page::{
-    Page, asks_for_swap, attributes, blocks_parsing, google_styles, has_a_print_sheet, has_scheme,
-    in_svg, is_stylesheet,
+    Page, asks_for_swap, attributes, blocks_parsing, google_styles, has_a_print_sheet, in_svg,
+    is_stylesheet,
 };
 use super::scripts::{Script, Shape, data_key};
 use super::site::{Code, Site, SitePage};
@@ -499,7 +499,7 @@ impl<'a> Doctor<'a> {
             return Err("a script swaps this image for another one".to_owned());
         }
         let natural = self.site.picture(self.entry, src).ok_or_else(|| {
-            if src.starts_with("//") || has_scheme(src) {
+            if on_a_server(src) {
                 "the image is on another server, so rasp cannot read its size"
             } else if self.site.is_missing(self.entry, src) {
                 "its image file is not in the folder"
@@ -1505,6 +1505,14 @@ pub(crate) fn has_doctype(source: &str) -> bool {
     }
 }
 
+fn on_a_server(address: &str) -> bool {
+    ["//", "http://", "https://"].iter().any(|start| {
+        address
+            .get(..start.len())
+            .is_some_and(|begin| begin.eq_ignore_ascii_case(start))
+    })
+}
+
 fn loaded_by_script(image: &ElementRef<'_>) -> bool {
     attributes(image).any(|(name, _)| {
         name.starts_with("data-") && (name.contains("src") || name.contains("lazy"))
@@ -1853,7 +1861,7 @@ fn swaps(script: &Script) -> bool {
             r#"|\b(?:set|setAttributeNS|attr|prop)\(.{0,200}?,\s*["'`]src(?:set)?["'`]\s*,|\battributes\.src(?:set)?\b|=\s*["'`]src(?:set)?["'`]"#,
             r"|\.(?:attr|prop)\(\s*\{[^}]*\bsrc(?:set)?\b",
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
-            r"|\[[^\[\]=;]*\.src(?:set)?\s*(?:,[^\[\]=;]*)?\]\s*=[^=>]|\{[^{}=;]*:[^{}=;,]*\.src(?:set)?\s*(?:,[^{}=;]*)?\}\s*=[^=>]",
+            r"|(?:^|[^\w$)\]\s])\s*\[[^\[\]=;]*\.src(?:set)?\s*(?:,[^\[\]=;]*)?\]\s*=[^=>]|\{[^{}=;]*:[^{}=;,]*\.src(?:set)?\s*(?:,[^{}=;]*)?\}\s*=[^=>]",
         ),
     )
 }

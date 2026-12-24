@@ -270,9 +270,11 @@ impl Script {
         let chosen =
             format!(r#"\(["'`](?i:(?:[^"'`]*[\s>,+~])?{tag}(?:\s*[,:][^"'`]*{more})?)["'`]\)"#);
         let shape = [
-            r"(?s)(?:getElementsByTagName|querySelectorAll|\$|jQuery|\.find)",
+            r"(?s)\[[\w$,\s]+\]\s*=\s*[\w$.]*(?:getElementsByTagName|querySelectorAll|\$|jQuery)",
             &chosen,
-            r"(?:\s*\[\d+\]|.*?(?:[\w$)]\[\d+\]|\.(?:item|eq|get)\(\d|\.(?:first|last)\())",
+            r"|(?:getElementsByTagName|querySelectorAll|\$|jQuery|\.find)",
+            &chosen,
+            r"(?:\s*\[|.*?(?:[\w$)\]]\[\d+\]|\.(?:item|eq|get)\(\d|\.(?:first|last)\())",
             r"|querySelector",
             &chosen,
             r"|\bhead\.(?:children|childNodes)\[",

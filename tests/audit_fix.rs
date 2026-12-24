@@ -1507,7 +1507,19 @@ fn google_fonts_get_swap_and_an_early_connection() {
 
 #[test]
 fn every_way_to_load_a_google_font_gets_swap() {
-    let address = "//fonts.googleapis.com/css?family=Lobster|Open+Sans:400,700";
+    for address in [
+        "//fonts.googleapis.com/css?family=Lobster|Open+Sans:400,700",
+        "//fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;1,700&family=Roboto:wght@400;700",
+    ] {
+        gets_swap(address);
+    }
+}
+
+fn gets_swap(address: &str) {
+    let kept = [
+        "https://fonts.googleapis.com/css2?family=Lato:wght@400;700",
+        "&display=swap",
+    ];
     for (line, sheet) in [
         (
             format!("<link rel=\"stylesheet\" href=\"{address}\">"),
@@ -1528,6 +1540,10 @@ fn every_way_to_load_a_google_font_gets_swap() {
         (
             "<link rel=\"stylesheet\" href=\"s.css\">".to_owned(),
             format!("/* ü */\r\n@import url( '{address}' );\r\nb{{color:red}}"),
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"s.css\">".to_owned(),
+            format!("@import url(\"{address}\");@import url({});", kept.concat()),
         ),
     ] {
         let dir = project(&[
@@ -1555,7 +1571,13 @@ fn every_way_to_load_a_google_font_gets_swap() {
 fn an_imported_google_font_with_icons_or_a_choice_stays() {
     for (more, reason) in [
         ("css?family=Material+Icons", "icon font"),
+        (
+            "css2?family=Inter:wght@400;700&family=Material+Icons",
+            "icon font",
+        ),
         ("css2?family=Inter&display=block", ""),
+        ("css2?family=Inter:ital,wght@0,400;1,700&display=block", ""),
+        ("css2?family=Inter:wght@400;700&display=swap", ""),
     ] {
         let line = format!("<style>@import url(https://fonts.googleapis.com/{more});</style>");
         let page = whole(&line, "x");
@@ -1566,6 +1588,33 @@ fn an_imported_google_font_with_icons_or_a_choice_stays() {
         let left = left(&output, "font-display");
         assert!(left.contains(reason) && left.is_empty() == reason.is_empty());
     }
+}
+
+#[test]
+fn a_style_in_a_line_comment_is_not_the_source() {
+    let address = "https://fonts.googleapis.com/css2?family=Lora";
+    let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    let dir = built(
+        &[(
+            "src/a.scss",
+            &format!(
+                "// @import url({address});\n// {face}\n@import url({address}&display=swap);\n"
+            ),
+        )],
+        &whole("<link rel=\"stylesheet\" href=\"a.css\">", "x"),
+    );
+    write(
+        dir.path(),
+        "dist/a.css",
+        format!("@import url({address});{face}"),
+    );
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    assert!(
+        !left(&output, "font-display").is_empty(),
+        "{}",
+        said(&output)
+    );
 }
 
 #[test]
@@ -1630,6 +1679,18 @@ fn tags_that_a_script_finds_by_place_need_a_yes() {
             "preconnect",
             whole(link, "x"),
             "document.querySelector(\"link\").remove()",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "const [font, theme] = document.querySelectorAll('link'); theme.href = 'dark.css'",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "const n = 1; document.getElementsByTagName('link')[n].href = 'dark.css'",
             true,
         ),
         (
@@ -5126,6 +5187,7 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
         ("id=\"big\"", "big.style.content=u", false),
         ("id=\"big\"", "[big.src,o.src]=[o.src,big.src]", false),
         ("id=\"big\"", "({u:big.src}=x)", false),
+        ("id=\"big\"", "seen[big.src]=true", true),
         ("id=\"big\"", "const u=[big.src,1];open(u)", true),
         (":src=\"now\"", "start()", false),
         (
@@ -5632,6 +5694,7 @@ fn an_unused_vertical_style_only_asks_for_unsafe() {
 fn an_image_that_is_not_there_is_named_so() {
     for (address, reason) in [
         ("gone.png", "its image file is not in the folder"),
+        ("blob:x", "rasp cannot read the size of the image file"),
         (
             "https://x.example/a.png",
             "the image is on another server, so rasp cannot read its size",

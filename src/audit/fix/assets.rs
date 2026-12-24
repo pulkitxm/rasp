@@ -226,7 +226,9 @@ fn faces(css: &str) -> Vec<Face> {
     let css = css.as_str();
     let lower = css.to_ascii_lowercase();
     let mut found = Vec::new();
-    for (at, _) in without_strings(&lower).match_indices("@font-face") {
+    let bare = without_strings(&lower);
+    let made = bare.match_indices("@font-face");
+    for (at, _) in made.filter(|(at, _)| !in_line_comment(&bare, *at)) {
         let Some(open) = lower.get(at + 10..).and_then(|rest| {
             let brace = rest.find('{')?;
             rest.get(..brace)?
@@ -297,24 +299,49 @@ fn loads_fonts(text: &str) -> bool {
     text.contains("@font-face") || text.contains("fonts.googleapis.com/css")
 }
 
+fn in_line_comment(bare: &str, at: usize) -> bool {
+    let before = bare.get(..at).unwrap_or_default();
+    let line = before.rsplit('\n').next().unwrap_or_default();
+    line.match_indices("//").any(|(from, _)| {
+        let left = line.get(..from).unwrap_or_default().trim_end();
+        !left.ends_with(':') && !left.ends_with("url(")
+    })
+}
+
+fn families(query: &str) -> String {
+    let decoded = percent_encoding::percent_decode_str(query).decode_utf8_lossy();
+    decoded
+        .split(['?', '&'])
+        .filter_map(|part| part.strip_prefix("family="))
+        .flat_map(|names| names.split('|'))
+        .filter_map(|name| name.split(':').next())
+        .map(|name| name.replace('+', " "))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn imports(css: &str, lower: &str) -> Vec<Face> {
     let marks = ['"', '\''];
     let bare = without_strings(lower);
     bare.match_indices("@import")
+        .filter(|(at, _)| !in_line_comment(&bare, *at))
         .filter_map(|(at, name)| {
             let start = at + name.len();
             let rest = lower.get(start..)?;
             let inner = rest.trim_start();
             let inner = inner.strip_prefix("url(").unwrap_or(inner).trim_start();
-            let inner = inner.strip_prefix(marks).unwrap_or(inner);
+            let mark = inner.chars().next().filter(|c| marks.contains(c));
+            let inner = mark
+                .and_then(|mark| inner.strip_prefix(mark))
+                .unwrap_or(inner);
             let from = start + rest.len() - inner.len();
-            let ends = |c: char| c.is_whitespace() || marks.contains(&c) || matches!(c, ')' | ';');
-            let length = inner.find(ends)?;
+            let length = inner.find(|c: char| {
+                mark.map_or_else(|| c.is_whitespace() || c == ')', |mark| c == mark)
+            })?;
             let address = css.get(from..from + length)?;
             let more = google_styles(address)?;
-            let decoded = percent_encoding::percent_decode_str(more).decode_utf8_lossy();
-            (!address.contains(['$', '{', '#'])).then(|| Face {
-                family: format!("Google Fonts {}", decoded.trim_start_matches(['2', '?'])),
+            (!address.contains(['$', '{', '#', '\\', '\n'])).then(|| Face {
+                family: format!("Google Fonts {}", families(more)),
                 files: BTreeSet::from([more.to_owned()]),
                 shown: more.contains("display="),
                 open: from + length,
@@ -612,24 +639,16 @@ impl Assets<'_> {
                 Some(Nature::Built) => built.extend(slow),
                 Some(Nature::Itself(tracked)) if tracked.contains(&path) => {
                     let homes = self.site.homes.iter();
-                    let installed = homes
+                    let reason = homes
                         .filter(|home| path.starts_with(&home.folder.dir))
-                        .find_map(|home| installed(&path, &home.folder.dir));
-                    if let Some(reason) = installed {
+                        .find_map(|home| {
+                            installed(&path, &home.folder.dir).or_else(|| {
+                                home.maker_of(&path)
+                                    .map(|maker| format!("its stylesheet stays as it is: {maker}"))
+                            })
+                        });
+                    if let Some(reason) = reason {
                         for face in slow {
-                            leave(plan, &face.family, &reason, Vec::new());
-                        }
-                        continue;
-                    }
-                    let maker = self
-                        .site
-                        .homes
-                        .iter()
-                        .filter(|home| path.starts_with(&home.folder.dir))
-                        .find_map(|home| home.maker_of(&path));
-                    if let Some(maker) = maker {
-                        for face in slow {
-                            let reason = format!("its stylesheet stays as it is: {maker}");
                             leave(plan, &face.family, &reason, Vec::new());
                         }
                     } else {
