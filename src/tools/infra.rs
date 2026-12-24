@@ -48,11 +48,15 @@ impl Official {
         &self,
         binary: &Path,
         args: &[String],
+        settings: &[(&str, &Path)],
         dir: &Path,
         limits: Limits,
     ) -> Result<Output> {
         let mut command = Command::new(binary);
-        _ = command.args(args).current_dir(dir);
+        _ = command
+            .args(args)
+            .envs(settings.iter().copied())
+            .current_dir(dir);
         crate::child::output(&mut command, None, limits)
             .with_context(|| format!("cannot run {} for {}", binary.display(), self.name))
     }

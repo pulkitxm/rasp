@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Result, anyhow, bail};
+use etcetera::BaseStrategy as _;
 use rasp_infra::buf::{self, Disk, Inputs};
 use regex::Regex;
 use serde::Deserialize;
@@ -361,9 +362,34 @@ struct Annotation {
     message: String,
 }
 
+fn cache_dir() -> Option<PathBuf> {
+    if std::env::var_os("BUF_CACHE_DIR").is_some_and(|dir| !dir.is_empty()) {
+        return None;
+    }
+    let usual = etcetera::choose_base_strategy()
+        .ok()
+        .map(|base| base.cache_dir().join("buf"))
+        .filter(|dir| dir.join("v3").is_dir() || writable(dir));
+    let own = || {
+        let results = crate::cache::base_dir(Path::new("."))?;
+        let dir = std::path::absolute(results.parent()?.join(NAME)).ok()?;
+        writable(&dir).then_some(dir)
+    };
+    usual.or_else(own)
+}
+
+fn writable(dir: &Path) -> bool {
+    std::fs::create_dir_all(dir).is_ok() && tempfile::tempfile_in(dir).is_ok()
+}
+
 fn official(root: &Path, dir: &Path, binary: &Path, limits: Limits) -> Result<Vec<Found>> {
     let args = ["lint".to_owned(), "--error-format=json".to_owned()];
-    let output = BUF.run(binary, &args, dir, limits)?;
+    let cache = cache_dir();
+    let settings: Vec<(&str, &Path)> = cache
+        .iter()
+        .map(|dir| ("BUF_CACHE_DIR", dir.as_path()))
+        .collect();
+    let output = BUF.run(binary, &args, &settings, dir, limits)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let lines: Vec<&str> = stdout
         .lines()

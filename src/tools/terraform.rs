@@ -394,18 +394,18 @@ impl Project<'_> {
             args.push(format!("--config={}", path.display()));
         }
         let limits = Limits::per_file(self.selected.len());
-        let mut output = TFLINT.run(binary, &args, &dir, limits)?;
+        let mut output = TFLINT.run(binary, &args, &[], &dir, limits)?;
         let mentions = |output: &std::process::Output| {
             String::from_utf8_lossy(&output.stdout).contains(&NOT_INSTALLED.replace('"', "\\\""))
         };
         if may_install && std::env::var_os("RASP_OFFLINE").is_none() && mentions(&output) {
             let mut init = args.clone();
             init.push("--init".to_owned());
-            let installed = TFLINT.run(binary, &init, &dir, limits)?;
+            let installed = TFLINT.run(binary, &init, &[], &dir, limits)?;
             if !installed.status.success() {
                 bail!("tflint --init failed: {}", super::reason(&installed));
             }
-            output = TFLINT.run(binary, &args, &dir, limits)?;
+            output = TFLINT.run(binary, &args, &[], &dir, limits)?;
         }
         let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
             bail!("{}", super::reason(&output));

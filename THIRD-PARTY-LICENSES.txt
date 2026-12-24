@@ -37,11 +37,9 @@ fs-err (https://github.com/andrewhickman/fs-err)
 ident_case (https://github.com/TedDriggs/ident_case)
 inventory (https://github.com/dtolnay/inventory)
 itoa (https://github.com/dtolnay/itoa)
-jod-thread (https://github.com/matklad/jod-thread)
 lazy_static (https://github.com/rust-lang-nursery/lazy-static.rs)
 linux-raw-sys (https://github.com/sunfishcode/linux-raw-sys)
 lscolors (https://github.com/sharkdp/lscolors)
-lsp-server (https://github.com/rust-lang/rust-analyzer/tree/master/lib/lsp-server)
 minimal-lexical (https://github.com/Alexhuszagh/minimal-lexical)
 once_cell (https://github.com/matklad/once_cell)
 oxc_index (https://github.com/oxc-project/oxc-index-vec)
@@ -260,10 +258,6 @@ cobs (https://github.com/jamesmunns/cobs.rs)
 code in rasp from fd
     Copyright (c) 2017-present The fd developers
 
-code in rasp from rasp-markup-fmt
-tiny_pretty (https://github.com/g-plane/tiny_pretty)
-    Copyright (c) 2023-present Pig Fang
-
 code in rasp from rasp-oxc-config
 code in rasp from rasp-oxc-formatter
 code in rasp from rasp-oxc-formatter-core
@@ -333,7 +327,6 @@ ruff_python_semantic (https://github.com/astral-sh/ruff)
 ruff_python_stdlib (https://github.com/astral-sh/ruff)
 ruff_python_trivia (https://github.com/astral-sh/ruff)
 ruff_ranged_value (https://github.com/astral-sh/ruff)
-ruff_server (https://github.com/astral-sh/ruff)
 ruff_source_file (https://github.com/astral-sh/ruff)
 ruff_text_size (https://github.com/astral-sh/ruff)
 ruff_workspace (https://github.com/astral-sh/ruff)
@@ -343,6 +336,9 @@ ty_static (https://github.com/astral-sh/ruff)
     Copyright (c) 2022 Charles Marsh
     Copyright (c) 2025-2026 Astral Software Inc.
     Copyright (c) 2026 OpenAI
+
+code in rasp from rasp-svelte-fmt
+    Copyright (c) 2019 [Contributors](https://github.com/sveltejs/prettier-plugin-svelte/graphs/contributors)
 
 code in rasp from tokei
     Copyright (c) 2016 Erin Power
@@ -395,9 +391,6 @@ crossbeam-utils (https://github.com/crossbeam-rs/crossbeam)
 
 crypto-common (https://github.com/RustCrypto/traits)
     Copyright (c) 2021-2026 RustCrypto Developers
-
-css_dataset (https://github.com/g-plane/css_dataset)
-    Copyright (c) Pig Fang
 
 darling (https://github.com/TedDriggs/darling)
 darling_core (https://github.com/TedDriggs/darling)
@@ -627,10 +620,6 @@ parking_lot_core (https://github.com/Amanieu/parking_lot)
 thread_local (https://github.com/Amanieu/thread_local-rs)
     Copyright (c) 2016 The Rust Project Developers
 
-matchers (https://github.com/hawkw/matchers)
-sharded-slab (https://github.com/hawkw/sharded-slab)
-    Copyright (c) 2019 Eliza Weisman
-
 matchit (https://github.com/ibraheemdev/matchit)
     Copyright (c) 2025 Ibraheem Ahmed
 
@@ -827,6 +816,9 @@ sha2 (https://github.com/RustCrypto/hashes)
     Copyright (c) 2016 Artyom Pavlov
     Copyright (c) 2009-2013 Mozilla Foundation
     Copyright (c) 2006-2009 Graydon Hoare
+
+sharded-slab (https://github.com/hawkw/sharded-slab)
+    Copyright (c) 2019 Eliza Weisman
 
 shell-words (https://github.com/tmiasko/shell-words)
     Copyright (c) 2016 Tomasz Miąsko
