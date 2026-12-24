@@ -8,13 +8,13 @@ use std::cmp::Ordering;
 use rustc_hash::FxHashMap;
 
 use crate::analyzer::{Analyzer, Context, KeptLines};
-use crate::kinds::Kind;
+use crate::kinds::{Kind, TT};
 use crate::line::Line;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{FormatStyle, SortUsingDeclarationsOptions};
 use crate::token::{Tok, TokenSet};
 
-pub const MOST_DEPENDENCIES: usize = 10_000;
+const MOST_DEPENDENCIES: usize = 10_000;
 
 fn compare_insensitive(left: &str, right: &str) -> Ordering {
     left.bytes()
@@ -79,6 +79,7 @@ fn compare_labels(left: &str, right: &str, options: SortUsingDeclarationsOptions
 struct UsingDeclaration<'a> {
     line: Line<'a>,
     label: String,
+    in_class: bool,
 }
 
 fn using_declaration_label(using_tok: Tok<'_>) -> Option<String> {
@@ -115,29 +116,34 @@ fn using_declaration_label(using_tok: Tok<'_>) -> Option<String> {
     .then_some(label)
 }
 
-pub fn first_and_last_names<'t>(
-    declaration: impl Iterator<Item = &'t str>,
-) -> Vec<(&'t str, &'t str)> {
-    let mut names = Vec::new();
-    let mut found: Option<(&str, &str)> = None;
-    for code in declaration {
-        match code {
-            "using" | "typename" => {}
-            "," | ";" => names.extend(found.take()),
-            _ => found = Some(found.map_or((code, code), |(first, _)| (first, code))),
-        }
-    }
-    names.extend(found);
-    names
+pub struct UsedName<'t> {
+    pub scopes: Vec<&'t str>,
+    pub introduced: Option<&'t str>,
 }
 
-fn names_of(line: Line<'_>) -> Vec<(&str, &str)> {
-    let tokens = std::iter::successors(Some(line.first), |tok| tok.nxt());
-    first_and_last_names(
-        tokens
-            .filter(|tok| tok.is_not(Kind::Comment))
-            .map(|tok| tok.text.get()),
-    )
+pub fn used_names<'t>(
+    declaration: impl Iterator<Item = &'t str>,
+    in_class: bool,
+) -> Vec<UsedName<'t>> {
+    let mut names = Vec::new();
+    let mut parts: Vec<&str> = Vec::new();
+    for code in declaration.chain(std::iter::once(";")) {
+        match code {
+            "using" | "typename" | "::" => {}
+            "," | ";" => {
+                let mut scopes = std::mem::take(&mut parts);
+                if let Some(last) = scopes.pop() {
+                    let is_a_constructor = in_class && scopes.last() == Some(&last);
+                    names.push(UsedName {
+                        scopes,
+                        introduced: (!is_a_constructor).then_some(last),
+                    });
+                }
+            }
+            _ => parts.push(code),
+        }
+    }
+    names
 }
 
 fn breaks_a_dependency(
@@ -152,17 +158,23 @@ fn breaks_a_dependency(
     let place = |declaration: &UsingDeclaration<'_>| places.get(declaration.label.as_str());
     let names: Vec<_> = declarations
         .iter()
-        .map(|declaration| names_of(declaration.line))
+        .map(|declaration| {
+            let tokens = std::iter::successors(Some(declaration.line.first), |tok| tok.nxt());
+            let codes = tokens
+                .filter(|tok| tok.is_not(Kind::Comment))
+                .map(|tok| tok.text.get());
+            used_names(codes, declaration.in_class)
+        })
         .collect();
     let mut users: FxHashMap<&str, Vec<(usize, &UsingDeclaration<'_>)>> = FxHashMap::default();
     for (at, (declaration, names)) in declarations.iter().zip(&names).enumerate() {
-        for &(first, _) in names {
-            users.entry(first).or_default().push((at, declaration));
+        for scope in names.iter().flat_map(|name| &name.scopes) {
+            users.entry(scope).or_default().push((at, declaration));
         }
     }
     let mut pairs = 0;
     for (at, (declaration, names)) in declarations.iter().zip(&names).enumerate() {
-        for user in names.iter().filter_map(|(_, last)| users.get(last)) {
+        for user in names.iter().filter_map(|name| users.get(name.introduced?)) {
             pairs += user.len();
             if pairs > MOST_DEPENDENCIES
                 || user.iter().any(|&(other_at, other)| {
@@ -245,8 +257,18 @@ pub fn sort_using_declarations(
     let options = style.sort_using_declarations;
     let mut fixes = Replacements::default();
     let mut declarations: Vec<UsingDeclaration<'_>> = Vec::new();
+    let mut classes: Vec<bool> = Vec::new();
     for &line in lines {
         let first = line.first;
+        if !line.in_pp_directive.get() {
+            for tok in std::iter::successors(Some(first), |tok| tok.nxt()) {
+                if tok.is(Kind::LBrace) {
+                    classes.push(tok.is((TT::ClassLBrace, TT::StructLBrace, TT::UnionLBrace)));
+                } else if tok.is(Kind::RBrace) {
+                    classes.pop();
+                }
+            }
+        }
         if line.in_pp_directive.get()
             || !line.starts_with((Kind::KwUsing,))
             || laid_out.keeps(first)
@@ -269,7 +291,11 @@ pub fn sort_using_declarations(
             end_block(&mut declarations, code, &mut fixes, options);
             continue;
         };
-        declarations.push(UsingDeclaration { line, label });
+        declarations.push(UsingDeclaration {
+            line,
+            label,
+            in_class: classes.last().copied().unwrap_or_default(),
+        });
     }
     end_block(&mut declarations, code, &mut fixes, options);
     fixes

@@ -754,6 +754,12 @@ fn a_using_declaration_that_is_a_body_is_not_sorted() {
 fn using_declarations_that_need_each_other_keep_their_order() {
     stays("", "using q::E;\nusing E::x;\nE e = x;\n");
     stays("", "using b::c;\nusing a::b;\n");
+    stays("", "using q::E;\nusing ::E::x;\n");
+    stays(
+        "",
+        "namespace n {\nusing q::E;\nusing n::E::x;\n} // namespace n\n",
+    );
+    stays("", "void f() {\n  using q::x;\n  using q::q;\n}\n");
     stays(
         "",
         "struct S : B {\n  using typename B::T;\n  using T::x;\n};\n",
@@ -761,14 +767,14 @@ fn using_declarations_that_need_each_other_keep_their_order() {
     becomes(
         "",
         "x.cpp",
-        "using q::E;\nusing ::E::x;\nusing z::b;\nusing a::b;\n",
-        "using a::b;\nusing ::E::x;\nusing q::E;\nusing z::b;\n",
+        "using std::map;\nusing z::b;\nusing a::b;\n",
+        "using a::b;\nusing std::map;\nusing z::b;\n",
     );
     becomes(
         "",
         "x.cpp",
-        "struct S : Base {\n  using Base::g;\n  using Base::f;\n};\n",
-        "struct S : Base {\n  using Base::f;\n  using Base::g;\n};\n",
+        "struct S : Base {\n  using Base::g;\n  using Base::Base;\n  using Base::f;\n};\n",
+        "struct S : Base {\n  using Base::Base;\n  using Base::f;\n  using Base::g;\n};\n",
     );
 }
 
@@ -825,5 +831,31 @@ fn an_attribute_behind_a_condition_keeps_both_parentheses() {
         "x.cpp",
         "void f(int a) {\n  if (a) __attribute__((fallthrough));\n}\n",
         "void f(int a) {\n  if (a) __attribute__\n    ((fallthrough));\n}\n",
+    );
+}
+
+#[test]
+fn an_attribute_may_hold_braces() {
+    stays(
+        "RemoveBracesLLVM: true\n",
+        "void f(int a) {\n  if (a) [[gnu::x(T{1})]] {\n    g(1);\n  }\n  if (a) {\n    [[gnu::x(T{1})]] g(1);\n  }\n}\n",
+    );
+    stays(
+        "InsertBraces: true\n",
+        "void f(int a) {\n  if (a) [[gnu::x(T{1})]]\n    g(1);\n}\n",
+    );
+}
+
+#[test]
+fn a_comment_after_a_using_declaration_in_a_body_stays_in_place() {
+    let bare = "void f(int a) {\n  if (a)\n    using q::h;\n  // d\n  g(2);\n  if (a)\n    using q::h; // e\n  // d\n  using q::g;\n}\n";
+    let braced = "void f(int a) {\n  if (a) {\n    using q::h;\n  }\n  // d\n  g(2);\n  if (a) {\n    using q::h; // e\n  }\n  // d\n  using q::g;\n}\n";
+    stays("", bare);
+    becomes("InsertBraces: true\n", "x.cpp", bare, braced);
+    becomes(
+        "InsertBraces: true\n",
+        "x.cpp",
+        "void f(int a) {\n  if (a)\n  l:\n    using q::h;\n  using q::g;\n}\n",
+        "void f(int a) {\n  if (a) {\n  l:\n    using q::h;\n  }\n  using q::g;\n}\n",
     );
 }

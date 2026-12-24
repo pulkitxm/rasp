@@ -59,7 +59,7 @@ fn last_attributes<'a>(tokens: impl DoubleEndedIterator<Item = Tok<'a>>) -> Attr
     let mut found = Attributes::Hints;
     let mut depth = 0_usize;
     while let Some(tok) = tokens.next() {
-        if tok.is((Kind::Semi, Kind::LBrace, Kind::RBrace)) {
+        if tok.is(Kind::Semi) {
             return Attributes::None;
         }
         if tok.is(Kind::RSquare) {
@@ -242,7 +242,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
         let mut depth = 1_usize;
         while let Some(tok) = tokens.next() {
-            if tok.is((Kind::Semi, Kind::LBrace, Kind::RBrace)) {
+            if tok.is(Kind::Semi) {
                 return false;
             }
             if tok.is(Kind::LSquare) {

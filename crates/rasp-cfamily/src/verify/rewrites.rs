@@ -12,7 +12,7 @@ use crate::token::{
     is_a_hint, is_decltype, is_in_angles, may_name_a_macro, may_need_double_parentheses,
     names_a_macro, starts_a_declaration, takes_a_type,
 };
-use crate::using_sorter::{MOST_DEPENDENCIES, first_and_last_names};
+use crate::using_sorter::used_names;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 
@@ -52,6 +52,8 @@ pub(super) fn difference<'a>(
 }
 
 const MOST_BRANCHES: usize = 8;
+const MOST_DEPENDENCIES: usize = 100_000;
+const MOST_CLASS_CODES: usize = 512;
 
 fn starts_a_branch(code: &str) -> bool {
     matches!(code, "else" | "elif" | "elifdef" | "elifndef")
@@ -933,18 +935,39 @@ fn using_declaration(items: &[Item<'_>]) -> Option<usize> {
     is_plain.then_some(end)
 }
 
+fn last_code(items: &[Item<'_>]) -> Option<usize> {
+    items
+        .iter()
+        .rposition(|item| !matches!(item, Item::Comment(_)))
+}
+
 fn is_a_body(
     items: &[Item<'_>],
     partners: &[Option<usize>],
     loops: &FxHashSet<&str>,
     start: usize,
+    end: usize,
 ) -> bool {
-    let before = up_to(items, start)
-        .iter()
-        .rposition(|item| !matches!(item, Item::Comment(_)));
-    let Some(before) = before else {
+    let Some(mut before) = last_code(up_to(items, start)) else {
         return false;
     };
+    let next = items
+        .iter()
+        .skip(end)
+        .find(|item| !matches!(item, Item::Comment(_)));
+    if is_at(items, before, "{") && next.is_some_and(|next| next.is("}")) {
+        let Some(header) = last_code(up_to(items, before)) else {
+            return false;
+        };
+        before = header;
+    }
+    while is_at(items, before, ":")
+        && code_before(items, before).is_some_and(starts_with_a_letter)
+        && let Some(label) = before.checked_sub(1)
+        && let Some(header) = last_code(up_to(items, label))
+    {
+        before = header;
+    }
     match code_at(items, before) {
         Some("else" | "do" | "]") => true,
         Some(")") => partner(partners, before).is_some_and(|open| {
@@ -959,33 +982,50 @@ fn is_a_body(
     }
 }
 
-fn dependencies(lines: &[String]) -> Vec<String> {
-    let names: Vec<Vec<(&str, &str)>> = lines
+fn opens_a_class(items: &[Item<'_>], brace: usize) -> bool {
+    if matches!(code_before(items, brace), None | Some(")")) {
+        return false;
+    }
+    let header = up_to(items, brace);
+    let nearby = header.len().saturating_sub(MOST_CLASS_CODES);
+    (nearby..header.len())
+        .rev()
+        .take_while(|&at| !matches!(code_at(items, at), Some(";" | "{" | "}")))
+        .any(|at| {
+            matches!(code_at(items, at), Some("class" | "struct" | "union"))
+                && !matches!(code_before(items, at), Some("<" | ","))
+        })
+}
+
+struct UsingLine {
+    text: String,
+    in_class: bool,
+}
+
+fn dependencies(lines: &[UsingLine]) -> Vec<String> {
+    let names: Vec<_> = lines
         .iter()
-        .map(|line| first_and_last_names(line.split(' ')))
+        .map(|line| used_names(line.text.split(' '), line.in_class))
         .collect();
-    let mut users: FxHashMap<&str, Vec<usize>> = FxHashMap::default();
-    for (at, names) in names.iter().enumerate() {
-        for &(first, _) in names {
-            users.entry(first).or_default().push(at);
+    let mut users: FxHashMap<&str, Vec<(usize, &str)>> = FxHashMap::default();
+    for (at, (line, names)) in lines.iter().zip(&names).enumerate() {
+        for scope in names.iter().flat_map(|name| &name.scopes) {
+            users.entry(scope).or_default().push((at, &line.text));
         }
     }
     let mut found = Vec::new();
     for (at, (line, names)) in lines.iter().zip(&names).enumerate() {
-        for &(_, last) in names {
-            for &user in users.get(last).into_iter().flatten() {
-                let Some(other) = lines.get(user).filter(|other| *other != line) else {
-                    continue;
-                };
-                if found.len() > MOST_DEPENDENCIES {
-                    return lines.to_vec();
-                }
-                found.push(if at < user {
-                    format!("{line} before {other}")
-                } else {
-                    format!("{other} before {line}")
-                });
+        let line = &line.text;
+        let users = names.iter().filter_map(|name| users.get(name.introduced?));
+        for &(place, user) in users.flatten().filter(|(_, user)| user != line) {
+            if found.len() > MOST_DEPENDENCIES {
+                return lines.iter().map(|line| line.text.clone()).collect();
             }
+            found.push(if at < place {
+                format!("{line} before {user}")
+            } else {
+                format!("{user} before {line}")
+            });
         }
     }
     found.sort_unstable();
@@ -998,7 +1038,9 @@ fn with_sorted_usings<'a>(items: &[Item<'a>], loops: &FxHashSet<&str>) -> Vec<It
         return items.to_vec();
     }
     let partners = partners(items);
-    let mut ends_here = false;
+    let mut classes: Vec<bool> = Vec::new();
+    let mut groups: Vec<Vec<UsingLine>> = Vec::new();
+    let mut follows_a_body = false;
     let mut out: Vec<Item<'_>> = vec_for(items.len());
     let mut index = 0;
     while let Some(rest) = items.get(index..)
@@ -1007,45 +1049,61 @@ fn with_sorted_usings<'a>(items: &[Item<'a>], loops: &FxHashSet<&str>) -> Vec<It
         if item.is("using")
             && let Some(length) = using_declaration(rest)
         {
-            let line = up_to(rest, length)
+            let text = up_to(rest, length)
                 .iter()
                 .filter_map(Item::code)
                 .collect::<Vec<_>>()
                 .join(" ");
-            let was_a_body =
-                std::mem::replace(&mut ends_here, is_a_body(items, &partners, loops, index));
-            match out.last_mut() {
-                Some(Item::Usings(..)) if was_a_body => {
-                    out.push(Item::Usings(vec![line], String::new()));
-                }
-                Some(Item::Usings(lines, _)) => lines.push(line),
-                Some(Item::Comment(comment)) => {
-                    let comment = std::mem::take(comment);
-                    out.pop();
-                    match out.last_mut() {
-                        Some(Item::Usings(lines, comments)) => {
-                            comments.push_str(&comment);
-                            lines.push(line);
-                        }
-                        _ => out.push(Item::Usings(vec![line], comment)),
+            let in_class = classes.last().copied().unwrap_or_default();
+            let line = UsingLine { text, in_class };
+            let end = index + length + 1;
+            let is_a_body = is_a_body(items, &partners, loops, index, end);
+            let comment = if follows_a_body {
+                None
+            } else {
+                match out.last_mut() {
+                    Some(Item::Comment(comment)) => {
+                        let comment = std::mem::take(comment);
+                        out.pop();
+                        Some(comment)
                     }
+                    _ => None,
                 }
-                _ => out.push(Item::Usings(vec![line], String::new())),
+            };
+            match (out.last_mut(), groups.last_mut()) {
+                (Some(Item::Usings(_, comments)), Some(group)) if !follows_a_body => {
+                    comments.extend(comment);
+                    group.push(line);
+                }
+                _ => {
+                    out.push(Item::Usings(Vec::new(), comment.unwrap_or_default()));
+                    groups.push(vec![line]);
+                }
             }
-            index += length + 1;
+            follows_a_body = is_a_body;
+            index = end;
             continue;
         }
+        if item.is("{") {
+            classes.push(opens_a_class(items, index));
+        } else if item.is("}") {
+            classes.pop();
+        }
         match (item, out.last_mut()) {
-            (Item::Comment(comment), Some(Item::Usings(_, comments))) => {
+            (Item::Comment(comment), Some(Item::Usings(_, comments))) if !follows_a_body => {
                 comments.push_str(comment);
             }
             _ => out.push(item.clone()),
         }
+        follows_a_body &= item.is("}") || matches!(item, Item::Comment(_));
         index += 1;
     }
+    let mut groups = groups.into_iter();
     for item in &mut out {
         if let Item::Usings(lines, comments) = item {
-            let kept_in_order = dependencies(lines);
+            let group = groups.next().unwrap_or_default();
+            let kept_in_order = dependencies(&group);
+            lines.extend(group.into_iter().map(|line| line.text));
             lines.sort_unstable();
             lines.dedup();
             lines.extend(kept_in_order);
