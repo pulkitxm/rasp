@@ -116,6 +116,10 @@ pub(crate) const fn settings(_: &Config) -> Vec<String> {
     Vec::new()
 }
 
+pub(crate) const fn forces_excludes(_: &Invocation) -> bool {
+    false
+}
+
 pub(crate) const fn sets_excludes(_: &Config) -> bool {
     false
 }
@@ -157,7 +161,7 @@ pub(crate) fn without_files(_: Mode, invocation: &Invocation) -> Vec<OsString> {
     invocation.user_args.clone()
 }
 
-pub(crate) fn resolved(_: &Invocation) -> Result<Vec<PathBuf>> {
+pub(crate) fn resolved(_: Mode, _: &Invocation) -> Result<Vec<PathBuf>> {
     Ok(Vec::new())
 }
 

@@ -1233,6 +1233,45 @@ struct Scan {
     nested: bool,
 }
 
+struct Folders<'a> {
+    root: &'a Path,
+    last: PathBuf,
+    seen: HashSet<PathBuf>,
+}
+
+impl<'a> Folders<'a> {
+    fn below(root: &'a Path) -> Self {
+        Self {
+            root,
+            last: PathBuf::new(),
+            seen: HashSet::new(),
+        }
+    }
+
+    fn nests(&self, dir: &Path) -> bool {
+        dir != self.root && dir.starts_with(self.root)
+    }
+
+    fn hold_a_config_above(&mut self, path: &Path) -> bool {
+        let Some(parent) = path.parent() else {
+            return false;
+        };
+        if parent.as_os_str() == self.last.as_os_str() {
+            return false;
+        }
+        parent.clone_into(&mut self.last);
+        for dir in parent.ancestors() {
+            if !self.nests(dir) || !self.seen.insert(dir.to_path_buf()) {
+                return false;
+            }
+            if config::has_file(dir) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let only = selection(
         &setup.root,
@@ -1246,25 +1285,17 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let mut checked = HashSet::new();
     let mut canonical = crate::canonical::Canonical::default();
     let vendored = setup.tree.home(&setup.root)?.config.files.vendored;
-    let nests = |dir: &Path| *dir != setup.root && dir.starts_with(&setup.root);
+    let mut folders = Folders::below(&setup.root);
     let mut nested = targets.iter().any(|target| {
-        let target = target.canonicalize().unwrap_or_else(|_| target.clone());
+        let target = canonical.path(target).unwrap_or_else(|_| target.clone());
         !target.starts_with(&setup.root)
-            || target
-                .ancestors()
-                .take_while(|dir| nests(dir))
-                .any(config::has_file)
+            || folders.nests(&target) && config::has_file(&target)
+            || folders.hold_a_config_above(&target)
     });
-    let mut folders = HashSet::new();
     for path in tools::walk_lintable(&targets, vendored) {
-        nested = nested || (config::is_file_name(&path) && path.parent().is_some_and(nests));
-        if !nested && python::is_python(&path) {
-            nested = path
-                .ancestors()
-                .skip(1)
-                .take_while(|dir| nests(dir) && folders.insert(dir.to_path_buf()))
-                .any(config::has_file);
-        }
+        nested = nested
+            || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
+            || python::is_python(&path) && folders.hold_a_config_above(&path);
         let linted = tools::linter(&path).is_some();
         let lintable = linted
             || (python && python::is_python(&path))

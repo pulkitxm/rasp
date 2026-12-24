@@ -582,16 +582,41 @@ pub(crate) fn in_scope(
 type Shares = BTreeMap<(Linter, String), (Arc<Home>, Vec<PathBuf>)>;
 
 fn shares(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<Shares> {
-    let mut shares = Shares::new();
+    let mut homes: Vec<Arc<Home>> = Vec::new();
+    let mut known = HashMap::new();
+    let mut parts: BTreeMap<(usize, Linter), Vec<PathBuf>> = BTreeMap::new();
+    let mut last: Option<(&Path, usize)> = None;
     for file in files {
         let Some(linter) = linter(file) else {
             continue;
         };
-        let home = tree.home(file.parent().unwrap_or(root))?;
-        let (_, files) = shares
+        let dir = file.parent().unwrap_or(root);
+        let place = match last {
+            Some((seen, place)) if seen.as_os_str() == dir.as_os_str() => place,
+            _ => {
+                let home = tree.home(dir)?;
+                *known.entry(Arc::as_ptr(&home)).or_insert_with(|| {
+                    homes.push(home);
+                    homes.len() - 1
+                })
+            }
+        };
+        last = Some((dir, place));
+        parts.entry((place, linter)).or_default().push(file.clone());
+    }
+    let mut shares = Shares::new();
+    for ((place, linter), files) in parts {
+        let Some(home) = homes.get(place) else {
+            continue;
+        };
+        let (_, all) = shares
             .entry((linter, lint_settings(linter, &home.config)))
-            .or_insert_with(|| (home, Vec::new()));
-        files.push(file.clone());
+            .or_insert_with(|| (Arc::clone(home), Vec::new()));
+        let joins = !all.is_empty();
+        all.extend(files);
+        if joins {
+            all.sort();
+        }
     }
     Ok(shares)
 }
