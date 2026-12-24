@@ -936,6 +936,7 @@ fn a_key_in_lines_that_name_a_link_or_a_hash_is_found() {
         (64, format!("{long}[https://ci.example.com/a]")),
         (24, "gs://bucket/app.log:".to_owned()),
         (24, "https://ci.example.com/a#L1:".to_owned()),
+        (12, "https://ci.example.com/a#L1:".to_owned()),
         (24, "sha256:".to_owned()),
         (16, "//".to_owned()),
     ]
@@ -1114,6 +1115,32 @@ fn public_text_between_the_two_markers_is_no_key() {
             dir.path().join(file),
             format!(
                 "const start = '{}';\n{filler}use('{text}');\n{filler}const end = '-----END PRIVATE KEY-----';\n",
+                header("")
+            ),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
+}
+
+#[test]
+fn links_behind_a_header_are_no_key() {
+    let dir = tempfile::tempdir().unwrap();
+    for (file, before, after) in [
+        ("short.js", "// https://youtu.be/", ""),
+        ("video.js", "// https://www.youtube.com/watch?v=", ""),
+        ("time.js", "// https://www.youtube.com/watch?v=", "&t=30"),
+        ("anchor.md", "[link](https://example.com/page#", ")"),
+    ] {
+        let links: String = pieces(&short_key(), 11)
+            .iter()
+            .flat_map(|id| [before, id, after, "\n"])
+            .collect();
+        std::fs::write(
+            dir.path().join(file),
+            format!(
+                "const start = '{}';\n{links}const end = '-----END PRIVATE KEY-----';\n",
                 header("")
             ),
         )

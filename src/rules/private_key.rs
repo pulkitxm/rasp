@@ -72,6 +72,7 @@ static ESCAPED_CHAR: LazyLock<Option<Regex>> =
 static PUBLIC_TEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r#"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s"'`<>()\\,|:;=#%\[\]]*"#,
+        r#"(?:(?:[:;=#%&][^\s"'`<>()\\,|:;=#%&\[\]]{0,11})+(?P<end>[\s"'`<>()\\,|]|$))?"#,
         r"|\b(?i:sha256)[-:][A-Za-z0-9+/]{43}=?(?:[^A-Za-z0-9+/=]|$)",
         r"|\b(?i:sha384)[-:][A-Za-z0-9+/]{64}(?:[^A-Za-z0-9+/=]|$)",
         r"|\b(?i:sha512)[-:][A-Za-z0-9+/]{86}(?:==)?(?:[^A-Za-z0-9+/=]|$)",
@@ -348,9 +349,9 @@ impl Block<'_> {
 }
 
 fn without_public_text(body: &str) -> Cow<'_, str> {
-    PUBLIC_TEXT
-        .as_ref()
-        .map_or(Cow::Borrowed(body), |other| other.replace_all(body, " "))
+    PUBLIC_TEXT.as_ref().map_or(Cow::Borrowed(body), |other| {
+        other.replace_all(body, " ${end}")
+    })
 }
 
 const fn is_key_char(c: char) -> bool {
