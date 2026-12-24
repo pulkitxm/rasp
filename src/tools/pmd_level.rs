@@ -57,7 +57,7 @@ impl Problem {
         }
     }
 
-    pub(crate) fn stopped(reason: String) -> Self {
+    pub(crate) const fn stopped(reason: String) -> Self {
         Self {
             place: None,
             reason,

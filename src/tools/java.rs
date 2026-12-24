@@ -871,7 +871,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
             let ([path], Some(reason)) = (sources, gave_up(&error)) else {
                 return Err(error);
             };
-            leave_unfinished(&mut linted, path.clone(), Problem::stopped(reason));
+            leave_unfinished(&mut linted, path.clone(), &Problem::stopped(reason));
         }
     }
     while let Some((level, files)) = waiting.pop_last() {
@@ -900,7 +900,7 @@ fn run_again(
     }
     for (path, problem) in files {
         let problem = gave_up(&error).map_or(problem, Problem::stopped);
-        leave_unfinished(linted, path, problem);
+        leave_unfinished(linted, path, &problem);
     }
 }
 
@@ -922,12 +922,12 @@ fn take(root: &Path, report: PmdReport, level: Level, linted: &mut Linted, waiti
         let problem = Problem::read(&error.message, &error.filename);
         match level.asked_for(&problem) {
             Some(level) => waiting.entry(level).or_default().push((path, problem)),
-            None => leave_unfinished(linted, path, problem),
+            None => leave_unfinished(linted, path, &problem),
         }
     }
 }
 
-fn leave_unfinished(linted: &mut Linted, path: String, problem: Problem) {
+fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem) {
     let reason = problem.to_string();
     if linted
         .failed
