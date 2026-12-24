@@ -94,3 +94,22 @@ fn words_around_a_comment_and_a_style_stay_apart() {
         "o p\n\n<!-- c -->\n<style></style>\n",
     );
 }
+
+#[test]
+fn an_astro_end_tag_keeps_its_comment() {
+    assert_formats("a.astro", "<p>a</* c *//p>\n", "<p>a</* c *//p>\n");
+}
+
+#[test]
+fn an_astro_line_break_after_a_comment_does_not_become_a_space() {
+    assert_formats(
+        "a.astro",
+        "<p>x<!-- c -->\ny</p>\n",
+        "<p>x<!-- c -->y</p>\n",
+    );
+    assert_formats(
+        "a.astro",
+        "<p>x<!-- c --> y</p>\n",
+        "<p>x<!-- c --> y</p>\n",
+    );
+}

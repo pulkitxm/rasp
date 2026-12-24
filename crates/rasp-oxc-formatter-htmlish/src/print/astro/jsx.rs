@@ -119,6 +119,10 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             if name != el.key
                 || !jsx_element_name(name)
                 || name == JsInAstroExpression::MARKUP_CHILDREN
+                || el.end_tag.is_some_and(|tag| {
+                    let tag = &tag.span.slice(source)[2..];
+                    tag.contains("/*") || tag.contains("//")
+                })
             {
                 as_written(t, id, s, f);
                 return;
@@ -369,9 +373,10 @@ fn list<'a>(
             raw_gap(t, at, start(t, child), s);
         } else {
             let to = start(t, child);
-            if !is_the_only_gap(t, prev, child) {
-                gap(t, at, to, t[child].leading_sensitive, s);
-            } else if renders_a_space(t, at, to, t[child].leading_sensitive) {
+            let sensitive = t[child].leading_sensitive;
+            if !glues_a_comment(t, prev, child) {
+                gap(t, at, to, sensitive, s);
+            } else if renders_a_space(t, at, to, sensitive) {
                 s.mask(Span::new(at, to).slice(t.source()), &[' ', '\t']);
             }
         }
@@ -395,21 +400,21 @@ fn renders_a_space(t: &Tree<'_>, from: u32, to: u32, sensitive: bool) -> bool {
     sensitive && has_whitespace(t, from, to) && t.line_breaks(from, to) == 0
 }
 
-fn is_the_only_gap(t: &Tree<'_>, prev: Option<NodeId>, child: NodeId) -> bool {
-    let is_word_comment = |id| matches!(t.kind(id), NodeKind::Comment(_)) && in_text(t, id);
-    if !is_word_comment(child) || !prev.is_some_and(|prev| t.is_text(prev) || is_word_comment(prev))
-    {
-        return false;
-    }
-    let from = end(t, child);
-    !t[child].next.is_some_and(|next| {
-        let to = start(t, next);
-        if t.is_text(next) {
-            has_whitespace(t, from, to)
-        } else {
-            renders_a_space(t, from, to, t[next].leading_sensitive)
-        }
+fn has_rendered_gap(t: &Tree<'_>, prev: Option<NodeId>, next: Option<NodeId>) -> bool {
+    prev.zip(next).is_some_and(|(prev, next)| {
+        renders_a_space(t, end(t, prev), start(t, next), t[next].leading_sensitive)
     })
+}
+
+fn glues_a_comment(t: &Tree<'_>, prev: Option<NodeId>, child: NodeId) -> bool {
+    let is_word = |id| matches!(t.kind(id), NodeKind::Comment(_)) && in_text(t, id);
+    let Some(prev) = prev.filter(|&prev| t.is_text(prev) || is_word(prev)) else { return false };
+    if is_word(child) {
+        return !has_rendered_gap(t, Some(child), t[child].next);
+    }
+    t.is_text(child)
+        && t.line_breaks(end(t, prev), start(t, child)) > 0
+        && !has_rendered_gap(t, t[prev].prev, Some(prev))
 }
 
 fn needs_a_written_space(t: &Tree<'_>, chunk: NodeId) -> bool {
