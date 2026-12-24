@@ -135,17 +135,19 @@ jobs:
             exit 0
           fi
           branch="pin-$TAG"
+          open="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json url,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | .url')"
+          if [ -n "$open" ]; then
+            echo "$open is already open, so its branch was left alone" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .ref; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$branch" -f "sha=$(git rev-parse HEAD)" --jq .ref
           fi
           for file in .github/workflows/ci.yml .github/workflows/rasp.yml; do
             scripts/commit-file.sh "$GITHUB_REPOSITORY" "$branch" "$file" "$file" "Use ${TAG#v} in $(basename "$file")"
           done
-          open="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json url --jq '.[].url')"
-          if [ -n "$open" ]; then
-            echo "$open is up to date" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+          url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
             --title "Use ${TAG#v} in CI and the reusable workflow" \
-            --body "CI and the reusable workflow install $TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+            --body "CI and the reusable workflow install $TAG.")"
+          echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"

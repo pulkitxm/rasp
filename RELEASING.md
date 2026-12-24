@@ -67,7 +67,7 @@ The same workflow checks both manifests against the release's `SHA256SUMS` and c
 - `rasp.rb` becomes `Formula/rasp.rb` in pulkitxm/homebrew-tap, committed as `Update the Rasp formula to X.Y.Z`.
 - `rasp.json` becomes `bucket/rasp.json` in pulkitxm/scoop-bucket, committed as `rasp: update to X.Y.Z`.
 
-Steps 6 and 7 write with the rasp-cli GitHub App, which must be installed on pulkitxm/rasp (contents, workflows and pull requests: write), pulkitxm/homebrew-tap and pulkitxm/scoop-bucket (contents: write), with its client ID in the `RASP_APP_CLIENT_ID` variable and its key in the `RASP_APP_PRIVATE_KEY` secret. The workflow stops when the tag is not the latest release. Where the app cannot write, the job warns and changes nothing, and the release goes on: install the app and run the workflow again, which leaves alone what is already current, or make the change by hand.
+Steps 6 and 7 write with the rasp-cli GitHub App, which must be installed on pulkitxm/rasp (contents, workflows and pull requests: write), pulkitxm/homebrew-tap and pulkitxm/scoop-bucket (contents: write), with its client ID in the `RASP_APP_CLIENT_ID` variable and its key in the `RASP_APP_PRIVATE_KEY` secret. The workflow stops when the tag is not the latest release. Where the app cannot write, the job warns and changes nothing, and the release goes on: install the app and run the workflow again, which leaves alone what is already current and the branch of a pin pull request that is already open, or make the change by hand.
 
 ```sh
 gh workflow run release-follow-up.yml -R pulkitxm/rasp -f tag=vX.Y.Z

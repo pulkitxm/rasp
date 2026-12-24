@@ -152,3 +152,119 @@ fn the_pin_stops_when_a_line_is_missing_or_the_tag_is_no_version() {
     assert_eq!(read(&dir.path().join(CI)), "jobs: {}\n");
     assert_eq!(pin(dir.path(), "main").status.code(), Some(2));
 }
+
+const PULLS: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+args="$*"
+method=GET
+filter=.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) method="$2"; shift ;;
+    --jq) filter="$2"; shift ;;
+  esac
+  shift
+done
+case "$args" in
+  "pr create "*)
+    echo "pr create" >> "$STATE/calls"
+    if [ -e "$STATE/refuse" ]; then echo "pull request create failed" >&2; exit 1; fi
+    echo https://pull/new ;;
+  "pr list "*) jq -r "$filter" "$STATE/pulls" ;;
+  *git/ref/heads*) exit 1 ;;
+  *git/trees*) ;;
+  *) echo "$method" >> "$STATE/calls"; echo https://commit ;;
+esac
+"#;
+
+fn open_the_pin_pull_request(state: &Path, pulls: &str) -> Output {
+    let workflow: serde_yaml_ng::Value = serde_yaml_ng::from_str(&read(
+        &root().join(".github/workflows/release-follow-up.yml"),
+    ))
+    .unwrap();
+    let step = workflow["jobs"]["pin"]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|step| step["name"] == "Open the pull request")
+        .unwrap();
+    assert!(step.get("shell").is_none(), "run it with that shell here");
+
+    let repo = state.join("repo");
+    std::fs::create_dir_all(repo.join(".github/workflows")).unwrap();
+    std::fs::create_dir_all(repo.join("scripts")).unwrap();
+    for file in [
+        CI,
+        REUSABLE,
+        "scripts/commit-file.sh",
+        "scripts/pin-release.sh",
+    ] {
+        _ = std::fs::copy(root().join(file), repo.join(file)).unwrap();
+    }
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &[
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@b.c",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "a",
+        ],
+    ] {
+        let status = Command::new("git").args(args).current_dir(&repo).status();
+        assert!(status.unwrap().success(), "{args:?}");
+    }
+    let gh = state.join("gh");
+    std::fs::write(&gh, PULLS).unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(state.join("pulls"), pulls).unwrap();
+    Command::new("bash")
+        .args(["-e", "-c", step["run"].as_str().unwrap()])
+        .current_dir(&repo)
+        .env(
+            "PATH",
+            format!("{}:{}", state.display(), std::env::var("PATH").unwrap()),
+        )
+        .env("STATE", state)
+        .env("TAG", "v98.7.65")
+        .env("GITHUB_REPOSITORY", "owner/rasp")
+        .env("GITHUB_STEP_SUMMARY", state.join("summary"))
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_pin_pull_request_is_opened_from_a_new_branch() {
+    let dir = tempfile::tempdir().unwrap();
+    let fork = r#"[{"url": "https://pull/fork", "isCrossRepository": true}]"#;
+    let output = open_the_pin_pull_request(dir.path(), fork);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        read(&dir.path().join("calls")),
+        "POST\nPUT\nPUT\npr create\n"
+    );
+    assert!(read(&dir.path().join("summary")).ends_with("https://pull/new\n"));
+}
+
+#[test]
+fn a_pin_pull_request_that_cannot_be_opened_fails_the_step() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("refuse"), "").unwrap();
+    let output = open_the_pin_pull_request(dir.path(), "[]");
+    assert!(!output.status.success(), "{output:?}");
+}
+
+#[test]
+fn a_second_run_leaves_the_branch_of_an_open_pin_pull_request_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = r#"[{"url": "https://pull/1", "isCrossRepository": false}]"#;
+    let output = open_the_pin_pull_request(dir.path(), open);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(read(&dir.path().join("calls")), "");
+    assert!(read(&dir.path().join("summary")).contains("https://pull/1"));
+}
