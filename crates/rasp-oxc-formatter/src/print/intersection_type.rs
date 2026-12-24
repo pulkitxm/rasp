@@ -3,8 +3,15 @@ use oxc_ast::ast::*;
 use oxc_span::GetSpan;
 
 use crate::{
-    ast_nodes::AstNode, format_args, formatter::prelude::*, print::FormatWrite,
-    utils::typescript::is_object_like_type, write,
+    ast_nodes::AstNode,
+    format_args,
+    formatter::{
+        prelude::*,
+        trivia::{FormatLeadingComments, hoists_leading_comments},
+    },
+    print::{FormatWrite, without_first_member_comments},
+    utils::typescript::is_object_like_type,
+    write,
 };
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIntersectionType<'a>> {
@@ -50,7 +57,7 @@ fn format_intersection_types<'a>(
                     write!(
                         f,
                         soft_line_indent_or_space(&format_args!(
-                            format_hoisted_leading_comments(item.span()),
+                            format_with(|f| write_hoisted_comments(&item, f)),
                             "&",
                             space(),
                             item
@@ -77,4 +84,17 @@ fn format_intersection_types<'a>(
 
         is_prev_object_like = is_object_like;
     }
+}
+
+/// A union member keeps the comments that its first member prints (`A & (\n// c\n/* d */ B | C)`).
+fn write_hoisted_comments<'a>(member: &AstNode<'_, 'a, TSType<'a>>, f: &mut JsFormatter<'_, 'a>) {
+    let start = member.span().start;
+    if !hoists_leading_comments(start, f) {
+        return;
+    }
+    let mut comments = f.context().comments().comments_before(start);
+    if matches!(member.as_ref(), TSType::TSUnionType(_)) {
+        comments = without_first_member_comments(comments);
+    }
+    write!(f, FormatLeadingComments::CommentsOfNode(comments, start));
 }

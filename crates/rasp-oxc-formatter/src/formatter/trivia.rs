@@ -202,7 +202,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatLeadingComments<'a> {
 }
 
 /// Leading comments of the node at `span`, hoisted above a leading operator
-/// (binary-like chains and intersection types under `operatorPosition: start`).
+/// (binary-like chains under `operatorPosition: start`; intersection types share [`hoists_leading_comments`]).
 /// Union `|` chains apply the same rule with trailing-style rendering instead:
 /// Prettier preserves a blank line before the hoisted comment there,
 /// while collapsing it in the chains served here (see the note in `union_type.rs`).
@@ -221,22 +221,24 @@ pub struct FormatHoistedLeadingComments(Span);
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatHoistedLeadingComments {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let hoist = {
-            let comments = f.comments();
-            comments.has_leading_own_line_comment(self.0.start)
-                && !comments
-                    .comments_before_iter(self.0.start)
-                    // Type-cast comments are never hoisted, even when it ends its source line
-                    // ```js
-                    // b || /** @type {string} */
-                    // (c)
-                    // ```
-                    .any(|comment| comments.is_type_cast_comment(comment))
-        };
-        if hoist {
+        if hoists_leading_comments(self.0.start, f) {
             FormatLeadingComments::Node(self.0).fmt(f);
         }
     }
+}
+
+/// Whether the comments before `start` print before the operator (see [`format_hoisted_leading_comments`]).
+pub fn hoists_leading_comments(start: u32, f: &JsFormatter<'_, '_>) -> bool {
+    let comments = f.comments();
+    comments.has_leading_own_line_comment(start)
+        && !comments
+            .comments_before_iter(start)
+            // Type-cast comments are never hoisted, even when it ends its source line
+            // ```js
+            // b || /** @type {string} */
+            // (c)
+            // ```
+            .any(|comment| comments.is_type_cast_comment(comment))
 }
 
 /// Formats the trailing comments of `node`.
@@ -261,9 +263,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         fn format_trailing_comments_impl<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
             let mut total_lines_before = 0;
-            let mut previous_comment = comments
-                .first()
-                .and_then(|first| line_comment_before_semicolon(first.span.start, f));
+            let mut previous_comment =
+                comments.first().and_then(|first| printed_comment_above(first.span.start, f));
             let starts_on_new_line = previous_comment.is_some();
 
             for comment in comments {
@@ -357,17 +358,24 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     }
 }
 
-fn line_comment_before_semicolon<'a>(
-    position: u32,
-    f: &JsFormatter<'_, 'a>,
-) -> Option<&'a Comment> {
+/// The printed comment that still waits for the end of its line, with only a `;`, or a `|` and parentheses, before `position`.
+/// A comment at `position` prints after it, not in front of it.
+fn printed_comment_above<'a>(position: u32, f: &JsFormatter<'_, 'a>) -> Option<&'a Comment> {
     let comment = f.context().comments().printed_comments().last()?;
-    (comment.is_line()
+    if comment.span.end >= position {
+        return None;
+    }
+    let gap = f.source_text().slice_range(comment.span.end, position).trim();
+    let is_semicolon = gap == ";"
+        && comment.is_line()
         && !comment.preceded_by_newline()
-        && comment.span.end < position
-        && !f.comments().has_semicolon_in_place_between(comment.span.end, position)
-        && f.source_text().slice_range(comment.span.end, position).trim() == ";")
-        .then_some(comment)
+        && !f.comments().has_semicolon_in_place_between(comment.span.end, position);
+    let is_union_operator = (comment.is_line() || comment.preceded_by_newline())
+        && !gap.is_empty()
+        && gap.bytes().all(|b| matches!(b, b'|' | b'(' | b')') || b.is_ascii_whitespace())
+        && (gap.contains('|') || !gap.contains(')'))
+        && !gap.contains("||");
+    (is_semicolon || is_union_operator).then_some(comment)
 }
 
 /// Formats the dangling comments of `node`.

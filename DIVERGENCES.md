@@ -380,6 +380,21 @@ A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript
 
 The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written when it holds one expression and no semicolon at its end.
 
+## TypeScript: a block comment before a union prints behind its first `|`
+
+When a union takes several lines, rasp prints a single-line block comment that stands right before it behind the first `|`, with the member it describes. Prettier 3.10.3 does the same most of the time, but prints it in front of the `|` in some cases: when the comment has `@type` or `@satisfies`, when the first member is a union in parentheses, or when the first member has more comments of its own.
+
+```ts
+type T = X extends Y
+  ? // a
+    | /* k */ (A | B)
+    | SomeOtherTypeWithALongName
+    | SomeOtherTypeWithALongNameThatIsLong
+  : C;
+```
+
+Prettier writes `/* k */ | (A | B)` there. Only the place of the `|` differs.
+
 ## PHP: the project's oldest PHP version decides the syntax
 
 mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:

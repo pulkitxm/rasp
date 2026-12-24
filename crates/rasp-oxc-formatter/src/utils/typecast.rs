@@ -38,7 +38,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
-    print::write_comments_before_closing_paren,
+    print::{without_first_member_comments, write_comments_before_closing_paren},
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
         suppressed::FormatSuppressedNode,
@@ -374,7 +374,7 @@ pub fn format_leading_comments_and_open_paren(
 /// Outside are:
 /// - inline comments that preceded the node's source `(`
 ///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
-/// - own-line comments, even from inside the source parentheses
+/// - own-line comments, even from inside the source parentheses, except single-line blocks on the node's own line
 ///   they stay own-line ABOVE the paren, or the paren line would end in a line comment and force a layout the source never had
 ///   ```ts
 ///   type T = X & (
@@ -415,7 +415,8 @@ pub fn format_outer_leading_comments_and_open_paren(
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// up to the last one with a `(` after it, then the own-line ones following them.
+/// up to the last one with a `(` after it, then, when the next one starts its line, the ones that the first member does not print,
+/// and up to the last one that starts its line with the tag of a type cast, as in Prettier.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     start: u32,
@@ -428,8 +429,13 @@ pub fn outer_leading_comments_len(
             outside_len = index + 1;
         }
     }
-    while leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
-        outside_len += 1;
+    let rest = &leading[outside_len..];
+    if let Some(cast) = rest.iter().rposition(|comment| {
+        comment.preceded_by_newline() && f.comments().has_type_cast_tag(comment)
+    }) {
+        outside_len += (cast + 1).max(without_first_member_comments(rest).len());
+    } else if rest.first().is_some_and(Comment::preceded_by_newline) {
+        outside_len += without_first_member_comments(rest).len();
     }
     outside_len
 }

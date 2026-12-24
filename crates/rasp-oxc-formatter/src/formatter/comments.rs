@@ -817,7 +817,8 @@ impl Comments<'_> {
         self.has_type_casts && self.has_type_cast_tag(comment)
     }
 
-    fn has_type_cast_tag(&self, comment: &Comment) -> bool {
+    /// Checks for the tag of a type cast, also in TypeScript, where it casts nothing.
+    pub fn has_type_cast_tag(&self, comment: &Comment) -> bool {
         const TYPE_PATTERN: &[u8] = b"@type";
         const SATISFIES_PATTERN: &[u8] = b"@satisfies";
 

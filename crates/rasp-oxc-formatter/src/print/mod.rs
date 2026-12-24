@@ -50,7 +50,7 @@ pub use template::embed_hug;
 pub use union_type::{
     alias_union_breaks_after_operator, alias_union_owns_break,
     is_line_ending_trailing_jsdoc_comment, should_hug_type, type_alias_left_end,
-    union_prints_itself,
+    union_prints_itself, without_first_member_comments,
 };
 
 use cow_utils::CowUtils;

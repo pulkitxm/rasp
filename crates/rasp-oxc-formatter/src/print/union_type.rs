@@ -121,8 +121,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // ```
         // This also keeps own-line comments own-line, and line comments harmless (`| // c` would swallow the member).
         //
-        // All-or-nothing: a partial move would reorder comments or split a same-line group,
-        // so one line-ending comment keeps the whole list before the `|`.
+        // One line-ending comment keeps the whole list before the `|`,
+        // except single-line blocks after it on the member's own line, which go behind the `|` with the member.
+        // In a conditional type the whole list stays, as in Prettier (a first member that is a union asks for its own comment).
         //
         // The guard is about the printed `|`.
         // A single plain member prints no operator, so a line-ending BLOCK comment there inlines with the member instead
@@ -132,10 +133,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let comment_info = LeadingCommentsInfo::from_comments(leading_comments, f.source_text());
         // The inline ones stay unprinted for the first member's own leading pass,
         // inside its `align(2)` like every other member's (a multi-line comment re-aligns under its `/*`).
-        let before_pipe_comments = if comment_info.has_end_of_line_comment {
+        let before_pipe_comments = if !comment_info.has_end_of_line_comment {
+            &leading_comments[..0]
+        } else if matches!(union_type_at_top.parent(), AstNodes::TSConditionalType(_))
+            && !self.types.first().is_some_and(|first| matches!(first, TSType::TSUnionType(_)))
+        {
             leading_comments
         } else {
-            &leading_comments[..0]
+            without_first_member_comments(leading_comments)
         };
 
         // A `?`/`:` branch hugs the operator, like conditional expressions do:
@@ -270,7 +275,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             // Conditional branches hug instead (no break, see `is_conditional_branch`).
             let breaks_before_comments = (has_own_line_comment
                 || (comment_info.has_end_of_line_comment && only_type))
-                && !is_conditional_branch;
+                && !is_conditional_branch
+                // The parentheses hold the comments of the first member, and break on their own
+                && !(before_pipe_comments.is_empty() && self.needs_parentheses(f));
             write!(
                 f,
                 [
@@ -334,6 +341,22 @@ fn is_extends_type_before_line_comment<'a>(
                 !f.source_text().contains_newline_between(end, comment.span.start)
             })
             .any(Comment::is_line)
+}
+
+/// Whether the first member of a union prints `comment` as its own, behind the leading `|`,
+/// when it is the last comment before the union.
+fn leads_first_member(comment: &Comment) -> bool {
+    comment.kind == CommentKind::SingleLineBlock && !comment.followed_by_newline()
+}
+
+/// The comments before a union without the ones that its first member prints:
+/// the single-line blocks right before it, on its line.
+pub fn without_first_member_comments(comments: &[Comment]) -> &[Comment] {
+    let end = comments
+        .iter()
+        .rposition(|comment| !leads_first_member(comment))
+        .map_or(0, |last| last + 1);
+    &comments[..end]
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -415,18 +438,37 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
     true
 }
 
+/// The union that `node` is the first member of. It leaves the comments that a first member prints to `node`.
+fn union_led_by<'n, 'b, 'a>(
+    node: &'n AstNode<'b, 'a, TSUnionType<'a>>,
+) -> Option<&'n AstNode<'b, 'a, TSUnionType<'a>>> {
+    match node.parent() {
+        AstNodes::TSUnionType(parent)
+            if parent.types.first().is_some_and(|first| first.span() == node.span) =>
+        {
+            Some(parent)
+        }
+        _ => None,
+    }
+}
+
 /// The union's leading comments, derived from the tree (no cursor), so a layout decision gets the same answer before and after printing:
 /// the run of comments right before it, only trivia and `(` between each and the next,
 /// that end after its parent's start (the parent prints the ones before, as its leading comments:
 /// a type predicate's annotation, a conditional type with the union as its check type).
-/// A union parent starts after a comment only at the child's kept `(`, which prints it outside.
-/// Comments outside kept parentheses are included, the generated `fmt` prints them (`outer_leading_comments_len`).
+/// A union that starts with this one hands its comments down, so the parent is that of the outermost such union.
+/// Comments outside kept parentheses are included, the generated `fmt` prints them (`outer_leading_comments_len`),
+/// and so are the ones after a `|` that the previous member printed as its trailing comments.
 fn leading_comments<'a>(
     node: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, 'a>,
 ) -> &'a [Comment] {
     let start = node.span.start;
-    let parent_start = node.parent().span().start;
+    let mut outermost = node;
+    while let Some(parent) = union_led_by(outermost) {
+        outermost = parent;
+    }
+    let parent_start = outermost.parent().span().start;
     let before = f.context().comments().all_comments_before(start);
     let mut first = before.len();
     let mut gap_end = start;
@@ -449,13 +491,81 @@ pub fn first_member_comment<'a>(
     node: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, 'a>,
 ) -> Option<&'a Comment> {
-    let mut leading = leading_comments(node, f);
-    if node.needs_parentheses(f) {
-        leading = &leading[outer_leading_comments_len(leading, node.span.start, f)..];
+    let comment = leading_comments(node, f).last().filter(|comment| leads_first_member(comment))?;
+    let mut current = node;
+    while current.span.start >= comment.span.end {
+        if prints_outside_parentheses(comment, current, f)
+            || comments_above_operator(current, f)
+                .last()
+                .is_some_and(|above| above.span.end >= comment.span.end)
+        {
+            return None;
+        }
+        let Some(parent) = union_led_by(current) else { break };
+        current = parent;
     }
-    leading.last().filter(|comment| {
-        comment.kind == CommentKind::SingleLineBlock && !comment.followed_by_newline()
-    })
+    Some(comment)
+}
+
+/// Whether `comment`, the last one before the union, prints before the union's kept `(`.
+fn prints_outside_parentheses(
+    comment: &Comment,
+    node: &AstNode<'_, '_, TSUnionType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    if !node.needs_parentheses(f) {
+        return false;
+    }
+    let leading = leading_comments(node, f);
+    outer_leading_comments_len(leading, node.span.start, f) == leading.len()
+        && leading.last().is_some_and(|last| last.span == comment.span)
+}
+
+/// The comments before a union that print before the `|` of the union it is a later member of:
+/// up to the last one with a line break next to it and the ones on its side of the parentheses, even from inside them.
+/// ```ts
+/// type A = Q | (
+///   // c
+///   /* d */ B | C
+/// );
+/// // ->
+/// type A =
+///   | Q
+///   // c
+///   /* d */
+///   | (B | C);
+/// ```
+/// The ones that stay with the union, whatever the ones before them do:
+/// the ones after a `(` when none has a line break next to it,
+/// and the ones from the tag of a type cast on (`| // c\n(/* d */ B | C)`, `| // c\n/** @type {T} */ (B | C)`).
+fn comments_above_operator<'a>(
+    node: &AstNode<'_, '_, TSUnionType<'_>>,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    if !matches!(node.parent(), AstNodes::TSUnionType(_)) || union_led_by(node).is_some() {
+        return &[];
+    }
+    let comments = leading_comments(node, f);
+    let mut above_len = 0;
+    let mut side_start = 0;
+    for (index, comment) in comments.iter().enumerate() {
+        let gap_end = comments.get(index + 1).map_or(node.span.start, |next| next.span.start);
+        let ends_side = index + 1 == comments.len()
+            || f.source_text().bytes_contain(comment.span.end, gap_end, b'(');
+        if !ends_side {
+            continue;
+        }
+        let side = &comments[side_start..=index];
+        let cast = side.iter().position(|comment| f.comments().has_type_cast_tag(comment));
+        let (before_cast, from_cast) = side.split_at(cast.unwrap_or(side.len()));
+        if from_cast.iter().any(Comment::followed_by_newline) {
+            above_len = index + 1;
+        } else if before_cast.iter().any(Comment::has_newlines_around) {
+            above_len = side_start + before_cast.len();
+        }
+        side_start = index + 1;
+    }
+    &comments[..above_len]
 }
 
 /// Position-based variant of the generated `fmt`'s `is_span_suppressed`
@@ -591,7 +701,8 @@ fn format_union_types<'a>(
             write!(f, [align(2, &element)]);
         }
 
-        if let Some(next_node_span) = node_iter.peek().map(GetSpan::span) {
+        if let Some(next_node) = node_iter.peek() {
+            let next_node_span = next_node.span();
             let comments_before_separator =
                 f.context().comments().comments_before_character(element_span.end, b'|');
 
@@ -640,8 +751,14 @@ fn format_union_types<'a>(
             // The asymmetry is an attachment artifact on Prettier's side:
             // only its trailing-comment printer preserves the empty line (`printTrailingComment`),
             // and this comment attaches as trailing there, leading in binary-like chains.
-            if f.comments().has_leading_own_line_comment(next_node_span.start) {
-                let comments = f.context().comments().comments_before(next_node_span.start);
+            let mut comments = f.context().comments().comments_before(next_node_span.start);
+            if let AstNodeKind::TSUnionType(union) = next_node.as_kind() {
+                let end = comments_above_operator(&union, f).last().map_or(0, |c| c.span.end);
+                comments = &comments[..comments.partition_point(|c| c.span.end <= end)];
+            } else if !f.comments().has_leading_own_line_comment(next_node_span.start) {
+                comments = &[];
+            }
+            if !comments.is_empty() {
                 let format_comments = FormatTrailingComments::Comments(comments);
                 if has_leading_comment {
                     write!(f, [align(2, &format_comments)]);
