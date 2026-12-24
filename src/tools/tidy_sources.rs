@@ -46,6 +46,26 @@ fn without_escapes(printed: &str, known: &[char]) -> String {
     path
 }
 
+pub(super) fn opened(path: &Path) -> PathBuf {
+    let mut folder = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                if cfg!(unix)
+                    && folder.is_symlink()
+                    && let Ok(real) = dunce::canonicalize(&folder)
+                {
+                    folder = real;
+                }
+                _ = folder.pop();
+            }
+            Component::CurDir => {}
+            part => folder.push(part),
+        }
+    }
+    folder
+}
+
 pub(super) fn unknown_to_clang(rel: &str) -> Option<&'static str> {
     match rel.rsplit_once('.')?.1 {
         "inl" | "ipp" | "h++" => Some("c++-header"),

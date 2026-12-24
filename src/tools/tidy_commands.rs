@@ -7,7 +7,7 @@ use regex::Regex;
 
 use super::Unusable;
 use super::lint_cache::Linted;
-use super::tidy_sources::{cleaned, compile, unescaped_argument};
+use super::tidy_sources::{cleaned, compile, opened, unescaped_argument};
 
 pub(super) const DATABASE: &str = "compile_commands.json";
 
@@ -371,12 +371,7 @@ impl Folders {
             .map(|folder| folder.join(printed))
             .find(|path| path.is_file())
             .unwrap_or_else(|| self.root.join(printed));
-        let short = cleaned(&path);
-        let real = |path: &Path| std::fs::canonicalize(path).ok();
-        if short == path || real(&short) == real(&path) {
-            return self.inside(short);
-        }
-        self.inside(dunce::canonicalize(&path).unwrap_or(short))
+        self.inside(opened(&path))
     }
 
     fn inside(&self, path: PathBuf) -> PathBuf {
