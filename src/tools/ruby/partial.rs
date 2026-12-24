@@ -130,8 +130,8 @@ impl Missing {
     }
 
     fn install(&self, wanted: impl Fn(&str) -> bool) -> String {
-        let gems: Vec<&str> = self.gems.iter().map(String::as_str).collect();
-        let gems: Vec<&str> = gems.into_iter().filter(|gem| wanted(gem)).collect();
+        let gems = self.gems.iter().map(String::as_str);
+        let gems: Vec<&str> = gems.filter(|gem| wanted(gem)).collect();
         if gems.is_empty() {
             return String::new();
         }

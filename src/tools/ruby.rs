@@ -802,7 +802,9 @@ fn fix_chunk(root: &Path, dir: &Path, chunk: &[PathBuf], fixed: &mut Fixed) -> R
         fixed
     };
     let groups: Vec<Fixed> = groups.into_par_iter().map(without_gems).collect();
-    groups.into_iter().for_each(|group| fixed.absorb(group));
+    for group in groups {
+        fixed.absorb(group);
+    }
     Ok(())
 }
 
@@ -1180,7 +1182,8 @@ mod tests {
     use rayon::prelude::*;
 
     use super::{
-        Answer, argument, available, first_of, format, format_all, other_encoding, together,
+        Answer, Plugins, argument, available, first_of, format, format_all, other_encoding,
+        together,
     };
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
@@ -1303,13 +1306,13 @@ mod tests {
         let lines = |index: usize| batched[index].as_ref().unwrap().replace("\r\n", "\n");
         assert_eq!(lines(0), "def f\n  x = 1\n  x\nend\n");
         assert_eq!(lines(3), "def f\n      x = 1\n      x\nend\n");
-        assert_eq!(together(&files[..3], None).len(), 3);
-        let broken = together(&files[5..7], None);
+        assert_eq!(together(&files[..3], Plugins::All).len(), 3);
+        let broken = together(&files[5..7], Plugins::All);
         assert_eq!(broken.len(), 2);
         let expected = root.join("bad/.rubocop.yml").canonicalize().unwrap();
         for answer in broken {
             assert!(
-                matches!(answer, Answer::Refused { config, .. } if config.canonicalize().unwrap() == expected)
+                matches!(answer, Answer::Refused(refused) if refused.config.canonicalize().unwrap() == expected)
             );
         }
     }
