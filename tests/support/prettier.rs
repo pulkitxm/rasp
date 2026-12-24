@@ -5,7 +5,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use reference::official;
+pub(crate) use reference::official;
 
 pub(crate) fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
