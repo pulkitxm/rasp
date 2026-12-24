@@ -505,6 +505,17 @@ impl<'a> Comments<'a> {
         self.comment_run_before_closing_paren(self.comments_after(pos), pos)
     }
 
+    pub(crate) fn closing_paren_after(&self, pos: u32, last: bool) -> Option<u32> {
+        let source_end = u32::try_from(self.source_text.len()).ok()?;
+        gap_segments(self.all_comments_after(pos), pos, source_end)
+            .flat_map(|(from, to)| (from..to).zip(self.source_text.bytes_range(from, to)))
+            .filter(|(_, byte)| !byte.is_ascii_whitespace())
+            .take_while(|(_, byte)| **byte == b')')
+            .map(|(start, _)| start)
+            .take(if last { usize::MAX } else { 1 })
+            .last()
+    }
+
     /// Gets trailing comments for a node based on its context.
     /// Returns comments that should be printed as trailing comments for `preceding_node`.
     ///
@@ -734,14 +745,14 @@ impl<'a> Comments<'a> {
     }
 
     /// Is the comment printed last a line comment behind its node, with only closing punctuation between it and `position`?
-    pub(crate) fn is_behind_printed_line_comment(&self, position: u32) -> bool {
+    pub(crate) fn is_behind_printed_line_comment(&self, position: u32, tokens: &[u8]) -> bool {
         !self.has_printed_leading
             && self.printed_comments().last().is_some_and(|comment| {
                 comment.is_line()
                     && comment.span.end <= position
                     && !self.has_semicolon_in_place_between(comment.span.end, position)
                     && self.source_text.all_bytes_match(comment.span.end, position, |b| {
-                        b.is_ascii_whitespace() || matches!(b, b';' | b',')
+                        b.is_ascii_whitespace() || tokens.contains(&b)
                     })
             })
     }

@@ -14,9 +14,89 @@ const REFUSED: &[(&str, &str)] = &[
     ("a.less", "a { .-1(); }\n"),
     ("a.less", ".-@{b} { a: b }\n"),
     ("a.scss", ".-1 { a: b }\n"),
+    ("a.css", ":\u{e9}.-\n"),
+    ("a.css", ":e.-;"),
+    ("a.css", "a:is(.-) { b: c }"),
+    ("a.css", "a{b:c.-;d:e .-{}}"),
+    ("a.scss", ":child():nth-child(+-{"),
 ];
 
 const FORMATTED: &[(&str, &str, &str)] = &[
+    (
+        "a.css",
+        "a:nth-child(+-n){b:c}",
+        "a:nth-child(+-n) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.css",
+        "/* :nth-child(+-1) */a{b:\":nth-child(+-1)\"}",
+        "/* :nth-child(+-1) */\na {\n  b: \":nth-child(+-1)\";\n}\n",
+    ),
+    (
+        "a.scss",
+        "a{width:1px\\9;@include foo(+-$x)}",
+        "a {\n  width: 1px\\9;\n  @include foo(+-$x);\n}\n",
+    ),
+    (
+        "a.scss",
+        "a:hover .a\\.b{@include foo(+-1px)}",
+        "a:hover .a\\.b {\n  @include foo(+-1px);\n}\n",
+    ),
+    (
+        "a.scss",
+        "a{b:\"\\201c\";@if (+-$x){c:d}}",
+        "a {\n  b: \"\\201c\";\n  @if (+-$x) {\n    c: d;\n  }\n}\n",
+    ),
+    (
+        "a.scss",
+        ":/**/nth-child(+-1){b:c}",
+        ":/**/nth-child(+-1) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.css",
+        "a:nth-child(+-1){b:c}",
+        "a:nth-child(+-1) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.less",
+        "a:nth-child(+-1){b:c}",
+        "a:nth-child(+-1) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.scss",
+        "a{@include nth-child(+-$x);b:nth-child(+-1px)}",
+        "a {\n  @include nth-child(+-$x);\n  b: nth-child(+-1px);\n}\n",
+    ),
+    (
+        "a.css",
+        "a:nth\\-child(+-1){b:c}",
+        "a:nth\\-child(+-1) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.css",
+        "a:\\6e th-col(+-1){b:c}",
+        "a:\\6e th-col(+-1) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.scss",
+        "a:nth-child(+-#{$n}){b:c}",
+        "a:nth-child(+-#{$n}) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.css",
+        "a{b:url(x/*.png)}a:nth-child(+-1){b:c}",
+        "a {\n  b: url(x/*.png);\n}\na:nth-child(+-1) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.scss",
+        "a{b:\"#{'\"'}\"}a:nth-child(+-1){b:c}",
+        "a {\n  b: \"#{'\"'}\";\n}\na:nth-child(+-1) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.scss",
+        "// a:nth-child(+-1)\na{b:c}",
+        "// a:nth-child(+-1)\na {\n  b: c;\n}\n",
+    ),
     ("a.css", ".-a{b:c}", ".-a {\n  b: c;\n}\n"),
     ("a.css", ".--1{b:c}", ".--1 {\n  b: c;\n}\n"),
     ("a.css", ".-\\61 b{b:c}", ".-\\61 b {\n  b: c;\n}\n"),
@@ -40,6 +120,21 @@ const FORMATTED: &[(&str, &str, &str)] = &[
         "a.less",
         "// .-1 {\na{b:url(c.-1.png)}",
         "// .-1 {\na {\n  b: url(c.-1.png);\n}\n",
+    ),
+    (
+        "a.css",
+        "a{b:c.-;d:e .-1 .-;*f:g1.-}",
+        "a {\n  b: c.-;\n  d: e .-1 .-;\n  *f: g1.-;\n}\n",
+    ),
+    (
+        "a.css",
+        "a{b:1.-2;c:-3.-4 d.-5;e:--6.-7;f:g|8.-,h&9.-}",
+        "a {\n  b: 1.-2;\n  c: -3.-4 d.-5;\n  e: --6.-7;\n  f: g|8.-, h&9.-;\n}\n",
+    ),
+    (
+        "a.css",
+        "@page{b:c.-/**/;--x:.-}",
+        "@page {\n  b: c.- /**/;\n  --x: .-;\n}\n",
     ),
 ];
 
@@ -74,7 +169,7 @@ fn a_class_name_that_cannot_be_read_fails_its_file_only() {
 }
 
 #[test]
-fn a_dot_and_a_hyphen_elsewhere_are_formatted() {
+fn hyphens_that_are_no_class_name_are_formatted() {
     for (name, source, formatted) in FORMATTED {
         let (code, text, _) = rasp(name, source);
         assert_eq!(

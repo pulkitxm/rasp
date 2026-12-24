@@ -30,7 +30,7 @@ use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
-    ast_nodes::{AstNode, AstNodes},
+    ast_nodes::AstNode,
     format_args,
     formatter::{
         JsFormatter,
@@ -38,10 +38,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
-    print::{
-        union_type::{leading_comments as union_leading_comments, prints_comments_in_parentheses},
-        up_to_last_breaking_comment, write_comments_before_closing_paren,
-    },
+    print::{comment_hoist, trailing_inline_len, write_comments_before_closing_paren},
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
         suppressed::FormatSuppressedNode,
@@ -385,10 +382,10 @@ pub fn format_leading_comments_and_open_paren(
 /// prints the leading comments that belong OUTSIDE the formatter-added `(`,
 /// and leaves the rest pending for the node's own leading-comments pass.
 ///
-/// Outside are, for an operand of an intersection or a union, and for a union whose members hug:
+/// Outside are:
 /// - inline comments that preceded the node's source `(`
-///   inline comments on one line keep their source side (`X & /* outside */ (/* inside */ A | B)`)
-/// - blocks of several lines, and own-line comments up to the last one that ends its line or has several lines, even from inside the source parentheses
+///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
+/// - own-line comments of a member of a union or an intersection and of `X | null`, even from inside the source parentheses, and the inline ones between them (`CommentHoist`)
 ///   they stay own-line ABOVE the paren, or the paren line would end in a line comment and force a layout the source never had
 ///   ```ts
 ///   type T = X & (
@@ -401,22 +398,18 @@ pub fn format_leading_comments_and_open_paren(
 ///     (A | B);
 ///   ```
 ///
-/// Any other union prints its comments itself and all of them go inside, as in Prettier:
-/// ```ts
-/// type T = (
-///   // c
-///   A | B
-/// )[];
-/// ```
-///
 /// The source `(` is precedence-required wherever such a node needs formatter parentheses,
 /// so the split at the last `(`-bearing gap between pending comments reproduces each inline comment's source side.
 /// When no gap contains a `(`, the paren precedes every pending comment.
 /// Comment bodies are never scanned (a `(` inside a comment cannot false-positive: gaps run between comment bounds).
 ///
+/// NOTE: Prettier normalizes `keyof /* c */ (A | B)` to `keyof (/* c */ A | B)`
+/// while keeping the same comment outside in array/indexed-access positions;
+/// one source-side rule instead of emulating that inconsistency (Known divergence, layout-only).
+///
 /// NOTE: The own-line hoist can detach a next-line directive (`@ts-expect-error`, ...) written inside the parens:
 /// when the node expands, the added `(` takes the directive's former target line.
-/// Matches Prettier; keeping such comments inside would need a `(`-then-break block rendering that does not exist today.
+/// Matches Prettier. Where `comment_hoist` is `Nothing`, such comments stay inside.
 ///
 /// No type-cast handling ([`TypeCast::BindsInner`]): casts target expressions, and this path currently serves only `TSUnionType`.
 pub fn format_outer_leading_comments_and_open_paren(
@@ -427,87 +420,92 @@ pub fn format_outer_leading_comments_and_open_paren(
     if !needs_parentheses {
         return;
     }
-    let leading = f.context().comments().comments_before(node.span.start);
-    let outside_len = outer_leading_comments_len(leading, node, f);
+    let start = node.span.start;
+    let leading = f.context().comments().comments_before(start);
+    let outside_len = outer_leading_comments_len(leading, start, comment_hoist(node, f), f);
     write!(f, [FormatLeadingComments::Comments(&leading[..outside_len]), "("]);
 }
 
-/// How many of the `leading` comments of a union have a `(` between them and the union.
-fn source_outside_len(
-    leading: &[Comment],
-    node: &TSUnionType<'_>,
-    f: &JsFormatter<'_, '_>,
-) -> usize {
-    let gap_ends = leading.iter().skip(1).map(|next| next.span.start).chain([node.span.start]);
-    leading
-        .iter()
-        .zip(gap_ends)
-        .enumerate()
-        .filter(|(_, (comment, gap_end))| {
-            f.source_text().bytes_contain(comment.span.end, *gap_end, b'(')
-        })
-        .last()
-        .map_or(0, |(last, _)| last + 1)
+/// Which comments behind a node's own `(` move before it (`outer_leading_comments_len`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommentHoist {
+    Nothing,
+    /// Up to the last one that ends its line or spans several: a member of an intersection and `X | null`
+    LineEnding,
+    /// The same for the first member of a union, also when the first one stands behind the `(`
+    FirstMember,
+    /// Up to the end of the line of the last one that starts or ends a line: a later member of a union
+    OwnLine,
 }
 
-/// How many of the `leading` comments of a member of a union Prettier prints in front of its `|`:
-/// up to the last one that ends its line, starts it behind another member, or directly follows such a comment.
-fn hoisted_len(leading: &[Comment], is_first_member: bool, f: &JsFormatter<'_, '_>) -> usize {
-    let mut hoisted_len = 0;
-    let mut hoisted_end = None;
-    for (index, comment) in leading.iter().enumerate() {
-        let follows_hoisted = hoisted_end
-            .is_some_and(|end| !f.source_text().bytes_contain(end, comment.span.start, b'('));
-        let starts_line = !is_first_member && comment.preceded_by_newline();
-        hoisted_end = (follows_hoisted || starts_line || comment.followed_by_newline())
-            .then_some(comment.span.end);
-        if hoisted_end.is_some() {
-            hoisted_len = index + 1;
-        }
-    }
-    hoisted_len
-}
-
-/// How many of the `unprinted` comments of a union with kept parentheses, a member of a union, print in front of its `|`.
-pub fn hoisted_leading_comments_len(
-    unprinted: &[Comment],
-    node: &AstNode<'_, '_, TSUnionType<'_>>,
-    f: &JsFormatter<'_, '_>,
-) -> usize {
-    if prints_comments_in_parentheses(node, f) {
-        return 0;
-    }
-    let leading = union_leading_comments(node, f);
-    unprinted.len().saturating_sub(leading.len() - hoisted_len(leading, false, f))
-}
-
-/// How many of a union's `leading` comments (its unprinted ones, in source order) print outside its kept parentheses:
-/// none of a union that prints its own comments, else those in front of the `|` of a member ([`hoisted_leading_comments_len`]), up to the last one with a `(` after it, then,
-/// when one of the rest starts its line, has several lines or is a line comment
-/// (`(// c` would put the members at the start of the next line), up to the last one that ends its line or has several lines.
+/// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
+/// - up to the last one with a `(` after it
+/// - further, up to the last one that `hoist` moves, when the first one after that `(` starts its line or spans several
+/// - all but the first member's (`trailing_inline_len`), when no `(` follows any of them and an inline comment precedes them
 pub fn outer_leading_comments_len(
     leading: &[Comment],
-    node: &AstNode<'_, '_, TSUnionType<'_>>,
+    start: u32,
+    hoist: CommentHoist,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
-    if prints_comments_in_parentheses(node, f) {
-        return 0;
+    let mut outside_len = 0;
+    for (index, comment) in leading.iter().enumerate() {
+        let gap_end = leading.get(index + 1).map_or(start, |next| next.span.start);
+        if f.source_text().bytes_contain(comment.span.end, gap_end, b'(') {
+            outside_len = index + 1;
+        }
     }
-    let unprinted_len = leading.len();
-    let leading = union_leading_comments(node, f);
-    let mut outside_len = source_outside_len(leading, node, f);
-    let rest = &leading[outside_len..];
-    if rest.iter().any(|comment| {
-        comment.is_line() || comment.preceded_by_newline() || comment.is_multiline_block()
+    if outside_len == 0 && follows_inline_comment(leading, f) {
+        return leading.len() - trailing_inline_len(leading, start, f);
+    }
+    let starts_lines =
+        |comment: &Comment| comment.preceded_by_newline() || comment.is_multiline_block();
+    let stays_outside = |comment: &Comment| match hoist {
+        CommentHoist::Nothing => false,
+        CommentHoist::LineEnding | CommentHoist::FirstMember => {
+            comment.followed_by_newline() || comment.is_multiline_block()
+        }
+        CommentHoist::OwnLine => comment.followed_by_newline() || starts_lines(comment),
+    };
+    if leading.get(outside_len).is_some_and(|first| {
+        starts_lines(first) || (hoist == CommentHoist::FirstMember && first.followed_by_newline())
     }) {
-        outside_len += up_to_last_breaking_comment(rest).len();
+        outside_len =
+            leading.iter().rposition(stays_outside).map_or(outside_len, |index| match hoist {
+                CommentHoist::OwnLine => outside_len.max(line_end_len(leading, index)),
+                CommentHoist::Nothing | CommentHoist::LineEnding | CommentHoist::FirstMember => {
+                    outside_len.max(index + 1)
+                }
+            });
     }
-    if let AstNodes::TSUnionType(union) = node.parent() {
-        let is_first_member =
-            union.types.first().is_some_and(|first| first.span().start == node.span.start);
-        outside_len = outside_len.max(hoisted_len(leading, is_first_member, f));
-    }
-    unprinted_len.saturating_sub(leading.len() - outside_len)
+    outside_len
+}
+
+/// How many comments there are up to the end of the line that the comment at `index` stands on.
+pub fn line_end_len(comments: &[Comment], index: usize) -> usize {
+    let same_line =
+        comments.iter().skip(index).take_while(|comment| !comment.followed_by_newline());
+    comments.len().min(index + same_line.count() + 1)
+}
+
+fn follows_inline_comment(leading: &[Comment], f: &JsFormatter<'_, '_>) -> bool {
+    let Some(first) = leading.first() else {
+        return false;
+    };
+    let mut gap_end = first.span.start;
+    f.context()
+        .comments()
+        .all_comments_before(gap_end)
+        .iter()
+        .rev()
+        .take_while(|comment| {
+            let is_adjacent = f
+                .source_text()
+                .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace());
+            gap_end = comment.span.start;
+            is_adjacent
+        })
+        .any(|comment| !comment.preceded_by_newline())
 }
 
 /// What the source between a cast comment and the node start contains.

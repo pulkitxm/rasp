@@ -80,12 +80,8 @@ fn a_run_of_comments_before_a_union_stays_together() {
 }
 
 #[test]
-fn a_comment_of_several_lines_stays_behind_the_bar_of_a_later_member() {
-    assert_formats_to(
-        "input.ts",
-        "type T = X |\n /*\n  * d\n  */ A;\n",
-        "type T =\n  | X\n  | /*\n     * d\n     */ A;\n",
-    );
+fn a_comment_of_several_lines_goes_before_the_bar_of_a_later_member() {
+    assert_matches_prettier("input.ts", "type T = X |\n /*\n  * d\n  */ A;\n");
 }
 
 #[test]

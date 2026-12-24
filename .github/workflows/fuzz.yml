@@ -4,9 +4,21 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "crates/rasp-oxc-formatter*/**"
+      - "crates/rasp-svelte-fmt/**"
+      - "tests/fuzz_fmt.rs"
+      - "tests/fixtures/fuzz/**"
+      - ".github/workflows/fuzz.yml"
 
 permissions:
   contents: read
+
+concurrency:
+  group: fuzz-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -14,6 +26,7 @@ env:
 jobs:
   formatters:
     name: Formatters
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -24,7 +37,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: "false"
+      - name: Format random files for ten minutes per language
+        if: github.event_name == 'pull_request'
+        env:
+          RASP_FUZZ_MINUTES: 10
+          PROPTEST_RNG_SEED: ${{ github.run_id }}
+        run: cargo test --locked --test fuzz_fmt -- --skip python --skip notebook --skip sql
       - name: Format random files with a new seed
+        if: github.event_name != 'pull_request'
         env:
           PROPTEST_CASES: 10000
           PROPTEST_RNG_SEED: ${{ github.run_id }}

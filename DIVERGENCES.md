@@ -1461,6 +1461,7 @@ Prettier 3.10.3 removes a comma at the end of a value. rasp keeps it where the r
 
 - A custom property can hold the first part of a list, comma included. Without the comma, the values that `var()` joins are no longer a list.
 - In SCSS, `$list: a,` is a list of one item, and `append()` joins the next item with a comma only then.
+- In SCSS, `@each $item in $list, {` runs once, with the whole list as the item. Without the comma it runs once per item. `@if $flag, {` always holds, because a list with an item is never false, and `@while` and `@return` read the comma the same way.
 - In a CSS or Less property, the browser rejects a declaration such as `font-family: Inter,` as a whole. Without the comma it would start to apply.
 
 In an SCSS property, in an SCSS variable with two or more items and in a Less variable the comma changes nothing, so rasp removes it too.
@@ -2231,6 +2232,10 @@ rasp applies only the fixes on a tested list, so a fix of a new or rarely used r
 
 In CSS and Less, Prettier 3.10.3 prints a space after the sign of a percentage that follows another value: `background-position: left +50%` becomes `left + 50%`, which is not valid CSS. rasp keeps the source. In SCSS the sign is an addition, and rasp prints `$a + 50%` like Prettier.
 
+## CSS: a dot with a minus behind it stays in a number
+
+No CSS value holds `.-` outside a string, a `url()` or a comment. For `calc(1.-2px + 3px)`, Prettier 3.10.3 prints `calc(1-2px + 3px)`. rasp keeps such a word as written and does not break a list for it. In SCSS it prints the value like Prettier, and in Less it reports a syntax error.
+
 ## Svelte: a comment after an expression is kept
 
 prettier-plugin-svelte 4.2.0 removes a comment that follows the last token of an expression. rasp keeps it. After a `//` comment it also keeps the line break, as the closing `}` would otherwise be part of the comment. A comment after the last attribute stays inside the tag, where Prettier can move it into the text of the page.
@@ -2791,40 +2796,6 @@ type A = ((B | C) /* one
 
 Prettier 3.10.3 prints `B | C` on one line. rasp breaks the union, one member to a line. Both keep the comment behind `C`.
 
-## TypeScript: a lone comment that starts its line before a later union member stays behind the bar
-
-With the source:
-
-```text
-type T = X |
- /*
-  * d
-  */ A;
-```
-
-Prettier 3.10.3 prints the comment on lines of its own above the `|`:
-
-```text
-type T =
-  | X
-  /*
-   * d
-   */
-  | A;
-```
-
-rasp prints it behind the `|`, next to the member it stands in front of:
-
-```text
-type T =
-  | X
-  | /*
-     * d
-     */ A;
-```
-
-When a comment before it ends its line, rasp prints both above the `|`, as Prettier does.
-
 ## TypeScript: a comment inside a negative number type stays there
 
 With the source:
@@ -2888,6 +2859,79 @@ page = (
   </p>
 );
 ```
+
+## TypeScript: a comment before a long union goes behind the first `|` in one run
+
+```text
+type Status = // from the API
+  /* v2 */ (FirstVeryLongTypeName | SecondVeryLongTypeName | ThirdVeryLongTypeName);
+```
+
+Prettier 3.10.3 needs two runs. The first one removes the parentheses and keeps the comment before the `|`, and the second one moves it behind. The same happens without parentheses when the comment stands before the `=`. rasp prints the result of the second run at once:
+
+```ts
+type Status =
+  // from the API
+  | /* v2 */ FirstVeryLongTypeName
+  | SecondVeryLongTypeName
+  | ThirdVeryLongTypeName;
+```
+
+In `A // a` followed by `& // b` and a union in parentheses, Prettier prints `// b` at the start of the line in its first run and indents it in the second. rasp indents it at once.
+
+## TypeScript: a comment of several lines at the end of `(X | null)[]` stays in the parentheses
+
+```ts
+type Rows = (
+  | Row
+  | null /* missing
+  rows */
+)[];
+```
+
+This holds for a comment that starts on the line of the last member. Prettier 3.10.3 moves it behind the `)`. The `[]` then stands on a new line, and TypeScript ends the type before it: the second run of Prettier prints `type Rows = Row | null;` and `[];`. rasp keeps the comment inside and puts every member on its own line, also before `["a"]` and before the `?` of a tuple element.
+
+## TypeScript: a comment of several lines between a type and its `[` goes into the brackets
+
+```ts
+type Name = Row[/* the
+  key */ "name"];
+```
+
+For the same comment between `Row` and the `[`, inside parentheses, Prettier 3.10.3 puts the `[` behind the last line of the comment. TypeScript ends the type before it: the second run of Prettier prints `type Name = Row;` and `["name"];`. rasp moves the comment behind the `[`. Before `extends` and `is` it goes behind the keyword. When a `prettier-ignore` comment also stands before the `[` or the keyword, rasp keeps the whole type as written, and before `extends` the whole conditional type with both branches.
+
+## TypeScript: several `//` comments behind `extends`, `is` or `[` stay in order
+
+```ts
+type Last<T> = T extends
+  // the first line
+  // the second line
+  (infer U)[]
+  ? U
+  : never;
+```
+
+Prettier 3.10.3 needs two runs and then prints one comment, `// the second line // the first line`. rasp keeps the comments and indents the type below them.
+
+## CSS, SCSS and Less: a comment before the first path of an @import breaks the line
+
+```scss
+@import /* the
+  base */
+  "base";
+```
+
+When the comment spans several lines, Prettier 3.10.3 prints the paths on the line where the comment ends. rasp starts a new line behind the comment. In a list with a `url()`, a media query or an interpolated path it also puts every path on its own line and indents the first one by one more step. It does the same after a `//` comment when a media query follows the first path.
+
+After a `//` comment Prettier keeps a media query on the line of its path and puts every path of a list on its own line. rasp starts a new line before the media query of a single path, and keeps `url(a.css), url(b.css)` on one line. A list of plain paths prints the same in both.
+
+## TypeScript: a comment between the name of a class or interface and its type parameters goes behind the `<`
+
+```ts
+class Table</* the row */ Row> {}
+```
+
+For `class Table /* the row */ <Row> {}` Prettier 3.10.3 prints `class Table/* the row */ <Row> {}`. The same goes for an interface.
 
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 
