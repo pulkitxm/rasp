@@ -739,15 +739,18 @@ fn template_note(path: &str) -> String {
 }
 
 fn not_text_note(root: &Path, path: &str) -> Option<String> {
-    let bytes = std::fs::read(root.join(path)).ok()?;
-    let reason = if std::str::from_utf8(&bytes).is_err() {
+    Some(not_text(&std::fs::read(root.join(path)).ok()?, path))
+}
+
+pub(crate) fn not_text(bytes: &[u8], path: &str) -> String {
+    let reason = if std::str::from_utf8(bytes).is_err() {
         "could not be read as UTF-8 text"
     } else if bytes.contains(&0) {
         "contains a NUL byte"
     } else {
         "names another encoding than UTF-8"
     };
-    Some(format!("{path} {reason}, so it was left unformatted"))
+    format!("{path} {reason}, so it was left unformatted")
 }
 
 pub(crate) fn run(

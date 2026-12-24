@@ -255,21 +255,33 @@ impl Text {
         &mut self,
         change: TextDocumentContentChangeEvent,
         encoding: Encoding,
-    ) -> Fix {
+    ) -> Option<Fix> {
         let Some(range) = change.range else {
             let fix = difference(&self.content, &change.text);
             *self = Self::new(change.text);
-            return fix;
+            return Some(fix);
         };
+        if self.splits(range.start, encoding) || self.splits(range.end, encoding) {
+            return None;
+        }
         let span = self.span(range, encoding);
         self.content.replace_range(span.clone(), &change.text);
         self.move_lines(&span, change.text.len());
         self.last.set(None);
-        Fix {
+        Some(Fix {
             start: span.start,
             end: span.end,
             replacement: change.text,
-        }
+        })
+    }
+
+    fn splits(&self, position: Position, encoding: Encoding) -> bool {
+        let at = self.offset(position, encoding);
+        let next = self.content.get(at..).and_then(|rest| rest.chars().next());
+        let place = self.position(at, encoding);
+        place.line == position.line
+            && place.character < position.character
+            && next.is_some_and(|c| !matches!(c, '\r' | '\n'))
     }
 
     fn move_lines(&mut self, replaced: &Range<usize>, added: usize) {

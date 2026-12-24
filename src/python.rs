@@ -538,7 +538,7 @@ impl Blocks {
             let info = line
                 .strip_prefix("```")
                 .or_else(|| line.strip_prefix("~~~"));
-            info.is_some_and(|info| info.contains("py"))
+            info.is_some_and(is_python_info)
         });
         self.problem.as_deref().filter(|_| has_python)
     }
@@ -547,6 +547,19 @@ impl Blocks {
         self.settings(path)
             .map_or_else(String::new, |settings| format!("{settings:?}"))
     }
+}
+
+fn is_python_info(info: &str) -> bool {
+    let info = info.trim_start_matches(['`', '~', ' ', '\t', '{']);
+    let language = info
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        language.as_str(),
+        "python" | "py" | "python3" | "py3" | "pyi" | "pycon"
+    )
 }
 
 fn place(path: &Path) -> PathBuf {

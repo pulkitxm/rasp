@@ -1405,6 +1405,56 @@ fn half_an_emoji_does_not_end_the_server() {
     assert!(rules(&client.published(&path, 1)).contains(&"ruff/F401"));
 }
 
+#[test]
+fn an_edit_that_cuts_a_character_is_not_guessed() {
+    let dir = project(&[("a.py", "import os\nx = '\u{1f600}'\n")]);
+    let path = dir.path().join("a.py");
+    let text = "import os\nx = '\u{1f600}'\n";
+    let place = |character: u64| json!({ "line": 1, "character": character });
+    let change = |start: u64, end: u64, text: &str| {
+        json!([{ "range": { "start": place(start), "end": place(end) }, "text": text }]).to_string()
+    };
+    let halves = [
+        change(6, 7, "b"),
+        change(5, 6, ""),
+        change(6, 6, "b"),
+        change(7, 7, "HALF").replace("HALF", "\\ud83d"),
+    ];
+    for changes in halves {
+        let mut client = Client::start(dir.path(), &json!({}));
+        client.open(&path, text);
+        assert!(rules(&client.published(&path, 1)).contains(&"ruff/F401"));
+        let body = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"{}","version":2}},"contentChanges":{changes}}}}}"#,
+            uri(&path)
+        );
+        client.raw(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+        let lost = client.wait(|message| {
+            message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["diagnostics"][0]["code"] == "rasp/unchecked"
+        });
+        let told = lost["params"]["diagnostics"][0]["message"].as_str();
+        assert!(told.unwrap().contains("open the file again"), "{changes}");
+        let refused = client.format(&path).unwrap_err();
+        assert_eq!(refused["code"], -32801, "{changes}: {refused}");
+        client.change(&path, 3, &json!([{ "text": text }]));
+        assert_eq!(rules(&client.published(&path, 3)), ["ruff/F401"]);
+    }
+}
+
+#[test]
+fn an_edit_past_the_end_of_a_line_lands_on_its_end() {
+    let dir = project(&[("a.py", "x = '\u{1f600}'\r\ny = 1\r\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "x = '\u{1f600}'\r\ny = 1\r\n");
+    drop(client.published(&path, 1));
+    let far = json!({ "line": 0, "character": 99 });
+    let changes = json!([{ "range": { "start": far, "end": far }, "text": "\r\nimport os" }]);
+    client.change(&path, 2, &changes);
+    assert!(rules(&client.published(&path, 2)).contains(&"ruff/F401"));
+}
+
 fn fix_all(name: &str, text: &str) -> (String, String) {
     let dir = project(&[(name, text)]);
     let path = dir.path().join(name);
