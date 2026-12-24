@@ -68,6 +68,7 @@ module Partial
     'rubocop-factory_bot' => 'rubocop-rspec',
     'rubocop-rspec_rails' => 'rubocop-rspec'
   }.freeze
+  NO_PLUGIN_YET = ['rubocop-require_tools'].freeze
   RAILS_EXCLUDES = [
     '**/app/assets/**/*', 'bin/*', 'db/*schema.rb', 'log/**/*', 'public/**/*', 'storage/**/*'
   ].freeze
@@ -113,7 +114,7 @@ module Partial
 
       missing << name
       gems << name if name.match?(%r{\Arubocop-[^\s/]+\z}) || own_cops(name)
-      like_rails if name.tr('/', '-') == 'rubocop-rails' && !unlisted.include?(name)
+      like_rails if name.tr('/', '-') == 'rubocop-rails' && !(unlisted + local).include?(name)
       save
     end
 
@@ -142,7 +143,7 @@ module Partial
     end
 
     def own_cops(name)
-      OWN_COPS_ONLY[name.to_s.tr('/', '-')] unless shared.include?(name)
+      OWN_COPS_ONLY[name.to_s.tr('/', '-')] unless (shared + local).include?(name)
     end
 
     def syntax_only?
@@ -162,6 +163,10 @@ module Partial
     def skipped
       @known ||= RuboCop::Cop::Registry.global.map(&:cop_name)
       DIRECTIVES & @known | missing.flat_map { |name| own_cops(name).to_a }
+    end
+
+    def outdated
+      (present & missing - NO_PLUGIN_YET).select { |name| own_cops(name) }
     end
 
     def corrects?(cop)
@@ -209,7 +214,8 @@ module Partial
       {
         'missing' => missing,
         'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted - present - local,
-        'outdated' => (present & missing).select { |name| own_cops(name) },
+        'outdated' => outdated,
+        'no_plugins' => (present & missing) - outdated,
         'key' => defined?(RuboCop::Plugin) ? 'plugins' : 'require',
         'unlisted' => unlisted,
         'skipped' => skipped,

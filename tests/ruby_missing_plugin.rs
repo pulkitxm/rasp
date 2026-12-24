@@ -786,18 +786,41 @@ fn a_gem_that_is_no_plugin_yet_is_to_be_updated() {
 }
 
 #[test]
-fn a_gem_that_never_was_a_plugin_gets_no_command() {
-    let Some(project) = with(&format!("plugins: rubocop-ast\n{QUIET}")) else {
+fn a_gem_that_is_no_plugin_belongs_under_require() {
+    let config = format!("plugins:\n  - rubocop-ast\n  - rubocop-graphql\n{QUIET}");
+    let Some(project) = with(&config) else {
         return;
     };
+    let advice = "list rubocop-ast under `require` instead";
     let shown = project.rasp(&["lint", "."]);
     assert_eq!(shown.code, Some(1), "{}", shown.text);
-    assert!(
-        shown.text.contains("rubocop-ast did not load"),
-        "{}",
-        shown.text
-    );
-    for command in ["gem install", "gem update"] {
-        assert!(!shown.text.contains(command), "{}", shown.text);
+    assert!(shown.text.contains(advice), "{}", shown.text);
+    assert!(!shown.text.contains("gem update"), "{}", shown.text);
+    let shown = project.rasp(&["fmt", "."]);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
+    assert!(shown.text.contains(advice), "{}", shown.text);
+    assert!(!shown.text.contains("gem install"), "{}", shown.text);
+    let config = format!("require: rubocop-ast\n{QUIET}");
+    write(&project.root.join(".rubocop.yml"), &config);
+    let shown = project.rasp(&["fmt", "."]);
+    assert_eq!(shown.code, Some(0), "{}", shown.text);
+}
+
+#[test]
+fn a_local_plugin_with_the_name_of_a_gem_can_change_the_layout() {
+    for name in ["rubocop-rake", "rubocop-rails"] {
+        let config = format!("plugins:\n  - {name}:\n      require_path: ./lib/mine\n{QUIET}");
+        for mine in [None, Some("require 'acme_core'\n")] {
+            let mut files = vec![(".rubocop.yml", &*config), ("a.rb", UGLY)];
+            files.extend(mine.map(|text| ("lib/mine.rb", text)));
+            let Some(project) = Project::new(&[&files]) else {
+                return;
+            };
+            let shown = project.rasp(&["fmt", "."]);
+            assert_eq!(shown.code, Some(2), "{}", shown.text);
+            assert!(shown.text.contains(name), "{}", shown.text);
+            assert!(!shown.text.contains("gem install"), "{}", shown.text);
+            assert_eq!(project.read("a.rb"), UGLY);
+        }
     }
 }

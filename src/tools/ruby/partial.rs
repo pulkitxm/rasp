@@ -28,6 +28,7 @@ pub(super) struct Missing {
     names: Vec<String>,
     gems: Vec<String>,
     outdated: Vec<String>,
+    no_plugins: Vec<String>,
     key: String,
     unlisted: Vec<String>,
     skipped: Vec<String>,
@@ -130,6 +131,7 @@ impl Missing {
                     .any(|name| name.replace('/', "-") == gem)
             };
             let gems = self.gems.iter().chain(&self.outdated);
+            let gems = gems.chain(&self.no_plugins);
             let known = gems.filter(|gem| blocks(gem)).count() == self.blockers.len();
             let remedy = self.install(|gem| blocks(gem) || !known);
             format!("{names} did not load and can change the layout{remedy}")
@@ -176,7 +178,10 @@ impl Missing {
         let outdated = chosen(&self.outdated, " ").map(|gems| {
             format!("; run `{update} {gems}`, because the installed version cannot be a plugin")
         });
-        absent.into_iter().chain(outdated).collect()
+        let required = chosen(&self.no_plugins, " and ").map(|gems| {
+            format!("; list {gems} under `require` instead, because no plugin comes with it")
+        });
+        absent.into_iter().chain(outdated).chain(required).collect()
     }
 
     fn unlisted_remedy(&self) -> String {

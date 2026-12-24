@@ -2,14 +2,14 @@
 repo = "junegunn/fzf"
 class = "tool failure"
 command = "lint"
-message = "rubocop could not lint"
+message = "rubocop-minitest did not load"
 reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
 
 [[known]]
 repo = "junegunn/fzf"
 class = "tool failure"
 command = "lint (second run)"
-message = "rubocop could not lint"
+message = "rubocop-minitest did not load"
 reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
 
 [[known]]
@@ -198,14 +198,14 @@ reason = "go.sum has no entry for a package that internal/app imports and main.g
 repo = "zsh-users/zsh-autosuggestions"
 class = "tool failure"
 command = "lint"
-message = "rubocop could not lint"
+message = "The `Metrics/LineLength` cop has been moved"
 reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved to another department"
 
 [[known]]
 repo = "zsh-users/zsh-autosuggestions"
 class = "tool failure"
 command = "lint (second run)"
-message = "rubocop could not lint"
+message = "The `Metrics/LineLength` cop has been moved"
 reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved to another department"
 
 [[known]]
@@ -352,14 +352,14 @@ reason = "lib/api/auto does not compile before the build script has written its 
 repo = "chatwoot/chatwoot"
 class = "tool failure"
 command = "lint"
-message = "rubocop could not lint"
+message = "RuboCop itself failed in Style/OneClassPerFile"
 reason = "its own cop rubocop/one_class_per_file.rb reopens Style/OneClassPerFile, a cop that RuboCop 1.93.0 has too, and the mix of both raises an error on every file with a class; every other cop runs"
 
 [[known]]
 repo = "chatwoot/chatwoot"
 class = "tool failure"
 command = "lint (second run)"
-message = "rubocop could not lint"
+message = "RuboCop itself failed in Style/OneClassPerFile"
 reason = "its own cop rubocop/one_class_per_file.rb reopens Style/OneClassPerFile, a cop that RuboCop 1.93.0 has too, and the mix of both raises an error on every file with a class; every other cop runs"
 
 [[known]]
