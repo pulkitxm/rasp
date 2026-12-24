@@ -92,21 +92,23 @@ fn said(output: &Output) -> String {
 
 #[test]
 fn an_edit_that_a_killed_run_took_out_is_named_and_never_removed() {
-    let project = Project::new(true);
-    let mut run = project.paused(&["checked", "swapped"]);
-    let checked = project.wait("checked");
-    fs::write(project.file(), EDIT).unwrap();
-    fs::remove_file(checked).unwrap();
-    drop(project.wait("swapped"));
-    run.kill().unwrap();
-    _ = run.wait().unwrap();
-    for _ in 0..2 {
-        let output = project.command(&["fmt", "."]).output().unwrap();
-        let texts = project.texts();
-        let (kept, _) = texts.iter().find(|(_, text)| text == EDIT).unwrap();
-        let said = said(&output);
-        let name = kept.file_name().unwrap().to_str().unwrap();
-        assert!(said.contains(name), "{said}");
+    for git in [true, false] {
+        let project = Project::new(git);
+        let mut run = project.paused(&["checked", "swapped"]);
+        let checked = project.wait("checked");
+        fs::write(project.file(), EDIT).unwrap();
+        fs::remove_file(checked).unwrap();
+        drop(project.wait("swapped"));
+        run.kill().unwrap();
+        _ = run.wait().unwrap();
+        for args in [&["fmt", "."][..], &["fmt", "a.js"], &["files"]] {
+            let output = project.command(args).output().unwrap();
+            let texts = project.texts();
+            let (kept, _) = texts.iter().find(|(_, text)| text == EDIT).unwrap();
+            let said = said(&output);
+            let name = kept.file_name().unwrap().to_str().unwrap();
+            assert!(said.contains(name), "{said}");
+        }
     }
 }
 
@@ -198,4 +200,21 @@ fn a_merged_catalog_goes_to_a_pipe_or_a_device() {
     let output = merge(pipe.to_str().unwrap());
     assert!(output.status.success(), "{}", said(&output));
     assert!(reader.join().unwrap().contains("\"c\""));
+}
+
+#[test]
+fn a_folder_that_a_killed_run_took_out_is_named_and_never_removed() {
+    let project = Project::new(true);
+    let mut run = project.paused(&["checked", "swapped"]);
+    let checked = project.wait("checked");
+    fs::remove_file(project.file()).unwrap();
+    fs::create_dir_all(project.file()).unwrap();
+    fs::write(project.file().join("typed"), EDIT).unwrap();
+    fs::remove_file(checked).unwrap();
+    drop(project.wait("swapped"));
+    run.kill().unwrap();
+    _ = run.wait().unwrap();
+    let output = project.command(&["fmt", "."]).output().unwrap();
+    assert!(said(&output).contains(".old"), "{}", said(&output));
+    assert!(project.texts().iter().any(|(_, text)| text == EDIT));
 }

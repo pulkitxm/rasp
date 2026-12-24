@@ -185,6 +185,8 @@ pub(crate) fn uninstall() -> Result<ExitCode> {
                 .with_context(|| format!("cannot remove {}", path.display()))?;
             removed += 1;
             writeln!(out, "removed {name}")?;
+        }
+        if path.symlink_metadata().is_err() {
             restore_backup(&path, &mut out, &top)?;
         }
     }

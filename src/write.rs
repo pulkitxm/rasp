@@ -110,6 +110,9 @@ pub(crate) fn name_unsaved() -> ExitCode {
 }
 
 pub(crate) fn name_left_texts() {
+    if let Ok(folder) = std::env::current_dir() {
+        rasp_write::sweep(&folder);
+    }
     for path in rasp_write::left_texts() {
         drop(writeln!(
             io::stderr().lock(),

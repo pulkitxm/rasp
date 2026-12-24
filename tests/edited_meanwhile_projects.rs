@@ -27,7 +27,7 @@ const UNUSED: &[(&str, &str)] = &[
     ),
 ];
 
-const CASES: [Case; 9] = [
+const CASES: [Case; 10] = [
     Case {
         args: &["deadcode", "--fix"],
         files: UNUSED,
@@ -92,6 +92,18 @@ const CASES: [Case; 9] = [
             ("apps/web/package.json", "{ \"name\": \"web\" }\n"),
         ],
         target: "pnpm-workspace.yaml",
+    },
+    Case {
+        args: &["lint", "--suppress-all"],
+        files: &[
+            (
+                ".oxlintrc.json",
+                "{ \"rules\": { \"no-debugger\": \"error\" } }\n",
+            ),
+            ("a.js", "debugger;\n"),
+            ("oxlint-suppressions.json", "{}\n"),
+        ],
+        target: "oxlint-suppressions.json",
     },
     Case {
         args: &["i18n", "merge", "messages/en"],

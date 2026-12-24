@@ -80,7 +80,7 @@ pub(crate) fn settle(path: &Path) -> bool {
         return true;
     }
     if !is_draft {
-        _ = left().insert(path.to_path_buf());
+        _ = left().insert(crate::whole(path));
     }
     false
 }
@@ -125,14 +125,14 @@ mod tests {
             assert_eq!(settle(&old), is_removed, "{text}");
             assert_eq!(old.exists(), !is_removed, "{text}");
         }
-        assert!(left().remove(&old));
+        assert!(left().remove(&crate::whole(&old)));
         let any = name(&folder.path().join(".rasp-000001.tmp"), None, b"written");
         fs::write(&any, "an old report").unwrap();
         assert!(settle(&any));
         let unmarked = folder.path().join(".rasp-000002.old");
         fs::write(&unmarked, "read").unwrap();
         assert!(!settle(&unmarked));
-        assert!(left().remove(&unmarked));
+        assert!(left().remove(&crate::whole(&unmarked)));
     }
 
     #[test]
@@ -146,13 +146,13 @@ mod tests {
             for path in [&old, &staged] {
                 assert!(!settle(path));
             }
-            assert!(left().remove(&old));
+            assert!(left().remove(&crate::whole(&old)));
         }
         super::forget(&old);
-        assert!(left().remove(&old));
+        assert!(left().remove(&crate::whole(&old)));
         fs::remove_file(&staged).unwrap();
         super::forget(&old);
-        assert!(old.exists() && !left().remove(&old));
+        assert!(old.exists() && !left().remove(&crate::whole(&old)));
         assert!(settle(&old));
     }
 
@@ -162,7 +162,7 @@ mod tests {
         let old = name(&folder.path().join(".rasp-aB3xY9.tmp"), Some(b"a"), b"b");
         fs::write(&old, "typed").unwrap();
         super::forget(&old);
-        assert!(old.exists() && left().remove(&old));
+        assert!(old.exists() && left().remove(&crate::whole(&old)));
     }
 
     #[test]

@@ -65,7 +65,7 @@ impl Default for SuppressionTracking {
 }
 
 impl SuppressionTracking {
-    pub fn from_file(path: &Path, cwd: &Path) -> Result<Self, OxcDiagnostic> {
+    pub fn from_file(path: &Path, cwd: &Path) -> Result<(Self, String), OxcDiagnostic> {
         let path_to_error = if let Ok(path_error) = path.strip_prefix(cwd) {
             path_error.display()
         } else {
@@ -99,7 +99,7 @@ impl SuppressionTracking {
             ))
         })?;
 
-        Ok(config)
+        Ok((config, string))
     }
 
     pub fn from_map(map: FxHashMap<Filename, FileSuppressionsMap>) -> Self {
@@ -110,12 +110,16 @@ impl SuppressionTracking {
         &self.suppressions
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), OxcDiagnostic> {
+    pub fn save(&self, path: &Path, read: Option<&str>) -> Result<(), OxcDiagnostic> {
         let content = serde_json::to_string_pretty(&self).map_err(|err| {
             OxcDiagnostic::error(format!("Failed to serialize suppression file: {err}"))
         })?;
 
-        rasp_write::replace(path, content).map_err(|err| {
+        let saved = match read {
+            Some(read) => rasp_write::update(path, read, content),
+            None => rasp_write::create_new(path, content),
+        };
+        saved.map_err(|err| {
             OxcDiagnostic::error(format!("Failed to write suppression file: {err}"))
         })?;
 

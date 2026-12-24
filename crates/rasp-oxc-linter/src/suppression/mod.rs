@@ -75,6 +75,7 @@ pub struct SuppressionManager {
     prune_suppression: bool,
     //If the source of truth exists
     file_exists: bool,
+    read: Option<String>,
 }
 
 impl SuppressionManager {
@@ -99,17 +100,19 @@ impl SuppressionManager {
                 suppress_all,
                 prune_suppression,
                 file_exists,
+                read: None,
             };
         }
 
         match SuppressionTracking::from_file(&suppression_file_path, cwd) {
-            Ok(suppression_file) => Self {
+            Ok((suppression_file, read)) => Self {
                 suppressions_by_file: Some(suppression_file),
                 file_action: OxlintSuppressionFileAction::Exists,
                 suppression_file_path,
                 suppress_all,
                 prune_suppression,
                 file_exists,
+                read: Some(read),
             },
             Err(err) => Self {
                 suppressions_by_file: None,
@@ -118,6 +121,7 @@ impl SuppressionManager {
                 suppress_all,
                 prune_suppression,
                 file_exists,
+                read: None,
             },
         }
     }
@@ -336,6 +340,6 @@ impl SuppressionManager {
             ));
         };
 
-        file.save(&self.suppression_file_path)
+        file.save(&self.suppression_file_path, self.read.as_deref())
     }
 }

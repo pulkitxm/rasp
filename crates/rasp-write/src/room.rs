@@ -180,10 +180,12 @@ fn empty(folder: &Path) -> bool {
         let (name, path) = (entry.file_name(), entry.path());
         let removed = if name == LOCK {
             continue;
-        } else if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            empty(&path) && is_removed(std::fs::remove_dir(path))
+        } else if name.to_str().is_some_and(crate::is_staged) {
+            crate::leftover::settle(&path)
         } else {
-            name.to_str().is_some_and(crate::is_staged) && crate::leftover::settle(&path)
+            entry.file_type().is_ok_and(|kind| kind.is_dir())
+                && empty(&path)
+                && is_removed(std::fs::remove_dir(path))
         };
         kept += usize::from(!removed);
     }
