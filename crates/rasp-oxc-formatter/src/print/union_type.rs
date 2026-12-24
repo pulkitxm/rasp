@@ -16,7 +16,10 @@ use crate::{
     },
     parentheses::NeedsParentheses,
     print::FormatWrite,
-    utils::{suppressed::write_suppressed_expression, typecast::outer_leading_comments_len},
+    utils::{
+        suppressed::write_suppressed_expression,
+        typecast::{hoisted_leading_comments_len, outer_leading_comments_len},
+    },
     write,
 };
 
@@ -349,8 +352,22 @@ fn is_extends_type_before_line_comment<'a>(
             .any(Comment::is_line)
 }
 
+/// The comments up to the last one that ends its line.
+/// When there is one, a multi-line block after it belongs to them as well: behind the `|` it would break a union that fits.
 pub fn up_to_last_line_ending_comment(comments: &[Comment]) -> &[Comment] {
-    let end = comments.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
+    if comments.iter().any(Comment::followed_by_newline) {
+        up_to_last_breaking_comment(comments)
+    } else {
+        &[]
+    }
+}
+
+/// The comments up to the last one that ends its line or has several lines.
+pub fn up_to_last_breaking_comment(comments: &[Comment]) -> &[Comment] {
+    let end = comments
+        .iter()
+        .rposition(|comment| comment.followed_by_newline() || comment.is_multiline_block())
+        .map_or(0, |last| last + 1);
     &comments[..end]
 }
 
@@ -467,7 +484,7 @@ pub fn leading_comments<'a>(
 /// its last leading comment, a single-line block on its line, inside kept parentheses.
 /// A `(` in between is one the union drops (DIVERGENCES.md#union-hug-comment-before-dropped-paren).
 /// `TSUnionType::write` asserts in debug builds that it is the comment left for it to print.
-pub fn first_member_comment<'a>(
+fn first_member_comment<'a>(
     node: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, 'a>,
 ) -> Option<&'a Comment> {
@@ -595,13 +612,18 @@ fn hoisted_member_comments<'a>(
 ) -> &'a [Comment] {
     let start = member.span().start;
     let comments = f.context().comments().comments_before(start);
-    let AstNodeKind::TSUnionType(union) = member.as_kind() else {
-        return comments;
-    };
-    if member.needs_parentheses(f) {
-        return &comments[..outer_leading_comments_len(comments, &union, f)];
+    if let AstNodeKind::TSUnionType(union) = member.as_kind()
+        && member.needs_parentheses(f)
+    {
+        return &comments[..hoisted_leading_comments_len(comments, &union, f)];
     }
-    up_to_last_line_ending_comment(comments)
+    if !f.comments().has_leading_own_line_comment(start) {
+        return &[];
+    }
+    match member.as_kind() {
+        AstNodeKind::TSUnionType(_) => up_to_last_line_ending_comment(comments),
+        _ => comments,
+    }
 }
 
 fn format_union_types<'a>(
@@ -680,8 +702,8 @@ fn format_union_types<'a>(
             // The asymmetry is an attachment artifact on Prettier's side:
             // only its trailing-comment printer preserves the empty line (`printTrailingComment`),
             // and this comment attaches as trailing there, leading in binary-like chains.
-            if f.comments().has_leading_own_line_comment(next_node_span.start) {
-                let comments = hoisted_member_comments(next_node, f);
+            let comments = hoisted_member_comments(next_node, f);
+            if !comments.is_empty() {
                 let format_comments = FormatTrailingComments::Comments(comments);
                 if has_leading_comment {
                     write!(f, [align(2, &format_comments)]);

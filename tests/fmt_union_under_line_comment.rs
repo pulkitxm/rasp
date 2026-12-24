@@ -34,6 +34,10 @@ type L = // c
 type M = A | (
   // c
   /* d */ B | C);
+type P = A | ( // c
+  /* d */ B | C);
+type Q = A | (// c
+  /* d */ B | C) | D;
 type N = A & ( // c
   /* d */ B | C);
 type O = A & (
