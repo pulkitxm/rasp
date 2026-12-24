@@ -551,9 +551,10 @@ impl<'a> Session<'a> {
 
     fn changed(&mut self, batch: &Batch) -> Result<()> {
         let started = Instant::now();
-        let arrived: BTreeSet<&PathBuf> = batch
+        let arrived: BTreeSet<&Path> = batch
             .paths
             .iter()
+            .map(PathBuf::as_path)
             .filter(|path| !self.tree.knows_folder(path))
             .collect();
         let mut delta = self.tree.update(&batch.paths, batch.lost)?;
@@ -666,7 +667,7 @@ impl<'a> Session<'a> {
         &self,
         present: &BTreeSet<PathBuf>,
         delta: &Delta,
-        arrived: &BTreeSet<&PathBuf>,
+        arrived: &BTreeSet<&Path>,
     ) -> BTreeSet<PathBuf> {
         let own = self.own();
         present
@@ -683,10 +684,10 @@ impl<'a> Session<'a> {
             .collect()
     }
 
-    fn is_saved(&self, path: &Path, arrived: &BTreeSet<&PathBuf>) -> bool {
+    fn is_saved(&self, path: &Path, arrived: &BTreeSet<&Path>) -> bool {
         path.ancestors()
             .take_while(|folder| *folder == path || !self.tree.starts.iter().any(|s| s == folder))
-            .any(|at| arrived.iter().any(|path| *path == at))
+            .any(|at| arrived.contains(at))
     }
 
     fn write(&mut self, files: &BTreeSet<PathBuf>, delta: &mut Delta) -> Option<Vec<Failure>> {
