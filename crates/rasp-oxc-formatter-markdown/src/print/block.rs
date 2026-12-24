@@ -252,15 +252,12 @@ pub fn write_kept_blocks(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFo
     write_lines(std::iter::once(head).chain(body), exact_line_breaks(1), f);
 }
 
-/// The columns in front of the first line of a block: up to each quote marker and of the space
-/// behind it, and behind the last one.
 struct Margin {
     quotes: Vec<(usize, usize)>,
     last: usize,
 }
 
 impl Margin {
-    /// Code in a quote does not hold the space behind the marker, also when its first line has none.
     fn of(prefix: &str, is_code: bool) -> Self {
         let mut margin = Self { quotes: Vec::new(), last: 0 };
         let mut column = 0;
@@ -284,8 +281,6 @@ impl Margin {
         margin
     }
 
-    /// The line without the margin, and the columns that are left of a tab in it. `None` when a
-    /// quote marker is missing.
     fn strip<'a>(&self, line: &'a str) -> Option<(&'a str, usize)> {
         let mut rest = Columns { text: line, column: 0, spare: 0 };
         for (before, space) in &self.quotes {
