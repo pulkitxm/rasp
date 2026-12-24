@@ -31,7 +31,7 @@ fn every_file_gets_its_settings_while_they_are_formatted_too() {
         .map(|number| project.path().join(format!("package {number}")))
         .collect();
     for folder in &folders {
-        std::fs::create_dir(folder).unwrap();
+        std::fs::create_dir_all(folder).unwrap();
         std::fs::write(folder.join(".prettierrc"), LOOSE).unwrap();
         for name in ["a.ts", "z.ts"] {
             std::fs::write(folder.join(name), "let one = 1;\n").unwrap();

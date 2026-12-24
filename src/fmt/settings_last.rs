@@ -16,7 +16,7 @@ const NAMED_WITH_ANY_EXTENSION: &[&str] = &["oxfmt.config.", "prettier.config.",
 pub(super) fn holds_settings(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     name.starts_with('.')
-        || name.ends_with(".toml")
+        || super::extension(name) == "toml"
         || NAMED.contains(&name)
         || NAMED_WITH_ANY_EXTENSION
             .iter()
