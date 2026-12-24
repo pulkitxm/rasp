@@ -15,10 +15,6 @@ struct Found {
     known: bool,
 }
 
-pub(crate) fn dir() -> Option<&'static Path> {
-    found().map(|found| found.dir.as_path())
-}
-
 pub(crate) fn give(command: &mut Command) {
     if let Some(Found { dir, known: false }) = found() {
         _ = command.env(CACHE_HOME, dir);
