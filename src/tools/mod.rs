@@ -1,4 +1,5 @@
 mod actions;
+mod batch;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
@@ -20,6 +21,7 @@ pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
+pub(crate) mod rust_format;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
@@ -426,13 +428,15 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 6] = [
+pub(crate) const BATCHED: [Formatter; 8] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
     Formatter::Dart,
+    Formatter::Rustfmt,
+    Formatter::SwiftFormat,
 ];
 
 pub(crate) fn format_all(
@@ -448,6 +452,8 @@ pub(crate) fn format_all(
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
+        Formatter::Rustfmt => Ok(rust_format::format_all(files)),
+        Formatter::SwiftFormat => swift::format_all(files),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
