@@ -1,0 +1,168 @@
+{
+ "category": "cpp",
+ "language": "C++",
+ "stars": 39638,
+ "url": "https://github.com/google/leveldb",
+ "commit": "29465588d3dfdc80fba5e198037582b8fdb5dd60",
+ "group": 2,
+ "name": "google/leveldb",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "clang-format": [
+    ".clang-format"
+   ]
+  },
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 1,
+   "jobs": 1,
+   "steps": 9,
+   "quality_steps": 0,
+   "setup_steps": 0,
+   "install_steps": 0,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "final-newline": 3
+  },
+  "lint": {
+   "clang-tidy/clang-diagnostic-error": 134,
+   "clang-tidy/bugprone-signed-bitwise": 54,
+   "clang-tidy/bugprone-unchecked-string-to-number-conversion": 35,
+   "clang-tidy/bugprone-narrowing-conversions": 27,
+   "clang-tidy/bugprone-branch-clone": 18,
+   "clang-tidy/bugprone-implicit-widening-of-multiplication-result": 11,
+   "clang-tidy/bugprone-macro-parentheses": 5,
+   "clang-tidy/bugprone-unused-local-non-trivial-variable": 4,
+   "clang-tidy/bugprone-assignment-in-if-condition": 3,
+   "clang-tidy/bugprone-derived-method-shadowing-base-method": 3,
+   "clang-tidy/bugprone-infinite-loop": 3,
+   "clang-tidy/bugprone-incorrect-roundings": 2,
+   "clang-tidy/bugprone-switch-missing-default-case": 2,
+   "actionlint/action": 1,
+   "clang-tidy/bugprone-random-generator-seed": 1,
+   "clang-tidy/bugprone-unhandled-code-paths": 1
+  },
+  "deadcode": null,
+  "fmt": {
+   "files": 143,
+   "rewritten": 83
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.106,
+    "peak_rss_mb": 16.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 1.159,
+    "peak_rss_mb": 35.8,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 1.143,
+    "peak_rss_mb": 35.3,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 10.919,
+    "peak_rss_mb": 136.8,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 10.815,
+    "peak_rss_mb": 136.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.112,
+    "peak_rss_mb": 24.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 0,
+    "seconds": 0.013,
+    "peak_rss_mb": 11.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.026,
+    "peak_rss_mb": 12.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.024,
+    "peak_rss_mb": 12.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.022,
+    "peak_rss_mb": 15.3,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.451,
+    "peak_rss_mb": 33.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.436,
+    "peak_rss_mb": 32.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.073,
+    "peak_rss_mb": 23.4,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 143,
+   "rewritten": 83,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}
