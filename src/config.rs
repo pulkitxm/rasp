@@ -407,6 +407,7 @@ struct Layer {
     dir: PathBuf,
     file: PathBuf,
     table: toml::Table,
+    nested: bool,
 }
 
 #[derive(Debug)]
@@ -426,7 +427,7 @@ impl Home {
                     let mut table = layer.table.clone();
                     anchor(&mut table, &glob_prefix(&base, &layer.dir));
                     anchor_allowed(&mut table, &crate::engine::relative(&base, &layer.dir));
-                    anchor_tools(&mut table, &layer.dir);
+                    anchor_tools(&mut table, &layer.dir, layer.nested);
                     table
                 });
                 Config::from_table(merged(anchored), &nearest.file)?
@@ -513,7 +514,7 @@ impl Tree {
                 let text = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
                 let mut table = table(&text, path)?;
-                anchor_tools(&mut table, root);
+                anchor_tools(&mut table, root, false);
                 let config = Config::from_table(table, path)?;
                 Some(Arc::new(Home::with(
                     root.to_path_buf(),
@@ -547,22 +548,20 @@ impl Tree {
 
     pub(crate) fn home(&self, dir: &Path) -> Result<Arc<Home>> {
         let home = self.governing(dir)?;
-        if home.layers.is_empty()
-            && self.single.is_none()
-            && !self.inside(dir)
-            && !self.root.starts_with(dir)
-            && !self.in_repository(dir)
-        {
+        if home.layers.is_empty() && self.single.is_none() && !self.covers(dir) {
             return self.governing(&self.root);
         }
         Ok(home)
     }
 
-    fn in_repository(&self, dir: &Path) -> bool {
-        self.root
-            .ancestors()
-            .find(|folder| folder.join(".git").exists())
-            .is_some_and(|repository| dir.starts_with(repository))
+    pub(crate) fn covers(&self, dir: &Path) -> bool {
+        self.inside(dir)
+            || self.root.starts_with(dir)
+            || self
+                .root
+                .ancestors()
+                .find(|folder| folder.join(".git").exists())
+                .is_some_and(|repository| dir.starts_with(repository))
     }
 
     fn governing(&self, dir: &Path) -> Result<Arc<Home>> {
@@ -594,7 +593,13 @@ impl Tree {
                     .map(|home| home.top.as_path())
                     .filter(|top| dir.starts_with(top))
                     .unwrap_or(dir);
-                Arc::new(Self::layered(dir, top, file, above)?)
+                Arc::new(Self::layered(
+                    dir,
+                    self.beside_or_inside(dir),
+                    top,
+                    file,
+                    above,
+                )?)
             }
             (_, Some(above)) => above,
             (_, None) if dir == self.root || !dir.join(".git").exists() => {
@@ -643,7 +648,13 @@ impl Tree {
             })
     }
 
-    fn layered(dir: &Path, top: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
+    fn layered(
+        dir: &Path,
+        nested: bool,
+        top: &Path,
+        file: PathBuf,
+        above: Option<&Home>,
+    ) -> Result<Home> {
         let text = crate::engine::read_text(&file)
             .with_context(|| format!("cannot read {}", dunce::simplified(&file).display()))?;
         let table = table(&text, &file)?;
@@ -659,6 +670,7 @@ impl Tree {
             dir: dir.to_path_buf(),
             file,
             table,
+            nested,
         });
         let top = if fresh { dir } else { top };
         Home::new(base, top.to_path_buf(), layers)
@@ -802,7 +814,7 @@ const RUFF_PATHS: &[&str] = &[
     "src",
 ];
 
-fn anchor_tools(table: &mut toml::Table, dir: &Path) {
+fn anchor_tools(table: &mut toml::Table, dir: &Path, nested: bool) {
     let Some(toml::Value::Table(lint)) = table.get_mut("lint") else {
         return;
     };
@@ -832,20 +844,27 @@ fn anchor_tools(table: &mut toml::Table, dir: &Path) {
     };
     for section in ["lint", "format"] {
         if let Some(toml::Value::Table(section)) = python.get_mut(section) {
-            anchor_ruff(section, &base);
+            anchor_ruff(section, &base, nested);
         }
     }
-    anchor_ruff(python, &base);
+    anchor_ruff(python, &base, nested);
 }
 
-fn anchor_ruff(python: &mut toml::Table, base: &str) {
+fn anchor_ruff(python: &mut toml::Table, base: &str, nested: bool) {
     for key in RUFF_PATHS {
         let anywhere = !matches!(*key, "src" | "namespace-packages");
         match python.get_mut(*key) {
             Some(toml::Value::Array(patterns)) => {
                 for pattern in patterns {
                     if let toml::Value::String(text) = pattern {
-                        *text = ruff_pattern(base, text, anywhere);
+                        *text = if nested
+                            && key.ends_with("exclude")
+                            && !text.contains(['/', '~', '$'])
+                        {
+                            format!("{base}/**/{text}")
+                        } else {
+                            ruff_pattern(base, text, anywhere)
+                        };
                     }
                 }
             }

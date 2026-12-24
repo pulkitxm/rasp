@@ -1361,3 +1361,30 @@ fn a_dead_link_is_named_from_the_folder_of_the_run() {
     let run = repo.rasp("", &["lint"]);
     assert!(run.both().contains(" p/missing.md"), "{}", run.both());
 }
+
+#[test]
+fn a_bare_ruff_exclude_of_a_package_does_not_match_the_folders_above_it() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[lint.python]\nextend-exclude = [\"top\"]\n"),
+        (
+            "old/pkg/rasp.toml",
+            "[lint.python]\nselect = [\"F\"]\nextend-exclude = [\"old\"]\n",
+        ),
+        ("old/pkg/a.py", UNUSED),
+        ("old/pkg/old/b.py", UNUSED),
+        ("old/pkg/top/c.py", UNUSED),
+    ]);
+    for (dir, args) in [
+        ("", &["lint"][..]),
+        ("", &["lint", "old/pkg"]),
+        ("", &["lint", "old/pkg/a.py"]),
+        ("old/pkg", &["lint"]),
+    ] {
+        let run = repo.rasp(dir, args);
+        assert_eq!(run.code, Some(1), "{dir} {args:?}: {}", run.both());
+        let said = run.both();
+        assert!(said.contains("a.py"), "{dir} {args:?}: {said}");
+    }
+    let run = repo.rasp("", &["lint"]);
+    assert!(!run.both().contains("b.py"), "{}", run.both());
+}

@@ -144,9 +144,7 @@ impl Homes<'_> {
         };
         for target in targets {
             if !target.is_dir() {
-                let home = self
-                    .tree
-                    .home(&real_folder(&target).unwrap_or_else(|| self.root.to_path_buf()))?;
+                let home = self.tree.home(&self.real_folder(&target))?;
                 enter(&home, target, true);
                 continue;
             }
@@ -162,6 +160,21 @@ impl Homes<'_> {
             enter(&self.tree.home(&target)?, target, true);
         }
         Ok((!found.keys().all(|key| *key == start_key)).then_some(found))
+    }
+
+    fn real_folder(&self, file: &Path) -> PathBuf {
+        if let Some(target) = file
+            .is_symlink()
+            .then(|| file.canonicalize().ok())
+            .flatten()
+        {
+            return target
+                .parent()
+                .filter(|dir| self.tree.covers(dir))
+                .unwrap_or(self.root)
+                .to_path_buf();
+        }
+        file.parent().unwrap_or(self.root).to_path_buf()
     }
 
     fn all_known(&self, unreadable: &[Unreadable], targets: &[PathBuf]) -> Result<()> {
@@ -190,7 +203,7 @@ impl Homes<'_> {
         for (own_key, territory) in territories {
             parts.push(self.part(mode, &options, &own_key, territory, &mut claims)?);
         }
-        for (own_key, territory) in claims.unclaimed() {
+        for (own_key, territory) in claims.unclaimed(self) {
             parts.push(self.part(mode, &options, &own_key, territory, &mut claims)?);
         }
         Ok(Some(parts))
@@ -249,19 +262,6 @@ impl Homes<'_> {
     }
 }
 
-fn real_folder(file: &Path) -> Option<PathBuf> {
-    let target = if file.is_symlink() {
-        file.canonicalize().ok()
-    } else {
-        None
-    };
-    target
-        .as_deref()
-        .unwrap_or(file)
-        .parent()
-        .map(Path::to_path_buf)
-}
-
 #[derive(Default)]
 struct Claims {
     canonical: Canonical,
@@ -276,7 +276,7 @@ impl Claims {
             .canonical
             .entry(path)
             .unwrap_or_else(|_| path.to_path_buf());
-        let dir = real_folder(&path).unwrap_or_else(|| homes.root.to_path_buf());
+        let dir = homes.real_folder(&path);
         let owner = if let Some((owner, _)) = self.owners.get(&dir) {
             owner
         } else {
@@ -293,14 +293,13 @@ impl Claims {
         Ok(mine)
     }
 
-    fn unclaimed(&mut self) -> BTreeMap<String, Territory> {
+    fn unclaimed(&mut self, homes: &Homes<'_>) -> BTreeMap<String, Territory> {
         let mut found = BTreeMap::new();
         for path in std::mem::take(&mut self.passed_on) {
             if self.claimed.contains(&path) {
                 continue;
             }
-            let Some((owner, home)) = real_folder(&path).and_then(|dir| self.owners.get(&dir))
-            else {
+            let Some((owner, home)) = self.owners.get(&homes.real_folder(&path)) else {
                 continue;
             };
             found
