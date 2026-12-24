@@ -1,4 +1,5 @@
 use super::lexer::{Quote, Syntax, Token, canonical, lex, numeric};
+use super::styles::{self, Dialect};
 pub(super) use super::tags::{astro, html, svelte, vue};
 
 pub(super) type Check = fn(&str, &str) -> Result<bool, String>;
@@ -47,12 +48,6 @@ const SINGLE_TRIPLE: Quote = Quote {
     close: "'''",
     ..TRIPLE
 };
-const URL: Quote = Quote {
-    open: "url(",
-    close: ")",
-    escapes: true,
-    lines: true,
-};
 const C_LIKE: Syntax = Syntax {
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
@@ -62,16 +57,6 @@ const C_LIKE: Syntax = Syntax {
     hashed_quotes: false,
     returns_end_lines: false,
     dollars_in_names: false,
-};
-const CSS: Syntax = Syntax {
-    line_comments: &[],
-    quotes: &[URL, LINES, SINGLE_LINES],
-    ..C_LIKE
-};
-const SCSS: Syntax = Syntax {
-    returns_end_lines: true,
-    line_comments: &["//"],
-    ..CSS
 };
 const JSON: Syntax = Syntax {
     dollars_in_names: true,
@@ -484,105 +469,27 @@ pub(super) fn graphql(before: &str, after: &str) -> Result<bool, String> {
     })
 }
 
-fn styles(before: &str, after: &str, syntax: &Syntax) -> Result<bool, String> {
+fn styles(before: &str, after: &str, dialect: Dialect) -> Result<bool, String> {
     compare(before, after, |text| {
-        let text = without_bare_dots(&without_escaped_openers(text));
-        let text = with_quoted_urls_apart(&text);
-        let tokens = lex(&text, syntax)?;
-        let joined = code(&tokens, verbatim).concat().to_lowercase();
-        let dropped =
-            |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | ';' | ',' | '.');
-        let mut units: Vec<String> = joined
-            .chars()
-            .filter(|c| !dropped(*c))
-            .map(String::from)
-            .collect();
-        units.push("and the comments".to_owned());
-        units.extend(comment_words(&tokens));
-        Some(units)
+        let mut read = styles::read(text, dialect)?;
+        read.units.push("and the comments".to_owned());
+        let mut comments = wordy(&read.comments);
+        comments.sort_unstable();
+        read.units.extend(comments);
+        Some(read.units)
     })
 }
 
-fn without_escaped_openers(text: &str) -> String {
-    let mut found = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        match (c == '\\').then(|| chars.next()).flatten() {
-            Some('/') => found.push('\u{2215}'),
-            Some('"' | '\'') => {}
-            Some(escaped) => found.extend([c, escaped]),
-            None => found.push(c),
-        }
-    }
-    found
-}
-
-fn with_quoted_urls_apart(text: &str) -> String {
-    let mut found = String::with_capacity(text.len());
-    let mut parts = text.split("url(").peekable();
-    while let Some(part) = parts.next() {
-        found.push_str(part);
-        if let Some(after) = parts.peek() {
-            let address = after.split(')').next().unwrap_or_default();
-            found.push_str(if address.contains(['"', '\'']) {
-                "url ("
-            } else {
-                "url("
-            });
-        }
-    }
-    found
-}
-
-fn with_custom_slashes_apart(text: &str) -> String {
-    let mut found = String::with_capacity(text.len());
-    let mut depth = None;
-    let mut starts = true;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if starts && depth.is_none() && c == '-' && chars.peek() == Some(&'-') {
-            depth = Some(0_usize);
-        }
-        depth = match c {
-            ';' if depth == Some(0) => None,
-            '{' => depth.map(|depth| depth + 1),
-            '}' => depth.and_then(|depth| depth.checked_sub(1)),
-            _ => depth,
-        };
-        starts = matches!(c, '\n' | ';' | '{') || (starts && c.is_whitespace());
-        found.push(c);
-        if c == '/' && depth.is_some() && chars.peek() == Some(&'/') {
-            found.push(' ');
-        }
-    }
-    found
-}
-
-fn without_bare_dots(text: &str) -> String {
-    let is_bare = |at: usize| {
-        let power = text[at + 1..]
-            .strip_prefix(['e', 'E'])
-            .map(|power| power.strip_prefix(['+', '-']).unwrap_or(power));
-        text[..at].ends_with(|c: char| c.is_ascii_digit())
-            && power.is_some_and(|power| power.starts_with(|c: char| c.is_ascii_digit()))
-    };
-    text.char_indices()
-        .filter(|&(at, c)| c != '.' || !is_bare(at))
-        .map(|(_, c)| c)
-        .collect()
-}
-
 pub(super) fn css(before: &str, after: &str) -> Result<bool, String> {
-    styles(before, after, &CSS)
+    styles(before, after, Dialect::Css)
 }
 
 pub(super) fn scss(before: &str, after: &str) -> Result<bool, String> {
-    let [before, after] = [before, after].map(with_custom_slashes_apart);
-    styles(&before, &after, &SCSS)
+    styles(before, after, Dialect::Scss)
 }
 
 pub(super) fn less(before: &str, after: &str) -> Result<bool, String> {
-    styles(before, after, &SCSS)
+    styles(before, after, Dialect::Less)
 }
 
 pub(super) fn go(before: &str, after: &str) -> Result<bool, String> {

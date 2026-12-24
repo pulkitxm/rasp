@@ -2,6 +2,7 @@ mod gofmt;
 mod lexer;
 mod meaning;
 mod mutate;
+mod styles;
 mod tags;
 
 use std::cell::{Cell, RefCell};
