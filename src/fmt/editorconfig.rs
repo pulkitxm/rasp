@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use regex::Regex;
 
@@ -15,6 +15,7 @@ pub(super) struct EditorConfig {
 
 #[derive(Debug)]
 struct Section {
+    glob: String,
     files: Option<Regex>,
     properties: Vec<(String, String)>,
 }
@@ -37,8 +38,10 @@ impl EditorConfig {
                 continue;
             }
             if line.starts_with('[') {
+                let glob = section_name(line)?;
                 config.sections.push(Section {
-                    files: matcher(section_name(line)?),
+                    glob: glob.to_owned(),
+                    files: matcher(glob),
                     properties: Vec::new(),
                 });
                 continue;
@@ -101,19 +104,17 @@ fn is_without_ktlint(path: &Path) -> Option<bool> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => return None,
         };
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-        let relative = crate::slash::path(path.strip_prefix(dir).ok()?);
-        if !text.lines().all(|line| reads_alike(line, &relative)) {
+        let trusted = trusted(dir, text)?;
+        if !trusted.matches_alike(&crate::slash::path(path.strip_prefix(dir).ok()?)) {
             return None;
         }
-        let config = EditorConfig::parse(text, dir)?;
-        let is_last = config.root;
-        configs.push(config);
+        let is_last = trusted.config.root;
+        configs.push(trusted);
         if is_last {
             break;
         }
     }
-    let found = properties(path, configs.iter().rev());
+    let found = properties(path, configs.iter().rev().map(|trusted| &trusted.config));
     let is_off = |key: &str| {
         found
             .get(key)
@@ -134,27 +135,80 @@ fn is_without_ktlint(path: &Path) -> Option<bool> {
     Some((is_off("ktlint") || is_off("ktlint_standard")) && !found.keys().any(|key| is_on(key)))
 }
 
-fn reads_alike(line: &str, path: &str) -> bool {
+struct Trusted {
+    config: EditorConfig,
+    inside_a_folder: Vec<(usize, Option<Regex>)>,
+}
+
+impl Trusted {
+    fn parse(text: &str, dir: &Path) -> Option<Self> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        if !text.lines().all(reads_alike) {
+            return None;
+        }
+        let config = EditorConfig::parse(text, dir)?;
+        if !config
+            .sections
+            .iter()
+            .all(|section| is_plain(&section.glob))
+        {
+            return None;
+        }
+        let inside_a_folder = config
+            .sections
+            .iter()
+            .enumerate()
+            .filter_map(|(at, section)| {
+                let glob = below_a_folder(&section.glob);
+                (glob != section.glob).then(|| (at, matcher(&glob)))
+            })
+            .collect();
+        Some(Self {
+            config,
+            inside_a_folder,
+        })
+    }
+
+    fn matches_alike(&self, path: &str) -> bool {
+        let is_match =
+            |files: Option<&Regex>| files.is_some_and(|files: &Regex| files.is_match(path));
+        self.inside_a_folder.iter().all(|(at, inside)| {
+            let files = self.config.sections.get(*at);
+            is_match(files.and_then(|section| section.files.as_ref())) == is_match(inside.as_ref())
+        })
+    }
+}
+
+type Known = HashMap<PathBuf, (String, Option<Arc<Trusted>>)>;
+
+fn trusted(dir: &Path, text: String) -> Option<Arc<Trusted>> {
+    static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((read, config)) = known.get(dir)
+        && *read == text
+    {
+        return config.clone();
+    }
+    let config = Trusted::parse(&text, dir).map(Arc::new);
+    drop(known.insert(dir.to_path_buf(), (text, config.clone())));
+    config
+}
+
+fn reads_alike(line: &str) -> bool {
     let line = line.trim_matches(' ');
     if line.is_empty() || line.starts_with(['#', ';']) {
         return true;
     }
-    if line.contains(char::is_control) || line.contains(['#', ';']) {
-        return false;
-    }
-    let Some(header) = line.strip_prefix('[') else {
-        return line.contains('=');
-    };
-    let Some(glob) = header.strip_suffix(']') else {
-        return false;
-    };
-    let is_match = |glob: &str| matcher(glob).is_some_and(|files| files.is_match(path));
-    let inside_a_folder = glob
-        .strip_prefix("**/")
-        .or_else(|| glob.strip_prefix("/**/"))
-        .map_or_else(|| glob.to_owned(), |rest| format!("**/*/{rest}"))
-        .replace("{**/", "{**/*/")
-        .replace(",**/", ",**/*/");
+    !line.contains(char::is_control)
+        && !line.contains(['#', ';'])
+        && if line.starts_with('[') {
+            line.ends_with(']')
+        } else {
+            line.contains('=')
+        }
+}
+
+fn is_plain(glob: &str) -> bool {
     let is_anchored = glob.contains('/')
         || glob.starts_with("**")
         || !glob.replace("{**", "").replace(",**", "").contains("**");
@@ -163,7 +217,14 @@ fn reads_alike(line: &str, path: &str) -> bool {
         && !["..", "//", "{/", ",/", "***"]
             .iter()
             .any(|odd| glob.contains(odd))
-        && is_match(glob) == is_match(&inside_a_folder)
+}
+
+fn below_a_folder(glob: &str) -> String {
+    glob.strip_prefix("**/")
+        .or_else(|| glob.strip_prefix("/**/"))
+        .map_or_else(|| glob.to_owned(), |rest| format!("**/*/{rest}"))
+        .replace("{**/", "{**/*/")
+        .replace(",**/", ",**/*/")
 }
 
 #[expect(
@@ -345,7 +406,7 @@ impl Braces {
 mod tests {
     use std::path::Path;
 
-    use super::{EditorConfig, properties, reads_alike};
+    use super::{EditorConfig, Trusted, properties};
 
     #[test]
     fn only_sections_that_every_reader_matches_alike_are_trusted() {
@@ -372,7 +433,9 @@ mod tests {
             ("root = true # stop", "a.kt", false),
             ("ktlint = disabled\t", "a.kt", false),
         ] {
-            assert_eq!(reads_alike(line, path), wanted, "{line} on {path}");
+            let config = Trusted::parse(line, Path::new("/p"));
+            let is_trusted = config.is_some_and(|config| config.matches_alike(path));
+            assert_eq!(is_trusted, wanted, "{line} on {path}");
         }
     }
 
