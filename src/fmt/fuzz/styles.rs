@@ -105,7 +105,7 @@ impl Reader<'_> {
     fn run(&mut self) -> Option<()> {
         let (mut blank, mut apart, mut spaced) = (true, true, true);
         while let Some(first) = self.rest.chars().next() {
-            if first.is_whitespace() || first == '\u{feff}' {
+            if first.is_ascii_whitespace() || first == '\u{feff}' {
                 self.skip(first.len_utf8());
                 (blank, apart, spaced) = (true, true, true);
                 continue;
@@ -139,7 +139,7 @@ impl Reader<'_> {
             && self.rest.starts_with("--")
             && self
                 .rest
-                .get(name(self.rest)..)
+                .get(interpolated_name(self.rest)..)
                 .is_some_and(|rest| after_comments(rest).starts_with(':'))
         {
             self.custom = Some(self.open.len());
@@ -152,7 +152,10 @@ impl Reader<'_> {
             Dialect::Scss => &["#{"],
             Dialect::Less => &["@{", "${"],
         };
-        let is_empty = self.rest.get(2..).is_some_and(|rest| rest.starts_with('}'));
+        let is_empty = self.rest.get(2..).is_some_and(|rest| {
+            let start = rest.trim_start();
+            start.starts_with('}') || self.dialect == Dialect::Less && name(start) == 0
+        });
         if !is_empty && opens.iter().any(|open| self.rest.starts_with(open)) {
             self.open.push('#');
             return Some(Kind::Opens(self.take(2)));
@@ -360,6 +363,18 @@ impl Reader<'_> {
     }
 }
 
+fn interpolated_name(text: &str) -> usize {
+    let mut at = 0;
+    loop {
+        let rest = text.get(at..).unwrap_or_default();
+        at += match rest.strip_prefix("#{").and_then(|rest| rest.find('}')) {
+            Some(end) => end + 3,
+            None if name(rest) > 0 => name(rest),
+            None => return at,
+        };
+    }
+}
+
 fn after_comments(mut text: &str) -> &str {
     loop {
         text = text.trim_start();
@@ -416,8 +431,17 @@ fn address(text: &str, dialect: Dialect) -> Option<usize> {
             '\\' => drop(chars.next()),
             '#' if dialect == Dialect::Scss && next == Some('{') => depth += 1,
             '}' => depth = depth.saturating_sub(1),
-            '"' | '\'' if depth == 0 => return None,
-            ')' if depth == 0 => return Some(opened + at + 1),
+            '"' | '\'' | '(' if depth == 0 => return None,
+            ')' if depth == 0 => {
+                let line = body
+                    .get(..at)?
+                    .split_once("//")
+                    .map_or("", |(_, line)| line);
+                let is_split = dialect == Dialect::Scss
+                    && line.contains('\n')
+                    && (line.trim_end().contains('\n') || body.get(..at)?.contains(['(', ',']));
+                return (!is_split).then_some(opened + at + 1);
+            }
             _ => {}
         }
     }
@@ -488,7 +512,17 @@ fn statement(pieces: &[Piece], has_block: bool, found: &mut Vec<String>) {
         let starts = part == Part::Value && colon.is_some_and(|colon| at < colon);
         let before = at.checked_sub(1).and_then(|at| pieces.get(at));
         let after = pieces.get(at + 1);
-        let defines = at < 4 && first.kind == Kind::Word("@custom-selector".to_owned());
+        let defines = at < 4 && first.kind == Kind::Word("@custom-selector".to_owned())
+            || piece.kind == Kind::Sign('(')
+                && at
+                    .checked_sub(2)
+                    .and_then(|at| pieces.get(at))
+                    .is_some_and(|dot| match &dot.kind {
+                        Kind::Word(rule) => rule.starts_with('@'),
+                        kind => *kind == Kind::Sign('.'),
+                    })
+            || piece.kind == Kind::Sign('.')
+                && before.is_some_and(|before| matches!(before.kind, Kind::Text(_)));
         if !defines
             && let Some(before) = before
             && matters(before, piece, after, part)
@@ -502,7 +536,7 @@ fn statement(pieces: &[Piece], has_block: bool, found: &mut Vec<String>) {
             .find(|next| next.kind != Kind::Sign(','))
             .is_none_or(|next| matches!(next.kind, Kind::Sign(')' | ']' | ';')));
         found.push(match &piece.kind {
-            Kind::Sign(',') if closes => continue,
+            Kind::Sign(',') if closes && !is_single(pieces, at) => continue,
             Kind::Sign(';')
                 if after.is_none_or(|next| matches!(next.kind, Kind::Sign('}' | ';')))
                     || before
@@ -533,18 +567,34 @@ fn statement(pieces: &[Piece], has_block: bool, found: &mut Vec<String>) {
 fn squeezed(address: &str) -> String {
     let inner = address.split_once('(').map_or("", |(_, inner)| inner);
     let inner = inner.strip_suffix(')').unwrap_or(inner);
-    let part = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '%');
     let mut found = String::from("url(");
-    for word in inner.split_whitespace() {
-        if found.ends_with(part) && word.starts_with(part) {
+    for (at, word) in inner.split_ascii_whitespace().enumerate() {
+        if at > 0 && !found.ends_with([',', '+']) && !word.starts_with([',', '+']) {
             found.push(' ');
         }
         found.push_str(word);
     }
-    if inner.contains('(') {
-        found = found.replace(",)", ")").trim_end_matches(',').to_owned();
-    }
     found.replace('\'', "\"").replace("\\\"", "\"") + ")"
+}
+
+fn is_single(pieces: &[Piece], comma: usize) -> bool {
+    let mut depth = 0_usize;
+    for at in (0..comma).rev() {
+        match pieces.get(at).map(|piece| &piece.kind) {
+            Some(Kind::Sign(')' | ']' | '}') | Kind::Closes) => depth += 1,
+            Some(Kind::Sign('(' | '[' | '{') | Kind::Opens(_)) if depth > 0 => depth -= 1,
+            Some(Kind::Sign('(')) => {
+                let name = at.checked_sub(1).and_then(|at| pieces.get(at));
+                return name.is_none_or(|name| match &name.kind {
+                    Kind::Word(name) => name.eq_ignore_ascii_case("var"),
+                    kind => matches!(kind, Kind::Sign(_)),
+                });
+            }
+            Some(Kind::Sign(',' | ':' | '[' | '{') | Kind::Opens(_)) if depth == 0 => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn cased(word: &str, starts: bool, before: Option<&Piece>, part: Part, has_block: bool) -> String {
@@ -552,7 +602,9 @@ fn cased(word: &str, starts: bool, before: Option<&Piece>, part: Part, has_block
     let is_color = names('#')
         && matches!(word.len(), 3 | 4 | 6 | 8)
         && word.chars().all(|c| c.is_ascii_hexdigit());
-    let is_property = starts && !word.starts_with("--") && !word.starts_with(['$', '@']);
+    let is_custom = word.starts_with("--")
+        && before.is_none_or(|before| matches!(before.kind, Kind::Sign('{' | '}' | ';')));
+    let is_property = starts && !is_custom && !word.starts_with(['$', '@']);
     let is_query = part == Part::Query && !word.starts_with("--") && !word.starts_with(['$', '@']);
     let is_shared = ["initial", "inherit", "unset", "revert"]
         .iter()
@@ -615,7 +667,7 @@ fn matters(before: &Piece, piece: &Piece, after: Option<&Piece>, part: Part) -> 
 mod tests {
     use super::super::meaning::{css, less, scss};
 
-    const DIFFERENT: [(&str, &str); 18] = [
+    const DIFFERENT: [(&str, &str); 21] = [
         ("a{b:url(c d)}", "a{b:url(cd)}"),
         (".a .b{}", ".a.b{}"),
         (".a :hover{}", ".a:hover{}"),
@@ -634,6 +686,9 @@ mod tests {
         ("a{b:\"c  d\"}", "a{b:\"c d\"}"),
         ("a{--Foo:b}", "a{--foo:b}"),
         ("a{b:c;d:e}", "a{b:c d:e}"),
+        ("a{b:(1,)}", "a{b:(1)}"),
+        ("a{b:var(--c,)}", "a{b:var(--c)}"),
+        ("a{b:url(c/d 1.png)}", "a{b:url(c/ d 1.png)}"),
     ];
     const SAME: [(&str, &str); 14] = [
         (".a>.b{}", ".a > .b {\n}\n"),
