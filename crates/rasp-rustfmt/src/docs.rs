@@ -710,12 +710,39 @@ fn is_raw_line(line: &str) -> bool {
             .any(|(start, end)| starts_raw(&line, start) && line.contains(end))
 }
 
-fn raw_end(line: &str) -> Option<&'static str> {
-    let line = line.trim_start().to_ascii_lowercase();
-    RAW_BLOCKS
-        .iter()
-        .find(|(start, end)| starts_raw(&line, start) && !line.contains(end))
-        .map(|(_, end)| *end)
+struct Raw {
+    end: &'static str,
+    in_quote: bool,
+    list_width: usize,
+}
+
+impl Raw {
+    fn starting(line: &str) -> Option<Self> {
+        let content = inner(line);
+        let text = content.to_ascii_lowercase();
+        let (_, end) = RAW_BLOCKS
+            .iter()
+            .find(|(start, end)| starts_raw(&text, start) && !text.contains(end))?;
+        let in_quote = line.trim_start().starts_with('>');
+        let is_listed = !in_quote && content.len() < line.trim_start().len();
+        Some(Self {
+            end,
+            in_quote,
+            list_width: if is_listed {
+                line.len().saturating_sub(content.len())
+            } else {
+                0
+            },
+        })
+    }
+
+    fn is_left_by(&self, line: &str) -> bool {
+        if self.in_quote {
+            !line.trim_start().starts_with('>')
+        } else {
+            !line.trim().is_empty() && indent_of(line) < self.list_width
+        }
+    }
 }
 
 fn fence_of(line: &str) -> Option<(&str, &str)> {
@@ -734,7 +761,7 @@ struct Fence<'a> {
     code: Vec<Cow<'a, str>>,
 }
 
-fn canonical_markdown(text: &str, reads_code: bool) -> String {
+fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
     let shared = shared_indent(text.lines());
     let exact: Vec<&str> = text
         .lines()
@@ -747,15 +774,16 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
         .collect();
     let mut markdown = Markdown::default();
     let mut open: Option<Fence<'_>> = None;
-    let mut raw: Option<&str> = None;
+    let mut raw: Option<Raw> = None;
     let mut lines = written
         .iter()
         .map(|(line, exact)| (line.as_str(), *exact))
         .peekable();
     while let Some((line, exact)) = lines.next() {
-        if let Some(end) = raw {
+        raw = raw.filter(|raw| !raw.is_left_by(line));
+        if let Some(found) = &raw {
             markdown.lines.push(line.trim_end().to_owned());
-            if line.to_ascii_lowercase().contains(end) {
+            if line.to_ascii_lowercase().contains(found.end) {
                 raw = None;
             }
             continue;
@@ -792,10 +820,11 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
                 is_rust: is_rust(info) && !is_nested,
                 code: Vec::new(),
             });
-        } else if let Some(end) = raw_end(line) {
+        } else if let Some(found) = Raw::starting(line) {
             markdown.lines.push(line.trim_end().to_owned());
             markdown.in_paragraph = false;
-            raw = Some(end);
+            reads_code &= line.starts_with('<');
+            raw = Some(found);
         } else if is_raw_line(line) {
             markdown.lines.push(line.trim_end().to_owned());
             markdown.in_paragraph = false;

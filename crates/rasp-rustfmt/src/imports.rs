@@ -24,7 +24,9 @@ use crate::lists::{
 use crate::rewrite::{Rewrite, RewriteContext, RewriteErrorExt, RewriteResult};
 use crate::shape::Shape;
 use crate::sort::version_sort;
+use crate::source_map::SnippetProvider;
 use crate::spanned::Spanned;
+use crate::used::Used;
 use crate::utils::{is_same_visibility, mk_sp, rewrite_ident};
 use crate::visitor::FmtVisitor;
 
@@ -198,8 +200,9 @@ impl UseSegment {
 pub(crate) fn normalize_use_trees_with_granularity(
     use_trees: Vec<UseTree>,
     import_granularity: ImportGranularity,
+    snippets: &SnippetProvider,
 ) -> Vec<UseTree> {
-    let merge_by = match import_granularity {
+    let shared_prefix = match import_granularity {
         ImportGranularity::Item => return flatten_use_trees(use_trees, ImportGranularity::Item),
         ImportGranularity::Preserve => return use_trees,
         ImportGranularity::Crate => SharedPrefix::Crate,
@@ -209,6 +212,14 @@ pub(crate) fn normalize_use_trees_with_granularity(
 
     let mut result = Vec::with_capacity(use_trees.len());
     for use_tree in use_trees {
+        let merge_by = MergeBy {
+            shared_prefix,
+            used: if use_tree.is_visible() {
+                Used::Everywhere
+            } else {
+                Used::Here(snippets.used_functions_and_macros())
+            },
+        };
         if use_tree.contains_comment() || use_tree.attrs.is_some() {
             result.push(use_tree);
             continue;
@@ -221,7 +232,7 @@ pub(crate) fn normalize_use_trees_with_granularity(
             {
                 tree.merge(&flattened, merge_by);
             } else {
-                if merge_by == SharedPrefix::Module {
+                if shared_prefix == SharedPrefix::Module {
                     flattened = flattened.nest_trailing_self();
                 }
                 result.push(flattened);
@@ -603,16 +614,36 @@ impl UseTree {
         }
     }
 
-    fn share_prefix(&self, other: &UseTree, shared_prefix: SharedPrefix) -> bool {
+    fn is_visible(&self) -> bool {
+        self.visibility
+            .as_ref()
+            .is_some_and(|visibility| !matches!(visibility.kind, ast::VisibilityKind::Inherited))
+    }
+
+    fn would_lose_a_function(&self, other: &UseTree, used: Used<'_>) -> bool {
+        match self.path.as_slice() {
+            [
+                UseSegment {
+                    kind: UseSegmentKind::Ident(name, alias),
+                    ..
+                },
+            ] => other.path.len() > 1 && used.may_be_a_function(alias.as_ref().unwrap_or(name)),
+            _ => false,
+        }
+    }
+
+    fn share_prefix(&self, other: &UseTree, merge_by: MergeBy<'_>) -> bool {
         if self.path.is_empty()
             || other.path.is_empty()
             || self.attrs.is_some()
             || self.contains_comment()
             || !self.same_visibility(other)
+            || self.would_lose_a_function(other, merge_by.used)
+            || other.would_lose_a_function(self, merge_by.used)
         {
             false
         } else {
-            match shared_prefix {
+            match merge_by.shared_prefix {
                 SharedPrefix::Crate => self.path.first() == other.path.first(),
                 SharedPrefix::Module => module_prefix(&self.path) == module_prefix(&other.path),
                 SharedPrefix::One => true,
@@ -660,7 +691,7 @@ impl UseTree {
         }
     }
 
-    fn merge(&mut self, other: &UseTree, merge_by: SharedPrefix) {
+    fn merge(&mut self, other: &UseTree, merge_by: MergeBy<'_>) {
         let mut prefix = 0;
         for (a, b) in self.path.iter().zip(other.path.iter()) {
             if (prefix == 0 && a.equal_except_alias(b)) || a == b {
@@ -695,7 +726,7 @@ fn merge_rest(
     a: &[UseSegment],
     b: &[UseSegment],
     mut len: usize,
-    merge_by: SharedPrefix,
+    merge_by: MergeBy<'_>,
 ) -> Option<Vec<UseSegment>> {
     if a.len() == len && b.len() == len {
         return None;
@@ -773,7 +804,7 @@ fn merge_rest(
     Some(new_path)
 }
 
-fn merge_use_trees_inner(trees: &mut Vec<UseTree>, use_tree: UseTree, merge_by: SharedPrefix) {
+fn merge_use_trees_inner(trees: &mut Vec<UseTree>, use_tree: UseTree, merge_by: MergeBy<'_>) {
     struct SimilarTree<'a> {
         similarity: usize,
         path_len: usize,
@@ -782,7 +813,7 @@ fn merge_use_trees_inner(trees: &mut Vec<UseTree>, use_tree: UseTree, merge_by: 
 
     let similar_trees = trees.iter_mut().filter_map(|tree| {
         if tree.share_prefix(&use_tree, merge_by) {
-            let similarity = if merge_by == SharedPrefix::One {
+            let similarity = if merge_by.shared_prefix == SharedPrefix::One {
                 tree.path
                     .iter()
                     .zip(&use_tree.path)
@@ -803,13 +834,13 @@ fn merge_use_trees_inner(trees: &mut Vec<UseTree>, use_tree: UseTree, merge_by: 
         }
     });
 
-    if use_tree.path.len() == 1 && merge_by == SharedPrefix::Crate {
+    if use_tree.path.len() == 1 && merge_by.shared_prefix == SharedPrefix::Crate {
         if let Some(tree) = similar_trees.min_by_key(|tree| tree.path_len)
             && tree.path_len == 1
         {
             return;
         }
-    } else if merge_by == SharedPrefix::One {
+    } else if merge_by.shared_prefix == SharedPrefix::One {
         if let Some(sim_tree) = similar_trees.max_by_key(|tree| tree.similarity)
             && sim_tree.similarity > 0
         {
@@ -1069,6 +1100,12 @@ impl Rewrite for UseTree {
         }
         Ok(result)
     }
+}
+
+#[derive(Copy, Clone)]
+struct MergeBy<'a> {
+    shared_prefix: SharedPrefix,
+    used: Used<'a>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

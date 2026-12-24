@@ -53,6 +53,7 @@ mod stmt;
 mod string;
 mod syntax;
 mod types;
+mod used;
 mod utils;
 mod verify;
 mod vertical;

@@ -3,15 +3,19 @@ Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
 
 use crate::count::Count;
 use memchr::memchr_iter;
+use std::cell::OnceCell;
+use std::collections::BTreeSet;
 
 use crate::bug;
 use crate::comment::FindUncommented;
 use crate::syntax::span::{BytePos, Span};
+use crate::used::functions_and_macros;
 use crate::utils::starts_with_newline;
 
 pub(crate) struct SnippetProvider {
     source: String,
     line_starts: Vec<u32>,
+    used: OnceCell<BTreeSet<String>>,
 }
 
 impl SnippetProvider {
@@ -29,11 +33,16 @@ impl SnippetProvider {
         Self {
             source,
             line_starts,
+            used: OnceCell::new(),
         }
     }
 
     pub(crate) fn entire_snippet(&self) -> &str {
         &self.source
+    }
+
+    pub(crate) fn used_functions_and_macros(&self) -> &BTreeSet<String> {
+        self.used.get_or_init(|| functions_and_macros(&self.source))
     }
 
     pub(crate) fn start_pos() -> BytePos {

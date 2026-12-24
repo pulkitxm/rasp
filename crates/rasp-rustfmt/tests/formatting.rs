@@ -763,9 +763,34 @@ fn a_comment_stays_when_its_import_gets_shorter() {
 fn an_html_block_in_a_list_ends_with_the_list() {
     let config =
         nightly("wrap_comments = true\ncomment_width = 40\nformat_code_in_doc_comments = true\n");
-    let docs = "/// - <!-- a\n///\n/// ```text\n/// -->\n/// ```\n///\n/// Some words that are long enough to wrap them\n/// ===\n///\n/// ```\n/// let a = 1;\n/// ```\n";
-    let formatted = format(&format!("{docs}fn  f() {{}}\n"), &config).unwrap();
-    assert_eq!(formatted, format!("{docs}fn f() {{}}\n"));
+    let after = "///\n/// ```text\n/// -->\n/// ```\n///\n/// Some words that are long enough to wrap them\n/// ===\n///\n/// ```\n/// let a = 1;\n/// ```\n";
+    let lines = "short\nsome *words* here that are long enough to wrap\nx\n";
+    let block = |first: &str, other: &str, open: &str, close: &str| {
+        let lines = lines.replace('\n', &format!("\n/// {other}"));
+        format!("/// {first}{open}\n/// {other}{lines}{close}\n")
+    };
+    for docs in [
+        format!("/// - <!-- a\n{after}"),
+        format!("/// > <!-- a\n{after}"),
+        format!("/// - a\n///\n///   <!-- b\n{after}"),
+        format!("///     <!-- a\n{after}"),
+        block("> ", "> ", "<pre>", "</pre>"),
+        block("> ", "> ", "<script>", "</script>"),
+        block("- ", "  ", "<pre>", "</pre>"),
+        block("- ", "  ", "<textarea>", "</textarea>"),
+        block("1. ", "   ", "<!--", "-->"),
+        block("- ", "  ", "<?", "?>"),
+        block("- ", "  ", "<![CDATA[", "]]>"),
+    ] {
+        let formatted = format(&format!("{docs}fn  f() {{}}\n"), &config).unwrap();
+        assert_eq!(formatted, format!("{docs}fn f() {{}}\n"));
+    }
+    let left = "/// - <pre>\n///\n/// Then some words that go on and on and on until\n/// the end.\nfn f() {}\n";
+    let wrapped = format(left, &config).unwrap();
+    assert!(
+        wrapped.contains("/// Then some words that go on and on\n"),
+        "{wrapped}"
+    );
     let placeholders = "/// - <prefix> short\n///\n/// Then some words that go on and on and on until\n/// the end.\nfn f() {}\n";
     let wrapped = format(placeholders, &config).unwrap();
     assert!(
@@ -860,81 +885,72 @@ fn text_behind_an_html_block_is_never_wrapped() {
 }
 
 #[test]
-fn an_import_that_would_lose_a_function_is_refused() {
+fn an_import_that_may_be_a_function_stays_beside_its_module() {
     let config = nightly("imports_granularity = \"One\"\n");
-    let called = "use m::{Z, x};\nuse m::x::Y;\nuse p::*;\nfn f() {\n    x();\n}\n";
-    let message = format(called, &config).unwrap_err().to_string();
-    assert!(message.contains("`x`"), "{message}");
-    for call in [
-        "x::<u8>()",
-        "x!()",
-        "x![]",
-        "r#x()",
-        "S { a: x() }",
-        "g(0..x())",
-        "g(0..=x())",
-    ] {
-        let called = called.replace("x()", call);
-        assert!(format(&called, &config).is_err(), "{call}");
-    }
-    for call in ["x::y()", "a.x()", "b::x()"] {
-        let path = called.replace("x()", call);
-        assert!(format(&path, &config).unwrap().contains("{self, Y}"));
-    }
-    assert!(format(&format!("x! {{}}\n{called}"), &config).is_err());
-    let renamed = "use m::{x as y, Z};\nuse m::x::Y;\nfn f() {\n    y(1);\n}\n";
-    assert!(format(renamed, &config).is_err());
-    for text in [
-        "mod other;\npub use self::shop::Shop;\npub use std::fmt;\n\nfn f() -> u8 {\n    let a = 1;\n    (a + 1) * 2\n}\n",
-        "mod drop;\nuse self::drop::Flag;\nuse std::fmt;\nfn f(a: A) {\n    drop(a);\n}\n",
-        "use q as qc;\nuse q::Result;\nq! {\n    a\n}\n",
-    ] {
-        let merged = format(text, &config).unwrap();
-        assert!(
-            merged.contains("use {self::") || merged.contains("{self as qc"),
-            "{merged}"
-        );
-    }
-    for text in [
-        "use std::{fmt, pin};\nuse std::pin::{pin, Pin};\nfn f() {\n    let a = pin!(async {});\n}\n",
-        "use p::{parse, Z};\nuse p::parse::parse;\nfn f() {\n    parse(1);\n}\n",
-        "use p::{error, Z};\nuse p::error::Error;\nenum E {\n    #[error(\"x\")]\n    A,\n}\n",
-        "use p::{log, Z};\nuse p::log::Level;\nmacro_rules! log {\n    () => {};\n}\nfn f() {\n    log!();\n}\n",
-        "use p::{format, Z};\nuse p::format::Item;\nfn format(a: Item) {}\nfn f() {\n    format(1);\n}\n",
-        "use m::{x, Z};\nuse m::x::Y;\nfn f() {\n    x::<u8>::a();\n}\n",
-        "fn x() {}\nfn f() {\n    x();\n}\nmod tests {\n    use m::{x, Z};\n    use m::x::Y;\n}\n",
-        "use m::{x, Z};\nuse m::x::Y;\nextern \"C\" {\n    fn x();\n}\nfn f() {\n    x();\n}\n",
-        "struct S {\n    r#use: u8,\n}\nuse m::{x, Z};\nuse m::x::Y;\nfn x() {}\nfn f() {\n    x();\n}\n",
-        "macro_rules! k {\n    (use $a:path) => {};\n}\nuse m::{x, Z};\nuse m::x::Y;\nfn x() {}\nfn f() {\n    x();\n}\n",
-        "use alloc::{vec, Z};\nuse alloc::vec::Y;\nfn f() {\n    vec![1];\n}\n",
-    ] {
+    let keeps = |text: &str| {
         let merged = format(text, &config).unwrap_or_else(|error| panic!("{text}{error}"));
-        assert!(merged.contains("{self, "), "{merged}");
-    }
+        assert!(!merged.contains("self,"), "{text}{merged}");
+        assert_eq!(format(&merged, &config).unwrap(), merged, "{text}");
+        merged
+    };
+    let joins = |text: &str| {
+        let merged = format(text, &config).unwrap_or_else(|error| panic!("{text}{error}"));
+        assert!(merged.contains("{self"), "{text}{merged}");
+        assert_eq!(format(&merged, &config).unwrap(), merged, "{text}");
+    };
+    let settles = |text: &str| {
+        let merged = format(text, &config).unwrap_or_else(|error| panic!("{text}{error}"));
+        assert_eq!(format(&merged, &config).unwrap(), merged, "{text}");
+    };
     let import = "use m::{x, Z};\nuse m::x::Y;\n";
-    for code in [
-        "fn f() {\n    let x = x();\n}\n",
-        "impl S {\n    fn x(&self) {\n        x()\n    }\n}\n",
-        "struct S {\n    a: u8,\n    x: u8,\n}\nfn f() {\n    x();\n}\n",
-        "fn f() {\n    S { a: 1, x: Some(x()) }\n}\n",
-        "fn g(a: u8, x: u8) {}\nfn f() {\n    x();\n}\n",
-        "fn f() {\n    x();\n}\nmod tests {\n    use super::x;\n}\n",
-        "fn f() {\n    a | x | b;\n    x();\n}\n",
-        "fn f() {\n    x();\n}\nmod a {\n    use p::x::{self, U};\n}\n",
-        "fn f() {\n    self::x();\n}\n",
-        "mod t {\n    fn f() {\n        super::x();\n    }\n}\n",
-        "fn f() {\n    x::<{ N >> 1 }>();\n}\n",
-        "macro_rules! x {\n    () => {};\n}\nfn f() {\n    x();\n}\n",
-        "fn f() {\n    #[allow(a)]\n    [x(), 1];\n}\n",
+    assert!(keeps(&format!("{import}fn f() {{\n    x();\n}}\n")).contains("use m::{x, x::Y, Z};"));
+    for imports in [
+        import,
+        "use m::{Z, x};\nuse m::x::Y;\nuse p::*;\n",
+        "use m::x::Y;\nuse m::{x, Z};\n",
+        "use m::x::{Y, W};\nuse m::x;\nuse m::x::V;\n",
+        "use m::{x::{Y, W}, x, Z};\nuse m::x::V;\n",
+        "use x::Y;\nuse x;\nuse x::Z;\n",
+        "use m::{y as x, Z};\nuse m::y::Y;\n",
+        "use a::m::{x, Z};\nuse a::m::x::b::Y;\n",
     ] {
-        let text = format!("{import}{code}");
-        assert!(format(&text, &config).is_err(), "{code}");
-        let text = format!("fn x() {{}}\nmod n {{\n{text}}}\n");
-        assert!(format(&text, &config).is_err(), "{code}");
+        for call in [
+            "x()",
+            "x::<u8>()",
+            "x::<[u8; N >> 1]>()",
+            "x!()",
+            "x![]",
+            "r#x()",
+            "S { a: x() }",
+            "g(0..x())",
+            "g(0..=x())",
+            "self::x()",
+            "[x(), 1]",
+        ] {
+            keeps(&format!("{imports}fn f() {{\n    let x = {call};\n}}\n"));
+        }
+        keeps(&format!("{imports}#[x]\nfn f() {{}}\n"));
+        keeps(&format!("{imports}#[x(1)]\nfn f() {{}}\n"));
+        keeps(&format!(
+            "{imports}mod t {{\n    use super::*;\n    fn f() {{\n        x();\n    }}\n}}\n"
+        ));
+        for call in ["x::y()", "a.x()", "b::x()"] {
+            settles(&format!("{imports}fn f() {{\n    {call};\n}}\n"));
+        }
+        settles(imports);
     }
-    let text = "#![no_std]\nuse alloc::{vec, Z};\nuse alloc::vec::Y;\nfn f() {\n    vec![1];\n}\n";
-    assert!(format(text, &config).is_err());
-    let unused = "use std::{Z, fmt};\nuse std::fmt::Debug;\nuse p::*;\nimpl A for B {\n    fn fmt(&self, f: &mut fmt::Formatter) {\n        self.fmt(f)\n    }\n}\n";
-    let merged = format(unused, &config).unwrap();
-    assert!(merged.contains("{self, Debug}"), "{merged}");
+    joins(import);
+    keeps("#![no_std]\nuse alloc::{vec, Z};\nuse alloc::vec::Vec;\nfn f() {\n    vec![1];\n}\n");
+    keeps(
+        "fn x() -> u8 {\n    2\n}\nfn f() {\n    use m::{x, Z};\n    use m::x::Y;\n    x();\n}\n",
+    );
+    keeps("pub use m::{x, Z};\npub use m::x::Y;\n");
+    keeps("pub(crate) use m::x::Y;\npub(crate) use m::{x, Z};\n");
+    joins("use m::{x::{self, W}, Z};\nuse m::x::Y;\nfn f() {\n    x();\n}\n");
+    joins(
+        "use std::{Z, fmt};\nuse std::fmt::Debug;\nuse p::*;\nimpl A for B {\n    fn fmt(&self, f: &mut fmt::Formatter) {\n        self.fmt(f)\n    }\n}\n",
+    );
+    let by_crate = nightly("imports_granularity = \"Crate\"\n");
+    let text = "use x;\nuse x::Y;\nfn f() {\n    x!();\n}\n";
+    assert_eq!(format(text, &by_crate).unwrap(), text);
 }

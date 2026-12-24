@@ -112,6 +112,7 @@ fn rewrite_reorderable_or_regroupable_items(
         normalized_items = normalize_use_trees_with_granularity(
             normalized_items,
             context.config.imports_granularity(),
+            context.snippet_provider,
         );
 
         let mut regrouped_items = match context.config.group_imports() {
