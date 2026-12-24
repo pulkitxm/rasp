@@ -252,7 +252,20 @@ fn run_makes_rule(run: &[Block<'_>], markers: [u8; 2], f: &MarkdownFormatter<'_,
         .any(|(list, marker)| list.children.iter().any(|item| item_makes_rule(item, *marker, f)))
 }
 
+fn empty_lists_below(item: &ListItem<'_>) -> Option<usize> {
+    match item.children.first() {
+        None => item.checkbox.is_none().then_some(0),
+        Some(Block::List(list)) if !is_ordered(list) => {
+            list.children.first().and_then(empty_lists_below).map(|lists| lists + 1)
+        }
+        Some(_) => None,
+    }
+}
+
 fn item_makes_rule(item: &ListItem<'_>, marker: u8, f: &MarkdownFormatter<'_, '_>) -> bool {
+    if marker == b'-' && empty_lists_below(item).is_some_and(|lists| lists >= 2) {
+        return true;
+    }
     let Some(Block::Paragraph(paragraph)) = item.children.first() else {
         return false;
     };

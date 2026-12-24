@@ -314,6 +314,7 @@ pub fn collect_inlines<'a>(
         let outside = children
             .get(i + 1)
             .filter(|_| matches!(child, Inline::SoftBreak(_) | Inline::HardBreak(_)))
+            .filter(|_| !printed_line_opens_block(children, i + 1, &break_kept, f))
             .and_then(|next| f.context().outside_prefix(next.span().start));
         let breaks_outside = outside.is_some();
         if let Some(prefix) = outside {
@@ -373,6 +374,13 @@ pub fn collect_inlines<'a>(
                         raw = &raw[digits..];
                     }
                     parts.push_str("\\");
+                }
+                if i == 0
+                    && parent.paragraph
+                    && let Some(rest) = after_wide_brackets(raw)
+                {
+                    parts.push_str(&raw[..raw.len() - rest.len()]);
+                    raw = rest;
                 }
                 let autolink_stretch = autolink_stretch(children, i, raw);
                 // A text never spans a line, so only `always` breaks its whitespace
@@ -891,4 +899,11 @@ pub fn print_code_span<'a>(code: &'a CodeSpan<'a>, f: &MarkdownFormatter<'_, 'a>
         return source;
     }
     f.allocator().alloc_concat_strs_array([&fence, padding, &value, padding, &fence])
+}
+
+fn after_wide_brackets(text: &str) -> Option<&str> {
+    let inside = text.strip_prefix('[')?;
+    let rest = inside.trim_start_matches([' ', '\t']);
+    (inside.len() - rest.len() > 1).then_some(())?;
+    rest.strip_prefix(']').filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
 }
