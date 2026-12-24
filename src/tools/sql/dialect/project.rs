@@ -190,8 +190,8 @@ fn nests_deeply(text: &str) -> bool {
 }
 
 fn aliases(text: &str) -> usize {
-    let starts = |byte: u8| byte.is_ascii_whitespace() || b"[,{:".contains(&byte);
-    let names = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+    let may_precede = |byte: u8| byte.is_ascii_whitespace() || b"[,{:".contains(&byte);
+    let is_a_name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
     text.lines()
         .map(|line| {
             let code = without_a_comment(line).as_bytes();
@@ -199,8 +199,8 @@ fn aliases(text: &str) -> usize {
             stars
                 .filter(|at| {
                     let before = at.checked_sub(1).and_then(|before| code.get(before));
-                    before.is_none_or(|before| starts(*before))
-                        && code.get(at + 1).is_some_and(|next| names(*next))
+                    before.is_none_or(|before| may_precede(*before))
+                        && code.get(at + 1).is_some_and(|next| is_a_name(*next))
                 })
                 .count()
         })
