@@ -1,5 +1,5 @@
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -9,7 +9,7 @@ use regex::Regex;
 use scraper::ElementRef;
 use serde::Serialize;
 
-use super::page::{Page, attributes, has_scheme};
+use super::page::{Page, attributes};
 use super::tags::{self, Attr, Dialect, Tag, Text, Value};
 use crate::diagnostic::LineIndex;
 use crate::fmt::depth::{Syntax, is_too_deep};
@@ -51,8 +51,7 @@ pub(crate) struct Sources {
     by_name: HashMap<String, Shelf>,
     guesses: Cell<usize>,
     paths: Vec<PathBuf>,
-    texts: OnceCell<Vec<String>>,
-    said: RefCell<HashMap<String, bool>>,
+    strangers: OnceCell<HashMap<String, Shelf>>,
     talkers: RefCell<HashMap<String, Rc<Talkers>>>,
 }
 
@@ -65,17 +64,13 @@ struct Talkers {
 #[derive(Debug, Default)]
 struct Shelf {
     all: Vec<(usize, usize)>,
-    parts: Vec<(usize, usize)>,
     loose: Vec<(usize, usize)>,
     keyed: HashMap<String, Vec<(usize, usize)>>,
 }
 
 impl Shelf {
-    fn put(&mut self, at: (usize, usize), tag: &Tag, whole: bool) {
+    fn put(&mut self, at: (usize, usize), tag: &Tag) {
         self.all.push(at);
-        if !whole {
-            self.parts.push(at);
-        }
         match key_of(tag) {
             Some(key) => self.keyed.entry(key).or_default().push(at),
             None => self.loose.push(at),
@@ -286,6 +281,13 @@ impl SourceFile {
             shared: false,
             written_as_markdown,
         }
+    }
+
+    fn is_plain_page(&self) -> bool {
+        const FILLED_IN: [&str; 7] = ["{{", "{%", "{#", "<%", "<?", "${", "%sveltekit"];
+        self.is_whole_page()
+            && !FILLED_IN.iter().any(|mark| self.text.contains(mark))
+            && !self.text.starts_with("---")
     }
 
     pub(crate) fn is_whole_page(&self) -> bool {
@@ -617,15 +619,32 @@ fn speaks_of(text: &str, wanted: &Wanted) -> bool {
     )
 }
 
-fn is_app_route(root: &Path, path: &Path) -> bool {
-    let shown = crate::audit::discover::relative(path, root);
-    let Some((folder, name)) = shown.rsplit_once('/') else {
-        return false;
+fn has_app_router(root: &Path, paths: &[PathBuf]) -> bool {
+    let shown: Vec<String> = paths
+        .iter()
+        .map(|path| crate::audit::discover::relative(path, root))
+        .collect();
+    let of_next = |base: &str| {
+        let says_next = std::fs::read_to_string(root.join(base).join("package.json"))
+            .is_ok_and(|text| text.contains("\"next\""));
+        let has_pages = ["pages/", "src/pages/"].iter().any(|pages| {
+            let pages = format!("{base}{pages}");
+            shown.iter().any(|path| path.starts_with(&pages))
+        });
+        says_next && !has_pages
     };
-    let stem = name.split_once('.').map(|(stem, _)| stem);
-    Dialect::detect(name) == Some(Dialect::Jsx)
-        && matches!(stem, Some("layout" | "page"))
-        && folder.split('/').any(|part| part == "app")
+    let bases: BTreeSet<&str> = shown
+        .iter()
+        .filter_map(|path| {
+            let (folder, name) = path.rsplit_once('/')?;
+            let stem = name.split_once('.').map(|(stem, _)| stem);
+            let app = format!("/{folder}/").find("/app/")?;
+            let base = path.get(..app)?;
+            (Dialect::detect(name) == Some(Dialect::Jsx) && matches!(stem, Some("layout" | "page")))
+                .then(|| base.strip_suffix("src/").unwrap_or(base))
+        })
+        .collect();
+    bases.into_iter().any(of_next)
 }
 
 fn hidden_themes(root: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
@@ -651,6 +670,28 @@ fn hidden_themes(root: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
                 .any(|first| MADE.iter().any(|made| first == *made))
         })
         .collect()
+}
+
+fn shelves(files: &[SourceFile], homes: &HashSet<usize>) -> HashMap<String, Shelf> {
+    let mut by_name: HashMap<String, Shelf> = HashMap::new();
+    for (at, file) in files.iter().enumerate() {
+        if homes.contains(&at) {
+            continue;
+        }
+        for (index, tag) in file.tags.iter().enumerate() {
+            by_name
+                .entry(tag.name.clone())
+                .or_default()
+                .put((at, index), tag);
+            if let Some(name) = stand_in(&tag.name).filter(|name| *name != tag.name) {
+                by_name
+                    .entry(format!("~{name}"))
+                    .or_default()
+                    .put((at, index), tag);
+            }
+        }
+    }
+    by_name
 }
 
 impl Sources {
@@ -685,7 +726,7 @@ impl Sources {
             .iter()
             .map(|file| file.path.as_path())
             .collect();
-        sources.app_router = paths.iter().any(|path| is_app_route(root, path));
+        sources.app_router = has_app_router(root, &paths);
         sources.unread = paths
             .par_iter()
             .filter(|path| !known.contains(path.as_path()))
@@ -697,22 +738,7 @@ impl Sources {
     }
 
     pub(crate) fn of(files: Vec<SourceFile>) -> Self {
-        let mut by_name: HashMap<String, Shelf> = HashMap::new();
-        for (at, file) in files.iter().enumerate() {
-            let whole = file.is_whole_page();
-            for (index, tag) in file.tags.iter().enumerate() {
-                by_name
-                    .entry(tag.name.clone())
-                    .or_default()
-                    .put((at, index), tag, whole);
-                if let Some(name) = stand_in(&tag.name).filter(|name| *name != tag.name) {
-                    by_name
-                        .entry(format!("~{name}"))
-                        .or_default()
-                        .put((at, index), tag, whole);
-                }
-            }
-        }
+        let by_name = shelves(&files, &HashSet::new());
         Self {
             files,
             by_name,
@@ -733,13 +759,53 @@ impl Sources {
             .filter_map(|(file, tag)| Some((*file, *tag, self.get(*file, *tag)?.1)))
     }
 
+    pub(crate) fn settle(&self, homes: &HashSet<usize>) {
+        let strangers = if homes.is_empty() {
+            HashMap::new()
+        } else {
+            shelves(&self.files, homes)
+        };
+        drop(self.strangers.set(strangers));
+    }
+
+    pub(crate) fn has_a_rival(&self, wanted: &Wanted, ignoring: &[&str], copied: bool) -> bool {
+        let Some(strangers) = self.strangers.get() else {
+            return true;
+        };
+        let fits = |name: &str| {
+            self.among(strangers, name, wanted, ignoring)
+                .iter()
+                .filter(|(file, _, _)| {
+                    !copied
+                        || self
+                            .files
+                            .get(*file)
+                            .is_none_or(|file| !file.is_plain_page())
+                })
+                .any(|(_, _, tag)| evidence(tag, wanted, ignoring).is_some())
+        };
+        fits(&wanted.name)
+            || fits(&format!("~{}", wanted.name))
+            || (!SINGLE.contains(&wanted.name.as_str()) && !self.speakers(wanted).is_empty())
+    }
+
     fn candidates(
         &self,
         name: &str,
         wanted: &Wanted,
         ignoring: &[&str],
     ) -> Vec<(usize, usize, &Tag)> {
-        let Some(tags) = self.by_name.get(name) else {
+        self.among(&self.by_name, name, wanted, ignoring)
+    }
+
+    fn among(
+        &self,
+        shelves: &HashMap<String, Shelf>,
+        name: &str,
+        wanted: &Wanted,
+        ignoring: &[&str],
+    ) -> Vec<(usize, usize, &Tag)> {
+        let Some(tags) = shelves.get(name) else {
             return Vec::new();
         };
         let mut found = if keys_apply(ignoring) {
@@ -904,12 +970,6 @@ impl Sources {
                     .map(|(file, tag, _)| (file, tag)),
             );
         }
-        if !SINGLE.contains(&wanted.name.as_str())
-            && let Some((file, tag)) = self.surest(&certain, wanted, ignoring)
-            && self.speakers(wanted).is_empty()
-        {
-            return Located::One(file, tag);
-        }
         match certain.as_slice() {
             [(file, tag)] => {
                 let mut others = self.places(&possible);
@@ -949,71 +1009,12 @@ impl Sources {
             });
         let (file, tag) = *found.next()?;
         let single = SINGLE.contains(&wanted.name.as_str());
-        let rival = [wanted.name.clone(), format!("~{}", wanted.name)]
-            .iter()
-            .filter_map(|name| self.by_name.get(name))
-            .flat_map(|shelf| &shelf.parts)
-            .filter_map(|(file, tag)| self.get(*file, *tag))
-            .any(|(_, tag)| evidence(tag, wanted, ignoring).is_some());
         let mut written = self.get(file, tag)?.1.attrs.iter();
-        (!rival
-            && found.next().is_none()
+        (found.next().is_none()
             && (single || written.all(|attr| attr.value != Value::Dynamic))
             && belongs(file, tag)
-            && (single || self.speakers(wanted).is_empty()))
+            && !self.has_a_rival(wanted, ignoring, false))
         .then_some((file, tag))
-    }
-
-    fn surest(
-        &self,
-        certain: &[(usize, usize)],
-        wanted: &Wanted,
-        ignoring: &[&str],
-    ) -> Option<(usize, usize)> {
-        let mut literal = certain.iter().filter_map(|(file, tag)| {
-            let (source, found) = self.get(*file, *tag)?;
-            let page = matches!(
-                source.dialect,
-                Dialect::Html | Dialect::Markdown | Dialect::Template
-            );
-            let address = URLS
-                .iter()
-                .filter(|name| !ignoring.contains(name) && wanted.attr(name).is_some())
-                .filter_map(|name| found.attr(name)?.value.text())
-                .find(|url| !matches!(url.trim(), "" | "#"))?;
-            (!page).then_some((*file, *tag, address))
-        });
-        let (file, tag, address) = literal.next()?;
-        (literal.next().is_none() && self.is_said_once(address)).then_some((file, tag))
-    }
-
-    fn is_said_once(&self, address: &str) -> bool {
-        const MOST_ASKED: usize = 200;
-        let address = address.trim().trim_end_matches('/');
-        let needle = if has_scheme(address) || address.starts_with("//") {
-            address
-        } else {
-            address.rsplit('/').next().unwrap_or_default()
-        };
-        if let Some(known) = self.said.borrow().get(needle) {
-            return *known;
-        }
-        if needle.is_empty() || self.said.borrow().len() >= MOST_ASKED {
-            return false;
-        }
-        let texts = self.texts.get_or_init(|| {
-            self.paths
-                .par_iter()
-                .filter(|path| std::fs::metadata(path).is_ok_and(|file| file.len() <= SIZE_LIMIT))
-                .filter_map(|path| String::from_utf8(std::fs::read(path).ok()?).ok())
-                .collect()
-        });
-        let count: usize = texts
-            .par_iter()
-            .map(|text| text.matches(needle).count())
-            .sum();
-        _ = self.said.borrow_mut().insert(needle.to_owned(), count == 1);
-        count == 1
     }
 
     pub(crate) fn closed_to(&self, wanted: &Wanted) -> Option<String> {

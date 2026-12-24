@@ -140,10 +140,11 @@ pub(crate) struct Sheet {
     anywhere: Vec<usize>,
     unclear: Vec<Declaration>,
     sizing: Vec<String>,
-    aligning: Vec<String>,
+    boxing: Vec<String>,
+    shifting: bool,
+    pub(crate) partly: bool,
     moving: Vec<String>,
     depth: usize,
-    too_deep: bool,
     fluid: bool,
     pub(crate) imports: Vec<String>,
 }
@@ -622,6 +623,7 @@ impl Sheet {
             .split(['"', '\''])
             .next()
             .unwrap_or_default();
+        self.partly |= !self.rules.is_empty() || !is_plain_import(text);
         self.imports.push(target.to_owned());
     }
 
@@ -656,11 +658,19 @@ impl Sheet {
         );
         match selector {
             Some(selector) => self.inside(body, screens, Some(&selector)),
-            None => self.too_deep = true,
+            None => self.partly = true,
         }
     }
 
     fn moves(&mut self, prelude: &str, body: &str) {
+        self.shifting |= body
+            .split('}')
+            .filter_map(|step| step.rsplit_once('{'))
+            .any(|(_, step)| {
+                declarations(step)
+                    .iter()
+                    .any(|found| aligns(found) || found.property == "display")
+            });
         let resizes = body
             .split('}')
             .filter_map(|step| step.rsplit_once('{'))
@@ -673,7 +683,7 @@ impl Sheet {
     fn inside(&mut self, body: &str, screens: Screens, selector: Option<&str>) {
         let nested = body.contains('{');
         if nested && self.depth >= DEEPEST {
-            self.too_deep = true;
+            self.partly = true;
             return;
         }
         if nested {
@@ -689,9 +699,19 @@ impl Sheet {
         } else {
             declarations(body)
         };
+        self.partly |= has_escaped_name(&if nested {
+            without_blocks(body)
+        } else {
+            body.to_owned()
+        });
         if found.is_empty() {
             return;
         }
+        let screens = if needs_a_vendor(selector) {
+            screens.and(Screens::SOMETIMES)
+        } else {
+            screens
+        };
         let found: Arc<[Declaration]> = found.into();
         for part in split_top(selector, b',') {
             self.add(part.trim(), &found, screens);
@@ -710,13 +730,10 @@ impl Sheet {
             return;
         };
         let by_name = plain.contains(['.', '[']);
-        if by_name && found.iter().any(aligns) {
-            self.aligning.push(plain.clone());
+        if by_name && found.iter().any(makes_a_box) {
+            self.boxing.push(plain.clone());
         }
-        let named = by_name
-            && found
-                .iter()
-                .any(|found| sizes_or_auto(found) || aligns(found));
+        let named = by_name && found.iter().any(sizes_or_auto);
         if named && found.iter().any(sizes) {
             self.sizing.push(plain.clone());
         }
@@ -757,6 +774,47 @@ impl Sheet {
             })
             .collect()
     }
+}
+
+fn is_plain_import(text: &str) -> bool {
+    let end = if text
+        .get(..4)
+        .is_some_and(|start| start.eq_ignore_ascii_case("url("))
+    {
+        text.find(')')
+    } else {
+        text.get(1..)
+            .and_then(|rest| rest.find(['"', '\'']))
+            .map(|at| at + 1)
+    };
+    let rest = end
+        .and_then(|end| text.get(end + 1..))
+        .unwrap_or(".")
+        .trim()
+        .to_ascii_lowercase();
+    matches!(rest.as_str(), "" | "all" | "layer")
+        || rest
+            .strip_prefix("layer(")
+            .is_some_and(|name| name.find(')') == Some(name.len().saturating_sub(1)))
+}
+
+fn has_escaped_name(body: &str) -> bool {
+    body.split(';').any(|declaration| {
+        declaration
+            .split_once(':')
+            .is_some_and(|(name, _)| name.contains('\\'))
+    })
+}
+
+fn makes_a_box(found: &Declaration) -> bool {
+    found.property == "display"
+        && ["flex", "grid", "var("]
+            .iter()
+            .any(|kind| found.value.contains(kind))
+}
+
+fn needs_a_vendor(selector: &str) -> bool {
+    selector.replace("::", ":").contains(":-")
 }
 
 fn after_name<'a>(text: &'a str, name: &str) -> Option<&'a str> {
@@ -947,22 +1005,16 @@ impl Styles {
                 })
     }
 
-    pub(crate) fn sets_everywhere(
-        &self,
-        element: &ElementRef<'_>,
-        property: &str,
-        switched: Switched<'_>,
-    ) -> bool {
+    pub(crate) fn sets_everywhere(&self, element: &ElementRef<'_>, property: &str) -> bool {
         let sets = |found: &[Declaration]| found.iter().any(|found| found.property == property);
         sets(&declarations(element.attr("style").unwrap_or_default()))
             || self
                 .rules(element)
-                .filter(|rule| rule.screens.every && sets(&rule.declarations))
-                .any(|rule| {
-                    rule.text
-                        .as_ref()
-                        .is_none_or(|text| relaxed(text, switched).is_none())
-                })
+                .any(|rule| rule.screens.every && sets(&rule.declarations))
+    }
+
+    pub(crate) fn shifts(&self) -> bool {
+        self.sheets.iter().any(|sheet| sheet.shifting)
     }
 
     pub(crate) fn sets_only_when(
@@ -994,8 +1046,8 @@ impl Styles {
         self.when(|sheet| &sheet.sizing, switched)
     }
 
-    pub(crate) fn aligned_when(&self, switched: Switched<'_>) -> Option<Vec<Selector>> {
-        self.when(|sheet| &sheet.aligning, switched)
+    pub(crate) fn boxed_when(&self, switched: Switched<'_>) -> Option<Vec<Selector>> {
+        self.when(|sheet| &sheet.boxing, switched)
     }
 
     fn when(
@@ -1018,7 +1070,7 @@ impl Styles {
     pub(crate) fn unclear(&self, properties: &[&str]) -> bool {
         !self.complete
             || self.sheets.iter().any(|sheet| {
-                sheet.too_deep
+                sheet.partly
                     || sheet
                         .unclear
                         .iter()

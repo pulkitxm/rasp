@@ -349,29 +349,45 @@ fn only_the_import(text: &str, name: &str) -> bool {
     const TAKES_A_NAME: [&str; 10] = [
         "as", "async", "catch", "class", "const", "function", "let", "snippet", "then", "var",
     ];
+    const READS: [&str; 10] = [
+        "alt", "class", "href", "id", "name", "poster", "src", "srcset", "title", "value",
+    ];
     text.match_indices(name).all(|(at, _)| {
         let before = text.get(..at).unwrap_or_default();
         let after = text.get(at + name.len()..).unwrap_or_default();
         let part = before.ends_with(in_a_name) || after.starts_with(in_a_name);
-        let path = before.ends_with(['/', '.', '-']) || after.starts_with(['/', '-']);
-        let read = ["={", "=\"", "= {", "={ "]
-            .iter()
-            .any(|open| before.ends_with(open))
+        let path = before.ends_with(['/', '-'])
+            || (before.ends_with('.') && !before.ends_with(".."))
+            || after.starts_with(['/', '-']);
+        let in_a_tag = before
+            .rfind(['<', '(', ';'])
+            .is_some_and(|open| before.get(open..).is_some_and(|rest| rest.starts_with('<')));
+        let read = before
+            .trim_end()
+            .strip_suffix(['{', '"'])
+            .and_then(|rest| rest.trim_end().strip_suffix('='))
+            .and_then(|rest| rest.trim_end().rsplit([' ', '\n', '\t', ':']).next())
+            .is_some_and(|attribute| READS.contains(&attribute))
             && after.trim_start().starts_with(['}', '"', '.']);
         let left = before.trim_end();
         let gap = before.get(left.len()..).unwrap_or_default();
         let word = left.rsplit(|c| !in_a_name(c)).next().unwrap_or_default();
-        let next = after.trim_start();
-        let named = !gap.is_empty()
+        let same_line = !gap.is_empty() && !gap.contains('\n');
+        let named = same_line
             && !word.is_empty()
             && !TAKES_A_NAME.contains(&word)
             && !word.starts_with(|c: char| c.is_ascii_digit());
-        let member = after
-            .strip_prefix('.')
-            .is_some_and(|rest| rest.starts_with(in_a_name));
-        let prose = named && !member && !next.starts_with('=');
-        let given = !gap.is_empty()
-            && !gap.contains('\n')
+        let more = after.trim_start();
+        let ends_a_sentence = after.starts_with('.')
+            && !after
+                .get(1..)
+                .is_some_and(|rest| rest.starts_with(in_a_name));
+        let prose = named
+            && (ends_a_sentence
+                || more.starts_with(['<', '"', '\''])
+                || (after.len() != more.len() && more.starts_with(in_a_name)));
+        let given = in_a_tag
+            && same_line
             && (named || left.ends_with(['"', '\'', '}']))
             && ["={", "=\""].iter().any(|open| after.starts_with(open));
         part || path || read || prose || given
@@ -474,6 +490,9 @@ fn origins(site: &Site, sources: &Sources) -> HashMap<usize, usize> {
 
 impl<'a> Planner<'a> {
     pub(crate) fn new(site: &'a Site, sources: &'a Sources, allow_unsafe: bool) -> Self {
+        let twins = twins(site, sources);
+        let origins = origins(site, sources);
+        sources.settle(&twins.values().chain(origins.values()).copied().collect());
         Self {
             site,
             sources,
@@ -481,8 +500,8 @@ impl<'a> Planner<'a> {
             measured_pages: BTreeSet::new(),
             wanted: HashMap::new(),
             belonging: RefCell::default(),
-            twins: twins(site, sources),
-            origins: origins(site, sources),
+            twins,
+            origins,
             located: RefCell::default(),
         }
     }
@@ -561,10 +580,16 @@ impl<'a> Planner<'a> {
         tag: usize,
         ignoring: &[&str],
     ) -> Result<(Place, (usize, usize)), Blocked> {
-        if let Some(found) = self.in_twin(page, tag) {
+        let sources = self.sources;
+        let has_a_rival = || {
+            self.wanted_of(name, page, tag)
+                .is_none_or(|wanted| sources.has_a_rival(wanted, ignoring, true))
+        };
+        if let Some(found) = self.in_twin(page, tag)
+            && !has_a_rival()
+        {
             return Ok(found);
         }
-        let sources = self.sources;
         let Some(wanted) = self.wanted_of(name, page, tag) else {
             return Err(Blocked::new("the page does not write this tag", Vec::new()));
         };

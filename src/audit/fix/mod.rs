@@ -1,5 +1,7 @@
 mod aria;
 mod assets;
+#[cfg(feature = "js")]
+mod bundle;
 mod bundled;
 mod edit;
 mod image_size;

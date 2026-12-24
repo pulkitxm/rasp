@@ -1,12 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
 
-const OF_NEXT: [&str; 8] = [
-    "react.dev/errors/\"",
+const OF_NEXT: [&str; 7] = [
+    "Minified React error #",
     "docs/error-decoder.html?invariant=",
-    "nextjs.org/docs/messages/",
     "\"next-route-announcer\"",
     "__NEXT_IMAGE_IMPORTED",
     "__next_error__",
@@ -23,6 +22,9 @@ fn is_runtime(path: &Path, text: &str) -> bool {
         .and_then(|(_, inside)| inside.strip_prefix("chunks/")?.strip_suffix(".js"))
         .is_some_and(|name| {
             !name.contains(['/', '.'])
+                && !["]).push([", "push([["]
+                    .iter()
+                    .any(|start| text.contains(start))
                 && ((name.starts_with("webpack-") && text.contains("webpackChunk"))
                     || (name.starts_with("turbopack-") && text.contains("TURBOPACK")))
         })
@@ -36,13 +38,22 @@ pub(crate) fn own_code(path: &Path, text: String) -> String {
     if is_runtime(path, &text) {
         return String::new();
     }
-    if !is_one_call(&text) || !OF_NEXT.iter().any(|mark| text.contains(mark)) {
+    if !OF_NEXT.iter().any(|mark| text.contains(mark)) {
         return text;
     }
-    modules(&text)
-        .into_iter()
-        .filter(|module| !OF_NEXT.iter().any(|mark| module.contains(mark)))
-        .collect()
+    without_framework(&text).unwrap_or(text)
+}
+
+#[cfg(feature = "js")]
+fn without_framework(text: &str) -> Option<String> {
+    super::bundle::without_modules(text, |module| {
+        OF_NEXT.iter().any(|mark| module.contains(mark))
+    })
+}
+
+#[cfg(not(feature = "js"))]
+const fn without_framework(_: &str) -> Option<String> {
+    None
 }
 
 pub(crate) fn loads_more(text: &str) -> bool {
@@ -52,117 +63,147 @@ pub(crate) fn loads_more(text: &str) -> bool {
         .is_none_or(|lazy| lazy.is_match(text))
 }
 
-pub(crate) fn lazy_chunks(path: &Path) -> Vec<PathBuf> {
-    let Some(chunks) = path
-        .ancestors()
-        .find(|dir| dir.ends_with("_next/static/chunks"))
-    else {
-        return Vec::new();
-    };
-    let mut found: Vec<PathBuf> = std::fs::read_dir(chunks)
+pub(crate) struct Payload {
+    pub(crate) files: Vec<String>,
+    pub(crate) holds_code: bool,
+}
+
+fn found_by<'a>(
+    known: &'static OnceLock<Option<Regex>>,
+    shape: &str,
+    text: &'a str,
+) -> Vec<&'a str> {
+    known
+        .get_or_init(|| Regex::new(shape).ok())
+        .iter()
+        .flat_map(|shape| shape.captures_iter(text))
+        .filter_map(|found| Some(found.get(1)?.as_str()))
+        .collect()
+}
+
+pub(crate) fn read_payload(text: &str) -> Payload {
+    static FILES: OnceLock<Option<Regex>> = OnceLock::new();
+    static CODE: OnceLock<Option<Regex>> = OnceLock::new();
+    let code = found_by(
+        &CODE,
+        r#"(=>|\bfunction\b|\b(?:document|window|globalThis|self|location)(?:\.\w|\[)|dangerouslySetInnerHTML|"strategy"|"src":\s*"[^"]*(?:\.m?js["?]|//[^"/]+/(?:[^"]*/)?[^"./?]*["?]))"#,
+        text,
+    );
+    let mut files: Vec<String> = found_by(&FILES, r#"(static/[^"\\\s]+\.(?:js|css))"#, text)
         .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "js"))
+        .map(str::to_owned)
         .collect();
-    found.sort();
-    found
-}
-
-fn is_one_call(text: &str) -> bool {
-    text.lines()
-        .rfind(|line| !line.trim().is_empty() && !line.trim_start().starts_with("//"))
-        .is_some_and(|line| line.trim_end().trim_end_matches(';').ends_with("])"))
-}
-
-fn modules(text: &str) -> Vec<&str> {
-    static START: OnceLock<Option<Regex>> = OnceLock::new();
-    let start = START.get_or_init(|| {
-        Regex::new(
-            r#"[,{(\[](?:\d[\de]*|"(?:\.{0,2}/|\[project\]|\()[^"\n]*")(?:[,:]\(?(?:async )?(?:\([^()]*\)=>|[\w$]+=>|function\b)|\([\w$,\s]*\)\{)"#,
-        )
-        .ok()
-    });
-    let mut found = Vec::new();
-    let mut from = 0;
-    for module in start.iter().flat_map(|start| start.find_iter(text)) {
-        found.extend(text.get(from..module.start()));
-        from = module.start();
+    files.sort_unstable();
+    files.dedup();
+    Payload {
+        files,
+        holds_code: !code.is_empty(),
     }
-    found.extend(text.get(from..));
-    found
 }
 
-pub(crate) fn is_payload(script: &str) -> bool {
+pub(crate) fn pushed(script: &str) -> Option<String> {
     let script = script.trim().trim_end_matches(';');
-    [
+    let data = [
         "self.__next_f.push(",
         "(self.__next_f=self.__next_f||[]).push(",
     ]
     .iter()
-    .find_map(|start| script.strip_prefix(start)?.strip_suffix(')'))
-    .is_some_and(|data| serde_json::from_str::<serde::de::IgnoredAny>(data).is_ok())
+    .find_map(|start| script.strip_prefix(start)?.strip_suffix(')'))?;
+    let data: serde_json::Value = serde_json::from_str(data).ok()?;
+    let text = data
+        .as_array()?
+        .get(1)
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    Some(text.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use super::{is_payload, loads_more, own_code};
+    use super::{loads_more, own_code, pushed, read_payload};
 
     #[test]
-    fn only_the_modules_of_the_framework_are_left_out() {
-        let chunk = r#"(globalThis.T||=[]).push([1,96517,(e,t,r)=>{o.rel="stylesheet";x("https://react.dev/errors/"+n)},22737,(e,t)=>{img.style.width="1px"}])"#;
-        let of = |path: &str| own_code(Path::new(path), chunk.to_owned());
-        let own = of("out/_next/static/chunks/12g.js");
-        assert!(own.contains("img.style.width"), "{own}");
-        assert!(!own.contains("stylesheet"), "{own}");
-        assert_eq!(of("out/assets/12g.js"), chunk, "another framework");
+    fn the_loader_of_the_framework_is_not_read() {
         let runtime = |path: &str| own_code(Path::new(path), "self.webpackChunk_N_E".to_owned());
         assert_eq!(runtime("out/_next/static/chunks/webpack-1.js"), "");
         assert_ne!(runtime("out/_next/static/chunks/pages/webpack-1.js"), "");
         assert_ne!(runtime("out/_next/static/chunks/webpack-demo.1.js"), "");
-        assert_eq!(of("out/_next/static/chunks/webpack-1.js"), own);
-        let webpack = r#"(self.webpackChunk_N_E=[]).push([[1],{4711:(e,t)=>{own()},815:function(e){r("reactjs.org/docs/error-decoder.html?invariant=")}}])"#;
-        let own = own_code(Path::new("a/_next/static/a.js"), webpack.to_owned());
-        assert!(own.contains("own()") && !own.contains("decoder"), "{own}");
+        let own = "(self.webpackChunk_N_E=[]).push([[1],{7:e=>{own()}}])";
+        let named = Path::new("out/_next/static/chunks/webpack-guide.js");
+        assert_eq!(own_code(named, own.to_owned()), own);
     }
 
     #[test]
     fn data_for_the_framework_is_no_script() {
-        assert!(is_payload("self.__next_f.push([1,\"x\"])"));
-        assert!(is_payload("(self.__next_f=self.__next_f||[]).push([0])"));
-        assert!(!is_payload("run(self.__next_f)"));
-        assert!(!is_payload("self.__next_f.push([0]);run()"));
-    }
-
-    #[test]
-    fn every_way_to_write_a_module_is_split() {
-        let framework = "77:(e,t)=>{setAttributesFromProps()}";
-        for own in [
-            ",4711(e,t,r){own()}",
-            ",1e3:(e,t)=>{own()}",
-            ",7:(e)=>{own()}",
-            ",\"./app/x.js\":function(e){own()}",
-            ",\"[project]/app/x.js [app-client] (ecmascript)\",((e)=>{own()}",
+        assert_eq!(
+            pushed("self.__next_f.push([1,\"x\"])"),
+            Some("x".to_owned())
+        );
+        assert!(pushed("(self.__next_f=self.__next_f||[]).push([0])").is_some());
+        assert!(pushed("run(self.__next_f)").is_none());
+        assert!(pushed("self.__next_f.push([0]);run()").is_none());
+        let plain =
+            read_payload(r#"0:["$","img",null,{"src":"/a.png","alt":"This document. The rest"}]"#);
+        assert!(!plain.holds_code && plain.files.is_empty());
+        for code in [
+            r#"{"id":"r","children":"document.title=1"}"#,
+            r#"{"src":"/resize.js"}"#,
+            r#"{"src":"https://a.example/widget?x=1"}"#,
         ] {
-            let text = own_code(
-                Path::new("a/_next/static/chunks/a.js"),
-                format!("push([[1],{{{framework}{own}}}])"),
-            );
-            assert!(text.contains("own()") && !text.contains("Props"), "{text}");
+            assert!(read_payload(code).holds_code, "{code}");
         }
-        let more = format!("push([[1],{{{framework}}}]);own()");
-        let kept = own_code(Path::new("a/_next/static/chunks/a.js"), more.clone());
-        assert_eq!(kept, more);
+        let files =
+            read_payload(r#"4:I[9,["55","/_next/static/chunks/55-a.js"],""] static/css/a.css"#);
+        assert_eq!(
+            files.files,
+            ["static/chunks/55-a.js", "static/css/a.css"].map(str::to_owned)
+        );
     }
 
+    #[cfg(feature = "js")]
     #[test]
-    fn a_link_to_the_docs_of_the_framework_is_own_code() {
-        let text =
-            "push([[1],{4711:(e,t)=>{own();href=\"https://nextjs.org/docs?utm_source=x\"}}])";
-        let own = own_code(Path::new("a/_next/static/chunks/a.js"), text.to_owned());
-        assert_eq!(own, text);
+    fn only_the_modules_of_the_framework_are_left_out() {
+        let framework = "77:(e,t)=>{o.rel=\"stylesheet\";setAttributesFromProps()}";
+        let path = Path::new("a/_next/static/chunks/a.js");
+        for own in [
+            "4711(e,t,r){own()}",
+            "1e3:(e,t)=>{own()}",
+            "aB3x(e,t){own()}",
+            "aB3x:(e,t)=>{own()}",
+            "88:(e,{a:b}=f())=>{own()}",
+            "\"./app/x.js\":function(e){own()}",
+            "88:e=>{own();href=\"https://nextjs.org/docs/messages/x\"}",
+        ] {
+            for chunk in [
+                format!("(self.w=[]).push([[1],{{{framework},{own}}}])"),
+                format!("(self.w=[]).push([[1],{{{own},{framework}}}])"),
+            ] {
+                let text = own_code(path, chunk);
+                assert!(text.contains(own) && !text.contains("Props"), "{text}");
+            }
+        }
+        let list = "96517,(e,t)=>{x(\"Minified React error #\"+n)},22737,(e,t)=>{own()}";
+        for chunk in [
+            format!("(globalThis.T||=[]).push([1,{list}])"),
+            format!("T.push([1,(()=>{{\"use strict\";return[{list}]}})()])"),
+            format!("(()=>{{\"use strict\";T.push([1,...[{list}]])}})()"),
+        ] {
+            let text = own_code(path, chunk);
+            assert!(text.contains("own()") && !text.contains("React"), "{text}");
+        }
+        for chunk in [
+            format!("(self.w=[]).push([[1],{{{framework}}}]);own()"),
+            format!("(self.w=[]).push([[1],{{{framework}}}],own())"),
+        ] {
+            assert!(own_code(path, chunk).contains("own()"));
+        }
+        let broken = format!("(self.w=[]).push([[1],{{{framework}}}");
+        assert_eq!(own_code(path, broken.clone()), broken);
+        let elsewhere = format!("(self.w=[]).push([[1],{{{framework}}}])");
+        let kept = own_code(Path::new("a/assets/a.js"), elsewhere.clone());
+        assert_eq!(kept, elsewhere);
         assert!(loads_more("n.e(123)") && loads_more("e.A(9)") && !loads_more("a.e(b)"));
     }
 }

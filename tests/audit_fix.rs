@@ -4026,40 +4026,28 @@ fn paths_and_lines(output: &Output, rule: &str) -> Vec<(String, u64)> {
 }
 
 #[test]
-fn the_tag_that_writes_the_address_out_is_the_source() {
+fn a_component_that_takes_any_address_may_be_the_source() {
     let image = "<img src=\"/a.png\" alt=\"Logo\">";
-    let dir = built(
-        &[
-            ("src/pages/index.astro", &whole("", image)),
-            (
-                "src/components/Unused.astro",
-                "---\nconst { src, alt } = Astro.props;\n---\n<img src={src} alt={alt}>\n",
-            ),
-            (
-                "src/components/Card.astro",
-                "---\nconst logo = '/b.png';\n---\n<Image src={logo} alt=\"Logo\" />\n",
-            ),
-        ],
-        &whole("", image),
+    let link = "<a href=\"https://x.example/fox\" target=\"_blank\">Fox</a>";
+    let any = "---\nconst { src, alt, slug, title } = Astro.props;\n---\n";
+    let card = format!(
+        "{any}<img src={{`/${{slug}}.png`}} alt={{alt}}><a href={{`https://x.example/${{slug}}`}} target=\"_blank\">{{title}}</a>\n"
     );
-    let output = proposed(&dir, "dist");
-    assert_eq!(
-        paths_and_lines(&output, "image-dimensions"),
-        [("src/pages/index.astro".to_owned(), 9)],
-        "{}",
-        said(&output)
-    );
-
-    let twice = format!("{image}\n");
-    let dir = built(
-        &[
-            ("src/components/One.astro", &twice),
-            ("src/components/Two.astro", &twice),
-        ],
-        &whole("", image),
-    );
-    let output = proposed(&dir, "dist");
-    assert!(files(&output).is_empty(), "{}", said(&output));
+    for dead in ["src/components/Dead.astro", "src/pages/other.astro"] {
+        let dir = built(
+            &[
+                (dead, &format!("{image}{link}\n")),
+                ("src/components/Card.astro", &card),
+                ("src/data.json", r#"[{"slug":"fox"},{"slug":"a"}]"#),
+            ],
+            &whole("", &format!("{image}{link}")),
+        );
+        let output = proposed(&dir, "dist");
+        assert!(files(&output).is_empty(), "{}", said(&output));
+        for file in [dead, "src/components/Card.astro"] {
+            assert!(said(&output).contains(file), "{file}: {}", said(&output));
+        }
+    }
 }
 
 #[test]
@@ -4425,7 +4413,7 @@ fn a_leftover_page_is_never_the_source_of_a_component() {
 }
 
 #[test]
-fn an_address_that_is_said_twice_may_be_from_the_component() {
+fn data_in_the_project_does_not_make_an_unused_component_the_source() {
     let image = "<img src=\"/a.png\" alt=\"Fox\">";
     let card = "---\nconst { src, alt } = Astro.props;\n---\n<img src={src} alt={alt}>\n";
     for (path, text) in [
@@ -4466,6 +4454,22 @@ fn a_switched_alignment_or_a_clipped_image_keeps_the_size_from_being_safe() {
         ("section.r{all:revert;display:flex;}", ""),
         (".r img{overflow:hidden;}", ""),
         ("*{overflow-y:auto;}", ""),
+        (".r[aria-expanded=true]{align-items:normal;}", add),
+        (
+            "@keyframes k{to{align-items:stretch;}}\n.r{animation:k 1s;}",
+            "",
+        ),
+        ("@import url(\"late.css\");", ""),
+        (".r{align\\-items:stretch;}", ""),
+        (
+            ".x::-ms-clear,.r{align-items:center;}\n.r{align-items:normal;}",
+            "",
+        ),
+        ("", "<script>console.log(1)</script>"),
+        (
+            ".r{display:grid;grid-template-columns:minmax(auto,100px) 1fr;}\n.r img{max-width:none;}",
+            "",
+        ),
         (".r img{-webkit-align-self:stretch;}", ""),
         ("body{writing-mode:vertical-rl;}", ""),
     ] {
@@ -4485,6 +4489,138 @@ fn a_switched_alignment_or_a_clipped_image_keeps_the_size_from_being_safe() {
         );
         assert!(said(&output).contains("image-dimensions"));
     }
+}
+
+#[test]
+fn a_style_for_some_screens_is_no_promise() {
+    let css = ".r{display:flex;height:300px;}\n.r img{max-width:100%;height:auto;}";
+    let center = ".r{align-items:center;}";
+    for (condition, safe) in [
+        ("", true),
+        (" layer(base)", true),
+        (" (min-width:600px)", false),
+        (" print", false),
+        (" supports(display:foo)", false),
+    ] {
+        let page = whole(
+            &format!("<style>@import url(\"c.css\"){condition};\n{css}</style>\n"),
+            "<section class=\"r\"><img src=\"a.png\" alt=\"x\"><p>Text</p></section>",
+        );
+        let dir = project(&[("site/index.html", &page), ("site/c.css", center)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html").contains("width=\"300\""),
+            safe,
+            "{condition}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_script_that_makes_a_row_changes_what_is_safe() {
+    let image = "<img src=\"a.png\" alt=\"x\">";
+    let switch =
+        "<script>const e=document.querySelector('section');e.className=e.dataset.x</script>";
+    for (css, script, safe) in [
+        (".r{overflow:hidden;}", switch, true),
+        (".r{flex:1;}", switch, true),
+        (".r.row{display:flex;}", switch, false),
+        (
+            "",
+            "<script>document.querySelector('section').style.display='flex'</script>",
+            false,
+        ),
+        (".r{writing-mode:vertical-rl;}", "", false),
+    ] {
+        let page = whole(
+            &format!("<style>img{{max-width:100%;height:auto;}}\n{css}</style>\n"),
+            &format!("<section class=\"r\">{image}</section>{script}"),
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html").contains("width=\"300\""),
+            safe,
+            "{css} {script}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_leftover_page_is_never_the_source_of_a_layout() {
+    let old = whole("", &format!("<p>Old</p>{LINK}"));
+    let layout = whole("", &format!("{{{{ content }}}}{LINK}"));
+    for path in [
+        "_layouts/default.html",
+        "src/_includes/base.njk",
+        "src/layout.hbs",
+        "src/base.liquid",
+        "src/base.ejs",
+        "src/app.html",
+    ] {
+        for names in [&["index.html"][..], &["index.html", "about.html"]] {
+            let dir = built(&[(path, &layout)], &whole("", LINK));
+            for name in names {
+                write(dir.path(), &format!("dist/{name}"), whole("", LINK));
+                write(dir.path(), &format!("old/{name}"), &old);
+            }
+            track(dir.path());
+            let output = proposed(&dir, "dist");
+            assert!(files(&output).is_empty(), "{path}: {}", said(&output));
+            assert!(said(&output).contains(path), "{path}: {}", said(&output));
+        }
+    }
+}
+
+#[test]
+fn a_language_never_comes_from_a_leftover_page() {
+    let page = |class: &str, locale: &str, body: &str| {
+        whole(
+            &format!("<meta property=\"og:locale\" content=\"{locale}\">\n"),
+            body,
+        )
+        .replace("<html lang=\"en\">", &format!("<html class=\"{class}\">"))
+    };
+    let layout = page("page-{{ slug }}", "{{ locale }}", "{{ content }}");
+    let dir = built(
+        &[
+            ("_layouts/default.html", &layout),
+            ("legacy/index.html", &page("start", "de_DE", "<p>Alt</p>")),
+            (
+                "legacy/contact.html",
+                &page("page-contact", "en_US", "<p>Old</p>"),
+            ),
+        ],
+        &page("page-index", "de_DE", "<h1>Start</h1>"),
+    );
+    let contact = page("page-contact", "en_US", "<h1>Contact</h1>");
+    write(dir.path(), "dist/contact.html", contact);
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    assert!(
+        said(&output).contains("_layouts/default.html"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_copy_of_the_built_page_is_not_the_source_of_a_component() {
+    let page = whole("", LINK);
+    let layout = format!("<template>\n  {LINK}\n</template>\n");
+    let dir = built(
+        &[("src/Layout.vue", &layout), ("copy/index.html", &page)],
+        &page,
+    );
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    assert!(said(&output).contains("src/Layout.vue"));
 }
 
 #[test]
@@ -4518,7 +4654,7 @@ fn own_code_and_lazy_chunks_of_a_next_site_still_count() {
         (vec![("webpack-1a.js", runtime)], true),
         (vec![("app.js", docs.as_str())], false),
         (vec![("pages/webpack-guide-1a.js", resize)], false),
-        (vec![("webpack-1a.js", runtime), ("app.js", loader)], true),
+        (vec![("webpack-1a.js", runtime), ("app.js", loader)], false),
         (
             vec![
                 ("webpack-1a.js", runtime),
@@ -4561,6 +4697,107 @@ fn own_code_and_lazy_chunks_of_a_next_site_still_count() {
             count(&output, "planned") == 1,
             safe,
             "{chunks:?}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn code_that_next_loads_in_other_ways_counts() {
+    let resize = "document.querySelector('img').setAttribute('width','600')";
+    let chunk = "<script src=\"/_next/static/chunks/a.js\" async></script>\n";
+    let push = |text: &str| {
+        let text = serde_json::to_string(text).unwrap();
+        format!("{chunk}<script>self.__next_f.push([1,{text}])</script>\n")
+    };
+    let lazy = "static/chunks/55.js";
+    let cases = [
+        (push("0:[\"$\",\"p\",null,{\"children\":\"Hi\"}]"), true),
+        (
+            push(&format!("{{\"id\":\"r\",\"children\":\"{resize}\"}}")),
+            false,
+        ),
+        (push("{\"src\":\"/resize.js\"}"), false),
+        (push(&format!("4:I[9,[\"55\",\"{lazy}\"],\"\"]")), false),
+        (
+            push("2:HL[\"/_next/static/css/late.css\",\"style\"]"),
+            false,
+        ),
+        (
+            format!(
+                "{chunk}<script>(self.__next_s=self.__next_s||[]).push([\"/resize.js\",{{}}])</script>\n"
+            ),
+            false,
+        ),
+        (
+            format!("{chunk}<link rel=\"preload\" href=\"/resize.js\" as=\"script\">\n"),
+            false,
+        ),
+        (
+            format!("<script defer src=\"/theme.js\"></script>\n{chunk}"),
+            true,
+        ),
+    ];
+    for (head, safe) in cases {
+        let page = whole(&head, "<main><img src=\"/a.png\" alt=\"Fox\"></main>");
+        let dir = built(
+            &[(
+                "app/page.jsx",
+                "export default function P() {\n  return <main><img src=\"/a.png\" alt=\"Fox\" /></main>;\n}\n",
+            )],
+            &page,
+        );
+        for (name, text) in [
+            ("_next/static/chunks/a.js", "push([[1],{7:e=>{ok()}}])"),
+            ("_next/static/chunks/55.js", resize),
+            ("_next/static/css/late.css", "img{height:100px;}"),
+            ("resize.js", resize),
+            ("theme.js", "ok()"),
+        ] {
+            write(dir.path(), &format!("dist/{name}"), text);
+        }
+        let output = rasp(
+            dir.path(),
+            &[
+                "dist",
+                "--static-only",
+                "--fix",
+                "--dry-run",
+                "--output-format",
+                "json",
+            ],
+            &[],
+        );
+        let planned = !paths_and_lines(&output, "image-dimensions").is_empty();
+        assert_eq!(planned, safe, "{head}: {}", said(&output));
+    }
+}
+
+#[test]
+fn only_the_app_router_of_next_is_named_for_the_head() {
+    let next = r#"{"scripts":{"build":"make-site"},"dependencies":{"next":"16.0.0"}}"#;
+    let other = r#"{"scripts":{"build":"make-site"}}"#;
+    let page = "export default function P() {\n  return <p>Hi</p>;\n}\n";
+    for (package, extra, named) in [
+        (next, "app/about/page.jsx", true),
+        (next, "src/app/page.jsx", true),
+        (next, "pages/old.jsx", false),
+        (other, "src/app/page.jsx", false),
+        (other, "app/components/layout.jsx", false),
+    ] {
+        let dir = built(
+            &[
+                ("package.json", package),
+                (extra, page),
+                ("app/page.jsx", page),
+            ][..if extra.starts_with("src") { 2 } else { 3 }],
+            &whole("", "<p>Hi</p>"),
+        );
+        let output = proposed(&dir, "dist");
+        assert_eq!(
+            said(&output).contains("Next.js writes it"),
+            named,
+            "{extra}: {}",
             said(&output)
         );
     }
@@ -4628,6 +4865,22 @@ fn a_shadowed_import_is_not_the_imported_image() {
         (
             "src/A.svelte",
             "<script>\nimport logo from './logo.png';\n</script>\n{#await x}w{:then logo}<img src={logo} alt=\"Logo\">{/await}\n",
+        ),
+        (
+            "src/B.vue",
+            "<script setup>\nimport logo from './logo.png'\n</script>\n<template><Row v-slot=\"logo\"><img :src=\"logo\" alt=\"Logo\"></Row></template>\n",
+        ),
+        (
+            "src/B.svelte",
+            "<script>\nimport logo from './logo.png';\n</script>\n<Row let:item={logo}><img src={logo} alt=\"Logo\"></Row>\n",
+        ),
+        (
+            "src/B.jsx",
+            "import logo from './logo.png';\nexport default function P({\n  title, // the title\n  logo,\n}) {\n  return <img src={logo} alt=\"Logo\" />;\n}\n",
+        ),
+        (
+            "src/C.jsx",
+            "import logo from './logo.png';\nexport default function P({ ...logo }) {\n  return <img src={logo} alt=\"Logo\" />;\n}\n",
         ),
     ] {
         let dir = built(&[(path, source)], &whole("", image));

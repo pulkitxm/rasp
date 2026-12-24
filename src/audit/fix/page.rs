@@ -229,7 +229,7 @@ impl Sheets {
         depth: usize,
         found: &mut Vec<Arc<Sheet>>,
     ) -> bool {
-        let mut complete = true;
+        let mut complete = !sheet.partly;
         for import in &sheet.imports {
             let next = local_target(folder, from, import)
                 .filter(|_| depth < IMPORT_DEPTH)
@@ -250,6 +250,11 @@ impl Sheets {
             let value = element.value();
             match value.name() {
                 "style" if value.attr("media") != Some("print") => {
+                    let kind = value.attr("type").unwrap_or_default().trim();
+                    if !matches!(kind.to_ascii_lowercase().as_str(), "" | "text/css") {
+                        complete = false;
+                        continue;
+                    }
                     complete &= for_every_screen(value.attr("media"));
                     let css: String = element.text().collect();
                     let sheet = Arc::new(Sheet::parse(&css));

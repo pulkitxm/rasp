@@ -12,7 +12,7 @@ use super::image_size::ImageSize;
 use super::origin::UNNAMED;
 use super::page::{Page, attributes, blocks_parsing, in_svg, is_stylesheet};
 use super::scripts::data_key;
-use super::site::{Site, SitePage};
+use super::site::{Code, Site, SitePage};
 use super::sources::squeeze;
 use super::styles::{ALIGNS, length};
 use super::tags::Value;
@@ -631,15 +631,18 @@ impl<'a> Doctor<'a> {
             Some("a script of the page sets sizes or adds styles")
         } else if swaps_source(entry, image) {
             Some("a script of the page may show another image in its place")
-        } else if entry.unseen_script {
+        } else if entry.code == Code::Unseen {
             Some("the page loads a script that rasp cannot read")
         } else if entry.may_be_sized(image)
             || (width_fixed && entry.may_lose(image, "width"))
             || (height_fixed && entry.may_lose(image, "height"))
         {
             Some("a style that a script of the page may switch sizes the image")
-        } else if !(width_fixed && height_fixed) && may_be_aligned(entry, image) {
-            Some("a style that a script of the page may switch aligns the image")
+        } else if entry.code != Code::Nothing
+            && !(width_fixed && height_fixed)
+            && is_an_item(entry, image)
+        {
+            Some("it is a flex or grid item, and a script of the page may align it in another way")
         } else if styles.animates_size(image) {
             Some("an animation sizes the image")
         } else if unclear() {
@@ -652,6 +655,19 @@ impl<'a> Doctor<'a> {
 
     fn odd_box(&self, image: &ElementRef<'_>) -> Result<(), String> {
         let styles = &self.entry.page.styles;
+        let entry = self.entry;
+        let vertical = entry.recall("vertical", || {
+            let source = &entry.page.source;
+            ["vertical-", "sideways-", "tb-rl", "tb-lr"]
+                .iter()
+                .any(|mode| {
+                    (source.contains("writing-mode") && source.contains(mode))
+                        || (styles.mentions("writing-mode") && styles.mentions(mode))
+                })
+        });
+        if vertical {
+            return Err("the page writes some of its text vertically".to_owned());
+        }
         let any = |property: &str, plain: &[&str]| {
             styles
                 .values(image, property)
@@ -1586,48 +1602,31 @@ fn loaded_by_script(image: &ElementRef<'_>) -> bool {
     }) || image.value().classes().any(|class| class.contains("lazy"))
 }
 
-fn realigns(script: &str) -> bool {
-    const SAYS: [&str; 7] = [
-        "stretch",
-        "align-items",
-        "align-self",
-        "justify-items",
-        "justify-self",
-        "place-items",
-        "place-self",
-    ];
-    const SETS: [&str; 6] = [
-        "alignItems",
-        "alignSelf",
-        "justifyItems",
-        "justifySelf",
-        "placeItems",
-        "placeSelf",
-    ];
-    SAYS.iter().any(|word| script.contains(word))
-        || SETS.iter().any(|name| {
-            script.match_indices(name).any(|(at, _)| {
-                script
-                    .get(at + name.len()..)
-                    .is_some_and(|rest| rest.trim_start().starts_with(['=', '"', '\'', '`', ']']))
-            })
-        })
+fn names_a_box(script: &str) -> bool {
+    static BOX: OnceLock<Option<Regex>> = OnceLock::new();
+    BOX.get_or_init(|| Regex::new(r#"["'`:\s-](?:flex|grid)["'`;\s]"#).ok())
+        .as_ref()
+        .is_none_or(|shape| shape.is_match(script))
 }
 
-fn may_be_aligned(entry: &SitePage, image: &ElementRef<'_>) -> bool {
-    if entry.may_be_aligned(image) {
-        return true;
-    }
+fn is_an_item(entry: &SitePage, image: &ElementRef<'_>) -> bool {
+    let sets_boxes = || {
+        entry.recall("sets boxes", || {
+            let mut scripts = entry.scripts.iter();
+            scripts.any(|script| names_a_box(script))
+        })
+    };
     for parent in image.ancestors().filter_map(ElementRef::wrap) {
-        if entry.may_be_aligned(&parent) {
+        let displays = entry.page.styles.values(&parent, "display");
+        let has = |part: &str| displays.iter().any(|value| value.contains(part));
+        if has("flex") || has("grid") || has("var(") || entry.may_be_a_box(&parent) {
             return true;
         }
-        let displays = entry.page.styles.values(&parent, "display");
-        if !displays.iter().any(|value| value == "contents") {
+        if !has("contents") {
             break;
         }
     }
-    false
+    sets_boxes()
 }
 
 fn may_stretch(entry: &SitePage, image: &ElementRef<'_>, follows: bool) -> bool {
@@ -1683,8 +1682,10 @@ fn keeps_its_size(
                 .all(|value| value == "visible")
         });
     let aligned = visible
-        && !entry.recall("aligned by scripts", || {
-            styles.mentions("writing-mode") || entry.scripts.iter().any(|script| realigns(script))
+        && !entry.recall("turned or animated", || {
+            entry.page.source.contains("writing-mode")
+                || styles.mentions("writing-mode")
+                || styles.shifts()
         })
         && styles.values(parent, "all").is_empty()
         && !styles.unclear(&ALIGNS)
@@ -1692,11 +1693,14 @@ fn keeps_its_size(
         && loose(image, "align-self");
     if flex {
         aligned
-            && entry.always_sets(parent, "align-items")
+            && styles.sets_everywhere(parent, "align-items")
             && styles.values(parent, "place-items").is_empty()
             && unset(&["place-self", "flex", "flex-grow", "flex-basis"])
     } else {
+        let widest = styles.values(image, "max-width");
         aligned
+            && styles.sets_everywhere(image, "max-width")
+            && widest.iter().all(|value| value.ends_with('%'))
             && loose(parent, "justify-items")
             && loose(parent, "place-items")
             && ["justify-self", "place-self"]

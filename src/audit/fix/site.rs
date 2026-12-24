@@ -20,6 +20,13 @@ use crate::audit::discover::{Folder, html_files, relative};
 use crate::audit::markup::{Kind, kind};
 use crate::audit::static_audit::excludes;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Code {
+    Nothing,
+    Read,
+    Unseen,
+}
+
 #[derive(Debug)]
 pub(crate) struct SitePage {
     pub(crate) page: Page,
@@ -29,9 +36,9 @@ pub(crate) struct SitePage {
     pub(crate) foreign: bool,
     pub(crate) scripts: Vec<Rc<Script>>,
     switchers: Vec<Rc<Script>>,
-    pub(crate) unseen_script: bool,
+    pub(crate) code: Code,
     switches: OnceCell<Option<Vec<Selector>>>,
-    aligned: OnceCell<Option<Vec<Selector>>>,
+    boxed: OnceCell<Option<Vec<Selector>>>,
     takes_classes: OnceCell<bool>,
     known: RefCell<HashMap<String, bool>>,
 }
@@ -174,9 +181,13 @@ impl Site {
                         .chain(loaded.bindings)
                         .collect(),
                     scripts: loaded.scripts,
-                    unseen_script: loaded.unseen,
+                    code: match (loaded.unseen, loaded.running) {
+                        (true, _) => Code::Unseen,
+                        (false, true) => Code::Read,
+                        (false, false) => Code::Nothing,
+                    },
                     switches: OnceCell::new(),
-                    aligned: OnceCell::new(),
+                    boxed: OnceCell::new(),
                     takes_classes: OnceCell::new(),
                     known: RefCell::default(),
                 });
@@ -443,9 +454,9 @@ impl SitePage {
             .is_none_or(|found| found.iter().any(|selector| selector.matches(element)))
     }
 
-    pub(crate) fn may_be_aligned(&self, element: &ElementRef<'_>) -> bool {
-        self.aligned
-            .get_or_init(|| self.page.styles.aligned_when(&|name| self.may_switch(name)))
+    pub(crate) fn may_be_a_box(&self, element: &ElementRef<'_>) -> bool {
+        self.boxed
+            .get_or_init(|| self.page.styles.boxed_when(&|name| self.may_switch(name)))
             .as_ref()
             .is_none_or(|found| found.iter().any(|selector| selector.matches(element)))
     }
@@ -454,12 +465,6 @@ impl SitePage {
         self.page
             .styles
             .sets_only_when(element, property, &|name| self.may_switch(name))
-    }
-
-    pub(crate) fn always_sets(&self, element: &ElementRef<'_>, property: &str) -> bool {
-        self.page
-            .styles
-            .sets_everywhere(element, property, &|name| self.may_switch(name))
     }
 
     pub(crate) fn names_in_scripts(&self, word: &str) -> bool {

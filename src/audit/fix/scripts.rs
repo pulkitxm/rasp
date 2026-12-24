@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::page::{Page, attributes, has_scheme, local_target, runs_as_script};
-use super::runtime::{is_payload, lazy_chunks, loads_more, own_code};
+use super::runtime::{loads_more, own_code, pushed, read_payload};
 use crate::audit::discover::Folder;
 
 const ONLY_MEASURE: [&str; 13] = [
@@ -100,7 +100,10 @@ impl Script {
 
     fn loads_from_elsewhere(&self) -> bool {
         static SOURCES: OnceLock<Option<Regex>> = OnceLock::new();
+        static OWN: OnceLock<Option<Regex>> = OnceLock::new();
         self.text.contains("getScript(")
+            || pattern(&OWN, r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]"#)
+                .is_none_or(|own| own.is_match(&self.text))
             || (["\"script\"", "'script'", "`script`"]
                 .iter()
                 .any(|name| self.text.contains(name))
@@ -237,6 +240,7 @@ pub(super) struct Scripts {
 pub(super) struct Loaded {
     pub(super) scripts: Vec<Rc<Script>>,
     pub(super) unseen: bool,
+    pub(super) running: bool,
     pub(super) bindings: Option<Rc<Script>>,
 }
 
@@ -295,8 +299,64 @@ impl Scripts {
         }
     }
 
+    fn also(&mut self, file: Option<PathBuf>, found: &mut Loaded) {
+        match file.and_then(|file| self.read(&file)) {
+            Some(script) => {
+                found.running = true;
+                if !found.scripts.iter().any(|known| Rc::ptr_eq(known, &script)) {
+                    found.scripts.push(script);
+                }
+            }
+            None => found.unseen = true,
+        }
+    }
+
+    fn preloaded(&mut self, folder: &Folder, path: &Path, page: &Page, found: &mut Loaded) {
+        for link in page.named("link") {
+            let href = link.attr("href").unwrap_or_default();
+            let script = link
+                .attr("as")
+                .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("script"));
+            if script && !only_measures(href) {
+                self.also(page.local(folder, path, href), found);
+            }
+        }
+    }
+
+    fn of_next(
+        &mut self,
+        folder: &Folder,
+        path: &Path,
+        page: &Page,
+        payload: &str,
+        found: &mut Loaded,
+    ) {
+        let addresses = |name: &'static str, attribute: &'static str| {
+            page.named(name)
+                .filter_map(move |element| element.attr(attribute))
+                .filter(|address| address.contains("/_next/static/"))
+        };
+        let Some((base, _)) = addresses("script", "src").find_map(|src| src.split_once("static/"))
+        else {
+            return;
+        };
+        let payload = read_payload(payload);
+        found.unseen |= payload.holds_code;
+        for file in &payload.files {
+            if file.contains(".css") {
+                found.unseen |= !addresses("link", "href").any(|href| href.contains(file.as_str()));
+            } else {
+                self.also(page.local(folder, path, &format!("{base}{file}")), found);
+            }
+        }
+        found.unseen |= found.scripts.iter().any(|script| {
+            loads_more(script) || script.contains("__next_s") && script.contains("push([\"")
+        });
+    }
+
     pub(super) fn of(&mut self, folder: &Folder, path: &Path, page: &Page) -> Loaded {
         let mut found = Loaded::default();
+        let mut payload = String::new();
         for element in page.named("script") {
             let module = element
                 .attr("type")
@@ -314,7 +374,8 @@ impl Scripts {
                 (script, file)
             } else {
                 let text = element.text().collect::<String>();
-                if is_payload(&text) {
+                if let Some(data) = pushed(&text) {
+                    payload.push_str(&data);
                     continue;
                 }
                 (Rc::new(Script::new(text)), path.to_path_buf())
@@ -324,29 +385,13 @@ impl Scripts {
                 .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("importmap"));
             found.unseen |= maps;
             if module || runs_as_script(&element) {
+                found.running = true;
                 self.follow(folder, (&from, &script, module), &mut found);
             }
             found.scripts.push(script);
         }
-        let lazy = page
-            .named("script")
-            .filter_map(|element| page.local(folder, path, element.attr("src")?))
-            .find(|file| file.to_string_lossy().contains("_next"));
-        if let Some(file) = lazy
-            && found.scripts.iter().any(|script| loads_more(script))
-        {
-            for chunk in lazy_chunks(&file) {
-                match self.read(&chunk) {
-                    Some(script)
-                        if !found.scripts.iter().any(|known| Rc::ptr_eq(known, &script)) =>
-                    {
-                        found.scripts.push(script);
-                    }
-                    Some(_) => {}
-                    None => found.unseen = true,
-                }
-            }
-        }
+        self.preloaded(folder, path, page, &mut found);
+        self.of_next(folder, path, page, &payload, &mut found);
         let handlers: String = page
             .elements()
             .flat_map(|element| {
@@ -357,6 +402,7 @@ impl Scripts {
             })
             .collect();
         if !handlers.is_empty() {
+            found.running = true;
             found.scripts.push(Rc::new(Script::new(handlers)));
         }
         let bindings: String = page
@@ -374,6 +420,7 @@ impl Scripts {
             })
             .collect();
         if !bindings.is_empty() {
+            found.running = true;
             found.bindings = Some(Rc::new(Script::new(bindings)));
         }
         found.unseen |= found
