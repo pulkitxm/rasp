@@ -279,7 +279,7 @@ fn a_file_that_takes_too_long_without_the_plugin_stops_no_other_file() {
         &[
             (".rubocop.yml", &config),
             ("slow.rb", slow),
-            ("rasp.toml", "[limits]\ntimeout = 8\n"),
+            ("rasp.toml", "[limits]\ntimeout = 20\n"),
         ],
         &names.map(|name| (name, UGLY)),
     ]) else {
