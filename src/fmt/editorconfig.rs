@@ -87,33 +87,72 @@ pub(super) fn properties<'a>(
 }
 
 pub(crate) fn turns_ktlint_off(path: &Path) -> bool {
-    let Ok(path) = std::path::absolute(path) else {
-        return false;
-    };
+    std::path::absolute(path)
+        .ok()
+        .and_then(|path| is_without_ktlint(&path))
+        .unwrap_or(false)
+}
+
+fn is_without_ktlint(path: &Path) -> Option<bool> {
     let mut configs = Vec::new();
-    for config in path
-        .ancestors()
-        .skip(1)
-        .filter_map(|dir| EditorConfig::read(&dir.join(".editorconfig")))
-    {
+    for dir in path.ancestors().skip(1) {
+        let text = match std::fs::read(dir.join(".editorconfig")) {
+            Ok(bytes) => String::from_utf8(bytes).ok()?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let relative = crate::slash::path(path.strip_prefix(dir).ok()?);
+        if !text.lines().all(|line| reads_alike(line, &relative)) {
+            return None;
+        }
+        let config = EditorConfig::parse(text, dir)?;
         let is_last = config.root;
         configs.push(config);
         if is_last {
             break;
         }
     }
-    let found = properties(&path, configs.iter().rev());
-    let is = |key: &str, state: &str| {
+    let found = properties(path, configs.iter().rev());
+    let is_off = |key: &str| {
         found
             .get(key)
-            .is_some_and(|value| value.eq_ignore_ascii_case(state))
+            .is_some_and(|value| value.eq_ignore_ascii_case("disabled"))
     };
-    ["ktlint", "ktlint_standard"]
-        .iter()
-        .any(|key| is(key, "disabled"))
-        && !found
-            .keys()
-            .any(|key| key.starts_with("ktlint") && is(key, "enabled"))
+    let is_rule = |key: &str| {
+        ["ktlint", "ktlint_standard", "ktlint_experimental"].contains(&key)
+            || key.starts_with("ktlint_standard_")
+            || key.starts_with("ktlint_experimental_")
+    };
+    let is_on = |key: &str| {
+        (is_rule(key) && !is_off(key))
+            || (key.starts_with("ktlint")
+                && found
+                    .get(key)
+                    .is_some_and(|value| value.eq_ignore_ascii_case("enabled")))
+    };
+    Some((is_off("ktlint") || is_off("ktlint_standard")) && !found.keys().any(|key| is_on(key)))
+}
+
+fn reads_alike(line: &str, path: &str) -> bool {
+    let line = line.trim_matches(' ');
+    if line.is_empty() || line.starts_with(['#', ';']) {
+        return true;
+    }
+    if line.contains(char::is_control) || line.contains(['#', ';']) {
+        return false;
+    }
+    let Some(header) = line.strip_prefix('[') else {
+        return line.contains('=');
+    };
+    let Some(glob) = header.strip_suffix(']') else {
+        return false;
+    };
+    let is_match = |glob: &str| matcher(glob).is_some_and(|files| files.is_match(path));
+    !glob.contains(['[', ']', '\\', '!'])
+        && !glob.contains("..")
+        && !glob.contains("//")
+        && is_match(glob) == is_match(&glob.replace("**/", "**/*/"))
 }
 
 #[expect(

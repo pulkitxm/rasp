@@ -837,6 +837,34 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
         (
             "lint",
             ".rubocop.yml",
+            "A: &b\n  Exclude: []\nAllCops:\n  <<: *b\n",
+            "tmp/x.rb",
+            "x=1\n",
+        ),
+        (
+            "fmt",
+            ".editorconfig",
+            "root = true\n\n[**/gen/**]\nktlint = disabled\n",
+            "gen/a.kt",
+            "val a=1\n",
+        ),
+        (
+            "lint",
+            ".editorconfig",
+            "root = true\n\n[*.kt]\nktlint_standard = disabled\nktlint_standard_indent = enabled ; a\n",
+            "a.kt",
+            "val a=1\n",
+        ),
+        (
+            "lint",
+            "Cargo.toml",
+            "[package] # {{a}}\nname = \n",
+            "src/lib.rs",
+            "pub fn a() {}\n",
+        ),
+        (
+            "lint",
+            ".rubocop.yml",
             "inherit_from: base.yml\n",
             "tmp/x.rb",
             "x=1\n",
@@ -1031,6 +1059,69 @@ fn a_marker_is_read_from_the_text_on_stdin() {
     let ran = project.piped(&["fmt", "--stdin-filepath", "plain.rs"], marked);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
     assert_eq!(ran.stdout, marked);
+}
+
+#[test]
+fn an_editorconfig_that_cannot_be_read_turns_nothing_off() {
+    for inner in [
+        "root = true\n[*.kt]\nmax_line_length 100\n",
+        "root = true # stop\n",
+        "root: true\n",
+    ] {
+        let project = Bare::new(&[
+            (
+                ".editorconfig",
+                "root = true\n\n[*.kt]\nktlint = disabled\n",
+            ),
+            ("s/.editorconfig", inner),
+            ("s/a.kt", "val a=1\n"),
+        ]);
+        let ran = project.rasp(&["lint"]);
+        assert_eq!(ran.code, Some(2), "{inner}: {}", ran.both());
+    }
+}
+
+#[test]
+fn ruby_is_left_out_only_by_the_config_that_rubocop_reads() {
+    let project = Bare::new(&[
+        (".rubocop.yml", "AllCops:\n  Exclude: []\n"),
+        ("above/.git/HEAD", "ref: refs/heads/main\n"),
+        ("above/tmp/x.rb", "x=1\n"),
+        ("a[1]/.git/HEAD", "ref: refs/heads/main\n"),
+        ("a[1]/gen/x.rb", "x=1\n"),
+        ("app/rasp.toml", ""),
+        ("app/Gemfile", ""),
+        ("app/x.rb", "x=1\n"),
+    ]);
+    let ran = project.rasp(&["lint", "above/tmp/x.rb"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    project.write(
+        ".rubocop.yml",
+        "AllCops:\n  Exclude:\n    - app/**/*\n    - \"**/gen/*\"\n",
+    );
+    for file in ["app/x.rb", "a[1]/gen/x.rb"] {
+        let ran = Ran::new(
+            &project
+                .command(&["lint", file.rsplit_once('/').unwrap().1])
+                .current_dir(project.root.join(file).parent().unwrap())
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(ran.code, Some(2), "{file}: {}", ran.both());
+    }
+}
+
+#[test]
+fn a_go_mod_alone_needs_go() {
+    let project = Bare::new(&[("go.mod", "module example.com/a\n\nrequire (\n")]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(
+        ran.both()
+            .contains("Go is not installed, so go vet did not lint 1 file;"),
+        "{}",
+        ran.both()
+    );
 }
 
 #[test]

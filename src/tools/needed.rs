@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use regex::Regex;
 use serde_yaml_ng::Value;
 
 use super::{Formatter, Linter, dart, project_formatter, ruby, rust, swift, take_unusable};
@@ -60,65 +59,89 @@ pub(super) fn to_lint(
 }
 
 pub(super) fn is_left_alone(formatter: Formatter, path: &Path, text: Option<&str>) -> bool {
-    let starts_with = |wanted: &str, before: &[&str]| {
+    let is_marked = |has_marker: fn(&str) -> bool| {
         text.map_or_else(
-            || crate::engine::read_text(path).is_ok_and(|text| opens_with(&text, wanted, before)),
-            |text| opens_with(text, wanted, before),
+            || std::fs::read_to_string(path).is_ok_and(|text| has_marker(&text)),
+            has_marker,
         )
     };
     match formatter {
         Formatter::Ktlint => turns_ktlint_off(path) || !project_formatter::formats_kotlin(path),
-        Formatter::SwiftFormat => {
-            swift::leaves_alone(path) || starts_with("// swift-format-ignore-file", &["//"])
-        }
-        Formatter::Rustfmt => {
-            rust::leaves_alone(path) || starts_with("#![rustfmt::skip]", &["//", "#!"])
-        }
+        Formatter::SwiftFormat => swift::leaves_alone(path) || is_marked(swift_ignores),
+        Formatter::Rustfmt => rust::leaves_alone(path) || is_marked(rustfmt_skips),
         Formatter::Rubocop => rubocop_leaves_out(path, None),
         _ => false,
     }
 }
 
-fn opens_with(text: &str, wanted: &str, before: &[&str]) -> bool {
-    text.trim_start_matches('\u{feff}')
-        .lines()
-        .take_while(|line| {
-            line.trim().is_empty() || before.iter().any(|sign| line.starts_with(sign))
-        })
-        .any(|line| line.trim_end() == wanted)
+fn swift_ignores(text: &str) -> bool {
+    let mut lines = text.lines();
+    let is_marked = lines
+        .by_ref()
+        .take_while(|line| line.is_empty() || line.starts_with("//"))
+        .any(|line| line == "// swift-format-ignore-file");
+    is_marked && lines.any(|line| !line.trim().is_empty())
+}
+
+fn rustfmt_skips(text: &str) -> bool {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let is_plain = |line: &str| {
+        let is_attribute = line.starts_with("#![")
+            && line.ends_with(']')
+            && !line.contains('"')
+            && !line.contains("/*");
+        let is_comment = line.starts_with("//") && !line.starts_with("///");
+        line.is_empty() || is_attribute || is_comment
+    };
+    text.lines()
+        .map(str::trim_end)
+        .enumerate()
+        .take_while(|(at, line)| is_plain(line) || (*at == 0 && line.starts_with("#!/")))
+        .any(|(_, line)| line == "#![rustfmt::skip]")
 }
 
 fn rubocop_leaves_out(path: &Path, root: Option<&Path>) -> bool {
-    let Ok(path) = std::path::absolute(path) else {
+    let Some(path) = std::path::absolute(path).ok().filter(|path| {
+        !path
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+    }) else {
         return false;
     };
+    let root = root.and_then(|root| std::path::absolute(root).ok());
     let mut configs = ruby::config_folders(&path);
     let config = configs.next();
-    if configs.next().is_some()
-        || ruby::has_other_settings(&path)
-        || (config.is_none() && ruby::has_user_config())
-    {
-        return false;
-    }
-    if let (Some(config), Some(root)) = (config, root)
-        && !ruby::has_gemfile(config)
-        && !std::path::absolute(root).is_ok_and(|root| root.starts_with(config))
-    {
-        return false;
-    }
-    let Some(rel) = config
-        .or(root)
-        .and_then(|dir| path.strip_prefix(dir).ok())
-        .map(crate::slash::path)
-    else {
+    let is_run_elsewhere = match (config, &root) {
+        (Some(config), Some(root)) => config != root && !ruby::has_gemfile(config),
+        (Some(_), None) => false,
+        (None, _) => ruby::has_user_config(),
+    };
+    let Some(dir) = config.or(root.as_deref()) else {
         return false;
     };
-    excludes(config).iter().any(|(literal, glob)| {
-        *literal == rel || glob.as_ref().is_some_and(|glob| glob.is_match(&rel))
-    })
+    let has_project_inside = path
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| *folder != dir)
+        .any(ruby::has_gemfile);
+    if configs.next().is_some()
+        || is_run_elsewhere
+        || has_project_inside
+        || ruby::has_other_settings(&path)
+        || crate::slash::path(dir).contains(GLOB_SIGNS)
+        || crate::slash::path(dir).contains(['*', '?'])
+    {
+        return false;
+    }
+    let Ok(rel) = path.strip_prefix(dir).map(crate::slash::path) else {
+        return false;
+    };
+    excludes(config)
+        .iter()
+        .any(|pattern| ruby_glob(pattern, &rel))
 }
 
-type Excludes = Arc<[(String, Option<Regex>)]>;
+type Excludes = Arc<[String]>;
 
 fn excludes(config: Option<&Path>) -> Excludes {
     static KNOWN: LazyLock<Mutex<HashMap<Option<String>, Excludes>>> =
@@ -136,13 +159,7 @@ fn excludes(config: Option<&Path>) -> Excludes {
         .as_deref()
         .map_or_else(|| Some(by_default()), listed)
         .unwrap_or_default()
-        .into_iter()
-        .map(|pattern| {
-            let pattern = pattern.strip_prefix("./").unwrap_or(&pattern).to_owned();
-            let glob = ruby_glob(&pattern);
-            (pattern, glob)
-        })
-        .collect();
+        .into();
     drop(known.insert(text, Arc::clone(&excludes)));
     excludes
 }
@@ -152,7 +169,7 @@ fn by_default() -> Vec<String> {
 }
 
 fn listed(text: &str) -> Option<Vec<String>> {
-    if text.contains("<%") {
+    if text.contains("<%") || text.contains("<<") {
         return None;
     }
     let config: Value = serde_yaml_ng::from_str(text).ok()?;
@@ -172,37 +189,56 @@ fn listed(text: &str) -> Option<Vec<String>> {
     )
 }
 
-fn ruby_glob(pattern: &str) -> Option<Regex> {
-    if pattern.contains(['[', '\\', '{', '}']) {
-        return None;
+const GLOB_SIGNS: [char; 5] = ['[', ']', '{', '}', '\\'];
+
+fn ruby_glob(pattern: &str, path: &str) -> bool {
+    let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
+    if pattern == path {
+        return true;
     }
-    let mut regex = String::from("^");
-    let mut parts = pattern.split('/').peekable();
-    while let Some(part) = parts.next() {
-        if part == "**" && parts.peek().is_some() {
-            regex.push_str("(?:[^/.][^/]*/)*");
-            continue;
+    if pattern.contains(GLOB_SIGNS) {
+        return false;
+    }
+    let mut parts: Vec<&str> = pattern.split('/').collect();
+    parts.dedup_by(|next, part| *next == "**" && *part == "**");
+    let names: Vec<&str> = path.split('/').collect();
+    parts_match(&parts, &names)
+}
+
+fn parts_match(parts: &[&str], names: &[&str]) -> bool {
+    let (Some((part, more)), Some((name, below))) = (parts.split_first(), names.split_first())
+    else {
+        return parts.is_empty() && names.is_empty();
+    };
+    if *part == "**" && !more.is_empty() {
+        return parts_match(more, names) || (!name.starts_with('.') && parts_match(parts, below));
+    }
+    let is_hidden = name.starts_with('.') && part.starts_with(['*', '?']);
+    !is_hidden && part_matches(part, name) && parts_match(more, below)
+}
+
+fn part_matches(part: &str, name: &str) -> bool {
+    let mut signs = part.chars();
+    let mut letters = name.chars();
+    match signs.next() {
+        None => name.is_empty(),
+        Some('*') => {
+            let more = signs.as_str().trim_start_matches('*');
+            part_matches(more, name)
+                || (letters.next().is_some() && part_matches(part, letters.as_str()))
         }
-        for (at, char) in part.char_indices() {
-            match (char, at) {
-                ('*', 0) => regex.push_str("(?:[^/.][^/]*)?"),
-                ('*', _) => regex.push_str("[^/]*"),
-                ('?', 0) => regex.push_str("[^/.]"),
-                ('?', _) => regex.push_str("[^/]"),
-                _ => regex.push_str(&regex::escape(char.encode_utf8(&mut [0; 4]))),
-            }
-        }
-        if parts.peek().is_some() {
-            regex.push('/');
+        Some(sign) => {
+            letters
+                .next()
+                .is_some_and(|letter| sign == '?' || sign == letter)
+                && part_matches(signs.as_str(), letters.as_str())
         }
     }
-    regex.push('$');
-    Regex::new(&regex).ok()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{by_default, listed, opens_with, ruby_glob};
+    use super::{by_default, listed, ruby_glob, rustfmt_skips, swift_ignores};
 
     #[test]
     fn the_defaults_of_rubocop_hold_only_while_nothing_can_replace_them() {
@@ -213,6 +249,7 @@ mod tests {
             "inherit_gem:\n  a: b.yml\n",
             "AllCops:\n  Exclude: <%= paths %>\n",
             "AllCops:\n  Exclude: a.rb\n",
+            "A: &b\n  Exclude: []\nAllCops:\n  <<: *b\n",
             "AllCops: [\n",
         ] {
             assert_eq!(listed(unknown), None, "{unknown}");
@@ -225,19 +262,35 @@ mod tests {
 
     #[test]
     fn a_marker_counts_only_before_the_first_code() {
-        let marker = "#![rustfmt::skip]";
-        let before = ["//", "#!"];
         for (text, wanted) in [
             ("#![rustfmt::skip]\n", true),
             (
                 "\u{feff}// a\r\n\r\n#![allow(dead_code)]\r\n#![rustfmt::skip]\r\n",
                 true,
             ),
+            ("#!/usr/bin/env a\n#![rustfmt::skip]\n", true),
             ("fn a() {}\n#![rustfmt::skip]\n", false),
             ("/*\n#![rustfmt::skip]\n*/\n", false),
+            ("#![doc = \"\n#![rustfmt::skip]\n\"]\n", false),
+            ("#![allow(a)] /*\n#![rustfmt::skip]\n*/\n", false),
+            ("/// a\n#![rustfmt::skip]\n", false),
             (" #![rustfmt::skip]\n", false),
         ] {
-            assert_eq!(opens_with(text, marker, &before), wanted, "{text}");
+            assert_eq!(rustfmt_skips(text), wanted, "{text}");
+        }
+        for (text, wanted) in [
+            ("// swift-format-ignore-file\nlet a=1\n", true),
+            (
+                "// a\r\n\r\n// swift-format-ignore-file\r\nlet a=1\r\n",
+                true,
+            ),
+            ("\u{feff}// swift-format-ignore-file\nlet a=1\n", false),
+            ("// swift-format-ignore-file \nlet a=1\n", false),
+            ("// swift-format-ignore-file: A\nlet a=1\n", false),
+            ("let a=1\n// swift-format-ignore-file\nlet b=1\n", false),
+            ("\n// swift-format-ignore-file\n\n", false),
+        ] {
+            assert_eq!(swift_ignores(text), wanted, "{text}");
         }
     }
 
@@ -245,17 +298,23 @@ mod tests {
     fn a_ruby_glob_matches_what_rubocop_leaves_out() {
         for (pattern, path, wanted) in [
             ("db/schema.rb", "db/schema.rb", true),
-            ("db/**/*", "db/a/b.rb", true),
+            ("./db/**/*", "db/a/b.rb", true),
             ("gen/**/*", "gen/b.rb", true),
             ("**/gen/*.rb", "a/b/gen/c.rb", true),
             ("**/gen/*.rb", "gen/c.rb", true),
+            ("**/**/c.rb", "a/b/gen/c.rb", true),
             ("bin/*", "bin/rails", true),
             ("a?.rb", "ab.rb", true),
+            ("*a*.rb", "xay.rb", true),
             ("db/**", "db/schema.rb", true),
             ("db/**", "db/migrate/x.rb", false),
             ("**/*", ".x.rb", false),
             ("**/*", ".a/x.rb", false),
             ("**/*", "a/.x.rb", false),
+            ("**", ".x.rb", false),
+            ("*.rb", ".x.rb", false),
+            ("**gen/x.rb", ".gen/x.rb", false),
+            ("*.*/**.rb", ".gen/a.rb", false),
             ("?x.rb", ".x.rb", false),
             ("gen/*", "gen/a/b.rb", false),
             ("a.rb", "axrb", false),
@@ -263,8 +322,7 @@ mod tests {
             ("a/**b/c", "a/x/b/c", false),
             ("{a,b}.rb", "a.rb", false),
         ] {
-            let matched = ruby_glob(pattern).is_some_and(|glob| glob.is_match(path));
-            assert_eq!(matched, wanted, "{pattern} on {path}");
+            assert_eq!(ruby_glob(pattern, path), wanted, "{pattern} on {path}");
         }
     }
 }

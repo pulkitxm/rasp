@@ -221,7 +221,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                 outside_workspace: AtomicBool::new(false),
             };
             lint_module(&module, root, &sources, manifest, &mut linted);
-        } else if !sources.is_empty() || has_go_files(&dir) {
+        } else {
             vet_without_types(root, &sources, &mut linted);
             without_go.extend(sources.iter().map(|file| (*file).clone()));
             without_go.extend(manifest);
@@ -248,24 +248,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
 
 fn skip(root: &Path, file: &Path, reason: &str) -> Skipped {
     Skipped::new(&crate::engine::relative(root, file), reason)
-}
-
-fn has_go_files(dir: &Path) -> bool {
-    super::paths(&[dir.to_path_buf()], |builder| {
-        _ = builder.standard_filters(false).filter_entry(|entry| {
-            let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
-            entry.depth() == 0
-                || !is_dir
-                || !(entry.file_name().to_str().is_some_and(|name| {
-                    name.starts_with(['.', '_']) || matches!(name, "testdata" | "vendor")
-                }) || entry.path().join("go.mod").is_file())
-        });
-    })
-    .any(|file| {
-        file.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(is_go)
-    })
 }
 
 fn vet_without_types(root: &Path, sources: &[&PathBuf], linted: &mut Linted) {

@@ -1064,7 +1064,7 @@ pub(super) fn in_template(file: &Path) -> bool {
         .and_then(|manifest| crate::engine::read_text(manifest).ok())
         .is_some_and(|text| {
             toml::from_str::<toml::Table>(&text).map_or_else(
-                |_| is_template(&text),
+                |error| is_template(&error.to_string()),
                 |table| {
                     let name = table.get("package").and_then(|package| package.get("name"));
                     name.and_then(toml::Value::as_str).is_some_and(is_template)

@@ -153,12 +153,7 @@ fn nearest_folder(path: &Path, wanted: impl Fn(&Path) -> bool) -> Option<&Path> 
 }
 
 pub(super) fn config_folders(path: &Path) -> impl Iterator<Item = &Path> {
-    std::iter::successors(nearest_folder(path, |dir| holds(dir, &CONFIGS)), |dir| {
-        if dir.join(".git").exists() {
-            return None;
-        }
-        nearest_folder(dir, |dir| holds(dir, &CONFIGS))
-    })
+    path.ancestors().skip(1).filter(|dir| holds(dir, &CONFIGS))
 }
 
 pub(super) fn has_other_settings(path: &Path) -> bool {

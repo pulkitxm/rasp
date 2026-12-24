@@ -181,6 +181,9 @@ impl Absent {
     }
 
     pub(super) fn go(files: Vec<PathBuf>) -> Self {
+        if files.iter().all(|file| file.ends_with("go.mod")) {
+            return Self::new(&GO, files);
+        }
         Self {
             done: "only ran the checks that need no types on",
             skipped_as: "only partly linted without Go".to_owned(),
