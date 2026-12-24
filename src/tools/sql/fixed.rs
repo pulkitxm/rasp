@@ -428,7 +428,11 @@ impl Setup {
         let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
         if config::is_guess(&self.config)
             && let Some(tree) = &parsed.tree
-            && let Some(misread) = dialect::misread(self.config.dialect_kind(), tree)
+            && let Some(misread) = dialect::misread(
+                self.config.dialect_kind(),
+                tree,
+                config::only_the_parser_chose(&self.config),
+            )
         {
             let error = SQLParseError {
                 description: misread.to_owned(),

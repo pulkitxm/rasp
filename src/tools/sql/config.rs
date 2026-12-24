@@ -12,6 +12,7 @@ use sqruff_lib_core::dialects::syntax::SyntaxKind;
 pub(super) type Settings = HashMap<String, Value>;
 
 const GUESS: &str = "rasp_chose_the_dialect";
+const ONLY_PARSED: &str = "rasp_only_parsed_the_dialect";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
 const MISFIRES_IN_ORACLE: &str = "RF01";
 
@@ -70,6 +71,20 @@ pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Se
         drop(core.insert(GUESS.to_owned(), Value::Bool(true)));
     }
     settings
+}
+
+pub(super) fn guess(settings: Settings, choice: &super::dialect::Choice) -> Settings {
+    let mut settings = choose_dialect(settings, choice.dialect);
+    if choice.only_the_parser_chose
+        && let Some(Value::Map(core)) = settings.get_mut("core")
+    {
+        drop(core.insert(ONLY_PARSED.to_owned(), Value::Bool(true)));
+    }
+    settings
+}
+
+pub(super) fn only_the_parser_chose(config: &FluffConfig) -> bool {
+    core(&config.raw, ONLY_PARSED).is_some()
 }
 
 pub(super) fn is_guess(config: &FluffConfig) -> bool {

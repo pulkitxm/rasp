@@ -2082,3 +2082,139 @@ fn the_rows_of_a_rule_are_known() {
     assert_eq!(said.matches("RF01").count(), 1, "{said}");
     assert!(said.contains("b.sql"), "{said}");
 }
+
+fn unread(root: &Path) -> Vec<String> {
+    let said = stderr(&rasp(root, &["lint", "."]));
+    let lines = said.lines().filter(|line| line.contains("could not lint "));
+    lines.map(str::to_owned).collect()
+}
+
+fn note(root: &Path) -> String {
+    let said = stderr(&rasp(root, &["lint", "."]));
+    let line = said.lines().find(|line| line.starts_with("note: no SQL"));
+    line.unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
+    let slips = [
+        "INSERT INTO t (a, b) VALUES\n(1, 'ann'),\n(2 'bob');\n",
+        "INSERT INTO t (a, b) VALUES\n(1, 'ann',),\n(2, 'bob');\n",
+        "INSERT INTO t (a) VALUES ('ann')\nINSERT INTO t (a) VALUES ('bob')\n",
+        "INSERT INTO t (a) VALUES ('ann')@@\nINSERT INTO t (a) VALUES ('bob')@@\n",
+        "SELECT a FROM t WHERE a IN (1 2);\n",
+        "INSERT INTO t (a, b) VALUES ('bob' 2);\n",
+        "INSERT INTO t (a, b) VALUES (1 NULL);\n",
+        "FROM t;\n",
+        "FROM t WHERE a = 1;\n",
+        "CREATE TABLE t (a int, b int,);\n",
+        "CREATE TABLE t AS SELECT FROM u;\n",
+        "UPDATE t SET a = FROM t INNER JOIN u ON t.a = u.a;\n",
+        "UPDATE t SET a = 2 WHERE a = 1\n\nSELECT b FROM u;\n",
+        "DELETE FROM t WHERE a = 1\n\nSELECT b FROM u;\n",
+        "ALTER TABLE t ADD COLUMN a int\nALTER TABLE t ADD COLUMN b int;\n",
+        "app.set_config('search_path', '', false);\n",
+        "SELECT 10 // 3 AS x, 'see\nFROM   t   // x' AS z;\n",
+        "CREATE TABLE a (x int)\nCREATE INDEX i ON a (x);\n",
+        "CREATE TABLE a (x int)\nUPDATE a SET x = 1;\n",
+        "CREATE TABLE a (x int) this is garbage (y);\n",
+        "BEGIN\nUPDATE t SET a = 1;\nCOMMIT;\n",
+        "SET a = 1\nSELECT b FROM t;\n",
+        "GRANT lookup ON a TO b;\n",
+        "INSERT INTO t (a, b) VALUES\n('ann' 31),\n('bob', 12);\n",
+        "SELECT a FROM t WHERE b IN ('x' 'y', 'z');\n",
+        "SELECT 'a' 1 FROM t;\n",
+        "CREATE TABLE t (\n  id integer,\n  name text\n  primary key (id)\n);\n",
+        "CREATE TABLE t (\n  id int,\n  enabled\n);\n",
+        "CREATE TABLE t (a int REFERENCES u (id) DELETE CASCADE);\n",
+        "SELECT 1;\n/* open\nCREATE TABLE a (;\n",
+        "INSERT INTO t;\n",
+        "INSERT INTO t FORMAT;\n",
+        "SELECT a, count(*) FROM t GROUP BY a,;\n",
+        "SELECT a FROM t WHERE a =! 1;\n",
+        "ALTER TABLE t DROP CONSTRAINT c;\nGRANT lookup ON a TO b;\n",
+        "ALTER TABLE t DROP CONSTRAINT c\nSELECT b FROM u;\n",
+        "CREATE TABLE t (a int DEFAULT (1))\nDROP TABLE u;\n",
+        "CREATE TABLE t (a int DEFAULT (1))\nthese words are no sql;\n",
+        "SET a := 1\nthese words are no sql;\n",
+        "BEGIN;\nALTER TABLE t DROP CONSTRAINT c\nCOMMIT;\n",
+        "ALTER TABLE t DROP CONSTRAINT c\r\nDELETE FROM u;\r\n",
+        "VACUUM t\nROLLBACK;\n",
+        "CALL p(1)\nDELETE FROM u;\n",
+        "UPDATE t SET a = 1 RETURNING a\nSELECT b FROM u;\n",
+        "INSERT INTO t (a) VALUES (1) RETURNING id\nWITH q AS (SELECT 1) SELECT a FROM q;\n",
+        "CREATE TABLE t (\n  id int,\n  call text\n  primary key (id)\n);\n",
+        "GRANT lookup ON call TO b;\n",
+        "INSERT INTO call FORMAT;\n",
+        "app.regexp('search_path', '', false);\n",
+        "SELECT a FROM t WHERE b =! 'x \\' call ';\n",
+        "start here\nSELECT a FROM t;\n",
+        "@me please review\n",
+        "@me please review a/b\n",
+        "SET a = ''\n\nSELECT a FROM t WHERE b REGEXP 'x';\n",
+        "BEGIN\nUPDATE t SET a = 1 WHERE b REGEXP 'x';\nCOMMIT;\n",
+        "CREATE TABLE t (a int DEFAULT (1))\nCREATE INDEX i ON t (a);\n",
+    ];
+    let names: Vec<_> = (0..slips.len()).map(|at| format!("{at}/a.sql")).collect();
+    let files: Vec<_> = names.iter().map(String::as_str).zip(slips).collect();
+    let dir = project(&files);
+    let found = unread(dir.path());
+    for (name, text) in files {
+        assert!(
+            found.iter().any(|line| line.contains(name)),
+            "{text}{found:#?}"
+        );
+    }
+}
+
+#[test]
+fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
+    let texts = [
+        "INSERT INTO t (a) VALUES (1), (-2);\nALTER TABLE t DROP CONSTRAINT c;\n",
+        "ALTER SYSTEM SET ob_vector_memory_limit_percentage = 30;\n",
+        "SELECT 'a' 'b', -1, 2 FROM t;\nALTER TABLE t DROP CONSTRAINT c;\nSELECT 1",
+        "ALTER TABLE t DROP CONSTRAINT c;;\n\n-- \\ is no command\nSELECT a FROM t;\n",
+        "SELECT TRANSFORM (a, b) USING 'cat' AS (x, y) FROM t;\n",
+        "\u{feff}ALTER TABLE t DROP CONSTRAINT c;\n",
+        "SELECT a FROM t WHERE b REGEXP 'x';\n",
+        "SELECT a FROM t WHERE b > cast(c AS date) + INTERVAL 30 days;\n",
+        "CREATE MATERIALIZED VIEW v AS SELECT a FROM t;\nMERGE INTO t USING u ON t.a = u.a\nWHEN MATCHED THEN\n  UPDATE SET b = u.b\nWHEN NOT MATCHED THEN\n  INSERT (a) VALUES (u.a);\n",
+        "WITH q AS (\n  INSERT INTO t (a) VALUES (1) RETURNING a\n)\nSELECT a FROM q;\n",
+        "SELECT a FROM t\nFOR\nUPDATE;\n",
+        "CREATE SYNONYM s FOR t\n/\n",
+        "CREATE MATERIALIZED VIEW v AS SELECT a FROM t;\n/\n",
+        "SELECT a FROM t WHERE b = 'a\\' b' AND c REGEXP 'x';\n",
+        "ALTER TABLE t RENAME COLUMN a TO b;\n",
+        "ALTER TABLE t ALTER COLUMN a TYPE bigint;\n",
+        "ALTER TABLE t ALTER a TYPE bigint;\n",
+        "ALTER TABLE t DROP PRIMARY KEY;\n",
+        "COPY s.t FROM 'x.csv';\n",
+        "CREATE TEMP TABLE t (a int) ON COMMIT DROP;\n",
+        "TRUNCATE t RESTART IDENTITY CASCADE;\n",
+        "SELECT * EXCLUDE (a) FROM t;\n",
+        "ALTER TABLE t ADD COLUMN b INT DEFAULT 1 NULL, DROP CONSTRAINT c;\n",
+    ];
+    for text in texts {
+        let dir = project(&[("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+        assert!(note(dir.path()).contains("the first that can read them"));
+    }
+}
+
+#[test]
+fn a_division_of_duckdb_is_no_comment_of_snowflake() {
+    let text = "SELECT a // 2, 'x\n  // y' FROM t QUALIFY count(*) OVER (PARTITION BY b) = 1;\n";
+    let dir = project(&[("db/a.sql", text)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    assert!(note(dir.path()).contains("chose duckdb for 1 file"));
+}
+
+#[test]
+fn a_name_of_a_database_keeps_the_parser_from_choosing_another() {
+    let text = "SELECT a FROM t WHERE b REGEXP 'x';\n";
+    let dir = project(&[("postgres/a.sql", text), ("db/a.sql", text)]);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), 1);
+    assert!(found[0].contains("as postgres SQL"), "{found:?}");
+    assert!(note(dir.path()).contains("chose mysql for 1 file"));
+}

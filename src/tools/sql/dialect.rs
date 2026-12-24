@@ -12,6 +12,7 @@ use self::project::{Evidence, Rank};
 mod misread;
 mod names;
 mod project;
+mod proof;
 mod syntax;
 #[cfg(test)]
 mod tests;
@@ -49,12 +50,13 @@ const MANIFESTS: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Choice {
     pub(super) dialect: DialectKind,
+    pub(super) only_the_parser_chose: bool,
     why: String,
 }
 
 #[derive(Debug)]
 pub(super) struct Signs {
-    settled: bool,
+    names_a_database: bool,
     pub(super) choices: Vec<Choice>,
 }
 
@@ -146,6 +148,7 @@ pub(super) fn forget(file: &Path) {
 pub(super) fn remember_failure(file: &Path, first: Option<Choice>) {
     let first = first.unwrap_or_else(|| Choice {
         dialect: DialectKind::Ansi,
+        only_the_parser_chose: false,
         why: "nothing points to another".to_owned(),
     });
     drop(run().tried.insert(file.to_path_buf(), first));
@@ -324,6 +327,7 @@ impl Project {
         let source = source.filter(|source| !source.as_os_str().is_empty());
         Choice {
             dialect: evidence.dialect,
+            only_the_parser_chose: false,
             why: on_one_line(&crate::slash::path(source.unwrap_or(&evidence.source))),
         }
     }
@@ -399,26 +403,30 @@ fn place(file: &Path) -> (PathBuf, Project) {
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     let is_tried =
         |dialect: &DialectKind| signs.choices.iter().any(|sign| sign.dialect == *dialect);
+    let because = |only_the_parser_chose| {
+        move |dialect: &DialectKind| Choice {
+            dialect: *dialect,
+            only_the_parser_chose,
+            why: "the first that can read them".to_owned(),
+        }
+    };
     let kin = KIN
         .iter()
         .filter(move |kin| kin.iter().any(is_tried))
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
-    let common = COMMON.iter().filter(|_| !signs.settled);
-    kin.chain(common)
-        .copied()
-        .filter(move |dialect| !is_tried(dialect) && seen.insert(*dialect))
-        .map(|dialect| Choice {
-            dialect,
-            why: "the first that can read them".to_owned(),
-        })
+    let common = COMMON.iter().filter(|_| !signs.names_a_database);
+    kin.map(because(false))
+        .chain(common.map(because(true)))
+        .filter(move |choice| !is_tried(&choice.dialect) && seen.insert(choice.dialect))
 }
 
 pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let (file, project) = place(file);
     let of = |dialect, why: &str| Choice {
         dialect,
+        only_the_parser_chose: false,
         why: why.to_owned(),
     };
     let covering = RANKS
@@ -429,7 +437,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         let choice = project.because(evidence);
         if evidence.rank.settles() {
             return Signs {
-                settled: true,
+                names_a_database: true,
                 choices: vec![choice],
             };
         }
@@ -441,6 +449,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
             .into_iter()
             .map(|(dialect, name)| of(dialect, &format!("the name `{}`", on_one_line(&name)))),
     );
+    let names_a_database = !choices.is_empty();
     let (clear, others) = syntax::dialects(text);
     let syntax = |dialect| of(dialect, "their syntax");
     choices.extend(clear.map(syntax));
@@ -456,7 +465,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     choices.retain(|choice| seen.insert(choice.dialect));
     choices.truncate(MOST_TRIES);
     Signs {
-        settled: false,
+        names_a_database,
         choices,
     }
 }

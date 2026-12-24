@@ -117,7 +117,7 @@ fn read_in_a_dialect<T>(
         .take(MOST_OTHERS);
     let mut reasons = Vec::with_capacity(signs.choices.len());
     for choice in signs.choices.iter().cloned().chain(others) {
-        let settings = config::choose_dialect(settings.clone(), choice.dialect);
+        let settings = config::guess(settings.clone(), &choice);
         let Ok((result, failed)) = attempt(&settings) else {
             continue;
         };

@@ -2,7 +2,16 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
-pub(crate) fn misread(dialect: DialectKind, tree: &ErasedSegment) -> Option<&'static str> {
+use super::proof::is_of_a_database;
+
+pub(crate) fn misread(
+    dialect: DialectKind,
+    tree: &ErasedSegment,
+    only_the_parser_chose: bool,
+) -> Option<&'static str> {
+    if only_the_parser_chose && !is_of_a_database(tree) {
+        return Some("nothing in it shows a database that has such SQL");
+    }
     if splits_a_name(tree) {
         return Some("sqruff reads a name with a quote in it as two names");
     }
