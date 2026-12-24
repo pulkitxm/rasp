@@ -429,10 +429,13 @@ fn bracketed(before: &str, rest: &str) -> Option<usize> {
     {
         return None;
     }
-    let end = rest.find(']')?;
+    let end = rest.find([']', '\n'])?;
     let name = rest.get(1..end)?;
+    if !rest.get(end..)?.starts_with(']') {
+        return None;
+    }
     (name.starts_with(|first: char| first.is_alphabetic() || first == '_')
-        && !name.contains(['\'', '"', ',', '[', '\n', '(']))
+        && !name.contains(['\'', '"', ',', '[', '(']))
     .then_some(end + 1)
 }
 

@@ -229,7 +229,7 @@ pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     found.filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
 }
 
-fn config(path: &Path) -> Option<String> {
+pub(super) fn config(path: &Path) -> Option<String> {
     read(path, LARGEST_CONFIG)
 }
 

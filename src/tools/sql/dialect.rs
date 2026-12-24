@@ -5,6 +5,7 @@ use std::str::FromStr as _;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
@@ -181,7 +182,7 @@ pub(crate) fn take_note() -> Option<String> {
 
 fn counted(choices: BTreeMap<PathBuf, Choice>) -> String {
     let mut dialects: BTreeMap<DialectKind, BTreeMap<String, usize>> = BTreeMap::new();
-    for Choice { dialect, why } in choices.into_values() {
+    for Choice { dialect, why, .. } in choices.into_values() {
         *dialects.entry(dialect).or_default().entry(why).or_default() += 1;
     }
     let mut parts: Vec<_> = dialects
@@ -398,6 +399,40 @@ fn place(file: &Path) -> (PathBuf, Project) {
     let file = project::normal(dunce::simplified(&absolute));
     let project = Project::of(&file);
     (file, project)
+}
+
+const CONFIGS_ABOVE: [&str; 6] = [
+    ".sqruff",
+    ".sqlfluff",
+    "pyproject.toml",
+    "setup.cfg",
+    "tox.ini",
+    "pep8.ini",
+];
+
+pub(crate) fn signs_of(folder: &Path, files: &[String]) -> Option<String> {
+    let files: Vec<_> = files.iter().filter(|file| super::is_sql(file)).collect();
+    if files.is_empty() {
+        return None;
+    }
+    {
+        let mut run = run();
+        run.folders.clear();
+        run.sqlfluff.clear();
+    }
+    let (_, project) = place(&folder.join("a.sql"));
+    let above = dunce::simplified(folder).ancestors().skip(1);
+    let above = above
+        .take_while(|above| above.starts_with(&project.top))
+        .flat_map(|above| CONFIGS_ABOVE.map(|name| project::config(&above.join(name))));
+    let signs = files.par_iter().map(|name| {
+        let file = folder.join(name);
+        let set = of_sqlfluff(&file).map_err(|error| error.to_string());
+        let has_parameters = is_postgres_of_sqlc(&file);
+        format!("{name} {set:?} {has_parameters} {:?}\n", choices(&file, ""))
+    });
+    let signs: String = signs.collect();
+    Some(format!("{:?}\n{signs}", above.collect::<Vec<_>>()))
 }
 
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {

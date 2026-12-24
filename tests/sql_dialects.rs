@@ -2218,3 +2218,66 @@ fn a_name_of_a_database_keeps_the_parser_from_choosing_another() {
     assert!(found[0].contains("as postgres SQL"), "{found:?}");
     assert!(note(dir.path()).contains("chose mysql for 1 file"));
 }
+
+#[test]
+fn a_kept_result_of_a_pipeline_follows_the_settings_above_the_package() {
+    let sqruff = |name: &str| format!("[sqruff]\ndialect = {name}\n");
+    let sqlfluff = |name: &str| format!("[sqlfluff]\ndialect = {name}\n");
+    let drizzle = |name: &str| {
+        format!("export default {{ dialect: \"{name}\", out: \"./packages/db/m\" }};\n")
+    };
+    let changes = [
+        (".sqruff", sqruff("postgres"), sqruff("mysql")),
+        ("setup.cfg", sqlfluff("postgres"), sqlfluff("mysql")),
+        ("drizzle.config.ts", drizzle("postgresql"), drizzle("mysql")),
+    ];
+    for (setting, before, after) in changes {
+        let dir = project(&[
+            (
+                "rasp.toml",
+                "[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
+            ),
+            ("package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
+            ("packages/db/package.json", "{\"name\": \"db\"}\n"),
+            ("packages/db/m/a.sql", "CREATE EXTENSION a;\n"),
+            (setting, &before),
+        ]);
+        let run = || rasp(dir.path(), &["run", "sql"]);
+        let first = run();
+        assert!(first.status.success(), "{setting}: {first:?}");
+        let second = run();
+        assert!(stdout(&second).contains("cached"), "{setting}: {second:?}");
+        write(dir.path(), setting, &after);
+        let third = run();
+        assert!(!third.status.success(), "{setting}: {third:?}");
+        assert!(!stdout(&third).contains("cached"), "{setting}: {third:?}");
+    }
+}
+
+#[test]
+fn a_table_named_only_keeps_the_finding_of_its_alias() {
+    for dialect in ["ansi", "mysql", "sqlite"] {
+        let config = format!("[sqruff]\ndialect = {dialect}\n");
+        let text = "SELECT a\nFROM only AS o;\n";
+        let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
+        let said = stdout(&rasp(dir.path(), &["lint", "a.sql"]));
+        assert!(said.contains("sqruff/AL05"), "{dialect}: {said}");
+    }
+}
+
+#[test]
+fn a_slip_beside_a_driver_or_other_files_is_no_other_dialect() {
+    let slip = "INSERT INTO t (a, b) VALUES (2 'bob');\n";
+    for beside in [
+        ("package.json", "{\"dependencies\": {\"mysql2\": \"1\"}}\n"),
+        ("db/b.sql", MYSQL),
+        ("db/clickhouse.txt", ""),
+    ] {
+        let dir = project(&[beside, ("db/a.sql", slip)]);
+        let found = unread(dir.path());
+        assert!(
+            found.iter().any(|line| line.contains("db/a.sql")),
+            "{beside:?}"
+        );
+    }
+}

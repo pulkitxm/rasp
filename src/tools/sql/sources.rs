@@ -107,6 +107,10 @@ fn is_known(context: &RuleContext<'_>, anchor: &ErasedSegment) -> bool {
 }
 
 fn follows_only(context: &RuleContext<'_>, alias: &ErasedSegment) -> bool {
+    let has_as = |word: &ErasedSegment| word.raw().eq_ignore_ascii_case("AS");
+    if context.dialect.name() != DialectKind::Ansi || alias.get_raw_segments().iter().any(has_as) {
+        return false;
+    }
     parts_around(context, alias).iter().any(|part| {
         part.is_type(SyntaxKind::FromExpressionElement)
             && child(part, SyntaxKind::TableExpression)

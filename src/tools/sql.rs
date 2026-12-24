@@ -9,7 +9,7 @@ use sqruff_lib::ignore::IgnoreFile;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::config::{Settings, settings};
-pub(crate) use self::dialect::{configure, take_note};
+pub(crate) use self::dialect::{configure, signs_of, take_note};
 use self::fixed::{BYTE_ORDER_MARK, Rewritten, Setup, UNPARSABLE, Unparsed, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
