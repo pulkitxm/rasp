@@ -111,6 +111,7 @@ const guide: CommandGuide = {
             "A new file gets findings once it exists on disk. Until then the server says so on its first line. Formatting works before that.",
             "The folder you open is the folder the checks run in. A file outside every open folder is checked from its own folder.",
             "A finding that depends on another file, such as an import that no longer exists, is looked at again on the next edit of the file that shows it.",
+            "`fix = true` in the config of ruff makes `rasp lint` fix a file as it checks it. The server shows those findings instead and fixes nothing until you ask.",
             "In a notebook, the findings of the Python linter are shown on the first line.",
           ],
         },

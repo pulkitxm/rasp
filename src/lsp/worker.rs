@@ -282,9 +282,14 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
 }
 
 fn command(kind: Kind, file: &Path, fix: bool) -> Option<String> {
+    let edits: &[&str] = match kind {
+        _ if fix => &["--fix"],
+        Kind::Lint => &["--no-fix", "--no-fix-only"],
+        Kind::Check | Kind::Spell => &[],
+    };
     let args = ["rasp", kind.name(), "--format", "json"]
         .into_iter()
-        .chain(fix.then_some("--fix"))
+        .chain(edits.iter().copied())
         .map(OsString::from)
         .chain([file.as_os_str().to_owned()]);
     match crate::cli::run_with(args) {

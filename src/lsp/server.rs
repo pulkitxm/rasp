@@ -36,10 +36,10 @@ use crate::diagnostic::Fix;
 const CONFIG_FILES: &[&str] = &[
     "**/{rasp.toml,.rasp.toml,.raspignore,.ignore,.gitignore,.editorconfig}",
     "**/{pyproject.toml,ruff.toml,.ruff.toml,setup.cfg,tox.ini}",
-    "**/{.oxlintrc.json,.oxlintrc.jsonc,oxlint.config.ts,tsconfig.json,jsconfig.json,package.json}",
+    "**/{.oxlintrc.json,.oxlintrc.jsonc,oxlint.config.ts,tsconfig.json,jsconfig.json,package.json,.eslintignore}",
     "**/{.prettierrc,.prettierrc.*,prettier.config.*,.prettierignore,biome.json,biome.jsonc,.oxfmtrc.json,.oxfmtrc.jsonc}",
     "**/{typos.toml,_typos.toml,.typos.toml,Cargo.toml,Cargo.lock,clippy.toml,.clippy.toml,rustfmt.toml,.rustfmt.toml,go.mod}",
-    "**/{.sqlfluff,.sqlfluffignore,.sqruff,.shellcheckrc,shellcheckrc,.hadolint.yaml,.hadolint.yml,hadolint.yaml,hadolint.yml}",
+    "**/{.sqlfluff,.sqlfluffignore,.sqruff,.sqruffignore,.shellcheckrc,shellcheckrc,.hadolint.yaml,.hadolint.yml,hadolint.yaml,hadolint.yml}",
     "**/{.swiftlint.yml,.swift-format,.swiftformat,.rubocop.yml,.rubocop_todo.yml,.clang-tidy,.clang-format,.clangd,compile_commands.json}",
     "**/{analysis_options.yaml,pubspec.yaml,buf.yaml,buf.work.yaml,.tflint.hcl,lychee.toml,.lycheeignore,actionlint.yaml,actionlint.yml}",
     "**/{mago.*,mago.dist.*,checkstyle.xml,google_checks.xml,sun_checks.xml,pmd.xml,pmd-ruleset.xml}",
@@ -690,17 +690,19 @@ impl Server {
             NumberOrString::Number(id) => RequestId::from(id),
             NumberOrString::String(id) => RequestId::from(id),
         };
-        let asked = self.asks.len();
-        self.asks.retain(|_, (asked, _)| *asked != id);
-        let mut found = self.asks.len() != asked;
+        let mut found = self
+            .asks
+            .extract_if(.., |_, (asked, _)| *asked == id)
+            .count();
         for document in self.documents.values_mut() {
-            let before = document.waiting.len();
-            document.waiting.retain(|(waiting, _)| *waiting != id);
-            found |= document.waiting.len() != before;
+            found += document
+                .waiting
+                .extract_if(.., |(waiting, _)| *waiting == id)
+                .count();
         }
-        if found {
+        for _ in 0..found {
             self.respond(
-                id,
+                id.clone(),
                 Err(Refusal::new(ErrorCode::RequestCanceled, "canceled")),
             );
         }
@@ -1068,6 +1070,9 @@ mod tests {
     #[test]
     fn every_name_of_the_config_is_watched() {
         for name in crate::config::FILE_NAMES {
+            assert!(is_config(&std::path::Path::new("/p").join(name)), "{name}");
+        }
+        for name in [".eslintignore", ".sqruffignore", ".sqlfluffignore"] {
             assert!(is_config(&std::path::Path::new("/p").join(name)), "{name}");
         }
         assert!(!is_config(std::path::Path::new("/p/main.py")));
