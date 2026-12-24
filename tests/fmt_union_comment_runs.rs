@@ -18,9 +18,6 @@ type C = X & (// c
 type D = X & (/* a */
  /* b */
  A | B);
-type E = (/* a */
- /* b */
- A | B) & X;
 type F = X | (/* a */
  /* b */
  A | B);
@@ -32,8 +29,25 @@ type H = // c
  e */ /* f */ A | B;
 type I = X & (// c
  /* d */ A | B);
-type J = (// c
- /* d */ A | B) & X;
+type K = X & (
+ /*
+  * d
+  */ A | B);
+type L = X & (/*
+  * d
+  */ A | B);
+type M = X & (/* a */
+ /*
+  * d
+  */ A | B);
+type N = X | (
+ /*
+  * d
+  */ A | B);
+type O = X & (
+ /** @see
+  * d
+  */ /* e */ A | B);
 ";
 
 #[test]

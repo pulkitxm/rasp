@@ -352,9 +352,15 @@ fn is_extends_type_before_line_comment<'a>(
 /// The comments up to the last one that ends its line.
 /// When there is one, a multi-line block after it belongs to them as well: behind the `|` it would break a union that fits.
 pub fn up_to_last_line_ending_comment(comments: &[Comment]) -> &[Comment] {
-    if !comments.iter().any(Comment::followed_by_newline) {
-        return &[];
+    if comments.iter().any(Comment::followed_by_newline) {
+        up_to_last_breaking_comment(comments)
+    } else {
+        &[]
     }
+}
+
+/// The comments up to the last one that ends its line or has several lines.
+pub fn up_to_last_breaking_comment(comments: &[Comment]) -> &[Comment] {
     let end = comments
         .iter()
         .rposition(|comment| comment.followed_by_newline() || comment.is_multiline_block())
