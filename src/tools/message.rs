@@ -3,14 +3,14 @@ use std::sync::OnceLock;
 const LONGEST: usize = 400;
 
 pub(crate) fn message(text: &str) -> String {
-    if verbose() {
+    if is_verbose() {
         text.trim().to_owned()
     } else {
         summary(text)
     }
 }
 
-fn verbose() -> bool {
+pub(crate) fn is_verbose() -> bool {
     static VERBOSE: OnceLock<bool> = OnceLock::new();
     *VERBOSE.get_or_init(|| std::env::args_os().any(|arg| arg == "--verbose"))
 }

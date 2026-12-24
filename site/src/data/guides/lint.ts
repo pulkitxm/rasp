@@ -232,7 +232,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--online",
-              text: "Also check web links in Markdown, not just local files and headings. As in lychee, links to reserved example domains such as `example.com` and `example.org` are skipped.",
+              text: "Also check web links in Markdown, not just local files and headings. As in lychee, links to reserved example domains such as `example.com` and `example.org` are skipped. It also lets `go vet`, `go mod tidy` and `cargo clippy` download modules and crates that are missing.",
             },
             {
               flag: "--add-noqa[=REASON]",
@@ -397,6 +397,7 @@ const guide: CommandGuide = {
             "`go mod tidy -diff` can need modules that a build does not. When they are missing, a warning says that `go.mod` was not checked for tidiness, and the exit code comes from the other checks, or is `2` when you name `go.mod` itself. Run `go mod tidy -diff` once to download them, or pass `--online`.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
             "`go vet` cannot load Go files that have no `go.mod` above them, such as scripts and test data. rasp runs the checks that need no types on them, reports a syntax error as `govet/compile`, and names their folders in a warning that does not change the exit code. Folders named `testdata` or `vendor` are left out, as Go does, and named in a warning too. `go vet` also skips the files of a module that are not built on your machine, such as `a_windows.go` on Linux or a file with `//go:build ignore`. rasp runs the checks that need no types on those as well. When you name a file that Go always leaves out, such as one in `testdata`, a warning says that `go vet` did not run on it.",
+            "Clippy only reads what cargo compiles. Rust files with no `Cargo.toml` above them, and files that no target could compile on your machine, such as `windows.rs` on Linux or the sources of a compile-fail test, are named in a warning that does not change the exit code.",
             "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",
           ],

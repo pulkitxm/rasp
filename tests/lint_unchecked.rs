@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 type Files<'a> = &'a [(&'a str, &'a str)];
 
@@ -56,11 +56,11 @@ impl Project {
         Self::lint_in(&self.root(), paths, env)
     }
 
-    fn lint_in(dir: &Path, paths: &[&str], env: &[(&str, &Path)]) -> Report {
+    fn command(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         _ = command
-            .args(["lint", "--output-format", "json"])
-            .args(paths)
+            .arg("lint")
+            .args(args)
             .current_dir(dir)
             .env("NO_COLOR", "1")
             .env_remove("GITHUB_ACTIONS")
@@ -71,7 +71,12 @@ impl Project {
         for (key, value) in env {
             _ = command.env(key, value);
         }
-        let output = command.output().unwrap();
+        command.output().unwrap()
+    }
+
+    fn lint_in(dir: &Path, paths: &[&str], env: &[(&str, &Path)]) -> Report {
+        let args = [&["--output-format", "json"], paths].concat();
+        let output = Self::command(dir, &args, env);
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         let report: serde_json::Value = serde_json::from_slice(&output.stdout)
             .unwrap_or_else(|error| panic!("{error}: {stderr}"));
@@ -2164,4 +2169,160 @@ fn a_cop_that_does_not_exist_still_stops_rubocop() {
         report.failed
     );
     assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn verbose_output_still_names_what_was_not_checked() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let cache = empty();
+    let project = go_project(&go_files());
+    let env: [(&str, &Path); 2] = [("RASP_GO", &go), ("GOMODCACHE", cache.path())];
+    let output = Project::command(&project.root(), &["--verbose", "."], &env);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("only checked without types: needs it/..., tested (tests)"),
+        "{stderr}"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn a_build_tag_error_in_assembly_that_is_not_utf_8_is_told() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a.go", "package app\n"),
+    ]);
+    let text = b"//go:build amd64 || arm64\n// +build mips\n\n// \xff\n";
+    std::fs::write(project.root().join("f.s"), text).unwrap();
+    let report = project.lint(&[("RASP_GO", &go)]);
+    assert_eq!(
+        report.rules,
+        ["f.s:2 govet/buildtag"],
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+}
+
+#[test]
+fn a_folder_that_go_refuses_is_not_taken_for_another_of_that_name() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app // the app\n\ngo 1.21\n"),
+        ("a.go", "package app\n"),
+        ("part~1/a.go", "package part\n"),
+        ("app/part~1/a.go", "package part\n"),
+    ]);
+    let report = project.lint(&[("RASP_GO", &go)]);
+    let [failure] = report.failed.as_slice() else {
+        panic!("{:?}", report.failed);
+    };
+    assert!(
+        failure.contains("only checked without types: app/part~1, part~1"),
+        "{failure}"
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+fn half_built() -> Vec<(&'static str, String)> {
+    let empty = String::new;
+    vec![
+        ("script.rs", "fn main() {}\n".to_owned()),
+        ("app/Cargo.toml", package("app", "")),
+        ("app/build.rs", "fn main() {}\n".to_owned()),
+        (
+            "app/src/lib.rs",
+            "mod a_mod;\n#[cfg(target_os = \"none\")]\nmod none;\ninclude!(\"in cluded.rs\");\n"
+                .to_owned(),
+        ),
+        ("app/src/a_mod.rs", empty()),
+        ("app/src/none.rs", empty()),
+        ("app/src/in cluded.rs", empty()),
+        ("app/src/bin/tool.rs", "fn main() {}\n".to_owned()),
+        ("app/tests/ui/a.rs", empty()),
+        ("app/tests/ui/b.rs", empty()),
+    ]
+}
+
+const LOOSE: &str = "1 Rust file is outside every crate, so clippy did not check it: script.rs";
+const UNREAD: &str = "3 Rust files are in no target that cargo could build here, so clippy did not check them: app/src/none.rs, app/tests/...";
+
+#[test]
+fn rust_files_that_no_target_reads_are_told() {
+    let mut files = half_built();
+    for finding in [false, true] {
+        if finding {
+            files[7].1.push_str(EQUAL);
+        }
+        let project = go_project(&files);
+        for _ in 0..2 {
+            let report = project.lint(&[]);
+            assert!(report.failed.is_empty(), "{:?}", report.failed);
+            assert_eq!(report.findings, usize::from(finding), "{:?}", report.rules);
+            for wanted in [LOOSE, UNREAD] {
+                assert!(report.stderr.contains(wanted), "{}", report.stderr);
+            }
+            assert_eq!(report.code, Some(i32::from(finding)), "{}", report.stderr);
+        }
+    }
+    let whole = [
+        ("Cargo.toml", package("app", "")),
+        ("src/lib.rs", "mod a;\n#[cfg(test)]\nmod b;\n".to_owned()),
+        ("src/a.rs", String::new()),
+        ("src/b.rs", String::new()),
+    ];
+    let report = go_project(&whole).lint(&[]);
+    assert_eq!(report.stderr, "");
+    assert_eq!(report.code, Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rust_fix_that_cannot_be_written_is_told_beside_a_crate_that_does_not_build() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let clamped = "pub fn f(v: &str) -> String {\n    return v.to_owned();\n}\n";
+    let project = Project::new(&[
+        (
+            "a/Cargo.toml",
+            &package("a", "[dependencies]\nno-such-crate-here = \"1\"\n"),
+        ),
+        ("a/src/lib.rs", ""),
+        ("b/Cargo.toml", &package("b", "")),
+        ("b/src/lib.rs", clamped),
+        ("b/src/other.rs", ""),
+    ]);
+    let src = project.root().join("b/src");
+    let allow = |mode| {
+        for path in [src.join("lib.rs"), src.clone()] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    allow(0o555);
+    let is_root = std::fs::write(src.join("other.rs.new"), "").is_ok();
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    allow(0o755);
+    if is_root {
+        return;
+    }
+    assert!(
+        report
+            .failed
+            .iter()
+            .any(|failure| failure.contains("cannot write") && failure.contains("lib.rs")),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(2), "{}", report.stderr);
+    assert_eq!(
+        std::fs::read_to_string(src.join("lib.rs")).unwrap(),
+        clamped
+    );
 }

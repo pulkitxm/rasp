@@ -1,4 +1,3 @@
-use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
@@ -88,13 +87,14 @@ fn position(root: &Path, module: &Path, posn: &str) -> Option<(String, usize, us
     Some((crate::engine::relative(root, &file), line, column))
 }
 
+#[derive(Clone)]
 struct Module<'a> {
     go: &'a Path,
     root: &'a Path,
     dir: &'a Path,
     online: bool,
     outside_work: bool,
-    platform: OnceCell<rasp_go::Platform>,
+    platform: OnceLock<rasp_go::Platform>,
 }
 
 impl Module<'_> {
@@ -629,11 +629,41 @@ fn add_left_out(
     found: &mut Vec<Found>,
     left_out: Vec<Found>,
 ) {
-    found.retain(|found| !is_about_comments(found) || loose::is_built(platform, root, &found.path));
+    found.retain(|found| {
+        !is_about_comments(found) || !loose::is_told_elsewhere(platform, root, &found.path)
+    });
     let place = |found: &Found| (found.path.clone(), found.rule.clone(), found.line);
     let known: HashSet<_> = found.iter().map(place).collect();
     let left_out = left_out.into_iter();
     found.extend(left_out.filter(|found| !known.contains(&place(found))));
+}
+
+fn vet_module<'a>(
+    mut module: Module<'a>,
+    files: &[PathBuf],
+    folders: &loose::Folders<'_>,
+    unreadable: &mut Vec<FileFailure>,
+) -> (Vetted, Module<'a>) {
+    let mut vetted = vet_with(&module, &["./..."]);
+    if vetted.as_ref().is_err_and(is_outside_work) {
+        module.outside_work = true;
+        vetted = vet_with(&module, &["./..."]);
+    }
+    let vetted = match vetted {
+        Ok(vetted) if vetted.is_whole() => vetted,
+        Ok(vetted) => partial::vet_importers(&module, files, vetted),
+        Err(error) if error.to_string().contains(NOTHING_BUILT) => {
+            let platform = module.platform();
+            let (found, failed) = loose::vet_folders(platform, module.root, folders.clone());
+            unreadable.extend(failed);
+            Vetted {
+                found,
+                broken: None,
+            }
+        }
+        Err(error) => partial::vet(&module, files, &error),
+    };
+    (vetted, module)
 }
 
 fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
@@ -663,32 +693,19 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let mut packages = loose::packages(files);
     for dir in module_roots(files) {
         let folders = packages.remove(&*dir).unwrap_or_default();
-        let mut module = Module {
+        let module = Module {
             go: &go,
             root,
             dir: &dir,
             online,
             outside_work: false,
-            platform: OnceCell::new(),
+            platform: OnceLock::new(),
         };
-        let mut vetted = vet_with(&module, &["./..."]);
-        if vetted.as_ref().is_err_and(is_outside_work) {
-            module.outside_work = true;
-            vetted = vet_with(&module, &["./..."]);
-        }
-        let mut vetted = match vetted {
-            Ok(vetted) if vetted.is_whole() => vetted,
-            Ok(vetted) => partial::vet_importers(&module, files, vetted),
-            Err(error) if error.to_string().contains(NOTHING_BUILT) => {
-                let (found, failed) = loose::vet_folders(module.platform(), root, folders.clone());
-                unreadable.extend(failed);
-                Vetted {
-                    found,
-                    broken: None,
-                }
-            }
-            Err(error) => partial::vet(&module, files, &error),
-        };
+        let ((mut vetted, used), (tidied, _)) = rayon::join(
+            || vet_module(module.clone(), files, &folders, &mut unreadable),
+            || rayon::join(|| tidy(&module), || module.platform()),
+        );
+        let module = if used.outside_work { used } else { module };
         let (left_out, failed) = loose::vet_left_out(module.platform(), root, folders);
         add_left_out(module.platform(), root, &mut vetted.found, left_out);
         let told: HashSet<String> = unreadable
@@ -703,7 +720,7 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                 .into_iter()
                 .filter(|found| found.rule != COMPILE || is_ours(&module, &found.path)),
         );
-        match (tidy(&module), vetted.broken) {
+        match (tidied, vetted.broken) {
             (Ok(untidy), broken) => {
                 found.extend(untidy);
                 failures.extend(broken.map(|error| (dir, error)));

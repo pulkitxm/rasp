@@ -3,11 +3,12 @@ use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
-use super::partial::{covering, shown};
+use super::partial::shown;
 use super::{Found, ignored, is_go, is_ignored, is_vetted, package_dirs, reported};
+use crate::tools::covering::covering;
 use crate::tools::{FileFailure, Linter};
 
-type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
+pub(super) type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
 
 fn every_folder(files: &[PathBuf]) -> Folders<'_> {
     let mut folders = Folders::new();
@@ -128,6 +129,9 @@ fn flat(vetted: Vec<(Vec<Found>, Vec<FileFailure>)>) -> (Vec<Found>, Vec<FileFai
 pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailure>) {
     let mut folders = every_folder(files);
     folders.retain(|dir, _| module(dir).is_none() && !is_left_out(root, dir));
+    if folders.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
     vet_folders(super::platform(), root, folders)
 }
 
@@ -199,15 +203,19 @@ fn vet_left_out_of(
     (reported(root, dir, findings), failed)
 }
 
-pub(super) fn is_built(platform: &rasp_go::Platform, root: &Path, path: &str) -> bool {
+pub(super) fn is_told_elsewhere(platform: &rasp_go::Platform, root: &Path, path: &str) -> bool {
     let path = root.join(path);
-    std::fs::read_to_string(&path).is_ok_and(|text| {
-        let source = rasp_go::Source {
-            name: &name(&path),
-            text: &text,
-        };
-        platform.builds(&source)
-    })
+    let name = name(&path);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            let source = rasp_go::Source {
+                name: &name,
+                text: &text,
+            };
+            is_go(&name) && !platform.builds(&source)
+        }
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
 }
 
 pub(super) fn vet_left_out(

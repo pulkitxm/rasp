@@ -3,6 +3,7 @@ mod batch;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
+mod covering;
 pub(crate) mod dart;
 mod dart_fix;
 mod docker;
@@ -34,6 +35,7 @@ pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::message::is_verbose;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
@@ -632,14 +634,14 @@ fn collect(
     options: LintOptions<'_>,
     jobs: usize,
     failures: &mut Vec<(Linter, anyhow::Error)>,
-) -> Vec<Found> {
+) -> (Vec<Found>, Vec<String>) {
     let mut by_linter: BTreeMap<Linter, Vec<PathBuf>> = BTreeMap::new();
     for file in files {
         if let Some(linter) = linter(file) {
             by_linter.entry(linter).or_default().push(file.clone());
         }
     }
-    let mut found = Vec::new();
+    let (mut found, mut notes) = (Vec::new(), Vec::new());
     let mut prepared = BTreeMap::new();
     let mut work = Vec::new();
     for (linter, files) in by_linter {
@@ -667,6 +669,7 @@ fn collect(
                     ready.finish(&linted);
                 }
                 found.extend(linted.found);
+                notes.extend(linted.notes);
                 failures.extend(
                     linted
                         .failed
@@ -685,7 +688,7 @@ fn collect(
             )),
         }
     }
-    found
+    (found, notes)
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
@@ -1082,14 +1085,15 @@ pub(crate) fn lint(
     );
     let mut failures = Vec::new();
     let before = if fix { digests(files) } else { HashMap::new() };
-    let mut found = collect(root, config, files, options, jobs, &mut failures);
+    let (mut found, mut notes) = collect(root, config, files, options, jobs, &mut failures);
     if fix {
         write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
         if outcome.files_fixed > 0 {
             failures.clear();
-            found = collect(root, config, files, options, jobs, &mut failures);
+            (found, notes) = collect(root, config, files, options, jobs, &mut failures);
         }
     }
+    warnings.extend(notes);
     let broken: Vec<(Linter, String)> = failures
         .iter()
         .map(|(linter, error)| (*linter, error.to_string()))
@@ -1100,7 +1104,9 @@ pub(crate) fn lint(
             continue;
         }
         let told = broken.iter().any(|(broken, reason)| {
-            *broken == linter && (linter != Linter::Rubocop || ruby::tells(reason, &error))
+            *broken == linter
+                && (!matches!(linter, Linter::Clippy | Linter::Rubocop)
+                    || ruby::tells(reason, &error))
         });
         if told {
             continue;

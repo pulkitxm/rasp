@@ -86,6 +86,7 @@ request['files'].each do |path, text, folder, name|
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
+  Unparsed.forget
   arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
   directory = File.absolute_path(File.dirname(path))
   refusal, status = Dir.chdir(folder) do
@@ -108,7 +109,13 @@ request['files'].each do |path, text, folder, name|
   text = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
   turn.synchronize do
     started = nil
-    answer.call(refusal ? { 'refused' => refusal } : { 'text' => status <= 1 ? text : nil })
+    if refusal
+      answer.call('refused' => refusal)
+    elsif status <= 1 && Unparsed.reason
+      answer.call('unparsed' => Unparsed.reason.dup.force_encoding(Encoding::UTF_8).scrub)
+    else
+      answer.call('text' => status <= 1 ? text : nil)
+    end
   end
 ensure
   $stdin = input
