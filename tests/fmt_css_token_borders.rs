@@ -104,6 +104,7 @@ fn a_semicolon_in_a_string_or_a_comment_ends_no_nested_declaration() {
 #[test]
 fn tokens_of_a_prelude_keep_their_borders() {
     assert_matches_prettier("media.scss", "@media(#{})#{}{}\n");
+    assert_matches_prettier("groups.scss", "a{@media({})(#{}){a{}}}\n");
     assert_matches_prettier("import.scss", "@import url()c\nurl(h://);\n");
     assert_matches_prettier("nested.scss", "a{d:.g{b:c}}\n");
     assert_formats("mixin.css", "@mixin(];", "@mixin (];\n");
@@ -113,6 +114,23 @@ fn tokens_of_a_prelude_keep_their_borders() {
 fn a_number_without_its_exponent_keeps_the_letter() {
     let expected = "a {\n  b: 5e- 5e+ 1e3;\n  b: h(..9) 1..5;\n}\n";
     assert_formats("a.css", "a{b:5e- 5e+ 1E+3;b:h(..9) 1..5}", expected);
+}
+
+#[test]
+fn slashes_in_a_custom_property_of_scss_are_text() {
+    let expected = "a {\n  --b: //cdn.x/y;\n  --c: (//x.y);\n  d: e; // don't\n}\n";
+    let source = "a{--b: //cdn.x/y;--c: (//x.y);d:e; // don't\n}";
+    assert_formats("a.scss", source, expected);
+}
+
+#[test]
+fn a_dot_before_a_hyphen_is_refused_where_it_would_name_a_class() {
+    let reason = "a class name cannot start this way";
+    assert_refused("a.css", "a{b:x.-;c:d}", reason);
+    assert_refused("a.css", "a{b:not(.-5)}", reason);
+    assert_refused("a.css", "{:x.-;}", reason);
+    let expected = "a {\n  b: move(0, .-5px);\n}\n";
+    assert_formats("a.css", "a{ b:move(0,.-5px)}", expected);
 }
 
 #[test]

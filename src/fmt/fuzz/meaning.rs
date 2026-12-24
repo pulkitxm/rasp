@@ -448,17 +448,42 @@ fn without_escaped_openers(text: &str) -> String {
 
 fn with_quoted_urls_apart(text: &str) -> String {
     let mut found = String::with_capacity(text.len());
-    let mut copied = 0;
-    for (at, name) in text.match_indices("url(") {
-        let open = at + name.len() - 1;
-        let address = text[open..].split(')').next().unwrap_or_default();
-        if address.contains(['"', '\'']) {
-            found.push_str(&text[copied..open]);
-            found.push(' ');
-            copied = open;
+    let mut parts = text.split("url(").peekable();
+    while let Some(part) = parts.next() {
+        found.push_str(part);
+        if let Some(after) = parts.peek() {
+            let address = after.split(')').next().unwrap_or_default();
+            found.push_str(if address.contains(['"', '\'']) {
+                "url ("
+            } else {
+                "url("
+            });
         }
     }
-    found.push_str(&text[copied..]);
+    found
+}
+
+fn with_custom_slashes_apart(text: &str) -> String {
+    let mut found = String::with_capacity(text.len());
+    let mut depth = None;
+    let mut starts = true;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if starts && depth.is_none() && c == '-' && chars.peek() == Some(&'-') {
+            depth = Some(0_usize);
+        }
+        depth = match c {
+            ';' if depth == Some(0) => None,
+            '{' => depth.map(|depth| depth + 1),
+            '}' => depth.and_then(|depth| depth.checked_sub(1)),
+            _ => depth,
+        };
+        starts = matches!(c, '\n' | ';' | '{') || (starts && c.is_whitespace());
+        found.push(c);
+        if c == '/' && depth.is_some() && chars.peek() == Some(&'/') {
+            found.push(' ');
+        }
+    }
     found
 }
 
@@ -481,6 +506,11 @@ pub(super) fn css(before: &str, after: &str) -> Result<bool, String> {
 }
 
 pub(super) fn scss(before: &str, after: &str) -> Result<bool, String> {
+    let [before, after] = [before, after].map(with_custom_slashes_apart);
+    styles(&before, &after, &SCSS)
+}
+
+pub(super) fn less(before: &str, after: &str) -> Result<bool, String> {
     styles(before, after, &SCSS)
 }
 

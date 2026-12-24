@@ -634,7 +634,7 @@ targets! {
     #[cfg(feature = "js")] markdown MARKDOWN "f.md" ["<!-- " " -->"] ("> " "") markdown;
     #[cfg(feature = "js")] css CSS "f.css" ["/* " " */"] ("@media print{" "}") css;
     #[cfg(feature = "js")] scss SCSS "f.scss" ["/* " " */", "// " "\n"] ("a{" "}") scss;
-    #[cfg(feature = "js")] less LESS "f.less" ["/* " " */", "// " "\n"] ("a{" "}") scss;
+    #[cfg(feature = "js")] less LESS "f.less" ["/* " " */", "// " "\n"] ("a{" "}") less;
     #[cfg(feature = "js")] html HTML "f.html" ["<!-- " " -->"] ("<div>" "</div>") html;
     #[cfg(feature = "js")] vue VUE "f.vue" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") vue;
     #[cfg(feature = "js")] astro ASTRO "f.astro" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") astro;

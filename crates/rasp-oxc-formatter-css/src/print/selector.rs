@@ -189,7 +189,9 @@ pub(super) fn write_complex_selector<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let span = to_span(complex.span());
-    if has_comments_between(span.start, span.end, f) {
+    if has_comments_between(span.start, span.end, f)
+        || f.context().source_text().text_for(&span).split("\\\\").any(|part| part.contains("\\\n"))
+    {
         value::write_verbatim(span, f);
         return;
     }

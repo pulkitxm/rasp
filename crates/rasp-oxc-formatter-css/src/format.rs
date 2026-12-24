@@ -637,12 +637,29 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
     let bytes = source.as_bytes();
     let line_comments = variant != CssVariant::Css;
     let mut open: Vec<(usize, u8)> = Vec::new();
+    let mut custom_property = None;
+    let mut starts_statement = true;
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
         let rest = &bytes[at..];
         let inner = open.last().map(|&(_, opener)| opener);
         let quote = inner.filter(|&opener| is_quote(opener));
-        let interpolates = variant == CssVariant::Scss && rest.starts_with(b"#{");
+        let is_scss = variant == CssVariant::Scss;
+        let interpolates = is_scss && rest.starts_with(b"#{");
+        if is_scss && starts_statement && custom_property.is_none() && rest.starts_with(b"--") {
+            custom_property = Some(open.len());
+        }
+        let ends_block = byte == b'}' && inner == Some(b'{');
+        if quote.is_none()
+            && ((byte == b';' && custom_property == Some(open.len()))
+                || (ends_block && custom_property.is_some_and(|depth| depth >= open.len())))
+        {
+            custom_property = None;
+        }
+        starts_statement = quote.is_none()
+            && (ends_block
+                || matches!(byte, b';' | b'{')
+                || (starts_statement && (byte.is_ascii_whitespace() || byte == b'/')));
         match byte {
             b'\\' => at += 2,
             b'#' if interpolates => {
@@ -650,6 +667,10 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
                 at += 2;
             }
             b'\n' if quote.is_some() && variant == CssVariant::Css => break,
+            b'\n' if quote.is_some() && custom_property.is_some() => {
+                open.pop();
+                at += 1;
+            }
             b'`' if quote.is_none() && variant == CssVariant::Less => {
                 open.push((at, byte));
                 at += 1;
@@ -666,19 +687,19 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
                 };
                 at += length + 4;
             }
-            b'/' if line_comments && rest.starts_with(b"//") => {
+            b'/' if line_comments && rest.starts_with(b"//") && custom_property.is_none() => {
                 at += rest.iter().position(|&byte| byte == b'\n').unwrap_or(rest.len());
             }
             b'(' if ends_with_url(&source[..at]) && has_plain_address(rest, variant) => {
                 at += memmem::find(rest, b")").map_or(rest.len(), |end| end + 1);
             }
-            b'(' | b'[' | b'"' | b'\'' => {
+            b'{' if inner == Some(b'#') => break,
+            b'(' | b'[' | b'{' | b'"' | b'\'' => {
                 open.push((at, byte));
                 at += 1;
             }
-            b'{' if inner == Some(b'#') => break,
             b'}' | b')' | b']' => {
-                let closes: &[u8] = if byte == b'}' { b"#" } else { b"([" };
+                let closes: &[u8] = if byte == b'}' { b"#{" } else { b"([" };
                 if inner.is_some_and(|opener| closes.contains(&opener)) {
                     open.pop();
                 }
@@ -691,6 +712,7 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
         b'#' => (at, "interpolation"),
         b'(' => (at, "parenthesis"),
         b'[' => (at, "bracket"),
+        b'{' => (at, "block"),
         _ => (at, "string"),
     })
 }
@@ -707,6 +729,37 @@ fn is_quote(byte: u8) -> bool {
     matches!(byte, b'"' | b'\'' | b'`')
 }
 
+fn starts_selector(value: &[u8]) -> bool {
+    match value {
+        [b'-', next, ..] => next.is_ascii_alphabetic() || matches!(next, b'-' | b'_' | b'\\'),
+        [b'/', b'*', ..] | [b':' | b'_' | b'\\', ..] => true,
+        [first, ..] => first.is_ascii_alphabetic() || !first.is_ascii(),
+        [] => false,
+    }
+}
+
+fn takes_selectors(before: &[u8]) -> bool {
+    const NAMES: [&[u8]; 12] = [
+        b"not",
+        b"is",
+        b"where",
+        b"matches",
+        b"has",
+        b"global",
+        b"local",
+        b"deep",
+        b"slotted",
+        b"cue",
+        b"cue-region",
+        b"host",
+    ];
+    let name = before
+        .rsplit(|&byte| !byte.is_ascii_alphanumeric() && byte != b'-')
+        .next()
+        .unwrap_or_default();
+    NAMES.iter().any(|known| name.eq_ignore_ascii_case(known))
+}
+
 fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
     if variant == CssVariant::Scss {
         return None;
@@ -717,6 +770,9 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
     };
     let mut candidate = None;
     let mut in_value = false;
+    let mut reads_as_selector = false;
+    let mut arguments = 0_usize;
+    let mut depth = 0_usize;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
         let end_of = |open: usize, close: &[u8]| {
@@ -752,7 +808,7 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
                         || !next.is_ascii())
                 }) =>
             {
-                if less || !in_value {
+                if less || !in_value || (reads_as_selector && arguments == 0) {
                     return u32::try_from(at).ok();
                 }
                 candidate = candidate.or(Some(at));
@@ -763,15 +819,32 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
                     return u32::try_from(at).ok();
                 }
                 in_value = false;
+                depth += 1;
                 at += 1;
             }
+            b';' if depth == 0 && candidate.is_some() => break,
             b';' | b'}' => {
+                if byte == b'}' {
+                    depth = depth.saturating_sub(1);
+                }
                 candidate = None;
                 in_value = false;
                 at += 1;
             }
             b':' => {
-                in_value = true;
+                at += 1;
+                if !in_value {
+                    in_value = true;
+                    arguments = 0;
+                    reads_as_selector = starts_selector(&source[at..]);
+                }
+            }
+            b'(' if arguments > 0 || !takes_selectors(&source[..at]) => {
+                arguments += 1;
+                at += 1;
+            }
+            b')' => {
+                arguments = arguments.saturating_sub(1);
                 at += 1;
             }
             _ => at += 1,

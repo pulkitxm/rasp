@@ -1682,6 +1682,34 @@ prettier-plugin-svelte 4.2.0 wraps the value of a `style:` directive like text. 
 
 prettier-plugin-svelte 4.2.0 moves the script of `Hello <script>let x = 1;</script>world` out of the text and drops the space, so the page shows `Helloworld`. rasp keeps the space.
 
+## CSS, SCSS and Less: a slash apart from the next sign stays apart
+
+A slash and a second slash or a star with a space between them are two signs. Prettier 3.10.3 removes the space in some places, and the rest of the line or of the file becomes a comment. rasp keeps one space.
+
+With the source:
+
+```text
+a {
+  b: c(/ /d);
+}
+```
+
+Prettier prints the following, where `// d);` is a comment in Less and the parenthesis never closes:
+
+```text
+a {
+  b: c(// d);
+}
+```
+
+rasp prints:
+
+```text
+a {
+  b: c(/ /d);
+}
+```
+
 ## Less: the dot of a division stays
 
 In Less 4, `./` divides everywhere and `/` divides only in parentheses. Prettier 3.10.3 takes the dot in `3./2` for the end of a number and drops it, so `.box(3./2)` passes `3/2` instead of `1.5`. rasp keeps the dot.
