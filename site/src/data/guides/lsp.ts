@@ -13,7 +13,7 @@ const guide: CommandGuide = {
             "Formatting of a file or a selection with `rasp fmt`. Code that does not parse is left as it is, and the editor shows the reason that `rasp fmt` gives.",
             "A quick fix for findings of the rules in `rasp check`, of the Python and JavaScript linters, of the spell checker and of shellcheck when they have one. Fixes that may change behavior say so in their title. SQL findings, and Python findings in notebooks, are fixed by fix all.",
             "Fix all, as the code action `source.fixAll.rasp`. It makes the same edits as `rasp lint --fix` and `rasp check --fix` for the engines that are built in, and applies the safe fixes that shellcheck and other separate programs offered. `source.fixSpelling.rasp` corrects the misspelled words and never runs as part of fix all.",
-            "New findings for every open file when `rasp.toml`, `ruff.toml`, `.oxlintrc.json` or another tool config is saved in the editor. Editors that watch files for language servers, such as VS Code, also pick up changes made elsewhere. In others, the next edit does.",
+            "New findings for every open file when `rasp.toml`, `ruff.toml`, `.oxlintrc.json`, another tool config or any other TOML, JSON or YAML file that a config may extend is saved in the editor. Editors that watch files for language servers, such as VS Code, also pick up changes made elsewhere. In others, the next edit does.",
           ],
         },
       ],
@@ -101,7 +101,9 @@ const guide: CommandGuide = {
         {
           list: [
             "A file that could not be checked gets a `rasp/unchecked` error on its first line with the reason, for example a broken `rasp.toml`. A tool that is not installed, such as RuboCop, is reported the same way as information instead of an error.",
-            "A file that `rasp check`, `rasp lint` or `rasp spell` skips when it runs on the whole project gets no findings of that command, and the server says so in its log. That covers folders such as `node_modules`, `.raspignore`, and `[files] exclude` for check and spell. A source file that only `.gitignore` lists is checked when you open it.",
+            "A file that `rasp check`, `rasp lint` or `rasp spell` skips when it runs on the whole project gets no findings of that command, and the server says so in its log. That covers folders such as `node_modules`, `.raspignore`, `[files] exclude` for check and spell, and what the ruff config excludes. A source file that only `.gitignore` lists, or that only a typos config or `.eslintignore` leaves out, is checked when you open it.",
+            "Files that `rasp check` skips on project runs, `[files] exclude` included, are never formatted, so format on save leaves generated and installed code alone.",
+            "An editor that keeps the byte order mark of a file to itself, such as VS Code, also keeps it when rasp formats. `rasp fmt` removes it from Python and Go files.",
             "A new file gets findings once it exists on disk. Formatting works before that.",
             "The folder you open is the folder the checks run in. A file outside every open folder is checked from its own folder.",
             "A finding that depends on another file, such as an import that no longer exists, is looked at again on the next edit of the file that shows it.",

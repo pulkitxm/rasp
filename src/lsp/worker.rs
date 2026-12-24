@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -96,6 +97,31 @@ pub(super) fn run(kind: Kind) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+pub(super) const ASIDE: &str = "note: ";
+
+pub(super) fn format(job: &Job, rest: Vec<OsString>) -> Result<ExitCode> {
+    if is_outside(Kind::Check, job) {
+        _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::stdout().lock())?;
+        writeln!(
+            std::io::stderr().lock(),
+            "{ASIDE}{} is not formatted, because runs on the whole project skip it",
+            job.file.display()
+        )?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let args = ["rasp", "fmt", "--stdin-filepath"]
+        .into_iter()
+        .map(OsString::from)
+        .chain([job.file.as_os_str().to_owned()])
+        .chain(only_python(&job.file))
+        .chain(rest);
+    crate::cli::run_with(args)
+}
+
+fn only_python(file: &Path) -> Option<OsString> {
+    crate::python::is_python(file).then(|| "--force-exclude".into())
+}
+
 fn state(kind: Kind, job: &Job) -> State {
     if !job.file.is_file() {
         return State::Missing;
@@ -120,7 +146,7 @@ fn is_external(file: &Path) -> bool {
     crate::tools::linter(file).is_some_and(|linter| !linter.runs_in_process())
 }
 
-const MARK_BYTES: &[u8] = "\u{feff}".as_bytes();
+pub(super) const MARK_BYTES: &[u8] = "\u{feff}".as_bytes();
 
 fn is_marked(file: &Path) -> bool {
     let mut start = Vec::new();
@@ -247,7 +273,8 @@ fn command(kind: Kind, file: &Path, fix: bool) -> Option<String> {
     let args = ["rasp", kind.name(), "--format", "json"]
         .into_iter()
         .chain(fix.then_some("--fix"))
-        .map(std::ffi::OsString::from)
+        .map(OsString::from)
+        .chain(only_python(file).filter(|_| kind == Kind::Lint))
         .chain([file.as_os_str().to_owned()]);
     match crate::cli::run_with(args) {
         Ok(code) if code == ExitCode::SUCCESS || code == ExitCode::from(1) => None,

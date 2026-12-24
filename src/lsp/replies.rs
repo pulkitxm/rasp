@@ -3,7 +3,9 @@ use lsp_types::TextEdit;
 
 use super::analysis;
 use super::pool::Ended;
-use super::text::{Encoding, Text};
+use super::text::{Encoding, MARK, Text};
+use super::worker::{ASIDE, MARK_BYTES};
+use crate::diagnostic::Fix;
 
 const REFUSED: i32 = -32803;
 
@@ -44,6 +46,26 @@ impl Refusal {
 pub(super) struct Reply {
     pub(super) edits: Vec<TextEdit>,
     pub(super) notes: Vec<String>,
+    pub(super) asides: Vec<String>,
+}
+
+pub(super) fn formatted_whole(
+    ended: Ended,
+    text: &Text,
+    encoding: Encoding,
+) -> Result<Reply, Refusal> {
+    let keeps_mark =
+        matches!(&ended, Ended::Finished(output) if output.stdout.starts_with(MARK_BYTES));
+    let mut reply = formatted(ended, text, encoding)?;
+    if text.base() > 0 && !keeps_mark {
+        let mark = Fix {
+            start: 0,
+            end: text.base(),
+            replacement: String::new(),
+        };
+        reply.edits.insert(0, text.edit(&mark, encoding));
+    }
+    Ok(reply)
 }
 
 pub(super) fn formatted(ended: Ended, text: &Text, encoding: Encoding) -> Result<Reply, Refusal> {
@@ -63,18 +85,21 @@ pub(super) fn formatted(ended: Ended, text: &Text, encoding: Encoding) -> Result
     }
     let updated = String::from_utf8(output.stdout)
         .map_err(|_| Refusal::failed("the formatted text is not valid UTF-8"))?;
+    let updated = updated.strip_prefix(MARK).unwrap_or(&updated);
     if updated.trim().is_empty() && !text.body().trim().is_empty() {
         return Err(Refusal::failed("the formatter printed nothing"));
     }
-    let notes = output
-        .stderr
-        .lines()
-        .filter_map(|line| line.strip_prefix("warning: "))
-        .map(str::to_owned)
-        .collect();
+    let said = |prefix: &str| {
+        let lines = output.stderr.lines();
+        lines
+            .filter_map(|line| line.strip_prefix(prefix))
+            .map(str::to_owned)
+            .collect()
+    };
     Ok(Reply {
-        edits: text.edits_to(&updated, encoding),
-        notes,
+        edits: text.edits_to(updated, encoding),
+        notes: said("warning: "),
+        asides: said(ASIDE),
     })
 }
 
@@ -97,6 +122,6 @@ pub(super) fn fixed(ended: &Ended, text: &Text, encoding: Encoding) -> Result<Re
         .ok_or_else(|| Refusal::unfixed("it is not a file rasp checks"))?;
     Ok(Reply {
         edits: text.edits_to(&updated, encoding),
-        notes: Vec::new(),
+        ..Reply::default()
     })
 }

@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{Read, Write as _};
-use std::path::PathBuf;
 use std::process::Stdio;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -39,10 +38,10 @@ pub(super) enum Ended {
     Failed(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(super) enum Work {
     Worker(Kind),
-    Format(PathBuf, Vec<OsString>),
+    Format(Box<Job>, Option<OsString>),
 }
 
 type Digest<R> = Box<dyn FnOnce(Ended) -> R + Send>;
@@ -104,15 +103,15 @@ impl<R: Send + 'static> Pool<R> {
 
     pub(super) fn format(
         &self,
-        folder: PathBuf,
-        args: Vec<OsString>,
-        text: String,
+        mut job: Job,
+        range: Option<OsString>,
         is_slow: bool,
         digest: impl FnOnce(Ended) -> R + Send + 'static,
     ) -> Cancel {
         let (cancel, cancelled) = bounded(0);
+        let text = std::mem::take(&mut job.text);
         drop(self.orders.send(Order {
-            work: Work::Format(folder, args),
+            work: Work::Format(Box::new(job), range),
             input: Ok(text.into_bytes()),
             external: false,
             limit: limit(is_slow),
@@ -261,8 +260,16 @@ fn start(work: &Work) -> std::io::Result<ProcessTree> {
         Work::Worker(kind) => {
             _ = command.args(["lsp", "--worker", kind.name()]);
         }
-        Work::Format(folder, args) => {
-            _ = command.arg("fmt").args(args).current_dir(folder);
+        Work::Format(job, rest) => {
+            _ = command
+                .args(["lsp", "--format"])
+                .arg(&job.file)
+                .arg("--folder")
+                .arg(&job.folder)
+                .args(job.inside.then_some("--inside"))
+                .arg("--")
+                .args(rest)
+                .current_dir(&job.folder);
         }
     }
     ProcessTree::foreground(

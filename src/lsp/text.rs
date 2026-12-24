@@ -144,6 +144,10 @@ impl Text {
         }
     }
 
+    pub(super) fn whole(&self) -> &str {
+        &self.content
+    }
+
     pub(super) fn body(&self) -> &str {
         self.content.strip_prefix(MARK).unwrap_or(&self.content)
     }

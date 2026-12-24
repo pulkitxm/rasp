@@ -1513,3 +1513,129 @@ fn type_aware_rules_read_and_fix_the_unsaved_text() {
     let edits = &actions[0]["edit"]["changes"][uri(&path)];
     assert_eq!(apply(typed, edits), typed.replace("await 1", "1"));
 }
+
+#[test]
+fn a_file_that_runs_on_the_project_skip_is_not_formatted() {
+    let script = "var  a=1;\n";
+    let python = "x = {  }\n";
+    let dir = project(&[
+        ("rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        ("ruff.toml", "extend-exclude = [\"migrations\"]\n"),
+        (".raspignore", "own/\n"),
+        (".gitignore", "node_modules/\n"),
+        ("gen/a.ts", script),
+        ("gen/a.md", "a  *x*\n\n\n* a\n"),
+        ("gen/a.py", python),
+        ("own/a.ts", script),
+        ("node_modules/a/a.js", script),
+        ("migrations/a.py", python),
+        ("src/a.py", python),
+        ("src/a.ts", script),
+    ]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    for name in [
+        "gen/a.ts",
+        "gen/a.md",
+        "gen/a.py",
+        "own/a.ts",
+        "node_modules/a/a.js",
+        "migrations/a.py",
+    ] {
+        let path = dir.path().join(name);
+        client.open(&path, &std::fs::read_to_string(&path).unwrap());
+        assert_eq!(client.format(&path), Ok(json!([])), "{name}");
+    }
+    for name in ["src/a.py", "src/a.ts", "src/new.ts"] {
+        let path = dir.path().join(name);
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|_| script.to_owned());
+        client.open(&path, &text);
+        assert_ne!(client.format(&path), Ok(json!([])), "{name}");
+    }
+}
+
+#[test]
+fn a_file_that_ruff_excludes_shows_no_ruff_findings() {
+    let text = "import os\n";
+    let dir = project(&[
+        ("ruff.toml", "extend-exclude = [\"migrations\"]\n"),
+        ("migrations/a.py", text),
+    ]);
+    let path = dir.path().join("migrations/a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repaired_config_clears_its_error_for_unsaved_text_too() {
+    let text = "#!/bin/sh\necho 1\n";
+    let dir = project(&[("rasp.toml", "[x\n"), ("c.sh", text)]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = fake_shellcheck(tools.path());
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
+    let path = dir.path().join("c.sh");
+    let uri = uri(&path);
+    client.open(&path, text);
+    let is_broken = |message: &Value, count: usize| {
+        let found = message["params"]["diagnostics"].as_array();
+        message["params"]["uri"] == uri.as_str()
+            && found.is_some_and(|found| {
+                found.len() == count && found.iter().all(|item| item["code"] == "rasp/unchecked")
+            })
+    };
+    drop(client.wait(|message| is_broken(message, 3)));
+    client.replace(&path, 2, "#!/bin/sh\necho 2\n");
+    drop(client.wait(|message| is_broken(message, 3) && message["params"]["version"] == 2));
+    let config = dir.path().join("rasp.toml");
+    std::fs::write(&config, "").unwrap();
+    client.tell(
+        "workspace/didChangeWatchedFiles",
+        &json!({ "changes": [{ "uri": client::uri(&config), "type": 2 }] }),
+    );
+    drop(client.wait(|message| is_broken(message, 0)));
+}
+
+#[test]
+fn a_saved_config_that_another_config_extends_takes_effect() {
+    let dir = project(&[
+        ("ruff.toml", "extend = \"base.toml\"\n"),
+        ("base.toml", "[lint]\nselect = [\"F\"]\n"),
+        ("a.py", "import os \n"),
+    ]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "import os \n");
+    let before = client.published(&path, 1);
+    assert!(rules(&before).contains(&"ruff/F401"));
+    let base = dir.path().join("base.toml");
+    std::fs::write(&base, "[lint]\nselect = [\"W\"]\n").unwrap();
+    client.save(&base);
+    let after = client.published(&path, 1);
+    assert!(rules(&after).contains(&"ruff/W291"), "{after:?}");
+    assert!(!rules(&after).contains(&"ruff/F401"), "{after:?}");
+}
+
+#[test]
+fn a_byte_order_mark_goes_where_the_command_line_removes_it() {
+    let dir = project(&[("a.py", ""), ("a.ts", "")]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    for (name, text, expected) in [
+        ("a.py", "\u{feff}x = {  }\ny = 1\n", "x = {}\ny = 1\n"),
+        ("a.py", "\u{feff}x = {}\n", "x = {}\n"),
+        ("a.ts", "\u{feff}let a  =1\n", "\u{feff}let a = 1;\n"),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        client.open(&path, text);
+        let edits = client.format(&path).unwrap();
+        assert_eq!(apply(text, &edits), expected);
+        let output = cli(dir.path(), &["fmt", name]);
+        assert!(output.status.success());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+        client.tell(
+            "textDocument/didClose",
+            &json!({ "textDocument": { "uri": uri(&path) } }),
+        );
+    }
+}

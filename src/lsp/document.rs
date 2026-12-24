@@ -6,7 +6,7 @@ use lsp_server::RequestId;
 use lsp_types::Url;
 
 use super::actions::Wish;
-use super::analysis::{Analysis, Found};
+use super::analysis::{Analysis, Found, UNCHECKED};
 use super::pool::Cancel;
 use super::text::Text;
 use super::worker::{Job, Kind, Source, State};
@@ -34,6 +34,7 @@ pub(super) struct Document {
     pub(super) is_file: bool,
     pub(super) is_inside: bool,
     pub(super) is_lost: bool,
+    pub(super) doubted: Option<Instant>,
     pub(super) version: i32,
     pub(super) generation: u64,
     pub(super) text: Text,
@@ -113,6 +114,13 @@ impl Document {
         if self.outdated.take().is_some() {
             self.runs.clear();
             self.tried_disk = None;
+            self.doubted = Some(now);
+        }
+    }
+
+    pub(super) fn forget_failures(&mut self) {
+        if let Some(disk) = self.results.get_mut(&Slot::Disk) {
+            disk.found.retain(|found| found.rule != UNCHECKED);
         }
     }
 

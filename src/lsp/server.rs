@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::OnceLock;
@@ -60,6 +60,7 @@ enum Event {
 #[derive(Debug)]
 enum Asked {
     Format,
+    FormatRange,
     Resolve(Box<CodeAction>),
     Actions(Vec<CodeAction>),
 }
@@ -312,6 +313,15 @@ fn is_config(path: &Path) -> bool {
     globs.as_ref().is_some_and(|globs| globs.is_match(path))
 }
 
+fn is_settings(path: &Path) -> bool {
+    path.extension().and_then(OsStr::to_str).is_some_and(|ext| {
+        matches!(
+            ext,
+            "toml" | "json" | "jsonc" | "json5" | "yaml" | "yml" | "cfg" | "ini"
+        )
+    })
+}
+
 impl Server {
     fn stop(self) {
         drop(self.documents);
@@ -491,6 +501,7 @@ impl Server {
             path,
             is_file,
             is_lost: false,
+            doubted: None,
             version: item.version,
             generation,
             text: Text::new(item.text),
@@ -608,16 +619,17 @@ impl Server {
 
     fn saved(&mut self, params: &DidSaveTextDocumentParams) {
         let uri = &params.text_document.uri;
-        let is_config = file_path(uri).is_some_and(|path| is_config(&path));
+        let is_config = file_path(uri).is_some_and(|path| is_config(&path) || is_settings(&path));
         if is_config {
             self.refresh();
-            return;
         }
         let folder = file_path(uri).map(|path| self.folder_of(&path));
         if let Some(document) = self.documents.get_mut(uri) {
             document.folder = folder.unwrap_or_else(|| document.folder.clone());
             document.saved();
-            self.settle(uri);
+            if !is_config {
+                self.settle(uri);
+            }
         }
     }
 
@@ -802,14 +814,17 @@ impl Server {
             drop(document.results.remove(&Slot::Disk));
             drop(document.runs.remove(&Slot::Disk));
         }
-        if !is_unsaved {
+        let was_doubtful = slot == Slot::Disk && document.doubted.take().is_some();
+        if was_doubtful && is_unsaved {
+            document.forget_failures();
+        } else if !is_unsaved {
             drop(document.results.insert(slot, analysis));
         }
         if document.is_settled() && slot != Slot::Disk {
             document.cost = document.started.elapsed();
         }
         self.say(method, typ, notes);
-        if !is_unsaved {
+        if was_doubtful || !is_unsaved {
             self.publish(uri);
         }
         self.settle(uri);
@@ -902,7 +917,8 @@ impl Server {
     ) {
         let asked_by = id.clone();
         let read: Reader = match asked {
-            Asked::Format => replies::formatted,
+            Asked::Format => replies::formatted_whole,
+            Asked::FormatRange => replies::formatted,
             Asked::Resolve(_) | Asked::Actions(_) => {
                 |ended, text, encoding| replies::fixed(&ended, text, encoding)
             }
@@ -961,11 +977,7 @@ impl Server {
         if !has_formatter || crate::engine::skip_by_name(&name) {
             return Ok(Some(Value::Array(Vec::new())));
         }
-        let mut args = vec![
-            OsString::from("--stdin-filepath"),
-            document.path.clone().into_os_string(),
-        ];
-        if let Some(range) = range {
+        let range = range.map(|range| {
             let span = document.text.span(range, self.shape.encoding);
             let breaks = if is_python {
                 Breaks::Returns
@@ -977,13 +989,20 @@ impl Server {
             } else {
                 span.end
             };
-            args.push(document.text.whole_lines(span.start, last, breaks).into());
+            OsString::from(document.text.whole_lines(span.start, last, breaks))
+        });
+        let mut job = document.job(Source::Buffer);
+        if range.is_none() {
+            document.text.whole().clone_into(&mut job.text);
         }
-        let folder = document.folder.clone();
-        let text = document.text.body().to_owned();
         let now = (document.generation, document.text.clone());
-        self.ask(id, uri.clone(), now, Asked::Format, |pool, digest| {
-            pool.format(folder, args, text, is_slow, digest)
+        let asked = if range.is_some() {
+            Asked::FormatRange
+        } else {
+            Asked::Format
+        };
+        self.ask(id, uri.clone(), now, asked, |pool, digest| {
+            pool.format(job, range, is_slow, digest)
         });
         Ok(None)
     }
@@ -995,7 +1014,7 @@ impl Server {
             .filter(|document| document.generation == ask.generation)
             .ok_or_else(Refusal::changed)?;
         match ask.asked {
-            Asked::Format => {
+            Asked::Format | Asked::FormatRange => {
                 let reply = reply?;
                 let name = document.path.file_name().unwrap_or_default();
                 let name = name.to_string_lossy();
@@ -1008,6 +1027,7 @@ impl Server {
                 }
                 self.say("window/showMessage", MessageType::WARNING, own);
                 self.say("window/logMessage", MessageType::WARNING, others);
+                self.say("window/logMessage", MessageType::INFO, reply.asides);
                 answer(reply.edits)
             }
             Asked::Resolve(mut action) => {
