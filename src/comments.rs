@@ -174,37 +174,50 @@ fn php(text: &str) -> Lexed {
 fn php_code(text: &str, from: usize, found: &mut Lexed) -> usize {
     let bytes = text.as_bytes();
     let mut i = from;
-    while let Some(rest) = bytes.get(i..).filter(|rest| !rest.is_empty()) {
-        if rest.starts_with(b"?>") {
-            return i + 2;
+    while let Some(&byte) = bytes.get(i) {
+        if !PHP_MARKS.contains(&byte) {
+            i += 1;
+            continue;
         }
-        if rest.starts_with(b"/*") {
-            let end = find_from(text, i + 2, "*/").map_or(bytes.len(), |close| close + 2);
-            found.comments.push(make(text, i, end));
-            i = end;
-        } else if rest.starts_with(b"//") || rest.starts_with(b"#") && !rest.starts_with(b"#[") {
-            let ends = |at: usize| {
-                let rest = rest.get(at..).unwrap_or(&[]);
-                rest.starts_with(b"\n") || rest.starts_with(b"\r") || rest.starts_with(b"?>")
-            };
-            let length = (0..rest.len()).find(|&at| ends(at));
-            let end = i + length.unwrap_or(rest.len());
-            found.comments.push(make(text, i, end));
-            i = end;
-        } else if let Some(end) = php_string(text, i) {
-            found.strings.push((i, end));
-            i = end;
-        } else {
-            let is_name = |byte: &&u8| is_word(**byte) || !byte.is_ascii();
-            let length = rest.iter().take_while(is_name).count();
-            let name = rest.get(..length).unwrap_or(&[]);
-            if name.eq_ignore_ascii_case(b"__halt_compiler") {
-                return bytes.len();
+        let next = bytes.get(i + 1);
+        let end = match (byte, next) {
+            (b'?', Some(b'>')) => return i + 2,
+            (b'/', Some(b'*')) => {
+                let end = find_from(text, i + 2, "*/").map_or(bytes.len(), |close| close + 2);
+                found.comments.push(make(text, i, end));
+                Some(end)
             }
-            i += length.max(1);
-        }
+            (b'/', Some(b'/')) | (b'#', _) if (byte, next) != (b'#', Some(&b'[')) => {
+                let rest = bytes.get(i..).unwrap_or(&[]);
+                let line = memchr::memchr2(b'\n', b'\r', rest).unwrap_or(rest.len());
+                let line = i + line;
+                let close = text.get(i..line).and_then(|line| line.find("?>"));
+                let end = close.map_or(line, |close| i + close);
+                found.comments.push(make(text, i, end));
+                Some(end)
+            }
+            (b'_', Some(b'_')) if ends_php(bytes, i) => return bytes.len(),
+            _ => {
+                let end = php_string(text, i);
+                found.strings.extend(end.map(|end| (i, end)));
+                end
+            }
+        };
+        i = end.unwrap_or(i + 1);
     }
     bytes.len()
+}
+
+const PHP_MARKS: &[u8] = b"?/#_'\"`<";
+
+fn ends_php(bytes: &[u8], at: usize) -> bool {
+    let name = b"__halt_compiler";
+    let is_name = |byte: Option<&u8>| byte.is_some_and(|&b| is_word(b) || !b.is_ascii());
+    bytes
+        .get(at..at + name.len())
+        .is_some_and(|word| word.eq_ignore_ascii_case(name))
+        && !is_name(bytes.get(at + name.len()))
+        && !is_name(at.checked_sub(1).and_then(|before| bytes.get(before)))
 }
 
 fn php_string(text: &str, start: usize) -> Option<usize> {

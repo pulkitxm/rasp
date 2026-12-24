@@ -2280,99 +2280,100 @@ fn the_php_check_finds_what_changes_the_code() {
     }
 }
 
+const SAME_CODE: &[(Check, &str, &str)] = &[
+    (kotlin, "import a.b  .c\nimport a.b.c\n", "import a.b.c\n"),
+    (
+        kotlin,
+        "import a// b\n.c\nimport a.b",
+        "import a.b\nimport a // b\n    .c\n",
+    ),
+    (ruby, "unless# a\nb(c\n)\nend", "unless b(c) # a\nend\n"),
+    (
+        rust,
+        "fn f(){match[.. 4]{}}",
+        "fn f() {\n    match [..4] {}\n}\n",
+    ),
+    (rust, "use s::{};use b;", "use b;\n"),
+    (
+        rust,
+        "use{m/*C*/,//m\ne};",
+        "use {\n    //m\n    e,\n    m, /*C*/\n};\n",
+    ),
+    (
+        rust,
+        "impl r{type I=r<>+;}",
+        "impl r {\n    type I = r;\n}\n",
+    ),
+    (
+        terraform,
+        "a{\ne=\"${n((e))}\"\n}",
+        "a {\n  e = (n((e)))\n}",
+    ),
+    (
+        terraform,
+        "a\"\t\"{\ntype=\"list\"\n}",
+        "a \"\\t\" {\n  type = list(string)\n}",
+    ),
+    (java, "import\tn.e;class e/**/{}", "class e /**/ {}\n"),
+    (swift, "import A\nimport A", "import A\n"),
+    (rust, "a. 0 .1 .b..4", "a.0.1.b..4"),
+    (
+        go,
+        "package p\nimport\"\\x61\"",
+        "package p\n\nimport \"a\"\n",
+    ),
+    (rust, "m{1. ... 5=>()}", "m{\n    1. ...5 => (),\n}"),
+    (rust, "{||.. .d}", "{ (|| ..).d }"),
+    (rust, "(p//\n.h).a", "(\n    p //\n        .h,\n)\n.a"),
+    (rust, "{0. .g()}", "{ (0.).g() }"),
+    (rust, "a[1 .. 2]", "a[1..2]"),
+    (ruby, "5#0", "5 # 0\n"),
+    (ruby, "a = \"b\n\"#{c} d\n", "a = \"b\n\" # {c} d\n"),
+    (ruby, "a(\"b#{c(d # e\n)}\")\nf", "a(\"b#{c(d)}\") # e\nf\n"),
+    (ruby, "a = %i[b # c\n].d\ne", "a = %i[b # c].d\ne\n"),
+    (terraform, "e {\n a=\"${0. o}\"\n}", "e {\n  a = 0.o\n}"),
+    (
+        terraform,
+        "e {\n a=\" ${v/**/}!\"\n}",
+        "e {\n  a = \" ${v /**/}!\"\n}",
+    ),
+    (
+        php,
+        "<?php class a{function _(readonly public readonly$e){}}",
+        "<?php class a{function _(public readonly $e){}}",
+    ),
+    (
+        php,
+        "<?php function t(public#n\npublic$n){}",
+        "<?php function t(public $n // n\n){}",
+    ),
+    (
+        go,
+        "package p\nvar a = 3.E-1",
+        "package p\n\nvar a = 3.e-1\n",
+    ),
+    (java, "/** <p >a</P\t> */", "/** a */"),
+    (java, "/**<p/>*/", "/** */"),
+    (java, "/**<p\ne>*/", "/** */"),
+    (java, "/**{@<p\n>*/", "/**{@<p\n * >*/"),
+    (java, "package t;import/**/a.b//;5\n;", "package t;\n"),
+    (swift, "fileprivate let e", "private let e"),
+    (swift, "1/*/*/ */ *//\nt", "1 /*/*/ */ */ / t"),
+    (
+        rust,
+        "#[derive(d)]#[derive(e)]struct e{}",
+        "#[derive(d, e)]\nstruct e {}\n",
+    ),
+    (
+        swift,
+        "private var e = [],()",
+        "private var e = []\nprivate var ()\n",
+    ),
+];
+
 #[test]
 fn the_other_tool_checks_find_what_changes_the_code() {
-    let kept: &[(Check, &str, &str)] = &[
-        (kotlin, "import a.b  .c\nimport a.b.c\n", "import a.b.c\n"),
-        (
-            kotlin,
-            "import a// b\n.c\nimport a.b",
-            "import a.b\nimport a // b\n    .c\n",
-        ),
-        (ruby, "unless# a\nb(c\n)\nend", "unless b(c) # a\nend\n"),
-        (
-            rust,
-            "fn f(){match[.. 4]{}}",
-            "fn f() {\n    match [..4] {}\n}\n",
-        ),
-        (rust, "use s::{};use b;", "use b;\n"),
-        (
-            rust,
-            "use{m/*C*/,//m\ne};",
-            "use {\n    //m\n    e,\n    m, /*C*/\n};\n",
-        ),
-        (
-            rust,
-            "impl r{type I=r<>+;}",
-            "impl r {\n    type I = r;\n}\n",
-        ),
-        (
-            terraform,
-            "a{\ne=\"${n((e))}\"\n}",
-            "a {\n  e = (n((e)))\n}",
-        ),
-        (
-            terraform,
-            "a\"\t\"{\ntype=\"list\"\n}",
-            "a \"\\t\" {\n  type = list(string)\n}",
-        ),
-        (java, "import\tn.e;class e/**/{}", "class e /**/ {}\n"),
-        (swift, "import A\nimport A", "import A\n"),
-        (rust, "a. 0 .1 .b..4", "a.0.1.b..4"),
-        (
-            go,
-            "package p\nimport\"\\x61\"",
-            "package p\n\nimport \"a\"\n",
-        ),
-        (rust, "m{1. ... 5=>()}", "m{\n    1. ...5 => (),\n}"),
-        (rust, "{||.. .d}", "{ (|| ..).d }"),
-        (rust, "(p//\n.h).a", "(\n    p //\n        .h,\n)\n.a"),
-        (rust, "{0. .g()}", "{ (0.).g() }"),
-        (rust, "a[1 .. 2]", "a[1..2]"),
-        (ruby, "5#0", "5 # 0\n"),
-        (ruby, "a = \"b\n\"#{c} d\n", "a = \"b\n\" # {c} d\n"),
-        (ruby, "a(\"b#{c(d # e\n)}\")\nf", "a(\"b#{c(d)}\") # e\nf\n"),
-        (ruby, "a = %i[b # c\n].d\ne", "a = %i[b # c].d\ne\n"),
-        (terraform, "e {\n a=\"${0. o}\"\n}", "e {\n  a = 0.o\n}"),
-        (
-            terraform,
-            "e {\n a=\" ${v/**/}!\"\n}",
-            "e {\n  a = \" ${v /**/}!\"\n}",
-        ),
-        (
-            php,
-            "<?php class a{function _(readonly public readonly$e){}}",
-            "<?php class a{function _(public readonly $e){}}",
-        ),
-        (
-            php,
-            "<?php function t(public#n\npublic$n){}",
-            "<?php function t(public $n // n\n){}",
-        ),
-        (
-            go,
-            "package p\nvar a = 3.E-1",
-            "package p\n\nvar a = 3.e-1\n",
-        ),
-        (java, "/** <p >a</P\t> */", "/** a */"),
-        (java, "/**<p/>*/", "/** */"),
-        (java, "/**<p\ne>*/", "/** */"),
-        (java, "/**{@<p\n>*/", "/**{@<p\n * >*/"),
-        (java, "package t;import/**/a.b//;5\n;", "package t;\n"),
-        (swift, "fileprivate let e", "private let e"),
-        (swift, "1/*/*/ */ *//\nt", "1 /*/*/ */ */ / t"),
-        (
-            rust,
-            "#[derive(d)]#[derive(e)]struct e{}",
-            "#[derive(d, e)]\nstruct e {}\n",
-        ),
-        (
-            swift,
-            "private var e = [],()",
-            "private var e = []\nprivate var ()\n",
-        ),
-    ];
-    for &(check, before, after) in kept {
+    for &(check, before, after) in SAME_CODE {
         assert_eq!(check(before, after), Ok(true), "{before:?}");
     }
     let changed: &[(Check, &str, &str)] = &[
