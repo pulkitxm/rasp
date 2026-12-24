@@ -202,7 +202,8 @@ fn before<'a>(text: &'a str, token: &Token<'_>) -> &'a str {
 }
 
 fn is_command(text: &str, token: &Token<'_>, dialect: DialectKind) -> bool {
-    if token.kind != Kind::Raw || token.text.contains('\n') || token.text.starts_with("/*") {
+    let is_a_line = token.kind == Kind::Raw && !token.separates && !token.text.contains('\n');
+    if !is_a_line || token.text.starts_with("/*") {
         return false;
     }
     if token.text.starts_with('\\') {
@@ -264,7 +265,7 @@ pub(super) fn cover(text: &str, tokens: &[Token<'_>], dialect: DialectKind, cove
             hide_rows(token, covers);
             continue;
         }
-        if token.kind != Kind::Raw && mark == Some(token.text) {
+        if token.separates || token.kind != Kind::Raw && mark == Some(token.text) {
             covers.add(if open {
                 Cover::new(span(token), ";")
             } else {

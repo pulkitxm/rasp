@@ -10,7 +10,6 @@ use sqruff_lib_core::templaters::{
 use super::lexer::{Kind, Lexer, Syntax, Token};
 
 mod commands;
-mod gaps;
 mod holes;
 
 pub(super) use self::commands::lost_command;
@@ -156,18 +155,6 @@ impl Covers {
     fn add(&mut self, cover: Cover) {
         if !self.touches(&cover.source) {
             drop(self.spans.insert(cover.source.start, cover));
-        }
-    }
-
-    fn add_unjudged(&mut self, cover: Cover, text: &str) {
-        if !self.touches(&cover.source) {
-            let source = text.get(cover.source.clone()).unwrap_or_default();
-            let shown = cover.shown.replace(' ', "");
-            let is_a_word = |text: &str| text.chars().all(char::is_alphabetic);
-            if !(is_a_word(source) && is_a_word(&shown)) {
-                self.unjudged.push(cover.source.clone());
-            }
-            self.add(cover);
         }
     }
 
@@ -471,7 +458,6 @@ pub(super) fn covers(text: &str, dialect: DialectKind) -> Option<Covers> {
     let mut covers = Covers::default();
     commands::cover(text, &tokens, dialect, &mut covers);
     holes::cover(text, &tokens, dialect, &mut covers);
-    gaps::cover(text, &tokens, dialect, &mut covers);
     covers.unread.sort_unstable_by_key(|span| span.start);
     let ends = tokens.iter().filter(|token| ends_a_statement(token));
     covers.ends.extend(ends.map(|token| token.start));

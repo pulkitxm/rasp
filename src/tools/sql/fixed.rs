@@ -703,7 +703,8 @@ impl Setup {
                     LintedFile::new(name, patches, file.clone(), map, Vec::new(), false, None);
                 patched(text, &file)
             };
-            let ends_a_line = covers.is_some() && rules.iter().any(|rule| rule.code() == "LT12");
+            let ends_a_line = (covers.is_some() || has_commands)
+                && rules.iter().any(|rule| rule.code() == "LT12");
             let ended = ends_a_line
                 .then(|| cover::with_one_last_line_end(&fixed, dialect_kind, ending))
                 .flatten();

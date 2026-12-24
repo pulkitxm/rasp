@@ -683,39 +683,29 @@ rasp makes that check with the added rules, so such a statement is formatted too
 The loop that applies the fixes, `src/tools/sql/engine.rs`, follows that of
 sqruff 0.44.0 (<https://github.com/quarylabs/sqruff>, Apache License 2.0).
 
-A file that cannot be parsed even with the stand-ins of the next section is named,
-and `rasp lint` exits with code 1 even when nothing else is wrong. When it holds a tag such as `{{ ref('x') }}`,
-`<#if a>` or `{TABLE}`, the message says that it looks like a template, with the
-line of the tag.
+A file that cannot be parsed even with the stand-ins of the next section is
+named, and `rasp lint` exits with code 1 even when nothing else is wrong. When it
+holds a tag such as `{{ ref('x') }}`, `<#if a>` or `{TABLE}`, the message says
+that it looks like a template, with the line of the tag.
 
-## SQL: templates and clauses that no reading knows
+## SQL: templates that no reading knows
 
-One construct that sqruff 0.44.0 cannot read makes it give up on the whole file.
-When the second reading above fails too, rasp reads the file a last time, in the
-same dialects, and shows sqruff something of the same width in place of what it
-cannot read. That happens only when the config has no templater but `raw`, and
-when the plain text cannot be parsed or a string holds a template with the same
-quotes, such as `'{{ a('b') }}'`. The parts are
-
-- lines for a client: `\connect` and other commands of psql, `\G` of MySQL,
-  `.mode` of SQLite and DuckDB, `/` and `SET DEFINE` of SQL*Plus, and
-  `DELIMITER` with the end marks it sets,
-- templates: `{{ a }}`, `{% if a %}`, `${a}`, `$(a)`, `$a$`, `%s`, `%(a)s` and
-  `{a}`, and
-- a fixed list of clauses that a dialect has and sqruff does not know, such as
-  `DROP TABLE a IF EXISTS` in ANSI, `CREATE NONCLUSTERED INDEX` in T-SQL,
-  `PRAGMA` in DuckDB and `GRANT ... ON *.*` in MySQL.
+One template tag makes sqruff 0.44.0 give up on the whole file. When the second
+reading above fails too, rasp reads the file a last time, in the same dialects
+and with the same additions, and shows sqruff something of the same width in
+place of each tag and client command. That happens only when the config has no
+templater but `raw`, and when the plain text cannot be parsed or a string holds a
+template with the same quotes, such as `'{{ a('b') }}'`. The tags are `{{ a }}`,
+`{% if a %}`, `${a}`, `$(a)`, `$a$`, `%s`, `%(a)s` and `{a}`.
 
 Those parts keep every byte. A fix that would change one, or move one away from
-its neighbours, is left out, and so is a rule that would do so. Nothing is said
-about a client command, unless it holds SQL, as `EXEC` of SQL*Plus does, nor
-about one word that stands for another, such as `BEGIN` for `START TRANSACTION`.
-For everything else the warning `sqruff/unread` names what was not checked. In a
-file with a template, and in a statement with a clause that holds a query or a
-condition, sqruff cannot know every name, so only the LT and CP rules and CV01,
-CV02, CV04, CV05, CV09, CV10 and CV11 run there, and the warning lists them.
-Template blocks such as `{% if a %}` add no indent of their own: LT02 asks for
-the SQL inside them to start where it would without them.
+its neighbours, is left out, and so is a rule that would do so. The warning
+`sqruff/unread` names the first tag. sqruff cannot know every name in such a
+file, so only the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV11
+run there, and the warning lists them. It also names a client command that holds
+SQL, as `EXEC` of SQL*Plus does. Template blocks such as `{% if a %}` add no
+indent of their own: LT02 asks for the SQL inside them to start where it would
+without them.
 
 A mistake is still an error: no other text is skipped, and a file that cannot be
 parsed after this is reported with the line that is left. Templates that hold no
