@@ -252,7 +252,7 @@ pub(crate) fn unvetted(root: &Path, files: &[PathBuf], targets: &[PathBuf]) -> V
             let mut named = files.clone();
             named.retain(|file| is_named(root, file, targets));
             if !named.is_empty() {
-                _ = left_out.insert(dir, named);
+                left_out.extend([(*dir, named)]);
             }
         }
     }
