@@ -104,11 +104,9 @@ fn main() -> ExitCode {
 }
 
 fn settle(code: ExitCode) -> ExitCode {
-    #[cfg(feature = "python")]
     if python::has_unread() {
         skipped::mark_unchecked();
     }
-    #[cfg(feature = "python")]
     if skipped::names_unread() {
         for (path, reason) in python::unread() {
             skipped::report(&path, &reason);
