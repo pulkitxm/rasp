@@ -8,6 +8,7 @@ pub(crate) const NOT_TAKEN_BACK: &str = "a fix that does not build could not be 
 
 const BETWEEN_TRIES: Duration = Duration::from_millis(50);
 const PATIENCE: Duration = Duration::from_secs(10);
+#[cfg(unix)]
 const PATIENCE_AT_THE_END: Duration = Duration::from_secs(1);
 
 static TRIALS: Mutex<BTreeMap<PathBuf, Trial>> = Mutex::new(BTreeMap::new());
