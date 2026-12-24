@@ -77,13 +77,21 @@ pub fn closing_start_borrowed(t: &Tree<'_>, id: NodeId) -> bool {
 
 // --- Markers
 
+fn condition_start(t: &Tree<'_>, condition: Span) -> &'static str {
+    let glued = condition.slice(t.source()).starts_with(|c: char| c.is_ascii_alphanumeric());
+    if glued { "<!--[if" } else { "<!--[if " }
+}
+
 pub fn opening_start_marker<'a>(t: &'a Tree<'a>, id: NodeId) -> Marker<'a> {
     match t.kind(id) {
-        NodeKind::ConditionalComment(comment) => {
-            Marker(["<!--[if ", t.collapsed(comment.condition), "]>", ""])
-        }
+        NodeKind::ConditionalComment(comment) => Marker([
+            condition_start(t, comment.condition),
+            t.collapsed(comment.condition),
+            "]>",
+            "",
+        ]),
         NodeKind::ConditionalStart(start) => {
-            Marker(["<!--[if ", t.collapsed(start.condition), "]>", ""])
+            Marker([condition_start(t, start.condition), t.collapsed(start.condition), "]>", ""])
         }
         NodeKind::ConditionalEnd => Marker::one("<!--"),
         NodeKind::Interpolation(_) => Marker::one("{{"),
@@ -104,7 +112,12 @@ pub fn opening_start_marker<'a>(t: &'a Tree<'a>, id: NodeId) -> Marker<'a> {
             if let Some(NodeKind::ConditionalStart(start)) =
                 t[id].condition.map(|start| t.kind(start))
             {
-                return Marker(["<!--[if ", t.collapsed(start.condition), "]><!--><", t.name(id)]);
+                return Marker([
+                    condition_start(t, start.condition),
+                    t.collapsed(start.condition),
+                    "]><!--><",
+                    t.name(id),
+                ]);
             }
             if t.name_prints_as_written(id, el.name.slice(t.source())) {
                 Marker::one(Span::new(el.start_tag.start, el.name.end).slice(t.source()))

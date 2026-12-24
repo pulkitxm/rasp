@@ -2,6 +2,7 @@ mod gofmt;
 mod lexer;
 mod meaning;
 mod mutate;
+mod tags;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -634,10 +635,10 @@ targets! {
     #[cfg(feature = "js")] css CSS "f.css" ["/* " " */"] ("@media print{" "}") css;
     #[cfg(feature = "js")] scss SCSS "f.scss" ["/* " " */", "// " "\n"] ("a{" "}") scss;
     #[cfg(feature = "js")] less LESS "f.less" ["/* " " */", "// " "\n"] ("a{" "}") scss;
-    #[cfg(feature = "js")] html HTML "f.html" ["<!-- " " -->"] ("<div>" "</div>") sorted_markup;
-    #[cfg(feature = "js")] vue VUE "f.vue" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") sorted_markup;
-    #[cfg(feature = "js")] astro ASTRO "f.astro" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") markup;
-    #[cfg(feature = "markup")] svelte SVELTE "f.svelte" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") sorted_markup;
+    #[cfg(feature = "js")] html HTML "f.html" ["<!-- " " -->"] ("<div>" "</div>") html;
+    #[cfg(feature = "js")] vue VUE "f.vue" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") vue;
+    #[cfg(feature = "js")] astro ASTRO "f.astro" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") astro;
+    #[cfg(feature = "markup")] svelte SVELTE "f.svelte" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") svelte;
     #[cfg(feature = "js")] graphql GRAPHQL "f.graphql" ["# " "\n"] ("{a" "}") graphql;
     #[cfg(feature = "python")] python PYTHON "f.py" ["  # " "\n"] ("(" ")") python;
     #[cfg(feature = "sql")] sql SQL "f.sql" ["/* " " */", "-- " "\n"] ("(" ")") code_words;

@@ -54,7 +54,7 @@ pub(crate) struct Parser<'a> {
 }
 
 fn is_js_space(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
+    c.is_whitespace() && c != '\u{85}' || c == '\u{feff}'
 }
 
 const MAX_NESTING: usize = 1000;

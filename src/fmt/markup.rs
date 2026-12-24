@@ -86,6 +86,14 @@ mod embed {
             .is_ok_and(|expression| is_always_plain(&expression))
     }
 
+    fn holds_jsx(code: &str) -> bool {
+        let allocator = Allocator::default();
+        (code.contains("</") || code.contains("/>"))
+            && oxc_parser::Parser::new(&allocator, code, SourceType::ts())
+                .parse_expression()
+                .is_err()
+    }
+
     fn is_always_plain(expression: &Expression<'_>) -> bool {
         match expression.get_inner_expression() {
             Expression::BooleanLiteral(_)
@@ -169,6 +177,9 @@ mod embed {
             single_quote: bool,
             root: JsRoot,
         ) -> Option<Vec<FormatElement<'a>>> {
+            if matches!(root, JsRoot::Expression(_)) && holds_jsx(text) {
+                return None;
+            }
             let kinds = if typescript {
                 [SourceType::ts(), SourceType::tsx()]
             } else {
@@ -180,6 +191,11 @@ mod embed {
                     options.quote_style = QuoteStyle::Single;
                 }
                 let embedded_in = JsEmbeddedIn::default();
+                let kind = if matches!(root, JsRoot::Expression(_)) {
+                    oxc::without_html_comments(kind, text)
+                } else {
+                    kind
+                };
                 let ir = oxc_formatter::format_to_ir(
                     &self.session,
                     text,

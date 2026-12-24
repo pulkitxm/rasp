@@ -1,0 +1,78 @@
+#![cfg(all(feature = "js", feature = "markup"))]
+
+use std::io::Write as _;
+use std::process::{Command, Stdio};
+
+fn format(name: &str, text: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filepath", name])
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn assert_formats(name: &str, source: &str, expected: &str) {
+    assert_eq!(format(name, source), expected);
+    assert_eq!(format(name, expected), expected);
+}
+
+#[test]
+fn an_html_comment_mark_in_an_expression_does_not_hide_the_rest_of_the_page() {
+    assert_formats(
+        "a.svelte",
+        "{a<!--}<div c=\"\"></div>\n",
+        "{a<!--}\n<div c=\"\"></div>\n",
+    );
+    assert_formats("a.svelte", "{()=>n<!--()}\n", "{()=>n<!--()}\n");
+    assert_formats(
+        "a.vue",
+        "<template>\n  <p :a=\"b<!--c\">{{ a<!--b }}</p>\n</template>\n<script lang=\"ts\"></script>\n",
+        "<template>\n  <p :a=\"b < !--c\">{{ a < !--b }}</p>\n</template>\n<script lang=\"ts\"></script>\n",
+    );
+    assert_formats(
+        "a.astro",
+        "<p a={b<!--c}>{b<!--c}</p>\n",
+        "<p a={b < !--c}>{b < !--c}</p>\n",
+    );
+}
+
+#[test]
+fn a_comment_that_is_no_condition_stays_one() {
+    assert_formats(
+        "a.html",
+        "<!--[ift]><![endif]-->\n",
+        "<!--[ift]><![endif]-->\n",
+    );
+    assert_formats(
+        "a.html",
+        "<!--[if(IE)]><p>x</p><![endif]-->\n",
+        "<!--[if (IE)]><p>x</p><![endif]-->\n",
+    );
+}
+
+#[test]
+fn the_space_around_a_comment_in_astro_text_stays() {
+    assert_formats(
+        "a.astro",
+        "Increment for the next instance and more.\nlocals[currentGroupIndexSymbol] <!-- a -->=\n",
+        "Increment for the next instance and more.\nlocals[currentGroupIndexSymbol] <!-- a -->=\n",
+    );
+    assert_formats("a.astro", "x\n<!-- c -->y\n", "x<!-- c -->y\n");
+}
+
+#[test]
+fn a_page_of_wide_spaces_is_not_emptied() {
+    assert_formats("a.html", "\u{3000}\n", "\u{3000}\n");
+}

@@ -1,4 +1,5 @@
 use super::lexer::{Quote, Syntax, Token, canonical, lex, numeric};
+pub(super) use super::tags::{astro, html, svelte, vue};
 
 pub(super) type Check = fn(&str, &str) -> Result<bool, String>;
 
@@ -118,7 +119,7 @@ const TERRAFORM: Syntax = Syntax {
     ..C_LIKE
 };
 
-fn first_difference(before: &[String], after: &[String]) -> Result<bool, String> {
+pub(super) fn first_difference(before: &[String], after: &[String]) -> Result<bool, String> {
     let shared = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     if shared == before.len() && shared == after.len() {
         return Ok(true);
@@ -143,7 +144,7 @@ fn compare(
     )
 }
 
-fn split_words(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn split_words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_')
         .filter(|word| !word.is_empty())
 }
@@ -152,7 +153,7 @@ fn wordy(text: &str) -> Vec<String> {
     split_words(text).map(str::to_owned).collect()
 }
 
-fn code_words_of(text: &str) -> Vec<String> {
+pub(super) fn code_words_of(text: &str) -> Vec<String> {
     let part = |c: char| c.is_alphanumeric() || c == '_';
     let mut words = Vec::new();
     let mut rest = text;
@@ -178,7 +179,7 @@ pub(super) fn code_words(before: &str, after: &str) -> Result<bool, String> {
     first_difference(&code_words_of(before), &code_words_of(after))
 }
 
-fn markup_words(text: &str) -> Vec<String> {
+pub(super) fn markup_words(text: &str) -> Vec<String> {
     let mut text = text
         .replace("&quot;", " ")
         .replace("&apos;", " ")
@@ -199,10 +200,6 @@ fn markup_words(text: &str) -> Vec<String> {
         at = start + 1;
     }
     code_words_of(&text)
-}
-
-pub(super) fn markup(before: &str, after: &str) -> Result<bool, String> {
-    first_difference(&markup_words(before), &markup_words(after))
 }
 
 pub(super) fn sorted_markup(before: &str, after: &str) -> Result<bool, String> {

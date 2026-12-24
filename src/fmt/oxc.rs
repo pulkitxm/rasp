@@ -210,11 +210,12 @@ pub(super) fn session<'a>(settings: &Arc<Settings>, allocator: &'a Allocator) ->
 }
 
 fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {
-    let is_blank = match language {
-        Language::Js(_) => text.trim().is_empty(),
-        _ => text.trim_ascii().is_empty(),
+    let blank = |c: char| match language {
+        Language::Js(_) => c.is_whitespace(),
+        Language::Html(_) => c.is_ascii_whitespace() || c == '\u{feff}',
+        _ => c.is_ascii_whitespace(),
     };
-    if is_blank {
+    if text.trim_matches(blank).is_empty() {
         return Ok(String::new());
     }
     let allocator = Allocator::default();
@@ -385,29 +386,7 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
-        Language::Js(source_type) => {
-            let (root, embedded_in) = js_root_of(request);
-            let options = if matches!(
-                root,
-                JsRoot::Program {
-                    layout: ProgramLayout::Bare,
-                    ..
-                }
-            ) {
-                settings.js.clone()
-            } else {
-                settings.js_fragment.clone()
-            };
-            oxc_formatter::format_to_ir(
-                session,
-                text,
-                source_type,
-                options,
-                root,
-                embedded_in,
-                request.preformatted,
-            )
-        }
+        Language::Js(source_type) => dispatch_js(settings, session, request, source_type),
         Language::Css(variant) => {
             let (variant, embedded_in) = if request.parent_context_as::<CssInJsTemplate>().is_some()
             {
@@ -485,6 +464,58 @@ fn dispatch<'a>(
         Ok(embedded) => DispatchResponse::Formatted(embedded),
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
         Err(EmbeddedError::Unformattable(_)) => DispatchResponse::PreserveOriginal,
+    }
+}
+
+fn dispatch_js<'a>(
+    settings: &Settings,
+    session: &FormatSession<'a>,
+    request: &DispatchRequest<'a, '_>,
+    source_type: SourceType,
+) -> Result<EmbeddedIr<'a>, EmbeddedError> {
+    let text = request.text;
+    let (root, embedded_in) = js_root_of(request);
+    let is_script = matches!(
+        root,
+        JsRoot::Program {
+            layout: ProgramLayout::Bare,
+            ..
+        }
+    );
+    let is_handler = request
+        .parent_context_as::<JsInHtmlEventHandler>()
+        .is_some();
+    if is_handler && holds_comment_mark(text) {
+        return Err(OxcDiagnostic::error("an HTML comment in an event handler").into());
+    }
+    let (source_type, options) = if is_script {
+        (source_type, &settings.js)
+    } else {
+        (
+            without_html_comments(source_type, text),
+            &settings.js_fragment,
+        )
+    };
+    oxc_formatter::format_to_ir(
+        session,
+        text,
+        source_type,
+        options.clone(),
+        root,
+        embedded_in,
+        request.preformatted,
+    )
+}
+
+fn holds_comment_mark(code: &str) -> bool {
+    code.contains("<!--") || code.contains("-->")
+}
+
+pub(super) fn without_html_comments(source_type: SourceType, code: &str) -> SourceType {
+    if holds_comment_mark(code) {
+        source_type.with_module(true)
+    } else {
+        source_type
     }
 }
 

@@ -248,7 +248,14 @@ fn in_text(t: &Tree<'_>, id: NodeId) -> bool {
             }
         })
     };
-    t.line_breaks(span.start, span.end) == 0
+    let glued_to = |neighbor: Option<NodeId>, before: bool| {
+        neighbor.is_some_and(|other| {
+            t.is_text(other)
+                && if before { end(t, other) == span.start } else { span.end == start(t, other) }
+        })
+    };
+    let glued = glued_to(t[id].prev, true) || glued_to(t[id].next, false);
+    (glued || t.line_breaks(span.start, span.end) == 0)
         && (text_on_line(t[id].prev, true) || text_on_line(t[id].next, false))
 }
 
@@ -315,6 +322,9 @@ fn code<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
         s.copy(Span::new(at, span.start));
         if let Some(only) = t[chunk].first_child.filter(|&only| t[only].next.is_none()) {
             node(t, only, s, f);
+        } else if needs_a_written_space(t, chunk) {
+            let ir = markup_ir(f, |f| write!(f, text(span.slice(t.source()))));
+            s.hole(ir, span, true);
         } else {
             // Its roots in the host's children element, which prints no tags (no `<>`, which Astro reads as a `Fragment`)
             s.anchor(span.start);
@@ -358,7 +368,12 @@ fn list<'a>(
         if raw && (is_text(prev) || is_text(Some(child))) {
             raw_gap(t, at, start(t, child), s);
         } else {
-            gap(t, at, start(t, child), t[child].leading_sensitive, s);
+            let to = start(t, child);
+            if !is_the_only_gap(t, prev, child) {
+                gap(t, at, to, t[child].leading_sensitive, s);
+            } else if renders_a_space(t, at, to, t[child].leading_sensitive) {
+                s.mask(Span::new(at, to).slice(t.source()), &[' ', '\t']);
+            }
         }
         node(t, child, s, f);
         prev = Some(child);
@@ -374,6 +389,36 @@ fn list<'a>(
             gap(t, at, to, t[last].trailing_sensitive, s);
         }
     }
+}
+
+fn renders_a_space(t: &Tree<'_>, from: u32, to: u32, sensitive: bool) -> bool {
+    sensitive && has_whitespace(t, from, to) && t.line_breaks(from, to) == 0
+}
+
+fn is_the_only_gap(t: &Tree<'_>, prev: Option<NodeId>, child: NodeId) -> bool {
+    let is_word_comment = |id| matches!(t.kind(id), NodeKind::Comment(_)) && in_text(t, id);
+    if !is_word_comment(child) || !prev.is_some_and(|prev| t.is_text(prev) || is_word_comment(prev))
+    {
+        return false;
+    }
+    let from = end(t, child);
+    !t[child].next.is_some_and(|next| {
+        let to = start(t, next);
+        if t.is_text(next) {
+            has_whitespace(t, from, to)
+        } else {
+            renders_a_space(t, from, to, t[next].leading_sensitive)
+        }
+    })
+}
+
+fn needs_a_written_space(t: &Tree<'_>, chunk: NodeId) -> bool {
+    t.children(chunk).any(|child| {
+        t[child].prev.is_some_and(|prev| {
+            !(t.is_text(prev) && t.is_text(child))
+                && renders_a_space(t, end(t, prev), start(t, child), t[child].leading_sensitive)
+        })
+    })
 }
 
 /// Whitespace a component reads as written (`JsxMarkup::reads_raw_text`), as written.
