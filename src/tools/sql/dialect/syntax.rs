@@ -12,6 +12,7 @@ use super::hash::{is_an_operator, may_be_an_operator};
 type Sign = (&'static str, &'static [(DialectKind, u32)]);
 
 const LEAST: u32 = 2;
+const SURE: u32 = 4;
 const ANY_NAME: &str = "_";
 const MOST_WORDS: usize = 100_000;
 
@@ -123,6 +124,7 @@ const SIGNS: &[Sign] = &[
     ("LOCK TABLES", &[(Mysql, 5)]),
     ("ON DUPLICATE KEY", &[(Mysql, 6)]),
     ("DELIMITER", &[(Mysql, 4)]),
+    ("DELIMITER X", &[(Mysql, 4)]),
     ("UNIQUE KEY", &[(Mysql, 3)]),
     ("MODIFY COLUMN", &[(Mysql, 3), (Clickhouse, 2)]),
     ("CHANGE COLUMN", &[(Mysql, 3), (Hive, 1)]),
@@ -250,6 +252,28 @@ const SIGNS: &[Sign] = &[
     ("LATERAL VIEW", &[(Sparksql, 5), (Hive, 5)]),
 ];
 
+const NAMES: &[&str] = &[
+    "AS ENUM",
+    "CODEC (",
+    "COUNTIF",
+    "CURRENT_SETTING",
+    "DBO .",
+    "DELIMITER",
+    "DISTSTYLE",
+    "FILE FORMAT",
+    "IFF (",
+    "LANGUAGE C",
+    "NULLABLE (",
+    "ROW FORMAT",
+    "SEARCH_PATH",
+    "SET GLOBAL",
+    "SETTINGS _ =",
+    "STORED AS",
+    "SYSDATE",
+    "UNLOAD (",
+    "~VARIANT",
+];
+
 const BEFORE_A_VALUE: &[&str] = &[
     "SELECT",
     "DISTINCT",
@@ -305,7 +329,19 @@ pub(super) fn dialect(text: &str) -> Option<DialectKind> {
 
 pub(super) struct Scores {
     pub(super) clear: Option<DialectKind>,
-    pub(super) all: Vec<(DialectKind, u32)>,
+    pub(super) all: Vec<Score>,
+}
+
+pub(super) struct Score {
+    pub(super) dialect: DialectKind,
+    pub(super) points: u32,
+    not_from_names: u32,
+}
+
+impl Score {
+    pub(super) const fn is_sure(&self) -> bool {
+        self.not_from_names >= SURE
+    }
 }
 
 pub(super) fn dialects(text: &str) -> Scores {
@@ -316,23 +352,32 @@ pub(super) fn dialects(text: &str) -> Scores {
             all: Vec::new(),
         };
     }
-    let mut scores: Vec<(DialectKind, u32)> = Vec::new();
+    let mut scores: Vec<Score> = Vec::new();
     for (sign, points) in SIGNS {
         if !words.contain(sign) {
             continue;
         }
+        let may_be_a_name = NAMES.contains(sign);
         for (dialect, weight) in *points {
-            match scores.iter_mut().find(|(known, _)| known == dialect) {
-                Some((_, score)) => *score += weight,
-                None => scores.push((*dialect, *weight)),
+            let not_from_names = if may_be_a_name { 0 } else { *weight };
+            match scores.iter_mut().find(|known| known.dialect == *dialect) {
+                Some(score) => {
+                    score.points += weight;
+                    score.not_from_names += not_from_names;
+                }
+                None => scores.push(Score {
+                    dialect: *dialect,
+                    points: *weight,
+                    not_from_names,
+                }),
             }
         }
     }
-    scores.sort_by_key(|(_, score)| std::cmp::Reverse(*score));
-    scores.retain(|(_, score)| *score >= LEAST);
-    let next = scores.get(1).map_or(0, |(_, score)| *score);
-    let clear = scores.first().filter(|(_, score)| *score > next);
-    let clear = clear.map(|(dialect, _)| *dialect);
+    scores.sort_by_key(|score| std::cmp::Reverse(score.points));
+    scores.retain(|score| score.points >= LEAST);
+    let next = scores.get(1).map_or(0, |score| score.points);
+    let clear = scores.first().filter(|score| score.points > next);
+    let clear = clear.map(|score| score.dialect);
     Scores { clear, all: scores }
 }
 
@@ -558,6 +603,13 @@ impl Tokens {
                     || (word.eq_ignore_ascii_case("delimiter") && !sets_a_sign());
                 if !is_part_of_a_statement {
                     words.push(word);
+                }
+                let line = after.lines().next().unwrap_or_default().trim();
+                if starts_a_line
+                    && word.eq_ignore_ascii_case("delimiter")
+                    && ["//", "$$"].contains(&line)
+                {
+                    words.push("X");
                 }
                 end
             } else if let Some(sign) = ["::", "@>"].iter().find(|sign| rest.starts_with(**sign)) {

@@ -362,6 +362,16 @@ const SAMPLES_OF_EXTENSIONS: &[(&str, &str)] = &[
         "SELECT list_transform(a, LAMBDA x : x + 1) FROM t;",
     ),
     ("RETURNING", "DELETE FROM t RETURNING a;"),
+    (
+        "ON CONFLICT",
+        "INSERT INTO t (a) VALUES (1) ON CONFLICT DO NOTHING;",
+    ),
+    (
+        "CREATE TYPE x AS ENUM (",
+        "CREATE TYPE a AS ENUM ('b', 'c');",
+    ),
+    ("UNIQUE KEY x", "CREATE TABLE t (a int, UNIQUE KEY k (a));"),
+    ("AFTER x", "ALTER TABLE t ADD COLUMN a int AFTER b;"),
     ("REINDEX", "REINDEX TABLE t;"),
     ("VACUUM", "VACUUM t;"),
     ("CALL", "CALL p(1);"),
@@ -437,7 +447,7 @@ fn each_extension_of_a_database_is_no_slip() {
             let setup = Setup::of(guess(Settings::new(), &choice), text, Use::Lint).unwrap();
             setup.reads(Path::new("a.sql"), text)
         };
-        let ansi = Setup::plain(DialectKind::Ansi, false).unwrap();
+        let ansi = Setup::plain(DialectKind::Ansi, false, None).unwrap();
         assert!(!ansi.reads(Path::new("a.sql"), text), "{extension}: {text}");
         assert!(COMMON.iter().any(reads), "{extension}: {text}");
     }

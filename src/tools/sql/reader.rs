@@ -263,7 +263,10 @@ impl Reader<'_> {
         let reader = Reader { settings, ..*self };
         let (result, mut failed) = reader.once(&unchosen, &read, &failure)?;
         let shown = signs.as_ref().filter(|_| nests);
-        let shown = shown.and_then(|signs| signs.shown);
+        let shown = shown.and_then(|signs| {
+            let first = signs.choices.first().map(|choice| choice.dialect);
+            signs.shown.or(first)
+        });
         let is_open = shown.is_some_and(|dialect| lexer::leaves_a_comment_open(text, dialect));
         if is_open {
             let reason = "could not be parsed: a comment starts in a comment and is not closed";
@@ -359,7 +362,7 @@ impl Reader<'_> {
             let setup = if config::sets_templater(&self.settings) {
                 Setup::of(self.guess(choice), self.text, Use::Lint).ok()
             } else {
-                Setup::plain(choice.dialect, choice.sign == Sign::Parser)
+                Setup::plain(choice.dialect, choice.sign == Sign::Parser, signs.shown)
             };
             setup.is_some_and(|setup| {
                 let statement = pieces::statement_at(self.text, setup.syntax(), line);

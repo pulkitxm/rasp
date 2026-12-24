@@ -23,13 +23,14 @@ mod tests;
 mod text;
 
 pub(super) use self::hash::hides_an_operator;
-pub(super) use self::misread::{Guess, misread};
+pub(super) use self::misread::{Guess, Hash, misread};
 
 const MOST_NEIGHBOURS: usize = 200;
 const LARGEST_NEIGHBOUR: u64 = 64 * 1024;
 const MOST_FOLDERS: usize = 64;
 const MOST_FOLDERS_BESIDE: usize = 1000;
 const FILES_AGAINST_A_NAME: usize = 5;
+const FOLDERS_AROUND: usize = 2;
 const MOST_REASONS: usize = 2;
 const MOST_TRIES: usize = 4;
 const FOLDERS_WITHOUT_A_PROJECT: usize = 3;
@@ -72,6 +73,7 @@ pub(super) struct Choice {
 pub(super) struct Signs {
     names_a_database: bool,
     is_of_a_project: bool,
+    shows_mysql: bool,
     drivers: Vec<DialectKind>,
     pub(super) shown: Option<DialectKind>,
     pub(super) choices: Vec<Choice>,
@@ -82,6 +84,7 @@ impl Signs {
         Self {
             names_a_database: false,
             is_of_a_project: true,
+            shows_mysql: false,
             drivers: Vec::new(),
             shown: None,
             choices: Vec::new(),
@@ -322,10 +325,18 @@ fn votes(folder: &Path) -> BTreeMap<DialectKind, usize> {
     votes
 }
 
-fn neighbours(votes: &BTreeMap<DialectKind, usize>) -> Option<(DialectKind, usize)> {
-    let all: usize = votes.values().sum();
-    let (dialect, most) = votes.iter().max_by_key(|(_, files)| **files)?;
-    (most * 4 > all * 3).then_some((*dialect, *most))
+fn neighbours(
+    votes: &BTreeMap<DialectKind, usize>,
+    own: Option<DialectKind>,
+) -> Option<(DialectKind, usize)> {
+    let of_others = votes.iter().map(|(dialect, files)| {
+        let own = usize::from(own == Some(*dialect));
+        (*dialect, files.saturating_sub(own))
+    });
+    let of_others: Vec<_> = of_others.filter(|(_, files)| *files > 0).collect();
+    let all: usize = of_others.iter().map(|(_, files)| files).sum();
+    let (dialect, most) = of_others.into_iter().max_by_key(|(_, files)| *files)?;
+    (most * 4 > all * 3).then_some((dialect, most))
 }
 
 struct Project {
@@ -502,8 +513,13 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
         let is_set = settings.as_ref().is_none_or(config::sets_dialect);
         let signs = (!is_set).then(|| choices_in(project, &file, ""));
         let near = signs.as_ref().map(|signs| near_in(project, "", signs));
+        let near_votes = project.folders.iter().take(FOLDERS_AROUND);
+        let votes: Vec<_> = near_votes
+            .filter(|_| !is_set)
+            .map(|folder| &*folder.votes)
+            .collect();
         let is_of_sqlc = is_postgres_of_sqlc_in(project, &file);
-        format!("{name} {is_of_sqlc} {signs:?} {near:?}\n")
+        format!("{name} {is_of_sqlc} {signs:?} {near:?} {votes:?}\n")
     });
     let signs: String = signs.collect();
     let settings: Vec<_> = parents
@@ -514,8 +530,14 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
 }
 
 pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
-    let shown = signs.shown.filter(|_| signs.names_a_database);
+    let shown = signs
+        .shown
+        .filter(|_| signs.names_a_database && !signs.shows_mysql);
     shown.is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
+}
+
+pub(super) const fn shows_mysql(signs: &Signs) -> bool {
+    signs.shows_mysql
 }
 
 pub(super) fn may_be_postgres(signs: &Signs) -> bool {
@@ -531,6 +553,10 @@ pub(super) fn may_be_clickhouse(signs: &Signs) -> bool {
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     let is_tried =
         |dialect: &DialectKind| signs.choices.iter().any(|sign| sign.dialect == *dialect);
+    let is_shown = |dialect: &DialectKind| {
+        let mut choices = signs.choices.iter();
+        choices.any(|choice| choice.dialect == *dialect && choice.sign != Sign::Parser)
+    };
     let because = |sign| {
         move |dialect| Choice {
             dialect,
@@ -540,7 +566,7 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     };
     let kin = KIN
         .iter()
-        .filter(move |kin| kin.iter().any(is_tried))
+        .filter(move |kin| kin.iter().any(is_shown))
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
@@ -622,6 +648,7 @@ fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
             return Signs {
                 names_a_database: true,
                 is_of_a_project: true,
+                shows_mysql: false,
                 drivers: Vec::new(),
                 shown: Some(choice.dialect),
                 choices: vec![choice],
@@ -649,33 +676,63 @@ fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
     let nearest: Vec<_> = nearest.collect();
     let named = choices.first().map(|choice| choice.dialect);
     let Scores { clear, all } = syntax::dialects(text);
-    let syntax = |dialect| of(dialect, Sign::Syntax, SYNTAX);
-    choices.extend(clear.map(syntax));
-    let mut near = project.folders.iter().take(2);
-    let around = near.find_map(|folder| neighbours(&folder.votes));
-    let around = around.filter(|(around, files)| {
-        let speaks_against_a_name = !is_covered && *files >= FILES_AGAINST_A_NAME;
-        speaks_against_a_name || named.is_none_or(|named| are_kin(named, *around))
-    });
-    let around = around.map(|(around, _)| around);
-    choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
+    let mut near = project.folders.iter().take(FOLDERS_AROUND);
+    let around = near.find_map(|folder| neighbours(&folder.votes, clear));
+    let (around, around_a_name) = match (around, named) {
+        (Some((around, files)), Some(named)) if !are_kin(named, around) => {
+            let sign = if files < FILES_AGAINST_A_NAME {
+                Sign::Parser
+            } else {
+                Sign::Syntax
+            };
+            let speaks = (!is_covered).then(|| of(around, sign, AROUND));
+            (None, speaks)
+        }
+        _ => (around.map(|(around, _)| around), None),
+    };
     let of_the_project = nearest.first().map(|choice| choice.dialect);
     let known = named.or(of_the_project);
     let shown = named.or(around).or(of_the_project);
+    let drivers = project.drivers();
+    let speaks_for = |dialect: DialectKind| {
+        let is_known = known.is_some_and(|known| are_kin(known, dialect));
+        let is_open = known.is_none() && drivers.is_empty();
+        is_known || is_open || drivers.iter().any(|driver| are_kin(*driver, dialect))
+    };
+    let syntax = |dialect| {
+        let is_unsure = |score: &syntax::Score| score.dialect == dialect && !score.is_sure();
+        let needs_proof =
+            !speaks_for(dialect) && around != Some(dialect) && all.iter().any(is_unsure);
+        let sign = if needs_proof {
+            Sign::Parser
+        } else {
+            Sign::Syntax
+        };
+        of(dialect, sign, SYNTAX)
+    };
+    choices.extend(clear.map(syntax));
+    choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
+    choices.extend(around_a_name);
     choices.extend(nearest);
     let of_known = all
         .iter()
-        .filter(|(dialect, _)| known.is_some_and(|known| are_kin(known, *dialect)));
-    let least = of_known.map(|(_, score)| *score).max().unwrap_or(0);
-    let others = all.iter().filter(|(_, score)| *score > least);
-    choices.extend(others.map(|(dialect, _)| syntax(*dialect)));
+        .filter(|score| known.is_some_and(|known| are_kin(known, score.dialect)));
+    let least = of_known.map(|score| score.points).max().unwrap_or(0);
+    let others = all.iter().filter(|score| score.points > least);
+    choices.extend(others.map(|score| syntax(score.dialect)));
+    let is_mysql = |dialect: &DialectKind| are_kin(DialectKind::Mysql, *dialect);
+    let mut of_mysql = all.iter().filter(|score| is_mysql(&score.dialect));
+    let is_clearly_mysql =
+        clear.as_ref().is_some_and(is_mysql) && of_mysql.all(syntax::Score::is_sure);
+    let shows_mysql = is_clearly_mysql || (!drivers.is_empty() && drivers.iter().all(is_mysql));
     let mut seen = BTreeSet::from([DialectKind::Ansi]);
     choices.retain(|choice| seen.insert(choice.dialect));
     choices.truncate(MOST_TRIES);
     Signs {
         names_a_database,
         is_of_a_project: known.is_some(),
-        drivers: project.drivers(),
+        shows_mysql,
+        drivers,
         shown,
         choices,
     }

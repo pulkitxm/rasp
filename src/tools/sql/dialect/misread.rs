@@ -6,13 +6,20 @@ use super::super::fixed::UNCLEAR_HASH;
 use super::hash::misreads_a_hash;
 use super::proof::is_of_a_database;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hash {
+    Unknown,
+    StartsAComment,
+    StartsNoComment,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Guess {
     pub(crate) dialect: DialectKind,
     pub(crate) reads_more: bool,
     pub(crate) only_the_parser_chose: bool,
     pub(crate) shown: Option<DialectKind>,
-    pub(crate) has_no_comments_with_a_hash: bool,
+    pub(crate) hash: Hash,
 }
 
 pub(crate) fn misread(guess: Guess, tree: &ErasedSegment) -> Option<&'static str> {

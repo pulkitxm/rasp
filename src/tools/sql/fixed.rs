@@ -252,7 +252,9 @@ const MOST_KNOWN: usize = 64;
 
 type Plain = Arc<OnceLock<Option<Arc<Setup>>>>;
 
-static PLAIN: Mutex<BTreeMap<(DialectKind, bool), Plain>> = Mutex::new(BTreeMap::new());
+type PlainGuess = (DialectKind, bool, Option<DialectKind>);
+
+static PLAIN: Mutex<BTreeMap<PlainGuess, Plain>> = Mutex::new(BTreeMap::new());
 
 impl Setup {
     pub(super) fn of(settings: Settings, text: &str, used_for: Use) -> Result<Arc<Self>> {
@@ -501,15 +503,24 @@ impl Setup {
         }
     }
 
-    pub(super) fn plain(dialect: DialectKind, only_the_parser_chose: bool) -> Option<Arc<Self>> {
+    pub(super) fn plain(
+        dialect: DialectKind,
+        only_the_parser_chose: bool,
+        shown: Option<DialectKind>,
+    ) -> Option<Arc<Self>> {
         let plain = {
             let mut known = PLAIN.lock().unwrap_or_else(PoisonError::into_inner);
-            Arc::clone(known.entry((dialect, only_the_parser_chose)).or_default())
+            Arc::clone(
+                known
+                    .entry((dialect, only_the_parser_chose, shown))
+                    .or_default(),
+            )
         };
         plain
             .get_or_init(|| {
                 let settings =
                     config::guess_dialect(Settings::new(), dialect, only_the_parser_chose);
+                let settings = config::with_shown(settings, shown);
                 let config = FluffConfig::new(settings, None, None);
                 Self::new(config, Use::Lint).ok().map(Arc::new)
             })
@@ -592,7 +603,7 @@ impl Setup {
             reads_more: self.reads_more,
             only_the_parser_chose: config::only_the_parser_chose(&self.config),
             shown: config::shown(&self.config),
-            has_no_comments_with_a_hash: has_no_comments,
+            hash: config::hash(&self.config),
         };
         dialect::misread(guess, tree)
     }

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr as _;
 
-use super::dialect::{self, Choice, Sign, Signs};
+use super::dialect::{self, Choice, Hash, Sign, Signs};
 use super::fixed::{BYTE_ORDER_MARK, Use};
 use anyhow::{Result, anyhow, bail};
 use hashbrown::HashMap;
@@ -19,6 +19,7 @@ const COVERS: &str = "rasp_covers_what_it_cannot_read";
 const NO_DIALECT_IS_SET: &str = "rasp_found_no_dialect";
 const NO_HASH_COMMENTS: &str = "rasp_found_no_comments_with_a_hash";
 const POSTGRES_IS_POSSIBLE: &str = "rasp_found_signs_of_postgres";
+const SHOWS_MYSQL: &str = "rasp_found_clear_signs_of_mysql";
 const SHOWN: &str = "rasp_found_a_sign_of";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
 const CLICKHOUSE: &str = "rasp_may_read_clickhouse";
@@ -130,15 +131,21 @@ pub(super) fn without_a_dialect(settings: Settings, may_be_wrong: bool) -> Setti
     }
 }
 
-pub(super) fn with_signs(mut settings: Settings, signs: &Signs, used_for: Use) -> Settings {
-    if let Some(shown) = signs.shown {
-        settings = noted(settings, SHOWN, Value::String(shown.as_ref().into()));
+pub(super) fn with_shown(settings: Settings, shown: Option<DialectKind>) -> Settings {
+    match shown {
+        Some(shown) => noted(settings, SHOWN, Value::String(shown.as_ref().into())),
+        None => settings,
     }
+}
+
+pub(super) fn with_signs(settings: Settings, signs: &Signs, used_for: Use) -> Settings {
+    let mut settings = with_shown(settings, signs.shown);
     let found = [
         (
             NO_HASH_COMMENTS,
             dialect::has_no_comments_with_a_hash(signs),
         ),
+        (SHOWS_MYSQL, dialect::shows_mysql(signs)),
         (POSTGRES_IS_POSSIBLE, dialect::may_be_postgres(signs)),
         (
             CLICKHOUSE,
@@ -173,6 +180,16 @@ pub(super) fn may_be_clickhouse(config: &FluffConfig) -> bool {
 
 pub(super) fn has_no_comments_with_a_hash(config: &FluffConfig) -> bool {
     core(&config.raw, NO_HASH_COMMENTS).is_some()
+}
+
+pub(super) fn hash(config: &FluffConfig) -> Hash {
+    if has_no_comments_with_a_hash(config) {
+        Hash::StartsNoComment
+    } else if core(&config.raw, SHOWS_MYSQL).is_some() {
+        Hash::StartsAComment
+    } else {
+        Hash::Unknown
+    }
 }
 
 pub(super) fn may_be_postgres(config: &FluffConfig) -> bool {
