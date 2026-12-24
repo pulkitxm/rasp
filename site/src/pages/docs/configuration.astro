@@ -267,7 +267,7 @@ todo-comments = "error"`}</code></pre>
             <code>[fmt]</code>, <code>[lint]</code>, <code>[loc]</code>,{" "}
             <code>[hooks]</code>, <code>[tasks]</code>, <code>[pipelines]</code>
             , <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
-            <code>[audit]</code>, <code>[doctor]</code>
+            <code>[audit]</code>, <code>[doctor]</code>, <code>[sql]</code>
           </a>
         </td>
         <td>tables</td>
@@ -692,6 +692,20 @@ level = "warn"`}</code></pre>
           plus <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
           <code>[lint.terraform]</code> and <code>[lint.links]</code> for those
           engines.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>[sql]</code>
+        </td>
+        <td>
+          <a href="/docs/commands/lint/">rasp lint</a>,{" "}
+          <a href="/docs/commands/fmt/">rasp fmt</a>
+        </td>
+        <td>
+          <code>dialect</code>, such as <code>"postgres"</code>. Without it,
+          rasp <a href="/docs/languages/">chooses one</a> for each file that{" "}
+          <code>ansi</code> cannot read.
         </td>
       </tr>
       <tr>
