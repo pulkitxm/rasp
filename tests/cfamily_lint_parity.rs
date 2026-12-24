@@ -585,6 +585,7 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         "static const int table[] = {1, 2, 3};\n",
     )
     .unwrap();
+    std::fs::write(root.join("src/values.inl"), "{1, 2},\n{3, 4},\n").unwrap();
     for cached in [true, true, false] {
         let value = lint_json(&root, &tidy, cached);
         let rules: Vec<(&str, &str)> = value["diagnostics"]
@@ -601,9 +602,11 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         assert_eq!(value["summary"]["complete"], false, "{value}");
         let failed = value["failed"].as_array().unwrap();
         assert_eq!(failed.len(), 1, "{value}");
-        assert_eq!(
-            failed[0]["message"],
-            "clang-tidy could not lint src/table.inl: unable to handle compilation, expected exactly one compiler job in ''",
+        let message = failed[0]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with(
+                "clang-tidy could not lint src/values.inl: it does not compile on its own (src/values.inl:1: "
+            ),
             "{value}"
         );
     }

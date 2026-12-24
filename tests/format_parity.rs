@@ -553,7 +553,7 @@ fn a_proto_import_that_only_the_build_provides_is_a_warning() {
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(
         stderr.contains(
-            "buf could not lint src/main/proto/demo/person.proto: line 5 imports a file that is not in src/main/proto"
+            "buf could not lint src/main/proto/demo/person.proto: line 5 imports validate/validate.proto, which is not in the project"
         ),
         "{stderr}"
     );

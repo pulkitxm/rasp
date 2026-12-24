@@ -7,6 +7,8 @@ use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
 use super::Found;
+use super::dart_runs::{self, Target};
+use super::lint_cache::Linted;
 use super::tool_key::Key;
 use crate::diagnostic::Severity;
 
@@ -134,6 +136,7 @@ const FILES_PER_RUN: usize = 2000;
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 struct Options {
+    include: Option<serde_yaml_ng::Value>,
     analyzer: Option<Analyzer>,
     plugins: Option<serde_yaml_ng::Value>,
 }
@@ -170,12 +173,15 @@ fn plugin_scope(root: &Path, file: &Path) -> Option<PathBuf> {
 }
 
 fn options(dir: &Path) -> Option<Options> {
-    let text = crate::engine::read_text(dir.join("analysis_options.yaml")).ok()?;
+    parsed(&dir.join("analysis_options.yaml"))
+}
+
+fn parsed(file: &Path) -> Option<Options> {
+    let text = crate::engine::read_text(file).ok()?;
     serde_yaml_ng::from_str(&text).ok()
 }
 
-fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
-    let options = options(dir)?;
+fn excluded(options: Options) -> Option<globset::GlobSet> {
     let mut set = globset::GlobSetBuilder::new();
     for pattern in options.analyzer?.exclude? {
         if let Ok(glob) = globset::GlobBuilder::new(&pattern)
@@ -186,6 +192,105 @@ fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
         }
     }
     set.build().ok()
+}
+
+fn matches(set: &globset::GlobSet, folder: &Path, file: &Path) -> bool {
+    file.strip_prefix(folder).is_ok_and(|rel| {
+        rel.ancestors()
+            .filter(|part| !part.as_os_str().is_empty())
+            .any(|part| set.is_match(part))
+    })
+}
+
+#[derive(Default)]
+struct Included(BTreeMap<PathBuf, Vec<globset::GlobSet>>);
+
+impl Included {
+    fn hides(&mut self, root: &Path, target: &Target) -> bool {
+        target
+            .path
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .any(|dir| {
+                let sets = self
+                    .0
+                    .entry(dir.to_path_buf())
+                    .or_insert_with(|| included_excludes(dir));
+                sets.iter()
+                    .any(|set| target.files.iter().any(|file| matches(set, dir, file)))
+            })
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Packages {
+    packages: Vec<Package>,
+}
+
+#[derive(serde::Deserialize)]
+struct Package {
+    name: String,
+    #[serde(rename = "rootUri")]
+    root: String,
+    #[serde(rename = "packageUri")]
+    lib: Option<String>,
+}
+
+fn located(folder: &Path, uri: &str) -> Option<PathBuf> {
+    if uri.starts_with("file:") {
+        return url::Url::parse(uri).ok()?.to_file_path().ok();
+    }
+    let path = percent_encoding::percent_decode_str(uri)
+        .decode_utf8()
+        .ok()?;
+    Some(super::tidy_sources::cleaned(&folder.join(&*path)))
+}
+
+fn included(dir: &Path, folder: &Path, uri: &str) -> Option<PathBuf> {
+    let Some(inside) = uri.strip_prefix("package:") else {
+        return located(folder, uri);
+    };
+    let (name, file) = inside.split_once('/')?;
+    let tool = dir
+        .ancestors()
+        .map(|dir| dir.join(".dart_tool"))
+        .find(|dir| dir.join("package_config.json").is_file())?;
+    let text = crate::engine::read_text(tool.join("package_config.json")).ok()?;
+    let listed: Packages = serde_json::from_str(&text).ok()?;
+    let package = listed
+        .packages
+        .into_iter()
+        .find(|package| package.name == name)?;
+    let root = located(&tool, &package.root)?;
+    located(&located(&root, package.lib.as_deref().unwrap_or(""))?, file)
+}
+
+fn included_excludes(dir: &Path) -> Vec<globset::GlobSet> {
+    let mut sets = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut queue = vec![dir.join("analysis_options.yaml")];
+    while let Some(file) = queue.pop() {
+        let Some(options) = Some(&file)
+            .filter(|file| seen.insert((*file).clone()))
+            .and_then(|file| parsed(file))
+        else {
+            continue;
+        };
+        let folder = file.parent().unwrap_or(dir);
+        let include = options.include.clone().unwrap_or_default();
+        let several = include.as_sequence().map_or(&[][..], Vec::as_slice);
+        queue.extend(
+            std::iter::once(&include)
+                .chain(several)
+                .filter_map(serde_yaml_ng::Value::as_str)
+                .filter_map(|uri| included(dir, folder, uri)),
+        );
+        if seen.len() > 1 {
+            sets.extend(excluded(options));
+        }
+    }
+    sets
 }
 
 pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
@@ -201,14 +306,9 @@ pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
                 .any(|dir| {
                     options
                         .entry(dir.to_path_buf())
-                        .or_insert_with(|| excluded_by(dir))
+                        .or_insert_with(|| excluded(self::options(dir)?))
                         .as_ref()
-                        .zip(file.strip_prefix(dir).ok())
-                        .is_some_and(|(set, rel)| {
-                            rel.ancestors()
-                                .filter(|part| !part.as_os_str().is_empty())
-                                .any(|part| set.is_match(part))
-                        })
+                        .is_some_and(|set| matches(set, dir, file))
                 })
         })
         .cloned()
@@ -284,52 +384,75 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     }
     let files = in_scope(root, files);
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    let mut targets: BTreeMap<PathBuf, Target> = BTreeMap::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
     for file in &files {
         let scope = scopes
             .entry(file.parent().unwrap_or(root))
             .or_insert_with(|| plugin_scope(root, file));
-        let target = scope
-            .clone()
-            .or_else(|| package(file))
-            .unwrap_or_else(|| file.clone());
-        *targets.entry(target).or_default() += 1;
+        let whole = scope.is_some();
+        let path = scope.clone().or_else(|| package(file)).map_or_else(
+            || file.clone(),
+            |holder| dart_runs::dot_folder(&holder, file).unwrap_or(holder),
+        );
+        targets
+            .entry(path.clone())
+            .or_insert_with(|| Target::new(path, whole))
+            .files
+            .push(file.clone());
     }
-    let mut found = Vec::new();
-    let mut seen = BTreeSet::new();
-    for run_targets in runs(targets) {
+    let mut included = Included::default();
+    let mut targets: BTreeMap<PathBuf, Target> =
+        dart_runs::merged(targets, FILES_PER_RUN, |target| {
+            included.hides(root, target)
+        })
+        .into_iter()
+        .map(|target| (target.path.clone(), target))
+        .collect();
+    let sizes = targets
+        .iter()
+        .map(|(path, target)| (path.clone(), target.files.len()))
+        .collect();
+    let runs = runs(sizes)
+        .into_iter()
+        .map(|run| run.iter().filter_map(|path| targets.remove(path)).collect())
+        .collect();
+    let analyzed = dart_runs::analyze(runs, |run| {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
-        args.extend(
-            run_targets
-                .iter()
-                .map(|target| target.display().to_string()),
-        );
+        args.extend(run.iter().map(|target| target.path.display().to_string()));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let output = run(
-            &args,
-            None,
-            root,
-            crate::child::Limits::per_file(files.len()),
-        )?;
-        let text = analyzed(&output)?;
-        found.extend(
-            text.lines()
-                .filter(|line| seen.insert((*line).to_owned()))
-                .filter_map(|line| finding(root, line))
-                .filter(|item| wanted.contains(&item.path)),
-        );
-    }
-    Ok(found)
+        let limits = crate::child::Limits::per_file(dart_runs::size(run));
+        analyzed(&self::run(&args, None, root, limits)?)
+    })?;
+    let mut seen = BTreeSet::new();
+    let found: Vec<Found> = analyzed
+        .texts
+        .iter()
+        .flat_map(|text| text.lines())
+        .filter(|line| seen.insert(*line))
+        .filter_map(|line| finding(root, line))
+        .filter(|item| wanted.contains(&item.path))
+        .collect();
+    let mut linted = Linted::from(found);
+    linted.failed = analyzed
+        .stopped
+        .into_iter()
+        .map(|(path, reason)| super::FileFailure {
+            tool: "dart",
+            path: crate::engine::relative(root, &path),
+            reason,
+        })
+        .collect();
+    Ok(linted)
 }
 
 #[cfg(test)]

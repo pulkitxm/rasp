@@ -1,0 +1,938 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("a project");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    (dir, root)
+}
+
+fn lint(root: &Path, args: &[&str]) -> (Option<i32>, Vec<String>, Vec<String>) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .args(args)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .current_dir(root)
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)));
+    let mut found: Vec<String> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| {
+            format!(
+                "{}:{} {}",
+                found["path"].as_str().unwrap(),
+                found["line"],
+                found["rule"].as_str().unwrap()
+            )
+        })
+        .collect();
+    found.sort();
+    let mut failed: Vec<String> = report["failed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|failed| failed["message"].as_str().unwrap().to_owned())
+        .collect();
+    failed.sort();
+    (output.status.code(), found, failed)
+}
+
+const USER: &str = "syntax = \"proto3\";\r\npackage shop.v1;\r\nimport \"Shared.proto\";\r\nimport \"google/protobuf/any.proto\";\r\nmessage Order { Shared Total = 1; google.protobuf.Any extra = 2; }";
+
+const SHARED: &str = "syntax = \"proto3\";\nimport \"deep/Money.proto\";\nmessage Shared { deep.Money amount = 1; }\n";
+
+const MONEY: &str = "syntax = \"proto3\";\npackage deep;\nmessage Money { int64 cents = 1; }\n";
+
+const NAME: &str = "FIELD_LOWER_SNAKE_CASE";
+
+fn named<'a>(found: &'a [String], rule: &str) -> Vec<&'a str> {
+    found
+        .iter()
+        .filter_map(|found| found.strip_suffix(rule)?.strip_suffix(" buf/"))
+        .collect()
+}
+
+#[test]
+fn an_import_from_another_source_folder_of_the_project_is_found() {
+    for build in ["build.sbt", "notes.txt"] {
+        let (_dir, root) = project(&[
+            (build, ""),
+            ("orders/src/main/protobuf/Order.proto", USER),
+            ("base/src/main/protobuf/Shared.proto", SHARED),
+            ("base/src/main/protobuf/deep/Money.proto", MONEY),
+        ]);
+        for args in [&["."][..], &["orders/src/main/protobuf/Order.proto"]] {
+            let (code, found, failed) = lint(&root, args);
+            assert_eq!(failed, Vec::<String>::new(), "{build} {args:?}");
+            assert_eq!(code, Some(1), "{build} {args:?}");
+            assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+            assert_eq!(
+                named(&found, NAME),
+                ["orders/src/main/protobuf/Order.proto:5"],
+                "{found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn files_that_import_each_other_under_other_names_are_checked_apart() {
+    let (_dir, root) = project(&[
+        (
+            "one/a.proto",
+            "syntax = \"proto3\";\npackage one;\nimport \"b.proto\";\nmessage A { two.B Bad = 1; }\n",
+        ),
+        (
+            "two/b.proto",
+            "syntax = \"proto3\";\npackage two;\nimport \"c.proto\";\nmessage B { three.C Bad = 1; }\n",
+        ),
+        (
+            "three/c.proto",
+            "syntax = \"proto3\";\npackage three;\nmessage C { int32 Bad = 1; }\n",
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+    assert_eq!(
+        named(&found, NAME),
+        ["one/a.proto:4", "three/c.proto:3", "two/b.proto:4"],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_folder_that_holds_the_most_imports_is_the_import_root() {
+    let old = "syntax = \"proto3\";\npackage lib;\nmessage Other { int32 y = 1; }\n";
+    let new = "syntax = \"proto3\";\npackage lib;\nmessage Base { int32 x = 1; }\n";
+    let extra = "syntax = \"proto3\";\npackage lib;\nmessage Extra { int32 x = 1; }\n";
+    let user = "syntax = \"proto3\";\npackage t;\nimport \"lib/base.proto\";\nimport \"lib/extra.proto\";\nmessage User { lib.Base Bad = 1; lib.Extra extra = 2; }\n";
+    let (_dir, root) = project(&[
+        ("pom.xml", "<project/>"),
+        ("archive/lib/base.proto", old),
+        ("src/lib/base.proto", new),
+        ("src/lib/extra.proto", extra),
+        ("java/src/test/proto/t/user.proto", user),
+    ]);
+    let (_, found, failed) = lint(&root, &["java"]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(
+        named(&found, NAME),
+        ["java/src/test/proto/t/user.proto:5"],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn an_import_that_is_nowhere_or_in_several_places_is_named() {
+    let user = "syntax = \"proto3\";\npackage t;\n\nimport \"lib/base.proto\";\nmessage User { lib.Base base = 1; }\n";
+    let base = |name: &str| {
+        format!("syntax = \"proto3\";\npackage lib;\nmessage Base {{ int32 {name} = 1; }}\n")
+    };
+    let (_dir, root) = project(&[
+        ("pom.xml", "<project/>"),
+        ("java/src/main/proto/t/user.proto", user),
+    ]);
+    let (code, found, failed) = lint(&root, &["java"]);
+    assert_eq!(code, Some(0));
+    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(
+        failed,
+        [
+            "buf could not lint java/src/main/proto/t/user.proto: line 4 imports lib/base.proto, which is not in the project"
+        ]
+    );
+    for (folder, name) in [("one", "x"), ("two", "y")] {
+        let path = root.join(folder).join("lib/base.proto");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, base(name)).unwrap();
+    }
+    let (_, _, failed) = lint(&root, &["java"]);
+    assert_eq!(
+        failed,
+        [
+            "buf could not lint java/src/main/proto/t/user.proto: line 4 imports lib/base.proto, which could be any of one/lib/base.proto, two/lib/base.proto; a buf.yaml says which"
+        ]
+    );
+    std::fs::write(root.join("two/lib/base.proto"), base("x")).unwrap();
+    let (_, _, failed) = lint(&root, &["java"]);
+    assert_eq!(failed, Vec::<String>::new());
+}
+
+#[test]
+fn a_message_set_leaves_only_the_files_that_need_it_unchecked() {
+    let (_dir, root) = project(&[
+        (
+            "old/set.proto",
+            "syntax = \"proto2\";\npackage old;\nmessage Set {\n  option message_set_wire_format = true;\n  extensions 4 to max;\n}\n",
+        ),
+        (
+            "old/uses.proto",
+            "syntax = \"proto2\";\npackage old;\nimport \"old/set.proto\";\nmessage Uses { optional Set set = 1; }\n",
+        ),
+        (
+            "new/fine.proto",
+            "syntax = \"proto3\";\npackage new;\n//   option message_set_wire_format = true;\nmessage Fine { int32 Bad = 1; }\n",
+        ),
+    ]);
+    for broken in [false, true] {
+        if broken {
+            std::fs::write(root.join("new/broken.proto"), "message {\n").unwrap();
+        }
+        let (_, found, failed) = lint(&root, &["."]);
+        assert_eq!(named(&found, NAME), ["new/fine.proto:4"], "{found:?}");
+        assert_eq!(!named(&found, "COMPILE").is_empty(), broken, "{found:?}");
+        assert_eq!(
+            failed,
+            [
+                "buf could not lint old/set.proto: it uses message_set_wire_format, which buf cannot read",
+                "buf could not lint old/uses.proto: it needs old/set.proto, which uses message_set_wire_format, which buf cannot read",
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_file_without_imports_belongs_to_the_folder_others_import_it_from() {
+    let plain = |name: &str| format!("syntax = \"proto3\";\npackage shop;\nmessage {name} {{}}\n");
+    let (_dir, root) = project(&[
+        ("src/shop/api/item.proto", &plain("Item")),
+        ("src/shop/api/alone.proto", &plain("Alone")),
+        (
+            "src/shop/cart.proto",
+            "syntax = \"proto3\";\npackage shop;\nimport \"shop/api/item.proto\";\nmessage Cart { Item item = 1; }\n",
+        ),
+    ]);
+    for args in [&["."][..], &["src/shop/api/alone.proto"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "concise"])
+            .args(args)
+            .current_dir(&root)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        let line = text
+            .lines()
+            .find(|line| line.contains("alone.proto") && line.contains("PACKAGE_DIRECTORY_MATCH"))
+            .unwrap_or_else(|| panic!("{text}"));
+        assert!(line.replace('\\', "/").contains(r#""shop/api""#), "{line}");
+    }
+}
+
+#[test]
+fn copies_of_a_file_do_not_break_each_other() {
+    let shop = |name: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage shop;\nenum Kind {{ KIND_UNSPECIFIED = 0; }}\nmessage Cart {{ Kind {name} = 1; }}\n"
+        )
+    };
+    let user = "syntax = \"proto3\";\npackage app;\nimport \"shop.proto\";\nmessage App { shop.Cart Bad = 1; }\n";
+    let (_dir, root) = project(&[
+        ("one/shop.proto", &shop("kind")),
+        ("two/shop.proto", &shop("Kind2")),
+        ("three/shop.proto", &shop("Kind3")),
+        ("three/app.proto", user),
+        ("broken.proto", "message {\n"),
+    ]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        named(&found, "COMPILE"),
+        ["broken.proto:1", "broken.proto:1"],
+        "{found:?}"
+    );
+    assert_eq!(
+        named(&found, NAME),
+        [
+            "three/app.proto:4",
+            "three/shop.proto:4",
+            "two/shop.proto:4"
+        ],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn borrowed_files_with_unusual_bytes_are_linted_and_keep_them() {
+    let shared = "\u{feff}syntax = \"proto3\";\r\npackage base;\r\n// größe 日本\r\nmessage Shared { int64 size = 1; }";
+    let user = "\u{feff}syntax = \"proto3\";\r\npackage app;\r\nimport \"base/größe.proto\";\r\n// 日本\r\nmessage App { base.Shared Bad = 1; }";
+    let (_dir, root) = project(&[
+        ("a module/src/base/größe.proto", shared),
+        ("a module/src/base/leaf.proto", MONEY),
+        ("other/src/app/user.proto", user),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+    assert_eq!(
+        named(&found, NAME),
+        ["other/src/app/user.proto:5"],
+        "{found:?}"
+    );
+    for (name, text) in [
+        ("a module/src/base/größe.proto", shared),
+        ("other/src/app/user.proto", user),
+    ] {
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), text);
+    }
+}
+
+#[test]
+fn an_import_that_leaves_its_root_writes_nothing_outside() {
+    let away = tempfile::tempdir().unwrap();
+    let away = away.path().canonicalize().unwrap();
+    let outside = away.join("types.proto");
+    std::fs::write(&outside, "mine").unwrap();
+    let absolute = outside.to_string_lossy().replace('\\', "/");
+    let temp = away.join("temp");
+    std::fs::create_dir_all(&temp).unwrap();
+    let user = |import: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage app;\nimport \"{import}\";\nimport \"base/money.proto\";\nmessage App {{ deep.Money m = 1; }}\n"
+        )
+    };
+    let (_dir, root) = project(&[
+        ("one/src/base/money.proto", MONEY),
+        ("one/src/base/other.proto", MONEY),
+        ("two/deep/up.proto", &user("../types.proto")),
+        ("two/types.proto", "syntax = \"proto3\";\npackage theirs;\n"),
+        ("two/deep/absolute.proto", &user(&absolute)),
+    ]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--no-cache", "."])
+        .current_dir(&root)
+        .env("TMPDIR", &temp)
+        .env("TMP", &temp)
+        .env("TEMP", &temp)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    assert!(output.status.code().is_some());
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "mine");
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
+}
+
+#[test]
+fn a_name_declared_twice_in_one_folder_stays_an_error() {
+    let twice = "syntax = \"proto3\";\npackage shop.v1;\nmessage Cart { int64 size = 1; }\n";
+    let (_dir, root) = project(&[
+        ("shop/v1/a.proto", twice),
+        ("shop/v1/b.proto", twice),
+        ("copy/shop/v1/a.proto", twice),
+    ]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(code, Some(1));
+    assert_eq!(named(&found, "COMPILE").len(), 1, "{found:?}");
+    assert!(
+        named(&found, "COMPILE")[0].starts_with("shop/v1/"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_package_of_a_file_says_more_about_its_root_than_imports_of_its_name() {
+    let (_dir, root) = project(&[
+        (
+            "a/main.proto",
+            "syntax = \"proto3\";\npackage a;\nimport \"types.proto\";\nmessage M { T t = 1; }\n",
+        ),
+        (
+            "a/types.proto",
+            "syntax = \"proto3\";\npackage a;\nmessage T { int64 size = 1; }\n",
+        ),
+        (
+            "b/acme/v1/types.proto",
+            "syntax = \"proto3\";\npackage acme.v1;\nmessage T { int64 size = 1; }\n",
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    let folders = named(&found, "PACKAGE_DIRECTORY_MATCH");
+    assert!(
+        !folders.iter().any(|item| item.starts_with("b/")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_file_of_another_project_with_the_imported_name_is_not_an_error() {
+    let (_dir, root) = project(&[
+        ("pom.xml", "<project/>\n"),
+        (
+            "svc/src/main/proto/main.proto",
+            "syntax = \"proto3\";\npackage svc;\nimport \"common.proto\";\nmessage M { dep.Money money = 1; }\n",
+        ),
+        (
+            "other/src/test/resources/common.proto",
+            "syntax = \"proto3\";\npackage unrelated;\nmessage Thing { int64 size = 1; }\n",
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].contains("svc/src/main/proto/main.proto: with the imports found in the project, line 4 has an error"),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn the_import_that_is_missing_is_the_one_that_is_named() {
+    let (_dir, root) = project(&[
+        ("pom.xml", "<project/>\n"),
+        (
+            "lib/src/main/proto/lib/x.proto",
+            "syntax = \"proto3\";\npackage lib;\nimport \"far/away.proto\";\nmessage X { far.Away a = 1; }\n",
+        ),
+        (
+            "svc/src/main/proto/one.proto",
+            "syntax = \"proto3\";\npackage svc;\n/*\nimport \"old/gone.proto\";\n*/\nimport \"base/money.proto\";\nimport \"gone/y.proto\";\nmessage One { deep.Money m = 1; }\n",
+        ),
+        (
+            "svc/src/main/proto/two.proto",
+            "syntax = \"proto3\";\npackage svc;\nimport \"lib/x.proto\";\nmessage Two { lib.X x = 1; }\n",
+        ),
+        ("money/src/main/proto/base/money.proto", MONEY),
+    ]);
+    let (_, _, failed) = lint(&root, &["."]);
+    for expected in [
+        "svc/src/main/proto/one.proto: line 7 imports gone/y.proto, which is not in the project",
+        "svc/src/main/proto/two.proto: it needs lib/src/main/proto/lib/x.proto, where line 3 imports far/away.proto, which is not in the project",
+    ] {
+        assert!(
+            failed.iter().any(|reason| reason.contains(expected)),
+            "{failed:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn copies_and_one_broken_file_cost_few_runs() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let shop = "syntax = \"proto3\";\npackage shop;\nmessage Cart { int64 size = 1; }\n";
+    let user = |at: usize, kind: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage app;\nimport \"base/money.proto\";\nmessage App{at} {{ deep.{kind} m = 1; }}\n"
+        )
+    };
+    let mut files = vec![("lib/src/base/money.proto".to_owned(), MONEY.to_owned())];
+    for at in 0..10 {
+        files.push((format!("copy{at}/shop.proto"), shop.to_owned()));
+        files.push((
+            format!("copy{at}/more.proto"),
+            "syntax = \"proto3\";\npackage shop;\nmessage More { int64 size = 1; }\n".to_owned(),
+        ));
+    }
+    for at in 0..40 {
+        let kind = if at == 20 { "Gold" } else { "Money" };
+        files.push((format!("app/src/app/a{at}.proto"), user(at, kind)));
+    }
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    let (_dir, root) = project(&files);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(
+        named(&found, "COMPILE"),
+        ["app/src/app/a20.proto:4"],
+        "{found:?}"
+    );
+    let tools = tempfile::tempdir().unwrap();
+    let buf = tools.path().join("buf");
+    let runs = tools.path().join("runs");
+    let managed = std::env::var_os("RASP_TOOLS_DIR").map_or_else(
+        || Path::new(env!("CARGO_TARGET_TMPDIR")).join("rasp-tools"),
+        PathBuf::from,
+    );
+    let first = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--no-cache", "lib"])
+        .current_dir(&root)
+        .env("RASP_TOOLS_DIR", &managed)
+        .output()
+        .unwrap();
+    assert_eq!(first.status.code(), Some(1));
+    let real = std::fs::read_dir(managed)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("buf"))
+        .find(|path| path.is_file())
+        .unwrap();
+    std::fs::write(
+        &buf,
+        format!(
+            "#!/bin/sh\necho run >> \"$RUNS\"\nexec \"{}\" \"$@\"\n",
+            real.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&buf, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--no-cache", "."])
+        .current_dir(&root)
+        .env("RASP_BUF", &buf)
+        .env("RUNS", &runs)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let runs = std::fs::read_to_string(&runs).unwrap().lines().count();
+    assert!(runs <= 16, "{runs}");
+}
+
+#[test]
+fn a_file_that_imports_two_copies_is_the_one_that_is_named() {
+    let copy = "syntax = \"proto3\";\npackage m;\nmessage M { string BadName = 1; }\n";
+    let mut files = vec![
+        ("a/m.proto".to_owned(), copy.to_owned()),
+        ("b/m.proto".to_owned(), copy.to_owned()),
+        (
+            "c/c.proto".to_owned(),
+            "syntax = \"proto3\";\npackage c;\nimport \"a/m.proto\";\nmessage C { m.M BadC = 1; }\n"
+                .to_owned(),
+        ),
+    ];
+    for at in 0..8 {
+        files.push((
+            format!("0/x{at}.proto"),
+            format!(
+                "syntax = \"proto3\";\npackage x;\nimport \"b/m.proto\";\nimport \"a/m.proto\";\nmessage X{at} {{ m.M m = 1; }}\n"
+            ),
+        ));
+    }
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    let (_dir, root) = project(&files);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, "COMPILE"), Vec::<&str>::new(), "{found:?}");
+    assert_eq!(
+        named(&found, NAME),
+        ["a/m.proto:3", "b/m.proto:3", "c/c.proto:4"]
+    );
+    assert_eq!(failed.len(), 8, "{failed:?}");
+    for (at, reason) in failed.iter().enumerate() {
+        assert!(reason.contains(&format!("0/x{at}.proto")), "{reason}");
+        assert!(reason.contains("declare the same names"), "{reason}");
+    }
+}
+
+#[test]
+fn rules_that_compare_files_see_the_neighbours_of_a_borrowing_file() {
+    let (_dir, root) = project(&[
+        (
+            "inc/dep/d.proto",
+            "syntax = \"proto3\";\npackage dep;\nmessage D {}\n",
+        ),
+        (
+            "k/v1/a.proto",
+            "syntax = \"proto3\";\npackage k.v1;\noption go_package = \"one\";\nimport \"dep/d.proto\";\nmessage A { dep.D d = 1; }\n",
+        ),
+        (
+            "k/v1/b.proto",
+            "syntax = \"proto3\";\npackage k.v1;\noption go_package = \"two\";\nmessage B {}\n",
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(
+        named(&found, "PACKAGE_SAME_GO_PACKAGE"),
+        ["k/v1/a.proto:3", "k/v1/b.proto:3"],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_broken_file_of_the_same_name_does_not_hide_the_files_that_import_another() {
+    for config in ["buf.yaml", "readme.txt"] {
+        let (_dir, root) = project(&[
+            (config, "version: v1\n"),
+            (
+                "common.proto",
+                "syntax = \"proto3\";\npackage common;\nmessage Common { string s = 1; }\n",
+            ),
+            (
+                "a/common.proto",
+                "syntax = \"proto3\";\npackage other;\nmessage Broken { string s = ; }\n",
+            ),
+            (
+                "a/x.proto",
+                "syntax = \"proto3\";\npackage a;\nimport \"common.proto\";\nmessage X { common.Common BadX = 1; }\n",
+            ),
+        ]);
+        let (_, found, failed) = lint(&root, &["."]);
+        assert_eq!(failed, Vec::<String>::new(), "{config}");
+        assert_eq!(named(&found, NAME), ["a/x.proto:4"], "{config} {found:?}");
+    }
+}
+
+#[test]
+fn a_name_or_number_used_twice_is_an_error_where_it_stands() {
+    let twice = [
+        ("proto3", "message M { string a = 1; string b = 1; }"),
+        ("proto3", "message M {}\nmessage M {}"),
+        ("proto3", "enum A { X = 0; }\nenum B { X = 0; }"),
+        ("proto3", "message M { string a = 1; string a = 2; }"),
+        (
+            "proto2",
+            "message M { optional string a = 1; optional string b = 1; }",
+        ),
+        ("proto3", "enum A { X = 0; Y = 1; Z = 1; }"),
+        ("proto3", "message M { message N {} message N {} }"),
+        (
+            "proto3",
+            "message M {}\nservice S { rpc R(M) returns (M); rpc R(M) returns (M); }",
+        ),
+    ];
+    for (syntax, text) in twice {
+        let text = format!("syntax = \"{syntax}\";\npackage x.v1;\n{text}\n");
+        let (_dir, root) = project(&[
+            ("x/v1/one.proto", &text),
+            (
+                "x/v1/two.proto",
+                "syntax = \"proto3\";\npackage x.v1;\nimport \"x/v1/one.proto\";\nmessage Two {}\n",
+            ),
+        ]);
+        for args in [&["."][..], &["x/v1/one.proto"]] {
+            let (code, found, failed) = lint(&root, args);
+            let errors = named(&found, "COMPILE");
+            let least = usize::from(text.contains("string a = 2")) + 1;
+            assert!(errors.len() >= least, "{text} {found:?}");
+            assert!(
+                errors
+                    .iter()
+                    .all(|error| error.starts_with("x/v1/one.proto:"))
+            );
+            assert_eq!(failed, Vec::<String>::new(), "{text}");
+            assert_eq!(code, Some(1), "{text}");
+        }
+    }
+}
+
+#[test]
+fn an_extension_declared_by_two_files_of_one_folder_stays_an_error() {
+    let extend = |number: u32| {
+        format!(
+            "syntax = \"proto3\";\npackage a.v1;\nimport \"google/protobuf/descriptor.proto\";\nextend google.protobuf.MessageOptions {{ string same = {number}; }}\n"
+        )
+    };
+    let (_dir, root) = project(&[
+        ("a/v1/one.proto", &extend(50001)),
+        ("a/v1/two.proto", &extend(50002)),
+    ]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, "COMPILE").len(), 1, "{found:?}");
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn an_option_of_two_packages_with_one_number_is_no_clash() {
+    let base = |package: &str| {
+        format!(
+            "syntax = \"proto2\";\npackage {package};\nmessage Foo {{ extensions 100 to max; }}\nextend Foo {{ optional string more = 100; }}\n"
+        )
+    };
+    let copy = "syntax = \"proto3\";\npackage m;\nmessage M {}\n";
+    let main = |at: u8, imports: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage main;\nimport \"a/x.proto\";\nimport \"b/x.proto\";\n{imports}message Main{at} {{ string BadName = 1; }}\n"
+        )
+    };
+    let (_dir, root) = project(&[
+        ("a/x.proto", &base("a")),
+        ("b/x.proto", &base("b")),
+        ("c/z.proto", copy),
+        ("d/z.proto", copy),
+        (
+            "main1.proto",
+            &main(1, "import \"c/z.proto\";\nimport \"d/z.proto\";\n"),
+        ),
+        ("main2.proto", &main(2, "")),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, NAME), ["main2.proto:5"], "{found:?}");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].contains("main1.proto"), "{failed:?}");
+}
+
+#[test]
+fn a_package_and_a_message_of_one_folder_with_one_name_are_named() {
+    let (_dir, root) = project(&[
+        (
+            "x/one.proto",
+            "syntax = \"proto3\";\npackage a.b;\nmessage M { string BadName = 1; }\n",
+        ),
+        (
+            "x/two.proto",
+            "syntax = \"proto3\";\npackage a;\nmessage b {}\n",
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, NAME), ["x/one.proto:3"], "{found:?}");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].ends_with("x/two.proto: it declares a.b, which is a package in x/one.proto"),
+        "{failed:?}"
+    );
+}
+
+fn proto(package: &str, rest: &str) -> String {
+    format!("syntax = \"proto3\";\npackage {package};\n{rest}\n")
+}
+
+#[test]
+fn an_error_of_a_file_stays_when_it_imports_a_broken_file() {
+    let bad = proto("p.v1", "message Bad { reserved 5; int32 a = 5; }");
+    let user = proto(
+        "p.v1",
+        "import \"p/v1/bad.proto\";\nmessage Good { Bad bad = 1; int32 one = 2; int32 two = 2; }",
+    );
+    let (_dir, root) = project(&[("p/v1/bad.proto", &bad), ("p/v1/user.proto", &user)]);
+    for args in [".", "p/v1/user.proto"] {
+        let (code, found, _) = lint(&root, &[args]);
+        let errors = named(&found, "COMPILE");
+        assert!(errors.contains(&"p/v1/user.proto:4"), "{args} {found:?}");
+        assert_eq!(code, Some(1), "{args}");
+    }
+}
+
+#[test]
+fn a_name_that_two_files_of_one_folder_declare_is_an_error_for_one_file_too() {
+    let twice = proto("p.v1", "message D {}");
+    let (_dir, root) = project(&[("p/v1/one.proto", &twice), ("p/v1/two.proto", &twice)]);
+    let (code, found, _) = lint(&root, &["p/v1/one.proto"]);
+    assert_eq!(named(&found, "COMPILE"), ["p/v1/one.proto:3"]);
+    assert_eq!(code, Some(1));
+
+    let bad = proto("p.v1", "message Bad { reserved 5; int32 a = 5; }");
+    let uses = proto(
+        "p.v1",
+        "import \"p/v1/bad.proto\";\nmessage D { Bad e = 1; }",
+    );
+    let (_dir, root) = project(&[
+        ("p/v1/a.proto", &twice),
+        ("p/v1/bad.proto", &bad),
+        ("p/v1/z.proto", &uses),
+    ]);
+    let (_, found, _) = lint(&root, &["."]);
+    let errors = named(&found, "COMPILE");
+    assert!(errors.contains(&"p/v1/bad.proto:3"), "{found:?}");
+    assert!(
+        errors.contains(&"p/v1/a.proto:3") || errors.contains(&"p/v1/z.proto:4"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_package_named_like_a_message_of_the_same_sources_is_named() {
+    let message = proto("p", "message v1 {}");
+    let package = proto("p.v1", "message Z {}");
+    for files in [["x.proto", "y.proto"], ["p/x.proto", "p/v1/y.proto"]] {
+        let (_dir, root) = project(&[(files[0], &message), (files[1], &package)]);
+        for args in [&["."][..], &[files[0]], &[files[1]], &files] {
+            let (_, _, failed) = lint(&root, args);
+            assert_eq!(failed.len(), 1, "{files:?} {args:?} {failed:?}");
+            assert!(failed[0].contains("p.v1"), "{failed:?}");
+        }
+    }
+}
+
+#[test]
+fn copies_do_not_keep_an_import_from_another_source_root_from_being_found() {
+    let (_dir, root) = project(&[
+        (
+            "a/one.proto",
+            &proto(
+                "p.v1",
+                "import \"p2/v1/z.proto\";\nmessage D { p2.v1.Z z = 1; }",
+            ),
+        ),
+        ("b/one.proto", &proto("p.v1", "message D {}")),
+        ("other/p2/v1/z.proto", &proto("p2.v1", "message Z {}")),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, "COMPILE"), Vec::<&str>::new(), "{found:?}");
+    assert_eq!(failed, Vec::<String>::new());
+}
+
+#[test]
+fn a_copy_in_a_folder_that_git_ignores_is_no_error() {
+    let text = proto("p.v1", "message D { string BadName = 1; }");
+    let (_dir, root) = project(&[
+        (".gitignore", "build/\n"),
+        ("build/include/p/v1/one.proto", &text),
+        ("src/p/v1/one.proto", &text),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, "COMPILE"), Vec::<&str>::new(), "{found:?}");
+    assert_eq!(named(&found, NAME), ["src/p/v1/one.proto:3"]);
+    assert_eq!(failed, Vec::<String>::new());
+}
+
+#[test]
+fn a_file_with_a_comma_in_its_name_is_linted() {
+    let text = proto("p.v1", "message D { string BadName = 1; }");
+    let bad = proto("p.v1", "message B { int32 a = 1; int32 b = 1; }");
+    let (_dir, root) = project(&[("p/v1/x,y.proto", &text), ("p/v1/bad, too.proto", &bad)]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, NAME), ["p/v1/x,y.proto:3"], "{found:?}");
+    assert_eq!(named(&found, "COMPILE"), ["p/v1/bad, too.proto:3"]);
+    assert_eq!(failed, Vec::<String>::new());
+}
+
+#[test]
+fn a_name_that_an_imported_file_declares_too_is_an_error() {
+    let base = proto("p.v1", "message D { reserved 5; int32 a = 5; }");
+    let (_dir, root) = project(&[
+        ("a/f0.proto", &proto("p.v1", "message D {}")),
+        (
+            "b/f1.proto",
+            &proto("p.v1", "import \"a/f0.proto\";\nmessage D {}"),
+        ),
+        ("c/base.proto", &base),
+    ]);
+    let (code, found, _) = lint(&root, &["."]);
+    let errors = named(&found, "COMPILE");
+    assert!(
+        errors.contains(&"a/f0.proto:3") || errors.contains(&"b/f1.proto:4"),
+        "{found:?}"
+    );
+    assert!(errors.contains(&"c/base.proto:3"), "{found:?}");
+    assert_eq!(code, Some(1));
+}
+
+const ZED: &str = "syntax = \"proto3\";\npackage z;\nmessage Z { string ok = 1; }\n";
+
+fn borrowing(package: &str, rest: &str) -> String {
+    proto(package, &format!("import \"zed/z.proto\";\n{rest}"))
+}
+
+#[test]
+fn a_package_that_is_a_message_too_is_named_when_the_files_borrow_an_import() {
+    let (_dir, root) = project(&[
+        ("d/src/zed/z.proto", ZED),
+        ("p/f.proto", &borrowing("x", "message y { z.Z z = 1; }")),
+        ("p/g.proto", &borrowing("x.y", "message K { z.Z z = 1; }")),
+    ]);
+    let (_, _, failed) = lint(&root, &["."]);
+    assert_eq!(
+        failed,
+        ["buf could not lint p/f.proto: it declares x.y, which is a package in p/g.proto"]
+    );
+}
+
+#[test]
+fn borrowing_files_of_a_folder_stay_together_when_there_are_copies() {
+    let message = |name: &str| format!("message {name} {{ z.Z z = 1; }}");
+    let (first, second) = (message("M0"), message("M1"));
+    let (_dir, root) = project(&[
+        ("d/src/zed/z.proto", ZED),
+        ("a/f0.proto", &borrowing("x", &first)),
+        ("a/f1.proto", &borrowing("x", &second)),
+        ("a/f2.proto", &borrowing("x", &message("M2"))),
+        ("a/f3.proto", &borrowing("y", &message("M3"))),
+        ("b/f0.proto", &borrowing("x", &first)),
+        ("b/f1.proto", &borrowing("x", &second)),
+        ("c/u.proto", &borrowing("c", &message("U"))),
+        ("c/v.proto", &proto("other", "message V {}")),
+    ]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+    assert_eq!(
+        named(&found, "DIRECTORY_SAME_PACKAGE"),
+        [
+            "a/f0.proto:2",
+            "a/f1.proto:2",
+            "a/f2.proto:2",
+            "a/f3.proto:2",
+            "c/u.proto:2",
+            "c/v.proto:2"
+        ],
+        "{found:?}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn a_missing_import_does_not_hide_an_import_that_is_found() {
+    let user = borrowing(
+        "c",
+        "import \"no/where.proto\";\nmessage U {\n  z.Z z = 1;\n  no.N n = 2;\n}",
+    );
+    let (_dir, root) = project(&[("d/src/zed/z.proto", ZED), ("c/u.proto", &user)]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(
+        named(&found, "COMPILE"),
+        ["c/u.proto:4", "c/u.proto:7"],
+        "{found:?}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn an_import_with_several_candidates_is_named_without_a_build_file() {
+    let (_dir, root) = project(&[
+        ("d/src/zed/z.proto", ZED),
+        (
+            "e/src/zed/z.proto",
+            &proto("z", "message Z { int32 no = 1; }"),
+        ),
+        ("c/u.proto", &borrowing("c", "message U { z.Z z = 1; }")),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+    assert_eq!(
+        failed,
+        [
+            "buf could not lint c/u.proto: line 3 imports zed/z.proto, which could be any of d/src/zed/z.proto, e/src/zed/z.proto; a buf.yaml says which"
+        ]
+    );
+}
+
+#[test]
+fn a_message_set_that_is_ignored_by_git_or_follows_a_comment_is_named() {
+    let set = "syntax = \"proto2\";\npackage s;\nmessage S { /* x */ option message_set_wire_format = true; extensions 4 to max; }\n";
+    let (_dir, root) = project(&[
+        (".gitignore", "gen/\n"),
+        ("gen/s.proto", set),
+        ("a/s.proto", &set.replace("package s", "package t")),
+        (
+            "a/u.proto",
+            &proto("a", "import \"gen/s.proto\";\nmessage U { s.S s = 1; }"),
+        ),
+        (
+            "a/ok.proto",
+            &proto("a", "message O { string BadName = 1; }"),
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, NAME), ["a/ok.proto:3"], "{found:?}");
+    assert_eq!(
+        failed,
+        [
+            "buf could not lint a/s.proto: it uses message_set_wire_format, which buf cannot read",
+            "buf could not lint a/u.proto: it needs gen/s.proto, which uses message_set_wire_format, which buf cannot read"
+        ]
+    );
+}

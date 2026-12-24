@@ -15,6 +15,8 @@ import run
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
+WIDE = Path(__file__).with_name("repos.toml")
+WIDE_KNOWN = Path(__file__).with_name("wide.toml")
 COMPARED = {
     "check": ["check", "--format", "json"],
     "lint": ["lint", "--output-format", "json"],
@@ -25,7 +27,12 @@ EXAMPLES = 5
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
-    return data["repo"], data.get("known", [])
+    listed = (
+        tomllib.loads(WIDE_KNOWN.read_text())
+        if path.resolve() == WIDE.resolve()
+        else data
+    )
+    return data["repo"], listed.get("known", [])
 
 
 def shard(repos, index, count):

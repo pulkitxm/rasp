@@ -4,6 +4,7 @@ mod checkstyle_compat;
 mod checkstyle_config;
 pub(crate) mod dart;
 mod dart_fix;
+mod dart_runs;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
@@ -17,6 +18,8 @@ mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+mod proto_names;
+mod proto_roots;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
@@ -25,6 +28,7 @@ pub(crate) mod shell;
 mod sql;
 pub(crate) mod swift;
 pub(crate) mod terraform;
+mod tidy_sources;
 pub(crate) mod tool_key;
 
 pub(crate) use self::cfamily::CppLint;
@@ -157,7 +161,7 @@ impl std::fmt::Display for Crashed {
 
 impl std::error::Error for Crashed {}
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
     pub(crate) rule: String,
     pub(crate) severity: Severity,
@@ -811,7 +815,7 @@ fn run_linter(
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
-        Linter::Dart => dart::lint(root, files),
+        Linter::Dart => return dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),

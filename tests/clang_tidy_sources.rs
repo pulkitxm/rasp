@@ -1,0 +1,430 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const SLIP: &str = "int slip(int a) {\n  if (a = 1) return 2;\n  return 3;\n}\n";
+
+const RULE: &str = "clang-tidy/bugprone-assignment-in-if-condition";
+
+fn project(files: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("a project");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for (rel, bytes) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    (dir, root)
+}
+
+fn whole(folder: &str) -> String {
+    WHOLE.replace("parts", folder)
+}
+
+fn utf16(text: &str, bytes: fn(u16) -> [u8; 2]) -> Vec<u8> {
+    format!("\u{feff}{text}")
+        .encode_utf16()
+        .flat_map(bytes)
+        .collect()
+}
+
+struct Linted {
+    code: Option<i32>,
+    found: Vec<(String, String, u64)>,
+    failed: Vec<String>,
+}
+
+impl Linted {
+    fn lines(&self, rule: &str, path: &str) -> Vec<u64> {
+        self.found
+            .iter()
+            .filter(|(found, at, _)| found == rule && at == path)
+            .map(|(_, _, line)| *line)
+            .collect()
+    }
+
+    fn errors(&self) -> Vec<&(String, String, u64)> {
+        self.found
+            .iter()
+            .filter(|(rule, _, _)| rule == "clang-tidy/clang-diagnostic-error")
+            .collect()
+    }
+}
+
+fn lint(root: &Path, args: &[&str], cache: Option<&Path>) -> Linted {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .args(["lint", "--output-format", "json"])
+        .args(args)
+        .current_dir(root)
+        .env_remove("GITHUB_ACTIONS");
+    _ = match cache {
+        Some(cache) => command
+            .env("RASP_CACHE_DIR", cache)
+            .env_remove("RASP_NO_CACHE"),
+        None => command.env("RASP_NO_CACHE", "1"),
+    };
+    let output = command.output().unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        panic!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    Linted {
+        code: output.status.code(),
+        found: report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                (
+                    item["rule"].as_str().unwrap().to_owned(),
+                    item["path"].as_str().unwrap().to_owned(),
+                    item["line"].as_u64().unwrap(),
+                )
+            })
+            .collect(),
+        failed: report["failed"].as_array().map_or_default(|failed| {
+            failed
+                .iter()
+                .map(|item| item["message"].as_str().unwrap().to_owned())
+                .collect()
+        }),
+    }
+}
+
+#[test]
+fn headers_with_an_extension_clang_does_not_know_are_linted() {
+    let names = ["one.inl", "two.ipp", "three.h++", "four.cuh"];
+    let guarded = format!("#pragma once\n{SLIP}");
+    let files = names.map(|name| (name, guarded.as_bytes()));
+    let (dir, root) = project(&files);
+    let cache = dir.path().join("cache");
+    for cache in [None, Some(cache.as_path()), Some(cache.as_path())] {
+        let linted = lint(&root, &["."], cache);
+        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+        for name in names {
+            assert_eq!(linted.lines(RULE, name), [3], "{name}: {:?}", linted.found);
+            assert!(
+                linted
+                    .lines(
+                        "clang-tidy/clang-diagnostic-pragma-once-outside-header",
+                        name
+                    )
+                    .is_empty(),
+                "{name}: {:?}",
+                linted.found
+            );
+        }
+    }
+}
+
+const PART: &str = "HIDDEN int part(size_t a) {\n  if (a = 1) return LIMIT;\n  return 3;\n}\n";
+
+const WHOLE: &str = "typedef __SIZE_TYPE__ size_t;\n#define HIDDEN static\n#define LIMIT 9\n#include \"../parts/middle.inl\"\nint whole(void) { return part(1); }\n";
+
+const MIDDLE: &str = "  #  include  \"part.inl\"\n";
+
+#[test]
+fn a_part_of_a_file_is_linted_through_the_file_that_includes_it() {
+    let (dir, root) = project(&[
+        ("parts/part.inl", PART.as_bytes()),
+        ("parts/middle.inl", MIDDLE.as_bytes()),
+        ("src/whole.c", WHOLE.as_bytes()),
+    ]);
+    let cache = dir.path().join("cache");
+    for (args, cache) in [
+        (&["."][..], None),
+        (&["parts/part.inl"], None),
+        (&["parts/part.inl"], Some(cache.as_path())),
+        (&["parts/part.inl"], Some(cache.as_path())),
+    ] {
+        let linted = lint(&root, args, cache);
+        assert!(linted.failed.is_empty(), "{args:?}: {:?}", linted.failed);
+        assert_eq!(
+            linted.lines(RULE, "parts/part.inl"),
+            [2],
+            "{:?}",
+            linted.found
+        );
+        assert!(linted.errors().is_empty(), "{:?}", linted.found);
+    }
+    std::fs::write(
+        root.join("src/whole.c"),
+        WHOLE.replace("#define LIMIT 9\n", ""),
+    )
+    .unwrap();
+    let linted = lint(&root, &["parts/part.inl"], Some(&cache));
+    assert_eq!(linted.code, Some(2), "{:?}", linted.failed);
+    assert_eq!(linted.failed.len(), 1, "a changed includer was not seen");
+}
+
+#[test]
+fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
+    let left_out = WHOLE
+        .replace("#include", "#if 0\n#include")
+        .replace("int whole", "#endif\nint whole");
+    for (whole, reason) in [
+        (None, "and no source file here includes it"),
+        (
+            Some(WHOLE.replace("#define LIMIT 9\n", "")),
+            "or in src/whole.c (parts/part.inl:2: use of undeclared identifier 'LIMIT')",
+        ),
+        (
+            Some(left_out.replace("return part(1)", "return 1")),
+            "or in src/whole.c (it is left out there)",
+        ),
+        (
+            Some("#include <parts/middle.inl>\n".to_owned()),
+            "or in src/whole.c (src/whole.c:1: 'parts/middle.inl' file not found)",
+        ),
+    ] {
+        let (_dir, root) = project(&[
+            ("parts/part.inl", PART.as_bytes()),
+            ("parts/middle.inl", MIDDLE.as_bytes()),
+        ]);
+        if let Some(whole) = whole {
+            std::fs::create_dir_all(root.join("src")).unwrap();
+            std::fs::write(root.join("src/whole.c"), whole).unwrap();
+        }
+        let linted = lint(&root, &["parts/part.inl"], None);
+        assert_eq!(linted.code, Some(2), "{:?}", linted.failed);
+        assert!(linted.found.is_empty(), "{:?}", linted.found);
+        let [message] = &linted.failed[..] else {
+            panic!("{:?}", linted.failed)
+        };
+        assert!(
+            message.starts_with("clang-tidy could not lint parts/part.inl: it does not compile on its own (parts/part.inl:1: unknown type name 'HIDDEN')"),
+            "{message}"
+        );
+        assert!(message.ends_with(reason), "{message}");
+    }
+}
+
+#[test]
+fn utf16_sources_are_linted_and_keep_their_bytes() {
+    let text = format!("// größe \u{1f600}\r\n{}", SLIP.replace('\n', "\r\n"));
+    let little = utf16(&text, u16::to_le_bytes);
+    let big = utf16(&text.replace("slip", "slop"), u16::to_be_bytes);
+    let user = "#include \"../inc/little.h\"\nint user(int a) {\n  if (a = 2) return slip(a);\n  return 0;\n}\n";
+    let (dir, root) = project(&[
+        ("inc/little.h", &little),
+        ("inc/big.h", &big),
+        ("src/user.c", user.as_bytes()),
+        ("src/plain.c", SLIP.as_bytes()),
+    ]);
+    let cache = dir.path().join("cache");
+    for cache in [None, Some(cache.as_path()), Some(cache.as_path())] {
+        let linted = lint(&root, &["."], cache);
+        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+        assert!(linted.errors().is_empty(), "{:?}", linted.found);
+        for (path, line) in [
+            ("inc/little.h", 3),
+            ("inc/big.h", 3),
+            ("src/user.c", 3),
+            ("src/plain.c", 2),
+        ] {
+            assert_eq!(
+                linted.lines(RULE, path),
+                [line],
+                "{path}: {:?}",
+                linted.found
+            );
+        }
+    }
+    assert_eq!(std::fs::read(root.join("inc/little.h")).unwrap(), little);
+    assert_eq!(std::fs::read(root.join("inc/big.h")).unwrap(), big);
+}
+
+#[test]
+fn a_malformed_utf16_source_is_named() {
+    let mut bytes = utf16(SLIP, u16::to_le_bytes);
+    bytes.push(b'x');
+    let (_dir, root) = project(&[("odd.c", &bytes), ("plain.c", SLIP.as_bytes())]);
+    let linted = lint(&root, &["."], None);
+    assert_eq!(linted.failed.len(), 1, "{:?}", linted.failed);
+    assert!(
+        linted
+            .failed
+            .iter()
+            .all(|message| message.contains("odd.c")),
+        "{:?}",
+        linted.failed
+    );
+    assert_eq!(linted.lines(RULE, "plain.c"), [2], "{:?}", linted.found);
+}
+
+#[test]
+fn a_check_that_crashes_leaves_the_other_checks_their_findings() {
+    let crash = "struct State;\nnamespace {\nGone<State *, int> table;\n}\nvoid use(State *key) { int &value = table[key]; }\n";
+    let source = format!("{crash}{SLIP}");
+    let check = "bugprone-pointer-arithmetic-on-polymorphic-object";
+    let config = format!("Checks: '-*,bugprone-assignment-in-if-condition,{check}'\n");
+    let from_command =
+        format!("[lint.cpp]\nchecks = \"-*,bugprone-assignment-in-if-condition,{check}\"\n");
+    for (name, text) in [
+        ("notes.txt", ""),
+        (".clang-tidy", config.as_str()),
+        ("rasp.toml", from_command.as_str()),
+    ] {
+        let (_dir, root) = project(&[("crash.cpp", source.as_bytes()), (name, text.as_bytes())]);
+        let linted = lint(&root, &["crash.cpp"], None);
+        assert_eq!(linted.lines(RULE, "crash.cpp"), [7], "{name}");
+        assert_eq!(
+            linted.failed,
+            [format!(
+                "clang-tidy could not lint crash.cpp: clang-tidy crashes on it in {check}, so only the other checks ran"
+            )],
+            "{name}"
+        );
+        assert_eq!(linted.code, Some(2), "{name}");
+    }
+}
+
+#[test]
+fn parts_with_unusual_bytes_are_linted_and_keep_them() {
+    let slip = SLIP.trim_end();
+    let files = [
+        ("bom.inl", format!("\u{feff}{SLIP}")),
+        ("windows.inl", SLIP.replace('\n', "\r\n")),
+        ("open end.inl", slip.to_owned()),
+        ("größe/日本.inl", format!("// größe 日本\n{SLIP}")),
+        ("empty.inl", String::new()),
+    ];
+    let bytes: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, text)| (*name, text.as_bytes()))
+        .collect();
+    let (_dir, root) = project(&bytes);
+    let locked = root.join("open end.inl");
+    let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&locked, permissions).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("bom.inl", root.join("link.inl")).unwrap();
+    let linted = lint(&root, &["."], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    for (name, line) in [
+        ("bom.inl", 2),
+        ("windows.inl", 2),
+        ("open end.inl", 2),
+        ("größe/日本.inl", 3),
+    ] {
+        assert_eq!(
+            linted.lines(RULE, name),
+            [line],
+            "{name}: {:?}",
+            linted.found
+        );
+    }
+    assert!(linted.errors().is_empty(), "{:?}", linted.found);
+    for (name, text) in &files {
+        assert_eq!(
+            std::fs::read(root.join(name)).unwrap(),
+            text.as_bytes(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_part_keeps_its_own_checks_whatever_includes_it() {
+    let (_dir, root) = project(&[
+        ("lib/part.inl", PART.as_bytes()),
+        ("lib/middle.inl", MIDDLE.as_bytes()),
+        ("quiet/.clang-tidy", b"Checks: '-*'\n"),
+        ("quiet/part.inl", PART.as_bytes()),
+        ("quiet/middle.inl", MIDDLE.as_bytes()),
+        ("quiet/whole.c", whole("lib").as_bytes()),
+        ("src/whole.c", whole("quiet").as_bytes()),
+    ]);
+    let linted = lint(&root, &["lib/part.inl", "quiet/part.inl"], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    assert_eq!(
+        linted.lines(RULE, "lib/part.inl"),
+        [2],
+        "{:?}",
+        linted.found
+    );
+    assert_eq!(linted.lines(RULE, "quiet/part.inl"), Vec::<u64>::new());
+}
+
+#[test]
+fn a_part_of_a_header_is_linted_through_the_source_behind_it() {
+    let (_dir, root) = project(&[
+        (
+            "a.h",
+            b"class Shape {\n  int slip(int a);\n};\n#include \"a.inl\"\n",
+        ),
+        (
+            "a.inl",
+            b"inline int Shape::slip(int a) {\n  if (a = 1) return 2;\n  return 3;\n}\n",
+        ),
+        ("main.cpp", b"#include \"a.h\"\nint main() { return 0; }\n"),
+    ]);
+    let linted = lint(&root, &["a.inl"], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    assert_eq!(linted.lines(RULE, "a.inl"), [2], "{:?}", linted.found);
+}
+
+#[test]
+fn a_part_that_only_c_files_include_is_read_as_c() {
+    let (_dir, root) = project(&[
+        ("names.inl", b"char *name(void) { return \"x\"; }\n"),
+        ("names.c", b"#include \"names.inl\"\n"),
+    ]);
+    let linted = lint(&root, &["names.inl"], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    assert!(linted.found.is_empty(), "{:?}", linted.found);
+}
+
+#[test]
+fn a_part_is_linted_again_when_another_includer_starts_to_work() {
+    let (dir, root) = project(&[
+        ("parts/part.inl", PART.as_bytes()),
+        ("parts/middle.inl", MIDDLE.as_bytes()),
+        (
+            "a/a.c",
+            b"#include \"later.h\"\n#include \"../parts/middle.inl\"\n",
+        ),
+        ("src/whole.c", whole("parts").as_bytes()),
+    ]);
+    let cache = dir.path().join("cache");
+    let lines = |linted: &Linted| linted.lines(RULE, "parts/part.inl");
+    assert_eq!(lines(&lint(&root, &["parts/part.inl"], Some(&cache))), [2]);
+    std::fs::write(
+        root.join("a/later.h"),
+        "#define HIDDEN static inline int\n#define LIMIT 9\n#define if while\n",
+    )
+    .unwrap();
+    let cached = lint(&root, &["parts/part.inl"], Some(&cache));
+    let fresh = lint(&root, &["parts/part.inl"], None);
+    assert_eq!(lines(&cached), lines(&fresh));
+}
+
+#[test]
+fn an_includer_with_a_mark_and_others_with_the_include_in_a_comment() {
+    let comment = "/*\n#include \"parts/part.inl\"\n*/\nint other(void);\n";
+    let whole = "\u{feff}#include \"parts/size.h\"\n#include \"parts/part.inl\"\nint whole(void) { return part(1); }\n";
+    let bare = "\u{feff}#include \"part.inl\"\n";
+    let (_dir, root) = project(&[
+        ("a1.cpp", comment.as_bytes()),
+        ("a2.cpp", comment.as_bytes()),
+        ("a3.cpp", comment.as_bytes()),
+        ("parts/k.hpp", bare.as_bytes()),
+        (
+            "parts/size.h",
+            b"typedef __SIZE_TYPE__ size_t;\n#define HIDDEN static\n#define LIMIT 9\n",
+        ),
+        ("parts/part.inl", PART.as_bytes()),
+        (
+            "z.cpp",
+            whole.replace("parts/part.inl", "parts/k.hpp").as_bytes(),
+        ),
+    ]);
+    let linted = lint(&root, &["parts/part.inl"], None);
+    assert_eq!(linted.failed, Vec::<String>::new());
+    assert_eq!(linted.lines(RULE, "parts/part.inl"), [2]);
+}

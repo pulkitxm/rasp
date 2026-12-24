@@ -1520,7 +1520,14 @@ fn engine_reports(
 
 fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -> Result<u8> {
     let error = match oxlint::run_into(script, out) {
-        Ok(code) => return Ok(code),
+        Ok(oxlint::Ran {
+            code,
+            incomplete: None,
+        }) => return Ok(code),
+        Ok(oxlint::Ran {
+            incomplete: Some(incomplete),
+            ..
+        }) => anyhow::anyhow!(incomplete),
         Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
     };
     writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;

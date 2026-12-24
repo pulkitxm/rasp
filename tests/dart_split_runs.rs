@@ -1,0 +1,204 @@
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn fake_dart(dir: &Path) -> PathBuf {
+    let path = dir.join("dart");
+    let script = r#"#!/bin/sh
+[ "$1" = analyze ] || exit 0
+shift 2
+echo "$@" >> "$RUNS"
+list=$(for target; do find "$target" -name '*.dart'; done)
+case "$list" in
+*hungry*) greedy=1 ;;
+*) [ "$(echo "$list" | wc -l)" -gt 3 ] && greedy=1 ;;
+esac
+if [ -n "$greedy" ]; then
+  exec python3 -c 'import time; held = b"x" * (600 * 1024 * 1024); time.sleep(30)'
+fi
+echo "$list" | while read -r file; do
+  echo "INFO|LINT|PREFER_SINGLE_QUOTES|$file|1|1|2|Use single quotes."
+done
+"#;
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+fn lint(files: &[(&str, &str)]) -> (Vec<String>, Vec<String>, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join("rasp.toml"), "[limits]\nmemory = 100\n").unwrap();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let tools = tempfile::tempdir().unwrap();
+    let runs = tools.path().join("runs");
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--no-cache", "--output-format", "json", "."])
+        .current_dir(&root)
+        .env("RASP_DART", fake_dart(tools.path()))
+        .env("RUNS", &runs)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let texts = |list: &str, key: &str| -> Vec<String> {
+        report[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item[key].as_str().unwrap().to_owned())
+            .filter(|text| !text.contains("rasp.toml"))
+            .collect()
+    };
+    let mut found = texts("diagnostics", "path");
+    found.sort();
+    let runs = std::fs::read_to_string(runs)
+        .unwrap()
+        .replace(&format!("{}/", root.display()), "");
+    (found, texts("failed", "message"), runs)
+}
+
+#[test]
+fn a_dart_run_that_needs_too_much_memory_is_split() {
+    let (found, failed, runs) = lint(&[
+        ("big app/pubspec.yaml", "name: demo\n"),
+        ("big app/lib/a.dart", "name: demo\n"),
+        ("big app/lib/src/b.dart", "name: demo\n"),
+        ("big app/lib/src/c.dart", "name: demo\n"),
+        ("big app/test/d.dart", "name: demo\n"),
+        ("small/pubspec.yaml", "name: demo\n"),
+        ("small/lib/e.dart", "name: demo\n"),
+    ]);
+    assert_eq!(
+        found,
+        [
+            "big app/lib/a.dart",
+            "big app/lib/src/b.dart",
+            "big app/lib/src/c.dart",
+            "big app/test/d.dart",
+            "small/lib/e.dart"
+        ],
+        "{runs}"
+    );
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs, "big app small\nbig app/lib\nbig app/test\nsmall\n");
+}
+
+#[test]
+fn a_dart_file_that_still_needs_too_much_memory_is_named() {
+    let (found, failed, runs) = lint(&[
+        ("app/pubspec.yaml", "name: demo\n"),
+        ("app/lib/a.dart", "name: demo\n"),
+        ("app/lib/hungry.dart", "name: demo\n"),
+        ("app/lib/z.dart", "name: demo\n"),
+    ]);
+    assert_eq!(found, ["app/lib/a.dart", "app/lib/z.dart"], "{runs}");
+    assert_eq!(
+        failed,
+        ["dart could not lint app/lib/hungry.dart: dart used more than 100 MiB of memory"]
+    );
+    assert!(runs.lines().count() <= 5, "{runs}");
+}
+
+#[test]
+fn a_package_that_an_included_config_leaves_out_of_its_parent_is_still_analyzed() {
+    let (found, failed, runs) = lint(&[
+        ("app/pubspec.yaml", "name: app\n"),
+        ("app/lib/a.dart", ""),
+        ("app/analysis_options.yaml", "include: ../shared.yaml\n"),
+        ("shared.yaml", "analyzer:\n  exclude:\n    - packages/**\n"),
+        ("app/packages/one/pubspec.yaml", "name: one\n"),
+        ("app/packages/one/b.dart", ""),
+    ]);
+    assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs, "app/lib app/packages/one\n");
+}
+
+#[test]
+fn a_config_included_by_a_nested_package_does_not_split_it_from_its_parent() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: all\n"),
+        ("a.dart", ""),
+        (
+            "analysis_options.yaml",
+            "analyzer:\n  exclude:\n    - build/**\n",
+        ),
+        (
+            "dev/analysis_options.yaml",
+            "include: ../analysis_options.yaml\n",
+        ),
+        ("dev/one/pubspec.yaml", "name: one\n"),
+        ("dev/one/b.dart", ""),
+    ]);
+    assert_eq!(found, ["a.dart", "dev/one/b.dart"]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs.lines().count(), 1, "{runs}");
+    assert!(!runs.contains("dev"), "{runs}");
+}
+
+#[test]
+fn an_exclude_from_a_config_of_a_package_does_not_hide_a_nested_package() {
+    for include in [
+        "package:our%20lints/all.yaml",
+        "../our%20lints/lib/all.yaml",
+    ] {
+        let include = format!("include: {include}\n");
+        let (found, failed, runs) = lint(&[
+            ("app/pubspec.yaml", "name: app\n"),
+            ("app/lib/a.dart", ""),
+            ("app/analysis_options.yaml", &include),
+            (
+                "app/.dart_tool/package_config.json",
+                r#"{"configVersion":2,"packages":[{"name":"our%20lints","rootUri":"../../our%20lints","packageUri":"lib/"}]}"#,
+            ),
+            (
+                "our lints/lib/all.yaml",
+                "analyzer:\n  exclude:\n    - packages/**\n",
+            ),
+            ("app/packages/one/pubspec.yaml", "name: one\n"),
+            ("app/packages/one/b.dart", ""),
+        ]);
+        assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
+        assert!(failed.is_empty(), "{failed:?}");
+        assert_eq!(runs, "app/lib app/packages/one\n");
+    }
+}
+
+#[test]
+fn dart_code_below_a_dot_folder_is_a_target_of_its_own() {
+    let (found, failed, runs) = lint(&[
+        ("app/pubspec.yaml", "name: app\n"),
+        ("app/lib/a.dart", ""),
+        ("app/.tool/b.dart", ""),
+        ("app/.tool/in/pubspec.yaml", "name: inner\n"),
+        ("app/.tool/in/c.dart", ""),
+    ]);
+    assert_eq!(
+        found,
+        ["app/.tool/b.dart", "app/.tool/in/c.dart", "app/lib/a.dart"]
+    );
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs, "app/.tool app/lib\n");
+}
+
+#[test]
+fn a_dot_folder_below_analyzer_plugins_is_a_target_of_its_own() {
+    let (found, failed, runs) = lint(&[
+        ("analysis_options.yaml", "plugins:\n  house: any\n"),
+        ("app/pubspec.yaml", "name: app\n"),
+        ("app/lib/a.dart", ""),
+        ("app/.tool/b.dart", ""),
+    ]);
+    assert_eq!(found, ["app/.tool/b.dart", "app/lib/a.dart"]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs.lines().count(), 2, "{runs}");
+    assert!(runs.lines().any(|run| run == "app/.tool"), "{runs}");
+}

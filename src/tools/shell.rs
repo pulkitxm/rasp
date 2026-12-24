@@ -303,11 +303,43 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         })
         .cloned()
         .collect();
-    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))
+    let mut linted = super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| {
+        check(root, rels, Flow::Followed)
+    })?;
+    for failure in &mut linted.failed {
+        let Ok(found) = check(root, std::slice::from_ref(&failure.path), Flow::Ignored) else {
+            continue;
+        };
+        linted.found.extend(
+            found
+                .into_iter()
+                .filter(|item| !GUESSED.contains(&item.rule.as_str())),
+        );
+        failure.reason = format!(
+            "{} while it followed the data flow, so only the rules that work without it ran; {LEFT_OUT} were left out",
+            failure.reason
+        );
+    }
+    Ok(linted)
 }
 
-fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
-    let mut args = vec!["--format=json1".to_owned(), "--".to_owned()];
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Flow {
+    Followed,
+    Ignored,
+}
+
+const GUESSED: [&str; 2] = ["shellcheck/SC2086", "shellcheck/SC2223"];
+
+const LEFT_OUT: &str =
+    "SC2071 between variables, SC2086, SC2218, SC2223, SC2248, SC2317 to SC2320, SC2324 and SC2329";
+
+fn check(root: &Path, rels: &[String], flow: Flow) -> Result<Vec<Found>> {
+    let mut args = vec!["--format=json1".to_owned()];
+    if flow == Flow::Ignored {
+        args.push("--extended-analysis=false".to_owned());
+    }
+    args.push("--".to_owned());
     args.extend_from_slice(rels);
     let output = run_tool(
         &SHELLCHECK,
