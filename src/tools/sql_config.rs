@@ -1,0 +1,83 @@
+#[cfg(feature = "sql")]
+use std::io::Write as _;
+
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SqlConfig {
+    #[serde(default, deserialize_with = "sql_dialect")]
+    #[schemars(extend("enum" = dialects_or_none()))]
+    pub(crate) dialect: Option<String>,
+}
+
+pub(super) const SQL_DIALECTS: &[&str] = &[
+    "ansi",
+    "athena",
+    "bigquery",
+    "clickhouse",
+    "databricks",
+    "db2",
+    "doris",
+    "duckdb",
+    "exasol",
+    "flink",
+    "greenplum",
+    "hive",
+    "impala",
+    "mariadb",
+    "materialize",
+    "mysql",
+    "oracle",
+    "postgres",
+    "redshift",
+    "snowflake",
+    "sparksql",
+    "sqlite",
+    "starrocks",
+    "teradata",
+    "trino",
+    "tsql",
+    "vertica",
+];
+
+fn dialects_or_none() -> Vec<Option<&'static str>> {
+    SQL_DIALECTS
+        .iter()
+        .copied()
+        .map(Some)
+        .chain([None])
+        .collect()
+}
+
+fn sql_dialect<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let name = String::deserialize(deserializer)?;
+    if SQL_DIALECTS.contains(&name.as_str()) {
+        return Ok(Some(name));
+    }
+    Err(serde::de::Error::custom(format!(
+        "unknown SQL dialect `{name}`, expected one of {}",
+        SQL_DIALECTS.join(", ")
+    )))
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn configure_sql(root: &std::path::Path, only: Option<&SqlConfig>) {
+    super::sql::configure(root, only);
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn configure_sql(_: &std::path::Path, _: Option<&SqlConfig>) {}
+
+#[cfg(feature = "sql")]
+pub(crate) fn say_sql_dialects() {
+    if let Some(note) = super::sql::take_note() {
+        drop(writeln!(std::io::stderr().lock(), "note: {note}"));
+    }
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn say_sql_dialects() {}

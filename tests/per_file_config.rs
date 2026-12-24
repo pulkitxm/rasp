@@ -1468,3 +1468,45 @@ fn staged_files_outside_the_package_keep_their_own_config() {
         assert_eq!(run.code, Some(code), "{}", run.both());
     }
 }
+
+#[test]
+fn the_sql_dialect_follows_the_config_of_each_file() {
+    const MYSQL: &str = "CREATE TABLE `t` (\n    `a` int NOT NULL AUTO_INCREMENT,\n    PRIMARY KEY (`a`)\n) ENGINE = InnoDB;\n";
+    const POSTGRES: &str = "SELECT a::text\nFROM t\nWHERE b ->> 'c' = 'd';\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", "[sql]\ndialect = \"postgres\"\n"),
+        ("db/a.sql", POSTGRES),
+        ("old/rasp.toml", "[sql]\ndialect = \"mysql\"\n"),
+        ("old/a.sql", MYSQL),
+        ("old/below/a.sql", MYSQL),
+        ("free/rasp.toml", "root = true\n"),
+        ("free/a.sql", MYSQL),
+    ]);
+    for dir in ["", "db", "old"] {
+        for args in [
+            &["lint", "../shop"][..],
+            &["fmt", "--check", "../shop"],
+            &["check", "../shop"],
+        ] {
+            let mut args = args.to_vec();
+            if !dir.is_empty() {
+                *args.last_mut().unwrap() = "..";
+            }
+            let run = repo.rasp(dir, &args);
+            let said = run.both();
+            assert!(!said.contains("could not"), "{dir} {args:?}: {said}");
+            assert!(!said.contains("old/"), "{dir} {args:?}: {said}");
+        }
+    }
+    let stated = repo.rasp("", &["lint", "."]).stderr;
+    assert!(stated.contains("mysql for 1 file"), "{stated}");
+    std::fs::write(
+        repo.root.join("old/rasp.toml"),
+        "[sql]\ndialect = \"postgres\"\n",
+    )
+    .unwrap();
+    let wrong = repo.rasp("", &["lint", "old"]);
+    assert_eq!(wrong.code, Some(2), "{}", wrong.both());
+    let only = repo.rasp("", &["--config", "rasp.toml", "lint", "free"]);
+    assert!(!only.both().contains("mysql for"), "{}", only.both());
+}
