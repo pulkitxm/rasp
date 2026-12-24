@@ -190,6 +190,55 @@ fn a_terminated_rasp_takes_its_formatter_and_its_children_down() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_formatter_that_starts_while_rasp_is_stopped_ends_too() {
+    use std::process::Stdio;
+
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+
+    let dir = project("");
+    let tools = tempfile::tempdir().unwrap();
+    let marker = tools.path().join("started");
+    let slow = fake(
+        tools.path(),
+        "slow",
+        &format!(
+            "kill $PPID\necho $$ >> '{}'\nexec sleep 60",
+            marker.display()
+        ),
+    );
+    for _ in 0..20 {
+        let runs: Vec<_> = (0..12)
+            .map(|_| {
+                rasp(dir.path(), &slow)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for mut run in runs {
+            _ = run.wait().unwrap();
+        }
+    }
+    let started = std::fs::read_to_string(&marker).unwrap_or_default();
+    let mut left: Vec<Pid> = started
+        .lines()
+        .map(|pid| Pid::from_raw(pid.parse().unwrap()))
+        .collect();
+    let ended = Instant::now();
+    while !left.is_empty() && ended.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+        left.retain(|pid| kill(*pid, None).is_ok());
+    }
+    for pid in &left {
+        _ = kill(*pid, Signal::SIGKILL);
+    }
+    assert!(left.is_empty(), "{} formatters outlived rasp", left.len());
+}
+
 #[cfg(windows)]
 #[test]
 fn a_killed_rasp_takes_its_formatter_down() {
