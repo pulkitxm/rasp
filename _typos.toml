@@ -10,6 +10,7 @@ edn = "edn"
 fpr = "fpr"
 intoto = "intoto"
 mak = "mak"
+mmaped = "mmaped"
 styl = "styl"
 writeable = "writeable"
 

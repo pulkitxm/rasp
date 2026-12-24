@@ -586,8 +586,13 @@ fn is_a_kind(word: &str) -> bool {
             .is_some_and(|one| NOUNS.contains(&one))
 }
 
+const DOUBTFUL: &[&str] = &["mmaped"];
+
 fn is_certain(word: &str, fix: &str) -> bool {
     let (word, fix) = (word.to_lowercase(), fix.to_lowercase());
+    if DOUBTFUL.contains(&word.as_str()) {
+        return false;
+    }
     let sorted = |text: &str| {
         let mut letters: Vec<char> = text.chars().collect();
         letters.sort_unstable();

@@ -538,3 +538,11 @@ fn a_correction_that_may_be_wrong_is_not_written() {
         .collect();
     assert_kept(&files);
 }
+
+#[test]
+fn a_doubtful_correction_is_only_reported() {
+    let line = "The driver keeps the file mmaped while it runs.\n".to_owned();
+    let (texts, report) = fixed(&[("a.md", line.clone())]);
+    assert_eq!(texts, [line], "{report}");
+    assert!(report.contains("not fixed: it may be a name"), "{report}");
+}

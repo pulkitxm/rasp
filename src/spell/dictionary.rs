@@ -77,9 +77,6 @@ impl Dictionary for Spelling<'_> {
 }
 
 fn corrections(word: &str) -> Option<Vec<String>> {
-    if word.eq_ignore_ascii_case("mmaped") {
-        return Some(vec!["mmapped".to_owned()]);
-    }
     if !WORD_LENGTHS.contains(&word.len()) {
         return None;
     }

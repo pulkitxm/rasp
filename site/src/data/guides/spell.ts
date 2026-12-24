@@ -194,7 +194,11 @@ const guide: CommandGuide = {
                 "Corrected.",
                 "Reported with `(not fixed: rasp does not know this format)`.",
               ],
-              ["`mmaped`", "Corrected to `mapped`.", "Corrected to `mmapped`."],
+              [
+                "`mmaped`",
+                "Corrected to `mapped`, though `mmapped` was meant.",
+                "Reported with `(not fixed: it may be a name)`.",
+              ],
               [
                 "A source file with a NUL byte, or a file over 64 MiB",
                 "Skipped, exit code `0`.",
