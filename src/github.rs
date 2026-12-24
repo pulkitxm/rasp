@@ -397,7 +397,10 @@ pub(crate) fn publish(repo: &Repo, check: &Check<'_>) -> Result<String> {
 }
 
 pub(crate) fn command_name() -> String {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
     let mut words = vec!["rasp"];
     if let Some(first) = args.first().filter(|arg| !arg.starts_with('-')) {
         words.push(first);

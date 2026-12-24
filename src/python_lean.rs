@@ -31,6 +31,12 @@ pub(crate) struct Formattable {
 pub(crate) struct Blocks;
 
 impl Blocks {
+    pub(crate) const fn skip(&mut self, _: &Path, _: &[Unreadable]) {}
+
+    pub(crate) const fn check(&self, _: &Path, _: &str) -> Result<()> {
+        Ok(())
+    }
+
     pub(crate) fn format(
         &self,
         _: &Path,
@@ -51,6 +57,12 @@ pub(crate) struct Discovered {
     pub(crate) others: Option<Others>,
 }
 
+impl Discovered {
+    pub(crate) fn each(_: &anyhow::Error, _: &[PathBuf], _: &[OsString], _: &[String]) -> Self {
+        Self::default()
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Others;
 
@@ -59,6 +71,10 @@ pub(crate) const fn discovered(_: &[OsString], _: &[String]) -> Result<Discovere
         blocks: Blocks,
         others: None,
     })
+}
+
+pub(crate) fn is_reached(config: &Unreadable, _: &[OsString], _: &[String]) -> bool {
+    match config.never {}
 }
 
 pub(crate) const fn without_markdown(

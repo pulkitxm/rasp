@@ -1053,10 +1053,11 @@ fn format_with_blocks(
     mode: &Mode,
     kept: &Cell<Kept>,
 ) -> Result<String> {
-    let formatted = format_or_leave(path, kind, text, options, kept)?;
     if !matches!(kind.group(), Group::Markdown) {
-        return Ok(formatted);
+        return format_or_leave(path, kind, text, options, kept);
     }
+    mode.python_blocks.check(path, text)?;
+    let formatted = format_or_leave(path, kind, text, options, kept)?;
     Ok(mode
         .python_blocks
         .format(path, &formatted, verbatim_lines)

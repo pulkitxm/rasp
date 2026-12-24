@@ -769,7 +769,9 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
                 .or_else(|| line.split_once("Error was thrown while processing "))
         })
         .map(|(_, path)| path.trim().replace('\\', "/"))?;
-    let index = sources.iter().position(|source| *source == path)?;
+    let index = sources
+        .iter()
+        .position(|source| super::argument(source) == path)?;
     let reason = stderr
         .lines()
         .rev()
@@ -801,7 +803,7 @@ fn run_checkstyle(
         "-c".to_owned(),
         config.to_string_lossy().into_owned(),
     ]);
-    args.extend(sources.iter().cloned());
+    args.extend(sources.iter().map(|source| super::argument(source)));
     run_java(
         &args,
         None,
@@ -882,7 +884,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         ruleset.to_owned(),
         "--".to_owned(),
     ];
-    args.extend(sources.iter().cloned());
+    args.extend(sources.iter().map(|source| super::argument(source)));
     let output = run_java(
         &args,
         None,

@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::args::Args;
@@ -497,14 +497,52 @@ impl HiddenFences {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Blocks(HashMap<PathBuf, FormatterSettings>);
+pub(crate) struct Blocks {
+    settings: HashMap<PathBuf, FormatterSettings>,
+    unreadable: Vec<(Unreadable, String)>,
+    stopped: Vec<(PathBuf, String)>,
+}
 
 impl Blocks {
     fn settings(&self, path: &Path) -> Option<&FormatterSettings> {
-        if self.0.is_empty() {
+        if self.settings.is_empty() {
             return None;
         }
-        self.0.get(&path.canonicalize().ok()?)
+        self.settings.get(&path.canonicalize().ok()?)
+    }
+
+    pub(crate) fn skip(&mut self, root: &Path, unreadable: &[Unreadable]) {
+        self.unreadable = unreadable
+            .iter()
+            .map(|config| (config.clone(), config.cause(root)))
+            .collect();
+    }
+
+    fn unread(&self, path: &Path) -> Option<&str> {
+        if !is_markdown(path) {
+            return None;
+        }
+        let stopped = || {
+            self.stopped
+                .iter()
+                .find(|(target, _)| path.starts_with(target))
+                .filter(|_| self.settings(path).is_none())
+        };
+        self.unreadable
+            .iter()
+            .find(|(config, _)| config.covers(path))
+            .map(|(_, cause)| cause)
+            .or_else(|| stopped().map(|(_, cause)| cause))
+            .map(String::as_str)
+    }
+
+    pub(crate) fn check(&self, path: &Path, text: &str) -> Result<()> {
+        match self.unread(path) {
+            Some(cause) if has_blocks(text) => {
+                bail!("its Python blocks were not formatted, because {cause}")
+            }
+            _ => Ok(()),
+        }
     }
 
     pub(crate) fn format(
@@ -528,15 +566,145 @@ impl Blocks {
     }
 
     pub(crate) fn key(&self, path: &Path) -> String {
+        if let Some(cause) = self.unread(path) {
+            return cause.to_owned();
+        }
         self.settings(path)
             .map_or_else(String::new, |settings| format!("{settings:?}"))
     }
+}
+
+fn formatting_switch(line: &str) -> Option<bool> {
+    let (tool, state) = line.strip_prefix("<!--")?.split_once(':')?;
+    let tool = tool.trim();
+    if !["blacken-docs", "fmt"]
+        .iter()
+        .any(|name| tool.eq_ignore_ascii_case(name))
+    {
+        return None;
+    }
+    match state.split_once("-->")?.0.trim() {
+        "off" => Some(false),
+        "on" => Some(true),
+        _ => None,
+    }
+}
+
+struct Fence {
+    marker: char,
+    length: usize,
+    language: String,
+}
+
+impl Fence {
+    fn opened_by(line: &str) -> Option<Self> {
+        let marker = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+        let info = line.trim_start_matches(marker);
+        let length = line.len() - info.len();
+        if length < 3 || (marker == '`' && info.contains('`')) {
+            return None;
+        }
+        let info = info.trim_start();
+        let language = info
+            .strip_prefix('{')
+            .unwrap_or(info)
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect::<String>()
+            .to_ascii_lowercase();
+        Some(Self {
+            marker,
+            length,
+            language,
+        })
+    }
+
+    fn is_closed_by(&self, line: &str) -> bool {
+        line.len() >= self.length && line.chars().all(|c| c == self.marker)
+    }
+
+    fn holds(&self, line: &str) -> bool {
+        match self.language.as_str() {
+            "python" | "py" | "python3" | "py3" | "pyi" => !line.is_empty(),
+            "pycon" => line.starts_with(">>> "),
+            _ => false,
+        }
+    }
+}
+
+fn has_blocks(markdown: &str) -> bool {
+    let mut on = true;
+    let mut lines = markdown.split(['\r', '\n']).map(str::trim);
+    while let Some(line) = lines.next() {
+        if let Some(switched) = formatting_switch(line) {
+            on = switched;
+        } else if let Some(fence) = Fence::opened_by(line) {
+            let mut found = false;
+            for line in lines.by_ref().take_while(|line| !fence.is_closed_by(line)) {
+                found |= fence.holds(line);
+            }
+            if on && found {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Discovered {
     pub(crate) blocks: Blocks,
     pub(crate) others: Option<Others>,
+}
+
+fn stopped(error: &anyhow::Error) -> String {
+    let error = format!("{error:#}");
+    let reason = error.lines().next().unwrap_or_default();
+    format!("ruff could not run: {reason}")
+}
+
+fn is_markdown(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+}
+
+impl Discovered {
+    pub(crate) fn each(
+        error: &anyhow::Error,
+        paths: &[PathBuf],
+        user_args: &[OsString],
+        overrides: &[String],
+    ) -> Self {
+        let mut blocks = Blocks::default();
+        if paths.is_empty() {
+            blocks.stopped.push((PathBuf::new(), stopped(error)));
+        }
+        let mut groups: BTreeMap<&Path, Vec<PathBuf>> = BTreeMap::new();
+        for path in paths {
+            let dir = if path.is_file() {
+                path.parent().filter(|_| is_markdown(path))
+            } else {
+                Some(path.as_path())
+            };
+            if let Some(dir) = dir {
+                groups.entry(dir).or_default().push(path.clone());
+            }
+        }
+        for targets in groups.into_values() {
+            match markdown_settings(user_args, overrides, &targets) {
+                Ok(settings) => blocks.settings.extend(settings),
+                Err(error) => {
+                    let cause = stopped(&error);
+                    blocks
+                        .stopped
+                        .extend(targets.into_iter().map(|target| (target, cause.clone())));
+                }
+            }
+        }
+        Self {
+            blocks,
+            others: None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -546,11 +714,10 @@ pub(crate) struct Others {
 }
 
 pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result<Discovered> {
-    let found = candidates(user_args, overrides, |path, settings| {
-        let markdown = path.extension().is_some_and(|ext| ext == "md");
+    let found = candidates(user_args, overrides, &[], |path, settings| {
         Some((
             path.to_path_buf(),
-            markdown.then(|| settings.formatter.clone()),
+            is_markdown(path).then(|| settings.formatter.clone()),
         ))
     })?;
     let (markdown, others): (Vec<_>, Vec<_>) = found
@@ -561,17 +728,55 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
             .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
     });
     Ok(Discovered {
-        blocks: Blocks(
-            markdown
+        blocks: Blocks {
+            settings: markdown
                 .into_iter()
                 .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings?)))
                 .collect(),
-        ),
+            ..Blocks::default()
+        },
         others: (!below_markdown_dir).then(|| Others {
             user_args: user_args.to_vec(),
             paths: others.into_iter().map(|(path, _)| path).collect(),
         }),
     })
+}
+
+fn markdown_settings(
+    user_args: &[OsString],
+    overrides: &[String],
+    targets: &[PathBuf],
+) -> Result<Vec<(PathBuf, FormatterSettings)>> {
+    let found = candidates(user_args, overrides, targets, |path, settings| {
+        is_markdown(path).then(|| (path.to_path_buf(), settings.formatter.clone()))
+    })?;
+    Ok(found
+        .into_iter()
+        .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings)))
+        .collect())
+}
+
+pub(crate) fn is_reached(
+    config: &Unreadable,
+    user_args: &[OsString],
+    overrides: &[String],
+) -> bool {
+    let glob = config.glob();
+    let overrides: Vec<String> = overrides
+        .iter()
+        .map(|text| {
+            let Ok(mut table) = text.parse::<toml::Table>() else {
+                return text.clone();
+            };
+            if let Some(toml::Value::Array(globs)) = table.get_mut("extend-exclude")
+                && let Some(at) = globs.iter().position(|other| other.as_str() == Some(&glob))
+            {
+                drop(globs.remove(at));
+            }
+            table.to_string()
+        })
+        .collect();
+    discover(user_args, &overrides, &[], |_, _| ()).is_err()
 }
 
 pub(crate) fn without_markdown(
@@ -597,6 +802,7 @@ fn excluding_markdown(user_args: &[OsString]) -> Vec<OsString> {
 fn discover<T>(
     format_args: &[OsString],
     overrides: &[String],
+    only: &[PathBuf],
     pick: impl FnOnce(&[ResolvedFile], &Resolver<'_>) -> T,
 ) -> Result<T> {
     let matches = matches(Mode::Format, format_args, overrides)?;
@@ -606,7 +812,9 @@ fn discover<T>(
         .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;
     let (cli, config) = ruff::args::FormatCommand::from_arg_matches(sub)?.partition(global)?;
     let root = ruff::resolve::resolve(&config, None)?;
-    let roots = if cli.files.is_empty() {
+    let roots = if !only.is_empty() {
+        only.to_vec()
+    } else if cli.files.is_empty() {
         vec![PathBuf::from(".")]
     } else {
         cli.files
@@ -619,9 +827,10 @@ fn discover<T>(
 fn candidates<T>(
     user_args: &[OsString],
     overrides: &[String],
+    only: &[PathBuf],
     keep: impl Fn(&Path, &Settings) -> Option<T>,
 ) -> Result<Vec<T>> {
-    discover(user_args, overrides, |files, resolver| {
+    discover(user_args, overrides, only, |files, resolver| {
         files
             .iter()
             .filter_map(|file| {
@@ -658,7 +867,7 @@ pub(crate) fn formattable(
 ) -> Result<Formattable> {
     let mut candidates = match others {
         Some(others) if others.user_args == user_args => others.paths,
-        _ => candidates(&excluding_markdown(user_args), overrides, |path, _| {
+        _ => candidates(&excluding_markdown(user_args), overrides, &[], |path, _| {
             Some(path.to_path_buf())
         })?,
     };
@@ -892,15 +1101,19 @@ fn notebooks(invocation: &Invocation) -> Result<Vec<Notebook>> {
     if !invocation.writes || plain_files {
         return Ok(Vec::new());
     }
-    let paths: Vec<PathBuf> =
-        discover(&invocation.selection, &invocation.overrides, |files, _| {
+    let paths: Vec<PathBuf> = discover(
+        &invocation.selection,
+        &invocation.overrides,
+        &[],
+        |files, _| {
             files
                 .iter()
                 .map(ResolvedFile::path)
                 .filter(|path| path.extension().is_some_and(|ext| ext == "ipynb"))
                 .map(Path::to_path_buf)
                 .collect()
-        })?;
+        },
+    )?;
     Ok(paths
         .into_iter()
         .filter_map(|path| {

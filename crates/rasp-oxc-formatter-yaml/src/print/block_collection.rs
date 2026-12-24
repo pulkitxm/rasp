@@ -8,11 +8,14 @@ use crate::{
     comments::{
         flush_container_end_comments, flush_leading_comments, gap_upper_bound,
         is_suppressed_last_before, pending_same_line_comment, write_blank_preserving_break,
-        write_suppressed_node, write_trailing_same_line_comment,
+        write_trailing_same_line_comment,
     },
     print::{
         YamlFormatter,
-        block::{item_gap_anchor, last_descendant_block_scalar},
+        block::{
+            item_gap_anchor, last_descendant_block_scalar, last_item_content,
+            write_suppressed_with_block,
+        },
         column_of, format_with, mapping_item, to_span, write_node,
     },
 };
@@ -87,10 +90,10 @@ pub fn write_mapping<'a>(
         if let Some(prev_end) = prev_end {
             finish_previous_item(item_column, align_width, prev_end, prev_tail, Some(start), f);
         }
-        let value_node = item.value_content();
-        let last_block = value_node.and_then(last_descendant_block_scalar);
+        let last_node = last_item_content(item);
+        let last_block = last_node.and_then(last_descendant_block_scalar);
         prev_end = Some(item_gap_anchor(last_block, item.span.end, f));
-        prev_tail = match value_node.map(|node| &node.content) {
+        prev_tail = match last_node.map(|node| &node.content) {
             Some(Content::BlockLiteral(_) | Content::BlockFolded(_)) => {
                 ItemTail::ValueIsBlockScalar
             }
@@ -99,7 +102,7 @@ pub fn write_mapping<'a>(
         };
 
         if is_suppressed_last_before(f, start) {
-            write_suppressed_node(to_span(item.span), f);
+            write_suppressed_with_block(to_span(item.span), last_block, f);
             continue;
         }
         flush_leading_comments(start, f);
@@ -152,7 +155,7 @@ pub fn write_sequence<'a>(sequence: &'a Sequence<'a>, f: &mut YamlFormatter<'_, 
         };
 
         if is_suppressed_last_before(f, item.span.start) {
-            write_suppressed_node(to_span(item.span), f);
+            write_suppressed_with_block(to_span(item.span), last_block, f);
             continue;
         }
         flush_leading_comments(item.span.start, f);

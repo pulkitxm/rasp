@@ -26,11 +26,12 @@ impl Mirror {
         let relative = targets
             .iter()
             .map(|target| {
-                target
-                    .strip_prefix(&common)
-                    .unwrap_or(target)
-                    .to_string_lossy()
-                    .into_owned()
+                super::argument(
+                    &target
+                        .strip_prefix(&common)
+                        .unwrap_or(target)
+                        .to_string_lossy(),
+                )
             })
             .collect();
         Ok(Self {
