@@ -573,6 +573,23 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         if run.last().is_some_and(Comment::is_line) { run } else { &[] }
     }
 
+    fn comments_above_right(
+        &self,
+        comments: &'a [Comment],
+        f: &JsFormatter<'_, 'a>,
+    ) -> &'a [Comment] {
+        let is_union = matches!(
+            self,
+            Self::TSTypeAliasDeclaration(decl)
+                if union_prints_itself(&decl.type_annotation, f.comments())
+        );
+        if !is_union {
+            return comments;
+        }
+        let end = comments.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
+        &comments[..end]
+    }
+
     fn layout_lets_line_comment_flush(
         &self,
         layout: AssignmentLikeLayout,
@@ -1054,7 +1071,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             }
             let (right_leading_run, operator_line_run) = if moves_comments_to_right {
                 let right_start = self.right_start().unwrap_or_default();
-                (f.context().comments().comments_before(right_start), &[][..])
+                let comments = f.context().comments().comments_before(right_start);
+                (self.comments_above_right(comments, f), &[][..])
             } else {
                 (&[][..], operator_end.map_or(&[][..], |end| Self::operator_line_run(end, f)))
             };

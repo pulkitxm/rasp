@@ -31,7 +31,7 @@ use crate::{
     context::CssFormatContext,
     format::to_span,
     print::{
-        CssFormatter, format_with, is_glued, scss, selector, statement,
+        CssFormatter, format_with, has_comments_between, is_glued, scss, selector, statement,
         value::{self, ValueContext},
         write_maybe_lowercase,
     },
@@ -519,14 +519,13 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
         }
         AtRulePrelude::SassAtRoot(at_root) => match &at_root.kind {
             SassAtRootKind::Selector(list) => {
-                let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
-                    selector::write_selector_list(list, selector::SelectorListStyle::Hard, f);
-                });
-                let holds_line_comment =
-                    f.context().comments().iter_before(list.span.end).any(|c| c.inline);
-                if holds_line_comment {
-                    write!(f, body);
+                let span = to_span(list.span);
+                if has_comments_between(span.start, span.end, f) {
+                    value::write_verbatim(span, f);
                 } else {
+                    let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
+                        selector::write_selector_list(list, selector::SelectorListStyle::Hard, f);
+                    });
                     write!(f, indent(&body));
                 }
             }
