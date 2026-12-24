@@ -1084,6 +1084,16 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         (Ok(ruff), Ok(script)) => (Some(ruff), Some(script)),
     };
+    if let Some(path) = ruff
+        .as_ref()
+        .and_then(|python| python.stdin_name.as_deref())
+        .filter(|path| !is_python_input(path, python::Mode::Check))
+    {
+        bail!(
+            "{} was not checked: rasp lint reads only Python from stdin",
+            path.display()
+        );
+    }
     let given = match (&ruff, &script) {
         (Some(python), _) if python.stdin => &[],
         (Some(python), _) => python.files.as_slice(),
@@ -2135,6 +2145,10 @@ fn python_targets(
     python_only(invocation, rest, python::Mode::Format, overrides)
 }
 
+fn is_python_input(path: &Path, mode: python::Mode) -> bool {
+    python::is_python(path) || python::is_named(path, mode) || python_script(path)
+}
+
 fn python_script(path: &Path) -> bool {
     if path.extension().is_some() {
         return false;
@@ -2180,9 +2194,7 @@ fn python_only(
         invocation.files.iter().partition(|file| {
             (!file.exists() && !oxlint::is_lintable(file))
                 || file.is_dir()
-                || python::is_python(file)
-                || python::is_named(file, mode)
-                || python_script(file)
+                || is_python_input(file, mode)
         });
     if kept.is_empty() {
         return None;
@@ -2301,7 +2313,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (flags, mut rest) = web_flags(raw)?;
     if let Some(path) = &flags.stdin_filepath {
         rest.retain(|arg| arg != "-");
-        if python::is_python_input(path, &rest) {
+        if is_python_input(path, python::Mode::Format) || python::maps(path, &rest) {
             rest.insert(0, path.as_os_str().to_owned());
             rest.insert(0, "--stdin-filename".into());
         }

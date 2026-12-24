@@ -18,6 +18,7 @@ pub(crate) struct Invocation {
     pub(crate) user_args: Vec<OsString>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
+    pub(crate) stdin_name: Option<PathBuf>,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
 }
@@ -88,7 +89,7 @@ pub(crate) fn is_python(_: &Path) -> bool {
     false
 }
 
-pub(crate) const fn is_python_input(_: &Path, _: &[OsString]) -> bool {
+pub(crate) const fn maps(_: &Path, _: &[OsString]) -> bool {
     false
 }
 
@@ -130,6 +131,7 @@ pub(crate) fn parse(
             .map(PathBuf::from)
             .collect(),
         stdin: false,
+        stdin_name: None,
         range: None,
         standalone: false,
     })
@@ -149,6 +151,7 @@ impl Invocation {
             user_args: user_args.to_vec(),
             files: self.files.clone(),
             stdin: self.stdin,
+            stdin_name: self.stdin_name.clone(),
             range: self.range.clone(),
             standalone: self.standalone,
         })

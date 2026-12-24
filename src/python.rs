@@ -67,6 +67,7 @@ pub(crate) struct Invocation {
     overrides: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
+    pub(crate) stdin_name: Option<PathBuf>,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
 }
@@ -92,14 +93,16 @@ pub(crate) fn is_named(path: &Path, mode: Mode) -> bool {
             }))
 }
 
-pub(crate) fn is_python_input(path: &Path, user_args: &[OsString]) -> bool {
-    if let Ok(matches) = matches(Mode::Format, user_args, &[])
-        && let Some(sub) = matches.subcommand_matches(Mode::Format.subcommand())
-        && sub.value_source("extension") == Some(ValueSource::CommandLine)
-    {
-        drop(MAPPED_EXTENSIONS.set(mapped_extensions(sub)));
-    }
-    is_python(path) || is_named(path, Mode::Format)
+pub(crate) fn maps(path: &Path, user_args: &[OsString]) -> bool {
+    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    !user_args.is_empty()
+        && matches(Mode::Format, user_args, &[]).is_ok_and(|matches| {
+            matches
+                .subcommand_matches(Mode::Format.subcommand())
+                .is_some_and(|sub| mapped_extensions(sub).iter().any(|known| known == ext))
+        })
 }
 
 fn mapped_extensions(sub: &clap::ArgMatches) -> Vec<String> {
@@ -715,8 +718,8 @@ pub(crate) fn parse(
     let files: Vec<PathBuf> = sub
         .get_many::<PathBuf>("files")
         .map_or_default(|values| values.cloned().collect());
-    let stdin = sub.get_one::<PathBuf>("stdin_filename").is_some()
-        || files.iter().any(|file| file.as_os_str() == "-");
+    let stdin_name = sub.get_one::<PathBuf>("stdin_filename").cloned();
+    let stdin = stdin_name.is_some() || files.iter().any(|file| file.as_os_str() == "-");
     let explicit = |id: &str| {
         matches!(
             sub.value_source(id),
@@ -746,8 +749,8 @@ pub(crate) fn parse(
         Mode::Format => user_args.to_vec(),
         Mode::Check => selection_args(sub, &files),
     };
-    let notebook_stdout = sub
-        .get_one::<PathBuf>("stdin_filename")
+    let notebook_stdout = stdin_name
+        .as_ref()
         .is_some_and(|name| name.extension().is_some_and(|ext| ext == "ipynb"))
         && !diff
         && match mode {
@@ -764,6 +767,7 @@ pub(crate) fn parse(
         overrides: overrides.to_vec(),
         files,
         stdin,
+        stdin_name,
         range,
         standalone,
     })
