@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use twox_hash::{XxHash3_64, XxHash3_128};
 
+pub(crate) mod removal;
 mod stamp;
 mod table;
 
@@ -123,7 +124,7 @@ fn trim(base: &Path, keep: &Path, max: u64) -> u64 {
         if total <= goal {
             break;
         }
-        if repo != keep && std::fs::remove_dir_all(&repo).is_ok() {
+        if repo != keep && removal::folder(&repo).is_ok() {
             total = total.saturating_sub(size);
         }
     }
@@ -1046,19 +1047,6 @@ pub(crate) struct Cleaned {
     pub(crate) stale: usize,
 }
 
-pub(crate) fn remove_folder(folder: &Path) -> std::io::Result<()> {
-    for _ in 0..REMOVED_BY_OTHERS {
-        match std::fs::remove_dir_all(folder) {
-            Err(_) if matches!(folder.try_exists(), Ok(false)) => return Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            result => return result,
-        }
-    }
-    std::fs::remove_dir_all(folder)
-}
-
-const REMOVED_BY_OTHERS: usize = 1000;
-
 fn clean_named(
     base: Option<PathBuf>,
     root: &Path,
@@ -1076,13 +1064,13 @@ fn clean_named(
     if !all {
         for repo in repo_dirs(&named) {
             if repo != target && repo.file_name().is_some_and(|name| stale.contains(name)) {
-                remove_folder(&repo)
+                removal::folder(&repo)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
     let removed = if target.exists() {
-        remove_folder(&target).with_context(|| format!("cannot remove {}", target.display()))?;
+        removal::folder(&target).with_context(|| format!("cannot remove {}", target.display()))?;
         Some(target)
     } else {
         None
@@ -1110,13 +1098,13 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     if !all {
         for repo in repo_dirs(&base) {
             if repo != target && is_stale(&repo) {
-                remove_folder(&repo)
+                removal::folder(&repo)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
     if target.exists() {
-        remove_folder(&target).with_context(|| format!("cannot remove {}", target.display()))?;
+        removal::folder(&target).with_context(|| format!("cannot remove {}", target.display()))?;
         cleaned.removed = Some(target);
     }
     if repo_dirs(&base).is_empty() {

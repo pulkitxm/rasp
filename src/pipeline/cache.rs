@@ -11,6 +11,7 @@ use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 
 use super::graph::Node;
+use crate::cache::removal;
 use crate::diagnostic::Diagnostic;
 use crate::output::hex;
 
@@ -301,25 +302,23 @@ impl Cache {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(false);
         };
+        let paths = entries
+            .map(|entry| Ok(entry?.path()))
+            .collect::<Result<Vec<_>>>()?;
+        let kept = [
+            "results",
+            crate::cache::CARGO_TARGET,
+            crate::cache::RUFF_CACHE,
+        ];
         let mut removed = false;
-        for entry in entries {
-            let path = entry?.path();
-            if path
-                .file_name()
-                .is_some_and(|name| name == "results" || name == crate::cache::CARGO_TARGET)
-            {
+        for path in paths {
+            if kept.iter().any(|kept| path.ends_with(kept)) {
                 continue;
             }
             if path.is_dir() {
-                crate::cache::remove_folder(&path)
+                removal::folder(&path)
             } else {
-                std::fs::remove_file(&path).or_else(|error| {
-                    if error.kind() == std::io::ErrorKind::NotFound {
-                        Ok(())
-                    } else {
-                        Err(error)
-                    }
-                })
+                removal::file(&path)
             }
             .with_context(|| format!("cannot remove {}", path.display()))?;
             removed = true;

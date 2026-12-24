@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
-use std::io::{BufRead as _, BufReader, ErrorKind, Read, Write as _};
+use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+mod listen;
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
@@ -60,118 +61,12 @@ pub(crate) fn ask(script: &str, command: impl FnOnce(&str) -> Command, limit: Du
         Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
         Err(error) => return Outcome::Failed(error.to_string()),
     };
-    let outcome = listen(&mut child, mark.as_bytes(), limit).unwrap_or_else(|error| {
+    let outcome = listen::to(&mut child, mark.as_bytes(), limit).unwrap_or_else(|error| {
         child.kill();
         Outcome::Failed(error.to_string())
     });
     release(slot);
     outcome
-}
-
-fn listen(child: &mut ProcessTree, mark: &[u8], limit: Duration) -> std::io::Result<Outcome> {
-    let started = Instant::now();
-    let said = pieces_as_they_are_read(child.take_stdout());
-    let complained = pieces(child.take_stderr());
-    let mut stdout = Vec::new();
-    let mut marks = Vec::new();
-    let mut ended = None;
-    let mut left_behind = MOST_LEFT_BEHIND;
-    loop {
-        let status = child.try_wait()?;
-        let wait = if status.is_some() {
-            GRACE.saturating_sub(ended.get_or_insert_with(Instant::now).elapsed())
-        } else {
-            pause(started.elapsed())
-        };
-        let piece = said.recv_timeout(wait);
-        if status.is_some() {
-            left_behind = left_behind.saturating_sub(1);
-        }
-        if let Some(status) = status
-            && (piece.is_err() || (wait.is_zero() && left_behind == 0))
-        {
-            return Ok(Outcome::Ended(Finished {
-                status,
-                stdout,
-                stderr: last_words(&complained),
-            }));
-        }
-        match piece {
-            Ok(piece) => {
-                let new = (stdout.len() + 1).saturating_sub(mark.len());
-                stdout.extend(piece);
-                let unread = stdout.get(new..).unwrap_or_default();
-                marks.extend(memchr::memmem::find_iter(unread, mark).map(|at| new + at));
-                if let [begin, end, ..] = marks[..] {
-                    let answer = stdout.get(begin + mark.len()..end).unwrap_or_default();
-                    end_by_itself(child, &said)?;
-                    return Ok(Outcome::Answered(answer.to_vec()));
-                }
-            }
-            Err(RecvTimeoutError::Disconnected) => thread::sleep(wait),
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        if status.is_none() && started.elapsed() >= limit {
-            child.kill();
-            return Ok(Outcome::TimedOut);
-        }
-    }
-}
-
-fn last_words(complained: &Receiver<Vec<u8>>) -> Vec<u8> {
-    let started = Instant::now();
-    let mut words = Vec::new();
-    while let Some(left) = GRACE.checked_sub(started.elapsed())
-        && let Ok(piece) = complained.recv_timeout(left)
-    {
-        words.extend(piece);
-    }
-    words
-}
-
-fn end_by_itself(child: &mut ProcessTree, said: &Receiver<Vec<u8>>) -> std::io::Result<()> {
-    let answered = Instant::now();
-    while child.try_wait()?.is_none() {
-        if answered.elapsed() >= GRACE {
-            child.kill();
-            break;
-        }
-        let wait = pause(answered.elapsed());
-        if said.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
-            thread::sleep(wait);
-        }
-    }
-    Ok(())
-}
-
-fn pieces<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    hand_on(pipe, move |piece| sender.send(piece).is_ok());
-    receiver
-}
-
-fn pieces_as_they_are_read<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
-    let (sender, receiver) = std::sync::mpsc::sync_channel(MOST_WAITING);
-    hand_on(pipe, move |piece| sender.send(piece).is_ok());
-    receiver
-}
-
-fn hand_on<R: Read + Send + 'static>(
-    pipe: Option<R>,
-    hand: impl Fn(Vec<u8>) -> bool + Send + 'static,
-) {
-    drop(thread::spawn(move || {
-        let Some(mut pipe) = pipe.map(BufReader::new) else {
-            return;
-        };
-        while let Ok(piece) = pipe.fill_buf().map(<[u8]>::to_vec) {
-            let length = piece.len();
-            if length == 0 || !hand(piece) {
-                return;
-            }
-            pipe.consume(length);
-        }
-    }));
 }
 
 pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
@@ -228,10 +123,6 @@ const LEAST: u64 = 600 * MIB;
 const LEAST_JAVA: u64 = 2300 * MIB;
 
 const GRACE: Duration = Duration::from_secs(2);
-
-const MOST_WAITING: usize = 16;
-
-const MOST_LEFT_BEHIND: usize = 64;
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
 
@@ -1035,9 +926,6 @@ pub(crate) fn watch_signals() {
 
 #[cfg(test)]
 mod ending_tests;
-
-#[cfg(test)]
-mod piece_tests;
 
 #[cfg(test)]
 mod tests {

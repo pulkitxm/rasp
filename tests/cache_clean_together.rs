@@ -75,3 +75,18 @@ fn projects_that_clean_the_cache_together_do_not_disturb_each_other() {
 fn projects_that_clean_task_results_together_do_not_disturb_each_other() {
     clean_together(true);
 }
+
+#[test]
+fn a_project_that_cleans_the_cache_leaves_what_ruff_stored_for_another() {
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("cache");
+    let other = cache.join("ruff/0000000000000001");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("root"), home.path().to_str().unwrap()).unwrap();
+    std::fs::write(other.join("entry"), "stored").unwrap();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    let output = clean(project.path(), &cache).wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert!(other.join("entry").exists());
+}
