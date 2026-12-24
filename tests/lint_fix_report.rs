@@ -44,6 +44,8 @@ fn the_report_of_a_fix_counts_the_files_it_changed() {
     assert_eq!(fixed["fixesApplied"], Value::Null, "{fixed}");
     let one = summary(&["--fix", "b.py", "c.js"]);
     assert_eq!(one["filesFixed"], 1, "{one}");
+    let suggested = summary(&["--fix-suggestions", "c.js"]);
+    assert_eq!(suggested["filesFixed"], 1, "{suggested}");
     let read = summary(&[]);
     assert_eq!(read["filesFixed"], 0, "{read}");
     assert_eq!(read["fixesApplied"], 0, "{read}");

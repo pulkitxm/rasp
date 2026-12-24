@@ -800,6 +800,12 @@ struct Extras {
     rest: Vec<OsString>,
 }
 
+impl Extras {
+    const fn scoped(&self) -> bool {
+        self.staged || self.changed.is_some() || self.affected.is_some()
+    }
+}
+
 fn optional_ref(args: &mut std::iter::Peekable<std::vec::IntoIter<OsString>>) -> String {
     args.next_if(|next| next.to_str().is_some_and(|text| !text.starts_with('-')))
         .and_then(|next| next.into_string().ok())
@@ -1085,7 +1091,12 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, None) => &[],
     };
     let missing = |path: &PathBuf| setup.cwd.join(path).symlink_metadata().is_err();
-    let left_to_oxlint = setup.flag("--no-error-on-unmatched-pattern")
+    let nothing_given = !setup.flag("--exit-zero")
+        && !setup.extras.scoped()
+        && format_value(&setup.extras.rest).is_none()
+        && given.iter().all(missing);
+    let left_to_oxlint = nothing_given
+        || setup.flag("--no-error-on-unmatched-pattern")
         || script.as_ref().is_some_and(oxlint::Invocation::standalone);
     if let Some(path) = given
         .iter()
@@ -1187,7 +1198,13 @@ struct Scan {
 
 impl Scan {
     fn before_fixes(&self, setup: &Setup) -> HashMap<PathBuf, u128> {
-        if setup.flag("--fix") {
+        let fixes = [
+            "--fix",
+            "--fix-only",
+            "--fix-suggestions",
+            "--fix-dangerously",
+        ];
+        if fixes.iter().any(|flag| setup.flag(flag)) {
             tools::digests(&self.checked)
         } else {
             HashMap::new()
@@ -1778,8 +1795,12 @@ impl External {
                 first_line(&format!("{failure:#}"))
             )?;
         }
-        for (_, failure) in &fatal {
-            let text = format!("{failure:#}");
+        for (linter, failure) in &fatal {
+            let mut text = format!("{failure:#}");
+            if failure.is::<crate::child::Stopped>() {
+                let tool = linter.tool();
+                text = format!("{tool} did not finish, so its files were not linted: {text}");
+            }
             if told.insert(text.clone()) {
                 writeln!(err, "rasp: {text}")?;
             }

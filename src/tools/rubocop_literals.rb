@@ -155,7 +155,7 @@ module NameBrokenSyntax
 
     problem = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
     where = "could not be parsed at line #{problem.location.line}"
-    "#{where}: #{problem.message} (read as Ruby #{source.ruby_version}, set by TargetRubyVersion)"
+    "#{where}: #{problem.message} (read as Ruby #{source.ruby_version}; TargetRubyVersion changes it)"
   end
 
   module Refuse

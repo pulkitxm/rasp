@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/skip.rs"]
+mod skip;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -115,6 +119,7 @@ fn a_batched_java_format_past_the_time_limit_fails_its_files() {
 #[test]
 fn a_formatter_past_the_memory_limit_fails_its_file() {
     if Command::new("python3").arg("--version").output().is_err() {
+        skip::skip("python3 is not installed");
         return;
     }
     let dir = project("[limits]\nmemory = 100\n");

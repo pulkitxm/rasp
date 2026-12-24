@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use regex::Regex;
 
 use super::config::I18nConfig;
@@ -430,12 +430,13 @@ pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Pr
     };
     let frameworks = frameworks(root);
     let source_hint = source_hint(root, &files);
+    groups.retain(|_, (strong, files)| {
+        let locales: BTreeSet<_> = files.iter().filter_map(|f| f.locale.as_deref()).collect();
+        *strong || locales.len() >= 2
+    });
+    require_locales(i18n, &groups)?;
     let bundles = groups
         .into_iter()
-        .filter(|(_, (strong, files))| {
-            let locales: BTreeSet<_> = files.iter().filter_map(|f| f.locale.as_deref()).collect();
-            *strong || locales.len() >= 2
-        })
         .filter(|(_, (_, files))| {
             i18n.locales.is_empty()
                 || files.iter().any(|f| f.locale.is_none())
@@ -462,6 +463,36 @@ pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Pr
         files,
         source_hint,
     })
+}
+
+fn require_locales(i18n: &I18nConfig, groups: &Groups) -> Result<()> {
+    let files = || groups.values().flat_map(|(_, files)| files);
+    let Some(found) = files()
+        .map(|file| file.locale.as_deref())
+        .collect::<Option<BTreeSet<_>>>()
+        .filter(|found| !found.is_empty())
+    else {
+        return Ok(());
+    };
+    let source = i18n.source.as_deref().unwrap_or("en");
+    let missing: Vec<&str> = i18n
+        .locales
+        .iter()
+        .map(String::as_str)
+        .filter(|locale| *locale != source && !found.contains(locale))
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let found: Vec<&str> = found
+        .into_iter()
+        .filter(|locale| *locale != SOURCE_MARKER && *locale != TEMPLATE_MARKER)
+        .collect();
+    bail!(
+        "[i18n] locales names {}, which no file translates; found {}",
+        missing.join(", "),
+        found.join(", ")
+    )
 }
 
 type Groups = BTreeMap<(String, Kind), (bool, Vec<LocaleFile>)>;

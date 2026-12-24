@@ -14,8 +14,9 @@ use std::thread;
 use bumpalo::Bump;
 
 use crate::ast::{Comments, Expr, File};
+use crate::parser::ParseFailure;
 use crate::source::{Lines, Pos};
-use crate::{DEEP_STACK, DEEPEST_NESTING, parser, printer};
+use crate::{DEEP_STACK, DEEPEST_NESTING, FormatError, parser, printer};
 
 use names::{Names, Package};
 use platform::Platform;
@@ -109,14 +110,30 @@ fn is_one_package(files: &[Parsed<'_>]) -> bool {
         .all(|pair| pair[0].package() == pair[1].package())
 }
 
-fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Option<Parsed<'s>> {
-    let parsed = parser::parse_file(arena, source.text, DEEPEST_NESTING).ok()?;
-    Some(Parsed {
+fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Result<Parsed<'s>, ParseFailure> {
+    let parsed = parser::parse_file(arena, source.text, DEEPEST_NESTING)?;
+    Ok(Parsed {
         name: source.name,
         lines: parsed.lines,
         file: parsed.file,
         comments: parsed.comments,
     })
+}
+
+fn syntax_error(source: &Source<'_>, failure: ParseFailure) -> Finding {
+    let (line, column, message) = match failure {
+        ParseFailure::Error(FormatError::Syntax(error)) | ParseFailure::TooDeep(error) => {
+            (error.line, error.column, error.message)
+        }
+        ParseFailure::Error(error) => (1, 1, error.to_string()),
+    };
+    Finding {
+        file: source.name.to_owned(),
+        line,
+        column,
+        analyzer: "compile",
+        message,
+    }
 }
 
 fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
@@ -130,11 +147,15 @@ fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
             continue;
         }
         let is_built = platform.builds(source);
-        let Some(parsed) = parse(&arena, source) else {
-            if is_built {
-                return;
+        let parsed = match parse(&arena, source) {
+            Ok(parsed) => parsed,
+            Err(failure) => {
+                if is_built {
+                    findings.push(syntax_error(source, failure));
+                    return;
+                }
+                continue;
             }
-            continue;
         };
         if !is_built || parsed.package() == "documentation" {
             ignored.push(parsed);

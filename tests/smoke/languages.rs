@@ -298,4 +298,103 @@ pub(crate) const LANGUAGES: &[Language] = &[
         clean: ("docs/clean.md", "# Clean\n\n- one\n- two\n"),
         ..plain("markdown")
     },
+    Language {
+        messy: ("src/cart.css", "a{color:red;margin:0 auto}\n"),
+        clean: ("src/clean.css", "p {\n  color: blue;\n}\n"),
+        broken: broken(&[("src/broken.css", "a { color: red; } }\n")], FORMATTER),
+        ..plain("css")
+    },
+    Language {
+        messy: (
+            "cart.html",
+            "<!doctype html><html lang=\"en\"><head><title>Shop</title></head><body><p   >Hi</p></body></html>\n",
+        ),
+        clean: ("clean.html", "<p>Hi</p>\n"),
+        broken: broken(&[("broken.html", "<p></div>\n")], FORMATTER),
+        ..plain("html")
+    },
+    Language {
+        messy: ("cart.graphql", "type Cart{id:ID! size:Int}\n"),
+        clean: ("clean.graphql", "type Item {\n  id: ID!\n}\n"),
+        broken: broken(&[("broken.graphql", "type Cart {\n")], FORMATTER),
+        ..plain("graphql")
+    },
+    Language {
+        messy: (
+            "src/Cart.vue",
+            "<script setup>\ndebugger\nconst size=1\n</script>\n<template><p>{{size}}</p></template>\n",
+        ),
+        clean: ("src/Clean.vue", "<template>\n  <p>Hi</p>\n</template>\n"),
+        broken: broken(
+            &[("src/Broken.vue", "<script>\nconst = ;\n</script>\n")],
+            &["lint"],
+        ),
+        planted: Some(("oxlint/eslint/no-debugger", Level::Warn)),
+        ..plain("vue")
+    },
+    Language {
+        messy: (
+            "src/Cart.svelte",
+            "<script>\ndebugger\nconst size=1\n</script>\n<p>{size}</p>\n",
+        ),
+        clean: ("src/Clean.svelte", "<p>Hi</p>\n"),
+        broken: broken(
+            &[("src/Broken.svelte", "<script>\nconst = ;\n</script>\n")],
+            &["lint"],
+        ),
+        planted: Some(("oxlint/eslint/no-debugger", Level::Warn)),
+        ..plain("svelte")
+    },
+    Language {
+        messy: (
+            "src/cart.php",
+            "<?php\nfunction  total(array $prices): int {\n    return   count($prices);\n}\n",
+        ),
+        clean: (
+            "src/clean.php",
+            "<?php\n\ndeclare(strict_types=1);\n\nreturn 1;\n",
+        ),
+        broken: broken(&[("src/broken.php", "<?php\nfunction total( {\n")], EVERY),
+        planted: Some(("mago/strict-types", Level::Error)),
+        ..plain("php")
+    },
+    Language {
+        messy: ("main.tf", "variable \"size\" {\ntype = string\n}\n"),
+        clean: (
+            "clean.tf",
+            "terraform {\n  required_version = \">= 1.5\"\n}\n",
+        ),
+        broken: broken(&[("broken.tf", "variable \"size\" {\n")], EVERY),
+        planted: Some(("tflint/terraform_unused_declarations", Level::Warn)),
+        ..plain("terraform")
+    },
+    Language {
+        messy: (
+            "shop/v1/cart.proto",
+            "syntax = \"proto3\";\npackage shop.v1;\nmessage cart {\nstring  id = 1;\n}\n",
+        ),
+        clean: (
+            "shop/v1/clean.proto",
+            "syntax = \"proto3\";\npackage shop.v1;\nmessage Item {\n  string id = 1;\n}\n",
+        ),
+        broken: broken(
+            &[("shop/v1/broken.proto", "syntax = \"proto3\";\nmessage {\n")],
+            EVERY,
+        ),
+        planted: Some(("buf/MESSAGE_PASCAL_CASE", Level::Error)),
+        ..plain("protobuf")
+    },
+    Language {
+        messy: (
+            ".github/workflows/cart.yml",
+            "on:   push\njobs:\n  cart:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${{ matrix.size }}\n",
+        ),
+        clean: (
+            ".github/workflows/clean.yml",
+            "on: push\njobs:\n  cart:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n",
+        ),
+        broken: broken(&[(".github/workflows/broken.yml", "on: [push\n")], EVERY),
+        planted: Some(("actionlint/expression", Level::Error)),
+        ..plain("actions")
+    },
 ];

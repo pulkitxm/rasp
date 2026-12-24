@@ -570,7 +570,9 @@ impl Failed {
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
-            message: format!("{error:#}"),
+            message: error
+                .downcast_ref::<crate::child::Stopped>()
+                .map_or_else(|| format!("{error:#}"), ToString::to_string),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
@@ -643,7 +645,7 @@ pub(crate) fn format_file(
     range: Option<Span>,
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
-        if let Some(missing) = crate::tools::missing_formatter(rel) {
+        if let Some(missing) = crate::tools::missing_formatter(path) {
             return Err(missing.into());
         }
         bail!("no formatter handles {rel}");
@@ -794,7 +796,7 @@ pub(crate) fn run(
             if kind.native() {
                 files.push((path, rel, kind));
             }
-        } else if let Some(missing) = crate::tools::missing_formatter(&rel) {
+        } else if let Some(missing) = crate::tools::missing_formatter(&path) {
             if request.paths.contains(&path) {
                 unformattable.push(Failed {
                     path: rel,

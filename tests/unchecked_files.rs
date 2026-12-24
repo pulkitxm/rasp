@@ -22,6 +22,8 @@ fn without_tools(dir: &Path, args: &[&str]) -> Output {
         .env_remove("GITHUB_ACTIONS")
         .env_remove("RASP_RUBOCOP")
         .env_remove("RASP_DART")
+        .env_remove("RASP_GO")
+        .env_remove("RASP_SWIFT_FORMAT")
         .env("PATH", dir)
         .output()
         .unwrap()
@@ -97,6 +99,65 @@ fn a_whole_project_without_a_tool_names_the_language_and_never_looks_clean() {
 }
 
 #[test]
+fn a_pipeline_passes_without_an_sdk_and_says_what_it_left_out() {
+    let dir = project(&[
+        ("b.dart", "void main() {}\n"),
+        ("c.json", "{ \"a\": 1 }\n"),
+        ("rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+    ]);
+    for _ in 0..2 {
+        let output = without_tools(dir.path(), &["run", "lint"]);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(0), "{text}");
+        assert!(
+            text.contains("incomplete: the Dart SDK could not be found"),
+            "{text}"
+        );
+    }
+    for (format, warning) in [
+        ("github", "::warning title=rasp the Dart SDK"),
+        ("junit", "<skipped message=\"the Dart SDK"),
+    ] {
+        let output = without_tools(dir.path(), &["lint", "--output-format", format]);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(0), "{text}");
+        assert!(text.contains(warning), "{text}");
+        assert!(!text.contains("::error"), "{text}");
+        assert!(!text.contains("<error"), "{text}");
+    }
+}
+
+#[test]
+fn swift_files_left_to_swiftformat_do_not_ask_for_a_toolchain() {
+    let dir = project(&[
+        ("a.swift", "let  a = 1\n"),
+        (".swiftformat", "--indent 2\n"),
+    ]);
+    for args in [&["fmt", "--check"][..], &["fmt", "--check", "a.swift"]] {
+        let output = without_tools(dir.path(), args);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {text}");
+        assert!(text.contains("left the Swift files under"), "{text}");
+        assert!(!text.contains("not installed"), "{text}");
+    }
+}
+
+#[test]
+fn a_go_file_with_broken_syntax_is_reported_without_go() {
+    let dir = project(&[
+        ("go.mod", "module example.com/cart\n\ngo 1.22\n"),
+        ("main.go", "package main\n\nfunc main() {\n\tx :=\n}\n"),
+    ]);
+    let output = without_tools(dir.path(), &["lint", "--output-format", "concise"]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("main.go:5:1: error [govet/compile] expected operand"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_ruby_file_with_broken_syntax_is_not_reported_as_formatted() {
     let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
         return;
@@ -126,7 +187,7 @@ fn a_ruby_file_with_broken_syntax_is_not_reported_as_formatted() {
     };
     config("2.7");
     let at = "broken.rb  could not be parsed at line ";
-    let newer = "newer.rb  could not be parsed at line 1: unexpected token tCOMMA (read as Ruby 2.7, set by TargetRubyVersion)";
+    let newer = "newer.rb  could not be parsed at line 1: unexpected token tCOMMA (read as Ruby 2.7; TargetRubyVersion changes it)";
     for args in [&["fmt", "--check"][..], &["fmt"], &["fmt"]] {
         let output = rasp(args, Stdio::null());
         let text = shown(&output);

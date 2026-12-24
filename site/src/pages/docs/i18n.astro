@@ -511,8 +511,8 @@ const S = {
       <code>locales</code>
     </dt>
     <dd>
-      Only check and translate these target locales. Default: every locale
-      found.
+      Only check and translate these target locales. A locale without a file is
+      an error, exit <code>2</code>. Default: every locale found.
     </dd>
     <dt>
       <code>paths</code>
@@ -695,7 +695,9 @@ const S = {
       <code>! no locale files found</code>: discovery found no catalogs. Set{" "}
       <code>[i18n] paths</code> for a custom layout.{" "}
       <code>unknown locale X; found ...</code> with exit <code>2</code> means{" "}
-      <code>--locale</code> named a locale that does not exist.
+      <code>--locale</code> named a locale that does not exist, and{" "}
+      <code>[i18n] locales names X, which no file translates</code> means the
+      same for <code>rasp.toml</code>.
     </li>
     <li>
       Many keys show as unused: rasp resolves some calls but not the ones made

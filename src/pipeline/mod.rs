@@ -401,7 +401,12 @@ impl Printer {
                     |code| format!("{verdict}, exit {code}, {}", duration(outcome.duration)),
                 ))
             }
-            Status::Passed => style.dim(&duration(outcome.duration)),
+            Status::Passed if outcome.failed.is_empty() => style.dim(&duration(outcome.duration)),
+            Status::Passed => style.yellow(&format!(
+                "incomplete: {}, {}",
+                crate::engine::describe(&outcome.failed),
+                duration(outcome.duration)
+            )),
         };
         let body = !self.quiet
             && outcome.status != Status::Skipped
@@ -589,6 +594,7 @@ impl Scheduler<'_> {
             duration: Duration::ZERO,
         });
         if finished.success
+            && finished.failed.is_empty()
             && let Some(key) = self.keys.get(message.index).cloned().flatten()
         {
             let mut record = Record {

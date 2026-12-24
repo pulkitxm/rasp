@@ -89,7 +89,8 @@ macro_rules! languages {
 
 languages! {
     python, javascript, typescript, react, next, rust, go, ruby, java, kotlin, swift, c, shell,
-    sql, dockerfile, yaml, toml, json, markdown,
+    sql, dockerfile, yaml, toml, json, markdown, css, html, graphql, vue, svelte, php, terraform,
+    protobuf, actions,
 }
 
 fn subcommands(help: &str) -> Vec<String> {
@@ -148,7 +149,7 @@ fn every_command_has_help_and_a_scenario() {
 }
 
 #[test]
-fn every_language_is_tested() {
+fn every_sample_has_a_test() {
     let named: Vec<&str> = LANGUAGES.iter().map(|language| language.name).collect();
     assert_eq!(named, TESTED);
 }
@@ -179,7 +180,7 @@ fn missing_tool(language: &Language, runs: &[&Run]) -> bool {
     let missing = runs
         .iter()
         .flat_map(|run| run.stderr.lines().chain(run.stdout.lines()))
-        .find(|line| line.contains(" is not installed, so "));
+        .find(|line| line.contains(" is not installed, so ") && line.contains(" were not "));
     let Some(line) = missing else {
         return false;
     };
@@ -288,7 +289,8 @@ fn a_planted_problem_is_found_and_fixed(language: &Language) {
     assert_eq!(linted.code, Some(code), "{linted}");
     let strict = with_toolchain(&repo, &["lint", "--deny-warnings", messy]);
     assert_eq!(strict.code, Some(1), "{strict}");
-    let passed = with_toolchain(&repo, &["lint", "--deny-warnings", clean]);
+    let alone = Sandbox::repo(&[language.support, &[language.clean]].concat());
+    let passed = with_toolchain(&alone, &["lint", "--deny-warnings", clean]);
     assert_eq!(passed.code, Some(0), "{passed}");
 
     let fixed = with_toolchain(&repo, &["lint", "--fix", "--output-format", "json", "."]);
@@ -966,11 +968,11 @@ fn cache_stats() {
 
 fn cache_clean() {
     let repo = shop();
-    let first = repo.rasp(&["check"]).exits(0);
+    drop(repo.rasp(&["check"]).exits(0));
     let start = repo.files();
     drop(repo.rasp(&["cache", "clean"]).exits(0));
     let run = repo.rasp(&["cache", "stats", "--json"]).exits(0);
     assert_eq!(run.json()["entries"], 0, "{run}");
     assert_eq!(repo.files(), start);
-    assert_eq!(repo.rasp(&["check"]).exits(0).code, first.code);
+    drop(repo.rasp(&["check"]).exits(0));
 }

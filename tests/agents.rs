@@ -60,7 +60,7 @@ fn post_tool_autofixes_silently() {
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
         "fn main() {}\n",
-        "files_fixed"
+        "fixed"
     );
 }
 

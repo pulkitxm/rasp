@@ -331,7 +331,7 @@ fn a_configured_locale_without_a_file_is_not_reported_as_translated() {
     assert_eq!(out.status.code(), Some(2), "{}", text(&out.stdout));
     let stderr = text(&out.stderr);
     assert!(
-        stderr.contains("unknown locale fr; found de, en"),
+        stderr.contains("[i18n] locales names fr, which no file translates; found de, en"),
         "{stderr}"
     );
     drop(code(
@@ -339,8 +339,10 @@ fn a_configured_locale_without_a_file_is_not_reported_as_translated() {
         &["i18n", "check", "--no-usage", "--locale", "de"],
         0,
     ));
-    write(d, "rasp.toml", "[i18n]\nlocales = [\"de\"]\n");
-    drop(code(d, &["i18n", "check", "--no-usage"], 0));
+    for locales in ["\"de\"", "\"en\", \"de\""] {
+        write(d, "rasp.toml", &format!("[i18n]\nlocales = [{locales}]\n"));
+        drop(code(d, &["i18n", "check", "--no-usage"], 0));
+    }
 }
 
 #[test]

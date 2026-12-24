@@ -120,7 +120,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         .iter()
         .any(|d| d.severity == Severity::Error);
     Ok(Finished {
-        success: step.code == Some(0) && !errors && step.failed.is_empty(),
+        success: step.code == Some(0) && !errors && !step.failed.iter().any(ToolFailure::is_error),
         code: step.code,
         log: step.log,
         diagnostics: step.diagnostics,

@@ -303,10 +303,13 @@ fn from_toolchain(name: &str) -> Option<(Formatter, &'static Requirement, &'stat
     swift::is_swift(name).then_some((Formatter::SwiftFormat, &SWIFT_FORMAT, "Swift"))
 }
 
-pub(crate) fn missing_formatter(rel: &str) -> Option<MissingRuntime> {
-    let name = rel.rsplit('/').next().unwrap_or(rel);
+pub(crate) fn missing_formatter(path: &Path) -> Option<MissingRuntime> {
+    let name = path.file_name()?.to_str()?;
     let (_, needed, language) = from_toolchain(name)?;
-    (!needed.is_met()).then(|| MissingRuntime {
+    if needed.is_met() || (swift::is_swift(name) && swift::left_to_swiftformat(path)) {
+        return None;
+    }
+    Some(MissingRuntime {
         needed,
         languages: language.to_owned(),
         undone: "were not formatted",
@@ -1029,14 +1032,12 @@ fn write_fixes(
         if before.get(&absolute).is_some_and(|digest| *digest != now) {
             continue;
         }
-        let count = fixes.len();
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
             match engine::overwrite(&absolute, &text, updated) {
                 Ok(()) => {
                     outcome.files_fixed += 1;
-                    outcome.fixes_applied += count;
                 }
                 Err(error) => unfixed.extend(
                     linter(&absolute)
@@ -1113,11 +1114,7 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        let uncounted = outcome.files_fixed > 0;
         write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
-        if uncounted {
-            outcome.fixes_applied = 0;
-        }
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);

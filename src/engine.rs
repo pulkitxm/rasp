@@ -159,6 +159,10 @@ pub(crate) struct ToolFailure {
 }
 
 impl ToolFailure {
+    pub(crate) fn is_error(&self) -> bool {
+        self.problem != Problem::NotFound
+    }
+
     pub(crate) fn new(tool: &str, error: &anyhow::Error) -> Self {
         let missing = error.downcast_ref::<crate::tools::managed::NotInstalled>();
         let runtime = error.downcast_ref::<crate::tools::MissingRuntime>();
