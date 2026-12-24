@@ -16,6 +16,7 @@ pub struct TagLines {
     pub lines: Vec<TagLine>,
     pub(super) folds: bool,
     paragraph: Option<ParagraphStart>,
+    definitions: (u32, usize),
     read: usize,
 }
 
@@ -77,12 +78,16 @@ impl<'s> Engine<'s> {
         if let Some(known) = self.tags.paragraph.filter(|known| known.opened == opened) {
             return Some(known);
         }
-        let length = segments.last()?.seg.span.end - opened;
+        let read = Some(self.tags.definitions)
+            .filter(|(start, lines)| *start == opened && *lines < segments.len())
+            .map_or(0, |(_, lines)| lines);
+        let length = segments.last()?.seg.span.end - segments.get(read)?.seg.span.start;
         self.tags.read += length as usize;
         let reads_definitions =
             !self.tags.folds || self.tags.read <= self.source.len() * READS_PER_BYTE;
-        let refdef::Text { first, multiline, settled } =
-            refdef::text(self.source, segments, reads_definitions)?;
+        let refdef::Text { first, multiline, settled, definition_lines } =
+            refdef::text(self.source, segments, read, reads_definitions)?;
+        self.tags.definitions = (opened, definition_lines);
         let skipped = self.checkbox_before(first, multiline).unwrap_or(0);
         let text = first.start as usize + skipped;
         let before = &self.source[line_start(self.source, text)..text];

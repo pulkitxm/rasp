@@ -177,7 +177,7 @@ fn with_nested_python_blocks(
 /// The printer recurses into each level.
 const MAX_NESTED_DIRECTIVES: usize = 2000;
 
-const EXACT_BYTES: usize = 16 << 20;
+const EXACT_BYTES: usize = 4 << 20;
 
 fn directives_fit(blocks: &[Block<'_>]) -> bool {
     let mut open = vec![(blocks, 0)];

@@ -13,9 +13,14 @@ use crate::parser::syntax::{link_target, skip_ws};
 use super::ir::{Ir, IrSeg};
 
 /// Splits leading reference definitions off a closing paragraph's segments.
-pub fn strip(source: &str, mut segments: Vec<IrSeg>) -> (Vec<Ir>, Vec<IrSeg>) {
+pub fn strip(source: &str, segments: Vec<IrSeg>) -> (Vec<Ir>, Vec<IrSeg>) {
+    let (defs, segments, _) = strip_and_count(source, segments);
+    (defs, segments)
+}
+
+fn strip_and_count(source: &str, mut segments: Vec<IrSeg>) -> (Vec<Ir>, Vec<IrSeg>, usize) {
     if !segments.first().is_some_and(|s| s.seg.span.slice(source).starts_with('[')) {
-        return (Vec::new(), segments);
+        return (Vec::new(), segments, 0);
     }
 
     // The same joined view the inline phase uses (`\n` separators, exact per-byte offsets)
@@ -25,13 +30,20 @@ pub fn strip(source: &str, mut segments: Vec<IrSeg>) -> (Vec<Ir>, Vec<IrSeg>) {
 
     let mut defs = Vec::new();
     let mut pos = 0usize;
+    let mut settled = 0;
     while pos < joined.len() {
         let Some((def, end)) = parse_one(&input, pos) else {
             break;
         };
+        let titled = matches!(def, Ir::Definition { title: Some(_), .. });
         defs.push(def);
         pos = end;
+        let next = joined[pos.min(joined.len())..].trim_start_matches([' ', '\t']);
+        if !next.is_empty() && (titled || !next.starts_with(['"', '\'', '('])) {
+            settled = pos;
+        }
     }
+    let settled_lines = input.lines_before(settled);
 
     // A definition always ends at a line ending,
     // so `pos` sits at a line start (or past the end); everything before it was consumed.
@@ -42,18 +54,24 @@ pub fn strip(source: &str, mut segments: Vec<IrSeg>) -> (Vec<Ir>, Vec<IrSeg>) {
     if consumed_lines > 0
         && let Some(first) = segments.first_mut()
     {
-        let raw = first.seg.span.slice(source);
-        let trim = raw.len() - raw.trim_start_matches([' ', '\t']).len();
-        first.seg.span.start += u32::try_from(trim).unwrap_or(0);
-        first.seg.padding = 0;
+        *first = promoted(source, first.clone());
     }
-    (defs, segments)
+    (defs, segments, settled_lines)
+}
+
+fn promoted(source: &str, mut first: IrSeg) -> IrSeg {
+    let raw = first.seg.span.slice(source);
+    let trim = raw.len() - raw.trim_start_matches([' ', '\t']).len();
+    first.seg.span.start += u32::try_from(trim).unwrap_or(0);
+    first.seg.padding = 0;
+    first
 }
 
 pub struct Text {
     pub first: Span,
     pub multiline: bool,
     pub settled: bool,
+    pub definition_lines: usize,
 }
 
 fn is_text(line: &str) -> bool {
@@ -61,17 +79,30 @@ fn is_text(line: &str) -> bool {
         || link_target::label_end(line, 0).is_some_and(|end| !line[end..].starts_with(':'))
 }
 
-pub fn text(source: &str, segments: &[IrSeg], reads_definitions: bool) -> Option<Text> {
-    let first = segments.first()?.seg.span;
+pub fn text(
+    source: &str,
+    segments: &[IrSeg],
+    definition_lines: usize,
+    reads_definitions: bool,
+) -> Option<Text> {
+    let segments = segments.get(definition_lines..)?;
+    let mut opening = segments.first()?.clone();
+    if definition_lines > 0 {
+        opening = promoted(source, opening);
+    }
+    let first = opening.seg.span;
     if !reads_definitions || is_text(first.slice(source)) {
         let multiline = segments.len() > 1;
-        return Some(Text { first, multiline, settled: multiline });
+        return Some(Text { first, multiline, settled: multiline, definition_lines });
     }
-    let (_, rest) = strip(source, segments.to_vec());
+    let mut unread = segments.to_vec();
+    unread[0] = opening;
+    let (_, rest, settled_lines) = strip_and_count(source, unread);
     let first = rest.first()?.seg.span;
     let multiline = rest.len() > 1;
     let settled = multiline && !first.slice(source).starts_with(['[', '"', '\'', '(']);
-    Some(Text { first, multiline, settled })
+    let definition_lines = definition_lines + settled_lines;
+    Some(Text { first, multiline, settled, definition_lines })
 }
 
 /// Parses one definition starting at `pos` (which is a line start).
