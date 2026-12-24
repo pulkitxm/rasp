@@ -1801,6 +1801,45 @@ fn a_compiler_wrapper_that_repeats_how_clippy_ended_changes_no_answer() {
 }
 
 #[test]
+fn a_macro_that_ends_clippy_without_an_error_is_never_hidden_by_another_finding() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\", \"m\"]\nresolver = \"2\"\n",
+        ),
+        ("a/Cargo.toml", &package("a")),
+        (
+            "a/src/lib.rs",
+            "#![deny(clippy::approx_constant)]\npub fn f() -> f64 {\n    3.14\n}\n",
+        ),
+        (
+            "b/Cargo.toml",
+            &format!(
+                "{}[dependencies]\nm = {{ path = \"../m\" }}\n",
+                package("b")
+            ),
+        ),
+        (
+            "b/src/lib.rs",
+            "pub fn g() -> u32 {\n    2\n}\n#[cfg(test)]\nmod tests {\n    m::schema!();\n    #[test]\n    fn t() {\n        assert!(3.14 > super::g().into());\n    }\n}\n",
+        ),
+        (
+            "m/Cargo.toml",
+            &format!("{}[lib]\nproc-macro = true\n", package("m")),
+        ),
+        (
+            "m/src/lib.rs",
+            "use proc_macro::TokenStream;\n#[proc_macro]\npub fn schema(_: TokenStream) -> TokenStream {\n    std::process::exit(1)\n}\n",
+        ),
+    ]);
+    for _ in 0..2 {
+        let ran = project.lint(&[]);
+        assert_eq!(ran.failed.len(), 1, "{}", ran.text);
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
+    }
+}
+
+#[test]
 fn an_error_in_the_same_package_is_named_and_its_own_file_counts_as_checked() {
     let broken = "pub fn two() -> u32 {\n    2\n}\n#[cfg(test)]\nmod tests {\n    use super::two;\n    #[test]\n    fn a() {\n        assert_eq!(two(), \"a\");\n    }\n}\n";
     let project = Project::new(&[

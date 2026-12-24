@@ -50,14 +50,16 @@ const NO_TOOLCHAIN: [&str; 3] = [
 ];
 const BUILD_SCRIPT: &str = "failed to run custom build command for";
 const STOPPED: &str = "process didn't exit successfully: ";
+const REPEATED_BY_A_WRAPPER: &str = "error: process didn't exit successfully: ";
 const REPORTED_ERRORS: [&str; 2] = ["(exit status: 1)", "(exit code: 1)"];
 
 fn crashed(said: &str) -> bool {
     said.lines().any(|line| {
-        line.contains(STOPPED)
-            && !REPORTED_ERRORS
+        let is_repeated = line.starts_with(REPEATED_BY_A_WRAPPER)
+            && REPORTED_ERRORS
                 .iter()
-                .any(|end| line.trim_end().ends_with(end))
+                .any(|end| line.trim_end().ends_with(end));
+        line.contains(STOPPED) && !is_repeated
     })
 }
 
@@ -214,6 +216,14 @@ mod tests {
             ),
             (
                 "error: process didn't exit successfully: `clippy-driver rustc src/lib.rs` (exit status: 101)\n",
+                true,
+            ),
+            (
+                "error: could not compile `b` (lib test)\n\nCaused by:\n  process didn't exit successfully: `clippy-driver rustc src/lib.rs` (exit status: 1)\n",
+                true,
+            ),
+            (
+                "Caused by:\n  process didn't exit successfully: `clippy-driver /a (exit status: 1)\n/b` (signal: 9, SIGKILL: kill)\n",
                 true,
             ),
             (
