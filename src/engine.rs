@@ -915,6 +915,9 @@ enum Contents {
 }
 
 fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
+    if bytes.starts_with(b"%PDF-") {
+        return Contents::Binary;
+    }
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
     if memchr::memchr(0, probe).is_some() {
         let wide = [encoding_rs::UTF_16LE, encoding_rs::UTF_16BE]
@@ -935,7 +938,7 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
         Err(error) => {
             let bytes = error.into_bytes();
             let is_binary = if Lang::detect(rel) == Lang::Text {
-                holds_control_bytes(&bytes)
+                looks_like_data(&bytes)
             } else {
                 is_video(&bytes)
             };
@@ -952,8 +955,12 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
     }
 }
 
-fn holds_control_bytes(bytes: &[u8]) -> bool {
+fn looks_like_data(bytes: &[u8]) -> bool {
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
+    let high = probe.iter().filter(|byte| !byte.is_ascii()).count();
+    if high * 3 > probe.len() * 2 {
+        return true;
+    }
     probe
         .iter()
         .any(|byte| *byte < b' ' && !matches!(byte, b'\t' | b'\n' | b'\r' | 0x0c | 0x1b))

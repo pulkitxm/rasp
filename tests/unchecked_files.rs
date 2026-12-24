@@ -134,6 +134,8 @@ fn source_with_a_nul_byte_fails_and_is_named() {
     let dir = project(&[
         ("nul.js", b"\0let a = 1;\n// teh\n"),
         ("data.bin", b"\0\x01\x02"),
+        ("corpus/a", b"\xff\xff\xff\xff "),
+        ("logo.ai", b"%PDF-1.5\r%\xe2\xe3  \n"),
     ]);
     for arguments in [
         &["check"][..],
