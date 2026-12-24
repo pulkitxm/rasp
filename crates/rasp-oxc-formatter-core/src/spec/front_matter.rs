@@ -54,24 +54,7 @@ pub fn parse_front_matter(text: &str) -> Option<FrontMatter<'_>> {
 }
 
 pub fn parse_page_front_matter(text: &str) -> Option<FrontMatter<'_>> {
-    let rest_of_line = |rest: &str| rest.lines().next().unwrap_or_default().trim_end().len();
-    let matter = parse_closed_by(text, |rest| {
-        let rest = &rest[..rest_of_line(rest)];
-        rest.is_empty() || is_draft_section(rest)
-    })?;
-    let start = matter.raw.len();
-    let end = start + rest_of_line(&text[start..]);
-    Some(FrontMatter {
-        raw: &text[..end],
-        end_delimiter: &text[start - matter.end_delimiter.len()..end],
-        ..matter
-    })
-}
-
-fn is_draft_section(rest: &str) -> bool {
-    rest.strip_prefix(' ').is_some_and(|name| {
-        matches!(name, "abstract" | "middle" | "back" | "fluff") || name.starts_with("note_")
-    })
+    parse_closed_by(text, |rest| rest.lines().next().is_none_or(|line| line.trim().is_empty()))
 }
 
 fn parse_closed_by(text: &str, closes: impl Fn(&str) -> bool) -> Option<FrontMatter<'_>> {
