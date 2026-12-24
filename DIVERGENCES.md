@@ -488,6 +488,10 @@ rasp gives the rule only the opening bracket of that query, so the tables are
 still checked and the file is linted and formatted. Without the blank line,
 `rasp fmt` adds it.
 
+In Oracle, rasp reports a missing blank line after `WITH` and never adds it.
+SQL*Plus ends a statement at a blank line unless `SQLBLANKLINES` is on, so the
+query would run without its `WITH`.
+
 ## LT06 leaves Oracle functions alone
 
 In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,

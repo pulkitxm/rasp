@@ -201,7 +201,8 @@ const LINE_COMMANDS: &[&str] = &[
 
 fn copies_rows(command: &str) -> bool {
     let command = command.trim_end_matches(';').to_ascii_lowercase();
-    command.starts_with("\\copy ") && command.split_whitespace().any(|word| word == "stdin")
+    let mut words = command.split_whitespace();
+    words.next() == Some("\\copy") && words.any(|word| word == "stdin")
 }
 
 pub(super) fn is_line_command(word: &str) -> bool {

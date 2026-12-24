@@ -682,3 +682,75 @@ fn a_routine_in_part_of_a_comment_for_mysql_is_named_as_unread() {
         assert_eq!(unread(dir.path()).len(), 1, "{text}");
     }
 }
+
+#[test]
+fn a_fix_that_adds_a_word_works_next_to_a_command() {
+    let every = "[sqruff]\nrules = all\n";
+    for (rel, config, before, after) in [
+        (
+            "sqlite/a.sql",
+            "",
+            ".mode csv\nselect  a b from t;\n",
+            ".mode csv\nselect a as b from t;\n",
+        ),
+        (
+            "sqlite/a.sql",
+            "",
+            "select x.a from t x;\n.timeout 5\n",
+            "select x.a from t as x;\n.timeout 5\n",
+        ),
+        (
+            "mysql/a.sql",
+            every,
+            "DELIMITER $$\nselect a from t c join d on c.a = d.a$$\nDELIMITER ;\n",
+            "DELIMITER $$\nselect a from t as c inner join d on c.a = d.a$$\nDELIMITER ;\n",
+        ),
+    ] {
+        let dir = project(&[(".sqruff", config), (rel, before)]);
+        let output = rasp(dir.path(), &["lint", "--fix", "."]);
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(!said.contains("would damage"), "{said}");
+        let written = std::fs::read_to_string(dir.path().join(rel)).unwrap();
+        for (written, after) in written.lines().zip(after.lines()) {
+            assert_eq!(written.to_lowercase(), after.to_lowercase(), "{said}");
+        }
+        drop(rasp(dir.path(), &["lint", "--fix", "."]));
+        let again = std::fs::read_to_string(dir.path().join(rel)).unwrap();
+        assert_eq!(again, written);
+    }
+}
+
+#[test]
+fn no_blank_line_ends_a_statement_of_sqlplus() {
+    for command in ["", "set echo off\n"] {
+        let text = format!(
+            "{command}with c as (select 1 as a from dual)\nselect a from c;\nprompt done\n"
+        );
+        let dir = project(&[
+            ("rasp.toml", "[sql]\ndialect = \"oracle\"\n"),
+            ("a.sql", &text),
+        ]);
+        for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+            drop(rasp(dir.path(), args));
+            let written = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+            assert!(!written.contains("\n\n"), "{written}");
+        }
+        let rules: Vec<_> = findings(dir.path())
+            .into_iter()
+            .map(|(rule, _)| rule)
+            .collect();
+        assert!(rules.contains(&"sqruff/LT08".to_owned()), "{rules:?}");
+    }
+}
+
+#[test]
+fn copied_rows_after_a_tab_are_no_sql() {
+    let text = "\\copy\tt from stdin\nselect  1;\n\\.\n";
+    let dir = project(&[
+        ("rasp.toml", "[sql]\ndialect = \"postgres\"\n"),
+        ("a.sql", text),
+    ]);
+    drop(rasp(dir.path(), &["fmt", "."]));
+    let written = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    assert_eq!(written, text);
+}

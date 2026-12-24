@@ -286,6 +286,9 @@ impl Writer {
 
     fn token(&mut self, token: &ErasedSegment, origin: Origin) {
         let Some(first) = token.raw().chars().next() else {
+            if origin == Origin::Kept {
+                self.view.write(token);
+            }
             return;
         };
         self.view.start(token);
