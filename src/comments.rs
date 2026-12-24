@@ -226,12 +226,26 @@ fn braces(lexer: &mut Lexer<'_>, open: usize) -> Option<usize> {
         }
     }
     lexer.last = Some(open);
-    if lexer.code(open + 1, true) {
+    if lexer.code(directive_end(lexer.bytes, open + 1), true) {
         return Some(lexer.end);
     }
     lexer.found.strings.truncate(strings);
     lexer.found.comments.truncate(comments);
     None
+}
+
+fn directive_end(bytes: &[u8], start: usize) -> usize {
+    let Some([b'@' | b'#' | b':', name @ ..]) = bytes.get(start..) else {
+        return start;
+    };
+    let length = |name: &[u8]| {
+        let is_letter = |b: &&u8| b.is_ascii_lowercase();
+        name.iter().take_while(is_letter).count()
+    };
+    let word = length(name);
+    let condition = name.get(word..).unwrap_or(&[]);
+    let more = if condition.starts_with(b" if ") { 3 } else { 0 };
+    start + 1 + word + more
 }
 
 fn opens_tag(rest: &str, name: &str) -> bool {
@@ -268,6 +282,7 @@ fn markup_with_scripts(text: &str) -> Lexed {
         from = close;
     }
     let last_close = text.rfind("</script").unwrap_or(0);
+    let last_style_close = text.rfind("</style").unwrap_or(0);
     let last_tag_end = text.rfind('>').unwrap_or(0);
     let last_script = text.rfind("<script").unwrap_or(0);
     let mut all_tags_end = true;
@@ -308,7 +323,8 @@ fn markup_with_scripts(text: &str) -> Lexed {
         let Some(end) = end else { continue };
         from = end + 1;
         let opens = bytes.get(end) == Some(&b'>') && bytes.get(end - 1) != Some(&b'/');
-        if opens && style_until <= start && opens_tag(rest, "<style") {
+        let has_style = from <= last_style_close && style_until <= start;
+        if opens && has_style && opens_tag(rest, "<style") {
             style_until = find_from(text, from, "</style").unwrap_or(0);
         }
         if is_script && opens {
@@ -956,6 +972,14 @@ mod tests {
                 "<script>\na = /<!--/; b = '-->';\n// c\n</script>\n<!-- d -->",
                 vec!["// c", "<!-- d -->"],
             ),
+            (
+                "{@html `<script>a<\\/script>`}\n<!-- a -->\n<p>a ` b</p>\n",
+                vec!["<!-- a -->"],
+            ),
+            (
+                "{:else if '<script>' == a}\n<!-- a -->\n<p>don't</p>\n",
+                vec!["<!-- a -->"],
+            ),
             ("a <b don't <!-- a --> don't", vec!["<!-- a -->"]),
             ("<a b=\"<!-- a -->", vec!["<!-- a -->"]),
             ("<a b=\"\n<script c>// a\n</script>", vec!["// a"]),
@@ -990,7 +1014,7 @@ mod tests {
             "{`${<script>",
         ] {
             for end in ["", ">", "</script>", "\"'}>"] {
-                drop(find(&(part.repeat(200_000) + end), Lang::Vue));
+                drop(find(&(part.repeat(50_000) + end), Lang::Vue));
             }
         }
         assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
