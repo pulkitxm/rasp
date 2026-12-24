@@ -548,7 +548,8 @@ pub(super) fn graphql(before: &str, after: &str) -> Result<bool, String> {
         &GRAPHQL,
         |token| match token {
             Token::Text(text) if text.starts_with("\"\"\"") => {
-                Some(text.split_whitespace().collect::<String>())
+                let value: String = text.split_whitespace().collect();
+                Some(value.replace('\u{1}', "\"\"\""))
             }
             Token::Text(text) => Some(cooked(text)),
             Token::Code(_) | Token::Number(_) | Token::Comment(_) => {
