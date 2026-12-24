@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -380,23 +380,22 @@ fn is_hidden_in(package: &Path, file: &Path) -> bool {
     })
 }
 
-pub(super) fn is_left_out(roots: &[PathBuf], file: &Path) -> bool {
+pub(super) fn is_left_out(named: &HashSet<PathBuf>, file: &Path) -> bool {
     let is_linted = file
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| is_dart(name) || is_dart_config(name));
-    let root = roots
-        .iter()
-        .filter(|root| file.starts_with(root))
-        .max_by_key(|root| root.components().count());
+    if !is_linted {
+        return false;
+    }
+    let root = file.ancestors().find(|dir| named.contains(*dir));
     let outermost = || {
         file.ancestors()
             .skip(1)
             .filter(|dir| dir.join("pubspec.yaml").is_file())
             .last()
     };
-    is_linted
-        && root.is_some_and(|root| is_hidden_in(root, file))
+    root.is_some_and(|root| is_hidden_in(root, file))
         && outermost().is_some_and(|package| is_hidden_in(package, file))
 }
 
