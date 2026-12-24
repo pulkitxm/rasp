@@ -441,7 +441,12 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
     run is incomplete, and a linter that checks a batch runs the batch's other
     files again, the Java linters by halving the batch until the file is found.
-    A Dockerfile that crashes hadolint is listed the same way. When rasp itself
+    A Dockerfile that crashes hadolint is listed the same way. sqruff is
+    compiled in, but it also runs in a process of its own, with the same{" "}
+    <code>timeout</code> and <code>memory</code> for each file. A SQL file that
+    passes a limit or crashes sqruff is named, stays as it was and makes{" "}
+    <code>rasp fmt</code> and <code>rasp lint</code> end with exit code 2. This
+    process does not count towards <code>total_memory</code>. When rasp itself
     is interrupted or terminated, it stops these processes and their children
     first.
   </p>

@@ -488,6 +488,28 @@ rasp gives the rule only the opening bracket of that query, so the tables are
 still checked and the file is linted and formatted. Without the blank line,
 `rasp fmt` adds it.
 
+## A crash of sqruff costs one file
+
+sqruff 0.44.0 ends with a panic on some settings, for example on this one in
+`pyproject.toml`:
+
+```toml
+[tool.sqlfluff.core]
+large_file_skip_byte_limit = 3000000000
+```
+
+sqruff then stops, and no other file is checked. rasp runs sqruff in a process
+of its own, shared by all SQL files of a run. When that process ends early, rasp
+checks each file that was open in it again, in a process for that file alone. So
+only the file that is the cause is named with the reason and stays as it was, and
+all other files are formatted, linted and fixed. `rasp fmt`, `rasp fmt --check`,
+`rasp lint` and `rasp lint --fix` end with exit code 2, also with `--exit-zero`,
+which is only about findings. The same holds for a file
+that takes longer or needs more memory than `[limits]` allows. A config that
+makes sqruff panic costs the files of its folder and of the folders below it.
+When no such process can start, for example because of a limit on processes, the
+SQL files are named with that reason and the run ends with exit code 2.
+
 ## LT06 leaves Oracle functions alone
 
 In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,
@@ -567,8 +589,9 @@ and after a fix with a reader of its own. It follows each fix that adds, removes
 or changes code from rule to rule, and expects exactly that change at exactly
 that place. When a word, a string, an operator or a comment is lost, added,
 moved or changed anywhere else, the file stays as it was, rasp names it with the
-line, and the run ends with exit code 2. `rasp fmt --check` also ends with exit
-code 2 for a file that could not be parsed or checked. sqruff also turns
+line, and the run ends with exit code 2. `rasp fmt --check`, `rasp lint` and
+`rasp lint --fix` also end with exit code 2 for a file that could not be parsed
+or checked. sqruff also turns
 all line breaks of a file with Windows line endings into `\n`, those inside
 strings too; rasp changes only the parts that a rule fixed.
 

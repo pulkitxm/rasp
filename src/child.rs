@@ -13,11 +13,28 @@ use crate::process_tree::ProcessTree;
 #[cfg(unix)]
 use crate::process_tree::{ask_to_end, kill_group};
 
+#[cfg(feature = "sql")]
+mod served;
+#[cfg(feature = "sql")]
+pub(crate) use served::{Question, Served};
+
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
 pub(crate) fn rasp() -> std::io::Result<Command> {
     let mut command = Command::new(std::env::current_exe()?);
     _ = command.env(SPAWNED, "1");
+    Ok(command)
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn rasp_for_all_threads() -> std::io::Result<Command> {
+    let program = if cfg!(target_os = "linux") {
+        PathBuf::from("/proc/self/exe")
+    } else {
+        std::env::current_exe()?
+    };
+    let mut command = Command::new(program);
+    _ = command.env_remove(SPAWNED);
     Ok(command)
 }
 

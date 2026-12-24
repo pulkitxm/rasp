@@ -23,8 +23,12 @@ pub(crate) mod rust;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
+#[cfg(feature = "sql")]
+pub(crate) use sql::{HELPER as SQL_HELPER, end_helpers as end_sql_helpers, serve as serve_sql};
 pub(crate) mod swift;
 pub(crate) mod terraform;
+mod threads;
+pub(crate) use threads::largest_first;
 pub(crate) mod tool_key;
 
 pub(crate) use self::cfamily::CppLint;
@@ -47,6 +51,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::fmt::stable::{self, Settled};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -85,6 +90,18 @@ pub(crate) enum Linter {
     Tflint,
     #[cfg(feature = "sql")]
     Sqruff,
+}
+
+impl Formatter {
+    #[cfg(feature = "sql")]
+    pub(crate) fn is_sqruff(self) -> bool {
+        self == Self::Sqruff
+    }
+
+    #[cfg(not(feature = "sql"))]
+    pub(crate) const fn is_sqruff(self) -> bool {
+        false
+    }
 }
 
 impl Linter {
@@ -312,13 +329,40 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
+pub(crate) fn is_lost_file(error: &anyhow::Error) -> bool {
+    sql::lost_a_file(error)
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> bool {
-    true
+pub(crate) const fn is_lost_file(_: &anyhow::Error) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
+    if sql::is_sql(&path.to_string_lossy()) {
+        sql::keeps_code(path, before, after)
+    } else {
+        Ok(true)
+    }
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> Result<bool> {
+    Ok(true)
+}
+
+pub(crate) fn settle(
+    formatter: Formatter,
+    path: &Path,
+    text: &str,
+    config: &FmtConfig,
+) -> Result<Settled> {
+    #[cfg(feature = "sql")]
+    if formatter.is_sqruff() {
+        return sql::settle(path, text);
+    }
+    stable::settle(text, |text| format(formatter, path, text, config))
 }
 
 pub(crate) fn format(
@@ -824,7 +868,7 @@ fn run_linter(
         }
         Linter::Java => return java::lint(root, files, &config.lint.java),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => return sql::lint(root, files),
+        Linter::Sqruff => return Ok(sql::lint(root, files)),
     }?;
     Ok(found.into())
 }
@@ -1021,8 +1065,12 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec(), false, None)?;
     let plan = Plan::new(config, &[])?;
+    #[cfg(feature = "sql")]
+    let files = sql::switched_on(root, config, &plan, files);
+    #[cfg(not(feature = "sql"))]
+    let files = files.to_vec();
+    let files = &in_scope(root, files, false, None)?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();

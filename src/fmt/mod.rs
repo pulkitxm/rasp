@@ -21,7 +21,7 @@ mod python;
 #[cfg(feature = "js")]
 mod server_tags;
 mod sort_order;
-mod stable;
+pub(crate) mod stable;
 #[cfg(feature = "js")]
 mod static_config;
 #[cfg(feature = "js")]
@@ -264,10 +264,10 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
     })
 }
 
-const STACK_SIZE: usize = 64 << 20;
+pub(crate) const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
-fn worker_threads() -> usize {
+pub(crate) fn worker_threads() -> usize {
     std::env::var("RAYON_NUM_THREADS")
         .ok()
         .and_then(|threads| threads.parse::<usize>().ok())
@@ -650,9 +650,7 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        return Ok(Some(settled_text(
-            resolver, path, rel, text, settled, range,
-        )));
+        return settled_text(resolver, path, rel, text, settled, range).map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
     if settings.skip {
@@ -675,24 +673,15 @@ pub(crate) fn format_file(
     {
         resolver.warn(note);
     }
-    Ok(Some(settled_text(
-        resolver, path, rel, text, settled, range,
-    )))
+    settled_text(resolver, path, rel, text, settled, range).map(Some)
 }
 
-fn formatted_range(
-    path: &Path,
-    text: &str,
-    formatted: &str,
-    span: Span,
-) -> std::result::Result<String, &'static str> {
+fn formatted_range(path: &Path, text: &str, formatted: &str, span: Span) -> Result<Option<String>> {
     let spliced = splice_range(text, formatted, span);
-    if crate::tools::keeps_code(path, text, &spliced) {
-        Ok(spliced)
-    } else {
-        Err("needs more than the chosen lines to be formatted")
-    }
+    Ok(crate::tools::keeps_code(path, text, &spliced)?.then_some(spliced))
 }
+
+const NEEDS_MORE_LINES: &str = "needs more than the chosen lines to be formatted";
 
 fn settled_text(
     resolver: &Resolver,
@@ -701,14 +690,14 @@ fn settled_text(
     text: &str,
     settled: Settled,
     range: Option<Span>,
-) -> String {
-    match settled {
+) -> Result<String> {
+    Ok(match settled {
         Settled::Clean => text.to_owned(),
         Settled::Becomes {
             text: formatted, ..
         } => match range {
-            Some(span) => formatted_range(path, text, &formatted, span).unwrap_or_else(|reason| {
-                resolver.leave(rel, reason);
+            Some(span) => formatted_range(path, text, &formatted, span)?.unwrap_or_else(|| {
+                resolver.leave(rel, NEEDS_MORE_LINES);
                 text.to_owned()
             }),
             None => formatted,
@@ -721,7 +710,7 @@ fn settled_text(
             resolver.leave(rel, &reason);
             text.to_owned()
         }
-    }
+    })
 }
 
 fn settle_external(
@@ -732,6 +721,9 @@ fn settle_external(
     text: &str,
     config: &crate::config::FmtConfig,
 ) -> Result<Settled> {
+    if tool.is_sqruff() {
+        return crate::tools::settle(tool, path, text, config);
+    }
     let format = |text: &str| crate::tools::format(tool, path, text, config);
     let first = match stable::first(text, format)? {
         Ok(first) => first,
@@ -799,7 +791,9 @@ pub(crate) fn run(
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
     let (c_family, files) = split_small_c_family(files);
+    let (sql, files) = split_sql(files);
     let results = result_cache(request.root, mode);
+    on_large_stacks(|| ())?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -807,14 +801,21 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
             })
             .collect();
+        let format_the_sql = || {
+            format_sql(&sql, mode, &caches, resolver.external(), &|| {
+                count_file(&done, progress);
+            })
+        };
+        let thread = std::thread::Builder::new();
+        let sql_thread = (!sql.is_empty())
+            .then(|| thread.spawn_scoped(scope, format_the_sql).ok())
+            .flatten();
+        let without_a_thread = sql_thread.is_none().then(format_the_sql);
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
             files
                 .par_iter()
                 .filter_map(|(path, rel, kind)| {
-                    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if count.is_multiple_of(64) {
-                        progress(count);
-                    }
+                    count_file(&done, progress);
                     if let Kind::External(formatter) = kind {
                         return external(&caches, *formatter, path, rel, resolver.external(), mode)
                             .map(|outcome| (outcome, None));
@@ -833,11 +834,13 @@ pub(crate) fn run(
         });
         let batched: Outcomes = handles
             .into_iter()
+            .chain(sql_thread)
             .flat_map(|handle| {
                 handle
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
+            .chain(without_a_thread.into_iter().flatten())
             .collect();
         (outcomes, batched)
     });
@@ -1136,7 +1139,7 @@ fn external(
     let Some(text) = source(tool, path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
     };
-    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
+    let settled = crate::tools::settle(tool, path, &text, config);
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, pending, &settled);
@@ -1161,6 +1164,46 @@ fn split_small_c_family(files: Files) -> (Files, Files) {
         *kind == Kind::External(crate::tools::Formatter::ClangFormat)
             && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= CLANG_FORMAT_BATCHED_SIZE)
     })
+}
+
+type SqlFile = (PathBuf, String, crate::tools::Formatter);
+
+fn split_sql(files: Files) -> (Vec<SqlFile>, Files) {
+    let mut sql = Vec::new();
+    let mut rest = Vec::with_capacity(files.len());
+    for (path, rel, kind) in files {
+        match kind {
+            Kind::External(tool) if tool.is_sqruff() => sql.push((path, rel, tool)),
+            _ => rest.push((path, rel, kind)),
+        }
+    }
+    (sql, rest)
+}
+
+fn count_file(done: &AtomicUsize, progress: &(dyn Fn(usize) + Sync)) {
+    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+    if count.is_multiple_of(64) {
+        progress(count);
+    }
+}
+
+fn format_sql(
+    files: &[SqlFile],
+    mode: &Mode,
+    caches: &external_cache::Caches,
+    config: &crate::config::FmtConfig,
+    count: &(dyn Fn() + Sync),
+) -> Outcomes {
+    let outcomes = crate::tools::largest_first(
+        files,
+        |(path, ..)| path,
+        |(path, rel, tool)| {
+            count();
+            external(caches, *tool, path, rel, config, mode)
+        },
+    );
+    let outcomes = outcomes.into_iter().flatten();
+    outcomes.map(|outcome| (outcome, None)).collect()
 }
 
 fn clang_format_batches(
@@ -1274,8 +1317,9 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
     let formatted = match mode.range {
         None => formatted.to_owned(),
         Some(span) => match formatted_range(path, text, formatted, span) {
-            Ok(formatted) => formatted,
-            Err(reason) => return kept(rel, reason, mode),
+            Ok(Some(formatted)) => formatted,
+            Ok(None) => return kept(rel, NEEDS_MORE_LINES, mode),
+            Err(error) => return FileOutcome::external_error(rel, &error),
         },
     };
     if formatted == text {
