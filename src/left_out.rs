@@ -281,7 +281,7 @@ fn beside_the_python_read(folder: &Path) -> (Option<Part>, BTreeSet<PathBuf>) {
         }
         more = more
             || (path.is_file()
-                && crate::fmt::has_formatter(&crate::engine::relative(folder, &path)));
+                && crate::fmt::has_formatter(&path, &crate::engine::relative(folder, &path)));
     }
     let inside = std::mem::take(&mut *inside.lock().unwrap_or_else(PoisonError::into_inner));
     let part = match (more, python) {
@@ -295,7 +295,7 @@ fn beside_the_python_read(folder: &Path) -> (Option<Part>, BTreeSet<PathBuf>) {
 fn holds_code(folder: &Path) -> bool {
     crate::tools::walk(&[folder.to_path_buf()]).any(|path| {
         crate::python::is_python(&path)
-            || crate::fmt::has_formatter(&crate::engine::relative(folder, &path))
+            || crate::fmt::has_formatter(&path, &crate::engine::relative(folder, &path))
     })
 }
 

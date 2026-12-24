@@ -56,9 +56,20 @@ impl Project {
     fn reported(&self, code: &str) -> Vec<(String, String)> {
         let args = ["--check", "--preview", "--output-format", "json"];
         let ran = self.fmt(&args);
-        let mut reports = serde_json::Deserializer::from_str(&ran.text).into_iter::<Vec<Value>>();
+        let mut reports = serde_json::Deserializer::from_str(&ran.text).into_iter::<Value>();
         let report = reports.next().unwrap().unwrap();
-        report
+        if code == "skipped" {
+            let text = |value: &Value| value.as_str().unwrap().to_owned();
+            return report["skipped"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|file| (text(&file["path"]), text(&file["reason"])))
+                .collect();
+        }
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
             .iter()
             .filter(|item| item["code"] == code)
             .map(|item| {
@@ -99,7 +110,7 @@ const LEFT_ALONE: &[LeftAlone] = &[
     (
         &[("a.html", "<p>\n<% if (x) { %>\n  <b>\n<% } %>\n</p>\n")],
         "a.html",
-        "is a template with code for a server",
+        "holds template code that a new layout could break",
     ),
     (
         &[

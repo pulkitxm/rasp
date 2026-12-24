@@ -211,14 +211,6 @@ impl Block {
     }
 }
 
-pub(super) fn tag_of(ext: &str) -> &'static str {
-    if matches!(ext, "css" | "scss" | "less" | "pcss" | "postcss") {
-        "style"
-    } else {
-        "script"
-    }
-}
-
 pub(super) enum Place {
     At(usize),
     Elsewhere,
@@ -280,7 +272,7 @@ impl<'a> Own<'a> {
             })
     }
 
-    pub(super) fn body(&self, tag: &'static str, code: &str) -> Option<Range<usize>> {
+    fn body(&self, tag: &'static str, code: &str) -> Option<Range<usize>> {
         let mut own = self.holding(tag, code).peekable();
         if own.peek().is_none() {
             return self.between_tags(tag, code);

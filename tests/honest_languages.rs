@@ -510,13 +510,19 @@ fn check(project: &Project) -> Told {
 fn fmt(project: &Project) -> Told {
     let (code, stdout, stderr) =
         project.rasp(&["fmt", "--check", "--preview", "--output-format", "json"]);
-    let report: Vec<Value> = serde_json::from_str(&stdout)
+    let report: Value = serde_json::from_str(&stdout)
         .unwrap_or_else(|error| panic!("fmt, {error}: {stdout}{stderr}"));
     let mut told = Told {
         code,
+        skipped: report["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| file["path"].as_str().unwrap().to_owned())
+            .collect(),
         ..Told::default()
     };
-    for item in report {
+    for item in report["diagnostics"].as_array().unwrap() {
         let path = Path::new(item["filename"].as_str().unwrap_or_default());
         let path = path
             .strip_prefix(&project.root)
@@ -524,7 +530,6 @@ fn fmt(project: &Project) -> Told {
             .to_string_lossy()
             .replace('\\', "/");
         let paths = match item["code"].as_str() {
-            Some("skipped") => &mut told.skipped,
             Some("unformatted") => &mut told.found,
             _ => &mut told.failed,
         };

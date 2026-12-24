@@ -2,10 +2,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use anyhow::Result;
 use regex::Regex;
-
-use super::LeftAlone;
 
 const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title"];
 const JSX_TYPES: &[&str] = &["babel", "jsx", "tsx", "typescript"];
@@ -109,9 +106,7 @@ fn without_kept_text(text: &str) -> String {
     out
 }
 
-const BREAKS: &str = "holds template tags that formatting would break";
-
-pub(super) fn format_html(
+pub(super) fn format_html<E>(
     name: &str,
     text: &str,
     format: impl Fn(&str) -> Result<String, E>,

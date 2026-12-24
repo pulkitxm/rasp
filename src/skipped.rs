@@ -130,12 +130,10 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
             said: true,
             ..Skipped::by_design(&named(&path), reason)
         });
-    let asked = entries(&ASKED)
-        .into_iter()
-        .map(|(path, reason)| Skipped {
-            was_named: true,
-            ..Skipped::new(&named(&path), reason)
-        });
+    let asked = entries(&ASKED).into_iter().map(|(path, reason)| Skipped {
+        was_named: true,
+        ..Skipped::new(&named(&path), reason)
+    });
     said.chain(left_out).chain(asked).collect()
 }
 

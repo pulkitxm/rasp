@@ -125,8 +125,12 @@ fn every_format_of_fmt_tells_the_truth_about_python() {
                     let report: Value = serde_json::from_str(&ran.out).unwrap();
                     report["diagnostics"].as_array().unwrap().is_empty()
                 }
+                "json" => {
+                    let report: Value = serde_json::from_str(&ran.out).unwrap();
+                    report["diagnostics"].as_array().unwrap().is_empty()
+                }
                 _ => {
-                    ran.out.trim().trim_matches(['[', ']']).trim().is_empty() && code < 2
+                    ran.out.trim().is_empty() && code < 2
                         || ran.out.contains('✓')
                         || ran.out.contains("already formatted") && code == 0
                 }
@@ -584,7 +588,8 @@ fn quiet_flags_and_formats_without_a_summary_count_every_python_file() {
         assert!(!ran.out.contains("no problems"), "{}{}", ran.out, ran.err);
         assert!(ran.out.contains("file=a.py"), "{}{}", ran.out, ran.err);
         let items = project.json(&["fmt", "--check", quiet, "--output-format", "json"]);
-        assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
+        let found = items["diagnostics"].as_array().unwrap();
+        assert_eq!(found.len(), 1, "{items}");
     }
     std::fs::write(project.root.join("d.py"), "x = (\n").unwrap();
     for format in ["pylint", "azure", "concise", "full"] {

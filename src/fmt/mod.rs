@@ -931,8 +931,9 @@ fn settle_external(
     }
 }
 
-pub(crate) fn has_formatter(rel: &str) -> bool {
-    Kind::detect(rel).is_some_and(Kind::native) || crate::tools::missing_formatter(rel).is_some()
+pub(crate) fn has_formatter(path: &Path, rel: &str) -> bool {
+    Kind::detect(rel).is_some_and(Kind::native)
+        || crate::tools::missing_formatter(path, rel).is_some()
 }
 
 pub(crate) fn run(

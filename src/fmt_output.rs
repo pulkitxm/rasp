@@ -332,10 +332,8 @@ pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: St
             writeln!(out)?;
         }
     } else {
-        let diagnostics: Vec<Diagnostic> = items
-            .iter()
-            .map(|item| diagnostic(root, item))
-            .collect();
+        let diagnostics: Vec<Diagnostic> =
+            items.iter().map(|item| diagnostic(root, item)).collect();
         let skipped: Vec<Skipped> = report
             .skipped
             .iter()
