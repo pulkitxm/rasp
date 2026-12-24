@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -13,6 +14,10 @@ use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
+}
+
+pub(crate) fn is_dart_config(name: &str) -> bool {
+    matches!(name, "pubspec.yaml" | "analysis_options.yaml")
 }
 
 pub(super) fn dart() -> Option<&'static PathBuf> {
@@ -103,10 +108,15 @@ fn lower_bound(constraint: &str) -> Option<String> {
     Some(format!("{major}.{minor}"))
 }
 
+fn has_packages(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .any(|dir| dir.join(".dart_tool/package_config.json").is_file())
+}
+
 fn language_version(path: &Path) -> Option<String> {
     let path = std::path::absolute(path).ok()?;
-    let resolved = |dir: &Path| dir.join(".dart_tool/package_config.json").is_file();
-    if path.ancestors().skip(1).any(resolved) {
+    if has_packages(&path) {
         return None;
     }
     path.ancestors()
@@ -362,6 +372,20 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
+fn own_part(packages: &BTreeSet<&Path>, package: &Path, file: &Path) -> PathBuf {
+    let holds_another = |dir: &Path| {
+        packages
+            .range::<Path, _>((Bound::Excluded(dir), Bound::Unbounded))
+            .next()
+            .is_some_and(|next| next.starts_with(dir))
+    };
+    file.ancestors()
+        .take_while(|part| part.starts_with(package) && !holds_another(part))
+        .last()
+        .unwrap_or(file)
+        .to_path_buf()
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
@@ -371,17 +395,23 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
+    let mut packages = Vec::with_capacity(files.len());
     for file in &files {
         let scope = scopes
             .entry(file.parent().unwrap_or(root))
             .or_insert_with(|| plugin_scope(root, file));
-        let target = scope
-            .clone()
-            .or_else(|| package(file))
-            .unwrap_or_else(|| file.clone());
-        *targets.entry(target).or_default() += 1;
+        packages.push(
+            scope
+                .clone()
+                .or_else(|| package(file))
+                .unwrap_or_else(|| file.clone()),
+        );
+    }
+    let all: BTreeSet<&Path> = packages.iter().map(PathBuf::as_path).collect();
+    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for (file, package) in files.iter().zip(&packages) {
+        *targets.entry(own_part(&all, package, file)).or_default() += 1;
     }
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
@@ -408,6 +438,27 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         );
     }
     Ok(found)
+}
+
+pub(super) fn uninstalled_rules(root: &Path, found: &mut Vec<Found>) -> Option<String> {
+    let mut files = BTreeSet::new();
+    found.retain(|item| {
+        let uninstalled = item.rule == "dart/include_file_not_found"
+            && item.message.contains("'package:")
+            && !has_packages(&root.join(&item.path));
+        if uninstalled {
+            _ = files.insert(item.path.clone());
+        }
+        !uninstalled
+    });
+    let first = files.first()?;
+    let more = match files.len() - 1 {
+        0 => String::new(),
+        more => format!(" (and {more} more)"),
+    };
+    Some(format!(
+        "{first}{more} includes the rules of a package that is not installed, so its Dart files were checked without them; run `dart pub get`"
+    ))
 }
 
 #[cfg(test)]
