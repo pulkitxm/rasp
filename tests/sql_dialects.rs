@@ -2200,6 +2200,13 @@ fn a_string_with_escaped_quotes_is_never_changed() {
         r"SELECT '\'', b, '\'c';",
         r"SELECT 'a \'b\' c' = concat('d', 'e', 'f'), 'a long string to break the line \'g\' h';",
         r#"SELECT "say \"hello\" now";"#,
+        r"SELECT 'say \'hello\' now'\G",
+        r"SELECT 'say \'hello\' now', \N AS b;",
+        r"SELECT 'say \'hello\' now', \N;",
+        "SELECT 'say \\'hello\\' now';\n\\. f.sql",
+        "\\u db\nSELECT 'say \\'hello\\' now';",
+        "SELECT 'say \\'hello\\' now';\n\\! ls",
+        r"SELECT 'say \'hello\' now'; // it's",
     ];
     let starts = [
         "SET time_zone = '+00:00';",
@@ -2208,6 +2215,7 @@ fn a_string_with_escaped_quotes_is_never_changed() {
         "CREATE TABLE u (id serial, b text[]);",
         "CREATE TABLE a (id INTEGER PRIMARY KEY AUTOINCREMENT);",
         "SELECT TOP 5 a FROM t;",
+        "",
     ];
     let quoted: Vec<_> = strings
         .iter()
@@ -2218,7 +2226,7 @@ fn a_string_with_escaped_quotes_is_never_changed() {
         })
         .collect();
     let mut files = Vec::new();
-    for folder in ["", "mysql/", "clickhouse/", "postgres/"] {
+    for folder in ["", "mysql/", "clickhouse/", "postgres/", "snowflake/"] {
         for (one, start) in starts.iter().enumerate() {
             for (other, (string, kept)) in strings.iter().zip(&quoted).enumerate() {
                 let name = format!("{folder}{one}_{other}.sql");

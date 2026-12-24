@@ -222,6 +222,7 @@ const WITH_ESCAPES: &[DialectKind] = &[
     DialectKind::Clickhouse,
     DialectKind::Bigquery,
     DialectKind::Sparksql,
+    DialectKind::Snowflake,
 ];
 
 const WITHOUT_ESCAPES: &[DialectKind] = &[
@@ -266,8 +267,13 @@ pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -
 }
 
 fn is_whole(text: &str, syntax: Syntax) -> bool {
+    let may_be_a_command = |token: &Token<'_>| {
+        let next = text.as_bytes().get(token.start + 1);
+        syntax.escapes
+            && next.is_some_and(|next| next.is_ascii_alphabetic() || b".!#?".contains(next))
+    };
     Lexer::new(text, syntax)
-        .all(|token| token.complete && (token.text == "\\N" || !token.text.starts_with('\\')))
+        .all(|token| token.complete && (!token.text.starts_with('\\') || may_be_a_command(&token)))
 }
 
 pub(super) struct Lexer<'a> {
