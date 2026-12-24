@@ -93,6 +93,18 @@ impl Scanner<'_> {
         self.bytes.get(self.at + ahead).copied().unwrap_or(0)
     }
 
+    fn wide_space(&self) -> usize {
+        if self.peek(0) < 0x80 {
+            return 0;
+        }
+        let next = self
+            .text
+            .get(self.at..)
+            .and_then(|rest| rest.chars().next());
+        next.filter(|&c| c.is_whitespace() || c == '\u{feff}')
+            .map_or(0, char::len_utf8)
+    }
+
     fn run(&mut self, close: u8) -> Option<()> {
         let mut stack: Vec<(u8, bool)> = Vec::new();
         loop {
@@ -110,6 +122,11 @@ impl Scanner<'_> {
                             .bytes
                             .get(..=self.at)
                             .is_some_and(|read| read.ends_with(b"..."));
+            }
+            let wide = self.wide_space();
+            if wide > 0 {
+                self.at += wide;
+                continue;
             }
             match byte {
                 b'}' if stack.is_empty() && close == b'}' => return Some(()),
@@ -154,17 +171,25 @@ impl Scanner<'_> {
                     let rest = self.bytes.get(self.at + 2..)?;
                     self.at += memchr::memmem::find(rest, b"*/")? + 4;
                 }
-                b'/' if self.before == Before::Operator => self.regex()?,
+                b'/' if self.before == Before::Operator => {
+                    self.angles = 0;
+                    self.regex()?;
+                }
                 b'+' | b'-' if self.peek(1) == byte => self.at += 2,
                 b'!' if self.before == Before::Operand && self.peek(1) != b'=' => self.at += 1,
                 b'<' if stack.is_empty() => {
+                    let is_type = self.at == 0 || self.bytes.get(self.at - 1) != Some(&b'/');
                     self.at += 1;
-                    self.angles += 1;
+                    self.angles += usize::from(is_type);
                     self.before = Before::Operator;
                 }
                 b'>' if stack.is_empty() => {
                     let is_arrow = self.at > 0 && self.bytes.get(self.at - 1) == Some(&b'=');
-                    let closes_type = self.angles > 0 && !is_arrow;
+                    let is_empty = self
+                        .bytes
+                        .get(..self.at)
+                        .is_some_and(|read| read.trim_ascii_end().ends_with(b"<"));
+                    let closes_type = self.angles > 0 && !is_arrow && !is_empty;
                     self.angles -= usize::from(closes_type);
                     self.at += 1;
                     self.before = if closes_type {
@@ -195,7 +220,7 @@ impl Scanner<'_> {
 
     fn word(&mut self, top: bool) {
         let start = self.at;
-        while is_word_byte(self.peek(0)) {
+        while is_word_byte(self.peek(0)) && self.wide_space() == 0 {
             self.at += 1;
         }
         let word = self.text.get(start..self.at).unwrap_or_default();

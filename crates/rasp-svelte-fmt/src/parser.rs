@@ -531,10 +531,10 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if rest.starts_with("/*") {
-                let Some(end) = rest.find("*/") else {
+                let Some(end) = rest.get(2..).and_then(|body| body.find("*/")) else {
                     return self.error(start, "this comment is not closed");
                 };
-                self.at += end + 2;
+                self.at += end + 4;
                 element.comments.push(TagComment {
                     start,
                     end: self.at,
@@ -749,6 +749,9 @@ impl<'a> Parser<'a> {
             },
             "await" => {
                 let (block, branch) = await_header(code);
+                if !block.value.or(block.error).is_none_or(may_be_binding) {
+                    return self.error(start, "this await block needs a name for its result");
+                }
                 OpenKind::Await { block, branch }
             }
             "key" => OpenKind::Key(code),
@@ -805,6 +808,9 @@ impl<'a> Parser<'a> {
                     return Err(error);
                 };
                 let binding = Some(trim(binding)).filter(|binding| !binding.is_empty());
+                if !binding.is_none_or(may_be_binding) {
+                    return Err(error);
+                }
                 let children = std::mem::take(&mut open.fragment);
                 finish_branch(block, *branch, children);
                 *branch = next;
@@ -950,6 +956,10 @@ fn each_header(code: &str) -> Each<'_> {
         each.expression = trim(code.get(..end).unwrap_or_default());
     }
     each
+}
+
+fn may_be_binding(code: &str) -> bool {
+    code.starts_with(|c: char| matches!(c, '{' | '[' | '\\') || is_name(c) && !c.is_ascii_digit())
 }
 
 fn await_header(code: &str) -> (Await<'_>, Branch) {

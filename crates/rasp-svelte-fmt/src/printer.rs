@@ -57,6 +57,14 @@ fn has_line_comment(code: &str) -> bool {
     code.contains("//") && scan_all(code).is_none_or(|scan| scan.line_comments)
 }
 
+fn starts_with_pattern(code: &str) -> bool {
+    let inner = code.trim_start_matches(|c: char| c == '(' || c.is_whitespace());
+    inner.len() < code.len()
+        && inner
+            .strip_prefix('/')
+            .is_some_and(|rest| !rest.starts_with(['/', '*']))
+}
+
 fn as_written(code: &str) -> Doc<'_> {
     let open_comment = scan_all(code).map_or_else(
         || code.lines().last().is_some_and(|line| line.contains("//")),
@@ -729,6 +737,12 @@ impl<'a> Printer<'a, '_> {
             Kind::Part(part) => self.part(&part, false),
             Kind::Expression(code) if place.pre && has_line_comment(code) => {
                 self.raw(node.start, node.end)
+            }
+            Kind::Expression(code) if starts_with_pattern(code) => {
+                match self.js(code, Js::default()) {
+                    code @ Doc::Code(_) => Doc::List(vec![Doc::Text("{("), code, Doc::Text(")}")]),
+                    code => Doc::List(vec![Doc::Text("{"), code, Doc::Text("}")]),
+                }
             }
             Kind::Expression(code) => self.braced("{", code),
             Kind::Tag(TagName::Html, code) => self.braced("{@html ", code),
