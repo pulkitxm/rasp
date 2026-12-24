@@ -630,6 +630,7 @@ impl Stamps {
 
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 
+#[derive(Default)]
 struct Run {
     found: Vec<Found>,
     stderr: String,
@@ -641,6 +642,14 @@ struct Run {
 }
 
 impl Run {
+    fn failed(stderr: String, reason: String) -> Self {
+        Self {
+            stderr,
+            failure: Some(reason),
+            ..Self::default()
+        }
+    }
+
     fn includes_a_cpp_library(&self) -> bool {
         self.errors.iter().any(|(path, _, _, message)| {
             message == "unknown type name 'namespace'" && Path::new(path).is_absolute()
@@ -671,29 +680,13 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
         Ok(output) => output,
         Err(error) => {
             let stopped = error.downcast::<crate::child::Stopped>()?;
-            return Ok(Run {
-                found: Vec::new(),
-                stderr: String::new(),
-                failure: Some(stopped.to_string()),
-                refused: false,
-                missing: Vec::new(),
-                errors: HashSet::new(),
-                compile_errors: 0,
-            });
+            return Ok(Run::failed(String::new(), stopped.to_string()));
         }
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     if let Some(reason) = unreadable_config(root, &stderr) {
-        return Ok(Run {
-            found: Vec::new(),
-            stderr,
-            failure: Some(reason),
-            refused: false,
-            missing: Vec::new(),
-            errors: HashSet::new(),
-            compile_errors: 0,
-        });
+        return Ok(Run::failed(stderr, reason));
     }
     let mut found = Vec::new();
     let mut errors = HashSet::new();
