@@ -7,7 +7,7 @@ use tempfile::TempDir;
 
 pub(crate) const PATIENTLY: usize = 200;
 pub(crate) const ONCE: usize = 1;
-const USED_BY_ANOTHER_PROCESS: i32 = 32;
+const WINDOWS_SHARING_VIOLATION: i32 = 32;
 const PAUSE: Duration = Duration::from_millis(5);
 const ASIDE: &str = ".rasp-removed-";
 
@@ -23,7 +23,7 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
                     .inspect_err(|_| drop(std::fs::rename(&moved, folder)));
             }
             Err(_) if is_gone(folder) => return Ok(()),
-            Err(error) if removed_by_others_too(&error) => std::thread::sleep(PAUSE),
+            Err(error) if may_pass_soon(&error) => std::thread::sleep(PAUSE),
             Err(_) => break,
         }
     }
@@ -74,7 +74,7 @@ fn until_gone(path: &Path, attempts: usize, remove: impl Fn(&Path) -> Result<()>
         left = left.saturating_sub(1);
         match remove(path) {
             Err(_) if is_gone(path) => return Ok(()),
-            Err(error) if left > 0 && removed_by_others_too(&error) => std::thread::sleep(PAUSE),
+            Err(error) if left > 0 && may_pass_soon(&error) => std::thread::sleep(PAUSE),
             result => return result,
         }
     }
@@ -84,19 +84,17 @@ fn is_gone(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == ErrorKind::NotFound)
 }
 
-fn removed_by_others_too(error: &Error) -> bool {
+fn may_pass_soon(error: &Error) -> bool {
     match error.kind() {
         ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty => true,
         ErrorKind::PermissionDenied => cfg!(windows),
-        _ => cfg!(windows) && error.raw_os_error() == Some(USED_BY_ANOTHER_PROCESS),
+        _ => cfg!(windows) && error.raw_os_error() == Some(WINDOWS_SHARING_VIOLATION),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    #[cfg(windows)]
-    use super::until_gone;
-    use super::{ASIDE, PATIENTLY, file, finish, folder};
+    use super::{ASIDE, ONCE, PATIENTLY, file, finish, folder, until_gone};
 
     #[test]
     fn what_others_removed_is_gone() {
@@ -104,6 +102,7 @@ mod tests {
         let missing = dir.path().join("missing");
         folder(&missing, PATIENTLY).unwrap();
         file(&missing).unwrap();
+        until_gone(&missing, ONCE, |path| std::fs::remove_dir_all(path)).unwrap();
     }
 
     #[test]
