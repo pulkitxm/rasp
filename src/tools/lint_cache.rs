@@ -194,7 +194,9 @@ impl Prepared {
             .map(|(rel, _)| (rel.clone(), Vec::new()))
             .collect();
         for item in &fresh.found {
-            if self.known.contains(&item.path) {
+            let is_own = self.known.contains(&item.path)
+                && !(self.dart.is_some() && is_dart_config(&item.path));
+            if is_own {
                 if let Some(slot) = by_path.get_mut(&item.path) {
                     slot.push(item);
                 }
@@ -220,6 +222,10 @@ impl Prepared {
         }
         drop(results.save());
     }
+}
+
+fn is_dart_config(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(dart::is_dart_config)
 }
 
 pub(crate) fn prepare_fix(root: &Path, files: &[PathBuf]) -> Prepared {
@@ -291,7 +297,8 @@ fn prepare_as(
     if linter == Linter::Dart {
         let mut shared = BTreeSet::new();
         hits.retain(|item: &Found| {
-            known.contains(&item.path) || shared.insert(format!("{item:?}"))
+            let is_own = known.contains(&item.path) && !is_dart_config(&item.path);
+            is_own || shared.insert(format!("{item:?}"))
         });
     }
     Prepared {
