@@ -1,10 +1,11 @@
 use std::sync::{Arc, Mutex};
 
+use hashbrown::HashSet;
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::{Allowed, Case, changes_of_case, compare, compare_except, keeps_operators};
-use crate::tools::sql::{lexer::Syntax, names};
+use crate::tools::sql::{lexer::Syntax, names, withheld::folds_names};
 
 fn config(dialect: DialectKind) -> Arc<FluffConfig> {
     static KNOWN: Mutex<Vec<(DialectKind, Arc<FluffConfig>)>> = Mutex::new(Vec::new());
@@ -534,7 +535,11 @@ fn changed_names(dialect: DialectKind, before: &str, after: &str) -> Vec<bool> {
         case: Case::Keywords,
         placeholders: false,
     };
-    let names = names::of(before, allowed.dialect, Syntax::new(dialect, false));
+    let names = if folds_names(&config) {
+        HashSet::new()
+    } else {
+        names::of(before, allowed.dialect, Syntax::new(dialect, false))
+    };
     let changes = changes_of_case(before, after, &allowed).unwrap();
     changes
         .iter()

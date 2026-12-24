@@ -561,7 +561,7 @@ fn a_file_in_the_place_of_a_staged_folder_is_left_alone() {
     let out = hook(dir);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
-    assert!(stderr.contains("is not a folder any more"), "{stderr}");
+    assert!(stderr.contains("d is no folder any more"), "{stderr}");
     assert!(!dir.join("ran").exists(), "{stderr}");
     assert_eq!(get(dir, "d"), "file\n");
     assert_eq!(get(dir, "a.txt"), "unstaged\n");
