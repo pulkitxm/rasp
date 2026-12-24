@@ -5,6 +5,8 @@ const GOOD: &str = "syntax = \"proto3\";\npackage x;\nmessage Good { string A = 
 const BROKEN: &str = "syntax = \"proto3\";\npackage x;\nimport \"missing.proto\";\nmessage Broken { string A = 1; }\n";
 const USES: &str = "syntax = \"proto3\";\npackage x;\nimport \"x/broken.proto\";\nmessage Uses { string A = 1; }\n";
 
+const USES_BROKEN: &str = "buf could not lint x/uses.proto: it needs x/broken.proto, which has an error in line 3: imported file does not exist";
+
 fn lint(root: &Path, files: &[&str]) -> (Vec<String>, Vec<String>) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json"])
@@ -53,7 +55,7 @@ fn a_file_that_does_not_compile_hides_no_findings_of_its_neighbours() {
     let (found, failed) = lint(root, &["."]);
     let expected = [&["x/broken.proto buf/COMPILE"], &good[..]].concat();
     assert_eq!(found, expected);
-    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(failed, [USES_BROKEN]);
 
     let (found, failed) = lint(root, &["x/good.proto"]);
     assert_eq!(found, good);
@@ -61,13 +63,7 @@ fn a_file_that_does_not_compile_hides_no_findings_of_its_neighbours() {
 
     let (found, failed) = lint(root, &["x/uses.proto"]);
     assert!(found.is_empty(), "{found:?}");
-    let [message] = &failed[..] else {
-        panic!("{failed:?}")
-    };
-    assert_eq!(
-        message,
-        "buf could not lint x/uses.proto: it needs x/broken.proto, which has an error in line 3: imported file does not exist"
-    );
+    assert_eq!(failed, [USES_BROKEN]);
 }
 
 #[test]
@@ -134,7 +130,88 @@ fn a_syntax_error_next_to_an_import_that_the_build_adds_is_reported() {
     }
     let (found, failed) = lint(root, &["."]);
     assert_eq!(found, ["src/main/proto/x/broken.proto buf/COMPILE"]);
-    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(failed.len(), 2, "{failed:?}");
     let (_, failed) = lint(root, &["src/main/proto/x/uses.proto"]);
     assert!(failed[0].contains("has an error in line 4"), "{failed:?}");
+}
+
+#[test]
+fn an_unusual_import_of_a_broken_file_hides_no_findings_of_its_neighbours() {
+    for uses in [
+        "syntax = \"proto3\"; package x; import \"x/broken.proto\";\n",
+        "edition = \"2024\";\npackage x;\nimport option \"x/broken.proto\";\n",
+        "syntax = \"proto3\";\npackage x;\nimport \"x/bro\" \"ken.proto\";\n",
+        "syntax = \"proto3\";\npackage x;\n/*\nimport \"x/broken.proto\";\n*/\n",
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir_all(root.join("x")).unwrap();
+        for (name, text) in [("good", GOOD), ("broken", BROKEN), ("uses", uses)] {
+            std::fs::write(root.join(format!("x/{name}.proto")), text).unwrap();
+        }
+        let (found, failed) = lint(root, &["."]);
+        for rule in ["FIELD_LOWER_SNAKE_CASE", "PACKAGE_VERSION_SUFFIX"] {
+            let finding = format!("x/good.proto buf/{rule}");
+            assert!(found.contains(&finding), "{uses}: {found:?}");
+        }
+        let is_linted = found.iter().any(|found| found.starts_with("x/uses.proto"));
+        assert_ne!(
+            is_linted,
+            failed == [USES_BROKEN],
+            "{uses}: {found:?} {failed:?}"
+        );
+    }
+}
+
+#[test]
+fn only_what_a_missing_import_causes_is_left_to_the_build() {
+    let head =
+        "syntax = \"proto3\";\npackage x;\nimport public \"google/api/annotations.proto\";\n";
+    for (body, is_broken) in [
+        ("message A { string id = 1;\n", true),
+        ("message A { string id; }\n", true),
+        ("message A { string id = 1; string name = 1; }\n", true),
+        ("enum E { E_A = 1; }\n", true),
+        (
+            "message A { google.api.Http a = 1; string id = 2 [(google.api.field) = REQUIRED]; }\n",
+            false,
+        ),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let folder = root.join("src/main/proto/x");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(root.join("build.gradle"), "").unwrap();
+        std::fs::write(folder.join("a.proto"), format!("{head}{body}")).unwrap();
+        let (found, failed) = lint(root, &["."]);
+        let is_found = found.contains(&"src/main/proto/x/a.proto buf/COMPILE".to_owned());
+        assert_eq!(is_found, is_broken, "{body}: {found:?}");
+        assert_eq!(failed.len(), 1, "{body}: {failed:?}");
+    }
+}
+
+#[test]
+fn a_type_from_the_import_of_an_import_is_left_to_the_build() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let folder = root.join("src/main/proto/x");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(root.join("build.gradle"), "").unwrap();
+    std::fs::write(
+        folder.join("shared.proto"),
+        "syntax = \"proto3\";\npackage x;\nimport public \"gen/price.proto\";\n",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("cart.proto"),
+        "syntax = \"proto3\";\npackage x;\nimport \"x/shared.proto\";\nmessage Cart { gen.Price price = 1; }\n",
+    )
+    .unwrap();
+    let (found, failed) = lint(root, &["."]);
+    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert!(
+        failed[0].contains("cart.proto: it needs src/main/proto/x/shared.proto"),
+        "{failed:?}"
+    );
 }
