@@ -891,3 +891,35 @@ fn code_that_clippy_refused_is_linted_when_only_its_tests_do_not_compile() {
     let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
 }
+
+#[test]
+fn a_lint_that_is_an_error_by_default_does_not_hide_the_other_files() {
+    let library = "pub mod plain;\npub enum Way {\n    Up,\n    Down,\n}\npub fn go(way: &Way) -> u8 {\n    match way {\n        Up => 1,\n    }\n}\npub fn back(way: &Way) -> u8 {\n    match way {\n        Down => 1,\n    }\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", library),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_denied_lint_in_tests_that_do_not_compile_does_not_hide_the_code() {
+    let library = "#![deny(warnings)]\npub mod plain;\npub fn add(x: u8) -> u8 {\n    x + 0\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    use std::collections::HashMap;\n    #[test]\n    fn adds() {\n        let sum: String = add(1);\n    }\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", library),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}

@@ -561,40 +561,21 @@ fn finding(path: String, code: &str, message: &Message, span: &Span) -> Found {
     }
 }
 
-type Times = BTreeMap<(String, String, usize, usize), usize>;
-
-fn count(
-    times: &mut BTreeMap<PathBuf, Times>,
-    source: Option<PathBuf>,
-    text: &str,
-    path: &str,
-    span: &Span,
-) {
-    if let Some(source) = source {
-        let place = (
-            text.to_owned(),
-            path.to_owned(),
-            span.line_start,
-            span.column_start,
-        );
-        *times.entry(source).or_default().entry(place).or_default() += 1;
-    }
-}
-
-fn breaks_the_build(code: &str, message: &Message) -> bool {
-    let is_numbered_lint = code == "E0133"
-        && message
-            .children
-            .iter()
-            .any(|child| child.message.contains("/unsafe-op-in-unsafe-fn.html"));
-    code == "rustc" || compile_error(code) && !is_numbered_lint
-}
-
-fn errors_of_build(stderr: &str, unit: &str) -> Option<usize> {
-    let (_, after) = stderr.split_once(&format!("could not compile {unit})"))?;
-    let line = after.lines().next().unwrap_or_default();
-    let number = line.split_whitespace().find_map(|word| word.parse().ok());
-    Some(number.unwrap_or(0))
+fn breaks_the_build(message: &Message) -> bool {
+    let Some(code) = &message.code else {
+        return true;
+    };
+    let names_its_lint = |note: &Note| {
+        let text = note.message.as_str();
+        text == "the lint level is defined here"
+            || text.starts_with("requested on the command line with `-")
+            || text.starts_with("`-") && text.contains("` implied by `-")
+            || text.starts_with("`#[") && text.ends_with(" on by default")
+            || text.contains("/rust-2024/unsafe-op-in-unsafe-fn.html")
+    };
+    compile_error(&code.code)
+        && code.code != "E0170"
+        && !message.children.iter().any(names_its_lint)
 }
 
 #[derive(Default)]
@@ -602,37 +583,39 @@ struct Builds {
     reached: BTreeSet<PathBuf>,
     tested: BTreeSet<PathBuf>,
     units: BTreeMap<PathBuf, String>,
-    refused: BTreeMap<PathBuf, Times>,
-    broken: BTreeMap<PathBuf, Times>,
+    refused: BTreeSet<PathBuf>,
+    broken: BTreeSet<PathBuf>,
     wrong: BTreeSet<String>,
 }
 
 impl Builds {
-    fn finish(mut self, stderr: &str) -> Checked {
-        for (source, refusals) in self.refused {
-            let Some(unit) = self.units.get(&source) else {
-                continue;
-            };
-            let plain = errors_of_build(stderr, unit);
-            let tests = errors_of_build(stderr, &format!("{unit} test"));
-            let is_linted = self.broken.get(&source).map_or_else(
-                || {
-                    if tests.is_some() {
-                        _ = self.tested.insert(source.clone());
-                    }
-                    true
-                },
-                |errors| {
-                    errors.values().all(|times| *times == 1)
-                        && plain == Some(refusals.len())
-                        && tests
-                            == (errors.len() + refusals.values().sum::<usize>())
-                                .checked_sub(refusals.len())
-                },
-            );
-            if is_linted {
-                _ = self.reached.insert(source);
-            }
+    fn finish(
+        mut self,
+        stderr: &str,
+        refused_without_tests: impl FnOnce() -> BTreeSet<PathBuf>,
+    ) -> Checked {
+        let failed = |source: &Path, kind: &str| {
+            self.units.get(source).is_some_and(|unit| {
+                let named = format!("could not compile {unit}{kind})");
+                stderr.contains(&named)
+            })
+        };
+        let only_refused = &self.refused - &self.broken;
+        self.tested.extend(
+            only_refused
+                .iter()
+                .filter(|source| failed(source, " test"))
+                .cloned(),
+        );
+        self.reached.extend(only_refused);
+        let unclear: BTreeSet<PathBuf> = self
+            .refused
+            .intersection(&self.broken)
+            .filter(|source| failed(source, "") && failed(source, " test"))
+            .cloned()
+            .collect();
+        if !unclear.is_empty() {
+            self.reached.extend(&unclear & &refused_without_tests());
         }
         Checked {
             reached: self.reached,
@@ -643,27 +626,49 @@ impl Builds {
     }
 }
 
-fn clippy(
+fn refused_sources(output: &Output) -> BTreeSet<PathBuf> {
+    let mut refused = BTreeSet::new();
+    let mut broken = BTreeSet::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let Ok(Event {
+            message: Some(message),
+            target: Some(target),
+            ..
+        }) = serde_json::from_str::<Event>(line)
+        else {
+            continue;
+        };
+        if message.level == "error"
+            && message.spans.iter().any(|span| span.is_primary)
+            && let Ok(source) = dunce::canonicalize(target.src_path)
+        {
+            let sources = if breaks_the_build(&message) {
+                &mut broken
+            } else {
+                &mut refused
+            };
+            _ = sources.insert(source);
+        }
+    }
+    &refused - &broken
+}
+
+fn run_clippy(
     cargo: &Path,
     root: &Path,
     workspace: &Path,
     online: bool,
-    fixes: &mut Fixes,
-) -> Result<Checked> {
+    targets: &[&str],
+) -> Result<Output> {
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
-    let locked = had_lock && !ignored(root, &lock);
     let mut command = Command::new(cargo);
     _ = command
-        .arg("clippy")
-        .args([
-            "--workspace",
-            "--all-targets",
-            "--keep-going",
-            "--message-format=json",
-        ])
+        .args(["clippy", "--workspace"])
+        .args(targets)
+        .args(["--keep-going", "--message-format=json"])
         .current_dir(workspace);
-    if locked {
+    if had_lock && !ignored(root, &lock) {
         _ = command.arg("--locked");
     }
     if !online {
@@ -678,6 +683,19 @@ fn clippy(
     if !had_lock && lock.is_file() && !ignored(root, &lock) {
         drop(std::fs::remove_file(&lock));
     }
+    Ok(output)
+}
+
+fn clippy(
+    cargo: &Path,
+    root: &Path,
+    workspace: &Path,
+    online: bool,
+    fixes: &mut Fixes,
+) -> Result<Checked> {
+    let lock = workspace.join("Cargo.lock");
+    let locked = lock.is_file() && !ignored(root, &lock);
+    let output = run_clippy(cargo, root, workspace, online, &["--all-targets"])?;
     if locked
         && !output.status.success()
         && lockfile_refused(&String::from_utf8_lossy(&output.stderr))
@@ -730,12 +748,12 @@ fn clippy(
             .map_or("rustc", |code| code.code.as_str());
         let rendered = message.rendered.clone().unwrap_or_else(|| line.to_owned());
         if message.level == "error" {
-            if breaks_the_build(code, &message) {
+            if breaks_the_build(&message) {
                 _ = fixes.broken.insert((package_id.clone(), path.clone()));
                 _ = builds.wrong.insert(path.clone());
-                count(&mut builds.broken, source, &message.text, &path, span);
+                builds.broken.extend(source);
             } else {
-                count(&mut builds.refused, source, &message.text, &path, span);
+                builds.refused.extend(source);
             }
         }
         if !seen.insert(rendered) {
@@ -763,7 +781,10 @@ fn clippy(
     Ok(Checked {
         found,
         failure,
-        ..builds.finish(&String::from_utf8_lossy(&output.stderr))
+        ..builds.finish(&String::from_utf8_lossy(&output.stderr), || {
+            let output = run_clippy(cargo, root, workspace, online, &[]);
+            output.map_or_else(|_| BTreeSet::new(), |output| refused_sources(&output))
+        })
     })
 }
 
