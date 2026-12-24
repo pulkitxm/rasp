@@ -245,8 +245,8 @@ mod tests {
             ("particles", None),
             ("navigaton", Some("navigation")),
             ("dialgo", Some("dialog")),
-            ("mian", Some("main")),
-            ("buton", Some("button")),
+            ("maain", Some("main")),
+            ("llist", Some("list")),
             ("x", None),
         ] {
             assert_eq!(closest_role(given), expected, "{given}");

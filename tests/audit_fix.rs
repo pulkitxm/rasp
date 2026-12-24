@@ -4247,7 +4247,7 @@ fn an_image_in_a_row_or_a_grid_gets_its_size_when_nothing_stretches_it() {
             said(&output)
         );
     }
-    let only_wide = "<style>.r{display:flex}\n@media (min-width:600px){.r{align-items:center}}\nimg{max-width:100%;height:auto}</style>\n";
+    let only_wide = "<style>.r{display:flex;}\n@media (min-width:600px){.r{align-items:center;}}\nimg{max-width:100%;height:auto}</style>\n";
     let page = whole(
         only_wide,
         "<div class=\"r\"><img src=\"a.png\" alt=\"x\"></div>",
