@@ -713,7 +713,8 @@ pub(crate) fn run(args: &ImportArgs) -> Result<ExitCode> {
 }
 
 pub(crate) fn has_something(root: &Path) -> Result<bool> {
-    Ok(!search(root, &[])?.jobs.is_empty())
+    let allow = merge::Target::read(root, &[])?.allow();
+    Ok(!search(&Root::new(root, &allow), &[])?.jobs.is_empty())
 }
 
 pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
