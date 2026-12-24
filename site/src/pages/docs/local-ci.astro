@@ -165,6 +165,10 @@ run = "npm ci"`;
       output, since that file may be your own.
     </li>
     <li>
+      It copies a folder or unpacks an archive over files git tracks, or it
+      builds with a second compiler in a folder another job already builds in.
+    </li>
+    <li>
       It uses an action rasp does not know, or a workflow from another
       repository.
     </li>
@@ -238,6 +242,11 @@ allow = ["grove", "cargo frobnicate", "./tools/report"]`}</code></pre>
       you know better.
     </li>
     <li>rasp does not start service containers.</li>
+    <li>
+      When an imported job ends, rasp stops what it left running, such as a test
+      server, as the hosted runner does. The job has no terminal, so a command
+      that asks for a password fails.
+    </li>
     <li>
       Time limits such as <code>timeout-minutes</code> are not imported. Stop a
       job that hangs with Ctrl-C.

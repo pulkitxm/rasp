@@ -117,6 +117,7 @@ struct Found {
     calls: Vec<(String, Vec<String>)>,
     computed: BTreeMap<String, BTreeSet<String>>,
     waits: BTreeMap<String, Vec<String>>,
+    downloads: BTreeSet<(String, String)>,
 }
 
 impl Found {
@@ -380,6 +381,10 @@ fn ancestors(jobs: &[Job]) -> Vec<BTreeSet<usize>> {
 
 fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
     let mut writers: Vec<(usize, String)> = Vec::new();
+    let is_one_environment = jobs
+        .iter()
+        .flat_map(|job| &job.steps)
+        .any(|step| commands::changes_the_environment(&step.run));
     let ancestors = ancestors(jobs);
     let follows = |one: usize, other: usize| {
         ancestors
@@ -400,7 +405,7 @@ fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
             {
                 return Some((job.name.clone(), other.name.clone()));
             }
-            if commands::writes(&step.run) {
+            if commands::writes(&step.run) || is_one_environment && commands::runs_uv(&step.run) {
                 let dir = step.dir.clone().unwrap_or_default();
                 let clash = writers.iter().find(|(other, used)| {
                     *other != index

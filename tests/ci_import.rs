@@ -1364,4 +1364,30 @@ fn legs_that_sync_one_environment_run_one_at_a_time() {
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");
     assert!(config.contains("parallel = 1"), "{config}");
+
+    let text = "on: push\njobs:\n  slim:\n    runs-on: ubuntu-latest\n    steps:\n      - run: uv run pytest\n  fast:\n    runs-on: ubuntu-latest\n    steps:\n      - run: uv run --extra fast pytest\n";
+    write(root, CI, text);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("parallel = 1"), "{config}");
+}
+
+#[test]
+fn says_where_the_files_of_an_earlier_job_are() {
+    let dir = made_of(&[("build.js", ""), (".gitignore", "dist/\n")]);
+    let root = dir.path();
+    let text = |path: &str| {
+        format!(
+            "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node build.js\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  size:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: {path}\n      - run: test -d {path}\n"
+        )
+    };
+    write(root, CI, &text("artifacts"));
+    let shown = ok(root, &["ci", "import"]);
+    assert!(
+        shown.contains("size gets the files of an earlier job in artifacts"),
+        "{shown}"
+    );
+    write(root, CI, &text("dist"));
+    let shown = ok(root, &["ci", "import"]);
+    assert!(!shown.contains("gets the files"), "{shown}");
 }

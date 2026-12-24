@@ -62,6 +62,26 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             Vec::from_iter(jobs).join(", ")
         ));
     }
+    for (job, path) in std::mem::take(&mut found.downloads) {
+        let is_made_there = found
+            .jobs
+            .iter()
+            .flat_map(|job| &job.outputs)
+            .any(|output| {
+                let output = output.trim_end_matches("/**").trim_end_matches('/');
+                output == path
+            });
+        if !is_made_there
+            && found
+                .jobs
+                .iter()
+                .any(|kept| kept.source.ends_with(&format!("#{job}")))
+        {
+            found.note(format!(
+                "{job} gets the files of an earlier job in {path} on hosted CI; here they stay where that job writes them, so change the paths in its task"
+            ));
+        }
+    }
     for (call, made) in std::mem::take(&mut found.calls).into_iter().rev() {
         for job in &mut found.jobs {
             if job.needs.contains(&call) && !made.is_empty() {
@@ -699,6 +719,14 @@ impl Reader<'_> {
                 }
             }
             built.loses_outputs |= loses;
+        }
+        if uses.starts_with("actions/download-artifact@") {
+            let path = with("path").unwrap_or_default();
+            let path = path.trim().trim_start_matches("./").trim_end_matches('/');
+            if !path.is_empty() && path != "." {
+                let download = (place.job.to_owned(), path.to_owned());
+                _ = self.found.downloads.insert(download);
+            }
         }
         let is_checkout = uses.starts_with("actions/checkout@");
         if is_checkout && (with("path").is_some() || with("repository").is_some()) {

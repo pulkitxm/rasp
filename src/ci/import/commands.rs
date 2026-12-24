@@ -261,28 +261,46 @@ const ALWAYS_WRITE: &[&str] = &[
 
 const LOCKED: &[&str] = &["echo", "cargo", "go", "bazel", "cd", "mkdir", "test", "["];
 
+pub(super) fn runs_uv(script: &str) -> bool {
+    commands(script)
+        .iter()
+        .any(|command| is_uv_run(&command.words))
+}
+
+pub(super) fn changes_the_environment(script: &str) -> bool {
+    const FLAGS: &[&str] = &[
+        "--extra",
+        "--all-extras",
+        "--group",
+        "--all-groups",
+        "--python",
+    ];
+    commands(script).iter().any(|command| {
+        is_uv_run(&command.words)
+            && command.words.iter().any(|word| {
+                let flag = word.split('=').next().unwrap_or_default();
+                FLAGS.contains(&flag)
+            })
+    })
+}
+
+fn is_uv_run(words: &[String]) -> bool {
+    words.first().is_some_and(|word| program(word) == "uv")
+        && words.get(1).is_some_and(|word| word == "run")
+}
+
 pub(super) fn writes(script: &str) -> bool {
     commands(script)
         .iter()
         .map(|command| &command.words)
         .any(|words| {
             let name = words.first().map_or("", |word| program(word));
-            let is_run_by_uv = name == "uv" && words.get(1).is_some_and(|word| word == "run");
-            let changes_the_venv = is_run_by_uv
-                && words.iter().any(|word| {
-                    let flag = word.split('=').next().unwrap_or_default();
-                    matches!(
-                        flag,
-                        "--extra" | "--all-extras" | "--group" | "--all-groups" | "--python"
-                    )
-                });
-            changes_the_venv
-                || !LOCKED.contains(&name)
-                    && (ALWAYS_WRITE.contains(&name)
-                        || words.iter().any(|word| {
-                            word.split([':', '-', '_', '.', '/'])
-                                .any(|part| WRITES.contains(&part))
-                        }))
+            !LOCKED.contains(&name)
+                && (ALWAYS_WRITE.contains(&name)
+                    || words.iter().any(|word| {
+                        word.split([':', '-', '_', '.', '/'])
+                            .any(|part| WRITES.contains(&part))
+                    }))
         })
 }
 
