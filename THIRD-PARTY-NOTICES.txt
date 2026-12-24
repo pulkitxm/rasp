@@ -117,7 +117,6 @@ crossbeam-epoch: MIT OR Apache-2.0
 crossbeam-queue: MIT OR Apache-2.0
 crossbeam-utils: MIT OR Apache-2.0
 crypto-common: MIT OR Apache-2.0
-css_dataset: MIT
 cssparser: MPL-2.0
 cssparser-macros: MPL-2.0
 ctrlc: MIT OR Apache-2.0
@@ -244,7 +243,6 @@ jni: MIT OR Apache-2.0
 jni-macros: MIT OR Apache-2.0
 jni-sys: MIT OR Apache-2.0
 jni-sys-macros: MIT OR Apache-2.0
-jod-thread: MIT OR Apache-2.0
 js-sys: MIT OR Apache-2.0
 json-strip-comments: Apache-2.0
 json5: MIT
@@ -270,10 +268,8 @@ litemap: Unicode-3.0
 lock_api: MIT OR Apache-2.0
 log: MIT OR Apache-2.0
 lscolors: MIT/Apache-2.0
-lsp-server: MIT OR Apache-2.0
 markdown: MIT
 markup5ever: MIT OR Apache-2.0
-matchers: MIT
 matchit: MIT AND BSD-3-Clause
 memchr: Unlicense OR MIT
 memmap2: MIT OR Apache-2.0
@@ -391,7 +387,6 @@ rand_core: MIT OR Apache-2.0
 rasp-go: MIT AND BSD-3-Clause
 rasp-grep: Unlicense OR MIT
 rasp-kotlin: MIT AND Apache-2.0
-rasp-markup-fmt: MIT
 rasp-oxc-config: MIT
 rasp-oxc-formatter: MIT
 rasp-oxc-formatter-core: MIT
@@ -407,6 +402,7 @@ rasp-oxc-linter: MIT
 rasp-oxc-macros: MIT
 rasp-oxlint: MIT
 rasp-ruff: MIT
+rasp-svelte-fmt: MIT
 rasp-write: MIT
 rayon: MIT OR Apache-2.0
 rayon-core: MIT OR Apache-2.0
@@ -448,7 +444,6 @@ ruff_python_semantic: MIT
 ruff_python_stdlib: MIT
 ruff_python_trivia: MIT
 ruff_ranged_value: MIT
-ruff_server: MIT
 ruff_source_file: MIT
 ruff_text_size: MIT
 ruff_unicode_names2: (MIT OR Apache-2.0) AND Unicode-DFS-2016
@@ -543,7 +538,6 @@ thiserror-impl: MIT OR Apache-2.0
 thread_local: MIT OR Apache-2.0
 tikv-jemalloc-sys: MIT/Apache-2.0
 tikv-jemallocator: MIT/Apache-2.0
-tiny_pretty: MIT
 tinystr: Unicode-3.0
 tinyvec: Zlib OR Apache-2.0 OR MIT
 tokio: MIT
@@ -696,7 +690,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-addr2line, ahash, arc-swap, arrayvec, backtrace, base64, bitflags, bpaf, bpaf_derive, bstr, bumpalo, camino, cfg-if, common-path, core-foundation, core-foundation-sys, core_detect, countme, crossbeam-channel, crossbeam-deque, crossbeam-epoch, crossbeam-queue, crossbeam-utils, displaydoc, drop_bomb, either, embedded-io, encoding_rs_io, equivalent, errno, fastrand, filetime, fixedbitset, flate2, fnv, form_urlencoded, fs-err, gimli, glob, hashbrown, heck, html5ever, httparse, idna, idna_adapter, indexmap, intrusive-collections, itertools, jod-thread, js-sys, lazy_static, linux-raw-sys, lock_api, log, markup5ever, num-bigint, num-integer, num-traits, object, once_cell, openssl-probe, ordermap, parking_lot, parking_lot_core, percent-encoding, petgraph, postcard, rayon, rayon-core, regex, regex-automata, regex-syntax, ruff_unicode_names2, rustc-demangle, rustix, rustls, rustls-native-certs, salsa, salsa-macro-rules, salsa-macros, scopeguard, security-framework, security-framework-sys, servo_arc, shellexpand, signal-hook, signal-hook-registry, simd_cesu8, similar, smallvec, smol_str, stable_deref_trait, stacker, string_cache, strip-ansi-escapes, tar, tempfile, tendril, thread_local, tikv-jemalloc-sys, tikv-jemallocator, typed-builder, typed-builder-macro, ucd-trie, unicase, unicode-id, unicode-normalization, unicode-segmentation, unicode-width, unicode-xid, url, uuid, wasi, wasm-bindgen, wasm-bindgen-macro, wasm-bindgen-macro-support, wasm-bindgen-shared, web_atoms, win32job, xattr
+addr2line, ahash, arc-swap, arrayvec, backtrace, base64, bitflags, bpaf, bpaf_derive, bstr, bumpalo, camino, cfg-if, common-path, core-foundation, core-foundation-sys, core_detect, countme, crossbeam-channel, crossbeam-deque, crossbeam-epoch, crossbeam-queue, crossbeam-utils, displaydoc, drop_bomb, either, embedded-io, encoding_rs_io, equivalent, errno, fastrand, filetime, fixedbitset, flate2, fnv, form_urlencoded, fs-err, gimli, glob, hashbrown, heck, html5ever, httparse, idna, idna_adapter, indexmap, intrusive-collections, itertools, js-sys, lazy_static, linux-raw-sys, lock_api, log, markup5ever, num-bigint, num-integer, num-traits, object, once_cell, openssl-probe, ordermap, parking_lot, parking_lot_core, percent-encoding, petgraph, postcard, rayon, rayon-core, regex, regex-automata, regex-syntax, ruff_unicode_names2, rustc-demangle, rustix, rustls, rustls-native-certs, salsa, salsa-macro-rules, salsa-macros, scopeguard, security-framework, security-framework-sys, servo_arc, shellexpand, signal-hook, signal-hook-registry, simd_cesu8, similar, smallvec, smol_str, stable_deref_trait, stacker, string_cache, strip-ansi-escapes, tar, tempfile, tendril, thread_local, tikv-jemalloc-sys, tikv-jemallocator, typed-builder, typed-builder-macro, ucd-trie, unicase, unicode-id, unicode-normalization, unicode-segmentation, unicode-width, unicode-xid, url, uuid, wasi, wasm-bindgen, wasm-bindgen-macro, wasm-bindgen-macro-support, wasm-bindgen-shared, web_atoms, win32job, xattr
 ==============================================================================
 
                               Apache License
@@ -919,7 +913,7 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ==============================================================================
-adler2, allocator-api2, anyhow, biome_rowan, borsh, borsh-derive, bpaf, bpaf_derive, cachedir, camino, clearscreen, countme, ctrlc, displaydoc, drop_bomb, dtoa, dyn-clone, etcetera, fastrand, fs-err, inventory, itoa, jod-thread, lazy_static, linux-raw-sys, lsp-server, minimal-lexical, once_cell, oxc_index, paste, pathdiff, pin-project-lite, portable-atomic, portable-atomic-util, proc-macro-crate, proc-macro2, process-wrap, quote, ref-cast, ref-cast-impl, rustc-hash, rustfix, rustix, rustversion, salsa, salsa-macro-rules, salsa-macros, semver, seq-macro, serde, serde_core, serde_derive, serde_derive_internals, serde_json, serde_yaml, servo_arc, simd_cesu8, smol_str, syn, thin-vec, thiserror, thiserror-impl, typed-builder, typed-builder-macro, typed-path, unicode-id-start, unicode-ident, unsafe-libyaml, utf8-zero, wasi, win32job, zmij, zmij_ecma
+adler2, allocator-api2, anyhow, biome_rowan, borsh, borsh-derive, bpaf, bpaf_derive, cachedir, camino, clearscreen, countme, ctrlc, displaydoc, drop_bomb, dtoa, dyn-clone, etcetera, fastrand, fs-err, inventory, itoa, lazy_static, linux-raw-sys, minimal-lexical, once_cell, oxc_index, paste, pathdiff, pin-project-lite, portable-atomic, portable-atomic-util, proc-macro-crate, proc-macro2, process-wrap, quote, ref-cast, ref-cast-impl, rustc-hash, rustfix, rustix, rustversion, salsa, salsa-macro-rules, salsa-macros, semver, seq-macro, serde, serde_core, serde_derive, serde_derive_internals, serde_json, serde_yaml, servo_arc, simd_cesu8, smol_str, syn, thin-vec, thiserror, thiserror-impl, typed-builder, typed-builder-macro, typed-path, unicode-id-start, unicode-ident, unsafe-libyaml, utf8-zero, wasi, win32job, zmij, zmij_ecma
 ==============================================================================
 
 Permission is hereby granted, free of charge, to any
@@ -1246,7 +1240,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 
 ==============================================================================
-allocator-api2, anyhow, clearscreen, constant_time_eq, dtoa, dyn-clone, etcetera, inventory, itoa, libc, lsp-server, paste, proc-macro2, process-wrap, quote, ref-cast, ref-cast-impl, rustc-hash, rustversion, ryu, semver, seq-macro, serde, serde_core, serde_derive, serde_derive_internals, serde_json, serde_yaml, syn, thin-vec, thiserror, thiserror-impl, typed-path, unicode-id-start, unicode-ident, unscanny, utf8-zero, utf8parse, vte
+allocator-api2, anyhow, clearscreen, constant_time_eq, dtoa, dyn-clone, etcetera, inventory, itoa, libc, paste, proc-macro2, process-wrap, quote, ref-cast, ref-cast-impl, rustc-hash, rustversion, ryu, semver, seq-macro, serde, serde_core, serde_derive, serde_derive_internals, serde_json, serde_yaml, syn, thin-vec, thiserror, thiserror-impl, typed-path, unicode-id-start, unicode-ident, unscanny, utf8-zero, utf8parse, vte
 ==============================================================================
 
                               Apache License
@@ -9326,30 +9320,6 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-matchers
-==============================================================================
-
-Copyright (c) 2019 Eliza Weisman
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-==============================================================================
 matchit
 ==============================================================================
 
@@ -14221,32 +14191,6 @@ Copyright (c) 2017 Angelo Zerr and other contributors.
 Changed: rewritten in Rust, only the parts ktlint needs.
 
 ==============================================================================
-rasp-markup-fmt, tiny_pretty
-==============================================================================
-
-MIT License
-
-Copyright (c) 2023-present Pig Fang
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-==============================================================================
 rasp-oxc-config, rasp-oxc-formatter, rasp-oxc-formatter-core, rasp-oxc-formatter-css, rasp-oxc-formatter-graphql, rasp-oxc-formatter-htmlish, rasp-oxc-formatter-json, rasp-oxc-formatter-markdown, rasp-oxc-formatter-toml, rasp-oxc-language-server, rasp-oxc-linter, rasp-oxc-macros, rasp-oxlint
 ==============================================================================
 
@@ -14363,6 +14307,32 @@ MIT License
 Copyright (c) 2022 Charles Marsh
 Copyright (c) 2025-2026 Astral Software Inc.
 Copyright (c) 2026 OpenAI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+rasp-svelte-fmt
+==============================================================================
+
+MIT License
+
+Copyright (c) 2019 [Contributors](https://github.com/sveltejs/prettier-plugin-svelte/graphs/contributors)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
