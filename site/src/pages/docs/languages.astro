@@ -29,7 +29,7 @@ const overview: string[][] = [
   ],
   [
     "Svelte",
-    "markup_fmt",
+    "port of prettier-plugin-svelte",
     "oxlint",
     "compiled in",
     "Prettier config, `biome.json`, `.editorconfig`, `[fmt.html]`",
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, markup_fmt, sqruff, typos and a port of gofmt. Nothing is installed and nothing runs as a separate process.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, typos and ports of prettier-plugin-svelte and gofmt. Nothing is installed and nothing runs as a separate process.",
           ],
           [
             "Managed",
@@ -254,7 +254,7 @@ const sections: Section[] = [
   {
     title: "Web languages",
     blocks: [
-      "JavaScript, TypeScript, JSX, TSX, CSS, SCSS, Less, JSON, Markdown, YAML, TOML, GraphQL, HTML, Vue and Astro are formatted by the oxc formatters compiled into rasp, and Svelte by markup_fmt. They follow Prettier's output and read Prettier configs, `.editorconfig` and `[fmt]` in `rasp.toml`. In a project with a `biome.json`, JavaScript, TypeScript, JSON, CSS and GraphQL go through Biome's own formatter crates instead. A file Biome does not format takes the nearest Prettier config, as a project that runs both tools does; without one, SCSS and Less are formatted with Biome's settings, HTML, Vue and Svelte too when `html.formatter.enabled` is true, and the rest are left alone. The files in the `templates` folder of a Helm chart are Go templates, so all of them except Python files stay as written. Measured parity with Prettier is on the [rasp fmt](/docs/commands/fmt/) page.",
+      "JavaScript, TypeScript, JSX, TSX, CSS, SCSS, Less, JSON, Markdown, YAML, TOML, GraphQL, HTML, Vue and Astro are formatted by the oxc formatters compiled into rasp, and Svelte by a port of prettier-plugin-svelte. They follow Prettier's output and read Prettier configs, `.editorconfig` and `[fmt]` in `rasp.toml`. In a project with a `biome.json`, JavaScript, TypeScript, JSON, CSS and GraphQL go through Biome's own formatter crates instead. A file Biome does not format takes the nearest Prettier config, as a project that runs both tools does; without one, SCSS and Less are formatted with Biome's settings, HTML, Vue and Svelte too when `html.formatter.enabled` is true, and the rest are left alone. The files in the `templates` folder of a Helm chart are Go templates, so all of them except Python files stay as written. Measured parity with Prettier is on the [rasp fmt](/docs/commands/fmt/) page.",
       "oxlint 1.98.0 lints JavaScript, TypeScript, JSX, TSX and the scripts in Vue, Svelte and Astro files, with every rule and plugin, `eslint-disable` directives and the same config discovery as oxlint: `.oxlintrc.json`, `.oxlintrc.jsonc`, `oxlint.config.ts` and `oxlint.config.mts`. A TypeScript config is run with the Node.js 22.18 or newer, Bun or Deno on your `PATH`; [rasp lint](/docs/commands/lint/#how-it-works) explains when its result is reused and when to run `rasp cache clean`. An ESLint config is not read: without an oxlint config, `rasp lint` names it, and `rasp config migrate` imports its rules. The lint rules of a Biome config and a Stylelint config are not read either, and `rasp lint` names them.",
     ],
   },
@@ -399,7 +399,7 @@ const sections: Section[] = [
       "`.proto` files go through buf 1.76.0. `rasp fmt` matches `buf format`, and `rasp lint` runs `buf lint` in the module that holds each file, honoring `buf.yaml`, with findings named `buf/<rule>`.",
       "Without a `buf.yaml`, the module is the folder that the package and the imports of the file start from, such as `src/main/proto` in a Maven or Gradle project. An import that is not in that folder, because the build takes it from a dependency, gives a warning instead of errors.",
       "`.php` files go through mago 1.66.3. `rasp fmt` matches `mago fmt`, `rasp lint` reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual. When Laravel Pint (`pint.json`, or `laravel/pint` in `composer.json`) or PHP CS Fixer (`.php-cs-fixer.php`, `.php-cs-fixer.dist.php`, or `friendsofphp/php-cs-fixer` in `composer.json` or in a `composer.json` one folder below `tools` or `vendor-bin`) is set up, `rasp fmt` leaves the PHP files as they are and says so; add a `mago.toml` to format them with mago. `rasp lint` names a `phpcs.xml`, or a `composer.json` that requires PHP_CodeSniffer or a coding standard for it, which it does not read.",
-      "With RuboCop installed, on `PATH` or as `RASP_RUBOCOP`, `rasp fmt` applies RuboCop's layout corrections only, `rasp lint` reports offenses as `rubocop/<Department>/<Cop>`, and `rasp lint --fix` runs RuboCop's safe autocorrect. `.rubocop.yml` applies unchanged, and so do the options in `.rubocop`, such as `--config` or `--except`; an option there that turns on another mode, such as `--autocorrect` or `--auto-gen-config`, does not change what a rasp command does, and paths there are left out. RuboCop runs in the folder of the project: the nearest one with both a RuboCop config and a `Gemfile`, else the topmost one with a config, else the one with the nearest gemspec, the topmost `Gemfile` or the `.git` folder, in that order. A running RuboCop server is neither used nor stopped. Without RuboCop, Ruby files are not formatted.",
+      "With RuboCop installed, on `PATH` or as `RASP_RUBOCOP`, `rasp fmt` applies RuboCop's layout corrections only, `rasp lint` reports offenses as `rubocop/<Department>/<Cop>`, and `rasp lint --fix` runs RuboCop's safe autocorrect. `.rubocop.yml` applies unchanged, and so do the options in `.rubocop`, such as `--config` or `--except`; an option there that turns on another mode, such as `--autocorrect` or `--auto-gen-config`, does not change what a rasp command does, and paths there are left out. RuboCop runs in the folder of the project: the nearest one with both a RuboCop config and a `Gemfile`, else the topmost one with a config, else the one with the nearest gemspec, the topmost `Gemfile` or the `.git` folder, in that order. An `Exclude` of a shared or plugin config counts from there, as it does when you run `rubocop` in that folder. The search stops at the folder holding `.git` and before your home folder. A running RuboCop server is neither used nor stopped. Without RuboCop, Ruby files are not formatted.",
     ],
   },
   {

@@ -73,7 +73,7 @@ fn rubocop() -> Option<&'static PathBuf> {
     FOUND
         .get_or_init(|| {
             if let Some(path) = std::env::var_os("RASP_RUBOCOP") {
-                return Some(PathBuf::from(path));
+                return Some(anywhere(PathBuf::from(path)));
             }
             let names: &[&str] = if cfg!(windows) {
                 &["rubocop.bat", "rubocop.cmd", "rubocop.exe"]
@@ -85,9 +85,17 @@ fn rubocop() -> Option<&'static PathBuf> {
                     .iter()
                     .map(|name| dir.join(name))
                     .find(|path| path.is_file())
+                    .map(anywhere)
             })
         })
         .as_ref()
+}
+
+fn anywhere(program: PathBuf) -> PathBuf {
+    if program.components().count() < 2 {
+        return program;
+    }
+    std::path::absolute(&program).unwrap_or(program)
 }
 
 pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
