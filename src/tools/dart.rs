@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -13,6 +14,10 @@ use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
+}
+
+pub(crate) fn is_dart_config(name: &str) -> bool {
+    matches!(name, "pubspec.yaml" | "analysis_options.yaml")
 }
 
 pub(super) fn dart() -> Option<&'static PathBuf> {
@@ -405,6 +410,49 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
+fn own_part<'a>(packages: &BTreeSet<PathBuf>, file: &'a Path) -> &'a Path {
+    let Some(package) = package(file) else {
+        return file;
+    };
+    file.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(&package))
+        .take_while(|dir| {
+            packages
+                .range::<Path, _>((Bound::Included(*dir), Bound::Unbounded))
+                .take_while(|other| other.starts_with(dir))
+                .all(|other| *other == package)
+        })
+        .last()
+        .unwrap_or(file)
+}
+
+fn own_targets(root: &Path, files: &[PathBuf]) -> Targets {
+    let whole = targets(root, files);
+    let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
+    let mut own = Targets::new();
+    for (target, files) in whole {
+        if !packages.contains(&target) || plugin_scope(root, &target.join("pubspec.yaml")).is_some()
+        {
+            own.entry(target).or_default().extend(files);
+            continue;
+        }
+        for file in files {
+            let part = own_part(&packages, &file).to_path_buf();
+            if part != target {
+                for name in ["analysis_options.yaml", "pubspec.yaml"] {
+                    let config = target.join(name);
+                    if config.is_file() {
+                        _ = own.entry(config).or_default();
+                    }
+                }
+            }
+            own.entry(part).or_default().push(file);
+        }
+    }
+    own
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
@@ -416,7 +464,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .collect();
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
-    for (run_targets, _) in runs(targets(root, &files)) {
+    for (run_targets, _) in runs(own_targets(root, &files)) {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
         args.extend(
             run_targets

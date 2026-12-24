@@ -713,7 +713,11 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     if !super::dart::available() {
         return fixed;
     }
-    let files = in_scope(root, files);
+    let is_source = |file: &PathBuf| file.extension().is_some_and(|ext| ext == "dart");
+    let files: Vec<PathBuf> = in_scope(root, files)
+        .into_iter()
+        .filter(is_source)
+        .collect();
     let cached = super::lint_cache::prepare_fix(root, &files);
     if cached.misses.is_empty() {
         return fixed;

@@ -444,6 +444,130 @@ fn rasp_findings(root: &Path, dart: &Path) -> BTreeSet<Key> {
 }
 
 #[test]
+fn lint_reports_what_is_wrong_in_the_pubspec_and_the_analysis_options() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "pubspec.yaml",
+            "name: demo\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  other:\n    path: ../missing\n",
+        ),
+        (
+            "analysis_options.yaml",
+            "analyzer:\n  nonsense: true\nlinter:\n  rules:\n    - no_such_rule\n",
+        ),
+        ("lib/main.dart", "void main() {}\n"),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let want = analyze_findings(&dart, &root);
+    assert_eq!(want.len(), 3, "{want:?}");
+    assert_eq!(rasp_findings(&root, &dart), want);
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_analyzes_a_package_without_the_packages_inside_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let pubspec = "name: demo\nenvironment:\n  sdk: ^3.10.0\n";
+    for (rel, text) in [
+        ("pubspec.yaml", pubspec),
+        ("bin/tool/run.dart", ""),
+        ("packages/shared.dart", ""),
+        ("packages/one/pubspec.yaml", pubspec),
+        ("packages/one/lib/src/one.dart", ""),
+        ("packages/one/test/one.dart", ""),
+        (
+            "fake-dart",
+            "#!/bin/sh\nshift 2\nprintf '%s\\n' \"$@\" >> \"$PWD/asked\"\n",
+        ),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let fake = root.join("fake-dart");
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    drop(rasp(&root, &fake, &["lint", "."]));
+    let asked = std::fs::read_to_string(root.join("asked")).unwrap();
+    let mut asked: Vec<&str> = asked
+        .lines()
+        .map(|line| {
+            line.strip_prefix(root.to_str().unwrap())
+                .unwrap()
+                .trim_start_matches('/')
+        })
+        .collect();
+    asked.sort_unstable();
+    assert_eq!(
+        asked,
+        [
+            "bin",
+            "packages/one",
+            "packages/shared.dart",
+            "pubspec.yaml"
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fix_of_a_pubspec_alone_leaves_the_dart_files_of_the_package_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_dir, root) = project();
+    let tools = tempfile::tempdir().unwrap();
+    let fake = tools.path().join("dart");
+    let log = tools.path().join("asked");
+    std::fs::write(
+        &fake,
+        format!("#!/bin/sh\necho \"$*\" >> '{}'\n", log.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let asked = |paths: &[&str]| {
+        if log.exists() {
+            std::fs::remove_file(&log).unwrap();
+        }
+        let args: Vec<&str> = ["lint", "--fix"]
+            .into_iter()
+            .chain(paths.iter().copied())
+            .collect();
+        drop(rasp(&root, &fake, &args));
+        std::fs::read_to_string(&log).unwrap()
+    };
+    let alone = asked(&["pubspec.yaml", "analysis_options.yaml"]);
+    assert!(
+        alone.contains("analyze") && !alone.contains("language-server"),
+        "{alone}"
+    );
+    let all = asked(&["."]);
+    assert_eq!(all.matches("language-server").count(), 1, "{all}");
+}
+
+#[test]
+fn a_pubspec_alone_asks_for_no_dart_sdk() {
+    let (_dir, root) = project();
+    let missing = root.join("no-such-folder");
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "pubspec.yaml"])
+        .current_dir(&root)
+        .env("PATH", &missing)
+        .env_remove("RASP_DART")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("Dart SDK"), "{stderr}");
+}
+
+#[test]
 fn lint_matches_dart_analyze() {
     let Some(dart) = official() else {
         return;

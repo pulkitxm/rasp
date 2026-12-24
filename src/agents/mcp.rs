@@ -441,18 +441,24 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let (root, config) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
-    let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?;
+    let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?.inside(&root);
     let files = engine::collect_files(&root, &paths, &config).map_err(|e| fail(&e))?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let mut changed = Vec::new();
+    let mut failed = Vec::new();
     let mut left = FIX_DIFF_BUDGET;
     for path in files {
         if cancelled.load(Ordering::Acquire) {
             return Err(ToolError(CANCELLED.to_owned()));
         }
         let rel = engine::relative(&root, &path);
-        let Some((before, after)) = engine::preview_fix(&path, &rel, &plan) else {
-            continue;
+        let (before, after) = match engine::preview_fix(&path, &rel, &plan) {
+            Ok(Some(fix)) => fix,
+            Ok(None) => continue,
+            Err(error) => {
+                failed.push(json!({ "path": rel, "reason": format!("{error:#}") }));
+                continue;
+            }
         };
         if !dry_run {
             crate::write::replace(&path, &after)
@@ -467,7 +473,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         changed.push(json!({ "path": rel, "diff": diff }));
     }
     let (changed, omitted) = limited(changed);
-    Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted }))
+    Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted, "failed": failed }))
 }
 
 fn tool_explain(args: &Value) -> ToolResult {

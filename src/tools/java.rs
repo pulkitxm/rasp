@@ -617,8 +617,10 @@ fn run_chunks(
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
 ) -> Result<Linted> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let probe = std::sync::OnceLock::new();
+    let works = || *probe.get_or_init(|| can_run(&run));
     let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
-        run_halves(tool, sources, &run)
+        run_halves(tool, sources, &run, &works)
     });
     let mut linted = Linted::default();
     for run in runs {
@@ -629,51 +631,98 @@ fn run_chunks(
     Ok(linted)
 }
 
+#[derive(Debug)]
+struct Crashed(String);
+
+impl std::fmt::Display for Crashed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "java crashed: {}", self.0)
+    }
+}
+
+impl std::error::Error for Crashed {}
+
+const ERRORS: &[&str] = &["java.lang.OutOfMemoryError", "java.lang.StackOverflowError"];
+const FATAL: &[&str] = &[
+    "A fatal error has been detected by the Java Runtime Environment",
+    "There is insufficient memory for the Java Runtime Environment",
+];
+
+fn crash(output: &Output, is_done: bool) -> Option<Crashed> {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stderr
+        .lines()
+        .find(|line| {
+            (!is_done && line.contains("Exception in thread"))
+                || ERRORS.iter().any(|error| line.contains(error))
+        })
+        .or_else(|| {
+            let mut lines = stderr.lines().chain(stdout.lines());
+            lines.find(|line| {
+                !is_done && line.starts_with('#') && FATAL.iter().any(|fatal| line.contains(fatal))
+            })
+        })
+        .map(|line| line.trim_start_matches(['#', ' ']).to_owned());
+    if line.is_none() && output.status.code().is_some() {
+        return None;
+    }
+    Some(Crashed(line.unwrap_or_else(|| super::reason(output))))
+}
+
+fn can_run(run: &impl Fn(&[String]) -> Result<Linted>) -> bool {
+    let probe = || -> Result<Linted> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Probe.java");
+        std::fs::write(&path, "class Probe {}\n")?;
+        run(&[path.to_string_lossy().into_owned()])
+    };
+    probe().is_ok()
+}
+
 fn run_halves(
     tool: &'static str,
     sources: &[String],
     run: &impl Fn(&[String]) -> Result<Linted>,
+    works: &impl Fn() -> bool,
 ) -> Result<Linted> {
-    let stopped = match run(sources) {
+    let (reason, size) = match run(sources) {
         Ok(linted) => return Ok(linted),
-        Err(error) => match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.to_string(),
-            Err(other) => other.downcast::<crate::child::Stopped>()?.to_string(),
-        },
+        Err(error) => {
+            let stopped = error.downcast_ref::<crate::child::Stopped>();
+            let crashed = error.downcast_ref::<Crashed>();
+            let ran_out_of_time = stopped.is_some_and(crate::child::Stopped::ran_out_of_time);
+            let reason = match (stopped, crashed) {
+                (Some(stopped), _) => stopped.to_string(),
+                (_, Some(crashed)) => crashed.to_string(),
+                _ => return Err(error),
+            };
+            if !works() {
+                return Err(error);
+            }
+            let size = if ran_out_of_time {
+                1
+            } else {
+                sources.len().div_ceil(2)
+            };
+            (reason, size)
+        }
     };
     let mut linted = Linted::default();
     if let [path] = sources {
         linted.failed.push(FileFailure {
             tool,
             path: path.clone(),
-            reason: stopped,
+            reason,
         });
         return Ok(linted);
     }
-    for half in sources.chunks(sources.len().div_ceil(2)) {
-        let half = run_halves(tool, half, run)?;
-        linted.found.extend(half.found);
-        linted.failed.extend(half.failed);
+    for part in sources.chunks(size) {
+        let part = run_halves(tool, part, run, works)?;
+        linted.found.extend(part.found);
+        linted.failed.extend(part.failed);
     }
     Ok(linted)
-}
-
-#[derive(Debug)]
-struct Crashed(&'static str);
-
-impl std::fmt::Display for Crashed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "java ran into {}", self.0)
-    }
-}
-
-impl std::error::Error for Crashed {}
-
-fn crashed(stderr: &str) -> Option<Crashed> {
-    ["java.lang.StackOverflowError", "java.lang.OutOfMemoryError"]
-        .into_iter()
-        .find(|error| stderr.contains(error))
-        .map(Crashed)
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
@@ -774,14 +823,16 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
         .lines()
         .rev()
         .filter(|line| line.starts_with("Caused by: "))
-        .find_map(|line| line.split_once("Exception: "))
-        .map_or_else(
-            || {
-                crashed(stderr)
-                    .map_or_else(|| "it could not be parsed".to_owned(), |c| c.to_string())
-            },
-            |(_, reason)| reason.trim().to_owned(),
-        );
+        .find_map(|line| {
+            line.split_once("Exception: ")
+                .or_else(|| line.split_once("Error: "))
+        })
+        .map(|(_, reason)| reason.trim().to_owned())
+        .or_else(|| {
+            let error = ERRORS.iter().find(|error| stderr.contains(**error))?;
+            Some(format!("java ran into {error}"))
+        })
+        .unwrap_or_else(|| "it could not be parsed".to_owned());
     Some(Unparsable { index, reason })
 }
 
@@ -849,13 +900,13 @@ fn checkstyle_until_stopped(
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
-    let finished = matched || stdout.contains("Audit done.");
+    let is_done = stdout.contains("Audit done.");
     if stopped.is_none()
-        && let Some(crash) = crashed(&stderr)
+        && let Some(crashed) = crash(&output, is_done)
     {
-        return Err(crash.into());
+        return Err(crashed.into());
     }
-    if stopped.is_none() && (!finished || stderr.contains("CheckstyleException")) {
+    if stopped.is_none() && (!(matched || is_done) || stderr.contains("CheckstyleException")) {
         bail!("checkstyle failed: {}", super::reason(&output));
     }
     Ok((found, stopped))
@@ -889,22 +940,21 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         root,
         crate::child::Limits::per_batch(sources.len()),
     )?;
-    let crash = crashed(&String::from_utf8_lossy(&output.stderr));
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        if let Some(crash) = crash {
-            return Err(crash.into());
+        if let Some(crashed) = crash(&output, false) {
+            return Err(crashed.into());
         }
         bail!("pmd failed: {}", super::reason(&output));
     };
-    if report.processing_errors.is_empty()
-        && let Some(crash) = crash
-    {
-        return Err(crash.into());
-    }
-    let mut found = Vec::new();
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);
     }
+    if !matches!(output.status.code(), Some(0 | 4 | 5))
+        && let Some(crashed) = crash(&output, false)
+    {
+        return Err(crashed.into());
+    }
+    let mut found = Vec::new();
     for file in report.files {
         let path = crate::engine::relative(root, &root.join(&file.filename));
         for violation in file.violations {
