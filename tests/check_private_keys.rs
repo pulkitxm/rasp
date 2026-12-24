@@ -935,7 +935,7 @@ fn a_short_key_apart_from_its_header_counts_its_last_line() {
         .chars()
         .take(64)
         .collect();
-    for width in [24, 32, 40, 48] {
+    for width in [20, 24, 32, 40, 48, 60] {
         std::fs::write(
             dir.path().join(format!("w{width}.js")),
             format!(
@@ -947,7 +947,7 @@ fn a_short_key_apart_from_its_header_counts_its_last_line() {
         .unwrap();
     }
     let report = check(dir.path(), "compact");
-    for width in [24, 32, 40, 48] {
+    for width in [20, 24, 32, 40, 48, 60] {
         assert!(report.contains(&format!("w{width}.js:")), "{report}");
     }
 }
@@ -962,6 +962,47 @@ fn a_key_start_filled_up_with_one_letter_is_no_secret() {
                 "const key = 'MIIEowIBAAKCAQEA{}';\nuse({});\n",
                 letter.repeat(60),
                 template("")
+            ),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
+}
+
+#[test]
+fn a_key_that_spells_out_its_curve_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let curve = "MIIBeQIBADCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZIzj0BAQIhAP";
+    std::fs::write(
+        dir.path().join("a.js"),
+        format!(
+            "const key = '{curve}////8{}////{}';\nuse({});\n",
+            "A".repeat(24),
+            short_key(),
+            template("")
+        ),
+    )
+    .unwrap();
+    let report = check(dir.path(), "compact");
+    assert!(report.contains("a.js:1:14:"), "{report}");
+}
+
+#[test]
+fn public_text_between_the_two_markers_is_no_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let random = short_key();
+    let filler = "run(one, two);\n".repeat(40);
+    for (file, text) in [
+        ("token.js", format!("eyJ{random}")),
+        ("public.js", format!("MIIBIjANBgkqhkiG9w0BAQEF{random}")),
+        ("ssh.js", format!("AAAAC3NzaC1lZDI1NTE5AAAAI{random}")),
+    ] {
+        std::fs::write(
+            dir.path().join(file),
+            format!(
+                "const start = '{}';\n{filler}use('{text}');\n{filler}const end = '-----END PRIVATE KEY-----';\n",
+                header("")
             ),
         )
         .unwrap();

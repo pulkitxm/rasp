@@ -54,6 +54,8 @@ const READ: usize = 8192;
 const SHORTEST_KEY: usize = 60;
 const LONG_RUN_CHARS: usize = 40;
 const FILLED: usize = 16;
+const FILLED_FROM_START: usize = 64;
+const PUBLIC_STARTS: [&str; 2] = ["AAAA", "MIIBIjAN"];
 const LONG_PIECE: usize = 16;
 const LONG_PIECES: usize = 48;
 const EVEN_PIECES: usize = 44;
@@ -62,10 +64,10 @@ const FIRST_GAP: usize = 300;
 const GAP: usize = 80;
 const WEB_TOKEN_START: &str = "eyJ";
 const SHORT_KEY_START: &str = "MC4CAQAw";
+const SHORT_KEY_STARTS: [&str; 3] = [SHORT_KEY_START, "MDQCAQAw", "MFQCAQAw"];
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
 const DETACHED_PARTS: [&str; 4] = ["MI", "CAQ", "KoZI", "b3Blbn"];
-const SHORTEST_DETACHED: usize = 64;
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
 
 struct Block<'a> {
@@ -96,8 +98,11 @@ struct Detached {
     is_whole: bool,
 }
 
-fn is_filled_up(text: &str) -> bool {
-    text.as_bytes().windows(FILLED).any(|run| {
+fn is_filled_up(key: &str) -> bool {
+    let start = key
+        .get(..key.floor_char_boundary(FILLED_FROM_START))
+        .unwrap_or(key);
+    start.as_bytes().windows(FILLED).any(|run| {
         run.iter()
             .all(|char| char.is_ascii_alphanumeric() && run.first() == Some(char))
     })
@@ -131,7 +136,11 @@ fn length_in_even_lines(text: &str) -> usize {
             reach = place.end + GAP;
             length += line.len();
             last = line;
-        } else if line.len() < start.len() && start.starts_with(SHORT_KEY_START) {
+        } else if line.len() < start.len()
+            && SHORT_KEY_STARTS
+                .iter()
+                .any(|short| start.starts_with(short))
+        {
             return length + line.len();
         }
     }
@@ -149,7 +158,7 @@ fn detached(text: &str) -> impl Iterator<Item = Detached> {
         .filter_map(|found| {
             let (key, shortest) = found
                 .get(1)
-                .map(|key| (key, SHORTEST_DETACHED))
+                .map(|key| (key, SHORTEST_KEY))
                 .or_else(|| Some((found.get(2)?, SHORTEST_DETACHED_OPENSSH)))?;
             let line = key.as_str().lines().next()?;
             Some(Detached {
@@ -300,7 +309,10 @@ fn is_key_piece(piece: &str) -> bool {
 fn holds_a_long_run(body: &str) -> bool {
     LONG_RUN.as_ref().is_some_and(|run| {
         run.find_iter(body)
-            .any(|run| is_random(run.as_str(), LONG_RUN_CHARS))
+            .map(|run| run.as_str())
+            .take_while(|run| !run.starts_with(WEB_TOKEN_START))
+            .filter(|run| !PUBLIC_STARTS.iter().any(|start| run.starts_with(start)))
+            .any(|run| is_random(run, LONG_RUN_CHARS))
     })
 }
 
