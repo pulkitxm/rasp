@@ -9,16 +9,20 @@ const JOINED: &str =
     "a backslash above an empty line would join two statements, remove the backslash";
 
 pub fn accepted(source: &str) -> Result<(), &'static str> {
-    if comments_behind(source, b"*", follows_an_opener) && comments_a_starred_parameter(source) {
+    accepts(source, &Commented::find(source))
+}
+
+fn accepts(source: &str, commented: &Commented) -> Result<(), &'static str> {
+    if commented.star && comments_a_starred_parameter(source) {
         return Err("a comment behind the star of a type parameter, move it above the definition");
     }
-    if may_comment_a_conversion(source.as_bytes()) && comments_a_conversion(source) {
+    if commented.conversion && comments_a_conversion(source) {
         return Err(
             "a comment beside a conversion with `=` or a format in an f-string field, move it out of the text",
         );
     }
-    if switches_off(source)
-        && continues_into_a_blank_line(source)
+    if continues_into_a_blank_line(source)
+        && switches_off(source)
         && continues_code_into_a_blank_line(source)
     {
         return Err(JOINED);
@@ -39,13 +43,39 @@ fn continues_code_into_a_blank_line(source: &str) -> bool {
     })
 }
 
-fn comments_behind(code: &str, word: &[u8], is_opened_by: impl Fn(&[u8]) -> bool) -> bool {
-    let code = code.as_bytes();
-    memchr::memchr_iter(b'#', code).any(|at| {
-        code.get(..at)
-            .and_then(|before| without_line_ends(before).strip_suffix(word))
-            .is_some_and(&is_opened_by)
-    })
+#[derive(Default)]
+struct Commented {
+    star: bool,
+    conversion: bool,
+    loop_target: bool,
+    awaited: bool,
+    switched: bool,
+}
+
+impl Commented {
+    fn find(code: &str) -> Self {
+        let code = code.as_bytes();
+        let mut found = Self::default();
+        let mut line_end = 0;
+        for at in memchr::memchr_iter(b'#', code) {
+            let comment = code.get(at + 1..).unwrap_or_default();
+            found.switched |= comment.trim_ascii_start().starts_with(b"fmt:");
+            if at >= line_end {
+                let rest = code.get(at..).unwrap_or_default();
+                line_end = at + memchr::memchr(b'\n', rest).unwrap_or(rest.len());
+                let below = code.get(line_end..).unwrap_or_default();
+                found.conversion |= below.trim_ascii_start().starts_with(b"!");
+            }
+            match without_line_ends(code.get(..at).unwrap_or_default()) {
+                [before @ .., b'*'] => found.star |= follows_an_opener(before),
+                [.., b'!', b'r' | b's' | b'a'] => found.conversion = true,
+                [before @ .., b'f', b'o', b'r'] => found.loop_target |= starts_a_loop(before),
+                [.., b'a', b'w', b'a', b'i', b't'] => found.awaited = true,
+                _ => {}
+            }
+        }
+        found
+    }
 }
 
 fn without_line_ends(mut code: &[u8]) -> &[u8] {
@@ -70,23 +100,6 @@ fn switches_off(code: &str) -> bool {
     memchr::memmem::find_iter(code.as_bytes(), b"fmt:").any(|at| {
         let rest = code.get(at + 4..).unwrap_or_default();
         rest.trim_start().starts_with("off")
-    })
-}
-
-fn may_comment_a_conversion(source: &[u8]) -> bool {
-    let marks: [&[u8]; 3] = [b"!r", b"!s", b"!a"];
-    let mut line_end = 0;
-    memchr::memchr_iter(b'#', source).any(|at| {
-        if at >= line_end {
-            let rest = source.get(at..).unwrap_or_default();
-            line_end = at + memchr::memchr(b'\n', rest).unwrap_or(rest.len());
-        }
-        let before = source.get(..at).unwrap_or_default().trim_ascii_end();
-        let below = source.get(line_end..).unwrap_or_default();
-        let below = below.trim_ascii_start();
-        marks
-            .iter()
-            .any(|mark| before.ends_with(mark) || below.starts_with(mark))
     })
 }
 
@@ -148,16 +161,21 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     if continues_into_a_blank_line(source) && statements(source) != statements(&output) {
         return Err(JOINED);
     }
-    if comments_behind(&output, b"for", starts_a_loop) && statements(&output).is_none() {
+    let commented = Commented::find(&output);
+    if commented.loop_target && statements(&output).is_none() {
         return Err(
             "a comment behind the opening bracket of a loop target, move it above the loop",
         );
     }
-    if comments_behind(&output, b"await", |_| true) && statements(&output).is_none() {
+    if commented.awaited && statements(&output).is_none() {
         return Err("a comment between await and its value, move it above the statement");
     }
-    let output = with_source_gaps(source, output);
-    accepted(&output)?;
+    let output = if commented.switched {
+        with_source_gaps(source, output)
+    } else {
+        output
+    };
+    accepts(&output, &commented)?;
     Ok(output)
 }
 
@@ -217,9 +235,6 @@ fn comment_only_gaps(lines: &[&str]) -> Vec<Range<usize>> {
 }
 
 fn with_source_gaps(source: &str, output: String) -> String {
-    if !switches_off(&output) {
-        return output;
-    }
     let written: Vec<&str> = source.lines().collect();
     let mut printed: Vec<&str> = output.split_inclusive('\n').collect();
     let (before, after) = (comment_only_gaps(&written), comment_only_gaps(&printed));

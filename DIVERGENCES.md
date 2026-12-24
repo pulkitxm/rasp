@@ -2289,7 +2289,7 @@ shfmt 3.15.0 prints `cat << -E` as `cat <<-E`. The shell then looks for the end 
 
 ## Protocol Buffers: a file with an unfinished field stays as written
 
-buf 1.76.0 accepts a field without a number, such as `D =`, and prints it without the `=`. rasp reports the file and leaves it as it is.
+buf 1.76.0 accepts a field without a number, such as `D =`, and prints it without the `=`. It also drops a `+` or `-` that stands alone. rasp reports the file and leaves it as it is.
 
 ## Markdown: brackets with two spaces do not become a task box
 
