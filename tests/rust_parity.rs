@@ -1727,6 +1727,108 @@ fn lint_fix_says_why_it_could_not_save_a_file() {
 }
 
 #[test]
+fn lint_fix_leaves_a_file_that_two_workspaces_hold_alone() {
+    if cargo().is_none() {
+        return;
+    }
+    let shared = "pub fn f(x: Option<u8>, b: bool) -> u8 {\n    if let Some(a) = x {\n        if b {\n            return a;\n        }\n    }\n    0\n}\n";
+    let manifest = |name: &str, edition: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n")
+    };
+    let (new, old) = (manifest("new", "2024"), manifest("old", "2021"));
+    let (_dir, root) = project_with(
+        "editions",
+        &[
+            ("new/Cargo.toml", &new),
+            ("new/src/lib.rs", "pub mod own;\npub mod x;\n"),
+            ("new/src/own.rs", UNTIDY),
+            ("new/src/x.rs", shared),
+            ("old/Cargo.toml", &old),
+            (
+                "old/src/lib.rs",
+                "#[path = \"../../new/src/x.rs\"]\npub mod x;\n",
+            ),
+        ],
+    );
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("new/src/x.rs"), shared, "{output:?}");
+    assert_ne!(read("new/src/own.rs"), UNTIDY, "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("clippy/collapsible_if"), "{stdout}");
+}
+
+#[test]
+fn lint_fixes_a_file_that_only_the_virtual_workspace_holds() {
+    if cargo().is_none() {
+        return;
+    }
+    let member = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let (a, b) = (member("a"), member("b"));
+    let held = "#[path = \"../../../shared/x.rs\"]\npub mod x;\n";
+    let (_dir, root) = project_with(
+        "shared",
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n",
+            ),
+            ("crates/a/Cargo.toml", &a),
+            ("crates/a/src/lib.rs", held),
+            ("crates/b/Cargo.toml", &b),
+            ("crates/b/src/lib.rs", held),
+            ("shared/x.rs", UNTIDY),
+        ],
+    );
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let after = std::fs::read_to_string(root.join("shared/x.rs")).unwrap();
+    assert_ne!(after, UNTIDY, "{output:?}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_shows_and_fixes_what_clippy_finds_behind_a_link() {
+    use std::os::unix::fs::symlink;
+    if cargo().is_none() {
+        return;
+    }
+    let (_dir, root) = project_with(
+        "links",
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n",
+            ),
+            (
+                "real/a/Cargo.toml",
+                "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("real/a/src/lib.rs", "pub mod file;\npub mod folder;\n"),
+            ("other/file.rs", UNTIDY),
+            ("other/folder/mod.rs", UNTIDY),
+        ],
+    );
+    std::fs::create_dir_all(root.join("crates")).unwrap();
+    symlink("../real/a", root.join("crates/a")).unwrap();
+    symlink("../../../other/file.rs", root.join("real/a/src/file.rs")).unwrap();
+    symlink("../../../other/folder", root.join("real/a/src/folder")).unwrap();
+    let output = rasp(&root, &["lint", "--no-cache", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for rel in ["other/file.rs", "other/folder/mod.rs"] {
+        assert!(stdout.contains(rel), "{rel}: {stdout}");
+    }
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    for rel in ["other/file.rs", "other/folder/mod.rs"] {
+        let after = std::fs::read_to_string(root.join(rel)).unwrap();
+        assert_ne!(after, UNTIDY, "{rel}: {output:?}");
+    }
+    assert!(root.join("real/a/src/file.rs").is_symlink());
+}
+
+#[test]
 fn lint_fix_leaves_a_file_of_another_crate_alone() {
     let Some(_) = cargo() else {
         return;

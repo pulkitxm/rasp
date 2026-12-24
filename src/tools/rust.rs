@@ -638,7 +638,11 @@ fn told_path(root: &Path, workspace: &Path, name: &str) -> String {
     if plain != path && canonical(&plain) != canonical(&path) {
         plain = path;
     }
-    crate::engine::relative(root, &plain)
+    let real = canonical(&plain);
+    let shown = real
+        .strip_prefix(canonical(root))
+        .map_or(plain, |inside| root.join(inside));
+    crate::engine::relative(root, &shown)
 }
 
 type Broken = Vec<(PathBuf, anyhow::Error)>;
@@ -1109,12 +1113,17 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
         }
     }
     let mut fixed = BTreeSet::new();
-    for workspace in workspaces(&cargo, files).0 {
+    let workspaces = workspaces(&cargo, files).0;
+    let shared = held_by_several(&workspaces);
+    for workspace in workspaces {
         let own: Vec<PathBuf> = workspace
             .packages
             .iter()
-            .filter_map(|package| by_manifest.remove(&canonical(&package.manifest_path)))
+            .map(|package| package.manifest_path.clone())
+            .chain([workspace.root.join("Cargo.toml")])
+            .filter_map(|manifest| by_manifest.remove(&canonical(&manifest)))
             .flatten()
+            .filter(|file| !shared.contains(&canonical(file)))
             .collect();
         if own.is_empty() {
             continue;
@@ -1136,6 +1145,25 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     }
     result.files = fixed.len();
     result
+}
+
+fn held_by_several(workspaces: &[Workspace]) -> BTreeSet<PathBuf> {
+    let mut shared = BTreeSet::new();
+    if workspaces.len() < 2 {
+        return shared;
+    }
+    let mut held = BTreeSet::new();
+    for workspace in workspaces {
+        let own: BTreeSet<PathBuf> = workspace
+            .packages
+            .iter()
+            .flat_map(|package| &package.targets)
+            .flat_map(|target| super::rust_modules::may_hold(&target.src_path))
+            .collect();
+        shared.extend(held.intersection(&own).cloned());
+        held.extend(own);
+    }
+    shared
 }
 
 fn fix_workspace(
