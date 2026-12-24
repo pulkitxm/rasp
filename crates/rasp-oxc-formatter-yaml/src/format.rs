@@ -142,9 +142,17 @@ fn parse_root<'a>(
                 && start > 0
                 && !on_marker_line
         });
-    if let Some(node) = moved {
+    // Without any content, a U+FEFF on a later line would be dropped
+    let alone = || {
+        let has_content = root.children.iter().any(|document| document.body.content.is_some());
+        source.match_indices('\u{feff}').map(|(at, _)| at as u32).find(|&at| {
+            !has_content
+                && !root.comments.iter().any(|note| note.span.start <= at && at < note.span.end)
+        })
+    };
+    if let Some(start) = moved.map(|node| node.span.start).or_else(alone) {
         let mut err = OxcDiagnostic::error("a byte order mark starts this text, remove it")
-            .with_label(to_span(node.span));
+            .with_label(oxc_span::Span::empty(start));
         oxc_formatter_core::restore_crlf_labels(&mut err.labels, source_text);
         return Err(err);
     }

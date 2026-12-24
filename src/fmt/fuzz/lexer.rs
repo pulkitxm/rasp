@@ -163,7 +163,7 @@ fn block(rest: &str, open: &str, close: &str, nested: bool) -> Option<usize> {
     let mut at = open.len();
     loop {
         let end = at + rest[at..].find(close)?;
-        if nested && let Some(inner) = rest[at..end].find(open) {
+        if nested && let Some(inner) = rest[at..].find(open).filter(|inner| at + inner < end) {
             depth += 1;
             at += inner + open.len();
             continue;

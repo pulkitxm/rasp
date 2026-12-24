@@ -176,6 +176,9 @@ fn comments_a_conversion(source: &str) -> bool {
 }
 
 pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
+    if output == source {
+        return Ok(output);
+    }
     if continues_into_a_blank_line(source) && statements(source) != statements(&output) {
         return Err(JOINED);
     }

@@ -792,7 +792,9 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
 pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
     let count = |text: &str, wanted: &str| {
         let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
-        words.filter(|word| *word == wanted).count()
+        words
+            .filter(|word| word.trim_start_matches("file") == wanted)
+            .count()
     };
     for word in ["private", "public", "static"] {
         if count(after, word) < count(before, word) {
@@ -800,7 +802,9 @@ pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
         }
     }
     compare(before, after, |text| {
-        let tokens = lex(&with_sorted_imports(text), &SWIFT)?;
+        let text = text.replace("import\n", "import ");
+        let text = with_sorted_imports(&text).replace("fileprivate", "private");
+        let tokens = lex(&text, &SWIFT)?;
         let mut units = code(&tokens, |token| {
             without(
                 &[";", ",", "(", ")", "-", ">", "Void", "let", "var", "case"],
@@ -1044,8 +1048,13 @@ pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
             .rev()
         {
             let mut body = comment.body.clone();
-            for tag in ["<p>", "</p>", "<P>", "</P>", "<p<"] {
-                body = body.replace(tag, " ");
+            for (at, _) in comment.body.match_indices('<').rev() {
+                let tag = comment.body[at + 1..].trim_start_matches('/');
+                let behind = tag.strip_prefix(['p', 'P']).map(str::trim_start);
+                if behind.is_some_and(|behind| behind.starts_with(['>', '<'])) {
+                    let name = at + comment.body[at..].find(['p', 'P']).unwrap_or_default();
+                    body.replace_range(name..=name, " ");
+                }
             }
             text.replace_range(comment.start..comment.end, &body);
         }
@@ -1978,6 +1987,9 @@ fn the_other_tool_checks_find_what_changes_the_code() {
         (java, "import\tn.e;class e/**/{}", "class e /**/ {}\n"),
         (swift, "import A\nimport A", "import A\n"),
         (rust, "a. 0 .1 .b..4", "a.0.1.b..4"),
+        (java, "/** <p >a</P\t> */", "/** a */"),
+        (swift, "fileprivate let e", "private let e"),
+        (swift, "1/*/*/ */ *//\nt", "1 /*/*/ */ */ / t"),
         (
             rust,
             "#[derive(d)]#[derive(e)]struct e{}",

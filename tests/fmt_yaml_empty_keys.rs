@@ -116,6 +116,7 @@ fn a_second_byte_order_mark_stays() {
             ("\u{feff}a:   b\n", "\u{feff}a: b\n"),
             (" \u{feff}-\n b\n", "--- \u{feff}-\nb\n"),
             ("---  \u{feff}\n", "--- \u{feff}\n"),
+            (" --- \u{2028}\n", " --- \u{2028}\n"),
             ("a: |\n    \u{feff}b\n", "a: |\n  \u{feff}b\n"),
             ("a:  b\n---\n\u{feff}c: d\n", "a: b\n---\n\u{feff}c: d\n"),
         ],
@@ -125,6 +126,8 @@ fn a_second_byte_order_mark_stays() {
         " \u{feff}a:  b\n",
         "---\n \u{feff}a:  b\n",
         "# c\n \u{feff}-\n b\n",
+        "\r\u{feff}",
+        "# c\n\u{feff}\n",
     ] {
         let (output, written) = fmt(folder.path(), "a.yaml", source);
         assert!(!output.status.success(), "{source:?}\n{output:?}");
