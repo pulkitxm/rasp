@@ -483,15 +483,25 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         };
         for (file, cause) in unread {
             let needed = crate::engine::relative(root, &dir.join(&cause));
-            let error = annotations.iter().find(|found| found.path == cause);
-            if let Some(error) = error.filter(|_| !wanted.contains(&needed)) {
-                linted.failed.push(failure(
-                    crate::engine::relative(root, &dir.join(file)),
-                    format!(
-                        "it needs {needed}, which has an error in line {}: {}",
-                        error.start_line, error.message
-                    ),
-                ));
+            let errors = annotations
+                .iter()
+                .filter(|found| found.path == cause && found.kind == "COMPILE");
+            let excused =
+                *build_adds_imports && errors.clone().all(|error| error.message == NO_IMPORT);
+            let Some(error) = errors.min_by_key(|error| error.message == NO_IMPORT) else {
+                continue;
+            };
+            if excused || !wanted.contains(&needed) {
+                linted.failed.push(FileFailure {
+                    excused,
+                    ..failure(
+                        crate::engine::relative(root, &dir.join(file)),
+                        format!(
+                            "it needs {needed}, which has an error in line {}: {}",
+                            error.start_line, error.message
+                        ),
+                    )
+                });
             }
         }
     }

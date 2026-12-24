@@ -63,3 +63,13 @@ fn the_report_of_a_fix_counts_the_files_it_changed() {
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(!text.contains("fixed"), "{text}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_fixed_file_with_a_link_to_it_counts_once() {
+    let dir = project(&[("a.py", "import os\n")]);
+    std::os::unix::fs::symlink("a.py", dir.path().join("link.py")).unwrap();
+    let output = lint(dir.path(), &["--fix", "--output-format", "json"]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["summary"]["filesFixed"], 1, "{report}");
+}

@@ -34,7 +34,7 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -1047,7 +1047,9 @@ pub(crate) fn changed_since(before: &HashMap<PathBuf, u128>) -> usize {
     before
         .iter()
         .filter(|(file, digest)| now.get(*file) != Some(*digest))
-        .count()
+        .map(|(file, _)| std::fs::canonicalize(file).unwrap_or_else(|_| file.clone()))
+        .collect::<HashSet<_>>()
+        .len()
 }
 
 fn write_fixes(

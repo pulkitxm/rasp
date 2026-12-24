@@ -86,3 +86,38 @@ fn a_file_that_the_buf_config_leaves_out_stays_out() {
     assert_eq!(found, ["x/broken.proto buf/COMPILE"]);
     assert!(failed.is_empty(), "{failed:?}");
 }
+
+#[test]
+fn an_import_that_the_build_adds_fails_no_file_that_needs_it() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    for name in ["shop", "web"] {
+        std::fs::create_dir_all(root.join("src/main/proto").join(name)).unwrap();
+    }
+    std::fs::write(root.join("build.gradle"), "").unwrap();
+    std::fs::write(
+        root.join("src/main/proto/shop/cart.proto"),
+        "syntax = \"proto3\";\npackage shop;\nimport \"google/api/annotations.proto\";\nmessage Cart { string id = 1; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/main/proto/web/page.proto"),
+        "syntax = \"proto3\";\npackage web;\nimport \"shop/cart.proto\";\nmessage Page { shop.Cart cart = 1; }\n",
+    )
+    .unwrap();
+    for folder in [".", "src/main/proto/web"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", folder])
+            .env("RASP_CACHE_DIR", root.join("cache"))
+            .current_dir(root)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{folder}: {text}");
+        assert!(
+            text.replace('\\', "/")
+                .contains("could not lint src/main/proto/web/page.proto"),
+            "{folder}: {text}"
+        );
+    }
+}
