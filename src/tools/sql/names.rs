@@ -3,7 +3,6 @@ use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::lexer::{Kind, Lexer, NESTED_TYPES, Syntax, Token};
-use super::withheld::folds_names;
 
 const BEFORE_A_NAME: &[&str] = &[
     "and",
@@ -122,8 +121,7 @@ struct Waiting<'a> {
 }
 
 impl<'a> Names<'a> {
-    pub(super) fn new(dialect: &Dialect) -> Self {
-        let counts_case = !folds_names(dialect.name());
+    pub(super) fn new(dialect: &Dialect, counts_case: bool) -> Self {
         let set = |name| {
             if counts_case {
                 dialect.sets(name)
@@ -250,7 +248,7 @@ fn ends_a_name(next: Option<Token<'_>>) -> bool {
 }
 
 pub(super) fn of(text: &str, dialect: &Dialect, syntax: Syntax) -> HashSet<usize> {
-    let mut names = Names::new(dialect);
+    let mut names = Names::new(dialect, true);
     let mut found = HashSet::new();
     let tokens = Lexer::new(text, syntax).filter(|token| token.kind != Kind::Comment);
     for token in tokens.map(Some).chain([None]) {
