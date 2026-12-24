@@ -1286,16 +1286,17 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let mut canonical = crate::canonical::Canonical::default();
     let vendored = setup.tree.home(&setup.root)?.config.files.vendored;
     let mut folders = Folders::below(&setup.root);
-    let mut nested = targets.iter().any(|target| {
-        let target = canonical.path(target).unwrap_or_else(|_| target.clone());
-        !target.starts_with(&setup.root)
-            || folders.nests(&target) && config::has_file(&target)
-            || folders.hold_a_config_above(&target)
-    });
+    let mut nested = !resolve
+        && targets.iter().any(|target| {
+            let target = canonical.path(target).unwrap_or_else(|_| target.clone());
+            !target.starts_with(&setup.root)
+                || folders.nests(&target) && config::has_file(&target)
+                || folders.hold_a_config_above(&target)
+        });
     for path in tools::walk_lintable(&targets, vendored) {
         nested = nested
             || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
-            || python::is_python(&path) && folders.hold_a_config_above(&path);
+            || !resolve && python::is_python(&path) && folders.hold_a_config_above(&path);
         let linted = tools::linter(&path).is_some();
         let lintable = linted
             || (python && python::is_python(&path))
@@ -1308,6 +1309,8 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         } else {
             path
         };
+        nested = nested
+            || resolve && (folders.hold_a_config_above(&path) || !path.starts_with(&setup.root));
         if only
             .as_ref()
             .is_none_or(|selected| selected.contains(&path))
