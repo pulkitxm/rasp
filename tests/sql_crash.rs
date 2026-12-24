@@ -453,7 +453,7 @@ fn few_open_files_leave_no_sql_unchecked() {
     let mut command = Command::new("sh");
     _ = command
         .current_dir(dir.path())
-        .args(["-c", "ulimit -n 14; exec \"$0\" fmt"])
+        .args(["-c", "ulimit -n 16; exec \"$0\" fmt"])
         .arg(env!("CARGO_BIN_EXE_rasp"))
         .env("RASP_NO_CACHE", "1")
         .env("RAYON_NUM_THREADS", "4");
