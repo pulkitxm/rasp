@@ -101,13 +101,14 @@ for name in $names; do
   Quote.java:*) fail "$name" "LexException: Lexical error in file '$name' at line 2, column 7: 10, after : is a preview feature of JDK 21, you" ;;
   Stop.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Stop.java:*) echo "no such level" >&2; exit 1 ;;
-  Deep.java:*) crash=1 ;;
+  Deep.java:*) crash=java.lang.StackOverflowError ;;
   Killed.java:*) kill -9 $$ ;;
+  Gone.java:*) crash="java.lang.NoClassDefFoundError: java/sql/Date" ;;
   Slow.java:*) sleep 30 ;;
   Wait.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Wait.java:*) sleep 30 ;;
   Late.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
-  Late.java:*) crash=1 ;;
+  Late.java:*) crash=java.lang.StackOverflowError ;;
   Rules.java:*) fail "$name" "IllegalStateException: a rule broke"; fail "$name" "IllegalStateException: a rule broke" ;;
   Loop.java:newest) fail "$name" "$at Since Java 1.5, 'enum' is reserved and cannot be used as an identifier" ;;
   Loop.java:*) fail "$name" "ParseException: Parse exception in file '$name' at line 9, column 9: Foreach loops are a feature of Java 1.5, you should select your language version accordingly" ;;
@@ -119,7 +120,7 @@ for name in $names; do
 done
 if [ -n "$crash" ]; then
   files=
-  echo "Exception in thread main java.lang.StackOverflowError" >&2
+  echo "Exception in thread \"main\" $crash" >&2
 fi
 printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files" "$errors"
 "#;
@@ -241,6 +242,22 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
             ["pmd could not lint Killed.java: java ran into a signal that ended it early"]
         );
         assert_eq!(run.report["summary"]["complete"], false);
+    }
+
+    #[test]
+    fn any_error_that_ends_pmd_leaves_out_only_its_own_file() {
+        let (run, _) = scripted(&["A.java", "Bad.java", "Gone.java", "Z.java"]);
+        assert_eq!(seen(&run, "A.java"), ["Seen at newest"]);
+        assert_eq!(seen(&run, "Z.java"), ["Seen at newest"]);
+        assert_eq!(
+            run.unchecked(),
+            [
+                "pmd could not lint Bad.java: 2:7: Encountered <EOF>.",
+                "pmd could not lint Gone.java: java ran into java.lang.NoClassDefFoundError: java/sql/Date",
+            ]
+        );
+        assert_eq!(run.report["summary"]["complete"], false);
+        assert_ne!(run.code, Some(0), "{}", run.stderr);
     }
 
     #[test]

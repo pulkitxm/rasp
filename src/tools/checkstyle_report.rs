@@ -17,6 +17,7 @@ pub(crate) struct Violation {
     pub(crate) error: bool,
     pub(crate) message: String,
     pub(crate) rule: String,
+    pub(crate) unfinished: bool,
 }
 
 pub(crate) fn read(xml: &str) -> Report {
@@ -42,18 +43,44 @@ fn violation(file: &str, element: &str) -> Violation {
         error: false,
         message: String::new(),
         rule: String::new(),
+        unfinished: false,
     };
+    let mut text = String::new();
     for (_, [name, value]) in ATTRIBUTE.captures_iter(element).map(|part| part.extract()) {
         match name {
             "line" => found.line = value.parse().unwrap_or(1),
             "column" => found.column = value.parse().unwrap_or(1),
             "severity" => found.error = value == "error",
-            "message" => found.message = one_line(&plain(value)),
-            "source" => found.rule = rule(&plain(value)),
+            "message" => text = plain(value),
+            "source" => {
+                let source = plain(value);
+                found.rule = rule(&source);
+                found.unfinished = UNFINISHED.contains(&source.as_str());
+            }
             _ => {}
         }
     }
+    found.message = if found.unfinished {
+        let first = text.lines().next().unwrap_or_default();
+        cause(&text).unwrap_or(first).to_owned()
+    } else {
+        one_line(&text)
+    };
     found
+}
+
+const UNFINISHED: [&str; 2] = [
+    "com.puppycrawl.tools.checkstyle.Checker",
+    "com.puppycrawl.tools.checkstyle.TreeWalker",
+];
+
+pub(crate) fn cause(trace: &str) -> Option<&str> {
+    trace
+        .lines()
+        .rev()
+        .filter(|line| line.starts_with("Caused by: "))
+        .find_map(|line| line.split_once("Exception: "))
+        .map(|(_, reason)| reason.trim())
 }
 
 fn rule(source: &str) -> String {
@@ -130,6 +157,7 @@ mod tests {
                     error: true,
                     message: "Do <b>".to_owned(),
                     rule: "no-to.do #1".to_owned(),
+                    unfinished: false,
                 },
                 Violation {
                     file,
@@ -138,6 +166,7 @@ mod tests {
                     error: false,
                     message: String::new(),
                     rule: "EmptyStatement".to_owned(),
+                    unfinished: false,
                 },
             ],
             finished: true,
@@ -161,6 +190,35 @@ mod tests {
             ("#x41; #xzz; &unknown;", "#x41; #xzz; &unknown;"),
         ] {
             assert_eq!(message(xml), want, "{xml}");
+        }
+    }
+
+    #[test]
+    fn a_finding_about_a_file_that_was_not_finished_says_why_in_one_line() {
+        let trace = "Got an exception - a.CheckstyleException: IllegalStateException occurred while parsing file A.java.&#10;#x9;at a.B.c(B.java:1)&#10;Caused by: java.lang.IllegalStateException: 2:0: mismatched input&#10;#x9;at a.B.c(B.java:1)&#10;Caused by: org.antlr.v4.runtime.InputMismatchException&#10;";
+        let thrown = "Got an exception - java.lang.IllegalStateException: odd&#10;#x9;at a.B.c(B.java:1)&#10;";
+        for (source, text, unfinished, want) in [
+            ("Checker", trace, true, "2:0: mismatched input"),
+            (
+                "Checker",
+                thrown,
+                true,
+                "Got an exception - java.lang.IllegalStateException: odd",
+            ),
+            (
+                "TreeWalker",
+                "Java modules are skipped",
+                true,
+                "Java modules are skipped",
+            ),
+            ("checks.regexp.RegexpCheck", "a&#10;b", false, "a b"),
+        ] {
+            let report = read(&format!(
+                "<error line=\"1\" message=\"{text}\" source=\"com.puppycrawl.tools.checkstyle.{source}\"/>"
+            ));
+            let found = report.violations.into_iter().next().unwrap();
+            assert_eq!(found.unfinished, unfinished, "{source}");
+            assert_eq!(found.message, want);
         }
     }
 

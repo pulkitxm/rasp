@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -687,9 +688,9 @@ fn run_halves(
 }
 
 #[derive(Debug)]
-struct Crashed(&'static str);
+struct Crashed(Cow<'static, str>);
 
-const ENDED_EARLY: Crashed = Crashed("a signal that ended it early");
+const ENDED_EARLY: Crashed = Crashed(Cow::Borrowed("a signal that ended it early"));
 
 impl std::fmt::Display for Crashed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -703,7 +704,21 @@ fn crashed(stderr: &str) -> Option<Crashed> {
     ["java.lang.StackOverflowError", "java.lang.OutOfMemoryError"]
         .into_iter()
         .find(|error| stderr.contains(error))
-        .map(Crashed)
+        .map(|error| Crashed(error.into()))
+}
+
+fn uncaught(stderr: &str) -> Option<Crashed> {
+    let error = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("Exception in thread "))?;
+    let cause = stderr
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("Caused by: "));
+    let error = cause
+        .or_else(|| error.split_once("\" ").map(|(_, error)| error))
+        .unwrap_or(error);
+    Some(Crashed(error.trim_end().to_owned().into()))
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
@@ -768,8 +783,9 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
     let mut linted = Linted::default();
     let mut rest = sources;
     loop {
-        let (found, stopped) = checkstyle_until_stopped(root, rest, rules)?;
-        linted.found.extend(found);
+        let (part, stopped) = checkstyle_until_stopped(root, rest, rules)?;
+        linted.found.extend(part.found);
+        linted.failed.extend(part.failed);
         let Some(Unparsable { index, reason }) = stopped else {
             return Ok(linted);
         };
@@ -796,7 +812,7 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
         .lines()
         .filter(|line| {
             line.starts_with("com.puppycrawl.tools.checkstyle.api.CheckstyleException: ")
-                || line.starts_with("java.lang.Error: ")
+                || line.starts_with("Exception in thread ")
         })
         .find_map(|line| {
             let line = line.trim_end().replace('\\', "/");
@@ -807,18 +823,14 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
                 .max_by_key(|(_, source)| source.len())
                 .map(|(index, _)| index)
         })?;
-    let reason = stderr
-        .lines()
-        .rev()
-        .filter(|line| line.starts_with("Caused by: "))
-        .find_map(|line| line.split_once("Exception: "))
-        .map_or_else(
-            || {
-                crashed(stderr)
-                    .map_or_else(|| "it could not be parsed".to_owned(), |c| c.to_string())
-            },
-            |(_, reason)| reason.trim().to_owned(),
-        );
+    let reason = checkstyle_report::cause(stderr)
+        .map(str::to_owned)
+        .or_else(|| {
+            crashed(stderr)
+                .or_else(|| uncaught(stderr))
+                .map(|crash| crash.to_string())
+        })
+        .unwrap_or_else(|| "it could not be parsed".to_owned());
     Some(Unparsable { index, reason })
 }
 
@@ -853,7 +865,7 @@ fn checkstyle_until_stopped(
     root: &Path,
     sources: &[String],
     rules: &Prepared,
-) -> Result<(Vec<Found>, Option<Unparsable>)> {
+) -> Result<(Linted, Option<Unparsable>)> {
     let output = run_checkstyle(root, sources, Path::new(&rules.config), rules)?;
     let report = checkstyle_report::read(&String::from_utf8_lossy(&output.stdout));
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -866,23 +878,37 @@ fn checkstyle_until_stopped(
         if !report.finished || stderr.contains("CheckstyleException") {
             bail!("checkstyle failed: {}", super::reason(&output));
         }
+        if let Some(crash) = uncaught(&stderr) {
+            return Err(crash.into());
+        }
     }
-    let found = report.violations.into_iter().map(|violation| Found {
-        rule: format!("checkstyle/{}", violation.rule),
-        severity: if violation.error {
-            Severity::Error
-        } else {
-            Severity::Warn
-        },
-        path: crate::engine::relative(root, &root.join(&violation.file)),
-        line: violation.line,
-        column: violation.column,
-        end_line: violation.line,
-        end_column: violation.column,
-        message: violation.message,
-        fixes: Vec::new(),
-    });
-    Ok((found.collect(), stopped))
+    let mut linted = Linted::default();
+    for violation in report.violations {
+        let path = crate::engine::relative(root, &root.join(&violation.file));
+        linted.found.push(Found {
+            rule: format!("checkstyle/{}", violation.rule),
+            severity: if violation.error {
+                Severity::Error
+            } else {
+                Severity::Warn
+            },
+            path: path.clone(),
+            line: violation.line,
+            column: violation.column,
+            end_line: violation.line,
+            end_column: violation.column,
+            message: violation.message.clone(),
+            fixes: Vec::new(),
+        });
+        if violation.unfinished {
+            linted.failed.push(FileFailure {
+                tool: CHECKSTYLE.name,
+                path,
+                reason: violation.message,
+            });
+        }
+    }
+    Ok((linted, stopped))
 }
 
 fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
@@ -1048,7 +1074,8 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
         root,
         crate::child::Limits::per_batch(sources.len()),
     )?;
-    let crash = crashed(&String::from_utf8_lossy(&output.stderr));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let crash = crashed(&stderr);
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
         let died = output.status.code().is_none();
         if let Some(crash) = crash.or_else(|| died.then_some(ENDED_EARLY)) {
@@ -1057,7 +1084,7 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
         bail!("pmd failed: {}", super::reason(&output));
     };
     if (sources.len() > 1 || report.processing_errors.is_empty())
-        && let Some(crash) = crash
+        && let Some(crash) = crash.or_else(|| uncaught(&stderr))
     {
         return Err(crash.into());
     }

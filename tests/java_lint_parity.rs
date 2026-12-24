@@ -672,6 +672,64 @@ fn a_java_file_with_a_byte_order_mark_is_named_because_checkstyle_refuses_it() {
     assert!(found.iter().any(|key| key.0 == "Plain.java"), "{found:?}");
 }
 
+#[test]
+fn a_config_that_goes_on_after_a_broken_file_still_names_it() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let config = |checker: &str, walker: &str| {
+        format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\">{checker}<module name=\"TreeWalker\">{walker}<module name=\"EmptyStatement\"/></module></module>\n"
+        )
+    };
+    for (config, rule, reason) in [
+        (
+            config(r#"<property name="haltOnException" value="false"/>"#, ""),
+            "checkstyle/Checker",
+            "2:0: mismatched input '<EOF>' expecting '}'",
+        ),
+        (
+            config(
+                "",
+                r#"<property name="skipFileOnJavaParseException" value="true"/>"#,
+            ),
+            "checkstyle/TreeWalker",
+            "Java specific (TreeWalker-based) modules are skipped due to an exception during parsing - IllegalStateException occurred while parsing file ",
+        ),
+    ] {
+        let (_dir, root) = project(None);
+        write(
+            &root,
+            &[
+                ("checkstyle.xml", &config),
+                ("a b/Good.java", "class Good {;}\n"),
+                ("a b/Half.java", "class Half {\n"),
+                ("a b/Next.java", "class Next {;}\n"),
+            ],
+        );
+        let run = rasp(&root, &java, &["lint", "--output-format", "json", "a b"]);
+        let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+        let found: Vec<(String, String)> = findings(&run, "checkstyle/")
+            .into_iter()
+            .map(|(path, _, _, rule)| (path, rule))
+            .collect();
+        let want = [
+            ("a b/Good.java", "checkstyle/EmptyStatement"),
+            ("a b/Half.java", rule),
+            ("a b/Next.java", "checkstyle/EmptyStatement"),
+        ]
+        .map(|(path, rule)| (path.to_owned(), rule.to_owned()));
+        assert_eq!(found, want, "{report}");
+        assert_eq!(report["summary"]["complete"], false, "{report}");
+        let failed = report["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{report}");
+        let message = failed[0]["message"].as_str().unwrap();
+        let start = format!("checkstyle could not lint a b/Half.java: {reason}");
+        assert!(message.starts_with(&start), "{message}");
+        assert!(!message.contains("\tat "), "{message}");
+    }
+}
+
 const OWN_WORDS: &str = r#"<?xml version="1.0"?>
 <!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
 <module name="Checker">
