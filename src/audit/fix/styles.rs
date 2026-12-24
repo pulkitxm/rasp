@@ -9,7 +9,6 @@ use scraper::{ElementRef, Selector};
 
 use super::assets::without_comments;
 use super::length::{closing, is_length};
-use super::plain::Plain;
 
 const TRACKED: [&str; 45] = [
     "align-items",
@@ -77,6 +76,7 @@ pub(crate) const ALIGNS: [&str; 14] = [
 ];
 
 const DEEPEST: usize = 50;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Declaration {
     property: &'static str,
@@ -95,8 +95,6 @@ struct Rule {
 #[derive(Debug, Default)]
 pub(crate) struct Sheet {
     text: String,
-    glued: bool,
-    plain: OnceLock<Option<Plain>>,
     rules: Vec<Rule>,
     by_id: HashMap<String, Vec<usize>>,
     by_class: HashMap<String, Vec<usize>>,
@@ -131,7 +129,7 @@ pub(crate) fn string_end(bytes: &[u8], at: usize) -> usize {
     bytes.len()
 }
 
-pub(super) fn block_end(bytes: &[u8], open: usize) -> usize {
+fn block_end(bytes: &[u8], open: usize) -> usize {
     let mut depth = 0_usize;
     let mut at = open;
     while let Some(byte) = bytes.get(at) {
@@ -153,26 +151,6 @@ pub(super) fn block_end(bytes: &[u8], open: usize) -> usize {
         at += 1;
     }
     bytes.len()
-}
-
-pub(crate) fn length(value: &str) -> Option<f64> {
-    let value = value.trim();
-    [
-        ("px", 1.0),
-        ("rem", 16.0),
-        ("em", 16.0),
-        ("ch", 8.0),
-        ("pt", 96.0 / 72.0),
-        ("pc", 16.0),
-        ("in", 96.0),
-        ("cm", 96.0 / 2.54),
-        ("mm", 96.0 / 25.4),
-    ]
-    .iter()
-    .find_map(|(unit, pixels)| {
-        let number = value.strip_suffix(unit)?.trim().parse::<f64>().ok()?;
-        Some(number * pixels)
-    })
 }
 
 fn only_print(query: &str) -> bool {
@@ -390,7 +368,7 @@ fn declarations(body: &str) -> Vec<Declaration> {
         .collect()
 }
 
-pub(super) fn split_top(text: &str, separator: u8) -> Vec<&str> {
+fn split_top(text: &str, separator: u8) -> Vec<&str> {
     let bytes = text.as_bytes();
     let mut parts = Vec::new();
     let mut from = 0;
@@ -459,14 +437,14 @@ fn nested(parent: &str, prelude: &str) -> Option<String> {
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
-pub(super) enum Key {
+enum Key {
     Id(String),
     Class(String),
     Tag(String),
     Anywhere,
 }
 
-pub(super) fn key_of(selector: &str) -> Key {
+fn key_of(selector: &str) -> Key {
     let mut depth = 0_usize;
     let mut start = 0;
     for (at, c) in selector.char_indices() {
@@ -502,36 +480,10 @@ pub(super) fn key_of(selector: &str) -> Key {
     Key::Tag(simple.to_ascii_lowercase())
 }
 
-fn has_a_glued_comment(css: &str, clean: &str) -> bool {
-    let (css, clean) = (css.as_bytes(), clean.as_bytes());
-    let apart = |byte: Option<&u8>| {
-        byte.is_none_or(|byte| byte.is_ascii_whitespace() || b"{};,>+~".contains(byte))
-    };
-    let mut at = 0;
-    while at < css.len() {
-        if css.get(at..at + 2) != Some(b"/*") || clean.get(at) != Some(&b' ') {
-            at += 1;
-            continue;
-        }
-        let before = at.checked_sub(1).and_then(|before| css.get(before));
-        at += 2;
-        while at < css.len() && css.get(at..at + 2) != Some(b"*/") {
-            at += 1;
-        }
-        at += 2;
-        if !apart(before) && !apart(css.get(at)) {
-            return true;
-        }
-    }
-    false
-}
-
 impl Sheet {
     pub(crate) fn parse(css: &str) -> Self {
         let mut sheet = Self::default();
-        let css = css.trim_start_matches('\u{feff}');
-        let clean = without_comments(css);
-        sheet.glued = has_a_glued_comment(css, &clean);
+        let clean = without_comments(css.trim_start_matches('\u{feff}'));
         sheet.block(&clean, true, None);
         sheet.partly |= !is_balanced(&clean);
         sheet.text = clean;
@@ -942,7 +894,7 @@ fn is_balanced(css: &str) -> bool {
     open.is_empty()
 }
 
-pub(super) fn after_name<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+fn after_name<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     text.get(..name.len())
         .filter(|start| start.eq_ignore_ascii_case(name))
         .and_then(|_| text.get(name.len()..))
@@ -1021,7 +973,7 @@ fn without_open(selector: &str) -> String {
     out
 }
 
-pub(super) fn without_states(selector: &str) -> String {
+fn without_states(selector: &str) -> String {
     let selector = without_not(selector, &|inside| {
         STATES
             .iter()
@@ -1298,26 +1250,6 @@ impl Styles {
         self.sheets.iter().any(|sheet| {
             mentions_attribute(&sheet.text, attribute) || prints_attribute(&sheet.text, attribute)
         })
-    }
-
-    pub(crate) const fn are_none(&self) -> bool {
-        self.complete && self.sheets.is_empty()
-    }
-
-    pub(crate) fn plain(&self) -> Option<Vec<&Plain>> {
-        if self.unclear(&[]) {
-            return None;
-        }
-        self.sheets
-            .iter()
-            .map(|sheet| {
-                sheet
-                    .plain
-                    .get_or_init(|| Plain::read(&sheet.text))
-                    .as_ref()
-                    .filter(|_| !sheet.glued)
-            })
-            .collect()
     }
 
     pub(crate) fn mentions(&self, text: &str) -> bool {

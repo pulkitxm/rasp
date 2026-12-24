@@ -11,7 +11,6 @@ use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
 use super::page::{Page, attributes, blocks_parsing, has_a_print_sheet, in_svg, is_stylesheet};
-use super::phone::fits_a_phone;
 use super::scripts::{Script, Shape, data_key};
 use super::site::{Code, Site, SitePage};
 use super::sources::squeeze;
@@ -54,13 +53,11 @@ pub(crate) const HEADING: &str = "h1";
 const VIEWPORT: &str = "width=device-width, initial-scale=1";
 
 const WATCHED: &str = "a style or a script of the page depends on what it changes";
-const WIDE: &str =
-    "rasp cannot tell that the page fits a phone, which would then show only a part of it";
 
 pub(crate) const FIXES: [(&str, Kind); 16] = [
     ("doctype", Kind::Unsafe),
     ("charset", Kind::Safe),
-    ("meta-viewport", Kind::Safe),
+    ("meta-viewport", Kind::Unsafe),
     ("html-lang", Kind::Safe),
     ("document-title", Kind::Safe),
     ("meta-description", Kind::Safe),
@@ -80,6 +77,9 @@ fn why_unsafe(fix: &str) -> &'static str {
     match fix {
         "doctype" => "it ends quirks mode, which can move things",
         "aria-role" => "it changes what screen readers say",
+        "meta-viewport" => {
+            "a phone then shows the page as wide as its screen, which cuts off a part that is wider"
+        }
         "viewport-zoom" => "it lets visitors zoom where the page forbids it",
         "render-blocking-script" => "the scripts run later than before",
         _ => "",
@@ -347,15 +347,13 @@ impl<'a> Doctor<'a> {
             } else {
                 Change::First(tag)
             };
-            let narrow = self.fits_a_phone();
-            let step = self.step(
+            _ = self.step(
                 "meta-viewport",
                 &place,
                 &after.unwrap_or(place),
                 change,
                 "add the viewport meta tag".to_owned(),
             );
-            Self::unsafe_when(step, !narrow, WIDE);
             return;
         };
         let content = attr(&meta, "content").unwrap_or_default();
@@ -365,7 +363,6 @@ impl<'a> Doctor<'a> {
                 let (name, value) = part.split_once('=')?;
                 (name.trim() == "initial-scale").then(|| value.trim().parse::<f64>().ok())
             });
-            let narrow = self.fits_a_phone();
             let given = content.trim().trim_end_matches([',', ';', ' ']);
             let content = match scale {
                 None if given.is_empty() => VIEWPORT.to_owned(),
@@ -382,14 +379,13 @@ impl<'a> Doctor<'a> {
                     return;
                 }
             };
-            let step = self.step(
+            _ = self.step(
                 "meta-viewport",
                 &meta,
                 &meta,
                 Change::Set("content", content),
                 "give the viewport its width".to_owned(),
             );
-            Self::unsafe_when(step, !narrow, WIDE);
         }
         let kept: Vec<&str> = content
             .split([',', ';'])
@@ -413,14 +409,6 @@ impl<'a> Doctor<'a> {
                 "let visitors zoom".to_owned(),
             );
         }
-    }
-
-    fn fits_a_phone(&self) -> bool {
-        let page = &self.entry.page;
-        let picture = |image: &ElementRef<'_>| self.site.picture(self.entry, attr(image, "src")?);
-        self.entry.code == Code::Nothing
-            && (page.styles.are_none() || has_doctype(&page.source))
-            && fits_a_phone(page, &picture)
     }
 
     fn images(&mut self) {
@@ -1770,10 +1758,10 @@ fn points_at_any(script: &Script) -> bool {
     script.matches(
         &POINTS,
         concat!(
-            r"\.children\b|\b(?:elements?FromPoint|activeElement|composedPath|relatedTarget|currentNode|addedNodes|singleNodeValue|snapshotItem|iterateNext)\b",
-            r"|\bdocument\.all\b|\.(?:next|prev|siblings|parent|children|contents)\(|\.path\[",
-            r#"|\[["'`](?:currentT|t)arget["'`]\]"#,
-            r"|\.(?:currentT|t)arget\s*(?:[^\s=]|==|$)|[(,{]\s*(?:currentT|t)arget\s*[:,}]",
+            r"\.children\b|\b(?:elements?FromPoint|activeElement|composedPath|relatedTarget|originalTarget|currentNode|(?:next|anchor|focus)Node|addedNodes|singleNodeValue|snapshotItem|iterateNext)\b",
+            r"|\bdocument\.all\b|\.(?:(?:next|prev)(?:All|Until)?|siblings|parent|children|contents)\(|\.path\[",
+            r#"|\[["'`](?:(?:currentT|t)arget|images|children|(?:first|last)(?:Element)?Child)["'`]\]"#,
+            r"|\.(?:currentT|t)arget\s*(?:[^\s=]|==|$)|[(,{]\s*(?:currentT|t)arget\s*(?:[,}]|:\s*[\w${\[])",
         ),
     ) || reaches_inside(script)
         || selects_tag(script, "img")
@@ -1842,7 +1830,8 @@ fn swaps(script: &Script) -> bool {
     script.matches(
         &SWAPS,
         concat!(
-            r#"[(\[]["'`]src(?:set)?["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||\?\?|\+)=)"#,
+            r#"[(\[]["'`]src(?:set)?["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||&&|\?\?|\+)=)"#,
+            r#"|\b(?:set|setAttributeNS|attr|prop)\([^()]*,\s*["'`]src(?:set)?["'`]\s*,|\battributes\.src(?:set)?\b"#,
             r"|\.(?:attr|prop)\(\s*\{[^}]*\bsrc(?:set)?\b",
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
         ),
