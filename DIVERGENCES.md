@@ -2061,9 +2061,13 @@ For a few files, a second run of rustfmt changes its own output. rasp formats su
 
 ## Rust: a macro gets the tokens that were written
 
-rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, writes `a.0.1` as `a.0 .1` before style edition 2024, removes a `|` in front of the first pattern of a match arm, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
+rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, changes `1.0` to `1.` or back with the nightly option `float_literal_trailing_zero`, writes `a.0.1` as `a.0 .1` before style edition 2024, removes a `|` in front of the first pattern of a match arm, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
 
 `stringify!`, `concat!`, `concat_bytes!`, `quote!`, `quote_spanned!`, `parse_quote!` and `parse_quote_spanned!` do look at them, so their arguments keep every token, also a trailing comma. `stringify!(a+b)` gives `"a+b"` and `stringify!(a + b)` gives `"a + b"`, so inside `stringify!` the spaces between tokens stay too, where rustfmt writes the second. The pattern of a `macro_rules!` arm also keeps every token, because `($a:expr, $b:expr,)` and `($a:expr, $b:expr)` accept different calls.
+
+## Rust: a range never moves code out of the file
+
+`rasp fmt --range` keeps the changes that touch the chosen lines. Sorting `mod a;` above `mod z;` changes two places, so a range that covers one of them would delete a line or write it twice. rasp compares the tokens of the result and leaves the file as it was when they differ. With `--check` that is an error, because the lines were not checked.
 
 ## Rust: a block doc comment keeps its stars
 

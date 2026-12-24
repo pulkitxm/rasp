@@ -1354,7 +1354,17 @@ fn names_macro(name: &Node<'_>) -> bool {
     is_word(name)
         && !matches!(
             name,
-            Leaf("return" | "in" | "match" | "if" | "while" | "break" | "else" | "yield")
+            Leaf(
+                "return"
+                    | "in"
+                    | "match"
+                    | "if"
+                    | "while"
+                    | "break"
+                    | "else"
+                    | "yield"
+                    | "cfg_select"
+            )
         )
 }
 
@@ -2041,6 +2051,10 @@ mod tests {
             ("m!((a < b, c,));", "m!((a < b, c));"),
             ("fn f() { a((b,),) }", "fn f() { a((b,)) }"),
             ("use a::{b, b};", "use a::{b};"),
+            (
+                "cfg_select! { a => { b as c } _ => { d } }",
+                "cfg_select! { a => b as c, _ => d, }",
+            ),
         ]);
     }
 

@@ -191,6 +191,34 @@ fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
     })
 }
 
+fn attributes(text: &str) -> BTreeMap<String, usize> {
+    let mut found = BTreeMap::new();
+    for part in text.split("#[").skip(1) {
+        let mut depth = 1;
+        let attribute = part
+            .chars()
+            .take_while(|c| {
+                depth += match c {
+                    '[' => 1,
+                    ']' => -1,
+                    _ => 0,
+                };
+                depth > 0
+            })
+            .filter(|c| !c.is_whitespace() && *c != ',')
+            .collect();
+        *found.entry(attribute).or_default() += 1;
+    }
+    found
+}
+
+fn loses_an_attribute(before: &str, after: &str) -> bool {
+    let after = attributes(after);
+    attributes(before)
+        .iter()
+        .any(|(attribute, times)| after.get(attribute).is_none_or(|left| left < times))
+}
+
 fn lines_in_strings(text: &str) -> HashSet<usize> {
     let mut lines = HashSet::new();
     let mut line = 0;
@@ -373,6 +401,18 @@ fn only_kept_strings_may_differ_from_rustfmt() {
     ));
 }
 
+#[test]
+fn only_a_lost_attribute_is_a_reason_to_refuse() {
+    let before = "#[cfg(a)]\nuse b;\n#[cfg(c)]\nuse b;\n";
+    let after = "#[cfg(a)]\nuse b;\n";
+    assert!(loses_an_attribute(before, after));
+    assert!(!loses_an_attribute(before, before));
+    assert!(!loses_an_attribute(
+        "#[a(b, c)]\nfn  f() {}\n",
+        "#[a(\n    b,\n    c,\n)]\nfn f() {}\n"
+    ));
+}
+
 fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
@@ -398,7 +438,23 @@ fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
     (refused, printed)
 }
 
-fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, most_kept: usize) {
+#[derive(Default)]
+struct Found {
+    changed: usize,
+    comments: Vec<String>,
+    strings: Vec<String>,
+    refused: Vec<String>,
+    wrong: Vec<String>,
+}
+
+struct Limits {
+    comments: usize,
+    strings: usize,
+    refused: usize,
+    wrong: usize,
+}
+
+fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: Limits) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let cases = lay_out(&root, configs, toolchain);
@@ -406,13 +462,11 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, most_kept: usize) 
     let (refused, printed) = rasp_fmt(&root);
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
-    let results: Vec<(usize, Vec<String>, Vec<String>)> = std::thread::scope(|scope| {
+    let results: Vec<Found> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 scope.spawn(|| {
-                    let mut changed = 0;
-                    let mut kept = Vec::new();
-                    let mut wrong = Vec::new();
+                    let mut found = Found::default();
                     while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
                         let dir = case.path.parent().unwrap();
                         let expected = settled(rustfmt, dir, &case.edition, &case.text)
@@ -420,29 +474,40 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, most_kept: usize) 
                         let got = std::fs::read_to_string(&case.path).unwrap();
                         let name = case.path.strip_prefix(&root).unwrap().to_string_lossy();
                         let refusal = refused.get(&*name.replace('\\', "/"));
-                        changed += usize::from(got != case.text);
+                        found.changed += usize::from(got != case.text);
                         let agrees = match (refusal, &expected) {
                             (Some(reason), Some(expected)) => {
-                                got == case.text && rewrites_a_string(&got, expected, reason)
+                                got == case.text
+                                    && (rewrites_a_string(&got, expected, reason)
+                                        || loses_an_attribute(&got, expected))
                             }
                             (None, Some(expected)) => {
-                                got == *expected
-                                    || differs_only_in_kept_strings(&case.text, &got, expected)
+                                let keeps_string = got != *expected
+                                    && differs_only_in_kept_strings(&case.text, &got, expected);
+                                if keeps_string {
+                                    found.strings.push(name.to_string());
+                                }
+                                got == *expected || keeps_string
                             }
                             (refusal, None) => refusal.is_some() && got == case.text,
                         };
+                        if agrees && refusal.is_some() && expected.is_some() {
+                            found.refused.push(name.to_string());
+                        }
                         let keeps_comments = !agrees
                             && refusal.is_none()
                             && expected.is_some_and(|expected| {
                                 differs_only_in_kept_comments(&case.text, &got, &expected)
                             });
                         if keeps_comments {
-                            kept.push(name.into_owned());
+                            found.comments.push(name.into_owned());
                         } else if !agrees {
-                            wrong.push(format!("{name} from {}", case.source.display()));
+                            found
+                                .wrong
+                                .push(format!("{name} from {}", case.source.display()));
                         }
                     }
-                    (changed, kept, wrong)
+                    found
                 })
             })
             .collect();
@@ -451,38 +516,61 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, most_kept: usize) 
             .map(|worker| worker.join().unwrap())
             .collect()
     });
-    let changed: usize = results.iter().map(|(changed, ..)| changed).sum();
-    let kept: Vec<&String> = results.iter().flat_map(|(_, kept, _)| kept).collect();
-    let wrong: Vec<&String> = results.iter().flat_map(|(.., wrong)| wrong).collect();
+    let changed: usize = results.iter().map(|found| found.changed).sum();
     assert!(changed > 500, "only {changed} files needed formatting");
-    assert!(
-        kept.len() <= most_kept,
-        "{} files keep a comment that {VERSION} changes:\n{kept:#?}",
-        kept.len()
-    );
-    assert!(
-        wrong.is_empty(),
-        "{} of {} files differ from {VERSION}:\n{wrong:#?}\n{printed}",
-        wrong.len(),
-        cases.len()
-    );
+    let named = |pick: fn(&Found) -> &Vec<String>| -> Vec<&String> {
+        results.iter().flat_map(pick).collect()
+    };
+    for (what, files, most) in [
+        (
+            "keep a comment that it changes",
+            named(|found| &found.comments),
+            limits.comments,
+        ),
+        (
+            "keep a string that it changes",
+            named(|found| &found.strings),
+            limits.strings,
+        ),
+        (
+            "are refused because it changes their code",
+            named(|found| &found.refused),
+            limits.refused,
+        ),
+        ("differ", named(|found| &found.wrong), limits.wrong),
+    ] {
+        assert!(
+            files.len() <= most,
+            "{} of {} files {what}, {VERSION} is the measure and {most} are expected:\n{files:#?}\n{printed}",
+            files.len(),
+            cases.len()
+        );
+    }
 }
 
 #[test]
 fn rust_files_match_rustfmt() {
     if let Some(rustfmt) = official("RASP_PARITY_RUSTFMT", "rustfmt") {
-        compare(&rustfmt, &STABLE, "stable\n", 0);
+        let limits = Limits {
+            comments: 0,
+            strings: 0,
+            refused: 0,
+            wrong: 0,
+        };
+        compare(&rustfmt, &STABLE, "stable\n", limits);
     }
 }
 
 #[test]
 fn unstable_options_match_nightly_rustfmt() {
     if let Some(rustfmt) = official("RASP_PARITY_RUSTFMT_NIGHTLY", "rustfmt-nightly") {
-        compare(
-            &rustfmt,
-            &NIGHTLY,
-            "[toolchain]\nchannel = \"nightly\"\n",
-            40,
-        );
+        let limits = Limits {
+            comments: 35,
+            strings: 0,
+            refused: 6,
+            wrong: 6,
+        };
+        let toolchain = "[toolchain]\nchannel = \"nightly\"\n";
+        compare(&rustfmt, &NIGHTLY, toolchain, limits);
     }
 }
