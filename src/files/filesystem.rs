@@ -75,8 +75,10 @@ pub(crate) fn is_empty(entry: &dir_entry::DirEntry) -> bool {
     entry.file_type().is_some_and(|file_type| {
         if file_type.is_dir() {
             fs::read_dir(entry.path()).is_ok_and(|mut entries| entries.next().is_none())
+        } else if is_regular_file(file_type) {
+            entry.metadata().is_some_and(|m| m.len() == 0)
         } else {
-            is_regular_file(file_type) && entry.metadata().is_some_and(|m| m.len() == 0)
+            false
         }
     })
 }
