@@ -79,7 +79,11 @@ class JudgeTest(unittest.TestCase):
     def test_a_tool_failure_names_its_tools(self):
         failure = {"class": "tool failure", "command": "lint"}
         failed = [{"tool": "pmd"}] * 30 + [{"tool": "buf"}]
-        record = {"failed_tools": sweep.failed_tools({"stdout": json.dumps({"failed": failed})})}
+        record = {
+            "failed_tools": sweep.failed_tools(
+                {"stdout": json.dumps({"failed": failed})}
+            )
+        }
         found = {"stability": {"commands": {"lint": record}}}
         self.assertEqual(gate.tools(found, failure), {"tools": ["buf", "pmd"]})
         self.assertEqual(gate.tools(found, PANIC), {})
