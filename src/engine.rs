@@ -1017,7 +1017,6 @@ pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) 
     }
 }
 
-
 impl FilePlan<'_> {
     fn oversized(&self, rel: &str, len: u64) -> Vec<Diagnostic> {
         vec![Diagnostic {

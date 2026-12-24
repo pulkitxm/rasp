@@ -964,7 +964,10 @@ fn uncached(
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
         Err(parser) => {
-            return Some((FileOutcome::Left(rel.to_owned(), unsupported(parser)), trace));
+            return Some((
+                FileOutcome::Left(rel.to_owned(), unsupported(parser)),
+                trace,
+            ));
         }
     };
     let (outcome, note) = native(path, rel, kind, &text, &settings.options, mode);
@@ -1018,7 +1021,12 @@ fn cached(
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
-        Err(parser) => return Some((FileOutcome::Left(rel.to_owned(), unsupported(parser)), trace)),
+        Err(parser) => {
+            return Some((
+                FileOutcome::Left(rel.to_owned(), unsupported(parser)),
+                trace,
+            ));
+        }
     };
     let key = format!(
         "{rel}\n{:032x}",

@@ -53,9 +53,9 @@ fn tracked_folders(path: &Path) -> Option<Folders> {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let file = path.with_file_name(format!("sharedindex.{}", name.concat()));
-        let base = std::fs::read(file).ok().and_then(|bytes| {
-            folders_with(&bytes, shared.hash.len(), &shared.deleted)
-        });
+        let base = std::fs::read(file)
+            .ok()
+            .and_then(|bytes| folders_with(&bytes, shared.hash.len(), &shared.deleted));
         if let Some(base) = base {
             folders = Some(index.folders.into_iter().chain(base.folders).collect());
             break;
