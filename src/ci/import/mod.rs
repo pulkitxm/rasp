@@ -222,7 +222,7 @@ fn outputs<'a>(root: &Path, paths: impl Iterator<Item = &'a str>) -> (Vec<String
             && base.split('/').any(|part| GENERATED.contains(&part))
             && [base, &format!("{base}/")]
                 .iter()
-                .any(|path| crate::hooks::git::succeeds(root, &["check-ignore", "-q", "--", path]));
+                .any(|path| crate::hooks::git::ignores(root, path));
         if is_ours {
             if !found.iter().any(|known| known == relative) {
                 found.push(relative.to_owned());

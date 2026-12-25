@@ -846,8 +846,7 @@ impl Project {
         path.strip_prefix(root).is_ok_and(|inside| {
             let inside = inside.to_string_lossy();
             let folder = format!("{inside}/");
-            let is_listed =
-                |path: &str| crate::hooks::git::succeeds(root, &["check-ignore", "-q", "--", path]);
+            let is_listed = |path: &str| crate::hooks::git::ignores(root, path);
             !inside.is_empty() && (is_listed(&inside) || is_listed(&folder))
         })
     }

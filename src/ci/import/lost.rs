@@ -278,8 +278,7 @@ fn runs_what_is_built(step: &Step, root: &Path) -> bool {
         let is_a_path = file.contains('/') || file != first;
         let is_ours = !file.starts_with(['/', '~', '$'])
             && !file.split('/').any(|part| INSTALLED.contains(&part));
-        let is_built =
-            |path: &str| crate::hooks::git::succeeds(&folder, &["check-ignore", "-q", "--", path]);
+        let is_built = |path: &str| crate::hooks::git::ignores(&folder, path);
         is_a_path && is_ours && (is_built(file) || is_built(&format!("{inside}{file}")))
     })
 }

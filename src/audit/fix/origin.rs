@@ -220,7 +220,7 @@ fn is_plain_output(dir: &Path, folder: &Path) -> bool {
 }
 
 fn is_ignored(folder: &Path, top: &Path) -> bool {
-    git::ignored(top, &[&relative(folder, top)]).is_ok_and(|ignored| !ignored.is_empty())
+    git::ignores(top, &relative(folder, top))
 }
 
 pub(crate) fn classify(

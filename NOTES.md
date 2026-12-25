@@ -213,3 +213,15 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - A Windows program hands its own output to every program it starts. So rasp gives itself a copy that is not handed on before it starts the process that posts after a push; else `git push` would wait for that process.
 - Whatever goes wrong while verifying (no token, an API error, an unknown author, a bot) means that hosted CI runs the work.
 - A run that records is strict, because hosted CI is strict by default. Otherwise a file that rasp could not check would pass on a machine and then never reach the check that fails for it. `RASP_STRICT` has the last word, as in the action.
+
+# Choices made while the trains were combined in land-54
+
+- Every train was merged against main at #953, which is in all of them, and not against the bases that git finds in the history of land-53. In that history #817 is taken out and brought back, and git would have lost parts of the formatter in silence.
+- The formatter of #817 is the version of train-32, with the parts of #948 to #952 on top. The four tests that land-53 had set aside for it are back.
+- Every file or project that a linter could not check stays a failure with exit code 2, as on land-53. When the error that stops a crate is shown as a finding in the same run, the files behind it are counted as skipped and the finding decides the exit code. Five tests of #937 asked for a failure in that case and now ask for this.
+- An error of clippy in a file that is not part of the run, such as one that git ignores or that the build writes, is a failure of its package, as in #937. land-53 only printed a note, and the run ended with exit code 0.
+- A package that waits for another one is named itself in the report, with the place of the error that stops it, in the words of land-53.
+- A Rust file beside a `Cargo.toml` that has no package is outside every package, and is counted as skipped with that reason.
+- `rasp lint` ignores `fail-fast` and the options that only show things in the `.rubocop` of a project, as on land-53, because they leave files unchecked. The tests of train-30 for a RuboCop that stops early now stop it from a required file.
+- `eval/gate.py` counts a command that runs out of time as a lost result and goes on, and a command that is killed for its memory ends the gate, because its numbers would mean nothing.
+- `git check-ignore` refuses `--literal-pathspecs`, which `git::succeeds` passes since land-53. The parts of `rasp ci import` that ask which files are ignored now ask through `git::ignores`. Without that, a step that overwrites an ignored settings file was no longer seen as a risk.

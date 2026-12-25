@@ -274,6 +274,10 @@ pub(crate) fn ignored(dir: &Path, files: &[&str]) -> Result<Vec<String>> {
         .collect())
 }
 
+pub(crate) fn ignores(dir: &Path, path: &str) -> bool {
+    ignored(dir, &[path]).is_ok_and(|ignored| !ignored.is_empty())
+}
+
 pub(crate) fn paths_of_a_submodule(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
     let mut command = git(dir);
     for name in LOCAL_VARIABLES {

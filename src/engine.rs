@@ -1317,8 +1317,10 @@ pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn read_known(path: &Path, len: u64) -> Option<Vec<u8>> {
-    std::fs::File::open(path)
-        .and_then(|mut file| read_whole(&mut file, len))
+    if let Some(held) = rasp_write::held(path) {
+        return Some(held);
+    }
+    once_a_file_is_free(|| read_whole(&mut std::fs::File::open(path)?, len))
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
 }

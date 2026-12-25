@@ -544,7 +544,6 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         changed.push((rel, diff));
         updates.push(Fix::new(path, before, after));
     }
-    let mut failed = Vec::new();
     if !dry_run {
         let checked = files
             .iter()
@@ -931,7 +930,7 @@ mod tests {
     fn every_tool_has_schemas_and_annotations() {
         let value = reply(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
         let tools = value["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 14, "tool count");
+        assert_eq!(tools.len(), 15, "tool count");
         for tool in tools {
             assert!(tool["inputSchema"].is_object(), "{tool}");
             assert!(tool["outputSchema"].is_object(), "{tool}");

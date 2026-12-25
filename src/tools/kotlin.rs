@@ -83,10 +83,7 @@ fn found_java() -> Option<&'static (PathBuf, Option<String>)> {
                 .into_iter()
                 .chain(on_path)
                 .filter(|path| path.is_file());
-            explicit
-                .into_iter()
-                .chain(installed)
-                .find_map(|path| version(&path).map(|version| (path, version)))
+            explicit.into_iter().chain(installed).find_map(with_version)
         })
         .as_ref()
 }
@@ -99,16 +96,17 @@ pub(super) fn java_version() -> Option<&'static str> {
     found_java().and_then(|(_, version)| version.as_deref())
 }
 
-fn version(java: &Path) -> Option<Option<String>> {
-    let mut command = Command::new(java);
+fn with_version(java: PathBuf) -> Option<(PathBuf, Option<String>)> {
+    let mut command = Command::new(&java);
     _ = command.arg("-version");
-    match crate::child::output(&mut command, None, Limits::per_file(1)) {
-        Ok(output) => output
-            .status
-            .success()
-            .then(|| Some(without_logs(&String::from_utf8_lossy(&output.stderr)))),
-        Err(error) => error.is::<crate::child::Stopped>().then_some(None),
-    }
+    let version = match crate::child::output(&mut command, None, Limits::per_file(1)) {
+        Ok(output) if output.status.success() => {
+            Some(without_logs(&String::from_utf8_lossy(&output.stderr)))
+        }
+        Err(error) if error.is::<crate::child::Stopped>() => None,
+        _ => return None,
+    };
+    Some((java, version))
 }
 
 fn without_logs(text: &str) -> String {

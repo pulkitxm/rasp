@@ -618,7 +618,10 @@ fn a_denied_lint_does_not_vouch_for_files_that_were_not_compiled() {
         ran.skipped,
         pairs(&[
             ("src/bin/x.rs", not_reached),
-            ("src/orphan.rs", not_reached)
+            (
+                "src/orphan.rs",
+                "not compiled by any target of its package here"
+            )
         ]),
         "{}",
         ran.text

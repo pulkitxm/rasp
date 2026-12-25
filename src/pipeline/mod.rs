@@ -279,7 +279,7 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
-    let hashed = if inputs.is_empty() {
+    let content = if inputs.is_empty() {
         Arc::default()
     } else {
         let wanted = Hashed {
@@ -296,7 +296,7 @@ fn node_key(
             hash
         }
     };
-    let (inputs_hash, files) = &*hashed;
+    let (inputs_hash, files) = &*content;
     let reads_sql = matches!(node.spec.step, Some(Step::Lint | Step::Fmt));
     let signs = reads_sql
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, files))
