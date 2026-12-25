@@ -48,9 +48,7 @@ fn a_utf16_markdown_file_fails_the_check_and_the_run_goes_on() {
     let text = printed(&check);
     assert_eq!(check.status.code(), Some(2), "{text}");
     assert!(text.contains("app.js"), "{text}");
-    let failure =
-        "failed README.md  the file could not be read as UTF-8 text, so it was not checked";
-    assert_eq!(text.matches(failure).count(), 1, "{text}");
+    assert_eq!(text.matches(warning).count(), 1, "{text}");
     assert!(
         !text.contains("stream did not contain valid UTF-8"),
         "{text}"
