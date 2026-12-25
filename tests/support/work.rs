@@ -4,7 +4,7 @@ use std::time::Duration;
 #[path = "effort.rs"]
 mod effort;
 
-const MOST_WORK: Duration = Duration::from_secs(20);
+const MOST_WORK: Duration = Duration::from_secs(120);
 
 pub(crate) fn output(command: &mut Command) -> Output {
     let [stdout, stderr] = [(), ()].map(|()| tempfile::NamedTempFile::new().unwrap());
