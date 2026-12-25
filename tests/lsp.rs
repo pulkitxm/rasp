@@ -2471,7 +2471,7 @@ fn a_nested_config_hides_only_what_the_command_line_leaves_out() {
     let mut client = Client::start(dir.path(), &json!({}));
     let mut names = files.to_vec();
     if cfg!(unix) {
-        std::fs::create_dir(dir.path().join("k")).unwrap();
+        std::fs::create_dir_all(dir.path().join("k")).unwrap();
         #[cfg(unix)]
         for (target, link) in [
             ("../web/gen/a.py", "k/l.py"),
