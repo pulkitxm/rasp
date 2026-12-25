@@ -115,7 +115,6 @@ const EVENTS: &[&str] = &[
     "scrollend",
     "search",
     "securitypolicyviolation",
-    "seeked",
     "seeking",
     "select",
     "selectionchange",
