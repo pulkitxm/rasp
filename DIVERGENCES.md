@@ -3180,10 +3180,10 @@ A list of macro calls can make clang-format 23.1.8 indent its lines one step
 further on every run. `src/pcre2_match.c` of PCRE2 10.46 is such a file: it
 still changes after 20 runs.
 
-clang-format writes a different file every time. rasp runs it up to 16 times,
-and when the text still changes it leaves the file as written, so a second
-`rasp fmt` changes nothing. It says so, and `rasp fmt --check` fails and names
-the file.
+clang-format writes a different file every time. rasp repeats the formatting up
+to 128 times, and when the text still changes it leaves the file as written, so a
+second `rasp fmt` changes nothing. It names the file and the run exits with 2,
+with `--check` too.
 
 ## Svelte: a script or a style that does not parse fails `rasp fmt --check`
 

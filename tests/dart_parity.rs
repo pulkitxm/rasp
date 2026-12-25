@@ -649,7 +649,7 @@ fn lint_reports_what_is_wrong_in_the_pubspec_and_the_analysis_options() {
     }
     let want = analyze_findings(&dart, &root);
     assert_eq!(want.len(), 3, "{want:?}");
-    assert_eq!(rasp_findings(&root, &dart), want);
+    assert_eq!(rasp_findings(&root, Some(&dart)), want);
 }
 
 #[cfg(unix)]
@@ -677,7 +677,7 @@ fn lint_analyzes_a_package_without_the_packages_inside_it() {
     }
     let fake = root.join("fake-dart");
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    drop(rasp(&root, &fake, &["lint", "."]));
+    drop(rasp(&root, Some(&fake), &["lint", "."]));
     let asked = std::fs::read_to_string(root.join("asked")).unwrap();
     let mut asked: Vec<&str> = asked
         .lines()
@@ -715,13 +715,13 @@ fn lint_fix_of_the_pubspec_leaves_the_code_alone() {
     std::fs::write(root.join("lib/main.dart"), code).unwrap();
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
     for given in ["pubspec.yaml", "analysis_options.yaml"] {
-        let output = rasp(&root, &dart, &["lint", "--fix", given]);
+        let output = rasp(&root, Some(&dart), &["lint", "--fix", given]);
         assert!(output.status.success(), "{given}: {output:?}");
         assert_eq!(read("lib/main.dart"), code, "{given}");
         assert_eq!(read("pubspec.yaml"), pubspec, "{given}");
         assert_eq!(read("analysis_options.yaml"), options, "{given}");
     }
-    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    drop(rasp(&root, Some(&dart), &["lint", "--fix", "."]));
     assert_eq!(read("lib/main.dart"), code.replace("new ", ""));
 }
 
@@ -1220,7 +1220,7 @@ fn a_project_without_its_packages_gets_a_notice_instead_of_an_error() {
         std::fs::write(root.join(rel), text).unwrap();
     }
     for given in [".", "lib", "lib/b.dart"] {
-        let output = rasp(&root, &dart, &["lint", "--no-cache", given]);
+        let output = rasp(&root, Some(&dart), &["lint", "--no-cache", given]);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{given}: {stderr}");
         assert!(
@@ -1233,7 +1233,7 @@ fn a_project_without_its_packages_gets_a_notice_instead_of_an_error() {
     for name in ["pubspec.yaml", "analysis_options.yaml", "lib/b.dart"] {
         _ = std::fs::copy(root.join(name), root.join("a").join(name)).unwrap();
     }
-    let output = rasp(&root, &dart, &["lint", "--no-cache", "lib"]);
+    let output = rasp(&root, Some(&dart), &["lint", "--no-cache", "lib"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("warning: analysis_options.yaml includes")
@@ -1247,7 +1247,7 @@ fn a_project_without_its_packages_gets_a_notice_instead_of_an_error() {
     )
     .unwrap();
     assert!(
-        rasp_findings(&root, &dart)
+        rasp_findings(&root, Some(&dart))
             .iter()
             .any(|key| key.0 == "analysis_options.yaml"),
         "a missing local file is still an error"

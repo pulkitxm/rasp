@@ -278,7 +278,10 @@ fn a_file_that_waits_is_stopped_and_named() {
         ("z.rb", UGLY),
     ]);
     let text = rasp(&root, &rubocop, &["fmt"]);
-    assert!(text.contains("m.rb (rubocop timed out after 4s)"), "{text}");
+    assert!(
+        text.contains("failed m.rb  rubocop timed out after 4s"),
+        "{text}"
+    );
     assert_eq!(read(&root, "a.rb"), NEAT, "{text}");
     assert_eq!(read(&root, "m.rb"), UGLY, "{text}");
     assert_eq!(read(&root, "z.rb"), NEAT, "{text}");
