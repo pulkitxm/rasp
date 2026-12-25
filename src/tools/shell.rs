@@ -219,6 +219,15 @@ fn is_syntax_error(path: &Path, error: &anyhow::Error) -> bool {
         .is_some_and(|place| place.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+const BASH_ADVICE: &str = "the first line asks for a POSIX shell, so start the script with #!/usr/bin/env bash if it needs bash";
+
+fn needs_bash_but_asks_for_posix(reason: &str) -> bool {
+    reason
+        .split_once(" feature; tried parsing as posix (parsed as posix via -ln=auto)")
+        .and_then(|(syntax, _)| syntax.rsplit_once(' '))
+        .is_some_and(|(_, shells)| shells.split('/').any(|shell| shell == "bash"))
+}
+
 fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
     let mut args = shfmt_args(options);
     if apply_ignore {
@@ -233,7 +242,11 @@ fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool)
         crate::child::Limits::per_file(1),
     )?;
     if !output.status.success() {
-        bail!("{}", super::reason(&output));
+        let reason = super::reason(&output);
+        if needs_bash_but_asks_for_posix(&reason) {
+            bail!("{reason}; {BASH_ADVICE}");
+        }
+        bail!("{reason}");
     }
     Ok(String::from_utf8(output.stdout)?)
 }
