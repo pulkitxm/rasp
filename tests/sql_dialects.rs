@@ -3953,3 +3953,42 @@ fn a_word_behind_a_string_without_a_blank_puts_no_other_string_at_risk() {
         }
     }
 }
+
+#[test]
+fn a_comment_that_starts_in_a_string_of_another_database_is_no_comment() {
+    let texts = [
+        (
+            "postgres",
+            "\\! ls\nSELECT 'it\\' , a  +  b  -- ', 'c'\nFROM t;\n",
+        ),
+        (
+            "postgres",
+            "SELECT 'it\\' , a  +  b  -- ', <x:UInt8>\nFROM t;\n",
+        ),
+        (
+            "sqlite",
+            "SELECT 'it\\' , a  +  b  -- ', a SOUNDS LIKE b\nFROM t;\n",
+        ),
+        (
+            "postgres",
+            "SELECT 'it\\' , a  +  b  -- ', a:b[*].c\nFROM t;\n",
+        ),
+        (
+            "postgres",
+            "INSERT INTO t VALUES ('it\\' , a  +  b  -- ', CHAR(77 USING utf8mb4)\n);\n",
+        ),
+    ];
+    for (folder, text) in texts {
+        let at = format!("{folder}/q.sql");
+        let text = text.replace('<', "{").replace('>', "}");
+        let dir = project(&[(&at, &text)]);
+        for run in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+            drop(rasp(dir.path(), run));
+            let after = std::fs::read_to_string(dir.path().join(&at)).unwrap();
+            assert!(after.contains("'it\\' , a  +  b  -- '"), "{run:?}: {after}");
+        }
+    }
+    let note = "SELECT a::text FROM t WHERE b LIKE 'x\\_%' ESCAPE '\\'; -- the users' note\n";
+    let dir = project(&[("postgres/a.sql", note)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+}

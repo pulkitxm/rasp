@@ -9,7 +9,8 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use super::config::{self, Settings};
 use super::dialect::{self, Choice, Sign, Signs};
 use super::fixed::{BYTE_ORDER_MARK, Setup, Unparsed, Use};
-use super::{lexer, pieces, template};
+use super::lexer::{self, OtherStrings};
+use super::{pieces, template};
 use crate::fmt::Left;
 
 const MOST_OTHERS: usize = 4;
@@ -78,22 +79,29 @@ impl<T> Attempts<'_, T> {
         let known = self.certain.borrow().get(&dialect).copied();
         known.unwrap_or_else(|| {
             let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
-            let is_certain = !lexer::with_other_strings(text, dialect).any(|(other, strings)| {
-                !lexer::has_only_whole_strings(text, dialect)
-                    || self.can_be_read_as(other, text, &strings)
-            });
+            let others = lexer::with_other_strings(text, dialect);
+            let is_certain = others.is_empty()
+                || lexer::has_only_whole_strings(text, dialect)
+                    && !others
+                        .iter()
+                        .any(|other| self.can_be_read_with(text, other));
             _ = self.certain.borrow_mut().insert(dialect, is_certain);
             is_certain
         })
     }
 
-    fn can_be_read_as(&self, dialect: DialectKind, text: &str, strings: &[usize]) -> bool {
+    fn can_be_read_with(&self, text: &str, other: &OtherStrings) -> bool {
+        let dialect = other.dialect;
         let syntax = lexer::Syntax::new(dialect, false);
         if !lexer::closes_its_brackets(text, syntax) {
             return false;
         }
+        if other.end_before_code {
+            return true;
+        }
         let text = &lexer::with_plain_strings(text, syntax);
-        let mut statements: Vec<_> = strings
+        let mut statements: Vec<_> = other
+            .starts
             .iter()
             .take(MOST_STRINGS)
             .map(|start| 1 + text.get(..*start).unwrap_or_default().matches('\n').count())

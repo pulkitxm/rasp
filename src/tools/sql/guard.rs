@@ -276,22 +276,9 @@ fn reads_clearly(text: &str, syntax: Syntax) -> bool {
         let is_glued = token.kind == Kind::Quoted
             && token.text.ends_with('\'')
             && rest.starts_with(char::is_alphanumeric)
-            && !starts_with_a_word_behind_a_string(rest);
+            && !lexer::starts_with_a_word_behind_a_string(rest);
         token.complete && !is_glued
     })
-}
-
-const BEHIND_A_STRING: [&str; 22] = [
-    "and", "as", "asc", "between", "collate", "desc", "else", "end", "escape", "from", "group",
-    "having", "in", "is", "like", "limit", "not", "on", "or", "order", "then", "where",
-];
-
-fn starts_with_a_word_behind_a_string(text: &str) -> bool {
-    let end = text.find(|letter: char| !(letter.is_alphanumeric() || letter == '_'));
-    let word = text.get(..end.unwrap_or(text.len())).unwrap_or_default();
-    BEHIND_A_STRING
-        .iter()
-        .any(|other| word.eq_ignore_ascii_case(other))
 }
 
 const KEYWORD_SETS: &[&str] = &[
