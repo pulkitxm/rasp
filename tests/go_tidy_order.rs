@@ -38,8 +38,7 @@ fn told(lines: [&str; 3]) -> String {
     let all = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
     all.lines()
         .find(|line| line.contains("is tidy: "))
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| panic!("no reason was told: {all}"))
+        .map_or_else(|| panic!("no reason was told: {all}"), ToOwned::to_owned)
 }
 
 #[test]
