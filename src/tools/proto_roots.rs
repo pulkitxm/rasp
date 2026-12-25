@@ -362,7 +362,12 @@ impl Roots {
         ))
     }
 
-    pub(super) fn needs(&self, dir: &Path, target: &str, tolerant: bool) -> Result<Needs, Lost> {
+    pub(super) fn needs(
+        &self,
+        dir: &Path,
+        target: &str,
+        build_adds_imports: impl Fn(&Path) -> bool,
+    ) -> Result<Needs, Lost> {
         let first = dir.join(target);
         let mut needs = Needs {
             names: BTreeMap::from([(target.to_owned(), first.clone())]),
@@ -391,7 +396,9 @@ impl Roots {
                 };
                 let found = match found {
                     Ok(found) => found,
-                    Err(Missing::Nowhere | Missing::Outside) if tolerant => continue,
+                    Err(Missing::Nowhere | Missing::Outside) if !build_adds_imports(&file) => {
+                        continue;
+                    }
                     Err(missing) => {
                         return Err(Lost {
                             line: import.line,

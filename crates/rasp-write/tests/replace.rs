@@ -424,6 +424,25 @@ fn a_file_moves_only_to_a_free_name() {
     assert_eq!(names(directory.path()), ["b.txt", "c.txt"]);
 }
 
+#[test]
+fn a_file_that_already_holds_the_new_text_is_no_change() {
+    let (_directory, path) = file("a");
+    rasp_write::update(&path, "read before", fs::read(&path).unwrap()).unwrap();
+}
+
+#[test]
+fn a_file_that_changed_since_it_was_read_is_left_alone() {
+    let (directory, path) = file("a.txt");
+    let error = rasp_write::update(&path, "another text", "new").unwrap_err();
+    assert!(error.to_string().contains("changed while"), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "a long original text");
+    rasp_write::update(&path, "a long original text", "new").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    fs::remove_file(&path).unwrap();
+    drop(rasp_write::update(&path, "new", "newer").unwrap_err());
+    assert!(names(directory.path()).is_empty());
+}
+
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn a_save_at_any_moment_of_a_replacement_survives() {

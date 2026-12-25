@@ -49,7 +49,15 @@ struct Module {
     build_adds_imports: bool,
 }
 
-const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
+const BUILD_FILES: [&str; 7] = [
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "build.sbt",
+    "MODULE.bazel",
+    "WORKSPACE",
+    "WORKSPACE.bazel",
+];
 
 fn configured(inputs: &mut Inputs<'_, Disk>, root: &Path, dir: &Path) -> Option<PathBuf> {
     if !dir.starts_with(root) {
@@ -255,11 +263,15 @@ const UNKNOWN: &str = "cannot find";
 const CONFLICTS: [&str; 2] = ["declared multiple times", "used more than once"];
 
 fn needs_the_project(report: &Report) -> bool {
-    report.findings.iter().any(|found| {
-        found.rule == buf::COMPILE
-            && (found.message == buf::MISSING_IMPORT
-                || CONFLICTS.iter().any(|text| found.message.contains(text)))
-    })
+    let errors = report.findings.iter();
+    let errors = errors.filter(|found| found.rule == buf::COMPILE);
+    let causes = report.unchecked.iter().map(|unchecked| &unchecked.message);
+    errors
+        .map(|found| &found.message)
+        .chain(causes)
+        .any(|message| {
+            message == buf::MISSING_IMPORT || CONFLICTS.iter().any(|text| message.contains(text))
+        })
 }
 
 fn found(path: String, finding: buf::Finding) -> Found {
@@ -339,7 +351,8 @@ impl Run {
         for file in project.beside(module, wanted) {
             let path = &crate::engine::relative(root, &file);
             let target = crate::engine::relative(&module.dir, &file);
-            let needs = match roots.needs(&module.dir, &target, !module.build_adds_imports) {
+            let adds = |file: &Path| module.build_adds_imports || has_build_file(root, file);
+            let needs = match roots.needs(&module.dir, &target, adds) {
                 Ok(needs) => needs,
                 Err(missing) => {
                     if wanted.contains(path) {
