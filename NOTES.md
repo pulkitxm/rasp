@@ -33,7 +33,11 @@ Choices made where the task left room.
   line.
 - `rasp lint --fix` asks RuboCop which findings of a refused file it would
   correct with the settings of the project, and throws the corrections away. Only
-  those findings name the kind of file.
+  findings of those cops name the kind of file. When RuboCop fails, every finding
+  that it calls correctable does.
+- When RuboCop stops before the last file, such as on a broken `.rubocop.yml` in a
+  folder, `rasp lint` names each file that it did not reach and fails. It showed
+  no problems before.
 - A script over 128 KB, one with more than 1,000 levels of brackets, one with a syntax error,
   and every script in a build without the `js` feature are not parsed. Everything
   between the first and the last back quote then counts as a value.
@@ -51,4 +55,9 @@ Not done, and the same on main:
 - `hostile_trees` has one test that fails when it runs as root, because root can
   read every file.
 
-- The commits keep the author that the environment has set.
+Not done, and new:
+
+- A `<pre>` or `<textarea>` that only a comment names holds the blanks after it, so
+  they are reported and not removed.
+
+The commits keep the author that the environment has set.

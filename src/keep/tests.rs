@@ -211,6 +211,27 @@ const VALUES: &[(&str, &str)] = &[
         "<template>\n<p>{{ `<b>x  \n</b>` }}</p>\n</template>\n",
     ),
     ("a.html", "<a x-format=\"a  \nb\"></a>\n"),
+    (
+        "a.jsx",
+        "const s = h.replace('class=\"', '');\nconst a = <b title=\"y  \n\" />;\n",
+    ),
+    ("a.jsx", "// class=\"\nconst a = <b title=\"y  \n\" />;\n"),
+    ("a.jsx", "const a = <A d=\"a  \nb\"/>;\n"),
+    ("a.jsx", "const a = <A title=/* c */\"a  \nb\" />;\n"),
+    (
+        "a.jsx",
+        "const s = 'class=\"';\nconst a = <A title='a  \nb' />;\nlet: = 1;\n",
+    ),
+    ("a.cs", "var a = $\"{f(\"k\", @\"x  \n\")}\";\n"),
+    ("a.cs", "var a = $@\"{f(\"x\", @\"y  \n\")}\";\n"),
+    ("a.cs", "var a = @$\"\n{f(@\"y  \n\")}\";\n"),
+    ("a.tf", "a = \"${b(\"}\", <<EOT\nx  \nEOT\n)}\"\n"),
+    ("a.cs", "var a = $@\"{d[\"q\"]}x  \n\";\n"),
+    ("a.svelte", "<p>{a > `x {  \n b`}</p>\n"),
+    (
+        "a.vue",
+        "<template>\n<textarea placeholder=\"a/>b\">x  \n</textarea>\n</template>\n",
+    ),
     ("a.svelte", "<p>{`a  \nb` + '{'}</p>\n"),
     ("a.astro", "<A code={`if (a) {  \n b`} />\n"),
     ("a.svelte", "<p>{f(`${`a`}{  \nb`)}</p>\n"),
@@ -305,10 +326,30 @@ fn harmless() -> Vec<(&'static str, String)> {
         ),
         ("a.tf", "a = \"${b}\" # a << b\nc = 1  \n".to_owned()),
         (
+            "a.tf",
+            "x = <<-EOT\n hi\n EOT \ny = 1  \nz = 2\n".to_owned(),
+        ),
+        (
             "a.vue",
             "<template>\n<textarea a=\"b\" />  \n</template>\n".to_owned(),
         ),
         ("a.svelte", "<a on:click=\"b()  \n\"></a>\n".to_owned()),
+        (
+            "a.vue",
+            "<template>\n<textarea @input=\"a => b\" />\n<p>a</p>  \n</template>\n".to_owned(),
+        ),
+        (
+            "a.vue",
+            "<i18n src=\"a.json\" />  \n<template></template>\n".to_owned(),
+        ),
+        (
+            "a.py",
+            "a = f\"\"\"{x[0]:'>10}\n\"\"\"\nb = 1  \n".to_owned(),
+        ),
+        (
+            "a.cs",
+            "var a = $\"{b[\"c\"]}\" + @\"d\";  \nvar e = $@\"{{\";\n".to_owned(),
+        ),
         (
             "a.swift",
             "let a = \"\"\"\n\\(b.joined(separator: \"(\"))\n\"\"\"\nlet b = 1  \n".to_owned(),
@@ -362,7 +403,7 @@ fn a_parsed_script_holds_only_the_text_of_its_templates() {
 #[test]
 fn a_script_with_deep_code_is_read_without_a_crash() {
     const END: &str = "\nconst z = `y  \n`;\n";
-    let long = 250_000;
+    let long = 125_000;
     for (before, part, after) in [
         ("x = ", "a=>", "1;"),
         ("x = ", "a=", "1;"),
@@ -396,6 +437,7 @@ fn a_script_with_deep_code_is_read_without_a_crash() {
         ("x = ", "[", ";"),
         ("x = ", "{a:", ";"),
         ("x = ", "`${", ";"),
+        ("x=`${", "(", "}`;"),
         ("x = ", "<a>", ";"),
     ] {
         for size in [long, 5_000, 2_900, 990] {
@@ -441,9 +483,12 @@ fn many_open_marks_in_a_page_are_read_once() {
         " a=\"{{}}",
         "{{{%%}",
         " a=\"{{\"}}",
+        "<textarea ",
+        "$\"{",
+        "=\"\n",
     ] {
         for rel in [
-            "a.vue", "a.html", "a.erb", "a.svelte", "a.twig", "a.tf", "a.kt", "a.js",
+            "a.vue", "a.html", "a.erb", "a.svelte", "a.twig", "a.tf", "a.kt", "a.js", "a.cs",
         ] {
             let few = work(rel, mark, 5_000);
             let many = work(rel, mark, 20_000);

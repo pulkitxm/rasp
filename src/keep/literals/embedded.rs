@@ -184,6 +184,8 @@ fn is_code(name: &str) -> bool {
         || name.strip_prefix("x-").is_some_and(directive)
 }
 
+const LONGEST_TAG: usize = 500;
+
 struct Marks<'a> {
     text: &'a str,
     known: HashMap<&'static str, Vec<usize>>,
@@ -285,6 +287,47 @@ pub(super) fn attributes(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+pub(super) fn open_values(text: &str) -> Vec<Range<usize>> {
+    static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r#"=(?:\s|/\*[^*]*\*/|//[^\n]*\n)*(?:(?P<double>"[^"\n]*\n)|(?P<single>'[^'\n]*\n))"#,
+        )
+        .ok()
+    });
+    let values = OPEN.iter().flat_map(|open| open.captures_iter(text));
+    values
+        .filter_map(|value| {
+            let double = value.name("double").map(|value| (value, b'"'));
+            let (start, quote) =
+                double.or_else(|| value.name("single").map(|value| (value, b'\'')))?;
+            let rest = text.as_bytes().get(start.end()..)?;
+            let end = memchr::memchr(quote, rest).unwrap_or(rest.len());
+            Some(start.start()..start.end() + end)
+        })
+        .collect()
+}
+
+pub(super) fn end_of_tag(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0_usize;
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        #[cfg(test)]
+        crate::keep::work::add(1);
+        match byte {
+            b'>' if depth == 0 => return Some(at),
+            b'{' => depth += 1,
+            b'}' => depth = depth.saturating_sub(1),
+            b'"' | b'\'' => {
+                at += 1 + memchr::memchr(byte, bytes.get(at + 1..)?)?;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
 pub(super) fn braces(text: &str) -> Vec<Range<usize>> {
     static CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(r"(?is)\A\u{feff}?\s*---\s.*?\n---|<(?:script|style)\b.*?</(?:script|style)")
@@ -331,8 +374,20 @@ pub(super) fn braces(text: &str) -> Vec<Range<usize>> {
 }
 
 fn starts_a_template(text: &str, at: usize) -> bool {
-    let before = text.get(..at).unwrap_or("").trim_end();
-    !before.ends_with('>') || before.ends_with("=>")
+    let from = at.saturating_sub(LONGEST_TAG);
+    let before = text
+        .as_bytes()
+        .get(from..at)
+        .unwrap_or(&[])
+        .trim_ascii_end();
+    let Some(before) = before.strip_suffix(b">") else {
+        return true;
+    };
+    let tag = memchr::memrchr2(b'<', b'>', before).and_then(|start| before.get(start..));
+    !tag.is_some_and(|tag| {
+        matches!(tag, [b'<', b'/', ..])
+            || matches!(tag, [b'<', name, ..] if name.is_ascii_alphabetic())
+    })
 }
 
 fn template_end(text: &str, from: usize) -> Option<usize> {
@@ -477,23 +532,75 @@ fn end_of_code(text: &str, close: u8) -> Option<usize> {
 fn end_of_string(bytes: &[u8], from: usize, quote: u8) -> Option<usize> {
     let mut at = from;
     loop {
-        match bytes.get(at)? {
-            b'\n' => return None,
-            b'\\' => at += 2,
-            &byte if byte == quote => {
-                let is_empty = at == from;
-                let is_long = is_empty && bytes.get(at + 1) == Some(&quote);
+        match bytes.get(at) {
+            None | Some(b'\n') => return Some(from),
+            Some(b'\\') => at += 2,
+            Some(&byte) if byte == quote => {
+                let is_long = at == from && bytes.get(at + 1) == Some(&quote);
                 return (!is_long).then_some(at + 1);
             }
-            _ => at += 1,
+            Some(_) => at += 1,
         }
     }
 }
 
 pub(super) fn has_a_nested_text(text: &str) -> bool {
-    static NESTED: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#"\$"[^"\n]*\{[^"}\n]*(?:@\$?|\$@)""#).ok());
-    NESTED.as_ref().is_some_and(|nested| nested.is_match(text))
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while let Some(found) = memchr::memchr(b'$', bytes.get(at..).unwrap_or(&[])) {
+        let mark = at + found;
+        let rest = bytes.get(mark + 1..).unwrap_or(&[]);
+        let is_after_at = mark > 0 && bytes.get(mark - 1) == Some(&b'@');
+        let (from, is_verbatim) = match rest {
+            [b'"', b'"', b'"', ..] => {
+                at = mark + 1;
+                continue;
+            }
+            [b'"', ..] => (mark + 2, is_after_at),
+            [b'@', b'"', ..] => (mark + 3, true),
+            _ => {
+                at = mark + 1;
+                continue;
+            }
+        };
+        let Some(end) = end_of_interpolated(bytes, from, is_verbatim) else {
+            return true;
+        };
+        at = end;
+    }
+    false
+}
+
+fn end_of_interpolated(bytes: &[u8], from: usize, is_verbatim: bool) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut has_a_string = false;
+    let mut at = from;
+    while let Some(&byte) = bytes.get(at) {
+        #[cfg(test)]
+        crate::keep::work::add(1);
+        let next = bytes.get(at + 1);
+        match byte {
+            b'\n' if depth == 0 && !is_verbatim => return Some(at),
+            b'\\' if depth == 0 && !is_verbatim => at += 1,
+            b'{' if depth == 0 && next == Some(&b'{') => at += 1,
+            b'{' => depth += 1,
+            b'}' => depth = depth.saturating_sub(1),
+            b'"' if depth == 0 && is_verbatim && next == Some(&b'"') => at += 1,
+            b'"' if depth == 0 => {
+                let is_cut = has_a_string && bytes.get(from..at)?.contains(&b'\n');
+                return (!is_cut).then_some(at + 1);
+            }
+            b'"' if at > 0 && matches!(bytes.get(at - 1), Some(b'@' | b'$')) => return None,
+            b'"' | b'\'' if depth > 0 => {
+                has_a_string |= byte == b'"';
+                at = end_of_string(bytes, at + 1, byte)?;
+                continue;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    Some(bytes.len())
 }
 
 pub(super) fn has_a_nested_heredoc(text: &str) -> bool {
@@ -513,14 +620,21 @@ fn opens_a_heredoc(code: &str) -> bool {
     let bytes = code.as_bytes();
     let mut depth = 0_usize;
     let mut last = b' ';
-    for (at, &byte) in bytes.iter().enumerate() {
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
         match byte {
             b'{' if depth > 0 || matches!(last, b'$' | b'%') => depth += 1,
             b'}' => depth = depth.saturating_sub(1),
             b'<' if depth > 0 && bytes.get(at + 1) == Some(&b'<') => return true,
+            b'"' if depth > 0 => {
+                at = end_of_string(bytes, at + 1, byte).unwrap_or(at + 1);
+                last = byte;
+                continue;
+            }
             _ => {}
         }
         last = byte;
+        at += 1;
     }
     false
 }

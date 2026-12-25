@@ -804,6 +804,7 @@ impl Scanner<'_> {
     fn heredoc_bodies(&mut self, from: usize) -> usize {
         let mut at = from;
         let php = self.is(Dialect::Php);
+        let terraform = self.is(Dialect::Terraform);
         for heredoc in std::mem::take(&mut self.waiting) {
             let start = at;
             let mut closed = false;
@@ -815,6 +816,7 @@ impl Scanner<'_> {
                     .strip_prefix(heredoc.word.as_str())
                     .is_some_and(|rest| {
                         matches!(rest, "" | "\r")
+                            || terraform && rest.trim_ascii().is_empty()
                             || php && !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
                             || self.depth > 0 && rest.starts_with(')')
                     });

@@ -752,7 +752,7 @@ impl Literals {
             let strings = strings(lang).into_iter();
             ranges.extend(strings.map(|(start, end)| start..end));
             if matches!(lang, Lang::JavaScript | Lang::TypeScript) {
-                ranges.extend(embedded::attributes(text));
+                ranges.extend(embedded::open_values(text));
                 ranges.extend(between_ticks(text));
                 ranges.retain(|range| {
                     let held = text.get(range.clone());
@@ -787,7 +787,10 @@ impl Literals {
             Lang::Vue | Lang::Svelte | Lang::Astro | Lang::Markdown
         );
         if has_markup || matches!(rule, Rule::Markup | Rule::Xml) {
-            ranges.extend(kept_elements(text, has_markup && lang != Lang::Markdown));
+            ranges.extend(kept_elements(
+                text,
+                has_markup && lang != Lang::Markdown || rule == Rule::Xml,
+            ));
         }
         if has_markup && lang != Lang::Markdown || matches!(rule, Rule::Markup | Rule::Xml) {
             ranges.extend(embedded::attributes(text));
@@ -950,8 +953,12 @@ fn kept_elements(text: &str, can_close_itself: bool) -> Vec<Range<usize>> {
             {
                 continue;
             }
-            let tag = rest.split('>').next().unwrap_or("");
-            if can_close_itself && open.starts_with("<t") && tag.ends_with('/') {
+            if can_close_itself
+                && open.starts_with('<')
+                && let Some(end) = embedded::end_of_tag(rest)
+                && rest.get(..end).is_some_and(|tag| tag.ends_with('/'))
+            {
+                from += end;
                 continue;
             }
             let is_whole = |end: &usize| {

@@ -992,7 +992,7 @@ fn run_linter(
         Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -1189,7 +1189,7 @@ fn ask_rubocop(root: &Path, found: &mut [Found]) {
         .collect();
     for item in found {
         if refused.contains(&item.path) && item.rule.starts_with("rubocop/") {
-            item.has_fix = made.contains(&(item.path.clone(), item.rule.clone()));
+            item.has_fix &= made.contains(&(item.path.clone(), item.rule.clone()));
         }
     }
 }

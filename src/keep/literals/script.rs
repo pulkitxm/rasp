@@ -7,6 +7,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{SourceType, Span};
 
+const DEEPEST: usize = 1_000;
 const LARGEST: usize = 128 << 10;
 const SMALLEST_STACK: usize = 16 << 20;
 const STACK_FOR_A_BYTE: usize = 4096;
@@ -48,7 +49,7 @@ impl<'a> Visit<'a> for Strings<'_> {
 }
 
 pub(super) fn of_script(rel: &str, text: &str) -> Option<Vec<Range<usize>>> {
-    if text.len() > LARGEST || crate::deadcode::is_too_deep(text) {
+    if text.len() > LARGEST || crate::deadcode::is_too_deep(text) || nests_too_deep(text) {
         return None;
     }
     std::thread::scope(|scope| {
@@ -58,6 +59,18 @@ pub(super) fn of_script(rel: &str, text: &str) -> Option<Vec<Range<usize>>> {
             .ok()?
             .join()
             .ok()?
+    })
+}
+
+fn nests_too_deep(text: &str) -> bool {
+    let mut depth = 0_usize;
+    text.bytes().any(|byte| {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth > DEEPEST
     })
 }
 
