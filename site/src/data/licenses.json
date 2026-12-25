@@ -22,6 +22,27 @@
       "license": "BSD-3-Clause"
     },
     {
+      "name": "actionlint",
+      "url": "https://github.com/rhysd/actionlint",
+      "version": "1.7.12",
+      "commit": "914e7df21a07ef503a81201c76d2b11c789d3fca",
+      "license": "MIT"
+    },
+    {
+      "name": "go-yaml",
+      "url": "https://github.com/yaml/go-yaml",
+      "version": "v4.0.0-rc.3",
+      "commit": "e99d6a6e928a797feb752a3f839e0a7e45a46ddc",
+      "license": "MIT AND Apache-2.0"
+    },
+    {
+      "name": "robfig/cron",
+      "url": "https://github.com/robfig/cron",
+      "version": "v3.0.1",
+      "commit": "ccba498c397bb90a9c84945bbb0f7af2d72b6309",
+      "license": "MIT"
+    },
+    {
       "name": "protocompile",
       "url": "https://github.com/bufbuild/protocompile",
       "version": "v0.14.2-0.20261126171244-e0dc630fbef2",
@@ -100,6 +121,13 @@
       "url": "https://github.com/llvm/llvm-project/tree/llvmorg-23.1.8/llvm/lib/Support",
       "version": "llvmorg-23.1.8",
       "license": "BSD-3-Clause AND Spencer-94"
+    },
+    {
+      "name": "rustfmt and the lexer, parser and syntax tree of rustc",
+      "url": "https://github.com/rust-lang/rust",
+      "version": "1.100.1",
+      "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+      "license": "MIT OR Apache-2.0"
     },
     {
       "name": "oxc",
@@ -2430,6 +2458,11 @@
       "url": "https://github.com/rust-lang/rustc-hash"
     },
     {
+      "name": "rustc-literal-escaper",
+      "license": "Apache-2.0 OR MIT",
+      "url": "https://github.com/rust-lang/literal-escaper"
+    },
+    {
       "name": "rustfix",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/rust-lang/cargo"
@@ -3043,6 +3076,11 @@
       "name": "unicode-normalization",
       "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
       "url": "https://github.com/unicode-rs/unicode-normalization"
+    },
+    {
+      "name": "unicode-properties",
+      "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+      "url": "https://github.com/unicode-rs/unicode-properties"
     },
     {
       "name": "unicode-segmentation",

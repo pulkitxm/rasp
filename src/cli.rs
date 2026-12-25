@@ -3265,15 +3265,35 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
+    let absolute = engine::without_parents(&std::env::current_dir()?.join(path));
+    let is_ignored = |text: Option<&str>| {
+        anyhow::Ok(
+            resolver.ignored(&absolute)
+                || tools::in_scope(root, vec![absolute.clone()], true, text)?.is_empty(),
+        )
+    };
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(error) => {
-            if level >= LogLevel::Warn {
+            let is_failure = tools::rust::is_rust(&path.to_string_lossy())
+                && !is_ignored(None)?
+                && !tools::rustfmt::leaves_out(&absolute)
+                && !tools::rustfmt::is_opted_out(&absolute);
+            let (word, lowest) = if is_failure {
+                ("error", LogLevel::Error)
+            } else {
+                ("warning", LogLevel::Warn)
+            };
+            if level >= lowest {
                 writeln!(
                     std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
+                    "{word}: {} {}, so it was left unformatted",
+                    path.display(),
+                    fmt::NOT_UTF_8
                 )?;
+            }
+            if is_failure {
+                return Ok(2);
             }
             if !flags.dry() {
                 std::io::stdout().lock().write_all(error.as_bytes())?;
@@ -3281,11 +3301,8 @@ fn format_stdin(
             return Ok(0);
         }
     };
-    let absolute = engine::without_parents(&std::env::current_dir()?.join(path));
     let rel = engine::relative(root, &absolute);
-    let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
-    let formatted = if ignored {
+    let formatted = if is_ignored(Some(&text))? {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {

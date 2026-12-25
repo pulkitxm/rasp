@@ -41,15 +41,23 @@ pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
     }
 }
 
+fn over_limit(len: u64) -> Option<u64> {
+    (len > MAX_BYTES).then(|| len.div_ceil(MIB))
+}
+
+pub(crate) fn size_over_limit(len: u64) -> Option<String> {
+    Some(format!(
+        "is {} MiB, over the {MAX_MIB} MiB limit",
+        over_limit(len)?
+    ))
+}
+
 pub(crate) fn too_large(path: &Path, len: u64) -> bool {
-    let large = len > MAX_BYTES;
-    if large {
-        report(
-            path,
-            &format!("{} MiB is over the {MAX_MIB} MiB limit", len.div_ceil(MIB)),
-        );
+    let large = over_limit(len);
+    if let Some(size) = large {
+        report(path, &format!("{size} MiB is over the {MAX_MIB} MiB limit"));
     }
-    large
+    large.is_some()
 }
 
 fn reason(error: &ignore::Error) -> String {

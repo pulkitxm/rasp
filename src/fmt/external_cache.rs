@@ -191,36 +191,7 @@ fn namespace(
             key.follow_yaml(&["include"])?;
             key.env(&["DART_", "FLUTTER_", "PUB_"]);
         }
-        Formatter::Rustfmt => {
-            tools::rust::format_identity(&mut key, files)?;
-            key.ancestors(
-                files,
-                &[
-                    "rustfmt.toml",
-                    ".rustfmt.toml",
-                    "Cargo.toml",
-                    "rust-toolchain",
-                    "rust-toolchain.toml",
-                ],
-            )?;
-            key.home(&[
-                "rustfmt.toml",
-                ".rustfmt.toml",
-                ".config/rustfmt/rustfmt.toml",
-                ".config/rustfmt/.rustfmt.toml",
-                "Library/Application Support/rustfmt/rustfmt.toml",
-                "Library/Application Support/rustfmt/.rustfmt.toml",
-            ]);
-            if let Some(appdata) = std::env::var_os("APPDATA") {
-                key.file(PathBuf::from(&appdata).join("rustfmt").join("rustfmt.toml"));
-                key.file(
-                    PathBuf::from(&appdata)
-                        .join("rustfmt")
-                        .join(".rustfmt.toml"),
-                );
-            }
-            key.env(&["RUSTUP_", "RUSTFMT"]);
-        }
+        Formatter::Rustfmt => key.part(tools::rustfmt::identity(files))?,
         Formatter::SwiftFormat => {
             tools::swift::format_identity(&mut key, root)?;
             key.ancestors(files, &[".swift-format", ".swiftformat", ".swift-version"])?;
