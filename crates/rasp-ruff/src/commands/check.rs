@@ -145,7 +145,9 @@ pub(crate) fn check(
         };
 
         Some(result.unwrap_or_else(|(path, message)| {
-            crate::diagnostics::mark_unread();
+            if path.is_none() {
+                crate::diagnostics::mark_unread();
+            }
             if let Some(path) = &path {
                 crate::diagnostics::note_unread(path, &message);
                 let dummy = SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();

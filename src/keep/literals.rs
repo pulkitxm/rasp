@@ -161,6 +161,12 @@ const PERL: Grammar = Grammar {
     dialect: Dialect::Perl,
     ..RUBY
 };
+const NGINX: Grammar = Grammar {
+    long: &[quote("\""), quote("'")],
+    short: b"",
+    spaced_hash: true,
+    ..PYTHON
+};
 const LISP: Grammar = Grammar {
     line_comments: &[";"],
     block_comments: &[("#|", "|#")],
@@ -628,6 +634,9 @@ fn language(rel: &str, text: &str) -> (Lang, String) {
     if name == "jenkinsfile" {
         return (Lang::Text, "groovy".to_owned());
     }
+    if matches!(name.as_str(), "justfile" | ".justfile") {
+        return (Lang::Text, "just".to_owned());
+    }
     let program =
         shebang(text).filter(|_| ext.is_empty() || detected == Lang::Text && other(&ext).is_none());
     if let Some((lang, known)) = program {
@@ -721,6 +730,13 @@ fn between_ticks(text: &str) -> Option<Range<usize>> {
     (first < last).then_some(first..last)
 }
 
+fn is_of_nginx(text: &str) -> bool {
+    const DIRECTIVES: &[&str] = &["log_format", "add_header", "location", "server", "return"];
+    text.lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .any(|first| DIRECTIVES.contains(&first))
+}
+
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -781,6 +797,9 @@ impl Literals {
         if lang == Lang::Php {
             let halted = embedded::after_the_halt(text, &ranges);
             ranges.extend(halted);
+        }
+        if ext == "conf" && is_of_nginx(text) {
+            (ranges, lost) = scan(text, NGINX);
         }
         let has_markup = matches!(
             lang,

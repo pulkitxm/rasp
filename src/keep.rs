@@ -478,8 +478,31 @@ const GOLDEN_FOLDERS: &[&str] = &[
     "expected",
     "expected_output",
     "expected-output",
+    "sample_data",
+    "sample-data",
+    "sampledata",
     "baselines",
     "vcr",
+];
+const TEMPLATES: &[&str] = &[
+    "ejs",
+    "erb",
+    "haml",
+    "handlebars",
+    "hbs",
+    "cshtml",
+    "j2",
+    "jinja",
+    "jinja2",
+    "liquid",
+    "mustache",
+    "njk",
+    "pug",
+    "razor",
+    "slim",
+    "tmpl",
+    "tpl",
+    "twig",
 ];
 const TEST_FOLDERS: &[&str] = &[
     "test",
@@ -662,6 +685,7 @@ fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
         && match ext {
             "html" | "htm" => loud && says_licence(text),
             "md" | "markdown" => is_exact || grants(text),
+            _ if TEMPLATES.contains(&ext) => is_exact || grants(text),
             _ => {
                 Lang::detect(name) == Lang::Text
                     && !literals::is_code(ext)

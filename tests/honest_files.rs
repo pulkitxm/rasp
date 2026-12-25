@@ -353,6 +353,21 @@ const MIXED: &[(&str, &[u8])] = &[
     ("yarn.lock", b"\n"),
 ];
 
+#[cfg(all(unix, feature = "python"))]
+#[test]
+fn a_python_link_that_leads_nowhere_does_not_fail_lint() {
+    let project = Project::new(&[
+        ("a.py", b"a = 1\n"),
+        ("ruff.toml", b"[lint]\nselect = [\"F401\"]\n"),
+    ]);
+    std::os::unix::fs::symlink("gone.py", project.root().join("dangling.py")).unwrap();
+    std::os::unix::fs::symlink("a.py/gone.py", project.root().join("inside.py")).unwrap();
+    for args in [&["lint"][..], &["lint", "--fix"], &["lint", "--fix-only"]] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(0), "{args:?} {}", ran.both());
+    }
+}
+
 #[test]
 fn check_counts_what_it_did_not_read_in_every_format_and_on_every_run() {
     let project = Project::new(MIXED);

@@ -17,7 +17,17 @@ use crate::engine::absolute;
 const LARGEST_LIST: u64 = 256 << 20;
 const DEPTH_WITHOUT_GIT: usize = 4;
 const SIGNATURES: &[&str] = &[
-    "asc", "sig", "sign", "minisig", "p7", "p7s", "sigstore", "gpg", "jws", "tsr",
+    "asc",
+    "sig",
+    "sign",
+    "signature",
+    "minisig",
+    "p7",
+    "p7s",
+    "sigstore",
+    "gpg",
+    "jws",
+    "tsr",
 ];
 const OFTEN_IGNORED: &[&str] = &[
     "dist",
@@ -32,7 +42,7 @@ const OFTEN_IGNORED: &[&str] = &[
 const SFV: &str = "sfv";
 const DIGEST_LENGTHS: &[usize] = &[32, 40, 56, 64, 96, 128];
 const NAME_KEYS: &[&str] = &["name", "path", "file", "filename", "fileName", "file_name"];
-const VAGUE_DIGESTS: &[&str] = &["digests", "hash", "sum"];
+const VAGUE_DIGESTS: &[&str] = &["digest", "digests", "hash", "sum"];
 const SIGSTORE: &[&str] = &[
     ".sigstore.json",
     ".SIGSTORE.JSON",
@@ -58,6 +68,7 @@ pub(super) const DIGESTS: &[&str] = &[
     "b3sum",
     "blake2",
     "blake3",
+    "digest",
     "digests",
     "hash",
     "sum",
@@ -312,11 +323,18 @@ impl Folder {
 static VARIABLE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?m)^([A-Za-z_]\w*)=["']?([^"'\s()$`]+)["']?[ \t]*$"#).ok());
 
+static NAME_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?im)^[ \t]*(?:-[ \t]+)?["'<]?(?:name|path|file|file_?name)["']?[ \t]*[:=>][ \t]*["']?([^"'<>\r\n]*[^"'<>\s])"#,
+    )
+    .ok()
+});
+
 static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r"(?ix)^(?:
             .*(?:md5|sha[0-9]*|b2|b3|blake[23]|ck)sums?[0-9]*(?:[._-].*)?(?:\.txt|\.asc)?
-            | .*checksums?(?:[._-].*)?(?:\.(?:txt|json|ya?ml|toml|csv|sha256|md5))?
+            | .*checksums?(?:[._-].*)?(?:\.(?:txt|json|ya?ml|toml|xml|csv|sha256|md5))?
             | (?:sha[0-9]+|md5|hashes)\.txt
             | (?:tag)?manifest-(?:md5|sha[0-9]+)\.txt
             | manifest\.(?:md5|sha[0-9]+|txt)
@@ -468,6 +486,7 @@ fn is_a_digest_or_signature(ext: &[u8]) -> bool {
         b"asc"
             | b"sig"
             | b"sign"
+            | b"signature"
             | b"minisig"
             | b"p7"
             | b"p7s"
@@ -493,6 +512,7 @@ fn is_a_digest_or_signature(ext: &[u8]) -> bool {
             | b"b3sum"
             | b"blake2"
             | b"blake3"
+            | b"digest"
             | b"digests"
             | b"hash"
             | b"sum"
@@ -501,8 +521,8 @@ fn is_a_digest_or_signature(ext: &[u8]) -> bool {
 }
 
 fn has_code_extension(name: &str) -> bool {
-    let lang = crate::lang::Lang::detect(name);
-    lang.is_code()
+    let is_xml = || name.to_ascii_lowercase().ends_with(".xml");
+    crate::lang::Lang::detect(name).is_code() && !is_xml()
 }
 
 fn is_of_go(name: &str) -> bool {
@@ -707,6 +727,10 @@ fn names_in(name: &str, text: &str) -> Option<HashSet<String>> {
             let name = name.split(' ').next().unwrap_or(name);
             _ = found.insert(format!("files/{name}"));
         }
+    }
+    if let Some(keys) = NAME_LINE.as_ref() {
+        let names = keys.captures_iter(text).filter_map(|line| line.get(1));
+        found.extend(names.map(|name| name.as_str().to_owned()));
     }
     for name in text.lines().filter_map(named_on) {
         _ = found.insert(name.replace('\\', "/"));
@@ -1047,5 +1071,9 @@ mod tests;
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {
-    LIST_NAME.is_some() && VARIABLE.is_some() && DIGEST.is_some() && SOURCES.is_some()
+    LIST_NAME.is_some()
+        && NAME_LINE.is_some()
+        && VARIABLE.is_some()
+        && DIGEST.is_some()
+        && SOURCES.is_some()
 }

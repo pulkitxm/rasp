@@ -166,6 +166,13 @@ fn only_the_same_name_closes_an_element() {
 }
 
 const VALUES: &[(&str, &str)] = &[
+    ("justfile", "a := '''\n  b  \n'''\n"),
+    ("sub/Justfile", "a := \"\n  b  \n\"\n"),
+    (
+        "nginx.conf",
+        "# don't\nlog_format main '$remote_addr  \n  $status';\n",
+    ),
+    ("site.conf", "server {\n  add_header A \"b  \n  c\";\n}\n"),
     (
         "a.jsx",
         "const a = <p>use ` here</p>;\nconst b = `y  \n`;\n",
@@ -379,6 +386,9 @@ fn harmless() -> Vec<(&'static str, String)> {
         ),
         ("a.py", "a = f\"\"\"\n{\"{\"}\n\"\"\"\nb = 1  \n".to_owned()),
         ("a.gradle", "a = '''echo ${b\n'''\nb = 1  \n".to_owned()),
+        ("justfile", "# don't\na:\n    echo  \n".to_owned()),
+        ("nginx.conf", "# don't\nserver {  \n}\n".to_owned()),
+        ("app.conf", "motd = don't\nb = 1  \n".to_owned()),
         (
             "a.kt",
             "val a = \"\"\"${\"{\"}\n\"\"\"\nval b = 1  \n".to_owned(),
@@ -1333,4 +1343,15 @@ fn a_hash_in_a_block_comment_counts() {
     ] {
         assert_eq!(by_itself("a.js", &text), Some(Keep::Hashed), "{text}");
     }
+}
+
+#[test]
+fn a_sealed_literal_that_the_formatter_splits_is_not_damaged() {
+    let head = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.";
+    let before = format!("f(\"{head}{BASE64}\");\n");
+    let split = |tail: &str| format!("f(\"{head}\"\n  \"{tail}\");\n");
+    assert_eq!(damaged(&before, &split(BASE64)), None);
+    assert_eq!(damaged(&split(BASE64), &before), None);
+    let changed = BASE64.replace("MIqK", "MIqX");
+    assert_eq!(damaged(&before, &split(&changed)), Some(Keep::Encrypted));
 }

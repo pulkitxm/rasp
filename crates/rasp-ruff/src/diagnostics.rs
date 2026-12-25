@@ -539,12 +539,20 @@ pub(crate) fn mark_unread() {
 static UNREAD: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
 
 pub(crate) fn note_unread(path: &Path, reason: &dyn std::fmt::Display) {
+    if leads_nowhere(path) {
+        return;
+    }
     mark_unread();
     if let Ok(mut unread) = UNREAD.lock() {
         unread
             .entry(path.to_path_buf())
             .or_insert_with(|| reason.to_string());
     }
+}
+
+fn leads_nowhere(path: &Path) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    std::fs::metadata(path).is_err_and(|error| matches!(error.kind(), NotFound | NotADirectory))
 }
 
 pub fn unread() -> Vec<(PathBuf, String)> {

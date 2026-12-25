@@ -412,3 +412,79 @@ fn every_file_of_many_lists_is_found() {
     }
     assert_ne!(read("src/free.json"), TEXT);
 }
+
+#[test]
+fn a_list_with_one_entry_over_several_lines_names_its_files() {
+    let hex = digest::<sha2::Sha256>(TEXT);
+    for (name, list) in [
+        (
+            "checksums.yml",
+            format!("files:\n  - path: a.json\n    sha256: {hex}\n"),
+        ),
+        (
+            "checksums.yaml",
+            format!("- sha256: {hex}\r\n  name: 'a.json'\r\n"),
+        ),
+        (
+            "checksums.toml",
+            format!("[[files]]\nname = \"a.json\"\nsha256 = \"{hex}\"\n"),
+        ),
+        (
+            "checksums.xml",
+            format!("<file>\n  <path>a.json</path>\n  <sha256>{hex}</sha256>\n</file>\n"),
+        ),
+        (
+            "checksums.txt",
+            format!("File: a.json\nSize: 1\nSHA256: {hex}\n"),
+        ),
+    ] {
+        let dir = repository(&[("a.json", TEXT.as_bytes()), (name, list.as_bytes())]);
+        for arguments in [&["fmt"][..], &["check", "--fix"]] {
+            let output = rasp(dir.path(), arguments);
+            assert_eq!(output.status.code(), Some(1), "{name} {}", said(&output));
+            let now = std::fs::read_to_string(dir.path().join("a.json")).unwrap();
+            assert_eq!(now, TEXT, "{name} {arguments:?}");
+        }
+    }
+}
+
+#[test]
+fn a_signature_or_digest_file_beside_a_file_protects_it() {
+    let sum = format!("sha256:{}\n", digest::<sha2::Sha256>(TEXT));
+    for (name, held) in [
+        ("a.json.signature", "MEUCIQ\n"),
+        ("a.json.digest", sum.as_str()),
+    ] {
+        let dir = repository(&[("a.json", TEXT.as_bytes()), (name, held.as_bytes())]);
+        let output = rasp(dir.path(), &["fmt"]);
+        assert_eq!(output.status.code(), Some(1), "{name} {}", said(&output));
+        let now = std::fs::read_to_string(dir.path().join("a.json")).unwrap();
+        assert_eq!(now, TEXT, "{name}");
+    }
+}
+
+#[test]
+fn a_template_named_after_a_licence_is_fixed() {
+    let hand = "<p>Copyright (c) A, Inc. All rights reserved.</p>  \n<br>\n";
+    for name in [
+        "app/license.hbs",
+        "app/copyright.html.erb",
+        "app/notice.twig",
+    ] {
+        let dir = repository(&[(name, hand.as_bytes())]);
+        let output = rasp(dir.path(), &["check", "--fix"]);
+        assert_eq!(output.status.code(), Some(0), "{name} {}", said(&output));
+        let now = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(now, hand.replace("  \n", "\n"), "{name}");
+    }
+}
+
+#[test]
+fn python_that_an_ignore_file_of_prettier_names_is_not_called_skipped() {
+    let dir = repository(&[(".prettierignore", b"src/\n"), ("src/b.py", b"x = 1   \n")]);
+    let output = rasp(dir.path(), &["fmt", "src/b.py"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(!said(&output).contains("ignore file"), "{}", said(&output));
+    let now = std::fs::read_to_string(dir.path().join("src/b.py")).unwrap();
+    assert_eq!(now, "x = 1\n");
+}

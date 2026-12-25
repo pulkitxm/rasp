@@ -374,11 +374,24 @@ pub(crate) fn damaged(before: &str, after: &str) -> Option<Keep> {
         return None;
     }
     let now = packed(after);
-    if signed == now.1 {
-        (sealed != now.0).then_some(Keep::Encrypted)
-    } else {
-        Some(Keep::Signed)
+    if signed != now.1 {
+        return Some(Keep::Signed);
     }
+    let is_kept = sealed == now.0 || packed(&joined(before)).0 == packed(&joined(after)).0;
+    (!is_kept).then_some(Keep::Encrypted)
+}
+
+fn joined(text: &str) -> String {
+    let mut parts = text.split('"').peekable();
+    let mut whole = String::with_capacity(text.len());
+    while let Some(part) = parts.next() {
+        whole.push_str(part);
+        let is_gap = |next: &&str| !next.is_empty() && next.trim().is_empty();
+        if parts.next_if(is_gap).is_none() && parts.peek().is_some() {
+            whole.push('"');
+        }
+    }
+    whole
 }
 
 pub(super) fn holds_signed(text: &str) -> Option<Keep> {

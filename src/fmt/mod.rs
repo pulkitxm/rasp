@@ -994,7 +994,7 @@ pub(crate) fn run(
         .into_iter()
         .filter(|path| {
             let ignored = resolver.ignored(path);
-            if ignored && named.contains(path) {
+            if ignored && named.contains(path) && !crate::python::is_python(path) {
                 skipped.push(Skipped::by_design(
                     &engine::relative(request.root, path),
                     "is listed in an ignore file",
