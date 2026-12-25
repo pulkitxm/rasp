@@ -152,6 +152,39 @@ token: |
 
 and no line break after `abc`, the token is `abc`. Prettier 3.10.3 ends every file with a line break, which makes the token `abc` and a line break. rasp leaves the end of such a file as it is. Every other YAML file ends with a line break.
 
+## YAML: an ignored block text keeps the blank lines at its end
+
+A `|+` or `>+` block keeps the blank lines after its text as part of the value. With the source:
+
+```text
+a:
+  # prettier-ignore
+  b: |+
+    x
+
+
+c: 1
+```
+
+the value of `b` is `x` and three line breaks. Prettier 3.10.3 drops the blank lines, which leaves one line break. rasp writes the ignored entry with them. The same holds for spaces at the end of the last line and for a block at the end of the file.
+
+## YAML: a question mark without a key stays
+
+An entry can have a question mark and no key. With the source:
+
+```text
+? |
+  text
+?
+b: 1
+```
+
+Prettier 3.10.3 writes the third line as `:`, which makes it the value of the entry above, so one entry is gone. rasp keeps the `?`. It also keeps the `:` below a `|+` or `>+` key, because the blank lines after it would become part of the key.
+
+## YAML: an entry of a flow list that ends in two colons stays
+
+In `[fe80::, b]` the first entry is the key `fe80:` without a value. Prettier 3.10.3 writes `[? fe80:, b]`, which is the key `fe80` for a YAML parser. rasp leaves the two colons as they are.
+
 ## Helm: chart templates are left alone
 
 Files in the `templates` folder of a chart, next to its `Chart.yaml`, are Go templates that become YAML when Helm renders them. Prettier 3.10.3 formats the ones that happen to parse as YAML and reports the others as syntax errors. Its changes reach the rendered chart. With the source:

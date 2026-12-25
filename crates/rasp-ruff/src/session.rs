@@ -1,10 +1,8 @@
-use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Result, bail};
-use ruff_python_ast::SourceType;
 use ruff_workspace::FormatterSettings;
 use ruff_workspace::resolver::{
     ResolvedFile, Resolver, RootProject, match_exclusion, project_files_in_path,
@@ -100,6 +98,12 @@ impl Project {
         Ok(Self::new(cli, config, root))
     }
 
+    #[must_use]
+    pub fn only(mut self, files: Vec<PathBuf>) -> Self {
+        self.cli.files = files;
+        self
+    }
+
     pub fn find(&self) -> Result<Found<'_>> {
         let (paths, resolver) = project_files_in_path(&self.cli.files, &self.root, &self.config)?;
         Ok(Found {
@@ -133,24 +137,13 @@ impl Found<'_> {
         })
     }
 
-    pub fn markdown_named_as_python(&self) -> HashSet<PathBuf> {
-        self.paths
-            .iter()
-            .flatten()
-            .filter(|file| file.is_root())
-            .map(ResolvedFile::path)
-            .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
-            .filter(|path| {
-                let mapped = &self.resolver.resolve(path).formatter.extension;
-                matches!(mapped.get_source_type(path), SourceType::Python(_))
+    pub fn retain(&mut self, keep: impl Fn(&Path, &FormatterSettings) -> bool) {
+        let resolver = &self.resolver;
+        self.paths.retain(|file| {
+            file.as_ref().map_or(true, |file| {
+                keep(file.path(), &resolver.resolve(file.path()).formatter)
             })
-            .map(Path::to_path_buf)
-            .collect()
-    }
-
-    pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
-        self.paths
-            .retain(|file| file.as_ref().map_or(true, |file| keep(file.path())));
+        });
     }
 
     pub fn format(self, limit: &DepthLimit, out: &mut (dyn Write + Send)) -> Result<Formatted> {

@@ -1,7 +1,6 @@
 mod leftover;
 mod pause;
 mod room;
-pub mod stack;
 mod swap;
 mod turns;
 mod writers;
@@ -24,6 +23,8 @@ use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
+
+pub mod stack;
 
 pub use crate::leftover::left_texts;
 use crate::pause::Point;

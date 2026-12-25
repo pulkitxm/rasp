@@ -579,6 +579,17 @@ impl Target {
         self.kind.iter().any(|kind| kinds.contains(&kind.as_str()))
     }
 
+    fn is_compiled_as(&self, compile: &str) -> bool {
+        let kind = ["bin", "test", "bench", "example"]
+            .into_iter()
+            .find(|kind| self.is(&[kind]));
+        match kind {
+            Some(kind) => compile.starts_with(&format!("({kind} \"{}\"", self.name)),
+            None if self.is(&["custom-build"]) => compile.starts_with("(build script"),
+            None => compile.starts_with("(lib"),
+        }
+    }
+
     fn is_program(&self) -> bool {
         !self.is(&["example", "test", "bench", "custom-build"])
     }
@@ -586,6 +597,15 @@ impl Target {
     fn is_library(&self) -> bool {
         !self.is(&["bin", "example", "test", "bench", "custom-build"])
     }
+}
+
+fn plain(cargo: &Path) -> Command {
+    let mut command = Command::new(cargo);
+    _ = command
+        .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_TERM_PROGRESS_WHEN", "never")
+        .env("CARGO_TERM_VERBOSE", "false");
+    command
 }
 
 fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
@@ -609,7 +629,7 @@ fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
 }
 
 fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
-    let output = Command::new(cargo)
+    let output = plain(cargo)
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .arg("--manifest-path")
         .arg(manifest)
@@ -617,7 +637,7 @@ fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         .output()
         .with_context(|| format!("cannot run {}", cargo.display()))?;
     if !output.status.success() {
-        bail!("{}", super::reason(&output));
+        return Err(Unread::new(&output, manifest).into());
     }
     let mut found: Workspace =
         serde_json::from_slice(&output.stdout).context("cargo metadata printed invalid JSON")?;
@@ -732,6 +752,61 @@ fn told_path(root: &Path, workspace: &Path, name: &str) -> String {
 
 type Broken = Vec<(PathBuf, anyhow::Error)>;
 
+#[derive(Debug)]
+struct Unread {
+    manifest: PathBuf,
+    told: Option<String>,
+    reason: String,
+}
+
+impl std::error::Error for Unread {}
+
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
+impl Unread {
+    fn new(output: &Output, asked: &Path) -> Self {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let dir = asked.parent().unwrap_or(asked);
+        let manifest = |path: &str| {
+            Some(crate::engine::without_parents(&dir.join(path)))
+                .filter(|path| path.ends_with("Cargo.toml") && path.is_file())
+        };
+        let placed = stderr
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("--> ")?.rsplitn(3, ':').nth(2))
+            .find_map(|told| Some((manifest(told)?, Some(told.to_owned()))));
+        let own = canonical(asked);
+        let quoted = || {
+            stderr
+                .lines()
+                .flat_map(|line| line.split('`').skip(1).step_by(2))
+                .filter_map(manifest)
+                .find(|path| canonical(path) != own)
+        };
+        let (manifest, told) = placed
+            .or_else(|| Some((quoted()?, None)))
+            .unwrap_or_else(|| (asked.to_path_buf(), None));
+        Self {
+            manifest,
+            told,
+            reason: super::reason(output),
+        }
+    }
+
+    fn shown(&self, root: &Path) -> String {
+        let Some(told) = &self.told else {
+            return self.reason.clone();
+        };
+        let shown = crate::engine::relative(root, &self.manifest);
+        self.reason
+            .replace(&format!(" at {told}:"), &format!(" at {shown}:"))
+    }
+}
+
 fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
     let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest_of(file)).collect();
     let mut known = BTreeSet::new();
@@ -779,6 +854,7 @@ struct Suggested {
 
 struct CrateError {
     target: PathBuf,
+    name: String,
     path: String,
     text: String,
     stops: bool,
@@ -793,19 +869,31 @@ struct Run {
     built: BTreeSet<(PathBuf, bool)>,
     artifacts: Vec<(PathBuf, PathBuf)>,
     failure: Option<Output>,
+    killed: BTreeSet<String>,
     trouble: Option<Trouble>,
     ending: Option<String>,
     compiled: Compiled,
 }
 
 impl Run {
+    fn was_killed(&self, package: &Package, target: &Target) -> bool {
+        self.killed.iter().any(|killed| {
+            killed
+                .strip_prefix(&format!("`{}` ", package.name))
+                .is_some_and(|compile| target.is_compiled_as(compile))
+        })
+    }
+
     fn errors_in<'a>(&'a self, targets: &'a [&Target]) -> impl Iterator<Item = &'a CrateError> {
         self.errors
             .iter()
             .filter(|error| targets.iter().any(|target| target.src_path == error.target))
     }
 
-    fn finished(&self, target: &Target) -> bool {
+    fn finished(&self, package: &Package, target: &Target) -> bool {
+        if self.was_killed(package, target) {
+            return false;
+        }
         let target_only = [target];
         let mut own = self.errors_in(&target_only).peekable();
         if own.peek().is_some() {
@@ -835,7 +923,7 @@ impl Run {
         package
             .targets
             .iter()
-            .filter(|target| !self.finished(target) && self.expected(package, target))
+            .filter(|target| !self.finished(package, target) && self.expected(package, target))
             .collect()
     }
 
@@ -848,7 +936,7 @@ impl Run {
             .collect()
     }
 
-    fn record_error(&mut self, target: &Path, path: &str, message: &Message) {
+    fn record_error(&mut self, target: &Target, path: &str, message: &Message) {
         if message.level != "error" || message.text.starts_with("aborting due to") {
             return;
         }
@@ -857,7 +945,8 @@ impl Run {
             |span| format!("{path}:{}: {}", span.line_start, message.text),
         );
         self.errors.push(CrateError {
-            target: canonical(target),
+            target: canonical(&target.src_path),
+            name: target.name.replace('-', "_"),
             path: path.to_owned(),
             text,
             stops: message.stops_the_crate(),
@@ -905,6 +994,10 @@ impl Run {
                     .filter(|output| !output.status.success())
                     .unwrap_or(output)
             });
+            self.killed = self
+                .failure
+                .as_ref()
+                .map_or_default(|output| killed_compiles(&String::from_utf8_lossy(&output.stderr)));
         }
         self.compiled.set_text_apart(package_of, || {
             workspace
@@ -931,7 +1024,20 @@ impl Run {
                 let (used, error) = self.error_below(workspace, package)?;
                 Some(format!("could not compile `{}`: {}", used.name, error.text))
             })
-            .unwrap_or_else(|| stopped_by(output, package))
+            .unwrap_or_else(|| self.with_its_place(stopped_by(output, package)))
+    }
+
+    fn with_its_place(&self, reason: String) -> String {
+        let first = reason
+            .strip_prefix("could not compile `")
+            .filter(|rest| !rest.contains('\n'))
+            .and_then(|rest| rest.split('`').next())
+            .map(|package| package.replace('-', "_"))
+            .and_then(|name| self.errors.iter().find(|error| error.name == name));
+        match first {
+            Some(error) => format!("{reason}: {}", error.text),
+            None => reason,
+        }
     }
 
     fn error_below<'a>(
@@ -988,6 +1094,32 @@ impl Run {
     }
 }
 
+fn killed_compiles(stderr: &str) -> BTreeSet<String> {
+    let mut lines = stderr.lines().filter(|line| !line.is_empty()).peekable();
+    let mut killed = BTreeSet::new();
+    while let Some(line) = lines.next() {
+        let Some(rest) = line.strip_prefix("error: could not compile ") else {
+            continue;
+        };
+        let (name, has_errors) = rest
+            .split_once(" due to ")
+            .map_or((rest, false), |(name, _)| (name, true));
+        if !has_errors || lines.peek() == Some(&"Caused by:") {
+            let name = name.split("; ").next().unwrap_or(name);
+            _ = killed.insert(name.to_owned());
+        }
+    }
+    killed
+}
+
+fn stops_other_crates(error: &str) -> bool {
+    !error.starts_with("could not compile ")
+        || !error.contains("` (")
+        || ["` (lib)", "` (build script)"]
+            .iter()
+            .any(|compile| error.contains(compile))
+}
+
 fn stopped_by(output: &Output, package: &Package) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut errors: Vec<(&str, String)> = Vec::new();
@@ -1008,14 +1140,36 @@ fn stopped_by(output: &Output, package: &Package) -> String {
             whole.push_str(line);
         }
     }
+    let killed = killed_compiles(&stderr);
+    let was_killed = |error: &str| {
+        killed.iter().any(|compile| {
+            error
+                .strip_prefix("could not compile ")
+                .is_some_and(|rest| rest.starts_with(compile.as_str()))
+        })
+    };
     let about = |name: &str| {
         let names = [format!("`{name}`"), format!("`{name} v")];
         errors
             .iter()
-            .find(|(first, _)| names.iter().any(|name| first.contains(name)))
+            .filter(move |(first, _)| names.iter().any(|name| first.contains(name)))
+    };
+    let of_a_dependency = || {
+        package
+            .dependencies
+            .iter()
+            .flat_map(|dep| about(&dep.name))
+            .find(|(first, _)| stops_other_crates(first))
+    };
+    let of_another = || {
+        errors
+            .iter()
+            .find(|(first, _)| stops_other_crates(first) && !was_killed(first))
     };
     about(&package.name)
-        .or_else(|| package.dependencies.iter().find_map(|dep| about(&dep.name)))
+        .next()
+        .or_else(of_a_dependency)
+        .or_else(of_another)
         .or_else(|| errors.first())
         .map_or_else(
             || super::reason(output),
@@ -1249,7 +1403,7 @@ impl Reader<'_> {
                 .stop_at(line, if is_broken { Stop::Error } else { Stop::Lint });
         }
         if let Some(target) = &target {
-            self.run.record_error(&target.src_path, &path, &message);
+            self.run.record_error(target, &path, &message);
         }
         let Some(span) = message.primary() else {
             if is_broken {
@@ -1301,14 +1455,11 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let locked = had_lock && !ignored(root, &lock);
     let target = private_target(root, &workspace.root, &workspace.target);
     let command = |selection: &[&str]| {
-        let mut command = Command::new(cargo);
+        let mut command = plain(cargo);
         _ = command
             .arg("clippy")
             .args(selection)
             .arg("--message-format=json")
-            .env("CARGO_TERM_COLOR", "never")
-            .env("CARGO_TERM_PROGRESS_WHEN", "never")
-            .env("CARGO_TERM_VERBOSE", "false")
             .current_dir(&workspace.root);
         if locked {
             _ = command.arg("--locked");
@@ -1701,22 +1852,26 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     };
     let mut left = by_manifest(files);
     let (workspaces, broken) = workspaces(&cargo, files);
-    let mut told = HashSet::new();
+    let mut seen = HashSet::new();
     for (manifest, error) in broken {
         let sources = left.remove(&canonical(&manifest)).unwrap_or_default();
-        let trouble = trouble::of_manifest(&format!("{error:#}"), online)
+        let unread = error.downcast_ref::<Unread>();
+        let reason = unread.map_or_else(|| format!("{error:#}"), |unread| unread.shown(root));
+        let trouble = trouble::of_manifest(&reason, online)
             .of_one(manifest.clone(), || is_a_template(&manifest));
-        if let Trouble::Failed(reason) = &trouble {
+        let mut blamed = &manifest;
+        if matches!(trouble, Trouble::Failed(_)) {
             linted.unlinted.extend(
                 sources
                     .iter()
                     .map(|file| crate::engine::relative(root, file)),
             );
-            if reason.contains("Cargo.toml") && !told.insert(reason.clone()) {
+            blamed = unread.map_or(blamed, |unread| &unread.manifest);
+            if !seen.insert(canonical(blamed)) {
                 continue;
             }
         }
-        let manifest = crate::engine::relative(root, &manifest);
+        let manifest = crate::engine::relative(root, blamed);
         settle(root, trouble, &manifest, &sources, &mut linted);
     }
     let held: Vec<(Workspace, Vec<PathBuf>)> = workspaces
@@ -1987,31 +2142,34 @@ fn unchecked(
     asked: &BTreeSet<&PathBuf>,
     wanted: &BTreeSet<String>,
 ) -> Vec<(PathBuf, String)> {
-    workspace
-        .packages
-        .iter()
-        .filter_map(|package| {
-            let all: Vec<&Target> = package.targets.iter().collect();
-            let shown = |targets: &[&Target]| {
-                run.errors_in(targets)
-                    .any(|error| error.stops && wanted.contains(&error.path))
-            };
-            let missed: Vec<&Target> = run
-                .unfinished(package)
-                .into_iter()
-                .filter(|target| asked.contains(&target.src_path))
-                .filter(|target| {
-                    let own = [*target];
-                    let stopped = run.errors_in(&own).any(|error| error.stops);
-                    !shown(if stopped { &own } else { &all })
-                })
-                .collect();
-            (!missed.is_empty()).then(|| {
-                let reason = run.reason(output, (workspace, package), &missed);
-                (package.manifest_path.clone(), reason)
+    let killed: Vec<&str> = run.killed.iter().map(String::as_str).collect();
+    let stopped = (!killed.is_empty()).then(|| {
+        let reason = format!("error: could not compile {}", killed.join(", "));
+        (workspace.root.join("Cargo.toml"), reason)
+    });
+    let of_packages = workspace.packages.iter().filter_map(|package| {
+        let all: Vec<&Target> = package.targets.iter().collect();
+        let shown = |targets: &[&Target]| {
+            run.errors_in(targets)
+                .any(|error| error.stops && wanted.contains(&error.path))
+        };
+        let missed: Vec<&Target> = run
+            .unfinished(package)
+            .into_iter()
+            .filter(|target| asked.contains(&target.src_path))
+            .filter(|target| !run.was_killed(package, target))
+            .filter(|target| {
+                let own = [*target];
+                let stopped = run.errors_in(&own).any(|error| error.stops);
+                !shown(if stopped { &own } else { &all })
             })
+            .collect();
+        (!missed.is_empty()).then(|| {
+            let reason = run.reason(output, (workspace, package), &missed);
+            (package.manifest_path.clone(), reason)
         })
-        .collect()
+    });
+    stopped.into_iter().chain(of_packages).collect()
 }
 
 struct Holders<'a> {
@@ -2034,7 +2192,7 @@ impl<'a> Holders<'a> {
         for package in &workspace.packages {
             for target in &package.targets {
                 let files = || super::rust_modules::may_hold(&target.src_path);
-                if run.finished(target) {
+                if run.finished(package, target) {
                     checked.extend(listed.remove(&target.src_path).unwrap_or_else(files));
                 } else if run.expected(package, target) {
                     missed.push((target, files()));
@@ -2068,7 +2226,11 @@ impl<'a> Holders<'a> {
             .filter(|(_, files)| files.contains(&file))
             .map(|(target, _)| *target)
             .collect();
-        if !holders.is_empty() || self.checked.contains(&file) {
+        let is_a_target = package
+            .into_iter()
+            .flat_map(|package| &package.targets)
+            .any(|target| target.src_path == file);
+        if is_a_target || !holders.is_empty() || self.checked.contains(&file) {
             return holders;
         }
         let missed = |target: &&Target| {
@@ -2104,7 +2266,7 @@ fn nearest<'a>(file: &Path, package: &'a Package) -> impl Iterator<Item = &'a Ta
 
 #[cfg(test)]
 mod tests {
-    use super::{Platform, lockfile_refused, relative_inside};
+    use super::{Platform, killed_compiles, lockfile_refused, relative_inside, stops_other_crates};
 
     #[test]
     fn a_platform_condition_is_read_as_cargo_reads_it() {
@@ -2128,6 +2290,37 @@ mod tests {
             ("x86_64-unknown-linux-musl", false),
         ] {
             assert_eq!(platform.meets(target), expected, "{target}");
+        }
+    }
+
+    #[test]
+    fn a_compiler_was_killed_when_cargo_counts_no_error_or_names_a_cause() {
+        let told = "error: could not compile `a` (lib) due to 2 previous errors; 1 warning emitted\nwarning: build failed, waiting for other jobs to finish...\nerror: could not compile `b` (lib test); 1 warning emitted\nerror: could not compile `c` (test \"t\") due to 1 previous error\n\nCaused by:\n  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\nerror: could not compile `d` (lib)\n";
+        let killed: Vec<String> = killed_compiles(told).into_iter().collect();
+        assert_eq!(killed, ["`b` (lib test)", "`c` (test \"t\")", "`d` (lib)"]);
+        assert!(
+            killed_compiles("error: could not compile `a` (lib) due to 1 previous error\n")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn only_a_library_or_a_build_script_stops_other_crates() {
+        for (error, stops) in [
+            ("could not compile `a` (lib) due to 1 previous error", true),
+            ("could not compile `a` (build script)", true),
+            ("could not compile `a` due to 1 previous error", true),
+            ("failed to run custom build command for `a v0.1.0`", true),
+            (
+                "could not compile `a` (lib test) due to 1 previous error",
+                false,
+            ),
+            (
+                "could not compile `a` (test \"t\") due to 1 previous error",
+                false,
+            ),
+        ] {
+            assert_eq!(stops_other_crates(error), stops, "{error}");
         }
     }
 

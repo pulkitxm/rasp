@@ -538,7 +538,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let chunks = batches::within_args(names, most);
     super::lint_chunks(KTLINT.name, at_once, chunks, |rels| {
         let limits = crate::child::Limits::per_batch(rels.len());
-        let reports = lint_reports(rels.to_vec(), root, limits)?;
+        let args = rels.iter().map(|rel| super::argument(rel)).collect();
+        let reports = lint_reports(args, root, limits)?;
         Ok(reports
             .into_iter()
             .flat_map(|report| found(root, report))

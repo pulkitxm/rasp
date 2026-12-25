@@ -192,6 +192,7 @@ fn repeat_format(
         ruff_args,
         overrides: answer.overrides,
         unreadable: Vec::new(),
+        walked: None,
         memory: None,
     };
     let duration = started.elapsed();

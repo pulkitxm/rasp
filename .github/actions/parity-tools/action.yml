@@ -324,6 +324,7 @@ runs:
       env:
         MAGO_VERSION: 1.66.3
         RUBOCOP_VERSION: 1.93.0
+        OLDER_RUBOCOP_VERSION: 1.90.0
         LYCHEE_VERSION: 0.24.2
       run: |
         case "$RUNNER_OS" in
@@ -344,6 +345,13 @@ runs:
         rubocop=$(command -v rubocop)
         if [ "$RUNNER_OS" = Windows ]; then rubocop="$(cygpath -w "$(dirname "$rubocop")")\\rubocop.bat"; fi
         echo "RASP_PARITY_RUBOCOP=$rubocop" >> "$GITHUB_ENV"
+        older="$RUNNER_TEMP/older-rubocop"
+        if [ "$RUNNER_OS" = Windows ]; then older="$(cygpath -m "$older")"; fi
+        gem install rubocop -v "$OLDER_RUBOCOP_VERSION" --no-document --install-dir "$older" --bindir "$older/bin"
+        rubocop="$older/bin/rubocop"
+        if [ "$RUNNER_OS" = Windows ]; then rubocop="$(cygpath -w "$older/bin")\\rubocop.bat"; fi
+        echo "RASP_OLDER_RUBOCOP_HOME=$older" >> "$GITHUB_ENV"
+        echo "RASP_OLDER_RUBOCOP=$rubocop" >> "$GITHUB_ENV"
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
       with:
         node-version: 24

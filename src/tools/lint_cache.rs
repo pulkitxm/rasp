@@ -130,12 +130,12 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
-    pub(crate) settings: BTreeMap<String, u128>,
     pub(crate) skipped: Vec<crate::skipped::Skipped>,
     pub(crate) unlinted: Vec<String>,
     pub(crate) absent: Vec<super::missing::Absent>,
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
+    pub(crate) settings: BTreeMap<String, u128>,
 }
 
 impl From<Vec<Found>> for Linted {
@@ -207,10 +207,16 @@ impl Prepared {
                 slot.push(item);
             }
         }
+        let is_left_out = |rel: &String| {
+            fresh.unlinted.contains(rel) || fresh.skipped.iter().any(|file| file.path == *rel)
+        };
         for (rel, file, pending) in self.pending {
-            let failure = fresh.failed.iter().find(|failure| failure.path == rel);
-            if failure.is_some() && !fresh.lasting.contains(&rel)
-                || fresh.skipped.iter().any(|file| file.path == rel)
+            let failure = fresh
+                .failed
+                .iter()
+                .find(|failure| Path::new(&rel).starts_with(&failure.path));
+            if failure.is_some_and(|failure| failure.path != rel || !fresh.lasting.contains(&rel))
+                || is_left_out(&rel)
             {
                 continue;
             }
@@ -219,12 +225,15 @@ impl Prepared {
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
             let used = fresh.settings.get(&rel).copied().unwrap_or(0);
             if self.settings.of(&file) == Some(used) {
-                let cached = CachedRef {
-                    found,
-                    deps,
-                    failed,
-                };
-                results.store_unchanged(&file, pending, &cached);
+                results.store_unchanged(
+                    &file,
+                    pending,
+                    &CachedRef {
+                        found,
+                        deps,
+                        failed,
+                    },
+                );
             }
         }
         drop(results.save());
@@ -250,12 +259,12 @@ pub(crate) fn prepare(
     if !results.enabled() {
         return Prepared::uncached(files);
     }
-    look_up(root, linter, files, results, policy.whole_run)
+    look_up(root, linter.tool(), files, results, policy.whole_run)
 }
 
 fn look_up(
     root: &Path,
-    linter: Linter,
+    tool: &'static str,
     files: Vec<PathBuf>,
     results: ResultCache,
     whole_run: bool,
@@ -282,7 +291,7 @@ fn look_up(
             Lookup::Hit(cached) => {
                 hits.extend(cached.found);
                 failed.extend(cached.failed.map(|reason| super::FileFailure {
-                    tool: linter.tool(),
+                    tool,
                     path: rel,
                     reason,
                 }));
@@ -410,9 +419,11 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use crate::tools::Linter;
+
     use super::local_references;
     #[cfg(feature = "sql")]
-    use super::{Linter, Prepared, ResultCache, look_up};
+    use super::{Prepared, ResultCache, look_up};
     #[cfg(feature = "sql")]
     use std::path::Path;
 
@@ -450,15 +461,15 @@ mod tests {
         let results = ResultCache::at(root.join("cache"), 1);
         look_up(
             root,
-            Linter::Sqruff,
+            Linter::Sqruff.tool(),
             vec![root.join("a.sql")],
             results,
             false,
         )
     }
 
-    #[test]
     #[cfg(feature = "sql")]
+    #[test]
     fn findings_under_settings_that_were_there_for_a_moment_are_not_kept() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

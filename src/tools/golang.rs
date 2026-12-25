@@ -301,6 +301,7 @@ fn lint_module(
             linted
                 .failed
                 .push(failure(root, module.dir, "go vet", &error));
+            vet_without_types(root, sources, linted);
             linted
                 .unlinted
                 .extend(sources.iter().map(|file| skip(root, file, "").path));
@@ -342,6 +343,18 @@ fn lint_module(
         let skipped = skip(root, file, why);
         (!with_error.contains(&skipped.path)).then_some(skipped)
     }));
+    let is_unloaded = |file: &Path| {
+        let path = crate::engine::relative(root, file);
+        let mut skipped = linted.skipped.iter();
+        skipped.any(|found| found.reason == Missing::Module.reason() && found.path == path)
+    };
+    let unloaded: Vec<&PathBuf> = if vetted.missing.contains_key(&Missing::Module) {
+        let sources = sources.iter().copied();
+        sources.filter(|file| is_unloaded(file)).collect()
+    } else {
+        Vec::new()
+    };
+    vet_without_types(root, &unloaded, linted);
     let is_loaded = vetted.problems.is_empty()
         && !vetted.missing.contains_key(&Missing::Module)
         && !vetted.missing.contains_key(&Missing::Toolchain);

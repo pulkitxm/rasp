@@ -142,7 +142,14 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+pub(crate) fn format_identity(files: &[PathBuf]) -> String {
+    super::project_formatter::identity(files, |path| {
+        format!("{:?}", super::other_setups::php_by_mago(path))
+    })
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    super::other_setups::php_by_mago(path)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let root = dir
         .ancestors()
@@ -306,13 +313,20 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Result<Results> {
     let mut members: Vec<Vec<usize>> = Vec::new();
     let mut results: Results = files
         .iter()
-        .map(|(_, text)| Ok((*text).to_owned()))
+        .map(|(path, text)| {
+            if !text.is_empty() {
+                super::other_setups::php_by_mago(path)?;
+            }
+            Ok((*text).to_owned())
+        })
         .collect();
-    for (index, (path, _)) in files
+    let wanted: Vec<bool> = files
         .iter()
-        .enumerate()
-        .filter(|(_, (_, text))| !text.is_empty())
-    {
+        .zip(&results)
+        .map(|((_, text), result)| !text.is_empty() && result.is_ok())
+        .collect();
+    let wanted = files.iter().enumerate().zip(wanted);
+    for (index, (path, _)) in wanted.filter_map(|(file, is_wanted)| is_wanted.then_some(file)) {
         let dir = path.parent().unwrap_or_else(|| Path::new("."));
         let group = if let Some(group) = folders.get(dir) {
             *group
@@ -490,11 +504,6 @@ fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
     for file in files {
         let dir = workspace(root, file);
         let rel = crate::engine::relative(&dir, file);
-        let rel = if rel.starts_with('-') {
-            format!("./{rel}")
-        } else {
-            rel
-        };
         groups.entry(dir).or_default().push(rel);
     }
     groups
@@ -575,7 +584,7 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
             "--only".to_owned(),
             rules.join(","),
         ]);
-        args.extend(chunk.iter().cloned());
+        args.extend(chunk.iter().map(|rel| super::argument(rel)));
         let texts: Texts = chunk
             .iter()
             .filter_map(|file| {
@@ -726,24 +735,30 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
 const MOST_LINTED: usize = 2048;
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let runs: Vec<(PathBuf, Result<Linted>)> = grouped(root, files)
+    let runs: Vec<(PathBuf, Vec<String>, Result<Linted>)> = grouped(root, files)
         .into_par_iter()
         .map(|(dir, names)| {
-            let linted = lint_folder(root, &dir, names);
-            (dir, linted)
+            let linted = lint_folder(root, &dir, names.clone());
+            (dir, names, linted)
         })
         .collect();
     let is_only_one = runs.len() == 1;
     let mut linted = Linted::default();
-    for (dir, run) in runs {
+    for (dir, names, run) in runs {
         match run {
             Ok(run) => {
                 linted.found.extend(run.found);
                 linted.failed.extend(run.failed);
             }
-            Err(error) if is_only_one => return Err(error),
+            Err(error) if is_only_one || error.is::<super::managed::NotInstalled>() => {
+                return Err(error);
+            }
             Err(error) => {
                 let folder = crate::engine::relative(root, &dir);
+                let files = names
+                    .iter()
+                    .map(|name| crate::engine::relative(root, &dir.join(name)));
+                linted.unlinted.extend(files);
                 linted.failed.push(FileFailure {
                     tool: MAGO.name,
                     path: if folder.is_empty() {
@@ -751,7 +766,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                     } else {
                         folder
                     },
-                    reason: error.to_string(),
+                    reason: format!("{error:#}"),
                 });
             }
         }
@@ -774,7 +789,7 @@ fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
 fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
-    args.extend(names.iter().cloned());
+    args.extend(names.iter().map(|name| super::argument(name)));
     let limits = crate::child::Limits::per_batch(names.len());
     let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
     if output.status.code().is_none() {
@@ -805,7 +820,12 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             } else {
                 Severity::Warn
             },
-            path: crate::engine::relative(root, &dir.join(&span.file_id.path)),
+            path: crate::engine::relative(
+                root,
+                &crate::engine::without_parents(&dir.join(&span.file_id.path))
+                    .components()
+                    .collect::<PathBuf>(),
+            ),
             line: span.start.line,
             column: span.start.column,
             end_line: span.end.line,

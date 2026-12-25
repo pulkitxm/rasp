@@ -41,6 +41,7 @@ mod hooks;
 mod i18n;
 mod jvm_package;
 mod lang;
+mod lenient_json;
 mod loc;
 mod memory;
 mod migrate;
@@ -107,14 +108,11 @@ fn main() -> ExitCode {
     match ran {
         Ok(finished) => {
             footer::finish();
-            let refused = nesting::refused_under_a_memory_limit();
-            if refused {
+            let code = if nesting::refused_under_a_memory_limit() {
                 drop(writeln!(
                     std::io::stderr().lock(),
                     "rasp: not every file could be checked under this memory limit"
                 ));
-            }
-            let code = if refused {
                 ExitCode::from(2)
             } else {
                 finished.code

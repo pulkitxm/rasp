@@ -2,6 +2,7 @@
 mod astro;
 #[cfg(feature = "js")]
 mod biome;
+mod biome_extends;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
@@ -49,7 +50,9 @@ use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
 
 use self::discover::ConfigError;
-pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
+pub(crate) use self::discover::{
+    BIOME_FILES, Discovery, Group, Resolver, biome_settings, is_formatter_config,
+};
 use self::external_cache::Found;
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
@@ -948,24 +951,15 @@ pub(crate) fn select(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<P
     Ok(engine::flattened(groups))
 }
 
-fn sizes(selected: &[PathBuf], resolver: &Resolver) -> Result<Vec<Option<u64>>> {
-    let size = |path: &PathBuf| {
-        let unlimited = crate::python::is_python(path);
-        let len = || std::fs::metadata(path).map_or(0, |meta| meta.len());
-        (!resolver.ignored(path)).then(|| if unlimited { 0 } else { len() })
-    };
-    on_large_stacks(|| selected.par_iter().map(size).collect())
-}
-
-fn has_readable_name(root: &Path, path: &Path, kind: Kind) -> bool {
+fn unreadable_by(root: &Path, path: &Path, kind: Kind) -> bool {
     match kind {
         Kind::External(crate::tools::Formatter::Ktlint) => {
-            crate::tools::readable(root, path, "ktlint")
+            !crate::tools::readable(root, path, "ktlint")
         }
         Kind::External(crate::tools::Formatter::GoogleJavaFormat) => {
-            crate::tools::readable(root, path, "google-java-format")
+            !crate::tools::readable(root, path, "google-java-format")
         }
-        _ => true,
+        _ => false,
     }
 }
 
@@ -980,7 +974,15 @@ pub(crate) fn run(
     let view = &mode;
     let named: HashSet<&PathBuf> = request.paths.iter().collect();
     let mut skipped = Vec::new();
-    let sizes = sizes(&selected, resolver)?;
+    let size = |path: &PathBuf| {
+        (!resolver.ignored(path)).then(|| {
+            if crate::python::is_python(path) {
+                return 0;
+            }
+            std::fs::metadata(path).map_or(0, |meta| meta.len())
+        })
+    };
+    let sizes: Vec<Option<u64>> = on_large_stacks(|| selected.par_iter().map(size).collect())?;
     let selected: Vec<PathBuf> = selected
         .into_iter()
         .zip(sizes)
@@ -1004,7 +1006,7 @@ pub(crate) fn run(
             Some(kind) if !engine::skip_by_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
-                } else if kind.native() && has_readable_name(request.root, &path, kind) {
+                } else if kind.native() && !unreadable_by(request.root, &path, kind) {
                     files.push((path, rel, kind));
                 }
             }
@@ -1353,16 +1355,16 @@ fn cached(
             Some(computed)
         },
     )?;
-    let outcome = match (fresh, known) {
-        (Some(outcome), _) => outcome,
-        (None, None) => FileOutcome::Clean,
-        (None, Some((added, removed))) => FileOutcome::Changed(Changed {
-            path: rel.to_owned(),
-            added,
-            removed,
-            diff: None,
-        }),
-    };
+    let outcome = fresh.unwrap_or_else(|| {
+        known.map_or(FileOutcome::Clean, |(added, removed)| {
+            FileOutcome::Changed(Changed {
+                path: rel.to_owned(),
+                added,
+                removed,
+                diff: None,
+            })
+        })
+    });
     Some((outcome, trace))
 }
 
@@ -1432,10 +1434,11 @@ fn format_with_blocks(
     mode: &Mode,
     kept: &Cell<Kept>,
 ) -> Result<String> {
-    let formatted = format_or_leave(path, kind, text, options, kept)?;
     if !matches!(kind.group(), Group::Markdown) {
-        return Ok(formatted);
+        return format_or_leave(path, kind, text, options, kept);
     }
+    mode.python_blocks.check(path, text)?;
+    let formatted = format_or_leave(path, kind, text, options, kept)?;
     Ok(mode
         .python_blocks
         .format(path, &formatted, verbatim_lines)?
@@ -1495,6 +1498,7 @@ fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Cache
             && !*wanted
                 .entry(tool.name)
                 .or_insert_with(|| tool.is_installed())
+            && !engine::skip_by_name(rel)
             && let Found::New(_, bytes) = caches.lookup(*formatter, path, rel)
             && source(*formatter, bytes).is_some()
         {

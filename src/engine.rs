@@ -118,6 +118,7 @@ pub(crate) struct Request<'a> {
     pub(crate) only: Option<HashSet<PathBuf>>,
     pub(crate) fix: bool,
     pub(crate) rule_filter: Vec<String>,
+    pub(crate) walked: Option<&'a Walked>,
 }
 
 impl Request<'_> {
@@ -653,7 +654,7 @@ fn walk_from(root: &Path, paths: &[PathBuf], within: &[PathBuf], vendored: bool)
 
 #[derive(Debug)]
 pub(crate) struct Layout<'a> {
-    root: &'a Path,
+    pub(crate) root: &'a Path,
     nested: AtomicBool,
 }
 
@@ -677,7 +678,7 @@ impl<'a> Layout<'a> {
         }
     }
 
-    fn is_nested(&self) -> bool {
+    pub(crate) fn is_nested(&self) -> bool {
         self.nested.load(Ordering::Relaxed)
     }
 }
@@ -703,10 +704,16 @@ fn file_paths(root: &Path, entries: Vec<WalkEntry>) -> Vec<PathBuf> {
     files
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct WalkEntry {
     pub(crate) path: PathBuf,
     pub(crate) is_dir: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Walked {
+    pub(crate) entries: Vec<WalkEntry>,
+    pub(crate) nested: bool,
 }
 
 const OUTPUT_DIRS: &[&str] = &["build", "dist", "out", "target", "coverage"];
@@ -883,6 +890,15 @@ pub(crate) fn walk_with(
         ..HIDDEN_TOO
     };
     walk_by(starts, within, rules, raspignore, vendored)
+}
+
+pub(crate) fn walk_all(
+    starts: &[PathBuf],
+    within: &[PathBuf],
+    vendored: bool,
+    layout: &Layout<'_>,
+) -> Vec<WalkEntry> {
+    walk_noting(starts, within, HIDDEN_TOO, true, vendored, Some(layout))
 }
 
 pub(crate) fn walk_by(
@@ -1063,6 +1079,14 @@ pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
     let Some(within) = request.within() else {
         return Ok(Vec::new());
     };
+    let whole_tree = request.paths.iter().all(|path| path == request.root);
+    if request.only.is_none()
+        && whole_tree
+        && let Some(walked) = request.walked
+    {
+        let files = walked.entries.iter().filter(|entry| !entry.is_dir);
+        return grouped(request, files.cloned().collect(), walked.nested);
+    }
     let vendored = request.tree.home(request.root)?.config.files.vendored;
     let root = [request.root.to_path_buf()];
     let starts = if request.paths.is_empty() {
@@ -1071,20 +1095,20 @@ pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
         &request.paths
     };
     let layout = Layout::of(request.root);
-    let entries = walk_noting(starts, &within, HIDDEN_TOO, true, vendored, Some(&layout));
-    grouped(request, entries, &layout)
+    let entries = walk_all(starts, &within, vendored, &layout);
+    grouped(request, entries, layout.is_nested())
 }
 
 pub(crate) fn grouped(
     request: &Request<'_>,
     entries: Vec<WalkEntry>,
-    layout: &Layout<'_>,
+    nested: bool,
 ) -> Result<Vec<Group>> {
     let mut files = file_paths(request.root, entries);
     if let Some(only) = &request.only {
         files.retain(|path| only.contains(path));
     }
-    if layout.is_nested() {
+    if nested {
         request.tree.groups(files)
     } else {
         request.tree.one_group(files)

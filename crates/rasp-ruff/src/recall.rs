@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
+use ruff_cache::{CacheKey, CacheKeyHasher};
 use ruff_db::diagnostic::Severity;
 use ruff_linter::package::PackageRoot;
 use ruff_linter::settings::types::PreviewMode;
@@ -43,6 +44,23 @@ pub(crate) struct Surroundings {
     lost_sight: AtomicBool,
 }
 
+pub(crate) type SettingsKey = fn(&Settings) -> u64;
+
+pub(crate) fn check_key(settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    settings.cache_key(&mut hasher);
+    hasher.finish()
+}
+
+pub(crate) fn format_key(settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    "format".cache_key(&mut hasher);
+    settings.preview.cache_key(&mut hasher);
+    settings.linter.cache_key(&mut hasher);
+    settings.formatter.cache_key(&mut hasher);
+    hasher.finish()
+}
+
 fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl FnOnce() -> T) -> T {
     if let Some(found) = map.read().unwrap_or_else(PoisonError::into_inner).get(name) {
         return found.clone();
@@ -57,14 +75,14 @@ fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl Fn
 impl Surroundings {
     pub(crate) fn new(
         settings: &Settings,
-        key: u64,
+        key: SettingsKey,
         preview: PreviewMode,
         directory: Option<&PathBuf>,
     ) -> Self {
         let mut run = FxHasher::default();
         (preview.is_enabled(), directory).hash(&mut run);
         Self {
-            settings: key,
+            settings: key(settings),
             preview,
             run: run.finish(),
             src: settings.linter.src.clone(),

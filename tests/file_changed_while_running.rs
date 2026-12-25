@@ -91,42 +91,6 @@ fn lint_fix_leaves_a_file_saved_while_it_was_being_linted() {
 }
 
 #[test]
-fn findings_of_a_file_saved_while_it_was_being_linted_are_not_kept_for_its_old_text() {
-    let project = tempfile::tempdir().unwrap();
-    let tools = tempfile::tempdir().unwrap();
-    let cache = tempfile::tempdir().unwrap();
-    let path = project.path().join("a.sh");
-    let source = "#!/bin/sh\necho $1\n";
-    let report = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"error","code":2086,"message":"quotes"}]}"#;
-    let shellcheck = tool(
-        tools.path(),
-        "shellcheck",
-        &format!(
-            "if [ ! -e \"$0.ran\" ]; then : > \"$0.ran\"; printf '#!/bin/sh\\n' > a.sh; fi\nif grep -q echo a.sh; then cat <<'REPORT'\n{report}\nREPORT\nexit 1; fi\necho '{{\"comments\":[]}}'"
-        ),
-    );
-    let lint = || {
-        std::fs::write(&path, source).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .arg("lint")
-            .current_dir(project.path())
-            .env("RASP_SHELLCHECK", &shellcheck)
-            .env("RASP_CACHE_DIR", cache.path())
-            .env("NO_COLOR", "1")
-            .env_remove("RASP_NO_CACHE")
-            .env_remove("GITHUB_ACTIONS")
-            .output()
-            .unwrap();
-        text(&output)
-    };
-    assert!(!lint().contains("SC2086"));
-    for run in ["second", "third"] {
-        let output = lint();
-        assert!(output.contains("SC2086"), "{run}: {output}");
-    }
-}
-
-#[test]
 fn lint_fix_keeps_what_was_saved_while_a_rust_fix_was_being_checked() {
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
@@ -205,4 +169,40 @@ fn lint_fix_of_rust_names_a_file_saved_during_the_run_and_fixes_the_other_worksp
         "{}",
         text(&output)
     );
+}
+
+#[test]
+fn findings_of_a_file_saved_while_it_was_being_linted_are_not_kept_for_its_old_text() {
+    let project = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let path = project.path().join("a.sh");
+    let source = "#!/bin/sh\necho $1\n";
+    let report = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"error","code":2086,"message":"quotes"}]}"#;
+    let shellcheck = tool(
+        tools.path(),
+        "shellcheck",
+        &format!(
+            "if [ ! -e \"$0.ran\" ]; then : > \"$0.ran\"; printf '#!/bin/sh\\n' > a.sh; fi\nif grep -q echo a.sh; then cat <<'REPORT'\n{report}\nREPORT\nexit 1; fi\necho '{{\"comments\":[]}}'"
+        ),
+    );
+    let lint = || {
+        std::fs::write(&path, source).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .current_dir(project.path())
+            .env("RASP_SHELLCHECK", &shellcheck)
+            .env("RASP_CACHE_DIR", cache.path())
+            .env("NO_COLOR", "1")
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        text(&output)
+    };
+    assert!(!lint().contains("SC2086"));
+    for run in ["second", "third"] {
+        let output = lint();
+        assert!(output.contains("SC2086"), "{run}: {output}");
+    }
 }

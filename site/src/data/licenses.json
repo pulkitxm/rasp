@@ -8,13 +8,6 @@
   ],
   "components": [
     {
-      "name": "similar",
-      "url": "https://github.com/mitsuhiko/similar",
-      "version": "3.3.0",
-      "commit": "71c0b061cccdc113912f92744110888464f5f596",
-      "license": "Apache-2.0"
-    },
-    {
       "name": "Go",
       "url": "https://github.com/golang/go",
       "version": "go1.27.5",
@@ -229,6 +222,13 @@
       "name": "codespell and Wikipedia spelling data",
       "url": "https://github.com/codespell-project/codespell",
       "license": "CC-BY-SA-3.0"
+    },
+    {
+      "name": "similar",
+      "url": "https://github.com/mitsuhiko/similar",
+      "version": "3.3.0",
+      "commit": "71c0b061cccdc113912f92744110888464f5f596",
+      "license": "Apache-2.0"
     },
     {
       "name": "misspell spelling data",

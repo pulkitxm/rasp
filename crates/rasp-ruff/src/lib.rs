@@ -24,12 +24,13 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
-pub use crate::diagnostics::refuse_sources_with;
 pub use crate::findings::{Finding, Position};
 pub use crate::logging::repeatable_warnings;
 use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;
 pub use crate::session::{DepthLimit, Formatted, Found, Project};
+
+pub use crate::diagnostics::refuse_sources_with;
 
 pub mod args;
 mod cache;
@@ -528,6 +529,7 @@ fn check_with(
     }
 
     let refused = (cli.diff || fix_only) && diagnostics::report_refused();
+
     let unsaved = fix_only && unsaved::name(&diagnostics);
     if !cli.exit_zero {
         if unsaved {

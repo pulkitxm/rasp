@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::markdown_lines::{FenceTracker, in_code_span};
+use super::markdown_lines::{FenceTracker, code_spans};
 use super::shortcodes;
 
 pub(super) const CODE_TAGS: &[&str] = &["highlight", "codeblock", "code", "mermaid"];
@@ -52,11 +52,7 @@ pub(super) fn format_markdown<E>(
         hidden.push_str(&placeholder);
         kept.push(Kept {
             code,
-            line: if moves {
-                last_line(text.get(..range.start).unwrap_or_default())
-            } else {
-                ""
-            },
+            line: last_line(text.get(..range.start).unwrap_or_default()),
             placeholder,
             moves,
         });
@@ -111,7 +107,7 @@ fn code_blocks(text: &str) -> Vec<Range<usize>> {
         let block = open
             .captures(line)
             .and_then(|tag| Some((tag.get(0)?.start(), tag.get(1)?)))
-            .filter(|(at, _)| !in_code_span(line, *at))
+            .filter(|(at, _)| !code_spans(line).iter().any(|span| span.contains(at)))
             .and_then(|(at, name)| {
                 let after = start + name.end();
                 let ends = ends.get(name.as_str())?;

@@ -112,6 +112,8 @@ fn a_very_long_script_for_another_shell_keeps_shellcheck_on() {
         workflow("", "", "shell: python\n        "),
         workflow(python, "", ""),
         workflow("defaults:\n  run:\n    shell: bash\n", nested, ""),
+        workflow("", "", "").replace("ubuntu-latest", "windows-latest"),
+        workflow("", "", "").replace("ubuntu-latest", "[self-hosted, Windows]"),
     ] {
         let (shown, long) = lint(&[("a.yml", &text)]);
         assert_eq!((shown.as_slice(), long), (&found[..], 0));

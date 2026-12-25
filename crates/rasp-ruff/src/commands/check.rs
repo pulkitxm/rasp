@@ -25,9 +25,10 @@ use ruff_workspace::resolver::{
 };
 
 use crate::args::ConfigArguments;
-use crate::cache::{self, Cache, PackageCacheMap, PackageCaches};
+use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
 use crate::reach::Reach;
+use crate::recall::check_key;
 
 /// Run the linter over a collection of files.
 pub(crate) fn check(
@@ -77,8 +78,8 @@ pub(crate) fn check(
         Some(PackageCacheMap::init(
             &package_roots,
             &resolver,
+            check_key,
             root_project.project.settings.linter.preview,
-            cache::lint_settings,
         ))
     } else {
         None

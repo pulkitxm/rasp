@@ -25,6 +25,7 @@ pub struct MarkdownFormatContext<'a> {
     /// Enclosing lists, outermost first.
     /// Prettier reads these off `path.ancestors`; this printer has no path, so containers push as they descend.
     lists: RefCell<Vec<ListFrame>>,
+    /// The list printed last (by span start) and whether it printed the alternate marker.
     last_list: Cell<Option<(u32, bool)>>,
     /// Enclosing nodes whose content never wraps (ATX heading, link text).
     no_wrap_depth: Cell<u32>,
@@ -193,12 +194,12 @@ impl<'a> MarkdownFormatContext<'a> {
         self.blanks.get(i).is_some_and(|blank| blank.start < next_start)
     }
 
-    pub fn lists(&self) -> &RefCell<Vec<ListFrame>> {
-        &self.lists
-    }
-
     pub fn last_list(&self) -> &Cell<Option<(u32, bool)>> {
         &self.last_list
+    }
+
+    pub fn lists(&self) -> &RefCell<Vec<ListFrame>> {
+        &self.lists
     }
 
     pub fn no_wrap_depth(&self) -> &Cell<u32> {

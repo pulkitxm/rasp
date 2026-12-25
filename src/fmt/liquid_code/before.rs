@@ -5,8 +5,7 @@
 
 use std::ops::Range;
 
-use super::super::markdown_lines::{FenceTracker, code_spans};
-use super::{CLOSE, OPEN, code_blocks};
+use super::{CLOSE, FenceTracker, OPEN, code_blocks, code_spans};
 use crate::generate::Random;
 
 fn old_blocks(text: &str) -> Vec<Range<usize>> {

@@ -4,7 +4,9 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_yaml_ng::Value;
 
-use super::{Formatter, Linter, dart, project_formatter, ruby, rust, swift, take_unusable};
+use super::{
+    Formatter, Linter, dart, other_setups, project_formatter, ruby, rust, swift, take_unusable,
+};
 use crate::fmt::{LeftAlone, turns_ktlint_off};
 use crate::skipped::Skipped;
 
@@ -61,6 +63,7 @@ pub(super) fn to_lint(
 pub(super) fn formatted_here(formatter: Formatter, path: &Path) -> Result<(), LeftAlone> {
     match formatter {
         Formatter::Ktlint => project_formatter::kotlin_by_ktlint(path),
+        Formatter::Mago => other_setups::php_by_mago(path),
         Formatter::SwiftFormat => swift::by_swift_format(path),
         _ => Ok(()),
     }

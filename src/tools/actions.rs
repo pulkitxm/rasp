@@ -203,7 +203,9 @@ fn has_long_script(file: &Path) -> bool {
     let shell = default_shell(&workflow);
     let jobs = workflow.get("jobs").and_then(Value::as_mapping);
     jobs.into_iter().flat_map(|jobs| jobs.values()).any(|job| {
-        let shell = default_shell(job).or(shell);
+        let shell = default_shell(job)
+            .or(shell)
+            .or_else(|| runs_on_windows(job).then_some("pwsh"));
         let steps = job.get("steps").and_then(Value::as_sequence);
         steps.into_iter().flatten().any(|step| {
             let own = step.get("shell").and_then(Value::as_str);
@@ -212,6 +214,26 @@ fn has_long_script(file: &Path) -> bool {
                 && own.or(shell).is_none_or(is_checked_shell)
         })
     })
+}
+
+fn runs_on_windows(job: &Value) -> bool {
+    let labels = job.get("runs-on");
+    let labels = labels
+        .and_then(|runner| runner.get("labels"))
+        .or(labels)
+        .map(|labels| {
+            labels
+                .as_sequence()
+                .map_or_else(|| std::slice::from_ref(labels), Vec::as_slice)
+        });
+    labels
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|label| {
+            let label = label.to_ascii_lowercase();
+            label == "windows" || label.starts_with("windows-")
+        })
 }
 
 fn default_shell(level: &Value) -> Option<&str> {

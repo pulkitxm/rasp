@@ -97,7 +97,7 @@ pub fn write_list<'a>(
     }
 
     f.context().lists().borrow_mut().pop();
-    f.context().last_list().set(Some((list.span.end, alternate_marker)));
+    f.context().last_list().set(Some((list.span.start, alternate_marker)));
 }
 
 fn write_list_item<'a>(
@@ -215,6 +215,17 @@ fn uses_alternate_marker(
     index: usize,
     f: &MarkdownFormatter<'_, '_>,
 ) -> bool {
+    if let Some(previous) = list_above_attributes(siblings, index, f) {
+        let above = match f.context().last_list().get() {
+            Some((start, alternate)) if start == previous.span.start => alternate,
+            _ => is_alternate(previous.marker),
+        };
+        let alternate = above ^ (marker_byte(previous.marker) != marker_byte(list.marker));
+        let byte = if alternate { b'*' } else { b'-' };
+        let makes_rule =
+            !is_ordered(list) && list.children.iter().any(|item| item_makes_rule(item, byte, f));
+        return alternate ^ makes_rule;
+    }
     let alternate = chosen_marker(list, siblings, index, f);
     #[cfg(test)]
     before::compare(list, siblings, index, f, alternate);
@@ -227,23 +238,12 @@ fn chosen_marker(
     index: usize,
     f: &MarkdownFormatter<'_, '_>,
 ) -> bool {
-    if let Some(previous) = list_above_attributes(siblings, index, f) {
-        let above = match f.context().last_list().get() {
-            Some((end, alternate)) if end == previous.span.end => alternate,
-            _ => is_alternate(previous.marker),
-        };
-        let alternate = above ^ (marker_byte(previous.marker) != marker_byte(list.marker));
-        let byte = if alternate { b'*' } else { b'-' };
-        let makes_rule =
-            !is_ordered(list) && list.children.iter().any(|item| item_makes_rule(item, byte, f));
-        return alternate ^ makes_rule;
-    }
     let ordered = is_ordered(list);
     let same_kind = |block: &Block<'_>| matches!(block, Block::List(other) if matches!(other.marker, ListMarker::Ordered { .. }) == ordered);
     if index > 0
         && same_kind(&siblings[index - 1])
         && let Some((previous, alternate)) = f.context().last_list().get()
-        && previous == siblings[index - 1].span().end
+        && previous == siblings[index - 1].span().start
     {
         return !alternate;
     }
@@ -526,29 +526,17 @@ mod before {
         index: usize,
         f: &MarkdownFormatter<'_, '_>,
     ) -> bool {
-        if let Some(previous) = list_above_attributes(siblings, index, f) {
-            let above = match f.context().last_list().get() {
-                Some((end, alternate)) if end == previous.span.end => alternate,
-                _ => is_alternate(previous.marker),
-            };
-            let alternate = above ^ (marker_byte(previous.marker) != marker_byte(list.marker));
-            let byte = if alternate { b'*' } else { b'-' };
-            let makes_rule = !is_ordered(list)
-                && list.children.iter().any(|item| item_makes_rule(item, byte, f));
-            return alternate ^ makes_rule;
-        }
         let ordered = is_ordered(list);
         let same_kind = |block: &Block<'_>| matches!(block, Block::List(other) if matches!(other.marker, ListMarker::Ordered { .. }) == ordered);
         let mut start = index;
         while start > 0 && same_kind(&siblings[start - 1]) {
             start -= 1;
         }
-        // Only the run's first list can be verbatim:
-        // an ignore comment before any later one would sit between two lists and end the run.
         let first_alternate = match &siblings[start] {
-            Block::List(first) if block::is_ignored(siblings, start, f) => {
-                is_alternate(first.marker)
-            }
+            Block::List(first) if block::is_ignored(siblings, start, f) => match first.marker {
+                ListMarker::Bullet { marker } => marker == b'*',
+                ListMarker::Ordered { delimiter } => delimiter == b')',
+            },
             Block::List(first)
                 if start < index && list_above_attributes(siblings, start, f).is_some() =>
             {

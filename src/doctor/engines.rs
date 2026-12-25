@@ -306,6 +306,7 @@ fn native(
             only: Some(files.all.iter().cloned().collect()),
             fix: false,
             rule_filter: Vec::new(),
+            walked: None,
         },
         &|_| {},
     )?;

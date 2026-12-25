@@ -1135,7 +1135,7 @@ impl Tidy<'_> {
         };
         let mut args = vec!["--dump-config".to_owned()];
         args.extend(config_without_removed_key(folder).map(|config| format!("--config={config}")));
-        args.extend([rel.to_owned(), "--".to_owned()]);
+        args.extend([super::argument(rel), "--".to_owned()]);
         let limits = crate::child::Limits::per_file(1);
         let output = run_tool(&CLANG_TIDY, &args, None, Some(self.root), limits)?;
         std::fs::write(file.path(), &output.stdout)?;
@@ -1216,10 +1216,10 @@ impl Tidy<'_> {
                 args.extend(OUTSIDE_HEADER.map(|flag| format!("--extra-arg={flag}")));
             }
             args.extend(["-p".to_owned(), dir.to_string_lossy().into_owned()]);
-            args.push(rel.to_owned());
+            args.push(super::argument(rel));
             return args;
         }
-        args.extend([rel.to_owned(), "--".to_owned()]);
+        args.extend([super::argument(rel), "--".to_owned()]);
         if let Some(sdk) = sysroot() {
             args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
         }
