@@ -689,7 +689,11 @@ fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
     let around = around.first().map(|(dialect, _)| *dialect);
     let of_the_project = nearest.first().map(|choice| choice.dialect);
     let known = named.or(of_the_project);
-    let shown = named.or(around).or(of_the_project);
+    let sure = clear.filter(|clear| {
+        let is_sure = |score: &syntax::Score| score.dialect == *clear && score.is_sure();
+        all.iter().any(is_sure)
+    });
+    let shown = named.or(around).or(of_the_project).or(sure);
     let drivers = project.drivers();
     let speaks_for = |dialect: DialectKind| {
         let is_known = known.is_some_and(|known| are_kin(known, dialect));

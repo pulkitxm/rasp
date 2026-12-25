@@ -400,11 +400,15 @@ fn squeezes_a_word_between_strings(text: &str, syntax: Syntax) -> bool {
         let is_word = token
             .text
             .starts_with(|first: char| first.is_alphanumeric() || first == '?');
-        let is_squeezed = is_string && end_of_word == Some(token.start);
+        let follows_a_word = end_of_word == Some(token.start);
         let follows_a_string = end_of_string == Some(token.start);
+        let has_a_prefix = is_string && token.text.starts_with(char::is_alphabetic);
+        let is_squeezed = follows_a_word && (is_string || token.text.starts_with('\\'))
+            || follows_a_string && has_a_prefix;
         let is_a_comment =
             follows_a_string && (token.text.starts_with("#'") || token.text.starts_with("#\""));
-        end_of_word = end.filter(|_| !is_string && is_word && follows_a_string);
+        let is_part_of_a_word = is_word && follows_a_string || token.text == ":" && follows_a_word;
+        end_of_word = end.filter(|_| !is_string && is_part_of_a_word);
         end_of_string = end.filter(|_| is_string);
         is_squeezed || is_a_comment
     })

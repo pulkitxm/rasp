@@ -3717,3 +3717,45 @@ fn a_section_of_sqruff_counts_in_no_file_of_other_tools() {
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{name}");
     }
 }
+
+#[test]
+fn strings_that_end_in_a_backslash_are_read_where_the_other_reading_is_no_sql() {
+    let like = "WHERE a LIKE 'x\\_%' ESCAPE '\\' OR b LIKE 'x\\_%' ESCAPE '\\';\n";
+    let paths = "CREATE TABLE [dbo].[p] ([a] NVARCHAR(50), [b] INT);\nINSERT INTO [dbo].[p] VALUES ('C:\\Temp\\', 1), ('D:\\Temp\\', 2);\n";
+    let dogs = "CREATE TABLE `t` (`id` int AUTO_INCREMENT, `a` text) ENGINE=InnoDB;\nINSERT INTO `t` VALUES (1, 'the dogs\\' tail'), (2, 'b');\n-- don't remove\nSELECT 1;\n";
+    let with = |start: &str| format!("{start}\nSELECT a FROM t\n{like}");
+    let dir = project(&[
+        ("mssql/a.sql", paths),
+        ("mysql/a.sql", dogs),
+        ("postgres/a.sql", &with("SELECT a::text FROM t;")),
+        ("oracle/a.sql", &with("CREATE TABLE q (a VARCHAR2(10));")),
+        ("sqlite/a.sql", &with("PRAGMA foreign_keys = ON;")),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    let count = || -> Vec<_> {
+        let texts = contents(dir.path());
+        texts
+            .iter()
+            .map(|text| text.matches('\'').count())
+            .collect()
+    };
+    let before = count();
+    drop(rasp(dir.path(), &["fmt", "."]));
+    assert_eq!(count(), before);
+    let output = rasp(dir.path(), &["fmt", "--check", "."]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn clear_signs_of_postgres_make_a_hash_an_operator() {
+    for text in [
+        "CREATE TABLE u (id bigserial PRIMARY KEY, data jsonb NOT NULL);\nSELECT data #>> keys AS v\nFROM u;\n",
+        "SELECT data::jsonb #> keys AS v\nFROM u;\n",
+    ] {
+        let dir = project(&[("composer.json", "{}\n"), ("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+        let broken = text.replace(" keys", " keys keys FROM");
+        let dir = project(&[("db/a.sql", &broken)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{broken}");
+    }
+}
