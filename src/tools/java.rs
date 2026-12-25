@@ -812,7 +812,10 @@ fn run_halves(
         Ok(linted) => return Ok(linted),
         Err(error) => {
             let Some(reason) = gave_up(&error).filter(|_| works()) else {
-                return Err(error);
+                return Err(match error.downcast::<Crashed>() {
+                    Ok(crashed) => anyhow!("{tool} failed: {crashed}"),
+                    Err(error) => error,
+                });
             };
             let ran_out_of_time = error
                 .downcast_ref::<crate::child::Stopped>()
