@@ -106,7 +106,8 @@ fn main() -> ExitCode {
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));
-            ExitCode::from(2)
+            drop(err);
+            with_unread(ExitCode::from(2), true)
         }
     }
 }

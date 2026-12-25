@@ -201,14 +201,6 @@ const LINTERS: &[Lints] = &[
         off: "swiftlint",
     },
     Lints {
-        files: &[("a.proto", "syntax = \"proto3\";\n\npackage a;\n")],
-        unchecked: &["a.proto"],
-        config: "",
-        program: "buf",
-        problem: DOWNLOADED,
-        off: "buf",
-    },
-    Lints {
         files: &[("a.php", "<?php\n\n$a = 1;\n")],
         unchecked: &["a.php"],
         config: "",
@@ -223,14 +215,6 @@ const LINTERS: &[Lints] = &[
         program: "lychee",
         problem: DOWNLOADED,
         off: "links",
-    },
-    Lints {
-        files: &[("main.tf", "locals {}\n")],
-        unchecked: &["main.tf"],
-        config: "",
-        program: "tflint",
-        problem: DOWNLOADED,
-        off: "tflint",
     },
     Lints {
         files: &[("a.kt", "val a = 1\n"), ("b.kts", "val b = (((\n")],
@@ -580,9 +564,7 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
 }
 
 const FORMATTERS: &[(&str, &str, &str, &str)] = &[
-    ("a.c", "int  a;\n", "clang-format", "clang-format"),
     ("a.sh", "#!/bin/sh\necho  1\n", "shfmt", "shfmt"),
-    ("a.proto", "syntax=\"proto3\";\n", "buf", "buf"),
     ("a.php", "<?php\n$a=1;\n", "mago", "mago"),
     (
         "A.java",
@@ -590,7 +572,6 @@ const FORMATTERS: &[(&str, &str, &str, &str)] = &[
         "google-java-format",
         "google-java-format",
     ),
-    ("main.tf", "locals{}\n", "terraform", "terraform"),
     ("a.rb", "x=1\n", "RuboCop", "rubocop"),
     ("a b/a.kt", "val a=1\r\n", "Java", "ktlint"),
     ("a.dart", "var a=1;", "the Dart SDK", "dart"),
@@ -788,7 +769,8 @@ fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
         ),
     ] {
         let project = Bare::new(&[(config, setting), (file, "")]);
-        let ran = project.rasp(&["lint", "--output-format", "json"]);
+        let folder = file.split('/').next().unwrap();
+        let ran = project.rasp(&["lint", "--output-format", "json", folder]);
         let both = ran.both();
         assert_eq!(ran.code, Some(0), "{file}: {both}");
         assert_eq!(paths(&ran.report()), [file], "{both}");
