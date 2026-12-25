@@ -588,6 +588,33 @@ fn a_run_with_many_files_says_that_it_does_not_look_for_include_folders() {
 }
 
 #[test]
+fn files_with_settings_of_their_own_are_counted_apart() {
+    let (_dir, root) = project(&[
+        (".clang-tidy", b"Checks: '-*,misc-redundant-expression'\n"),
+        ("a/user.c", b"#include \"nowhere.h\"\n"),
+        (
+            "b/rasp.toml",
+            b"[lint.cpp]\nchecks = \"-*,misc-misplaced-const\"\n",
+        ),
+    ]);
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    for file in 0..500 {
+        std::fs::write(root.join(format!("b/{file}.c")), "\n").unwrap();
+    }
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(&root)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    let text = String::from_utf8_lossy(&text);
+    assert!(text.contains("'nowhere.h' file not found"), "{text}");
+    assert!(!text.contains("rasp searches the project"), "{text}");
+}
+
+#[test]
 fn a_file_read_without_a_broken_database_is_not_called_unlinted() {
     let (_dir, root) = project(&[("other.c", OTHER), ("compile_commands.json", b"[{")]);
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))

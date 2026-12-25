@@ -96,33 +96,55 @@ fn a_file_past_the_time_limit_is_reported_alone_and_linted_again() {
 #[cfg(unix)]
 #[test]
 fn a_header_whose_only_includer_passes_the_time_limit_is_named_without_its_errors() {
+    header_beside_a_slow_includer(
+        "int get(Missing *f);\nint next(int a);\n",
+        r#"echo "use.h:1:9: error: unknown type name 'Missing' [clang-diagnostic-error]"
+  echo "use.h:2:5: warning: next [bugprone-reserved-identifier]"
+  exit 1"#,
+        &["clang-tidy/bugprone-reserved-identifier"],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_time_limit_of_the_includer_is_named_when_a_check_crashes_on_the_header() {
+    header_beside_a_slow_includer(
+        "#include \"dep.h\"\nint get(Missing *f);\n",
+        r#"case "$*" in
+  *-misc-crash*) echo "use.h:2:9: error: unknown type name 'Missing' [clang-diagnostic-error]" ;;
+  *--config=*)
+    echo "Stack dump:" >&2
+    echo "1. ASTMatcher: Processing 'misc-crash' against:" >&2
+    kill -SEGV $$
+    ;;
+  *) echo "use.h:1:10: error: 'dep.h' file not found [clang-diagnostic-error]" ;;
+  esac
+  exit 1"#,
+        &[],
+    );
+}
+
+#[cfg(unix)]
+fn header_beside_a_slow_includer(header: &str, answer: &str, expected: &[&str]) {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::create_dir_all(root.join("lib")).unwrap();
     for (rel, text) in [
         ("rasp.toml", "[limits]\ntimeout = 2\n"),
         ("slow.cpp", "#include \"use.h\"\nint slow() { return 1; }\n"),
-        ("use.h", "int get(Missing *f);\nint next(int a);\n"),
+        ("lib/dep.h", "int dep(int a);\n"),
+        ("use.h", header),
     ] {
         std::fs::write(root.join(rel), text).unwrap();
     }
     let tools = tempfile::tempdir().unwrap();
     let tidy = tools.path().join("clang-tidy");
-    std::fs::write(
-        &tidy,
-        r#"#!/bin/sh
-case "$*" in
-*slow.cpp*) sleep 30 ;;
-*use.h*)
-  echo "use.h:1:9: error: unknown type name 'Missing' [clang-diagnostic-error]"
-  echo "use.h:2:5: warning: next [bugprone-reserved-identifier]"
-  exit 1
-  ;;
-esac
-"#,
-    )
-    .unwrap();
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in\n*slow.cpp*) sleep 30 ;;\n*use.h*)\n  {answer}\n  ;;\nesac\n"
+    );
+    std::fs::write(&tidy, script).unwrap();
     std::fs::set_permissions(&tidy, std::fs::Permissions::from_mode(0o755)).unwrap();
     let cache = tools.path().join("cache");
     for run in 1..=2 {
@@ -141,7 +163,7 @@ esac
             .iter()
             .map(|found| found["rule"].as_str().unwrap())
             .collect();
-        assert_eq!(rules, ["clang-tidy/bugprone-reserved-identifier"], "{run}");
+        assert_eq!(rules, expected, "{run}: {value}");
         let failed = failed(&value);
         assert_eq!(failed.len(), 1, "{failed:?}");
         assert!(
