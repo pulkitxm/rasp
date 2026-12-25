@@ -156,7 +156,19 @@ fn module_of(folder: &Path) -> Option<PathBuf> {
 pub(super) const COMPILE: &str = "govet/compile";
 
 pub(super) fn waits_for_the_build(reason: &str) -> bool {
-    [vet_output::NOT_COMPILED, packages::NOT_REACHED].contains(&reason)
+    let broken = [
+        vet_output::NOT_COMPILED,
+        packages::NOT_REACHED,
+        packages::NOT_LOADED,
+    ];
+    let missing = [
+        Missing::Module,
+        Missing::Toolchain,
+        Missing::Embedded,
+        Missing::System,
+        Missing::CLibrary,
+    ];
+    broken.contains(&reason) || missing.iter().any(|missing| missing.reason() == reason)
 }
 
 const SYNTAX: &str = "syntax error: ";
