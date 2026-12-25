@@ -316,14 +316,9 @@ module SourceOnly
   end
 end
 
-module Unparsed
+module NewerRuby
   class << self
-    attr_reader :reason
     attr_accessor :read_as
-
-    def forget
-      @reason = @read_as = nil
-    end
 
     def newer(source)
       versions = RuboCop::TargetRuby.supported_versions.select { |version| version > source.ruby_version }
@@ -336,21 +331,11 @@ module Unparsed
     rescue ArgumentError, LoadError
       nil
     end
-
-    def note(source)
-      return if source.valid_syntax?
-
-      told = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
-      place = "#{told.location.line}:#{told.location.column + 1}: " if told
-      message = told ? told.message : source.parser_error&.message
-      @reason = "#{place}#{message} (read as Ruby #{source.ruby_version})"
-      File.write(File.join(__dir__, 'unparsed'), @reason)
-    end
   end
 
   module Version
     def target_ruby_version
-      Unparsed.read_as || super
+      NewerRuby.read_as || super
     end
   end
 
@@ -359,20 +344,15 @@ module Unparsed
 
     def get_processed_source(file, *, **)
       source = super
-      return source if source.valid_syntax? || !@options[:fix_layout] || Unparsed.read_as
+      return source if source.valid_syntax? || !@options[:fix_layout] || NewerRuby.read_as
 
       config = @config_store.for_file(file)
       return source unless RuboCop::TargetRuby.new(config).source.name == 'default'
 
-      Unparsed.read_as = Unparsed.newer(source)
-      return source unless Unparsed.read_as
+      NewerRuby.read_as = NewerRuby.newer(source)
+      return source unless NewerRuby.read_as
 
       @mobilized_cop_classes = nil
-      super
-    end
-
-    def inspect_file(processed_source, *)
-      Unparsed.note(processed_source)
       super
     end
   end
@@ -381,8 +361,8 @@ end
 SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
-RuboCop::Runner.prepend(Unparsed::Inspect)
-RuboCop::Config.prepend(Unparsed::Version)
+RuboCop::Runner.prepend(NewerRuby::Inspect)
+RuboCop::Config.prepend(NewerRuby::Version)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
 RuboCop::Cop::Layout::SpaceAroundBlockParameters.prepend(KeepBlockLocals::Spaces)
 RuboCop::Cop::Layout::MultilineBlockLayout.prepend(KeepBlockLocals::Lines)
@@ -427,6 +407,56 @@ module KeepCode
     return super if cop_name.start_with?('Layout/')
 
     super && !WRONG.include?(cop_name) && cop_config['AutoCorrect'].to_s != 'contextual'
+  end
+end
+
+module SyntaxErrors
+  MARK = 'rasp-syntax-error: '.freeze
+  OTHER = 'needs Ruby '.freeze
+  UNREADABLE = 'unreadable: '.freeze
+
+  class << self
+    attr_accessor :first
+
+    def note(source)
+      return if first || source.valid_syntax?
+
+      error = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+      place = error&.location
+      message = (error || source.parser_error).message.gsub(/\s+/, ' ')
+      version = version_of(source)
+      self.first = if !error
+                     "#{UNREADABLE}#{message}"
+                   elsif version
+                     "#{OTHER}#{version}"
+                   else
+                     [place.line, place.column + 1, " #{message}"].join(':')
+                   end
+      warn "#{MARK}#{first}"
+    end
+
+    private
+
+    def version_of(source)
+      older, newer = RuboCop::TargetRuby.supported_versions.partition do |version|
+        version <= source.ruby_version
+      end
+      (newer + older.reverse).find do |version|
+        version != source.ruby_version &&
+          source.class.new(source.raw_source, version, source.path).valid_syntax?
+      rescue StandardError, LoadError
+        false
+      end
+    end
+  end
+end
+
+module NoteSyntaxErrors
+  private
+
+  def inspect_file(processed_source, *)
+    SyntaxErrors.note(processed_source)
+    super
   end
 end
 
@@ -482,3 +512,4 @@ RuboCop::Cop::Style::NilComparison.prepend(KeepAssertions)
 RuboCop::Cop::Style::NonNilCheck.prepend(KeepAssertions)
 RuboCop::Cop::Style::RedundantRegexpEscape.prepend(KeepEscapedInterpolation)
 RuboCop::Cop::Team.prepend(KeepValidSyntax)
+RuboCop::Runner.prepend(NoteSyntaxErrors)

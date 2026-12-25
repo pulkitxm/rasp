@@ -1,7 +1,6 @@
 mod buildtag;
 mod calls;
 mod directive;
-mod loose;
 mod methods;
 mod names;
 mod operands;
@@ -10,18 +9,16 @@ mod structtag;
 mod tests;
 mod unreachable;
 
-use std::collections::HashSet;
 use std::thread;
 
 use bumpalo::Bump;
 
-use crate::ast::{Comments, Decl, Expr, File, Spec};
-use crate::parser::{self, ParseFailure};
+use crate::ast::{Comments, Expr, File};
 use crate::source::{Lines, Pos};
-use crate::{DEEP_STACK, DEEPEST_NESTING, printer};
+use crate::{DEEP_STACK, DEEPEST_NESTING, parser, printer};
 
 use names::{Names, Package};
-pub use platform::Platform;
+use platform::Platform;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Source<'a> {
@@ -48,17 +45,6 @@ struct Parsed<'s> {
 impl Parsed<'_> {
     fn package(&self) -> &str {
         self.file.name.as_ident().map_or("", |name| name.name)
-    }
-
-    fn imports_c(&self) -> bool {
-        self.file.decls.iter().any(|decl| {
-            match decl {
-            Decl::Gen(decl) => decl.specs.iter().any(|spec| {
-                matches!(spec, Spec::Import(spec) if matches!(spec.path.value, "\"C\"" | "`C`"))
-            }),
-            Decl::Func(_) => false,
-        }
-        })
     }
 
     fn is_test(&self) -> bool {
@@ -102,12 +88,8 @@ fn check_comments(source: &Parsed<'_>, findings: &mut Vec<Finding>) {
     directive::check(&mut report);
 }
 
-fn check_package<'s>(
-    files: &[Parsed<'s>],
-    elsewhere: Option<&HashSet<&'s str>>,
-    findings: &mut Vec<Finding>,
-) {
-    let package = Package::new(files, elsewhere);
+fn check_package(files: &[Parsed<'_>], findings: &mut Vec<Finding>) {
+    let package = Package::new(files);
     for (index, source) in files.iter().enumerate() {
         check_comments(source, findings);
         let names = Names::new(&source.file, &package);
@@ -127,9 +109,9 @@ fn is_one_package(files: &[Parsed<'_>]) -> bool {
         .all(|pair| pair[0].package() == pair[1].package())
 }
 
-fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Result<Parsed<'s>, ParseFailure> {
-    let parsed = parser::parse_file(arena, source.text, DEEPEST_NESTING)?;
-    Ok(Parsed {
+fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Option<Parsed<'s>> {
+    let parsed = parser::parse_file(arena, source.text, DEEPEST_NESTING).ok()?;
+    Some(Parsed {
         name: source.name,
         lines: parsed.lines,
         file: parsed.file,
@@ -137,12 +119,9 @@ fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Result<Parsed<'s>, ParseFa
     })
 }
 
-fn check_directory(
-    platform: &Platform,
-    sources: &[Source<'_>],
-    findings: &mut Vec<Finding>,
-) -> bool {
+fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
     let arena = Bump::new();
+    let platform = Platform::host();
     let mut package = Vec::new();
     let mut external_test = Vec::new();
     let mut ignored = Vec::new();
@@ -150,13 +129,14 @@ fn check_directory(
         if source.name.starts_with(['_', '.']) {
             continue;
         }
-        let Ok(parsed) = parse(&arena, source) else {
-            if platform.builds(source) {
-                return false;
+        let is_built = platform.builds(source);
+        let Some(parsed) = parse(&arena, source) else {
+            if is_built {
+                return;
             }
             continue;
         };
-        if !platform.compiles(source, &parsed) {
+        if !is_built || parsed.package() == "documentation" {
             ignored.push(parsed);
         } else if parsed.is_external_test() {
             external_test.push(parsed);
@@ -164,56 +144,32 @@ fn check_directory(
             package.push(parsed);
         }
     }
-    if package.is_empty() && external_test.is_empty() {
-        return true;
-    }
-    if !is_one_package(&package) || !is_one_package(&external_test) {
-        return false;
+    let is_empty = package.is_empty() && external_test.is_empty();
+    if is_empty || !is_one_package(&package) || !is_one_package(&external_test) {
+        return;
     }
     for source in &ignored {
         check_comments(source, findings);
     }
-    check_package(&package, None, findings);
-    check_package(&external_test, None, findings);
-    true
+    check_package(&package, findings);
+    check_package(&external_test, findings);
 }
 
-fn on_deep_stack(check: impl FnOnce(&mut Vec<Finding>) -> bool + Send) -> Option<Vec<Finding>> {
-    let mut findings = thread::scope(|scope| {
+pub fn vet(sources: &[Source<'_>]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    thread::scope(|scope| {
         let worker = thread::Builder::new()
             .stack_size(DEEP_STACK)
             .spawn_scoped(scope, || {
                 let mut findings = Vec::new();
-                check(&mut findings).then_some(findings)
+                check_directory(sources, &mut findings);
+                findings
             });
-        worker.ok()?.join().ok()?
-    })?;
+        if let Ok(Ok(found)) = worker.map(thread::ScopedJoinHandle::join) {
+            findings = found;
+        }
+    });
     findings.sort();
     findings.dedup();
-    Some(findings)
-}
-
-#[must_use]
-pub fn vet(platform: &Platform, sources: &[Source<'_>]) -> Option<Vec<Finding>> {
-    on_deep_stack(|findings| check_directory(platform, sources, findings))
-}
-
-#[must_use]
-pub fn vet_loose(
-    platform: &Platform,
-    sources: &[Source<'_>],
-    is_whole: bool,
-) -> Option<Vec<Finding>> {
-    on_deep_stack(|findings| {
-        loose::check(platform, sources, is_whole, findings);
-        true
-    })
-}
-
-#[must_use]
-pub fn vet_left_out(platform: &Platform, sources: &[Source<'_>]) -> Option<Vec<Finding>> {
-    on_deep_stack(|findings| {
-        loose::check_left_out(platform, sources, findings);
-        true
-    })
+    findings
 }

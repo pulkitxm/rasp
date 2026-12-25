@@ -399,10 +399,10 @@ fn a_proto_import_that_only_the_build_provides_leaves_the_file_unchecked() {
     let output = rasp(&root, &["lint", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(proto_findings(&root), []);
-    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(
         stderr.contains(
-            "buf could not lint src/main/proto/demo/person.proto: line 5 imports validate/validate.proto, which is not in the project"
+            "buf did not lint 1 file, for example src/main/proto/demo/person.proto, which is waiting for an import that its build adds (line 5 imports validate/validate.proto, which is not in the project)"
         ),
         "{stderr}"
     );

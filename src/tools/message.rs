@@ -4,7 +4,7 @@ const LONGEST: usize = 400;
 const LONGEST_CAUSE: usize = 200;
 
 pub(crate) fn message(text: &str) -> String {
-    if is_verbose() {
+    if verbose() {
         text.trim().to_owned()
     } else {
         summary(text)
@@ -13,7 +13,7 @@ pub(crate) fn message(text: &str) -> String {
 
 pub(crate) fn message_from(text: &str, marker: &str) -> Option<String> {
     let told = from_marker(text, marker)?;
-    Some(message(if is_verbose() { text } else { told }))
+    Some(message(if verbose() { text } else { told }))
 }
 
 fn from_marker<'t>(text: &'t str, marker: &str) -> Option<&'t str> {
@@ -21,7 +21,7 @@ fn from_marker<'t>(text: &'t str, marker: &str) -> Option<&'t str> {
     text.get(before.rfind('\n').map_or(0, |end| end + 1)..)
 }
 
-pub(crate) fn is_verbose() -> bool {
+fn verbose() -> bool {
     static VERBOSE: OnceLock<bool> = OnceLock::new();
     *VERBOSE.get_or_init(|| std::env::args_os().any(|arg| arg == "--verbose"))
 }

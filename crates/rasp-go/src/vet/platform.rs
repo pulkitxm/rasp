@@ -2,7 +2,7 @@ use std::env::consts::{ARCH, OS};
 
 use crate::constraint;
 
-use super::{Parsed, Source};
+use super::Source;
 
 const NEWEST_RELEASE: u32 = 27;
 
@@ -66,13 +66,9 @@ const KNOWN_ARCH: [&str; 24] = [
     "wasm",
 ];
 
-#[derive(Clone, Debug)]
-pub struct Platform {
-    os: String,
-    arch: String,
-    cgo: bool,
-    tags: Vec<String>,
-    knows_every_tag: bool,
+pub(super) struct Platform {
+    os: &'static str,
+    arch: &'static str,
 }
 
 struct Header<'s> {
@@ -100,7 +96,6 @@ fn after_block_comments<'l>(line: &'l str, in_comment: &mut bool) -> &'l str {
 }
 
 fn header(text: &str) -> Header<'_> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut leading = 0;
     let mut offset = 0;
     let mut ended = false;
@@ -131,52 +126,10 @@ fn header(text: &str) -> Header<'_> {
     }
 }
 
-fn tags(flags: &str) -> Vec<String> {
-    let mut flags = flags.split_whitespace().filter_map(|flag| {
-        let flag = flag.trim_matches(['\'', '"']).trim_start_matches('-');
-        flag.strip_prefix("tags=")
-    });
-    flags.next_back().map_or_default(|tags| {
-        let tags = tags.trim_matches(['\'', '"']).split(',');
-        tags.map(str::to_owned).collect()
-    })
-}
-
 impl Platform {
-    #[must_use]
-    pub fn named(variable: impl Fn(&str) -> Option<String>) -> Self {
-        let host = Self::host();
-        let set = |name| variable(name).filter(|value| !value.is_empty());
-        let os = set("GOOS").unwrap_or_else(|| host.os.clone());
-        let arch = set("GOARCH").unwrap_or_else(|| host.arch.clone());
-        let is_host = os == host.os && arch == host.arch;
+    pub(super) fn host() -> Self {
         Self {
-            cgo: set("CGO_ENABLED").map_or(is_host, |on| on == "1"),
-            tags: set("GOFLAGS").map_or_default(|flags| tags(&flags)),
-            os,
-            arch,
-            knows_every_tag: false,
-        }
-    }
-
-    #[must_use]
-    pub fn exact(os: &str, arch: &str, cgo: bool, tags: Vec<String>) -> Self {
-        Self {
-            os: os.to_owned(),
-            arch: arch.to_owned(),
-            cgo,
-            tags,
-            knows_every_tag: true,
-        }
-    }
-
-    #[must_use]
-    pub fn host() -> Self {
-        Self {
-            os: if OS == "macos" { "darwin" } else { OS }.to_owned(),
-            cgo: true,
-            tags: Vec::new(),
-            knows_every_tag: false,
+            os: if OS == "macos" { "darwin" } else { OS },
             arch: match ARCH {
                 "x86" => "386",
                 "x86_64" => "amd64",
@@ -185,25 +138,20 @@ impl Platform {
                 "powerpc64" if cfg!(target_endian = "little") => "ppc64le",
                 "powerpc64" => "ppc64",
                 arch => arch,
-            }
-            .to_owned(),
+            },
         }
     }
 
     fn has_tag(&self, tag: &str) -> bool {
-        if tag == self.os || tag == self.arch || self.tags.iter().any(|set| set == tag) {
+        if tag == self.os || tag == self.arch {
             return true;
         }
         match tag {
-            "gc" => true,
-            "cgo" => self.cgo,
-            "unix" => !NOT_UNIX.contains(&&*self.os),
+            "gc" | "cgo" => true,
+            "unix" => !NOT_UNIX.contains(&self.os),
             "linux" => self.os == "android",
             "darwin" => self.os == "ios",
             "solaris" => self.os == "illumos",
-            _ if self.knows_every_tag => {
-                tag == "boringcrypto" && self.has_tag("goexperiment.boringcrypto")
-            }
             _ if let Some(experiment) = tag.strip_prefix("goexperiment.") => {
                 DEFAULT_EXPERIMENTS.contains(&experiment)
             }
@@ -235,22 +183,8 @@ impl Platform {
         }
     }
 
-    pub(super) fn compiles(&self, source: &Source<'_>, parsed: &Parsed<'_>) -> bool {
-        self.builds(source)
-            && parsed.package() != "documentation"
-            && (self.cgo || !parsed.imports_c())
-    }
-
-    pub(super) fn certainly_compiles(&self, source: &Source<'_>) -> bool {
-        let mentions = |text| source.text.contains(text);
-        self.builds(source)
-            && !mentions("documentation")
-            && (self.cgo || !mentions("\"C\"") && !mentions("`C`"))
-    }
-
-    #[must_use]
-    pub fn builds(&self, source: &Source<'_>) -> bool {
-        if source.name.starts_with(['_', '.']) || !self.accepts_name(source.name) {
+    pub(super) fn builds(&self, source: &Source<'_>) -> bool {
+        if !self.accepts_name(source.name) {
             return false;
         }
         let header = header(source.text);
