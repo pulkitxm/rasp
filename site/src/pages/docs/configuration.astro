@@ -512,9 +512,8 @@ include = ["snapshots", "migrations"]`}</code></pre>
     keeps to <code>timeout</code> and <code>memory</code> for each file. In{" "}
     <code>rasp lint</code>, the run is then incomplete, and a linter that checks
     a batch runs the batch's other files again, the Java linters by halving the
-    batch until the file is found. When rasp itself is
-    interrupted or terminated, it stops these processes and their children
-    first.
+    batch until the file is found. When rasp itself is interrupted or
+    terminated, it stops these processes and their children first.
   </p>
   <dl>
     <dt>
