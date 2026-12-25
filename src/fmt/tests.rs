@@ -1217,22 +1217,102 @@ fn a_config_that_never_finishes_loading_is_stopped() {
 }
 
 #[test]
-fn a_config_that_leaves_a_timer_running_still_loads() {
+fn a_config_loads_as_soon_as_node_printed_it() {
+    if !node_on_path() {
+        return;
+    }
+    for (name, keeps_node) in [
+        ("a timer", "setTimeout(() => process.exit(3), 60000);"),
+        (
+            "an exit handler",
+            "process.on('exit', () => { for (const end = Date.now() + 60000; Date.now() < end; ); process.exitCode = 3; });",
+        ),
+    ] {
+        let project = Project::new(&[(
+            ".prettierrc.cjs",
+            &format!("{keeps_node}\nmodule.exports = {{ semi: false }};\n"),
+        )]);
+        let started = std::time::Instant::now();
+        let result = super::node_config::run(
+            &project.root().join(".prettierrc.cjs"),
+            None,
+            std::time::Duration::MAX,
+        );
+        assert_eq!(
+            result
+                .unwrap_or_else(|error| panic!("{name}: {error:?} after {:?}", started.elapsed())),
+            serde_json::json!({ "semi": false }),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_exit_handlers_of_a_config_still_run() {
     if !node_on_path() {
         return;
     }
     let project = Project::new(&[(
         ".prettierrc.cjs",
-        "setInterval(() => {}, 1000);\nmodule.exports = { semi: false };\n",
+        "const fs = require('node:fs');\nfs.writeFileSync('scratch', '');\nsetTimeout(() => {}, 60000);\nprocess.on('exit', () => { for (const end = Date.now() + 20; Date.now() < end; ); fs.rmSync('scratch'); });\nmodule.exports = { semi: false };\n",
     )]);
     let result = super::node_config::run(
         &project.root().join(".prettierrc.cjs"),
         None,
-        std::time::Duration::from_secs(20),
+        std::time::Duration::MAX,
     );
     assert_eq!(
-        result.ok(),
-        Some(serde_json::json!({ "semi": false })),
-        "node exits once the config is printed"
+        result.unwrap_or_else(|error| panic!("{error:?}")),
+        serde_json::json!({ "semi": false })
+    );
+    assert!(!project.root().join("scratch").exists());
+}
+
+#[test]
+fn a_config_that_throws_is_reported_while_what_it_started_still_talks() {
+    if !node_on_path() {
+        return;
+    }
+    for (name, stdio) in [
+        ("stdout", "['ignore', 'inherit', 'ignore']"),
+        ("stderr", "['ignore', 'ignore', 'inherit']"),
+    ] {
+        let project = Project::new(&[(
+            ".prettierrc.cjs",
+            &format!(
+                "const talks = \"setInterval(() => process.{name}.write('.'), 50); setTimeout(() => {{ require('node:fs').writeFileSync('silent', ''); process.exit(); }}, 20000);\";\nrequire('node:child_process').spawn(process.execPath, ['-e', talks], {{ cwd: __dirname, detached: true, stdio: {stdio} }}).unref();\nthrow new Error('broken config');\n"
+            ),
+        )]);
+        let error = super::node_config::run(
+            &project.root().join(".prettierrc.cjs"),
+            None,
+            std::time::Duration::MAX,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:?}").contains("broken config"),
+            "{name}: {error:?}"
+        );
+        assert!(!project.root().join("silent").exists(), "{name}");
+    }
+}
+
+#[test]
+fn what_a_config_prints_neither_slows_it_down_nor_replaces_it() {
+    if !node_on_path() {
+        return;
+    }
+    let project = Project::new(&[(
+        ".prettierrc.cjs",
+        "const mark = 'rasp-0123456789abcdef';\nconsole.log(process.argv, process.execArgv, process._eval);\nprocess.stdout.write('x'.repeat(30e6) + mark + '{\"semi\":true}' + mark);\nmodule.exports = { semi: false };\n",
+    )]);
+    let result = super::node_config::run(
+        &project.root().join(".prettierrc.cjs"),
+        None,
+        std::time::Duration::from_secs(30),
+    );
+    assert_eq!(
+        result.unwrap_or_else(|error| panic!("{error:?}")),
+        serde_json::json!({ "semi": false })
     );
 }

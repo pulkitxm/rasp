@@ -26,6 +26,7 @@ mod range;
 mod same_js;
 #[cfg(feature = "js")]
 mod server_tags;
+mod settings_last;
 #[cfg(feature = "js")]
 mod shortcodes;
 mod sort_order;
@@ -814,6 +815,28 @@ pub(crate) fn run(
     fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
     let results = result_cache(request.root, view);
+    let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
+        let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+        if count.is_multiple_of(64) {
+            progress(count);
+        }
+        if let Kind::External(formatter) = kind {
+            return external_with(&caches, *formatter, path, rel, resolver, view)
+                .map(|outcome| (outcome, None));
+        }
+        if let Some(results) = &results {
+            return cached(results, resolver, view, path, rel, *kind);
+        }
+        uncached(resolver, view, path, rel, *kind)
+    };
+    let pass = |last: bool| {
+        files
+            .par_iter()
+            .enumerate()
+            .filter(move |(_, file)| settings_last::is_last(view, file) == last)
+            .filter_map(|(index, file)| Some((index, format_one(file)?)))
+    };
+    settings_last::read_before_writing(resolver, view, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -821,25 +844,7 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver))
             })
             .collect();
-        let outcomes: Result<Outcomes> = on_large_stacks(|| {
-            files
-                .par_iter()
-                .filter_map(|(path, rel, kind)| {
-                    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if count.is_multiple_of(64) {
-                        progress(count);
-                    }
-                    if let Kind::External(formatter) = kind {
-                        return external_with(&caches, *formatter, path, rel, resolver, view)
-                            .map(|outcome| (outcome, None));
-                    }
-                    if let Some(results) = &results {
-                        return cached(results, resolver, view, path, rel, *kind);
-                    }
-                    uncached(resolver, view, path, rel, *kind)
-                })
-                .collect()
-        });
+        let outcomes = on_large_stacks(|| pass(false).collect::<Vec<_>>());
         let batched: Outcomes = handles
             .into_iter()
             .flat_map(|handle| {
@@ -850,7 +855,11 @@ pub(crate) fn run(
             .collect();
         (outcomes, batched)
     });
-    let outcomes = outcomes?;
+    let mut outcomes = outcomes?;
+    if files.iter().any(|file| settings_last::is_last(view, file)) {
+        outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);
+        outcomes.sort_by_key(|(index, _)| *index);
+    }
     progress(total);
     let mut report = Report {
         notes: resolver.notes(),
@@ -858,7 +867,8 @@ pub(crate) fn run(
     };
     report.notes.extend(crate::tools::take_notes());
     let mut broken = BTreeSet::new();
-    for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
+    let outcomes = outcomes.into_iter().map(|(_, outcome)| outcome);
+    for (outcome, trace) in outcomes.chain(batched_outcomes) {
         report.sources.extend(trace);
         match outcome {
             FileOutcome::Skipped => continue,
