@@ -2,7 +2,7 @@
 Decides what an import means when no buf.yaml says where the sources start.
 */
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use super::files::Files;
@@ -11,21 +11,19 @@ use super::load::{Slot, slots};
 use super::workspace::Workspace;
 use super::{Notice, Report, attempt};
 
-const MAX_ROUNDS: usize = 3;
+const MAX_ROUNDS: usize = 5;
 
 pub type EndingWith<'g> = dyn Fn(&str) -> Vec<String> + Sync + 'g;
+pub type BuildAddsImports<'g> = dyn Fn(&str) -> bool + Sync + 'g;
 
 pub struct Guess<'g> {
-    pub build_adds_imports: bool,
+    pub build_adds_imports: &'g BuildAddsImports<'g>,
     pub ending_with: &'g EndingWith<'g>,
 }
 
 impl fmt::Debug for Guess<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut output = formatter.debug_struct("Guess");
-        output
-            .field("build_adds_imports", &self.build_adds_imports)
-            .finish_non_exhaustive()
+        formatter.debug_struct("Guess").finish_non_exhaustive()
     }
 }
 
@@ -38,6 +36,11 @@ pub enum Reason {
         path: String,
         line: usize,
         message: String,
+        others: usize,
+    },
+    Public {
+        path: String,
+        import: String,
     },
 }
 
@@ -78,41 +81,52 @@ pub(super) type Error = (String, Range, String);
 pub(super) type Edge = (String, String);
 pub(super) type Refused = BTreeMap<Edge, Reason>;
 
+#[derive(Clone)]
+pub(super) struct Loan {
+    pub(super) edge: Edge,
+    pub(super) candidate: String,
+    pub(super) target: usize,
+    pub(super) is_public: bool,
+}
+
 pub(super) struct Attempt {
     pub(super) report: Report,
-    pub(super) errors: BTreeSet<Error>,
-    pub(super) borrowed: BTreeMap<Edge, String>,
-    pub(super) blamed: BTreeMap<Error, BTreeSet<Edge>>,
+    pub(super) loans: Vec<Loan>,
+    pub(super) blamed: BTreeMap<Error, Vec<usize>>,
 }
 
 impl Attempt {
-    fn refuse(&self, error: &Error, edges: &BTreeSet<Edge>, refused: &mut Refused) -> bool {
-        let (path, range, message) = error;
+    fn refuse(&self, certain: &BTreeMap<Error, Vec<usize>>, refused: &mut Refused) -> bool {
+        let mut found: BTreeMap<&Edge, (&Loan, Vec<(&String, &Range, &String)>)> = BTreeMap::new();
+        for ((path, range, text), loans) in &self.blamed {
+            if certain.contains_key(&(path.clone(), *range, text.clone())) {
+                continue;
+            }
+            for loan in loans.iter().filter_map(|at| self.loans.get(*at)) {
+                found
+                    .entry(&loan.edge)
+                    .or_insert((loan, Vec::new()))
+                    .1
+                    .push((path, range, text));
+            }
+        }
         let before = refused.len();
-        for edge in edges {
-            let Some(candidate) = self.borrowed.get(edge) else {
+        for (edge, (loan, errors)) in found {
+            let own = errors.iter().find(|(path, ..)| **path == loan.candidate);
+            let Some((path, range, text)) = own.or_else(|| errors.first()) else {
                 continue;
             };
             refused
                 .entry(edge.clone())
                 .or_insert_with(|| Reason::Misfit {
-                    candidate: candidate.clone(),
-                    path: path.clone(),
+                    candidate: loan.candidate.clone(),
+                    path: (*path).clone(),
                     line: range.start_line,
-                    message: message.clone(),
+                    message: (*text).clone(),
+                    others: errors.len() - 1,
                 });
         }
         refused.len() > before
-    }
-
-    fn refuse_blamed(&self, certain: &BTreeSet<Error>, refused: &mut Refused) -> bool {
-        let mut is_new = false;
-        for (error, edges) in &self.blamed {
-            if !certain.contains(error) {
-                is_new |= self.refuse(error, edges, refused);
-            }
-        }
-        is_new
     }
 }
 
@@ -134,28 +148,16 @@ pub(super) fn lint(
     };
     let mut refused = Refused::new();
     let mut tried = run(&refused)?;
-    if tried.borrowed.is_empty() || tried.errors.is_empty() {
+    if tried.blamed.values().all(Vec::is_empty) {
         return Ok(tried.report);
     }
-    let every: BTreeSet<Edge> = tried.borrowed.keys().cloned().collect();
-    let mut all = Refused::new();
-    tried.refuse_blamed(&BTreeSet::new(), &mut all);
-    if let Some(error) = tried.errors.first() {
-        tried.refuse(error, &every, &mut all);
-    }
-    let certain = run(&all)?;
+    let edges = tried.loans.iter().map(|loan| loan.edge.clone());
+    let certain = run(&edges.map(|edge| (edge, Reason::Absent)).collect())?.blamed;
     for _ in 0..MAX_ROUNDS {
-        if tried.errors.is_subset(&certain.errors) {
-            return Ok(tried.report);
-        }
-        if !tried.refuse_blamed(&certain.errors, &mut refused) {
+        if !tried.refuse(&certain, &mut refused) {
             break;
         }
         tried = run(&refused)?;
     }
-    Ok(if tried.errors.is_subset(&certain.errors) {
-        tried.report
-    } else {
-        certain.report
-    })
+    Ok(tried.report)
 }

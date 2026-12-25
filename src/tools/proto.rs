@@ -45,7 +45,6 @@ pub(crate) fn format(text: &str) -> Result<String> {
 struct Module {
     dir: PathBuf,
     is_guessed: bool,
-    build_adds_imports: bool,
 }
 
 const BUILD_FILES: [&str; 7] = [
@@ -75,7 +74,6 @@ fn module(root: &Path, file: &Path, configured: Option<&PathBuf>) -> Module {
     Module {
         dir: configured.map_or_else(|| source_folder(root, file), PathBuf::clone),
         is_guessed: configured.is_none(),
-        build_adds_imports: configured.is_none() && has_build_file(root, file),
     }
 }
 
@@ -236,16 +234,45 @@ fn why_unresolved(import: &str, reason: &Reason) -> String {
             path,
             line,
             message,
+            others,
+        } => {
+            let more = match others {
+                0 => String::new(),
+                1 => " (and 1 more error)".to_owned(),
+                count => format!(" (and {count} more errors)"),
+            };
+            format!(
+                "imports {import}, which does not seem to be {candidate}: with it, line {line} of {path} has an error: {message}{more}"
+            )
+        }
+        Reason::Public {
+            path,
+            import: hidden,
         } => format!(
-            "imports {import}, which does not seem to be {candidate}: with it, line {line} of {path} has an error: {message}"
+            "imports {import}, which passes on the names of {hidden}, and rasp does not know that file: {path} imports it"
         ),
     }
 }
 
-fn note_unresolved(unresolved: &[Unresolved], wanted: &BTreeSet<String>) {
+fn note_unresolved(
+    root: &Path,
+    unresolved: &[Unresolved],
+    wanted: &BTreeSet<String>,
+) -> Vec<FileFailure> {
     let mut groups: BTreeMap<String, BTreeMap<&str, usize>> = BTreeMap::new();
+    let mut misfits: BTreeMap<&str, String> = BTreeMap::new();
     for item in unresolved.iter().filter(|item| wanted.contains(&item.path)) {
         let why = why_unresolved(&item.import, &item.reason);
+        if matches!(item.reason, Reason::Misfit { .. })
+            && !has_build_file(root, &root.join(&item.path))
+        {
+            let line = item.line;
+            _ = misfits
+                .entry(&item.path)
+                .and_modify(|reason| *reason = format!("{reason}; line {line} {why}"))
+                .or_insert_with(|| format!("line {line} {why}"));
+            continue;
+        }
         let line = groups.entry(why).or_default().entry(&item.path);
         _ = line.or_insert(item.line);
     }
@@ -262,6 +289,10 @@ fn note_unresolved(unresolved: &[Unresolved], wanted: &BTreeSet<String>) {
             "the names that {path} takes from an import are not checked: line {line} {why}{also}"
         ));
     }
+    let misfits = misfits.into_iter();
+    misfits
+        .map(|(path, reason)| lost(path.to_owned(), reason))
+        .collect()
 }
 
 fn shown(root: &Path, modules: &BTreeMap<Module, BTreeSet<String>>) -> HashSet<String> {
@@ -342,7 +373,7 @@ fn lint_module(
     let checked = within(NAME, Limits::per_file(1), || {
         if module.is_guessed {
             let guess = Guess {
-                build_adds_imports: module.build_adds_imports,
+                build_adds_imports: &|path| has_build_file(root, &root.join(path)),
                 ending_with: &|import| protos.ending_with(import),
             };
             buf::lint_guessing(&disk, input, &guess)
@@ -367,7 +398,8 @@ fn lint_module(
         note(format!("{}: {}", notice.path, notice.message));
     }
     note_outside(wanted, &report.checked, folder);
-    note_unresolved(&report.unresolved, wanted);
+    let misfits = note_unresolved(root, &report.unresolved, wanted);
+    run.linted.lost.extend(misfits);
     for finding in report.findings {
         if wanted.contains(&finding.path) {
             run.linted.found.push(Found {

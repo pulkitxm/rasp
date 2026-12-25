@@ -13,7 +13,7 @@ fn guessed(files: Files<'_>, input: &str, build_adds_imports: bool) -> Report {
         paths.map(str::to_owned).collect()
     };
     let guess = Guess {
-        build_adds_imports,
+        build_adds_imports: &|_| build_adds_imports,
         ending_with: &ending_with,
     };
     lint_guessing(&memory, input, &guess).unwrap()
@@ -141,6 +141,7 @@ fn a_borrowed_file_that_does_not_fit_is_left_out_for_one_importer_only() {
             path: "app/src/bad.proto".to_owned(),
             line: 4,
             message: "cannot find `deep.Gold` in this scope".to_owned(),
+            others: 0,
         }
     );
 }
@@ -160,4 +161,184 @@ fn copies_clash_only_where_one_file_can_see_both() {
         ("src/deep/again.proto", MONEY),
     ];
     assert_eq!(errors(&guessed(rooted, ".", false)).len(), 1);
+}
+
+fn rules(report: &Report, rule: &str) -> Vec<String> {
+    let findings = report.findings.iter();
+    findings
+        .filter(|finding| finding.rule == rule)
+        .map(|finding| finding.path.clone())
+        .collect()
+}
+
+#[test]
+fn an_import_that_is_used_does_not_hide_the_errors_of_its_file() {
+    let user = USER.replace(
+        "BadName = 1;",
+        "BadName = 1; Nope no = 2; app.Gone gone = 3;",
+    );
+    let files: Files<'_> = &[
+        ("app/src/user.proto", &user),
+        ("lib/src/base/money.proto", MONEY),
+    ];
+    let report = guessed(files, "app/src", true);
+    assert_eq!(
+        errors(&report),
+        [
+            "app/src/user.proto:4 cannot find `Nope` in this scope",
+            "app/src/user.proto:4 cannot find `app.Gone` in this scope",
+        ]
+    );
+    assert_eq!(report.unresolved, []);
+}
+
+#[test]
+fn every_error_of_an_import_that_does_not_fit_is_counted() {
+    let user = USER.replace("deep.Money BadName = 1;", "Nope no = 2; app.Gone gone = 3;");
+    let files: Files<'_> = &[
+        ("app/src/user.proto", &user),
+        ("lib/src/base/money.proto", MONEY),
+    ];
+    let report = guessed(files, "app/src", false);
+    let [unresolved] = &report.unresolved[..] else {
+        panic!("{report:?}");
+    };
+    assert!(
+        matches!(&unresolved.reason, Reason::Misfit { others: 1, .. }),
+        "{unresolved:?}"
+    );
+}
+
+#[test]
+fn a_public_import_that_is_unknown_is_named_and_can_be_what_an_import_is_for() {
+    let money = "syntax = \"proto3\";\npackage deep;\nimport public \"far/away.proto\";\n";
+    let user = USER.replace("deep.Money", "far.Away");
+    let apart: Files<'_> = &[
+        ("app/src/user.proto", &user),
+        ("lib/src/base/money.proto", money),
+    ];
+    let beside: Files<'_> = &[
+        ("app/src/user.proto", &user),
+        ("app/src/base/money.proto", money),
+    ];
+    for (files, holder) in [
+        (apart, "lib/src/base/money.proto"),
+        (beside, "app/src/base/money.proto"),
+    ] {
+        let report = guessed(files, "app/src", true);
+        assert_eq!(errors(&report), Vec::<String>::new());
+        assert_eq!(rules(&report, "IMPORT_USED"), Vec::<String>::new());
+        let named = report.unresolved.iter();
+        let reasons: Vec<&Reason> = named
+            .filter(|item| item.path == "app/src/user.proto")
+            .map(|item| &item.reason)
+            .collect();
+        let public = Reason::Public {
+            path: holder.to_owned(),
+            import: "far/away.proto".to_owned(),
+        };
+        assert_eq!(reasons, [&public]);
+    }
+}
+
+#[test]
+fn a_broken_file_does_not_take_other_imports_from_the_project() {
+    let user = USER.replace("base/money.proto", "base/broken.proto");
+    let unused = USER.replace("deep.Money", "string").replace("App", "Idle");
+    let files: Files<'_> = &[
+        ("app/src/bad.proto", &user),
+        ("app/src/idle.proto", &unused),
+        (
+            "lib/src/base/broken.proto",
+            "syntax = \"proto3\";\nmessage {\n",
+        ),
+        ("lib/src/base/money.proto", MONEY),
+    ];
+    let report = guessed(files, "app/src", false);
+    assert_eq!(rules(&report, "IMPORT_USED"), ["app/src/idle.proto"]);
+    let [unresolved] = &report.unresolved[..] else {
+        panic!("{report:?}");
+    };
+    assert_eq!(unresolved.path, "app/src/bad.proto");
+    assert!(
+        matches!(&unresolved.reason, Reason::Misfit { path, .. } if path == "lib/src/base/broken.proto"),
+        "{unresolved:?}"
+    );
+}
+
+#[test]
+fn a_borrowed_copy_does_not_make_another_file_an_error() {
+    let user = "syntax = \"proto3\";\npackage app;\nimport \"money.proto\";\nimport \"base/money.proto\";\nmessage App { deep.Extra extra = 1; }\n";
+    let money = format!("{MONEY}message Extra {{}}\n");
+    let files: Files<'_> = &[
+        ("user.proto", user),
+        ("money.proto", &money),
+        ("lib/base/money.proto", MONEY),
+    ];
+    let report = guessed(files, ".", false);
+    assert_eq!(errors(&report), Vec::<String>::new());
+    let [unresolved] = &report.unresolved[..] else {
+        panic!("{report:?}");
+    };
+    assert_eq!(unresolved.path, "user.proto");
+    assert_eq!(unresolved.import, "base/money.proto");
+}
+
+#[test]
+fn every_group_of_files_that_clash_is_an_error() {
+    let files: Files<'_> = &[
+        ("one/a.proto", MONEY),
+        ("one/b.proto", MONEY),
+        ("two/c.proto", MONEY),
+        ("two/d.proto", MONEY),
+    ];
+    let found = errors(&guessed(files, ".", false));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("one/a.proto:3"), "{found:?}");
+    assert!(found[1].starts_with("two/c.proto:3"), "{found:?}");
+}
+
+#[test]
+fn a_number_that_two_extensions_share_is_an_error_where_they_meet() {
+    let base = "syntax = \"proto2\";\npackage base;\nmessage Base { extensions 100 to 200; }\n";
+    let one = "syntax = \"proto2\";\npackage one;\nimport \"base.proto\";\nextend base.Base { optional int32 one = 100; }\n";
+    let two = one
+        .replace("package one", "package two")
+        .replace("int32 one", "int32 two");
+    let user = "syntax = \"proto2\";\npackage user;\nimport \"left/one.proto\";\nimport \"right/two.proto\";\n";
+    let mut files = vec![
+        ("base.proto", base),
+        ("left/one.proto", one),
+        ("right/two.proto", &two),
+    ];
+    assert_eq!(errors(&guessed(&files, ".", false)), Vec::<String>::new());
+    files.push(("user.proto", user));
+    let found = errors(&guessed(&files, ".", false));
+    assert_eq!(
+        found,
+        ["right/two.proto:4 field number `100` used more than once"]
+    );
+}
+
+#[test]
+fn many_copies_of_a_file_are_compared_in_reasonable_time() {
+    let types: String = (0..40)
+        .map(|at| format!("message M{at} {{ int64 a = 1; }}\n"))
+        .collect();
+    let text = format!("syntax = \"proto3\";\npackage deep;\n{types}");
+    let paths: Vec<String> = (0..500).map(|at| format!("copy{at}/deep.proto")).collect();
+    let files: Vec<(&str, &str)> = paths
+        .iter()
+        .map(|path| (path.as_str(), text.as_str()))
+        .collect();
+    let memory: Memory = files.iter().copied().collect();
+    let none = |_: &str| Vec::new();
+    let guess = Guess {
+        build_adds_imports: &|_| false,
+        ending_with: &none,
+    };
+    let started = std::time::Instant::now();
+    let report = lint_guessing(&memory, ".", &guess).unwrap();
+    assert_eq!(errors(&report), Vec::<String>::new());
+    assert!(started.elapsed().as_secs() < 15, "{:?}", started.elapsed());
 }

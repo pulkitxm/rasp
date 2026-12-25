@@ -66,6 +66,7 @@ pub(super) enum Target {
 pub(super) struct Linked<'a> {
     pub(super) targets: Vec<Target>,
     pub(super) used: Vec<bool>,
+    pub(super) reached: BTreeSet<usize>,
     pub(super) members: Vec<Found>,
     pub(super) extendees: Vec<Found>,
     pub(super) extended: Vec<Found>,
@@ -117,6 +118,7 @@ struct Linker<'p, 'a> {
     unit: &'p Unit<'a>,
     visible: Arc<Visible>,
     used: Vec<bool>,
+    reached: BTreeSet<usize>,
     unknown: bool,
     issues: Vec<Issue>,
     keys: HashMap<usize, Found>,
@@ -330,6 +332,7 @@ impl<'a> Program<'a> {
             unit: self.units.get(at)?,
             visible: self.visible(at),
             used: Vec::new(),
+            reached: BTreeSet::new(),
             unknown: linked.unknown,
             issues: Vec::new(),
             keys: HashMap::new(),
@@ -444,8 +447,13 @@ impl<'a> Program<'a> {
     }
 
     fn public_closure(&self, unit: usize) -> (HashSet<usize>, bool) {
+        let (found, unknown) = self.public_imports(unit);
+        (found, unknown.is_some())
+    }
+
+    pub(super) fn public_imports(&self, unit: usize) -> (HashSet<usize>, Option<[usize; 2]>) {
         let mut found = HashSet::new();
-        let mut unknown = false;
+        let mut unknown = None;
         let mut waiting = vec![unit];
         while let Some(at) = waiting.pop() {
             if limit::step() {
@@ -453,12 +461,14 @@ impl<'a> Program<'a> {
             }
             let imports = self.units.get(at).map_or(&[][..], |unit| &unit.imports);
             let targets = self.targets.get(at).map_or(&[][..], Vec::as_slice);
-            for (import, target) in imports.iter().zip(targets) {
+            for (index, (import, target)) in imports.iter().zip(targets).enumerate() {
                 match target {
                     Target::Unit(next) if import.public && found.insert(*next) => {
                         waiting.push(*next);
                     }
-                    Target::Unknown if import.public => unknown = true,
+                    Target::Unknown if import.public => {
+                        unknown.get_or_insert([at, index]);
+                    }
                     Target::Unit(_) | Target::Missing | Target::Unknown => {}
                 }
             }
@@ -475,6 +485,7 @@ impl<'a> Program<'a> {
             unit,
             visible: self.visible(at),
             used: vec![false; targets.len()],
+            reached: BTreeSet::new(),
             unknown: false,
             issues: Vec::new(),
             keys: HashMap::new(),
@@ -525,6 +536,7 @@ impl<'a> Program<'a> {
         Some(Linked {
             targets,
             used: linker.used,
+            reached: linker.reached,
             members,
             extendees,
             extended,
@@ -553,6 +565,7 @@ impl<'a> Linker<'_, 'a> {
         let cause = self.visible.seen.get(&unit).map(|seen| seen.cause);
         if let Some(used) = cause.and_then(|cause| self.used.get_mut(cause)) {
             *used = true;
+            self.reached.insert(unit);
         }
     }
 

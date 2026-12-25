@@ -217,7 +217,6 @@ if __name__ == "__main__":
 class RunTest(unittest.TestCase):
     def test_a_repo_that_breaks_the_gate_is_a_failure_and_the_shard_goes_on(self):
         import json
-import re
         import subprocess
         import tempfile
         from pathlib import Path

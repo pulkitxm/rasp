@@ -4,6 +4,7 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+mod blame;
 mod cel;
 mod check;
 mod comments;
@@ -32,15 +33,16 @@ mod wkt;
 mod workspace;
 mod yaml;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
+use blame::{Blame, unknown_in_public, users};
 use check::Scope;
-use compile::{Compiled, Compiler};
+use compile::{Clashes, Compiled, Compiler, Error as CompileError};
 use eval::{Evaluated, evaluate};
 pub use files::{Disk, Entry, Files, Memory};
-use guess::{Attempt, Edge, Refused};
-pub use guess::{EndingWith, Guess, Reason, Unresolved};
+use guess::{Attempt, Loan, Refused};
+pub use guess::{BuildAddsImports, EndingWith, Guess, Reason, Unresolved};
 pub use lines::Range;
 use link::{Linked, Program, Target};
 use load::{Extra, Loader, Parsed, Slot, slots};
@@ -212,13 +214,16 @@ fn attempt(
     let targets: Vec<Vec<Target>> = named()
         .map(|(unit, parsed)| resolver.targets(unit, parsed.slot))
         .collect();
-    let unresolved: Vec<Unresolved> = named()
+    let mut unresolved: Vec<Unresolved> = named()
         .flat_map(|(unit, parsed)| resolver.unresolved(unit, parsed.slot))
         .collect();
-    let edges: Vec<Vec<Edge>> = named()
-        .map(|(unit, parsed)| resolver.edges(unit, parsed.slot))
+    let loans: Vec<Vec<Loan>> = named()
+        .map(|(unit, parsed)| resolver.loans(unit, parsed.slot))
         .collect();
     let program = Program::new(units, targets, bytes);
+    if guess.is_some() {
+        unresolved.extend(unknown_in_public(&program, &parsed));
+    }
     let links = limit::spread(
         bytes,
         &externals,
@@ -247,10 +252,11 @@ fn attempt(
             ..Report::default()
         },
     };
-    let errors = run.compile(&known, &broken, guess.is_some())?;
+    let mut clashes = Clashes::new();
+    let errors = run.compile(&known, &broken, guess.is_some(), &mut clashes)?;
     let causes = causes(&needs, &errors);
-    let blamed = blamed(&needs, &edges, &errors, &externals);
-    let named_errors = blamed.keys().cloned().collect();
+    let blame = Blame::new(&program, &links, &needs, &loans);
+    let blamed = blame.all(&errors, &clashes, &externals);
     run.add_errors(errors);
     run.rules(&causes)?;
     let report = run.finish();
@@ -258,56 +264,12 @@ fn attempt(
     limit::discard(bytes, links);
     limit::discard(bytes, program.units);
     limit::discard(bytes, parsed);
-    let borrowed = edges
-        .into_iter()
-        .flatten()
-        .filter_map(|edge| {
-            let candidate = borrowed.get(&edge.1)?.clone();
-            Some((edge, candidate))
-        })
-        .collect();
     Ok(Attempt {
         report,
-        errors: named_errors,
-        borrowed,
+        loans: loans.into_iter().flatten().collect(),
         blamed,
     })
 }
-
-fn blamed(
-    needs: &[Vec<usize>],
-    edges: &[Vec<Edge>],
-    errors: &BTreeSet<CompileError>,
-    externals: &[&str],
-) -> BTreeMap<guess::Error, BTreeSet<Edge>> {
-    let mut known: HashMap<usize, BTreeSet<Edge>> = HashMap::new();
-    let is_sure = edges.iter().all(Vec::is_empty);
-    let mut output = BTreeMap::new();
-    for (at, range, message) in errors {
-        let found = known.entry(*at).or_insert_with(|| {
-            if is_sure {
-                return BTreeSet::new();
-            }
-            let mut seen = BTreeSet::from([*at]);
-            let mut waiting = vec![*at];
-            let mut found = BTreeSet::new();
-            while let Some(at) = waiting.pop() {
-                if limit::step() {
-                    break;
-                }
-                found.extend(edges.get(at).into_iter().flatten().cloned());
-                let next = needs.get(at).into_iter().flatten();
-                waiting.extend(next.filter(|next| seen.insert(**next)));
-            }
-            found
-        });
-        let path = externals.get(*at).map_or("", |path| path).to_owned();
-        output.insert((path, *range, message.clone()), found.clone());
-    }
-    output
-}
-
-type CompileError = (usize, Range, String);
 
 struct Run<'r, 'a> {
     workspace: &'r Workspace,
@@ -332,6 +294,7 @@ impl Run<'_, '_> {
         known: &HashMap<String, usize>,
         broken: &[Option<(Range, String)>],
         is_guessed: bool,
+        clashes: &mut Clashes,
     ) -> Result<BTreeSet<CompileError>, String> {
         let mut compiler = Compiler {
             program: self.program,
@@ -356,7 +319,7 @@ impl Run<'_, '_> {
             self.report.files += local.len();
             let checked: Vec<String> = local.iter().map(|at| self.external(*at)).collect();
             self.report.checked.extend(checked);
-            errors.append(&mut compiler.errors(&local));
+            errors.append(&mut compiler.errors(&local, clashes));
             self.locals.push(local);
         }
         for target in &empty {
@@ -478,14 +441,7 @@ fn causes(needs: &[Vec<usize>], errors: &BTreeSet<CompileError>) -> Vec<Option<C
             waiting.push_back(*at);
         }
     }
-    let mut users: Vec<Vec<usize>> = vec![Vec::new(); needs.len()];
-    for (user, needed) in needs.iter().enumerate() {
-        for at in needed {
-            if let Some(users) = users.get_mut(*at) {
-                users.push(user);
-            }
-        }
-    }
+    let users = users(needs);
     while let Some(at) = waiting.pop_front() {
         let cause = causes.get(at).cloned().flatten();
         for user in users.get(at).into_iter().flatten() {

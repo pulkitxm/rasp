@@ -939,18 +939,20 @@ fn a_file_of_another_project_with_the_imported_name_is_not_an_error() {
         let (_, found, failed, notes) = lint_with_notes(&root, &["."]);
         assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
         assert_eq!(named(&found, NAME), ["svc/src/main/proto/main.proto:4"]);
-        assert_eq!(failed, Vec::<String>::new());
-        assert_eq!(
-            notes,
-            [
-                "svc/src/main/proto/main.proto takes from an import are not checked: line 3 imports common.proto, which does not seem to be other/src/test/resources/common.proto: with it, line 4 of svc/src/main/proto/main.proto has an error: cannot find `dep.Money` in this scope"
-            ]
-        );
+        let why = "line 3 imports common.proto, which does not seem to be other/src/test/resources/common.proto: with it, line 4 of svc/src/main/proto/main.proto has an error: cannot find `dep.Money` in this scope";
+        let file = "svc/src/main/proto/main.proto";
+        let note = format!("{file} takes from an import are not checked: {why}");
+        let failure = format!("buf could not lint {file}: {why}");
+        if build == "pom.xml" {
+            assert_eq!((failed, notes), (Vec::new(), vec![note]));
+        } else {
+            assert_eq!((failed, notes), (vec![failure], Vec::new()));
+        }
     }
 }
 
 #[test]
-fn an_error_with_a_borrowed_file_names_one_file_and_checks_the_others() {
+fn an_import_that_fits_leaves_the_errors_of_its_file() {
     let user = |name: &str, kind: &str| {
         borrowing(
             "app",
@@ -968,21 +970,36 @@ fn an_error_with_a_borrowed_file_names_one_file_and_checks_the_others() {
         ),
     ]);
     let (_, found, failed, notes) = lint_with_notes(&root, &["."]);
-    assert_eq!(named(&found, "COMPILE"), ["app/src/app/d.proto:3"]);
+    assert_eq!(
+        named(&found, "COMPILE"),
+        [
+            "app/src/app/b.proto:4",
+            "app/src/app/c.proto:4",
+            "app/src/app/d.proto:3"
+        ]
+    );
+    assert_eq!((failed, notes), (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_build_file_counts_for_the_files_below_it() {
+    let (_dir, root) = project(&[
+        ("a/pom.xml", ""),
+        (
+            "a/y.proto",
+            &part("y", &["far/away.proto"], "message Y { far.Away a = 1; }"),
+        ),
+        (
+            "b/x.proto",
+            &part("x", &["a/y.proto"], "message X { y.Y BadName = 1; }"),
+        ),
+    ]);
+    let (_, found, failed, notes) = lint_with_notes(&root, &["."]);
+    assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+    assert_eq!(named(&found, NAME), ["b/x.proto:4"]);
     assert_eq!(failed, Vec::<String>::new());
-    assert_eq!(notes.len(), 2, "{notes:?}");
-    assert!(
-        notes
-            .iter()
-            .any(|note| note.starts_with("app/src/app/b.proto")
-                && note.ends_with("cannot find `z.Gold` in this scope"))
-    );
-    assert!(
-        notes
-            .iter()
-            .any(|note| note.starts_with("app/src/app/c.proto")
-                && note.ends_with("cannot find `Nowhere` in this scope"))
-    );
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with("a/y.proto"), "{notes:?}");
 }
 
 #[test]
