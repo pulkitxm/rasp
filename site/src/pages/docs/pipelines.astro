@@ -332,6 +332,16 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       </tr>
       <tr>
         <td>
+          <code>shell</code>
+        </td>
+        <td>string</td>
+        <td>
+          The shell for <code>run</code>: <code>sh</code> (the default),{" "}
+          <code>bash</code> or <code>pwsh</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <code>step</code>
         </td>
         <td>string</td>
@@ -385,6 +395,37 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>
           Globs of files the task writes. They are stored with a passing result,
           restored on a cache hit, and never counted as inputs.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>setup</code>
+        </td>
+        <td>bool</td>
+        <td>
+          The task prepares others, such as <code>npm ci</code>. It runs only
+          when a task that depends on it runs.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>creates</code>
+        </td>
+        <td>string or list</td>
+        <td>
+          Files a <code>setup</code> task makes. While they are untouched and
+          its <code>inputs</code> are the same, the task is not run again.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>source</code>
+        </td>
+        <td>string</td>
+        <td>
+          The CI job the task was <a href="/docs/local-ci/">imported from</a>.
+          The next import writes the task anew; delete the key to keep your own
+          version.
         </td>
       </tr>
       <tr>
@@ -640,23 +681,26 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </ul>
   <p>
     Input files are found by walking the task directory. Files ignored by{" "}
-    <code>.gitignore</code> and other ignore files are skipped, as are{" "}
+    <code>.gitignore</code> are skipped unless git tracks them, as are{" "}
     <code>.git</code> and <code>.rasp</code>, and anything matching{" "}
-    <code>outputs</code>. Hidden files are included.
+    <code>outputs</code>. Hidden files are included. A pass is stored only when
+    the files are the same after the run as before it. A file that cannot be
+    read is named, and the task runs without the cache.
   </p>
   <p>
     When the key matches a stored passing run, the task is marked{" "}
     <code>cached</code>: its log and findings are replayed and its outputs are
-    copied back, rewriting only files that differ. Failed runs are never stored.
-    Because every key includes the keys of its dependencies, a change anywhere
-    upstream runs everything downstream again, and a task that depends on an
-    uncached task is not cached either.
+    copied back, rewriting only files that differ. Failed runs are never stored,
+    and a failure removes a pass stored for the same files. Because every key
+    includes the keys of its dependencies, a change anywhere upstream runs
+    everything downstream again, and a task that depends on an uncached task is
+    not cached either.
   </p>
   <p>
     Results live under <code>.rasp/cache</code> in the project root, which
     carries its own <code>.gitignore</code>. Set <code>RASP_CACHE_DIR</code> to
     move it. <code>--force</code> runs every task but still stores results,{" "}
-    <code>--no-cache</code> neither reads nor writes, and{" "}
+    <code>--no-cache</code> reuses and stores no results, and{" "}
     <a href="/docs/commands/cache/">
       <code>rasp cache clean</code>
     </a>{" "}
@@ -674,7 +718,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   <p>
     Tasks start as soon as every dependency has passed and fewer than{" "}
     <code>parallel</code> tasks are running. Output is captured and printed when
-    each task ends, so logs never interleave. When a task fails:
+    each task ends, so logs never interleave. A task ends when its command ends.
+    A process it leaves in the background with <code>&amp;</code> gets two more
+    seconds to print, then the log says that it is still running. Only a task
+    imported from hosted CI, one with <code>source</code>, has what it left
+    running stopped, as the hosted runner does. End the command with{" "}
+    <code>wait</code> when that output or its result matters. When a task fails:
   </p>
   <ul>
     <li>
@@ -717,6 +766,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>RASP_ROOT</code>
     </dt>
     <dd>The project root.</dd>
+    <dt>
+      <code>RASP_RUNNING</code>
+    </dt>
+    <dd>
+      Marks the pipelines that are running, so one that keeps starting itself is
+      stopped after five rounds.
+    </dd>
     <dt>
       <code>RASP_PACKAGE</code>, <code>RASP_PACKAGE_DIR</code>
     </dt>

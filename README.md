@@ -107,13 +107,24 @@ rasp run
 rasp init --ci github
 ```
 
+### Run your CI before you push
+
+Turn the CI you already have (GitHub Actions, GitLab CI, a Makefile, a justfile, a Taskfile or package.json scripts) into tasks in `rasp.toml`, then run it on your machine in parallel, with a cache:
+
+```bash
+rasp ci import
+rasp ci
+```
+
+Steps that need secrets, services or a deploy target stay on hosted CI, and the import lists them. See [Local CI](https://rasp.pulkit.page/docs/local-ci/).
+
 ## Docs
 
 - [Getting started](https://rasp.pulkit.page/docs/): install to a passing CI run
 - [Commands](https://rasp.pulkit.page/docs/commands/): every command and its options
 - [Configuration](https://rasp.pulkit.page/docs/configuration/): `rasp.toml`, presets and rule levels
 - [Languages](https://rasp.pulkit.page/docs/languages/): the formatter and linter behind each language
-- [Git hooks](https://rasp.pulkit.page/docs/hooks/), [Pipelines](https://rasp.pulkit.page/docs/pipelines/) and [CI](https://rasp.pulkit.page/docs/ci/)
+- [Git hooks](https://rasp.pulkit.page/docs/hooks/), [Pipelines](https://rasp.pulkit.page/docs/pipelines/), [Local CI](https://rasp.pulkit.page/docs/local-ci/) and [CI](https://rasp.pulkit.page/docs/ci/)
 - [Coding agents](https://rasp.pulkit.page/docs/agents/)
 - [Rules](https://rasp.pulkit.page/docs/rules/)
 

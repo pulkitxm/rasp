@@ -1,0 +1,59 @@
+# Local CI: decisions
+
+Goal: run a project's CI on the developer's machine, so hosted CI has less to do.
+
+## Import (`rasp ci import`)
+
+- One task per job, one per matrix combination that runs something different (up to 8). Steps are subshells of one script, so `cd` and `export` in one step do not leak into the next, as on a hosted runner.
+- `source` marks a task as owned by the import. A second import rewrites or removes only those. Tasks a person wrote are never touched, and an imported task that a hand-written one still uses is kept.
+- A name that is taken, or that is a built-in step such as `lint`, gets the prefix `ci-`.
+- Everything that could lose work or reach outside the project is left out and listed: git commands that write, broad `rm`, `sudo`, system packages, toolchain changes, publishing, deploys, scripts piped from the network. A flat script loses only its install lines; any other script is left out whole.
+- Only commands rasp knows to be local, and can follow to the end, are imported. A list of dangerous commands was tried first; reviews kept finding ways around it (scripts named through variables, loops, make pattern rules, wrappers). An unknown command is left out with its name, and `allow` under `[ci]` accepts it. `allow` never accepts a known risk.
+- A variable stands for every value the script may have given it. When a command depends on one that is not known, it is left out.
+- `rm` of a folder git ignores is refused unless its name says that a build makes it: `data/` may hold work of a person.
+- When a job loses steps and only `cd`, `echo` and the like are left, it is not imported. An empty task that passes would look like a check.
+- What stays unseen: what a known program does, and Python, Node and other scripts, which are only searched for calls that publish or push.
+- Dependency installs at the start of a job become shared `setup` tasks. Two jobs that both run `npm ci` in one folder would otherwise delete each other's `node_modules`.
+- Jobs that install different versions of the same thing into one environment (a matrix over a version, `uv sync` with and without extras) install inside their own task and run one at a time. Shared setup would leave both with whatever ran last.
+- Commands whose answer depends on git history or on a database of advisories (commitlint, gitleaks, `--affected`, `--since`, govulncheck and the like) are never cached.
+- `mkdir x` becomes `mkdir -p x`: a hosted runner starts from an empty checkout, a person's folder has the last build in it.
+- `git submodule update` is left out. It would move a submodule in which a person may be working.
+- `deno task` and `hatch run <script>` are not followed, so they are left out unless `allow` names them.
+- Conditions: a branch is not known, so `github.ref == 'refs/heads/main'` is left out and `github.ref != ...` holds. The head repository is this one.
+- A step that is allowed to fail, and whose result a later step turns into a failure (`if: steps.lint.outcome == 'failure'` with `exit 1`), fails the job by itself here. When it is not clear which step that later step judges, or it looks at outputs, the job stays outside the pipeline. A summary that only prints an outcome judges nothing.
+- The result of the import is validated like any `rasp.toml` before it is written.
+- `just` and Task dependencies with arguments are not split into tasks, because the name alone would lose the arguments. The whole target runs as one task.
+- `needs.*.outputs.*` in a condition counts as true: such gates exist to skip work that is not needed, and locally the cache does that.
+- Conditions on `github.event_name` hold when they hold for a push or for a pull request. A branch name is unknown, so a job for one branch only is left out and listed.
+- Scripts that call git are not cached: their result depends on more than the files.
+- Uploaded files become `outputs` only when git ignores them and their folder has a well-known build name. A cache hit writes outputs back, and a folder such as `data/` may hold work of a person.
+- Risk is judged on parsed commands, not on text: heredocs, quotes, subshells, `case` and functions are read as a shell reads them, `cd` ends with its subshell, and `make`, `just`, `task`, npm scripts and shell scripts are followed with their variables filled in. What cannot be resolved at the start of a make recipe is refused.
+- A script of `package.json` that only calls others is split into tasks. A later part waits for the earlier ones, except for those that only read, such as lint. With a `pre` or `post` hook it is not split.
+- `$GITHUB_OUTPUT` and `$GITHUB_ENV` are set only when the text of a step names them, not when a script it calls does.
+- Not read: `variables` and `allow_failure` inside GitLab `rules`, the order of GitLab stages without artifacts, a matrix on a job that calls another workflow (listed as left out).
+
+## Running (`rasp ci`)
+
+- There is one cache, the one of `rasp run`. An earlier version also remembered a pass of the whole pipeline by git tree. It was removed: ignored files, line-ending settings and file modes could make two different trees look the same, and cached tasks are already near instant.
+- A pass is kept only when the inputs still hash the same after the run. An edit during a run would otherwise be recorded as checked. Tasks that depend on such a task are not cached in that run either.
+- Files that git tracks are inputs even when an ignore file names them, and so is the right to execute a file.
+- With `--affected`, a task that passed for the whole project is not run again for a part of it.
+- A failure drops the cached pass of that task for the same files, also with `--no-cache`.
+- A task ends when its command ends. A process it left in the background no longer holds the run; the output says that it is there.
+- An imported job (a task with `source`) runs in its own session, and what it leaves in the background is stopped when it ends, as the hosted runner does. Without this a server left by one run answers the tests of the next, and broken code passes. Tasks a person wrote keep their background processes. The own session also means no terminal: a prompt for a password fails instead of waiting. On Unix rasp starts itself once more to enter the session, since `pre_exec` needs unsafe code. A daemon that makes its own session is not stopped.
+- A job waits through a job that is left out or outside the pipeline: when `smoke` needs `integration` and that needs `build`, `smoke` runs after `build`.
+- An imported pipeline with more than one job runs them one at a time. Jobs were written for separate machines: two Cargo jobs swap each other's binary under a test, two servers want one port, two `uv` legs one `.venv`. An earlier version guessed from the commands which jobs clash and guessed wrong in each review.
+- CMake and Meson keep options, generator and compiler in the build folder. When jobs set up one folder in different ways, with other options, another preset or another environment, each first removes what the tool keeps there. That happens only in a folder whose name is plain and inside the project, and never to files git tracks. In every other case, and for make, the second job is left out and listed. Make jobs are compared only when the Makefile looks like it compiles or calls make again, by the variables they give and the environment it reads. Builds are followed into shell scripts, package scripts and recipes; what a Python or Node script builds stays unseen.
+- What an imported job left running is found by its session, not its process group: `timeout` and `set -m` make groups of their own. All are paused before they are told to end, so a shell does not run its next line when its child is stopped first.
+- `uv sync` and `uv run` with `--upgrade`, a `--resolution` other than the usual one, or their settings are left out, since they write `uv.lock` anew.
+- The programs of a step that is left out are named when it runs more than the command that is the reason.
+- Copies that merge into a folder with tracked files and archives unpacked over them are left out.
+- One `rasp ci` at a time per project, through a file lock in `.rasp/cache`. Tasks of two runs would write the same build folder, and one could pass with the files of the other. A run inside a run does not wait. `rasp run` takes no lock, since it also starts servers that do not end.
+- A closed stdout (`rasp ci | head -1`) does not stop the run or change its exit code.
+- Git variables a hook sets are removed for the tasks when git finds the same repository without them, so `cd sub && git ...` works in a hook as it does in a shell.
+- A pipeline that keeps starting itself is stopped after five rounds, through the `RASP_RUNNING` variable. One that ends by itself still works.
+- A task that leaves a process in the background is not cached: its outputs may not be complete. Seen only when that process still holds the output of the task; one that sends its output elsewhere is not noticed.
+- `--affected` looks up the pass of the whole project, but stores its own. A failure drops both.
+- Each PowerShell step runs in its own child process, as on a hosted runner.
+- With Makefile, justfile, Taskfile or package.json targets and no `ci` target, a test waits for `build`: tests often read what the build writes, and git ignores that folder, so an old one would pass broken code.
+- A `configure` that Autoconf generated is taken without following it. `make` without a Makefile is taken when a configure script or its templates are there, and left out together with a configure script that is refused.

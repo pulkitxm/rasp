@@ -272,8 +272,9 @@ todo-comments = "error"`}</code></pre>
           <a href="#command-tables">
             <code>[fmt]</code>, <code>[lint]</code>, <code>[loc]</code>,{" "}
             <code>[hooks]</code>, <code>[tasks]</code>, <code>[pipelines]</code>
-            , <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
-            <code>[audit]</code>, <code>[doctor]</code>, <code>[sql]</code>
+            , <code>[ci]</code>, <code>[env]</code>, <code>[schema]</code>,{" "}
+            <code>[i18n]</code>, <code>[audit]</code>, <code>[doctor]</code>,{" "}
+            <code>[sql]</code>
           </a>
         </td>
         <td>tables</td>
@@ -755,6 +756,18 @@ level = "warn"`}</code></pre>
           Tasks with <code>run</code> or <code>step</code>, <code>deps</code>,{" "}
           <code>inputs</code> and <code>outputs</code>, and pipelines that group
           them.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>[ci]</code>
+        </td>
+        <td>
+          <a href="/docs/local-ci/#allow">rasp ci import</a>
+        </td>
+        <td>
+          <code>allow</code>: commands the import may take although rasp does
+          not know them.
         </td>
       </tr>
       <tr>

@@ -18,6 +18,14 @@ pub(crate) struct Node {
     pub(crate) deps: Vec<usize>,
 }
 
+impl Node {
+    pub(crate) fn follows_affected(&self) -> bool {
+        self.package.is_none()
+            && self.spec.run.is_none()
+            && self.spec.step.is_some_and(Step::honors_affected)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Task,
@@ -48,6 +56,7 @@ pub(crate) struct Graph {
 #[derive(Debug, Clone)]
 pub(crate) struct AffectedScope {
     pub(crate) base: String,
+    pub(crate) flag: &'static str,
     pub(crate) all: bool,
     pub(crate) packages: BTreeSet<String>,
 }
@@ -57,6 +66,7 @@ pub(crate) struct Options<'a> {
     pub(crate) root: &'a Path,
     pub(crate) config: &'a Config,
     pub(crate) target: &'a str,
+    pub(crate) only: &'a [String],
     pub(crate) affected: Option<&'a str>,
     pub(crate) parallel: Option<usize>,
     pub(crate) fail_fast: Option<bool>,
@@ -87,10 +97,21 @@ pub(crate) fn known_targets(config: &Config) -> (Vec<String>, Vec<String>) {
     (pipelines.into_iter().collect(), tasks.into_iter().collect())
 }
 
-fn validate(config: &Config) -> Result<()> {
+pub(crate) fn validate(config: &Config) -> Result<()> {
     for (name, task) in &config.tasks {
         if task.run.is_some() && task.step.is_some() {
             bail!("task `{name}` sets both `run` and `step`; pick one");
+        }
+        if task.run.is_none() && (task.shell.is_some() || task.setup) {
+            bail!("task `{name}` sets `shell` or `setup` without a `run`");
+        }
+        if !(task.creates.is_empty() || task.setup && task.inputs.is_some()) {
+            bail!("task `{name}` sets `creates`, which needs `setup = true` and `inputs`");
+        }
+        if task.setup && !task.outputs.is_empty() {
+            bail!(
+                "task `{name}` sets both `setup` and `outputs`; a setup task is never restored from the cache"
+            );
         }
         if task.step.is_none() && !task.args.is_empty() {
             bail!("task `{name}` sets `args` without a `step`");
@@ -420,6 +441,11 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
             tasks.join(", ")
         );
     };
+    let requested = if options.only.is_empty() {
+        requested
+    } else {
+        options.only.to_vec()
+    };
     let mut builder = Builder {
         root: options.root,
         config: options.config,
@@ -446,6 +472,7 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
                 .collect();
             affected = Some(AffectedScope {
                 base: base.to_owned(),
+                flag: "--affected",
                 all: found.all,
                 packages: packages.clone(),
             });
@@ -453,6 +480,11 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
         } else {
             affected = Some(AffectedScope {
                 base: base.to_owned(),
+                flag: if Workspace::load(options.root).is_ok() {
+                    "--affected"
+                } else {
+                    "--changed"
+                },
                 all: false,
                 packages: BTreeSet::new(),
             });
@@ -463,8 +495,13 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
     }
     let nodes = builder.nodes;
     let levels = levels(&nodes)?;
+    let (name, kind, description) = if options.only.is_empty() {
+        (options.target.to_owned(), kind, description)
+    } else {
+        (options.only.join(", "), Kind::Task, None)
+    };
     Ok(Graph {
-        name: options.target.to_owned(),
+        name,
         kind,
         description,
         parallel: options

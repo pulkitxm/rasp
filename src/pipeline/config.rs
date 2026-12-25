@@ -74,13 +74,36 @@ pub(crate) enum Workspaces {
     Only(Vec<String>),
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Shell {
+    Sh,
+    Bash,
+    Pwsh,
+}
+
+fn script<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(|run| run.map(|run| run.replace("\r\n", "\n")))
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Task {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) source: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "script",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<String>")]
     pub(crate) run: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) shell: Option<Shell>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) setup: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) step: Option<Step>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -106,6 +129,13 @@ pub(crate) struct Task {
     )]
     #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) outputs: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(with = "crate::config::OneOrMany")]
+    pub(crate) creates: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) cache: Option<bool>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -140,7 +170,16 @@ impl Task {
 
     pub(crate) fn command_label(&self) -> String {
         if let Some(run) = &self.run {
-            return run.lines().next().unwrap_or_default().trim().to_owned();
+            let first = run
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty() && *line != "set -e")
+                .unwrap_or_default();
+            let title = first
+                .strip_prefix("echo '== ")
+                .and_then(|title| title.strip_suffix('\''))
+                .filter(|_| self.source.is_some());
+            return title.unwrap_or(first).to_owned();
         }
         if let Some(step) = self.step {
             let mut label = step.description().to_owned();
@@ -179,6 +218,14 @@ pub(crate) fn default_ci() -> Pipeline {
         parallel: None,
         fail_fast: Some(false),
     }
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn maybe_one_or_many<'de, D: Deserializer<'de>>(

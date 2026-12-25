@@ -193,6 +193,10 @@ enum Command {
         about = "Run a task or pipeline from rasp.toml with dependencies, caching and parallelism (default: the ci pipeline)"
     )]
     Run(pipeline::RunArgs),
+    #[command(
+        about = "Run the project's CI on this machine: the ci pipeline of rasp.toml, with a summary and the time of each task"
+    )]
+    Ci(crate::ci::CiArgs),
     #[command(about = "Print the task graph a run would execute and what is cached")]
     Plan(pipeline::PlanArgs),
     #[command(about = "List the tasks and pipelines defined in rasp.toml and the built-in steps")]
@@ -323,6 +327,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Workspaces(args)) => workspaces::run(&args),
         Some(Command::New { command }) => workspaces::new_command(command),
         Some(Command::Run(args)) => pipeline::run(&args),
+        Some(Command::Ci(args)) => crate::ci::run(args),
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
         Some(Command::Deadcode(args)) => crate::deadcode::run(&args),

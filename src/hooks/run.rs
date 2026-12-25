@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::io::{IsTerminal as _, Read as _, Write as _};
+use std::io::{IsTerminal as _, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -705,7 +705,7 @@ struct Running {
     restage: Vec<String>,
 }
 
-fn drain<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut buffer = Vec::new();
         if let Some(mut pipe) = pipe {
@@ -846,13 +846,69 @@ fn restage_files(top: &Path, candidates: &[String], dirty: &BTreeSet<String>) ->
     Ok(changed.len())
 }
 
-fn read_stdin(hook: &str) -> Option<Vec<u8>> {
-    if !STDIN_HOOKS.contains(&hook) || std::io::stdin().is_terminal() {
+const FIRST_BYTE: Duration = Duration::from_secs(30);
+const BY_HAND: Duration = Duration::from_millis(500);
+
+#[derive(Debug)]
+pub(crate) enum Piped {
+    Terminal,
+    Silent,
+    Data(Vec<u8>),
+}
+
+impl Piped {
+    pub(crate) fn data(self) -> Vec<u8> {
+        match self {
+            Self::Data(data) => data,
+            Self::Terminal | Self::Silent => Vec::new(),
+        }
+    }
+}
+
+fn read_stdin(hook: &str, args: &[String]) -> Option<Vec<u8>> {
+    if !STDIN_HOOKS.contains(&hook) {
         return None;
     }
-    let mut data = Vec::new();
-    drop(std::io::stdin().read_to_end(&mut data));
-    Some(data)
+    let by_git = !args.is_empty();
+    let patience = if by_git { FIRST_BYTE } else { BY_HAND };
+    let input = piped(patience);
+    if matches!(input, Piped::Silent) {
+        drop(writeln!(
+            std::io::stderr(),
+            "warning: nothing arrived on the stdin of the {hook} hook within {}s; going on without the list of refs",
+            patience.as_secs_f32()
+        ));
+    }
+    match input {
+        Piped::Terminal => None,
+        input => Some(input.data()),
+    }
+}
+
+pub(crate) fn piped(patience: Duration) -> Piped {
+    if std::io::stdin().is_terminal() {
+        return Piped::Terminal;
+    }
+    within(std::io::stdin(), patience)
+}
+
+fn within(mut input: impl Read + Send + 'static, patience: Duration) -> Piped {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    drop(std::thread::spawn(move || {
+        let mut data = Vec::new();
+        let mut first = [0];
+        let read = input.read(&mut first).unwrap_or(0);
+        drop(sender.send(Vec::new()));
+        data.extend(first.iter().take(read));
+        if read > 0 {
+            drop(input.read_to_end(&mut data));
+        }
+        drop(sender.send(data));
+    }));
+    if receiver.recv_timeout(patience).is_err() {
+        return Piped::Silent;
+    }
+    receiver.recv().map_or(Piped::Silent, Piped::Data)
 }
 
 pub(crate) fn run(options: &Options) -> Result<ExitCode> {
@@ -867,7 +923,7 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     let Some(hook) = loaded.config.hooks.get(&options.hook) else {
         return Ok(ExitCode::SUCCESS);
     };
-    let stdin = read_stdin(&options.hook);
+    let stdin = read_stdin(&options.hook, &options.args);
     let ctx = Context {
         top: &top,
         hook: &options.hook,
@@ -1063,7 +1119,27 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
 
 #[cfg(test)]
 mod tests {
-    use super::quote;
+    use std::io::Write as _;
+    use std::time::Duration;
+
+    use super::{Piped, quote, within};
+
+    #[test]
+    fn stdin_is_read_when_something_arrives_in_time() {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        let silent = within(reader, Duration::from_millis(50));
+        assert!(matches!(silent, Piped::Silent), "an open pipe says nothing");
+        writer.write_all(b"late").unwrap();
+
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"refs").unwrap();
+        drop(writer);
+        let data = within(reader, Duration::from_secs(20)).data();
+        assert_eq!(data, b"refs", "all of it");
+
+        let closed = within(std::io::empty(), Duration::from_secs(20));
+        assert_eq!(closed.data(), b"", "a closed stdin");
+    }
 
     #[test]
     fn quotes_only_when_needed() {

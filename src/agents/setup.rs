@@ -349,7 +349,7 @@ fn write_file(path: &Path, before: Option<&str>, text: &str) -> Result<()> {
         .with_context(|| format!("cannot write {}", path.display()))
 }
 
-fn keep_formatted(root: &Path, file: &str, before: &str, text: String) -> String {
+pub(crate) fn keep_formatted(root: &Path, file: &str, before: &str, text: String) -> String {
     let was_formatted = before.trim().is_empty()
         || format_settings(root, file, before).is_some_and(|formatted| formatted == before);
     if !was_formatted {

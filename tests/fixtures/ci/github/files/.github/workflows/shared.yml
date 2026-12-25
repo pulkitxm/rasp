@@ -1,0 +1,14 @@
+on:
+  workflow_call:
+    inputs:
+      suite:
+        type: string
+        default: all
+      retries:
+        type: number
+        default: 1
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/smoke.sh ${{ inputs.suite }} --retries ${{ inputs.retries }}
