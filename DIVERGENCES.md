@@ -2920,6 +2920,16 @@ type Status = Known | (|
 
 Prettier 3.10.3 prints the comment on a line of its own above `| (First | Second)`. rasp prints it behind `Known`. Without the second `|`, both print it on its own line.
 
+## TypeScript: a line comment between two objects of an intersection stays on its line
+
+```ts
+type Options = { name: string } &
+  // set by the server
+  { id: number };
+```
+
+The first run of Prettier 3.10.3 prints `} & // set by the server`, and the second one moves the comment behind the last `;`, away from the object it describes. rasp keeps it on its own line above that object.
+
 ## TypeScript: a comment of several lines at the end of `(X | null)[]` stays in the parentheses
 
 ```ts

@@ -114,6 +114,16 @@ pub fn sole_member<'b, 'a>(mut ty: &'b TSType<'a>) -> &'b TSType<'a> {
     }
 }
 
+pub fn write_suppressed_sole_member<'a>(
+    members: &AstNode<'_, 'a, ArenaVec<'a, TSType<'a>>>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    for member in members.iter() {
+        f.context_mut().comments_mut().mark_suppressed(member.span().start);
+        write!(f, [member]);
+    }
+}
+
 fn write_line_ending_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
     let comments = f.context().comments().comments_before(start);
     if comments.iter().any(|comment| f.comments().is_suppression_comment(comment)) {

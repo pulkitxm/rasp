@@ -137,3 +137,17 @@ fn a_line_comment_behind_a_type_goes_where_prettier_puts_it() {
         "type X = (A // c\n)['a'];\ntype Y = A extends B // c\n ? 1 : 2;\ntype Z = (| (A // c\n))[];\n",
     );
 }
+
+#[test]
+fn a_line_comment_before_a_template_type_stays_outside_the_template() {
+    assert_formats(&[
+        (
+            "type A<T> = T extends // c\n  `a${infer B}` ? B : 2;\n",
+            "type A<T> = T extends // c\n  `a${infer B}`\n  ? B\n  : 2;\n",
+        ),
+        (
+            "type A = { a: 1 } & // c\n  `a${B}`;\n",
+            "type A = {\n  a: 1;\n} & // c\n`a${B}`;\n",
+        ),
+    ]);
+}

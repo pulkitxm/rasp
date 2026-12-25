@@ -717,3 +717,28 @@ type A5 = (|
 ",
     );
 }
+
+const SUPPRESSED_SOLE_MEMBERS: &str = "type A1 = [C, (
+  // prettier-ignore
+  | D)?];
+export type A2 = (
+  // prettier-ignore
+  | keyof C)[];
+type A3 = X | (
+// prettier-ignore
+| Y);
+type A4 = X & Y
+// prettier-ignore
+& (& Z);
+type A5 = (
+  /* prettier-ignore */
+  & readonly   C[])[\"a\"];
+type A6 = X | (
+// prettier-ignore
+| {a:   1});
+";
+
+#[test]
+fn a_suppressed_union_of_one_member_keeps_the_meaning_of_the_type() {
+    assert_matches_prettier("ts", SUPPRESSED_SOLE_MEMBERS);
+}

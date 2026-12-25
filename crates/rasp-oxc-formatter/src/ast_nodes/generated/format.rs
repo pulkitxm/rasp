@@ -13,7 +13,7 @@ use crate::{
         trivia::{format_leading_comments, format_trailing_comments},
     },
     parentheses::NeedsParentheses,
-    print::{FormatWrite, semicolon::write_suppressed_statement},
+    print::{FormatWrite, semicolon::write_suppressed_statement, write_suppressed_sole_member},
     utils::{
         called_function::write_called_function,
         suppressed::{FormatSuppressedNode, write_suppressed_expression},
@@ -6116,6 +6116,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSConditionalType<'
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let is_suppressed = f.comments().is_span_suppressed(self.span());
+        if is_suppressed && self.types.len() == 1 {
+            return write_suppressed_sole_member(&self.types(), f);
+        }
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
@@ -6162,6 +6165,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSIntersectionType<
             return;
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
+        if is_suppressed && self.types.len() == 1 {
+            return write_suppressed_sole_member(&self.types(), f);
+        }
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),

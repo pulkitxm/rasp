@@ -125,6 +125,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TemplateElement<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTemplateLiteralType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        if !self.types.is_empty() {
+            write!(f, [line_suffix_boundary()]);
+        }
         let template = TemplateLike::TSTemplateLiteralType(self);
         write!(f, template);
     }
