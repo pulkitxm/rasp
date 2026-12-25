@@ -124,9 +124,8 @@ fn lint_reports_the_other_files_after_a_crash() {
 fn a_file_that_sqruff_could_not_lint_fails_the_run() {
     let unknown = "[sqruff]\ndialect = nosuch\n";
     for (config, bad, reason) in [
-        (CONFIG, &b"SELECT '\xff';\n"[..], "valid UTF-8"),
-        (CONFIG, b"SELECT a FROM t WHERE;\n", "parsed as redshift"),
-        (unknown, b"SELECT a FROM t;\n", "unknown dialect"),
+        (CONFIG, "SELECT a FROM t WHERE;\n", "parsed as redshift"),
+        (unknown, "SELECT a FROM t;\n", "unknown dialect"),
     ] {
         for args in [&["lint"][..], &["lint", "--fix"]] {
             let dir = project(&[("sub/.sqruff", config), ("b.sql", FORMATTED)]);
@@ -137,8 +136,22 @@ fn a_file_that_sqruff_could_not_lint_fails_the_run() {
             assert!(text.contains("could not lint sub/a.sql"), "{text}");
             assert!(text.contains(reason), "{args:?}: {text}");
             assert!(!text.contains("b.sql"), "{args:?}: {text}");
-            assert_eq!(std::fs::read(dir.path().join("sub/a.sql")).unwrap(), bad);
+            assert_eq!(read(dir.path(), "sub/a.sql"), bad);
         }
+    }
+}
+
+#[test]
+fn a_sql_file_that_is_not_utf8_is_counted_as_skipped() {
+    let bad = b"SELECT '\xff';\n";
+    for args in [&["lint"][..], &["lint", "--fix"]] {
+        let dir = project(&[("b.sql", FORMATTED)]);
+        std::fs::write(dir.path().join("a.sql"), bad).unwrap();
+        let output = run(dir.path(), args);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {text}");
+        assert!(text.contains("Skipped 1 file: 1 not UTF-8 text"), "{text}");
+        assert_eq!(std::fs::read(dir.path().join("a.sql")).unwrap(), bad);
     }
 }
 
