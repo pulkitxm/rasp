@@ -745,7 +745,9 @@ fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
             Ok(found) => {
                 known.extend(found.packages.iter().map(|p| canonical(&p.manifest_path)));
                 _ = known.insert(canonical(&found.root.join("Cargo.toml")));
-                workspaces.push(found);
+                if !found.packages.is_empty() {
+                    workspaces.push(found);
+                }
             }
             Err(error) => broken.push((manifest, error)),
         }
@@ -777,8 +779,10 @@ struct Suggested {
     message: rustfix::diagnostics::Diagnostic,
 }
 
+type Unit = (String, PathBuf);
+
 struct CrateError {
-    target: PathBuf,
+    unit: Unit,
     path: String,
     text: String,
     stops: bool,
@@ -790,8 +794,8 @@ struct Run {
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
     errors: Vec<CrateError>,
-    built: BTreeSet<(PathBuf, bool)>,
-    artifacts: Vec<(PathBuf, PathBuf)>,
+    built: BTreeSet<(Unit, bool)>,
+    artifacts: Vec<(Unit, PathBuf)>,
     failure: Option<Output>,
     trouble: Option<Trouble>,
     ending: Option<String>,
@@ -799,23 +803,29 @@ struct Run {
 }
 
 impl Run {
-    fn errors_in<'a>(&'a self, targets: &'a [&Target]) -> impl Iterator<Item = &'a CrateError> {
-        self.errors
-            .iter()
-            .filter(|error| targets.iter().any(|target| target.src_path == error.target))
+    fn errors_in<'a>(
+        &'a self,
+        package: &'a Package,
+        targets: &'a [&Target],
+    ) -> impl Iterator<Item = &'a CrateError> {
+        self.errors.iter().filter(|error| {
+            error.unit.0 == package.id
+                && targets.iter().any(|target| target.src_path == error.unit.1)
+        })
     }
 
-    fn finished(&self, target: &Target) -> bool {
+    fn finished(&self, package: &Package, target: &Target) -> bool {
         let target_only = [target];
-        let mut own = self.errors_in(&target_only).peekable();
+        let mut own = self.errors_in(package, &target_only).peekable();
         if own.peek().is_some() {
             return !own.any(|error| error.stops);
         }
-        self.is_built(target)
+        self.is_built(package, target)
     }
 
-    fn is_built(&self, target: &Target) -> bool {
-        let built = |test: bool| self.built.contains(&(target.src_path.clone(), test));
+    fn is_built(&self, package: &Package, target: &Target) -> bool {
+        let unit = (package.id.clone(), target.src_path.clone());
+        let built = |test: bool| self.built.contains(&(unit.clone(), test));
         let is_excused = self.compiled.is_excused(&target.src_path);
         if target.is(&["test", "bench", "example"]) {
             built(true) || built(false) || (is_excused && !target.is(&["example"]))
@@ -825,7 +835,7 @@ impl Run {
     }
 
     fn expected(&self, package: &Package, target: &Target) -> bool {
-        package.builds(target) || self.errors_in(&[target]).next().is_some()
+        package.builds(target) || self.errors_in(package, &[target]).next().is_some()
     }
 
     fn unfinished<'a>(&self, package: &'a Package) -> Vec<&'a Target> {
@@ -835,7 +845,7 @@ impl Run {
         package
             .targets
             .iter()
-            .filter(|target| !self.finished(target) && self.expected(package, target))
+            .filter(|target| !self.finished(package, target) && self.expected(package, target))
             .collect()
     }
 
@@ -848,7 +858,7 @@ impl Run {
             .collect()
     }
 
-    fn record_error(&mut self, target: &Path, path: &str, message: &Message) {
+    fn record_error(&mut self, unit: Unit, path: &str, message: &Message) {
         if message.level != "error" || message.text.starts_with("aborting due to") {
             return;
         }
@@ -857,7 +867,7 @@ impl Run {
             |span| format!("{path}:{}: {}", span.line_start, message.text),
         );
         self.errors.push(CrateError {
-            target: canonical(target),
+            unit,
             path: path.to_owned(),
             text,
             stops: message.stops_the_crate(),
@@ -923,8 +933,8 @@ impl Run {
         unfinished: &[&Target],
     ) -> String {
         let all: Vec<&Target> = package.targets.iter().collect();
-        self.errors_in(unfinished)
-            .chain(self.errors_in(&all))
+        self.errors_in(package, unfinished)
+            .chain(self.errors_in(package, &all))
             .next()
             .map(|error| error.text.clone())
             .or_else(|| {
@@ -948,10 +958,12 @@ impl Run {
                     continue;
                 }
                 let is_built_first = |error: &&CrateError| {
-                    used.targets
-                        .iter()
-                        .filter(|target| target.is_library() || target.is(&["custom-build"]))
-                        .any(|target| target.src_path == error.target)
+                    used.id == error.unit.0
+                        && used
+                            .targets
+                            .iter()
+                            .filter(|target| target.is_library() || target.is(&["custom-build"]))
+                            .any(|target| target.src_path == error.unit.1)
                 };
                 if let Some(error) = self.errors.iter().find(is_built_first) {
                     return Some((used, error));
@@ -975,8 +987,9 @@ impl Run {
             .iter()
             .filter_map(|file| Some(canonical(&manifest_of(file)?)))
             .collect();
-        let is_left =
-            |package: &Package, target: &Target| package.builds(target) && !self.is_built(target);
+        let is_left = |package: &Package, target: &Target| {
+            package.builds(target) && !self.is_built(package, target)
+        };
         let package = workspace.packages.iter().find(|package| {
             manifests.contains(&canonical(&package.manifest_path))
                 && package
@@ -1189,9 +1202,10 @@ fn suggestion(line: &str) -> Option<rustfix::Suggestion> {
 struct Reader<'a> {
     root: &'a Path,
     workspace: &'a Path,
+    members: BTreeSet<&'a str>,
     lacking: &'a Lacking,
     run: &'a mut Run,
-    seen: BTreeSet<String>,
+    seen: BTreeSet<(String, String, usize, usize)>,
     offered: Vec<Offer>,
 }
 
@@ -1207,14 +1221,17 @@ impl Reader<'_> {
             return;
         };
         if event.reason == "compiler-artifact" {
+            if !self.members.contains(&*event.package_id) {
+                return;
+            }
             self.run.compiled.add(self.workspace, line);
             if let (Some(target), Some(profile)) = (event.target, event.profile) {
-                let source = canonical(&target.src_path);
+                let unit = (event.package_id, canonical(&target.src_path));
                 let artifact = event.filenames.into_iter().next();
                 self.run
                     .artifacts
-                    .extend(artifact.map(|artifact| (source.clone(), artifact)));
-                _ = self.run.built.insert((source, profile.test));
+                    .extend(artifact.map(|artifact| (unit.clone(), artifact)));
+                _ = self.run.built.insert((unit, profile.test));
             }
             return;
         }
@@ -1249,7 +1266,8 @@ impl Reader<'_> {
                 .stop_at(line, if is_broken { Stop::Error } else { Stop::Lint });
         }
         if let Some(target) = &target {
-            self.run.record_error(&target.src_path, &path, &message);
+            let unit = (package.clone(), canonical(&target.src_path));
+            self.run.record_error(unit, &path, &message);
         }
         let Some(span) = message.primary() else {
             if is_broken {
@@ -1259,7 +1277,9 @@ impl Reader<'_> {
             return;
         };
         let told = message.rendered.as_deref().unwrap_or(line);
-        if !self.seen.insert(told.replace(&span.file_name, &path)) {
+        let told = told.replace(&span.file_name, &path);
+        let place = (told, path.clone(), span.line_start, span.column_start);
+        if !self.seen.insert(place) {
             return;
         }
         if is_broken {
@@ -1350,6 +1370,11 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let mut reader = Reader {
         root,
         workspace: &workspace.root,
+        members: workspace
+            .packages
+            .iter()
+            .map(|package| &*package.id)
+            .collect(),
         lacking: &lacking,
         run: &mut run,
         seen: BTreeSet::new(),
@@ -1838,11 +1863,7 @@ impl Lint<'_> {
         } = self;
         linted.skipped.extend(outside_a_package(root, &outside));
         linted.skipped.retain(|file| !read.contains(&file.path));
-        let mut seen = BTreeSet::new();
-        linted.found.retain(|item| {
-            let place = (item.path.clone(), item.line, item.column);
-            seen.insert((place, item.rule.clone(), item.message.clone()))
-        });
+        linted.found = once(std::mem::take(&mut linted.found));
         linted
     }
 
@@ -1893,7 +1914,7 @@ impl Lint<'_> {
                     })
                 })
                 .flatten()
-                .map(|target| &target.src_path)
+                .map(|(package, target)| (&*package.id, &*target.src_path))
                 .collect();
             unchecked(workspace, &run, output, &asked, &self.wanted)
         });
@@ -1962,6 +1983,24 @@ impl Lint<'_> {
     }
 }
 
+fn once(found: Vec<Found>) -> Vec<Found> {
+    let mut places = HashMap::new();
+    let mut kept: Vec<Found> = Vec::new();
+    for item in found {
+        let place = (item.path.clone(), item.line, item.column);
+        let at = (place, item.rule.clone(), item.message.clone());
+        let first = *places.entry(at).or_insert(kept.len());
+        if let Some(first) = kept.get_mut(first) {
+            if item.severity == Severity::Error {
+                first.severity = Severity::Error;
+            }
+        } else {
+            kept.push(item);
+        }
+    }
+    kept
+}
+
 fn not_reached(
     root: &Path,
     sources: &[PathBuf],
@@ -1984,7 +2023,7 @@ fn unchecked(
     workspace: &Workspace,
     run: &Run,
     output: &Output,
-    asked: &BTreeSet<&PathBuf>,
+    asked: &BTreeSet<(&str, &Path)>,
     wanted: &BTreeSet<String>,
 ) -> Vec<(PathBuf, String)> {
     workspace
@@ -1993,16 +2032,16 @@ fn unchecked(
         .filter_map(|package| {
             let all: Vec<&Target> = package.targets.iter().collect();
             let shown = |targets: &[&Target]| {
-                run.errors_in(targets)
+                run.errors_in(package, targets)
                     .any(|error| error.stops && wanted.contains(&error.path))
             };
             let missed: Vec<&Target> = run
                 .unfinished(package)
                 .into_iter()
-                .filter(|target| asked.contains(&target.src_path))
+                .filter(|target| asked.contains(&(&*package.id, &*target.src_path)))
                 .filter(|target| {
                     let own = [*target];
-                    let stopped = run.errors_in(&own).any(|error| error.stops);
+                    let stopped = run.errors_in(package, &own).any(|error| error.stops);
                     !shown(if stopped { &own } else { &all })
                 })
                 .collect();
@@ -2014,30 +2053,37 @@ fn unchecked(
         .collect()
 }
 
+type Held<'a> = (&'a Package, &'a Target);
+
 struct Holders<'a> {
     workspace: &'a Workspace,
     members: BTreeMap<PathBuf, &'a Package>,
-    missed: Vec<(&'a Target, BTreeSet<PathBuf>)>,
+    missed: Vec<(Held<'a>, BTreeSet<PathBuf>)>,
     checked: BTreeSet<PathBuf>,
+    own: BTreeSet<(&'a str, PathBuf)>,
 }
 
 impl<'a> Holders<'a> {
     fn of(workspace: &'a Workspace, run: &Run) -> Self {
-        let mut listed: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
-        for (target, artifact) in &run.artifacts {
+        let mut listed: BTreeMap<&Unit, BTreeSet<PathBuf>> = BTreeMap::new();
+        for (unit, artifact) in &run.artifacts {
             if let Some(files) = super::rust_modules::listed_by_rustc(artifact, &workspace.root) {
-                listed.entry(canonical(target)).or_default().extend(files);
+                listed.entry(unit).or_default().extend(files);
             }
         }
         let mut missed = Vec::new();
         let mut checked = BTreeSet::new();
+        let mut own = BTreeSet::new();
         for package in &workspace.packages {
             for target in &package.targets {
                 let files = || super::rust_modules::may_hold(&target.src_path);
-                if run.finished(target) {
-                    checked.extend(listed.remove(&target.src_path).unwrap_or_else(files));
+                if run.finished(package, target) {
+                    let unit = (package.id.clone(), target.src_path.clone());
+                    let read = listed.remove(&unit).unwrap_or_else(files);
+                    own.extend(read.iter().map(|file| (&*package.id, file.clone())));
+                    checked.extend(read);
                 } else if run.expected(package, target) {
-                    missed.push((target, files()));
+                    missed.push(((package, target), files()));
                 }
             }
         }
@@ -2050,10 +2096,11 @@ impl<'a> Holders<'a> {
                 .collect(),
             missed,
             checked,
+            own,
         }
     }
 
-    fn missed(&self, file: &Path) -> Vec<&'a Target> {
+    fn missed(&self, file: &Path) -> Vec<Held<'a>> {
         let Some(manifest) = manifest_of(file).map(|manifest| canonical(&manifest)) else {
             return Vec::new();
         };
@@ -2062,27 +2109,28 @@ impl<'a> Holders<'a> {
             return Vec::new();
         }
         let file = canonical(file);
-        let holders: Vec<&'a Target> = self
+        let holders: Vec<Held<'a>> = self
             .missed
             .iter()
             .filter(|(_, files)| files.contains(&file))
-            .map(|(target, _)| *target)
+            .map(|(held, _)| *held)
             .collect();
-        if !holders.is_empty() || self.checked.contains(&file) {
+        let is_read = |package: &&Package| self.own.contains(&(&*package.id, file.clone()));
+        if !holders.is_empty() || package.is_none_or(is_read) {
             return holders;
         }
-        let missed = |target: &&Target| {
-            let missed = |(other, _): &(&Target, _)| other.src_path == target.src_path;
-            self.missed.iter().any(missed)
-        };
         package
             .into_iter()
-            .flat_map(|package| nearest(&file, package))
-            .filter(missed)
+            .flat_map(|package| nearest(&file, package).map(move |target| (*package, target)))
+            .filter(|(package, target)| {
+                self.missed.iter().any(|((other, missed), _)| {
+                    other.id == package.id && missed.src_path == target.src_path
+                })
+            })
             .collect()
     }
 
-    fn unchecked(&self, file: &Path) -> Vec<&'a Target> {
+    fn unchecked(&self, file: &Path) -> Vec<Held<'a>> {
         if self.checked.contains(&canonical(file)) {
             return Vec::new();
         }
