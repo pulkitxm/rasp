@@ -15,7 +15,8 @@ fn rasp(dir: &Path, args: &[&str]) -> Command {
         .current_dir(dir)
         .args(args)
         .env("NO_COLOR", "1")
-        .env("RASP_CACHE_DIR", dir.join(".cache"));
+        .env("RASP_CACHE_DIR", dir.join(".cache"))
+        .env_remove("GITHUB_ACTIONS");
     command
 }
 
