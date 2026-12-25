@@ -50,7 +50,10 @@
       "$ref": "#/$defs/LintConfig"
     },
     "sql": {
-      "$ref": "#/$defs/SqlConfig"
+      "$ref": "#/$defs/SqlConfig",
+      "default": {
+        "dialect": null
+      }
     },
     "hooks": {
       "type": "object",
