@@ -1664,7 +1664,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let (workspaces, broken) = workspaces(&cargo, files, online);
     let (mut by_manifest, mut loose) = by_manifest(files);
     for (manifest, error) in broken {
-        _ = by_manifest.remove(&canonical(&manifest));
+        drop(by_manifest.remove(&canonical(&manifest)));
         linted.failed.push(broke(&manifest, &error));
     }
     let mut read = BTreeSet::new();

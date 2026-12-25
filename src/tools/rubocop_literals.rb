@@ -254,11 +254,15 @@ module KeepLiteralText
       super(range, **options) do |corrector|
         attempt = RuboCop::Cop::Corrector.new(processed_source)
         correction.call(attempt)
-        correction.call(corrector) if Shape.whole(parse(attempt.process)) == Shape.whole(processed_source)
+        correction.call(corrector) if same_text?(attempt.process)
       end
     end
 
     private
+
+    def same_text?(code)
+      Shape.whole(parse(code, processed_source.path)) == Shape.whole(processed_source)
+    end
 
     def indented_body(node)
       lines = super.lines.zip(node.loc.heredoc_body.source.lines)
