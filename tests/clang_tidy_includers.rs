@@ -439,18 +439,34 @@ fn listed_cuda_sources_keep_their_toolkit_beside_one_without() {
     assert!(!errors.iter().any(|error| is_cuda(&error.1)), "{errors:?}");
 }
 
-#[test]
-fn a_header_with_the_register_of_c_is_not_read_as_cpp() {
-    let header = "#ifdef __cplusplus\nextern \"C\" {\n#endif\nextern bool ready(void);\nextern bool done(void);\nstatic int _sum(int first) {\n  register int all = first;\n  register int more = all;\n  register int most = more;\n  return most;\n}\nextern gone_t gone(void);\n#ifdef __cplusplus\n}\n#endif\n";
-    let (_dir, root) = project(&[
-        ("old.h", header.as_bytes()),
+const OLD_HEADER: &str = "#ifdef __cplusplus\nextern \"C\" {\n#endif\nextern bool ready(void);\nextern bool done(void);\nstatic int _sum(int first) {\n  register int all = first;\n  register int more = all;\n  register int most = more;\n  return most;\n}\nextern gone_t gone(void);\n#ifdef __cplusplus\n}\n#endif\n";
+
+fn assert_read_as_c(settings: &[(&str, &[u8])]) {
+    let sources: [(&str, &[u8]); 2] = [
+        ("old.h", OLD_HEADER.as_bytes()),
         ("app/app.cpp", b"int main() { return 0; }\n"),
-    ]);
+    ];
+    let (_dir, root) = project(&[&sources[..], settings].concat());
     let linted = lint(&root, &["."], None);
     let lines = |rule| linted.lines(rule, "old.h");
     assert_eq!(lines("clang-tidy/clang-diagnostic-error"), [4, 5, 12]);
     assert_eq!(lines("clang-tidy/bugprone-reserved-identifier"), [6]);
     assert_eq!(lines("clang-tidy/clang-diagnostic-register"), [0; 0]);
+    assert_eq!(
+        lines("clang-tidy/clang-diagnostic-deprecated-register"),
+        [0; 0]
+    );
+}
+
+#[test]
+fn a_header_with_the_register_of_c_is_not_read_as_cpp() {
+    assert_read_as_c(&[]);
+}
+
+#[test]
+fn a_header_with_the_register_of_c_is_not_read_as_cpp_for_windows() {
+    let settings = b"Checks: 'clang-diagnostic-*,bugprone-reserved-identifier'\nExtraArgs: ['--target=x86_64-pc-windows-msvc']\n";
+    assert_read_as_c(&[(".clang-tidy", settings)]);
 }
 
 #[test]
