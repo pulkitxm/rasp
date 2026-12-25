@@ -1,0 +1,128 @@
+[tasks.pip-install]
+source = ".gitlab-ci.yml"
+setup = true
+env = { CI = "true", PIP_REQUIRE_VIRTUALENV = "true" }
+run = "pip install -r requirements.txt"
+
+[tasks.pip-install-requirements-dev]
+source = ".gitlab-ci.yml"
+setup = true
+deps = ["pip-install"]
+env = { CI = "true", PIP_REQUIRE_VIRTUALENV = "true" }
+run = "pip install -r requirements-dev.txt"
+
+[tasks.ci-lint]
+source = ".gitlab-ci.yml#lint"
+deps = ["pip-install", "pip-install-requirements-dev"]
+cache = true
+env = { CI = "true", LEDGER_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+export CI_PROJECT_DIR="$RASP_ROOT"
+echo '== lint'
+(
+set -o pipefail
+export PIP_CACHE_DIR="${CI_PROJECT_DIR}/.pip"
+export REPORTS="${CI_PROJECT_DIR}/reports"
+ruff check .
+ruff format --check .
+)
+'''
+
+[tasks.pages-build]
+source = ".gitlab-ci.yml#pages-build"
+outputs = ["site/public"]
+cache = true
+env = { CI = "true", LEDGER_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+export CI_PROJECT_DIR="$RASP_ROOT"
+echo '== pages-build'
+(
+set -o pipefail
+export PIP_CACHE_DIR="${CI_PROJECT_DIR}/.pip"
+export REPORTS="${CI_PROJECT_DIR}/reports"
+cd site
+./build.sh
+)
+'''
+
+[tasks.test-memory]
+source = ".gitlab-ci.yml#test"
+deps = ["pip-install", "pip-install-requirements-dev", "pages-build"]
+cache = true
+env = { CI = "true", LEDGER_ENV = "test", LEDGER_STORE = "memory" }
+shell = "bash"
+run = '''
+set -e
+export CI_PROJECT_DIR="$RASP_ROOT"
+echo '== test'
+(
+set -o pipefail
+export PIP_CACHE_DIR="${CI_PROJECT_DIR}/.pip"
+export REPORTS="${CI_PROJECT_DIR}/reports"
+pytest --store "$LEDGER_STORE" --out "$REPORTS"
+)
+'''
+
+[tasks.test-disk]
+source = ".gitlab-ci.yml#test"
+deps = ["pip-install", "pip-install-requirements-dev", "pages-build"]
+cache = true
+env = { CI = "true", LEDGER_ENV = "test", LEDGER_STORE = "disk" }
+shell = "bash"
+run = '''
+set -e
+export CI_PROJECT_DIR="$RASP_ROOT"
+echo '== test'
+(
+set -o pipefail
+export PIP_CACHE_DIR="${CI_PROJECT_DIR}/.pip"
+export REPORTS="${CI_PROJECT_DIR}/reports"
+pytest --store "$LEDGER_STORE" --out "$REPORTS"
+)
+'''
+
+[tasks.database]
+source = ".gitlab-ci.yml#database"
+deps = ["pip-install", "pip-install-requirements-dev", "pages-build"]
+cache = true
+env = { CI = "true", LEDGER_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+export CI_PROJECT_DIR="$RASP_ROOT"
+echo '== database'
+(
+set -o pipefail
+export PIP_CACHE_DIR="${CI_PROJECT_DIR}/.pip"
+export REPORTS="${CI_PROJECT_DIR}/reports"
+pytest tests/database
+)
+'''
+
+[tasks.flaky]
+source = ".gitlab-ci.yml#flaky"
+deps = ["pip-install", "pip-install-requirements-dev", "pages-build"]
+cache = true
+env = { CI = "true", LEDGER_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+export CI_PROJECT_DIR="$RASP_ROOT"
+echo '== flaky'
+(
+set -o pipefail
+export PIP_CACHE_DIR="${CI_PROJECT_DIR}/.pip"
+export REPORTS="${CI_PROJECT_DIR}/reports"
+pytest tests/flaky
+)
+'''
+
+[pipelines.ci]
+description = "What the hosted CI runs, on this machine"
+fail_fast = false
+tasks = ["ci-lint", "pages-build", "test-memory", "test-disk"]
+parallel = 1

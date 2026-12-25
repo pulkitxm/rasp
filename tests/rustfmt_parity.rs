@@ -367,6 +367,41 @@ fn is_a_run_of_rustfmt(got: &str, expected: &str, runs: impl Fn() -> Vec<String>
     without_marks(got) == without_marks(expected) && runs().iter().any(|run| run == got)
 }
 
+fn conditional_imports(text: &str) -> BTreeSet<(String, String)> {
+    let mut found = BTreeSet::new();
+    for part in text.split("#[cfg(").skip(1) {
+        let Some((condition, item)) = part.split_once(")]") else {
+            continue;
+        };
+        let item = item.trim_start();
+        let item = item.strip_prefix("pub ").unwrap_or(item);
+        let Some((path, _)) = item
+            .strip_prefix("use ")
+            .and_then(|item| item.split_once(';'))
+        else {
+            continue;
+        };
+        let (parent, names) = path
+            .strip_suffix('}')
+            .and_then(|path| path.split_once('{'))
+            .unwrap_or(("", path));
+        let names = names.split(',').map(str::trim);
+        for name in names.filter(|name| !name.is_empty()) {
+            _ = found.insert((condition.to_owned(), format!("{parent}{name}")));
+        }
+    }
+    found
+}
+
+fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &str) -> bool {
+    let after = conditional_imports(after);
+    matches!(reason_token(reason), Some("pub" | "use"))
+        && conditional_imports(before)
+            .iter()
+            .filter(|import| !after.contains(import))
+            .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
+}
+
 fn turns_a_fence_beside_a_condition_into_a_comment(
     before: &str,
     after: &str,
@@ -730,6 +765,24 @@ fn only_a_lost_attribute_is_a_reason_to_refuse() {
 }
 
 #[test]
+fn only_a_lost_import_that_another_condition_keeps_is_a_reason_to_refuse() {
+    let before = "#[cfg(not(a))]\npub use b::{\n    C, D,\n};\n#[cfg(a)]\npub use b::{C, E};\n";
+    let split =
+        "#[cfg(not(a))]\npub use b::C;\n#[cfg(not(a))]\npub use b::D;\n#[cfg(a)]\npub use b::E;\n";
+    let whole = format!("{split}#[cfg(a)]\npub use b::C;\n");
+    let reason = "formatting would change the meaning of the code at `pub`";
+    let is_fine = loses_an_import_with_another_condition;
+    assert!(is_fine(before, split, reason));
+    assert!(!is_fine(before, &whole, reason));
+    assert!(!is_fine(before, "#[cfg(not(a))]\npub use b::D;\n", reason));
+    assert!(!is_fine(
+        before,
+        split,
+        "formatting would change the meaning of the code at `C`"
+    ));
+}
+
+#[test]
 fn only_a_fence_beside_a_condition_is_a_reason_to_refuse() {
     let before = "#![cfg_attr(a, doc = \"```\")]\n//! # b\n#![doc = \"```\"]\n";
     let after = "#![cfg_attr(a, doc = \"```\")]\n//! # b\n//!```\n";
@@ -798,6 +851,7 @@ impl Found {
                         || loses_an_attribute(got, expected, reason)
                         || loses_an_import(got, expected, reason)
                         || moves_a_comment_off_its_line(got, expected, reason)
+                        || loses_an_import_with_another_condition(got, expected, reason)
                         || turns_a_fence_beside_a_condition_into_a_comment(
                             got, expected, reason,
                         )) =>

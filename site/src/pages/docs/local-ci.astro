@@ -1,0 +1,488 @@
+---
+import Docs from "../../layouts/Docs.astro";
+import { reference } from "../../data/site";
+import imported from "../../../../tests/fixtures/docs/ci-import/output.txt?raw";
+import ran from "../../../../tests/fixtures/docs/ci-run/output.txt?raw";
+import workflow from "../../../../tests/fixtures/docs/ci-import/files/.github/workflows/ci.yml?raw";
+
+const tag = `v${reference.version}`;
+
+const task = `[tasks.test-green]
+source = ".github/workflows/ci.yml#test"
+deps = ["style"]
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "sh scripts/brew.sh green"`;
+
+const setup = `[tasks.npm-ci]
+source = ".github/workflows/ci.yml"
+setup = true
+inputs = ["**/package.json", "!**/node_modules/**", "package-lock.json"]
+creates = ["node_modules/.package-lock.json"]
+env = { CI = "true" }
+run = "npm ci"`;
+const trustStep = `on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: read
+
+jobs:
+  rasp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pulkitxm/rasp@${tag}
+        with:
+          version: ${tag}
+          trust-local: true
+          trusted-users: mira, jonas`;
+---
+
+<Docs
+  title="Local CI"
+  description="Import the CI a project already has and run it on your machine before you push, so hosted CI has less to do."
+>
+  <h1>Local CI</h1>
+  <p class="lead">
+    Most hosted CI minutes repeat what a laptop could have said before the push.
+    <code>rasp ci import</code> turns the CI a project already has into tasks in{" "}
+    <code>rasp.toml</code>, and <code>rasp ci</code> runs them on your machine,
+    with a cache.
+  </p>
+
+  <h2>Walkthrough</h2>
+  <p>A tea shop has a style check, a test job with a matrix, and a deploy:</p>
+  <pre data-title=".github/workflows/ci.yml"><code>{workflow}</code></pre>
+  <ol class="steps">
+    <li>
+      <p>
+        Import it. <code>--dry-run</code> prints the change as a diff first:
+      </p>
+      <pre><code>{`$ rasp ci import\n${imported}`}</code></pre>
+      <p>
+        The workflow is only read. rasp says what it left out and why, so you
+        know what your hosted CI still has to do.
+      </p>
+    </li>
+    <li>
+      <p>
+        Read the tasks in <code>rasp.toml</code>. Each one is a plain task you
+        can change:
+      </p>
+      <pre data-title="rasp.toml"><code>{task}</code></pre>
+    </li>
+    <li>
+      <p>Run it:</p>
+      <pre><code>{`$ rasp ci\n${ran}`}</code></pre>
+    </li>
+    <li>
+      <p>
+        Run it again, now or after the commit. The files are the ones that
+        passed, so every task comes from the cache.
+      </p>
+    </li>
+  </ol>
+
+  <h2 id="hooks">Run it before every push</h2>
+  <pre><code>rasp hooks install --local-ci</code></pre>
+  <p>
+    This adds two hooks to <code>rasp.toml</code> and installs them. To import
+    the CI and install the hooks in one go, run{" "}
+    <code>rasp init --local-ci</code>.
+  </p>
+  <ul>
+    <li>
+      <code>pre-commit</code> runs the quick checks on the staged files:{" "}
+      <code>rasp fmt --check</code>, <code>rasp lint</code>,{" "}
+      <code>rasp spell</code> and <code>rasp schema validate</code>.
+    </li>
+    <li>
+      <code>pre-push</code> runs <code>rasp ci --push</code>: the{" "}
+      <code>ci</code> pipeline, limited to what changed since the commit the
+      remote has. A pushed tag runs the <code>release</code> pipeline when{" "}
+      <code>rasp.toml</code> has one, and the whole <code>ci</code> pipeline
+      otherwise. A push that only deletes runs nothing.
+    </li>
+  </ul>
+  <p>
+    In a monorepo, a change inside a package runs the tasks of that package and
+    of those that declare a dependency on it. The whole pipeline runs when that
+    is not enough to go by:
+  </p>
+  <ul>
+    <li>
+      a file outside every package changed, such as a root{" "}
+      <code>jest.config.js</code> (Markdown files do not count),
+    </li>
+    <li>a package manifest or a git submodule changed,</li>
+    <li>
+      the push takes commits away from the remote, or a new branch does not
+      start at the last commit of a branch the remote has,
+    </li>
+    <li>
+      the repository is a Go workspace or uses Nx, where packages can depend on
+      each other without declaring it, or it has no packages at all.
+    </li>
+  </ul>
+  <p>
+    A cached task with <code>workspaces</code> still looks only at the files of
+    its own package, so leave <code>cache</code> off when it reads files outside
+    it.
+  </p>
+  <p>
+    git keeps one set of hooks for each repository. For a project in a subfolder
+    with a <code>rasp.toml</code> of its own, run the install there: the hooks
+    go into the <code>rasp.toml</code> at the top of the repository, each with{" "}
+    <code>root</code> set to the subfolder, and use the settings and the
+    pipeline of the subfolder.
+  </p>
+  <p>
+    Cached tasks are not run again, so pushing the same files a second time
+    takes almost no time. rasp checks the files in your work tree: it says so
+    when they differ from the commit, and it names a pushed branch that is not
+    checked out instead of calling it checked.
+  </p>
+  <p>
+    <code>git</code> opens the connection before it runs the hook. When a long
+    first run makes the server hang up, run <code>rasp ci</code> first; the push
+    then finds the results in the cache. <code>RASP_SKIP_HOOKS=pre-push</code>{" "}
+    skips the hook once, and <code>rasp hooks uninstall --local-ci</code> takes
+    both hooks out again. It leaves your own as they are, and also those it
+    wrote and you changed.
+  </p>
+
+  <h2 id="agents">Coding agents</h2>
+  <pre><code>rasp init --agents</code></pre>
+  <p>
+    This tells the coding agents of the project to run <code>rasp ci</code>{" "}
+    before every commit, push and release. It adds a short section to{" "}
+    <code>CLAUDE.md</code>, <code>AGENTS.md</code> and the files the other
+    agents read, and gives them a <code>ci</code> tool through{" "}
+    <a href="/docs/commands/mcp/">
+      <code>rasp mcp</code>
+    </a>
+    . See <a href="/docs/agents/#local-ci">Coding agents</a>.
+  </p>
+
+  <h2>What is imported</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>File</th>
+        <th>What becomes a task</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>.github/workflows/*.yml</code>
+        </td>
+        <td>
+          Each job of a workflow that runs on a push or a pull request, with its{" "}
+          <code>needs</code>, <code>env</code>, <code>working-directory</code>,{" "}
+          <code>shell</code> and <code>if</code>. Local composite actions and
+          local reusable workflows are read too.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>.gitlab-ci.yml</code>
+        </td>
+        <td>
+          Each job that runs on a branch or a merge request, with{" "}
+          <code>extends</code>, <code>!reference</code>, <code>default</code>,{" "}
+          <code>variables</code>, <code>needs</code>,{" "}
+          <code>parallel:matrix</code> and local <code>include</code> files.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>Makefile</code>, <code>justfile</code>,{" "}
+          <code>Taskfile.yml</code>, <code>package.json</code>
+        </td>
+        <td>
+          Targets that check something: <code>ci</code>, <code>check</code>,{" "}
+          <code>lint</code>, <code>test</code>, <code>typecheck</code>,{" "}
+          <code>build</code>, <code>fmt-check</code> and names built from them.
+          The task calls <code>make lint</code>, so the recipe stays where it
+          is. Read only when there is no hosted CI, or with <code>--from</code>.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>Steps are mapped like this:</p>
+  <ul>
+    <li>
+      <code>checkout</code>, <code>cache</code>, <code>upload-artifact</code>{" "}
+      and <code>download-artifact</code> need nothing on your machine.
+    </li>
+    <li>
+      <code>setup-node</code>, <code>setup-python</code>, <code>setup-go</code>,
+      Rust toolchain actions and their kind use the tool you have installed; the
+      import prints the version hosted CI sets up. A job that sets up one Rust
+      toolchain other than stable gets it through <code>RUSTUP_TOOLCHAIN</code>.
+    </li>
+    <li>
+      A matrix becomes one task for each combination that runs something
+      different, up to 8. Combinations that differ only in the machine or the
+      installed version run once.
+    </li>
+    <li>
+      Commands that install dependencies, such as <code>npm ci</code>, become
+      one shared <a href="#setup">setup task</a>.
+    </li>
+    <li>
+      Actions with a known command, such as{" "}
+      <code>golangci/golangci-lint-action</code> or <code>crate-ci/typos</code>,
+      become that command.
+    </li>
+  </ul>
+
+  <h2>What stays on hosted CI</h2>
+  <p>
+    The import leaves a step or a job out, and says why, when it cannot or
+    should not run on your machine:
+  </p>
+  <ul>
+    <li>It needs a secret, or a value only the CI host knows.</li>
+    <li>
+      It publishes or deploys: <code>npm publish</code>,{" "}
+      <code>docker push</code>, cloud and release commands, a job with an{" "}
+      <code>environment</code>, or a job or script named after a release or a
+      deploy.
+    </li>
+    <li>
+      It changes your system or your repository: <code>sudo</code>, system
+      packages, toolchain changes, a script piped from the network into a shell,{" "}
+      <code>git</code> commands that write, <code>rm</code> outside a named
+      folder of the project, or a command that edits files git tracks, such as{" "}
+      <code>prettier --write</code> or <code>cargo update</code>.
+    </li>
+    <li>
+      It writes or deletes a file git ignores that does not look like build
+      output, since that file may be your own.
+    </li>
+    <li>
+      It copies a folder or unpacks an archive over files git tracks, or it runs{" "}
+      <code>make</code> with a second compiler in a folder another job already
+      builds in. CMake and Meson jobs that share a build folder set it up afresh
+      instead.
+    </li>
+    <li>
+      It uses an action rasp does not know, or a workflow from another
+      repository.
+    </li>
+  </ul>
+  <p>
+    A job is written as a task but kept out of the pipeline when it needs a
+    service container or another system, when it is allowed to fail, when a step
+    that had to be left out decides whether it passes, or when that step builds
+    what a later one tests. The same goes for a job that downloads what such a
+    job makes, or that only says that it passed. Run it with{" "}
+    <code>rasp ci --job integration</code> once its service is up. Workflows
+    that run only on a schedule, a tag or by hand are not imported.
+  </p>
+
+  <h2 id="allow">Commands rasp does not know</h2>
+  <p>
+    The pipeline runs on your machine, in your working tree. So the import takes
+    only commands it knows to build, check or test, and that it can follow to
+    the end. A command it does not know is left out, and the import says so:
+  </p>
+  <pre><code>{`left out, these stay on your hosted CI:
+  test / grove lint --all: \`grove lint --all\` runs grove, which rasp does not know; name it in \`allow\` under [ci] to import it`}</code></pre>
+  <p>
+    When you know that the command only checks, name it in{" "}
+    <code>rasp.toml</code> and import again:
+  </p>
+  <pre data-title="rasp.toml"><code>{`[ci]
+allow = ["grove", "cargo frobnicate", "./tools/report"]`}</code></pre>
+  <p>
+    An entry is a program, a program with its subcommand, or the path of a
+    script. It does not let in what rasp knows to be harmful, such as{" "}
+    <code>git push</code> or <code>npm publish</code>. For those, write the task
+    yourself.
+  </p>
+
+  <h2>Import again</h2>
+  <p>
+    An imported task has a <code>source</code> key that names the job it came
+    from. Run <code>rasp ci import</code> again after the workflow changes:
+    tasks with a <code>source</code> are written anew, tasks of jobs that are
+    gone are removed, and everything else in <code>rasp.toml</code> stays as it
+    is, comments included. To keep your own version of a task, delete its{" "}
+    <code>source</code> line.
+  </p>
+
+  <h2 id="setup">Setup tasks</h2>
+  <p>
+    A task with <code>setup = true</code> prepares the machine for others. It
+    runs only when a task that depends on it has to run, and it is skipped when
+    its <code>inputs</code> are the ones it last ran with and the files in{" "}
+    <code>creates</code> have not been touched since:
+  </p>
+  <pre data-title="rasp.toml"><code>{setup}</code></pre>
+  <p>
+    <code>pip install</code> gets <code>PIP_REQUIRE_VIRTUALENV</code>, so it
+    never installs into the Python of your system. Activate the project's
+    virtual environment first.
+  </p>
+
+  <h2 id="record">Let hosted CI skip what passed here</h2>
+  <p>
+    After a pass, rasp can write a commit status that says so. The rasp action
+    then skips the pipeline when that status is for exactly the files it checked
+    out, and says so in the job summary. Both sides are off until you turn them
+    on.
+  </p>
+  <p>
+    On your machine, turn it on, install the hooks and export a token that may
+    write commit statuses:
+  </p>
+  <pre data-title="rasp.toml"><code>{`[ci]
+record = true`}</code></pre>
+  <pre><code>{`rasp hooks install --local-ci
+export GITHUB_TOKEN=...`}</code></pre>
+  <p>
+    The pre-push hook then runs the whole pipeline instead of what changed, and
+    writes the status as soon as GitHub has the commit;{" "}
+    <code>.rasp/cache/ci-record.log</code> says how that went. By hand,{" "}
+    <code>rasp ci --record</code> does the same for a commit you already pushed.
+    That helps only workflows that start later, such as a second run.
+  </p>
+  <p>In the workflow:</p>
+  <pre data-title=".github/workflows/rasp.yml"><code>{trustStep}</code></pre>
+  <p>
+    <strong>Decide whether you trust it first.</strong> GitHub can tell who
+    wrote the status, not whether the tests ran. Everyone who may write to the
+    repository can record a pass without running anything, and a pass is only as
+    good as the machine it comes from: its system, its tool versions, its
+    leftover files. Use this where you trust those people anyway, list them in{" "}
+    <code>trusted-users</code>, and keep a full hosted run for releases and for
+    pull requests from outside.
+  </p>
+  <ul>
+    <li>
+      rasp records only a pass of the whole <code>ci</code> pipeline on a commit
+      without other changes in the work tree, never one of <code>--job</code> or{" "}
+      <code>--affected</code>. When <code>rasp ci</code> later fails on the same
+      files in the same folder, for the whole pipeline or one job, it takes the
+      pass back, also without the flag. It needs the token for that, and says so
+      when it cannot. What it recorded is kept in <code>.rasp</code>, so it
+      forgets when you delete that folder.
+    </li>
+    <li>
+      A run that records is strict, as the action is: a file that rasp was
+      expected to check and did not makes it fail. Set{" "}
+      <code>RASP_STRICT=false</code> to record such a run anyway.
+    </li>
+    <li>
+      The files (the git tree), the pipeline and the rasp version must match.{" "}
+      <code>trust-local: same-os</code> also wants the same system and
+      processor. A merge commit with other files is run as usual.
+    </li>
+    <li>
+      Set <code>RASP_GITHUB_TOKEN</code>, <code>GITHUB_TOKEN</code> or{" "}
+      <code>GH_TOKEN</code>. Without a token nothing is recorded, and the
+      pre-push hook runs only what changed.
+    </li>
+    <li>
+      When the status cannot be read, anything in it does not fit, or{" "}
+      <code>args</code> names another <code>--config</code>, the action runs the
+      pipeline.
+    </li>
+  </ul>
+  <p>
+    The job itself still starts, checks out and installs rasp. What you save is
+    the time of the pipeline. To skip steps of your own job, run the action with{" "}
+    <code>run: false</code> and test its output <code>passed-locally</code>, or
+    call <code>rasp ci verify</code>, which exits 0 when there is a matching
+    pass. It takes <code>--trusted mira,jonas</code>, <code>--same-os</code> and{" "}
+    <code>--config</code>. A skipped pipeline writes no <code>--report</code>{" "}
+    file, so a step that uploads one needs the same test.
+  </p>
+
+  <h2>Limits</h2>
+  <ul>
+    <li>
+      Your machine is not the CI machine. A pass here says the commands passed
+      with your tools, on your system.
+    </li>
+    <li>
+      A job that checks for changes with <code>git diff --exit-code</code> fails
+      while you have changes that are not staged.
+    </li>
+    <li>
+      On hosted CI each job has a machine of its own. Here they share one folder
+      and one set of ports, so an imported pipeline with more than one job gets{" "}
+      <code>parallel = 1</code>. Raise it, or pass <code>-j 4</code>, when your
+      jobs do not write the same files or start the same server.
+    </li>
+    <li>rasp does not start service containers.</li>
+    <li>
+      When an imported job ends, rasp stops what it left running, such as a test
+      server, as the hosted runner does. The job has no terminal, so a command
+      that asks for a password fails.
+    </li>
+    <li>
+      Time limits such as <code>timeout-minutes</code> are not imported. Stop a
+      job that hangs with Ctrl-C.
+    </li>
+    <li>
+      A command that names a Rust toolchain, such as{" "}
+      <code>cargo +1.80 check</code>, lets rustup download it when it is not
+      installed.
+    </li>
+    <li>
+      <code>rasp ci</code> does not look at the workflow files. After you change
+      one, import again.
+    </li>
+    <li>
+      The import judges commands by their text. It follows shell scripts,{" "}
+      <code>make</code>, <code>just</code>, <code>task</code>,{" "}
+      <code>composer.json</code> and <code>package.json</code> scripts to the
+      commands they run, but it cannot see what a program does. Python, Node and
+      other scripts are only searched for calls that publish or push and for
+      writes to the files they are given or name. Read the tasks it wrote before
+      the first run.
+    </li>
+    <li>
+      Before the first imported task runs, rasp copies your uncommitted and new
+      files, up to 64 MB and 2000 new files, and names those it cannot copy.
+      When one of them changed by the end, it names the file and the copy, which
+      is in the <code>.git</code> folder. A committed file that changed is
+      named, too. Of the files git ignores, only settings such as{" "}
+      <code>.env</code> are copied.
+    </li>
+    <li>
+      GitLab stages set the order only between jobs that hand over files with{" "}
+      <code>artifacts</code>; other jobs start at once.
+    </li>
+    <li>
+      The cache cannot see files git ignores, such as <code>.env</code>. Use{" "}
+      <code>rasp ci --force</code> after changing one.
+    </li>
+  </ul>
+
+  <h2>Related</h2>
+  <ul>
+    <li>
+      <a href="/docs/commands/ci/">rasp ci</a>
+    </li>
+    <li>
+      <a href="/docs/pipelines/">Pipelines</a>
+    </li>
+    <li>
+      <a href="/docs/hooks/">Git hooks</a>
+    </li>
+    <li>
+      <a href="/docs/ci/">Hosted CI</a>
+    </li>
+  </ul>
+</Docs>

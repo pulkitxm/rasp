@@ -168,13 +168,13 @@ fn init_agents_merges_and_is_idempotent() {
     let first = rasp(dir.path(), &["init", "--agents"], "");
     assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
     let printed = text(&first.stdout);
-    assert_eq!(printed.lines().count(), 8, "{printed}");
+    assert_eq!(printed.lines().count(), 9, "{printed}");
     assert!(
         printed
             .lines()
             .last()
             .unwrap()
-            .starts_with("Wrote 7 agent settings in "),
+            .starts_with("Wrote 8 agent settings in "),
         "{printed}"
     );
     assert!(
@@ -256,6 +256,7 @@ fn mcp_server_speaks_json_rpc_over_stdio() {
             "deadcode",
             "audit",
             "audit_fix",
+            "ci",
             "fix",
             "explain",
             "rules",
@@ -955,8 +956,12 @@ fn tree(root: &Path) -> std::collections::BTreeMap<String, String> {
 }
 
 fn init(root: &Path, args: &[&str]) -> String {
+    init_with(root, args, 0)
+}
+
+fn init_with(root: &Path, args: &[&str], code: i32) -> String {
     let output = rasp(root, &[&["init", "--agents"], args].concat(), "");
-    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(output.status.code(), Some(code), "{}", text(&output.stderr));
     text(&output.stdout)
 }
 
@@ -1720,4 +1725,214 @@ fn init_suggests_how_to_audit_a_site_until_it_is_configured() {
     .unwrap();
     let output = rasp(dir.path(), &["init"], "");
     assert!(!String::from_utf8_lossy(&output.stdout).contains("[audit.web]"));
+}
+
+#[test]
+fn init_agents_adds_a_section_about_ci_and_undo_takes_it_out() {
+    let files: &[(&str, &str)] = &[
+        ("AGENTS.md", "# Shop\r\n\r\nUse tabs.\r\n"),
+        ("CLAUDE.md", "\u{feff}# Shop"),
+        ("GEMINI.md", "See `AGENTS.md`.\n"),
+        ("QWEN.md", "Read this:\n\n@./AGENTS.md\n"),
+    ];
+    let dir = git_repo();
+    let root = dir.path();
+    write_all(root, files);
+    let before = tree(root);
+    let printed = init(root, &["all"]);
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+    for file in [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "GEMINI.md",
+        ".github/copilot-instructions.md",
+        ".clinerules/rasp.md",
+    ] {
+        assert_eq!(
+            read(file).matches("Run `rasp ci` before").count(),
+            1,
+            "{file}"
+        );
+        assert_eq!(
+            printed.matches(&format!("{file}: added a section")).count(),
+            1,
+            "{printed}"
+        );
+    }
+    assert_eq!(
+        read("QWEN.md"),
+        "Read this:\n\n@./AGENTS.md\n",
+        "reads AGENTS.md"
+    );
+    for (file, text) in files {
+        assert!(read(file).starts_with(text), "{file}");
+    }
+    assert!(
+        !read("AGENTS.md").replace("\r\n", "").contains('\n'),
+        "line endings"
+    );
+    assert!(init(root, &["all"]).contains("nothing changed"), "twice");
+    let printed = init(root, &["codex", "--undo"]);
+    assert!(
+        printed.contains("AGENTS.md: kept, because another agent uses it"),
+        "{printed}"
+    );
+    drop(init(root, &["all", "--undo"]));
+    assert_eq!(tree(root), before);
+}
+
+#[test]
+fn a_section_someone_changed_stays() {
+    let dir = git_repo();
+    let root = dir.path();
+    drop(init(root, &["claude"]));
+    let path = root.join("CLAUDE.md");
+    let text = std::fs::read_to_string(&path).unwrap() + "\n## Style\n\nUse tabs.\n";
+    std::fs::write(&path, &text).unwrap();
+    drop(init(root, &["claude", "--undo"]));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "\n## Style\n\nUse tabs.\n"
+    );
+    let changed = text.replace("before every commit", "before every push");
+    std::fs::write(&path, &changed).unwrap();
+    let printed = init(root, &["claude", "--undo"]);
+    assert!(printed.contains("CLAUDE.md: kept its section"), "{printed}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), changed);
+}
+
+#[test]
+fn an_instruction_file_rasp_cannot_edit_does_not_stop_the_rest() {
+    let dir = git_repo();
+    let root = dir.path();
+    std::fs::write(root.join("CLAUDE.md"), b"\xe9 menu\n").unwrap();
+    let printed = init_with(root, &["claude"], 1);
+    assert!(
+        printed.contains("CLAUDE.md: not changed, because it cannot be read"),
+        "{printed}"
+    );
+    assert_eq!(
+        std::fs::read(root.join("CLAUDE.md")).unwrap(),
+        b"\xe9 menu\n"
+    );
+    assert!(root.join(".claude/settings.json").is_file(), "the rest");
+    drop(init(root, &["claude", "--undo"]));
+    assert_eq!(
+        std::fs::read(root.join("CLAUDE.md")).unwrap(),
+        b"\xe9 menu\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_instruction_files_get_one_section_and_stay_links() {
+    let dir = git_repo();
+    let root = dir.path();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("mine.md"), "mine\n").unwrap();
+    std::fs::write(root.join("AGENTS.md"), "# Shop\n").unwrap();
+    std::os::unix::fs::symlink("AGENTS.md", root.join("CLAUDE.md")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("mine.md"), root.join("GEMINI.md")).unwrap();
+    let printed = init_with(root, &["claude,codex,gemini"], 1);
+    assert!(
+        printed.contains("GEMINI.md: not changed, because it leads outside"),
+        "{printed}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(outside.path().join("mine.md")).unwrap(),
+        "mine\n"
+    );
+    let text = std::fs::read_to_string(root.join("CLAUDE.md")).unwrap();
+    assert_eq!(text.matches("## Local CI").count(), 1, "{text}");
+    assert!(root.join("CLAUDE.md").is_symlink(), "a link");
+    drop(init(root, &["claude,codex,gemini", "--undo"]));
+    assert!(root.join("CLAUDE.md").is_symlink(), "a link");
+    assert_eq!(
+        std::fs::read_to_string(root.join("AGENTS.md")).unwrap(),
+        "# Shop\n"
+    );
+}
+
+#[test]
+fn mcp_runs_the_local_ci() {
+    let dir = git_repo();
+    write_files(
+        dir.path(),
+        &[(
+            "rasp.toml",
+            "[tasks.good]\nrun = \"echo fine\"\ncache = true\n\n[tasks.bad]\nrun = \"echo broken && exit 3\"\n\n[pipelines.ci]\ntasks = [\"good\", \"bad\"]\n",
+        )],
+    );
+    let all = call_tool(dir.path(), "ci", &json!({}));
+    let result = &all["structuredContent"];
+    assert_eq!(result["passed"], false, "{all}");
+    let tasks = result["tasks"].as_array().unwrap();
+    let task = |name: &str| tasks.iter().find(|task| task["id"] == name).unwrap();
+    assert_eq!(task("good")["status"], "passed", "{all}");
+    assert_eq!(task("good").get("log"), None, "{all}");
+    assert_eq!(task("bad")["status"], "failed", "{all}");
+    assert!(
+        task("bad")["log"].as_str().unwrap().contains("broken"),
+        "{all}"
+    );
+    let one = call_tool(dir.path(), "ci", &json!({ "jobs": ["good"] }));
+    assert_eq!(one["structuredContent"]["passed"], true, "{one}");
+    assert_eq!(
+        one["structuredContent"]["tasks"][0]["status"], "cached",
+        "{one}"
+    );
+    let none = call_tool(dir.path(), "ci", &json!({ "jobs": ["nope"] }));
+    assert_eq!(none["isError"], true, "{none}");
+    assert!(
+        none["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("no job named"),
+        "{none}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cancelled_ci_call_leaves_no_task_running() {
+    let dir = git_repo();
+    write_files(
+        dir.path(),
+        &[(
+            "rasp.toml",
+            "[tasks.slow]\nrun = \"echo on > started && sleep 5 && echo late > finished\"\n\n[pipelines.ci]\ntasks = [\"slow\"]\n",
+        )],
+    );
+    let mut server = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    writeln!(
+        input,
+        "{}",
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "ci", "arguments": {} } })
+    )
+    .unwrap();
+    let wait = |path: &str, seconds: u64| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+        while std::time::Instant::now() < until && !dir.path().join(path).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        dir.path().join(path).exists()
+    };
+    assert!(wait("started", 60), "the task started");
+    writeln!(
+        input,
+        "{}",
+        json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 7 } })
+    )
+    .unwrap();
+    assert!(!wait("finished", 8), "the task went on");
+    drop(input);
+    assert!(server.wait().unwrap().success(), "the server ends");
 }

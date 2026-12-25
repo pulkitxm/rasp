@@ -380,6 +380,9 @@ fancy-regex (https://github.com/fancy-regex/fancy-regex)
 fern (https://github.com/daboross/fern)
     Copyright (c) 2014-2017 David Ross
 
+filedescriptor (https://github.com/wezterm/wezterm)
+    Copyright (c) 2018 Wez Furlong
+
 fixedbitset (https://github.com/petgraph/fixedbitset)
     Copyright (c) 2015-2017
 

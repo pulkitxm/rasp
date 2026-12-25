@@ -3595,6 +3595,10 @@ component is formatted. rasp also keeps the code, but `rasp fmt --check` fails
 and names the file, as it does for every file it could not check. List the file
 in `.prettierignore` to skip it.
 
+## GraphQL: a file that holds only comments stays as written
+
+Prettier 3.10.3 stops with `Unexpected <EOF>` on a `.graphql` or `.gql` file in which every line is empty or a comment. Such a file has nothing to format and is often a query that somebody switched off for a while. rasp leaves it as it is, and counts it as skipped with a warning that names it. That fails only a strict run.
+
 ## Python: stdin follows the config of a parent folder
 
 `ruff format --stdin-filename a.py` looks for a config only in the folder it runs in when the name is relative. A `ruff.toml` or a `requires-python` one folder up is skipped without a word, while `ruff format a.py` in the same folder follows it. An editor that sends the file through stdin then writes other code than the command line does. rasp uses the config of the parent folder in both cases, for `rasp fmt` and for `rasp lint`. A parent config with `fix = true` therefore also applies to `rasp lint --stdin-filename a.py -`.

@@ -4760,6 +4760,7 @@ dependencies = [
  "etcetera",
  "faccess",
  "fancy-regex 0.21.0",
+ "filedescriptor",
  "flate2",
  "globset",
  "grep-searcher",
@@ -4911,13 +4912,20 @@ version = "0.1.6"
 dependencies = [
  "anyhow",
  "bstr",
+ "crossbeam-channel",
+ "crossbeam-deque",
+ "globset",
  "grep",
- "ignore",
  "lexopt",
  "log",
+ "memchr",
+ "regex-automata",
+ "same-file",
  "serde_json",
  "termcolor",
  "textwrap",
+ "walkdir",
+ "winapi-util",
 ]
 
 [[package]]
@@ -5213,7 +5221,6 @@ dependencies = [
  "itertools 0.15.0",
  "jiff",
  "log",
- "notify 9.0.1",
  "path-absolutize 4.0.1",
  "rasp-write",
  "rayon",

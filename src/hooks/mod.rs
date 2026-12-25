@@ -8,9 +8,10 @@ mod unstaged;
 
 pub(crate) use git::toplevel;
 
+use std::path::Path;
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::Subcommand;
 
 use self::config::HookConfig;
@@ -21,9 +22,20 @@ pub(crate) enum HooksCommand {
     Install {
         #[arg(long, help = "Back up and replace hooks that rasp did not write")]
         force: bool,
+        #[arg(
+            long,
+            help = "First add hooks to rasp.toml that check staged files before a commit and run the ci pipeline before a push"
+        )]
+        local_ci: bool,
     },
     #[command(about = "Remove the git hook scripts rasp wrote and restore any backups")]
-    Uninstall,
+    Uninstall {
+        #[arg(
+            long,
+            help = "Only undo `rasp hooks install --local-ci`: take its commands out of rasp.toml and keep every other hook"
+        )]
+        local_ci: bool,
+    },
     #[command(about = "Run one hook now, the way git runs it")]
     Run {
         #[arg(
@@ -58,8 +70,20 @@ pub(crate) enum HooksCommand {
 
 pub(crate) fn command(command: HooksCommand) -> Result<ExitCode> {
     match command {
-        HooksCommand::Install { force } => install::install(force),
-        HooksCommand::Uninstall => install::uninstall(),
+        HooksCommand::Install {
+            force,
+            local_ci: false,
+        } => install::install(force),
+        HooksCommand::Install { force, .. } => install_local_ci(&std::env::current_dir()?, force),
+        HooksCommand::Uninstall { local_ci: false } => install::uninstall(),
+        HooksCommand::Uninstall { .. } => {
+            let from = std::env::current_dir()?;
+            if crate::ci::hooks::remove(&toplevel(&from)?, &from)? {
+                install::prune()
+            } else {
+                Ok(ExitCode::SUCCESS)
+            }
+        }
         HooksCommand::Run {
             all_files,
             hook,
@@ -75,6 +99,19 @@ pub(crate) fn command(command: HooksCommand) -> Result<ExitCode> {
             remove_sources,
         } => migrate::run(dry_run, remove_sources),
     }
+}
+
+pub(crate) fn install_local_ci(from: &Path, force: bool) -> Result<ExitCode> {
+    let top = toplevel(from)?;
+    if !force && let Some(shared) = install::shared_folder(&top)? {
+        bail!(
+            "git reads the hooks of this project from {}, a folder other projects may use too; run `git config core.hooksPath '{}'` to give this project its own, or `rasp hooks install --local-ci --force`",
+            shared.folder.display(),
+            shared.own.display()
+        );
+    }
+    crate::ci::hooks::add(&top, from)?;
+    install::install(force)
 }
 
 fn config_summary(hook: &HookConfig) -> String {

@@ -38,6 +38,7 @@ use crate::tools;
 use crate::workspaces;
 
 mod again;
+mod alone;
 mod homes;
 
 use again::Python;
@@ -153,6 +154,12 @@ enum Command {
         reusable: bool,
         #[arg(long, requires = "ci", help = "Replace an existing workflow file")]
         force: bool,
+        #[arg(
+            long,
+            conflicts_with_all = ["undo", "ci"],
+            help = "Run the project's CI on this machine: import the CI it has into rasp.toml and install git hooks that run it before a commit and a push"
+        )]
+        local_ci: bool,
     },
     #[command(
         about = "Search file contents with a regex, with full ripgrep parity",
@@ -210,6 +217,10 @@ enum Command {
         about = "Run a task or pipeline from rasp.toml with dependencies, caching and parallelism (default: the ci pipeline)"
     )]
     Run(pipeline::RunArgs),
+    #[command(
+        about = "Run the project's CI on this machine: the ci pipeline of rasp.toml, with a summary and the time of each task"
+    )]
+    Ci(crate::ci::CiArgs),
     #[command(about = "Print the task graph a run would execute and what is cached")]
     Plan(pipeline::PlanArgs),
     #[command(about = "List the tasks and pipelines defined in rasp.toml and the built-in steps")]
@@ -319,6 +330,9 @@ pub(crate) struct Finished {
 }
 
 pub(crate) fn run() -> Result<Finished> {
+    if let Some(done) = alone::run() {
+        return done.map(|code| Finished { code, gate: false });
+    }
     let cli = Cli::parse();
     let gate = cli.command.as_ref().is_none_or(Command::is_gate);
     dispatch(cli).map(|code| Finished { code, gate })
@@ -361,9 +375,18 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
             pipeline,
             reusable,
             force,
+            local_ci,
         }) => {
             let cwd = std::env::current_dir()?;
             let root = git_toplevel(&cwd).unwrap_or(cwd);
+            let hooks_code = if local_ci {
+                crate::ci::set_up(&root)?
+            } else {
+                ExitCode::SUCCESS
+            };
+            if local_ci && agents.is_none() {
+                return Ok(hooks_code);
+            }
             if agents.is_none() && ci.is_none() {
                 return tools::init(&root, &config::load(&root, None)?.config);
             }
@@ -372,6 +395,9 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
             } else {
                 ExitCode::SUCCESS
             };
+            if hooks_code != ExitCode::SUCCESS {
+                return Ok(hooks_code);
+            }
             ci.map_or_else(
                 || Ok(agents_code),
                 |provider| pipeline::init::run(&root, provider, &pipeline, reusable, force),
@@ -395,6 +421,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Workspaces(args)) => workspaces::run(&args),
         Some(Command::New { command }) => workspaces::new_command(command),
         Some(Command::Run(args)) => pipeline::run(&args),
+        Some(Command::Ci(args)) => crate::ci::run(args),
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
         Some(Command::Deadcode(args)) => crate::deadcode::run(&args),

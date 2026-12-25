@@ -43,10 +43,22 @@ const guide: CommandGuide = {
               flag: "--force",
               text: "Move hooks that rasp did not write to `<hook>.pre-rasp` and install over them. `rasp hooks uninstall` moves them back.",
             },
+            {
+              flag: "--local-ci",
+              text: "First add hooks to `rasp.toml`: `rasp fmt --check`, `rasp lint`, `rasp spell` and `rasp schema validate` on the staged files before a commit, and `rasp ci --push` before a push. Checks a hook already has are not added twice. See [Local CI](/docs/local-ci/#hooks).",
+            },
           ],
         },
         { h3: "rasp hooks uninstall" },
         "Removes every script that carries the rasp marker and restores any `.pre-rasp` backup. Hooks written by other tools are not touched.",
+        {
+          options: [
+            {
+              flag: "--local-ci",
+              text: "Only take out what `rasp hooks install --local-ci` added to `rasp.toml`, and the scripts of hooks that are empty after that. Every other hook stays.",
+            },
+          ],
+        },
         { h3: "rasp hooks run" },
         "Runs one hook now, exactly as git would. Use it to try a hook without committing, or in CI.",
         {

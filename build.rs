@@ -101,7 +101,7 @@ fn entry(key: &str, def: &Value) -> String {
         .chain(strings(def, "important_syntax"))
         .collect();
     format!(
-        "Definition{{key:\"{key}\",name:\"{name}\",line_comments:{},multi_line_comments:{},nested_comments:{},any_multi_line_comments:{},quotes:{},verbatim_quotes:{},doc_quotes:{},important_syntax:{},nested:{},literate:{},extensions:{},filenames:{},path_suffixes:{},mime:{},shebangs:{},env:{}}},\n",
+        "Definition{{key:\"{key}\",name:\"{name}\",line_comments:{},multi_line_comments:{},nested_comments:{},any_multi_line_comments:{},quotes:{},verbatim_quotes:{},doc_quotes:{},important_syntax:{},nested:{},literate:{},extensions:{}}},\n",
         list(&strings(def, "line_comment")),
         pair_list(&multi),
         pair_list(&nested),
@@ -113,12 +113,79 @@ fn entry(key: &str, def: &Value) -> String {
         flag(def, "nested"),
         flag(def, "literate"),
         list(&strings(def, "extensions")),
-        list(&strings(def, "filenames")),
-        list(&strings(def, "path_suffixes")),
-        list(&strings(def, "mime")),
-        list(&strings(def, "shebangs")),
-        list(&strings(def, "env")),
     )
+}
+
+fn lookup(
+    table: &str,
+    names: impl IntoIterator<Item = (String, usize)>,
+) -> Result<String, Box<dyn Error>> {
+    let mut sorted: BTreeMap<String, usize> = BTreeMap::new();
+    for (name, language) in names {
+        _ = sorted.entry(name).or_insert(language);
+    }
+    pairs_table(table, sorted)
+}
+
+fn pairs_table(
+    table: &str,
+    entries: impl IntoIterator<Item = (String, usize)>,
+) -> Result<String, Box<dyn Error>> {
+    let mut out = format!("static {table}: &[(&str, u16)] = &[");
+    for (name, language) in entries {
+        if name.contains(['\\', '"']) {
+            return Err(format!("{name} needs an escape in {table}").into());
+        }
+        for part in ["(\"", &name, "\",", &language.to_string(), "),"] {
+            out.push_str(part);
+        }
+    }
+    out.push_str("];\n");
+    Ok(out)
+}
+
+fn lookups(languages: &BTreeMap<String, Value>) -> Result<String, Box<dyn Error>> {
+    let every = |list: &str| -> Vec<(String, usize)> {
+        languages
+            .values()
+            .enumerate()
+            .flat_map(|(at, def)| strings(def, list).into_iter().map(move |name| (name, at)))
+            .collect()
+    };
+    let names: Vec<(String, &String, usize)> = languages
+        .iter()
+        .enumerate()
+        .map(|(at, (key, def))| {
+            let name = def.get("name").and_then(Value::as_str).unwrap_or(key);
+            (name.to_owned(), key, at)
+        })
+        .collect();
+    let mut out = String::new();
+    for (table, list) in [
+        ("EXTENSIONS", "extensions"),
+        ("FILENAMES", "filenames"),
+        ("MIMES", "mime"),
+        ("SHEBANGS", "shebangs"),
+    ] {
+        out.push_str(&lookup(table, every(list))?);
+    }
+    out.push_str(&pairs_table("PATH_SUFFIXES", every("path_suffixes"))?);
+    out.push_str(&pairs_table("ENVS", every("env"))?);
+    out.push_str(&lookup(
+        "KEYS",
+        names.iter().map(|(_, key, at)| ((*key).clone(), *at)),
+    )?);
+    out.push_str(&lookup(
+        "NAMES",
+        names
+            .iter()
+            .flat_map(|(name, key, at)| [(name.clone(), *at), ((*key).clone(), *at)]),
+    )?);
+    out.push_str(&lookup(
+        "LOWER_NAMES",
+        names.iter().map(|(name, _, at)| (name.to_lowercase(), *at)),
+    )?);
+    Ok(out)
 }
 
 #[cfg(feature = "spell")]
@@ -208,7 +275,14 @@ fn write_licenses(target: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn drop_unused_frameworks() {
+    if std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "apple") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-dead_strip_dylibs");
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
+    drop_unused_frameworks();
     println!("cargo:rerun-if-changed={SOURCE}");
     println!("cargo:rerun-if-changed=src/spell/hash.rs");
     let text = std::fs::read_to_string(SOURCE)?;
@@ -228,6 +302,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let target = PathBuf::from(std::env::var("OUT_DIR")?);
     std::fs::write(target.join("languages.rs"), out)?;
     write_licenses(&target)?;
+    std::fs::write(target.join("language_lookup.rs"), lookups(&languages)?)?;
     #[cfg(feature = "spell")]
     write_dictionary(&target)?;
     drop_unwind_tables(&target)

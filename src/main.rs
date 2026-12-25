@@ -20,6 +20,7 @@ mod audit;
 mod cache;
 mod canonical;
 mod child;
+mod ci;
 mod cli;
 mod comments;
 mod config;
@@ -92,6 +93,9 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    if let Some(code) = child::enter_own_session() {
+        return code;
+    }
     child::end_with_parent();
     if std::process::id() == 1 {
         child::watch_signals();

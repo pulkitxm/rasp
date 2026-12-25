@@ -5,13 +5,11 @@ use std::io::{self, BufWriter, Write, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::channel;
 
 use anyhow::Result;
 use clap::CommandFactory;
 use colored::Colorize;
 use log::error;
-use notify::{RecursiveMode, Watcher, recommended_watcher};
 
 use args::GlobalConfigArgs;
 use logging::set_up_logging;
@@ -28,6 +26,7 @@ use crate::args::{
 pub use crate::findings::{Finding, Position, Repair, Replacement};
 pub use crate::linked::rehearse;
 pub use crate::logging::repeatable_warnings;
+use crate::poll::{ChangeKind, Poll};
 use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;
 pub use crate::session::{DepthLimit, Formatted, Found, Project};
@@ -40,6 +39,7 @@ mod findings;
 mod linked;
 mod logging;
 pub mod notebook;
+mod poll;
 mod printer;
 mod reach;
 mod recall;
@@ -70,46 +70,6 @@ impl From<ExitStatus> for ExitCode {
             ExitStatus::Error => ExitCode::from(2),
         }
     }
-}
-
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-enum ChangeKind {
-    Configuration,
-    SourceFile,
-}
-
-/// Return the [`ChangeKind`] based on the list of modified file paths.
-///
-/// Returns `None` if no relevant changes were detected.
-fn change_detected(event: &notify::Event) -> Option<ChangeKind> {
-    // If any `.toml` files were modified, return `ChangeKind::Configuration`. Otherwise, return
-    // `ChangeKind::SourceFile` if any `.py`, `.pyi`, `.pyw`, or `.ipynb` files were modified.
-    let mut source_file = false;
-
-    // On queue overflow, inotify sends a rescan request as a pathless `Other` event.
-    if event.need_rescan() {
-        return Some(ChangeKind::Configuration);
-    }
-
-    if event.kind.is_access() || event.kind.is_other() {
-        return None;
-    }
-
-    for path in &event.paths {
-        if let Some(suffix) = path.extension() {
-            match suffix.to_str() {
-                Some("toml") => {
-                    return Some(ChangeKind::Configuration);
-                }
-                Some("py" | "pyi" | "pyw" | "ipynb") => source_file = true,
-                _ => {}
-            }
-        }
-    }
-    if source_file {
-        return Some(ChangeKind::SourceFile);
-    }
-    None
 }
 
 /// Returns true if the command should read from standard input.
@@ -427,14 +387,9 @@ fn check_with(
 
     if cli.watch {
         // Configure the file watcher.
-        let (tx, rx) = channel();
-        let mut watcher = recommended_watcher(tx)?;
-        for file in &files {
-            watcher.watch(file, RecursiveMode::Recursive)?;
-        }
-        if let Some(file) = root_project.project.config_path() {
-            watcher.watch(file, RecursiveMode::Recursive)?;
-        }
+        let mut watched = files.clone();
+        watched.extend(root_project.project.config_path().map(Path::to_path_buf));
+        let mut poll = Poll::start(watched)?;
 
         // Perform an initial run instantly.
         Printer::clear_screen()?;
@@ -457,9 +412,7 @@ fn check_with(
         let mut root_project = root_project;
 
         loop {
-            let Some(change_kind) = change_detected(&rx.recv()??) else {
-                continue;
-            };
+            let change_kind = poll.next_change();
 
             if matches!(change_kind, ChangeKind::Configuration) {
                 root_project = resolve::resolve(&config_arguments, cli.stdin_filename.as_deref())?;

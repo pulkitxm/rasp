@@ -40,6 +40,9 @@
     "agents": {
       "$ref": "#/$defs/Agents"
     },
+    "ci": {
+      "$ref": "#/$defs/CiConfig"
+    },
     "fmt": {
       "$ref": "#/$defs/FmtConfig"
     },
@@ -267,6 +270,23 @@
         "autofix": {
           "type": "boolean",
           "default": true
+        }
+      }
+    },
+    "CiConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "record": {
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -2013,11 +2033,30 @@
             "null"
           ]
         },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "run": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "shell": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shell"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "setup": {
+          "type": "boolean"
         },
         "step": {
           "anyOf": [
@@ -2049,6 +2088,9 @@
           ]
         },
         "outputs": {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        "creates": {
           "$ref": "#/$defs/OneOrMany"
         },
         "cache": {
@@ -2083,6 +2125,14 @@
           ]
         }
       }
+    },
+    "Shell": {
+      "type": "string",
+      "enum": [
+        "sh",
+        "bash",
+        "pwsh"
+      ]
     },
     "Step": {
       "type": "string",
