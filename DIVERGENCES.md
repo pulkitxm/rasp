@@ -2908,6 +2908,18 @@ type Status =
 
 In `A // a` followed by `& // b` and a union in parentheses, Prettier prints `// b` at the start of the line in its first run and indents it in the second. rasp indents it at once.
 
+## TypeScript: a comment before a union inside a union of one member stays on the line before
+
+With the source:
+
+```text
+type Status = Known | (|
+  // from the API
+  (First | Second));
+```
+
+Prettier 3.10.3 prints the comment on a line of its own above `| (First | Second)`. rasp prints it behind `Known`. Without the second `|`, both print it on its own line.
+
 ## TypeScript: a comment of several lines at the end of `(X | null)[]` stays in the parentheses
 
 ```ts

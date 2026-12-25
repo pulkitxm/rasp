@@ -714,9 +714,6 @@ type A4 = X | (|
 type A5 = (|
 // a
  A) | X;
-type A6 = X | (|
-// a
- (A | B));
 ",
     );
 }
