@@ -258,7 +258,9 @@ fn start(work: &Work) -> std::io::Result<ProcessTree> {
     let mut command = crate::child::rasp()?;
     match work {
         Work::Worker(kind) => {
-            _ = command.args(["lsp", "--worker", kind.name()]);
+            _ = command
+                .args(["lsp", "--worker", kind.name()])
+                .env(crate::slash::RELAYED, "1");
         }
         Work::Format(job, rest) => {
             _ = command
