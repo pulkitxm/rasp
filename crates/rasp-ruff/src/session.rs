@@ -137,9 +137,13 @@ impl Found<'_> {
         })
     }
 
-    pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
-        self.paths
-            .retain(|file| file.as_ref().map_or(true, |file| keep(file.path())));
+    pub fn retain(&mut self, keep: impl Fn(&Path, &FormatterSettings) -> bool) {
+        let resolver = &self.resolver;
+        self.paths.retain(|file| {
+            file.as_ref().map_or(true, |file| {
+                keep(file.path(), &resolver.resolve(file.path()).formatter)
+            })
+        });
     }
 
     pub fn format(self, limit: &DepthLimit, out: &mut (dyn Write + Send)) -> Result<Formatted> {

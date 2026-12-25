@@ -177,6 +177,7 @@ fn a_whole_run_and_a_named_file_share_ruffs_cache() {
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::write(dir.path().join("a.py"), "x = 1\n").unwrap();
     std::fs::write(dir.path().join("b.py"), "x = 1\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2_500));
     assert_eq!(cached(dir.path(), cache.path(), &["--check"]).0, Some(0));
     let whole = cache_files(cache.path());
     assert_eq!(whole.len(), 1);
@@ -188,7 +189,7 @@ fn a_whole_run_and_a_named_file_share_ruffs_cache() {
 }
 
 #[test]
-fn a_folder_named_like_markdown_changes_nothing() {
+fn a_folder_named_like_markdown_is_formatted_with_its_own_settings() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::create_dir_all(dir.path().join("notes.md")).unwrap();
@@ -199,7 +200,8 @@ fn a_folder_named_like_markdown_changes_nothing() {
     let (code, stdout, stderr) = fmt(dir.path(), &["--check"]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("a.py"), "{stdout}{stderr}");
-    assert!(!stdout.contains("b.py"), "{stdout}{stderr}");
+    assert!(stdout.contains("notes.md/b.py"), "{stdout}{stderr}");
+    assert!(stdout.contains("3 +   y = \"a\""), "{stdout}{stderr}");
 }
 
 #[test]

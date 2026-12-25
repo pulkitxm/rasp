@@ -53,7 +53,7 @@ fn php_is_left_alone_when_another_formatter_is_set_up() {
             assert_eq!(
                 warnings(&output),
                 [format!(
-                    "left the PHP files that {config} formats with {tool} as they are; add a mago.toml to format them with mago"
+                    "src/a.php belongs to {tool}, which {config} sets up (add a mago.toml to use mago), so it was left unformatted"
                 )]
             );
         }
@@ -246,7 +246,7 @@ fn php_of_a_project_that_requires_pint_is_left_alone() {
     assert_eq!(
         warnings(&output),
         [
-            "left the PHP files that composer.json formats with Laravel Pint as they are; add a mago.toml to format them with mago"
+            "src/a.php belongs to Laravel Pint, which composer.json sets up (add a mago.toml to use mago), so it was left unformatted"
         ]
     );
 }
@@ -438,7 +438,7 @@ fn php_of_a_project_that_requires_php_cs_fixer_is_left_alone() {
         assert_eq!(
             warnings(&output),
             [
-                "left the PHP files that composer.json formats with PHP CS Fixer as they are; add a mago.toml to format them with mago"
+                "src/a.php belongs to PHP CS Fixer, which composer.json sets up (add a mago.toml to use mago), so it was left unformatted"
             ]
         );
     }
@@ -661,7 +661,7 @@ fn setups_in_folders_for_tools_are_found() {
             PHP
         );
         let expected = format!(
-            "left the PHP files that {name} formats with {tool} as they are; add a mago.toml to format them with mago"
+            "src/a.php belongs to {tool}, which {name} sets up (add a mago.toml to use mago), so it was left unformatted"
         );
         assert_eq!(warnings(&output), [expected]);
     }

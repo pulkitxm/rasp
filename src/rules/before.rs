@@ -2,7 +2,7 @@ use std::cell::LazyCell;
 
 use super::{
     EM_DASH, FileCtx, KEPT_IN_PROSE, PATCHES, Place, Places, SECRET_PATTERNS, SECRET_SHOWN_CHARS,
-    SpanFix as _, TABLES, has_extension, is_invisible, may_hold_a_secret, private_key, shapes_text,
+    SpanFix as _, TABLES, has_extension, is_invisible, private_key, shapes_text,
 };
 use crate::diagnostic::Finding;
 use crate::generate::Random;
@@ -66,9 +66,6 @@ fn old_no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 fn old_mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
-    if !may_hold_a_secret(line) {
-        return std::borrow::Cow::Borrowed(line);
-    }
     let spans: Vec<(usize, usize)> = SECRET_PATTERNS
         .iter()
         .flat_map(|(_, re)| re.find_iter(line).map(|m| (m.start(), m.end())))

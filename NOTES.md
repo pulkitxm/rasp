@@ -12,8 +12,6 @@ Choices made while #748, #750 and #756 were combined with main.
 - `tests/lint_broken_workspaces.rs` of #750 follows main where the two differ: a file that no checked
   target is known to hold, or whose test build failed, is named instead of passed as clean, and a
   file that two workspaces hold is not changed by `lint --fix`.
-- `src/tools/golang.rs` of #750 lints a module without the go tool when `go vet` cannot read it and
-  names its `go.mod`, so `tests/sql_dialects.rs` ignores that one message.
 - Terraform folders whose name starts with a dot stay as in main: they are linted when they have their
   own TFLint config and named in a warning otherwise.
 - A file name that is not valid Unicode: #748 refuses it, #750 lints it. It is refused only for a tool
@@ -29,3 +27,23 @@ Choices made while #748, #750 and #756 were combined with main.
   folder or of the whole run leaves the files below it uncached, as #756 does.
 - Files that Ruff found are forgotten before a run is split by config, so that no config gets the
   files of another one.
+
+Choices made when main (#928) was merged into the train:
+
+- A linter that fails now exits with code 2, as #928 decided, so the tests of #750 and #756 expect
+  2 where they expected 0 or 1 for an incomplete run.
+- Files that another formatter owns (Pint, PHP CS Fixer, Spotless, prettier-plugin-java) are counted
+  as skipped, as #928 does. The Spotless `target` and `targetExclude` of #756 follow the same way.
+- Go: the module handling of #928 stays. From #750 comes the built-in vet for a module that `go vet`
+  cannot load.
+- Rust: the run of #928 stays. From #750 come the compilers that were killed, one message for each
+  broken manifest, and the place of an error that stops another crate. A module without tests is
+  clean when its library compiled, also when the test build of that library failed.
+- Ruby: the batches of #748 stay, with the answers of #928 for files that RuboCop cannot parse.
+- The own Ruff cache of #928 stays. `rasp fmt` uses a key without the file selection, so a run on the
+  whole project and one on a named file share it, as #748 does.
+- `--extension md:python` formats the Markdown files as Python again. #928 left them out without a
+  word.
+- A Python file in a folder named like `notes.md` is formatted, as #928 does.
+- The changed line counts of `rasp fmt` come from the cached count of #748, so
+  `rasp cache stats` shows one more file in the docs.

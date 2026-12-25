@@ -1016,6 +1016,14 @@ fn named_markdown(name: Option<&OsStr>) -> bool {
     name.is_some_and(|name| name.as_encoded_bytes().ends_with(b".md"))
 }
 
+fn is_only_markdown(path: &Path, settings: &FormatterSettings) -> bool {
+    named_markdown(path.file_name())
+        && !matches!(
+            settings.extension.get_source_type(path),
+            SourceType::Python(_)
+        )
+}
+
 fn exceeds(text: &str) -> bool {
     depth::is_too_deep(text, depth::Syntax::Python, crate::nesting::fmt_levels())
 }
@@ -1060,8 +1068,8 @@ impl PythonFiles<'_> {
     pub(crate) fn files(&self) -> Vec<PathBuf> {
         self.files
             .formattable()
+            .filter(|(path, settings)| !is_only_markdown(path, settings))
             .map(|(path, _)| path)
-            .filter(|path| !named_markdown(path.file_name()))
             .filter(|path| path.extension().is_none_or(|ext| ext != "toml"))
             .map(Path::to_path_buf)
             .collect()
@@ -1069,7 +1077,7 @@ impl PythonFiles<'_> {
 
     pub(crate) fn format(self, out: &mut (dyn Write + Send)) -> Result<Formatted> {
         let mut files = self.files;
-        files.retain(|path| !named_markdown(path.file_name()));
+        files.retain(|path, settings| !is_only_markdown(path, settings));
         format_found(files, out)
     }
 }

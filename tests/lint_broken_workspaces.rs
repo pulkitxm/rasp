@@ -67,13 +67,13 @@ fn a_cargo_workspace_that_cannot_load_keeps_the_findings_of_the_others() {
         ("b/src/lib.rs", LIBRARY),
     ]);
     let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stdout.contains("b/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
         "{stdout}{stderr}"
     );
     assert!(
-        stderr.contains("warning: clippy could not lint a/Cargo.toml: ")
+        stderr.contains("rasp: clippy could not lint a/Cargo.toml: ")
             && stderr.contains(" at a/Cargo.toml:2:"),
         "{stdout}{stderr}"
     );
@@ -211,7 +211,7 @@ fn a_crate_that_waits_for_one_with_a_compile_error_is_not_clean() {
         let (_, stdout, stderr) = lint(&root, &[path]);
         assert!(
             stderr.contains(
-                "clippy could not lint good/Cargo.toml: could not compile `stuck` (lib) due to 1 previous error: stuck/src/lib.rs:2: mismatched types"
+                "clippy could not lint good/Cargo.toml: could not compile `stuck`: stuck/src/lib.rs:2: mismatched types"
             ),
             "{path}: {stdout}{stderr}"
         );
@@ -288,7 +288,9 @@ fn a_test_that_waits_for_a_dev_dependency_with_a_compile_error_is_not_clean() {
     ]);
     let (_, stdout, stderr) = lint(&root, &["dev"]);
     assert!(
-        stderr.contains("could not lint dev/Cargo.toml: could not compile `p` (lib) due to 1 previous error: p/src/lib.rs:2: mismatched types"),
+        stderr.contains(
+            "could not lint dev/Cargo.toml: could not compile `p`: p/src/lib.rs:2: mismatched types"
+        ),
         "{stdout}{stderr}"
     );
     for path in ["free", "scripts", "feat"] {
@@ -353,14 +355,14 @@ fn a_crate_that_cannot_build_is_reported_next_to_the_findings_of_the_others() {
         ("stuck/src/lib.rs", LIBRARY),
     ]);
     let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stdout.contains("good/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
         "{stdout}{stderr}"
     );
     assert!(!stdout.contains("stuck/src/lib.rs"), "{stdout}");
     assert!(
-        stderr.contains("warning: clippy could not lint stuck/Cargo.toml: failed to run custom build command for `stuck v0.1.0"),
+        stderr.contains("rasp: clippy could not lint stuck/Cargo.toml: failed to run custom build command for `stuck v0.1.0"),
         "{stdout}{stderr}"
     );
 }
@@ -400,13 +402,13 @@ fn a_php_project_with_a_broken_mago_config_keeps_the_findings_of_the_others() {
         ("b/index.php", text),
     ]);
     let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stdout.contains("b/index.php:3:1: error [mago/no-eval]"),
         "{stdout}{stderr}"
     );
     assert!(
-        stderr.contains("warning: mago could not lint a: "),
+        stderr.contains("rasp: mago could not lint a: "),
         "{stdout}{stderr}"
     );
 }
@@ -518,7 +520,7 @@ fn a_crate_is_not_blamed_on_an_error_that_does_not_stop_it() {
     ]);
     let (_, stdout, stderr) = lint(&root, &["a"]);
     assert!(
-        stderr.contains("could not lint a/Cargo.toml: could not compile `bad` (lib) due to 1 previous error: bad/src/lib.rs:2: mismatched types"),
+        stderr.contains("could not lint a/Cargo.toml: could not compile `bad`: bad/src/lib.rs:2: mismatched types"),
         "{stdout}{stderr}"
     );
     let (code, stdout, stderr) = lint(&root, &["user"]);
@@ -579,7 +581,12 @@ fn a_healthy_file_beside_a_target_that_fails_is_clean() {
             "#[test]\nfn on() {\n    let _: i32 = \"s\";\n}\n",
         ),
     ]);
-    for path in ["benches/speed.rs", "examples/show.rs", "tests/off.rs"] {
+    for path in [
+        "benches/speed.rs",
+        "examples/show.rs",
+        "src/part.rs",
+        "tests/off.rs",
+    ] {
         let (code, stdout, stderr) = lint(&root, &[path]);
         assert_eq!(code, Some(0), "{path}: {stdout}{stderr}");
         assert!(
@@ -589,7 +596,6 @@ fn a_healthy_file_beside_a_target_that_fails_is_clean() {
     }
     for (path, broken) in [
         ("src/loose.rs", ["src/main.rs", "src/wrong.rs"]),
-        ("src/part.rs", ["src/wrong.rs"; 2]),
         ("tests/ui/case.rs", ["tests/on.rs"; 2]),
     ] {
         let (code, stdout, stderr) = lint(&root, &[path]);
@@ -702,7 +708,7 @@ fn the_reason_is_the_same_when_cargo_is_set_to_colors_and_details() {
             ("CARGO_TERM_VERBOSE", "true"),
         ],
     );
-    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(code, Some(2), "{stderr}");
     assert!(
         stderr.contains("clippy could not lint stuck/Cargo.toml: failed to run custom build command for `stuck v0.1.0"),
         "{stderr}"
@@ -729,7 +735,7 @@ fn an_error_line_of_a_compiler_wrapper_does_not_make_the_run_incomplete() {
     ]);
     let wrapper = wrapper(
         &root,
-        "\"$@\" && exit 0\necho \"error: process didn't exit successfully: \\`$1\\`\" >&2\nexit 1",
+        "\"$@\" && exit 0\necho \"error: process didn't exit successfully: \\`$1\\` (exit status: 1)\" >&2\nexit 1",
     );
     let args = ["--output-format", "concise", "src/lib.rs"];
     let (plain, _, without) = lint(&root, &args);
@@ -800,7 +806,7 @@ fn targets_whose_compiler_was_killed_are_named_beside_one_with_an_error() {
             )
         };
         let (code, stdout, stderr) = run(".");
-        assert_eq!(code, Some(1), "{stdout}{stderr}");
+        assert_eq!(code, Some(2), "{stdout}{stderr}");
         assert!(
             stdout.contains("tests/alpha.rs:3:21: error [rustc/E0308]"),
             "{stdout}"
@@ -852,9 +858,9 @@ fn a_killed_compiler_does_not_hide_what_a_compile_error_stopped() {
         &["--no-cache", "--output-format", "concise", "."],
         &[("RUSTC_WRAPPER", &wrapper)],
     );
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     for line in [
-        "clippy could not lint user/Cargo.toml: could not compile `base` (lib) due to 1 previous error: base/src/lib.rs:2: mismatched types",
+        "clippy could not lint user/Cargo.toml: could not compile `base`: base/src/lib.rs:2: mismatched types",
         "clippy could not lint Cargo.toml: error: could not compile `beta` (lib test), `beta` (lib)",
     ] {
         assert!(stderr.contains(line), "{stdout}{stderr}");
@@ -1021,7 +1027,7 @@ fn a_color_setting_that_cargo_refuses_does_not_hide_a_file_that_waits() {
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stderr.contains(
-            "clippy could not lint user/Cargo.toml: could not compile `base` (lib) due to 1 previous error: base/src/lib.rs:2: mismatched types"
+            "clippy could not lint user/Cargo.toml: could not compile `base`: base/src/lib.rs:2: mismatched types"
         ),
         "{stderr}"
     );

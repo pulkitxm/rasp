@@ -409,7 +409,9 @@ fn java_that_prettier_formats_in_a_generic_block_is_left_alone() {
         let shown = fmt(&root, ".");
         assert_eq!(read(&root, "src/main/java/App.java"), JAVA, "{shown}");
         assert!(
-            shown.contains(&format!("{name} formats with prettier-plugin-java")),
+            shown.contains(&format!(
+                "belongs to prettier-plugin-java, which {name} sets up"
+            )),
             "{shown}"
         );
     }
@@ -585,7 +587,7 @@ fn a_target_reaches_the_modules_however_the_build_is_written() {
         let is_covered = !build.contains("':core'");
         let is_left = read(&root, "tool/App.java") == JAVA;
         assert_eq!(is_left, is_covered, "{build}\n{shown}");
-        let note = "left the Java files outside the Spotless `target` of build.gradle as they are";
+        let note = "tool/App.java is outside the Spotless `target` of build.gradle";
         assert_eq!(shown.contains(note), is_covered, "{shown}");
     }
 }
@@ -895,9 +897,7 @@ fn an_applied_script_and_strings_do_not_confuse_the_settings() {
     assert_eq!(read(&root, "other/A.java"), JAVA, "{shown}");
     assert!(!shown.contains("did not follow"), "{shown}");
     assert!(
-        shown.contains(
-            "left the Java files under the Spotless `targetExclude` of build.gradle as they are"
-        ),
+        shown.contains("src/target/A.java is under the Spotless `targetExclude` of build.gradle"),
         "{shown}"
     );
 }

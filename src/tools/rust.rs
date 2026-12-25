@@ -1852,7 +1852,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     };
     let mut left = by_manifest(files);
     let (workspaces, broken) = workspaces(&cargo, files);
-    let mut told = HashSet::new();
     let mut seen = HashSet::new();
     for (manifest, error) in broken {
         let sources = left.remove(&canonical(&manifest)).unwrap_or_default();
@@ -1861,15 +1860,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         let trouble = trouble::of_manifest(&reason, online)
             .of_one(manifest.clone(), || is_a_template(&manifest));
         let mut blamed = &manifest;
-        if let Trouble::Failed(reason) = &trouble {
+        if matches!(trouble, Trouble::Failed(_)) {
             linted.unlinted.extend(
                 sources
                     .iter()
                     .map(|file| crate::engine::relative(root, file)),
             );
             blamed = unread.map_or(blamed, |unread| &unread.manifest);
-            let is_said = !seen.insert(canonical(blamed));
-            if is_said || (reason.contains("Cargo.toml") && !told.insert(reason.clone())) {
+            if !seen.insert(canonical(blamed)) {
                 continue;
             }
         }

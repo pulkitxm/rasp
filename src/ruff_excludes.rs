@@ -460,9 +460,11 @@ mod tests {
         }
         let nested = "[files]\nexclude = [\"b.py\"]\n";
         std::fs::write(root.join("sub/rasp.toml"), nested).unwrap();
+        let mut config = Config::default();
+        config.files.exclude = vec!["gone.py".to_owned()];
         let whole = excluded(
             &root,
-            &Config::default(),
+            &config,
             std::slice::from_ref(&root),
             true,
             &Surveys::default(),

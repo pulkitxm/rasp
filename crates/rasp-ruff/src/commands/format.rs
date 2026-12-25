@@ -43,6 +43,7 @@ use ruff_workspace::{FormatterSettings, Settings};
 use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
+use crate::recall::format_key;
 use crate::session::{DepthLimit, Formatted};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
@@ -113,6 +114,7 @@ pub(crate) fn format(
         Some(PackageCacheMap::init(
             &package_roots,
             resolver,
+            format_key,
             PreviewMode::default(),
         ))
     };

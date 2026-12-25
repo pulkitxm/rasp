@@ -370,15 +370,16 @@ fn a_go_module_that_vet_cannot_load_gets_the_built_in_checks() {
         "case \"$PWD\" in */b) exit 0;; esac\necho 'go: example.com/dep@v1.0.0: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
     );
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
-    assert!(stdout.contains("govet/assign"), "{stdout}{stderr}");
-    assert_eq!(stdout.matches("govet/assign").count(), 1, "{stdout}");
-    assert!(
-        stderr.contains("warning: go vet could not lint a/go.mod: go vet failed in"),
-        "{stderr}"
-    );
-    let (code, stdout, stderr) = lint(&root, &["a/main.go"], &[("RASP_GO", &go)]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert_eq!(stdout.matches("govet/assign").count(), 2, "{stdout}");
+    for line in [
+        "warning: go vet could not load the modules that a/go.mod needs",
+        "rasp: go vet could not lint b/go.mod: it printed no report",
+    ] {
+        assert!(stderr.contains(line), "{stderr}");
+    }
+    let (code, stdout, stderr) = lint(&root, &["a/main.go"], &[("RASP_GO", &go)]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("govet/assign"), "{stdout}{stderr}");
 }
 

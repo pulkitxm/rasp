@@ -822,7 +822,9 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             },
             path: crate::engine::relative(
                 root,
-                &crate::engine::without_parents(&dir.join(&span.file_id.path)),
+                &crate::engine::without_parents(&dir.join(&span.file_id.path))
+                    .components()
+                    .collect::<PathBuf>(),
             ),
             line: span.start.line,
             column: span.start.column,
