@@ -427,10 +427,8 @@ const GUESSED: [u32; 2] = [2086, 2223];
 pub(super) const LEFT_OUT: &str =
     "SC2071 between variables, SC2086, SC2218, SC2223, SC2248, SC2317 to SC2320, SC2324 and SC2329";
 
-pub(super) fn is_guess(message: &str) -> bool {
-    GUESSED
-        .iter()
-        .any(|code| message.contains(&format!(" SC{code}:")))
+pub(super) fn is_guessed(code: u32) -> bool {
+    GUESSED.contains(&code)
 }
 
 pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
@@ -447,7 +445,7 @@ pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
 const UNREADABLE: i32 = 2;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Flow {
+pub(super) enum Flow {
     Followed,
     Ignored,
 }
@@ -916,7 +914,7 @@ impl Run<'_> {
             .filter(|comment| {
                 wanted.contains(comment.file.as_str()) || !library.is_script(&comment.file)
             })
-            .filter(|comment| flow == Flow::Followed || !GUESSED.contains(&comment.code))
+            .filter(|comment| flow == Flow::Followed || !is_guessed(comment.code))
             .map(|comment| {
                 let source = sources
                     .entry(comment.file.clone())

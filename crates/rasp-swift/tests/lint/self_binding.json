@@ -1,0 +1,20 @@
+[
+{"config": "only_rules:\n  - self_binding\n", "examples": [
+{"path": "1.swift", "source": "if let self = self { return }", "findings": []},
+{"path": "2.swift", "source": "guard let self = self else { return }", "findings": []},
+{"path": "3.swift", "source": "if let this = this { return }", "findings": []},
+{"path": "4.swift", "source": "guard let this = this else { return }", "findings": []},
+{"path": "7.swift", "source": "if let `self` = self { return }", "findings": ["1:8 warning: `self` should always be re-bound to `self`"], "fixed": "if let self = self { return }"},
+{"path": "8.swift", "source": "guard let `self` = self else { return }", "findings": ["1:11 warning: `self` should always be re-bound to `self`"], "fixed": "guard let self = self else { return }"},
+{"path": "9.swift", "source": "if let this = self { return }", "findings": ["1:8 warning: `self` should always be re-bound to `self`"], "fixed": "if let self = self { return }"},
+{"path": "10.swift", "source": "guard let this = self else { return }", "findings": ["1:11 warning: `self` should always be re-bound to `self`"], "fixed": "guard let self = self else { return }"}
+]},
+{"config": "only_rules:\n  - self_binding\nself_binding:\n  bind_identifier: \"this\"\n", "examples": [
+{"path": "5.swift", "source": "//\n// bind_identifier: \"this\"\n//\n\nif let this = self { return }\n", "findings": []},
+{"path": "6.swift", "source": "//\n// bind_identifier: \"this\"\n//\n\nguard let this = self else { return }\n", "findings": []},
+{"path": "11.swift", "source": "//\n// bind_identifier: \"this\"\n//\n\nif let self = self { return }\n", "findings": ["5:8 warning: `self` should always be re-bound to `this`"], "fixed": "//\n// bind_identifier: \"this\"\n//\n\nif let this = self { return }\n"},
+{"path": "12.swift", "source": "//\n// bind_identifier: \"this\"\n//\n\nguard let self = self else { return }\n", "findings": ["5:11 warning: `self` should always be re-bound to `this`"], "fixed": "//\n// bind_identifier: \"this\"\n//\n\nguard let this = self else { return }\n"},
+{"path": "13.swift", "source": "//\n// bind_identifier: \"this\"\n//\n\nif let self { return }\n", "findings": ["5:8 warning: `self` should always be re-bound to `this`"], "fixed": "//\n// bind_identifier: \"this\"\n//\n\nif let this = self { return }\n"},
+{"path": "14.swift", "source": "//\n// bind_identifier: \"this\"\n//\n\nguard let self else { return }\n", "findings": ["5:11 warning: `self` should always be re-bound to `this`"], "fixed": "//\n// bind_identifier: \"this\"\n//\n\nguard let this = self else { return }\n"}
+]}
+]

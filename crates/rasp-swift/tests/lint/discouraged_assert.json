@@ -1,0 +1,13 @@
+[
+{"config": "only_rules:\n  - discouraged_assert\n", "examples": [
+{"path": "1.swift", "source": "assert(true)", "findings": []},
+{"path": "2.swift", "source": "assert(true, \"foobar\")", "findings": []},
+{"path": "3.swift", "source": "assert(true, \"foobar\", file: \"toto\", line: 42)", "findings": []},
+{"path": "4.swift", "source": "assert(false || true)", "findings": []},
+{"path": "5.swift", "source": "XCTAssert(false)", "findings": []},
+{"path": "6.swift", "source": "assert(false)", "findings": ["1:1 warning: Prefer `assertionFailure()` and/or `preconditionFailure()` over `assert(false)`"]},
+{"path": "7.swift", "source": "assert(false, \"foobar\")", "findings": ["1:1 warning: Prefer `assertionFailure()` and/or `preconditionFailure()` over `assert(false)`"]},
+{"path": "8.swift", "source": "assert(false, \"foobar\", file: \"toto\", line: 42)", "findings": ["1:1 warning: Prefer `assertionFailure()` and/or `preconditionFailure()` over `assert(false)`"]},
+{"path": "9.swift", "source": "assert(   false    , \"foobar\")", "findings": ["1:1 warning: Prefer `assertionFailure()` and/or `preconditionFailure()` over `assert(false)`"]}
+]}
+]

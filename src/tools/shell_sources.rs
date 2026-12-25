@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
+use super::shell_links::links_through;
 use super::shell_places::Places;
-use super::step_sources::links_through;
 
 pub(super) struct Script {
     pub(super) rel: String,
