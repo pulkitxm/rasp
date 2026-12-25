@@ -1,7 +1,7 @@
 use oxc_span::{GetSpan, Span};
 
 use super::{JsFormatContext, prelude::*, separated::FormatSeparatedIter};
-use crate::{TrailingSeparator, write};
+use crate::{TrailingSeparator, source_text::SourceTextExt as _, write};
 
 // Re-export the language-agnostic builders that live in `oxc_formatter_core`.
 // `FormatWith` / `FormatOnce` structs are re-exported too; the corresponding
@@ -78,7 +78,9 @@ pub struct JoinNodesBuilder<'fmt, 'buf, 'ast, Separator> {
     separator: Separator,
     fmt: &'fmt mut JsFormatter<'buf, 'ast>,
     has_elements: bool,
-    fits_with_blank_lines: bool,
+    /// Where the previous node ends: with its `;`, and without it.
+    previous_ends: Option<(u32, u32)>,
+    is_array: bool,
 }
 
 impl<'fmt, 'buf, 'ast, Separator> JoinNodesBuilder<'fmt, 'buf, 'ast, Separator>
@@ -86,12 +88,13 @@ where
     Separator: Format<'ast, JsFormatContext<'ast>>,
 {
     pub(super) fn new(separator: Separator, fmt: &'fmt mut JsFormatter<'buf, 'ast>) -> Self {
-        Self { separator, fmt, has_elements: false, fits_with_blank_lines: false }
+        Self { separator, fmt, has_elements: false, previous_ends: None, is_array: false }
     }
 
-    /// A blank line between two nodes prints only when the enclosing group breaks, and does not break it.
-    pub fn fits_with_blank_lines(mut self) -> Self {
-        self.fits_with_blank_lines = true;
+    /// The nodes are array elements: a blank line prints only when it follows the `,`,
+    /// and only when the enclosing group breaks, which it does not cause.
+    pub fn array_elements(mut self) -> Self {
+        self.is_array = true;
         self
     }
 
@@ -106,24 +109,47 @@ where
     }
 
     /// Adds a new node with the specified formatted content to the output, respecting any new lines
-    /// that appear before the node in the input source.
+    /// that appear after the previous node in the input source.
     pub fn entry(&mut self, span: Span, content: &dyn Format<'ast, JsFormatContext<'ast>>) {
-        self.separator_no_entry(span);
+        self.entry_with_content_end(span.end, span.end, content);
+    }
+
+    /// Adds a node whose content ends at `content_end`, before the `;` that ends the node.
+    pub fn entry_with_content_end(
+        &mut self,
+        end: u32,
+        content_end: u32,
+        content: &dyn Format<'ast, JsFormatContext<'ast>>,
+    ) {
+        self.write_separator();
+        self.entry_no_separator(end, content_end, content);
+    }
+
+    /// Adds a hole, which no empty line follows.
+    pub fn hole(&mut self, content: &dyn Format<'ast, JsFormatContext<'ast>>) {
+        self.write_separator();
         self.has_elements = true;
+        self.previous_ends = None;
         write!(self.fmt, content);
     }
 
     /// Writes an entry without adding a separating line break or empty line.
-    pub fn entry_no_separator(&mut self, content: &dyn Format<'ast, JsFormatContext<'ast>>) {
+    pub fn entry_no_separator(
+        &mut self,
+        end: u32,
+        content_end: u32,
+        content: &dyn Format<'ast, JsFormatContext<'ast>>,
+    ) {
         self.has_elements = true;
+        self.previous_ends = Some((end, content_end));
         write!(self.fmt, content);
     }
 
-    /// Writes a separator for before `span`, without adding an entry.
-    pub fn separator_no_entry(&mut self, span: Span) {
+    /// Writes the separator after the previous node, without adding an entry.
+    pub fn write_separator(&mut self) {
         if self.has_elements {
-            if self.has_lines_before(span) {
-                if self.fits_with_blank_lines {
+            if self.is_next_line_empty() {
+                if self.is_array {
                     self.separator.fmt(self.fmt);
                     write!(self.fmt, if_group_breaks(&empty_line().without_expand_parent()));
                 } else {
@@ -166,8 +192,44 @@ where
         self
     }
 
-    /// Get the number of line breaks between two consecutive SyntaxNodes in the tree
-    pub fn has_lines_before(&self, span: Span) -> bool {
-        self.fmt.lines_before(span) > 1
+    fn is_next_line_empty(&mut self) -> bool {
+        self.previous_ends.is_some_and(|(end, content_end)| {
+            let source_text = self.fmt.source_text();
+            if self.is_array {
+                return source_text.is_next_line_empty(source_text.next_comma(end));
+            }
+            let is_empty_behind = source_text.is_next_line_empty(end);
+            let comments = self.fmt.context().comments().comments_before(end);
+            if let Some(first) = comments.first() {
+                let is_empty_before = self.fmt.lines_before_comment(first) > 1;
+                // Comments in parentheses that end the previous node still belong to it, an empty line follows them
+                let is_in_parentheses = comments.iter().enumerate().any(|(index, comment)| {
+                    let gap_end = comments.get(index + 1).map_or(end, |next| next.span.start);
+                    let gap = source_text.slice_range(comment.span.end, gap_end);
+                    gap.trim_start().starts_with(')')
+                });
+                if is_in_parentheses {
+                    return is_empty_before;
+                }
+                if is_empty_behind {
+                    self.fmt.context_mut().comments_mut().mark_empty_line_behind(end);
+                }
+                if is_empty_before {
+                    return true;
+                }
+            }
+            if is_empty_behind || content_end == end {
+                return is_empty_behind;
+            }
+            // A comment on its own line in front of the `;` has printed the empty line in front of it
+            let last_printed = self
+                .fmt
+                .comments()
+                .all_comments_in_range(content_end, end)
+                .filter(|comment| comments.is_empty() && comment.preceded_by_newline())
+                .last();
+            source_text
+                .is_next_line_empty(last_printed.map_or(content_end, |comment| comment.span.end))
+        })
     }
 }

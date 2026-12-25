@@ -1,0 +1,20 @@
+-- buf.work.yaml --
+version: v1
+directories:
+  - one
+  - two
+-- one/buf.yaml --
+version: v1
+lint:
+  use: [IMPORT_USED, PACKAGE_DEFINED]
+-- one/one.proto --
+syntax = "proto3";
+import "two.proto";
+-- two/two.proto --
+syntax = "proto3";
+message two {}
+-- want --
+one/one.proto:1:1-1:1: PACKAGE_DEFINED: Files must have a package defined.
+one/one.proto:2:1-2:20: IMPORT_USED: Import "two.proto" is unused.
+two/two.proto:1:1-1:1: PACKAGE_DEFINED: Files must have a package defined.
+two/two.proto:2:9-2:12: MESSAGE_PASCAL_CASE: Message name "two" should be PascalCase, such as "Two".
