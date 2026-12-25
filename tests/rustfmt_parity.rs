@@ -270,10 +270,7 @@ fn loses_an_import(before: &str, after: &str, reason: &str) -> bool {
 }
 
 fn moves_a_comment_off_its_line(before: &str, after: &str, reason: &str) -> bool {
-    let Some(token) = reason
-        .split_once('`')
-        .and_then(|(_, rest)| rest.strip_suffix('`'))
-    else {
+    let Some(token) = reason_token(reason) else {
         return false;
     };
     let comment = format!("// {token}");
@@ -927,7 +924,8 @@ fn only_a_lost_import_is_a_reason_to_refuse() {
         "#[cfg(not(a))]\n",
         "#[cfg(not(a))]\nuse m::x;\n#[cfg(not(a))]\n",
     );
-    let reason = |name: &str| format!("changes the code at `{name}`");
+    let reason =
+        |name: &str| format!("formatting would change the meaning of the code at `{name}`");
     assert!(loses_an_import(before, lost, &reason("x")));
     assert!(!loses_an_import(before, lost, &reason("y")));
     assert!(!loses_an_import(before, &split, &reason("x")));
@@ -939,7 +937,7 @@ fn only_a_comment_that_leaves_its_line_is_a_reason_to_refuse() {
     let before = "const B: u8 = 1; // one more\nconst A: u8 = 2;\n";
     let moved = "const A: u8 = 2;\nconst B: u8 = 1;\n// one more\n";
     let sorted = "const A: u8 = 2;\nconst B: u8 = 1; // one more\n";
-    let reason = "changes the code at `one more`";
+    let reason = "formatting would change the meaning of the code at `one more`";
     assert!(moves_a_comment_off_its_line(before, moved, reason));
     for after in [sorted, "const A: u8 = 2;\nconst B: u8 = 1;\n", before] {
         assert!(
@@ -947,7 +945,7 @@ fn only_a_comment_that_leaves_its_line_is_a_reason_to_refuse() {
             "{after}"
         );
     }
-    let other = "changes the code at `one`";
+    let other = "formatting would change the meaning of the code at `one`";
     assert!(!moves_a_comment_off_its_line(before, moved, other));
 }
 
