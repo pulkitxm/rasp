@@ -240,7 +240,9 @@ def count(options: argparse.Namespace) -> int:
             (base / name).mkdir()
             project(base / name, files, kinds)
         for name, text in PYTHON_CONFIGS.items():
-            (base / "python" / name).write_text(text, encoding="utf-8")
+            config = base / "python" / name
+            config.parent.mkdir(exist_ok=True)
+            config.write_text(text, encoding="utf-8")
         roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
         for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))
