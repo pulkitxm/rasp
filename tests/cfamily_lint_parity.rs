@@ -683,7 +683,7 @@ fn a_header_for_c_and_cpp_gets_the_warnings_of_c_next_to_a_cpp_file() {
         ("both.h", guarded(hidden)),
         ("lines.h", guarded(hidden).replace('\n', "\r\n")),
         ("cpp.h", format!("#pragma once\n{hidden}\n")),
-        ("only.h", guarded("int &twice(int &value);")),
+        ("only.h", guarded("int twice(int value = 2);")),
         ("lost.h", guarded("#include \"nowhere.h\"")),
     ] {
         std::fs::write(root.join(rel), text).unwrap();

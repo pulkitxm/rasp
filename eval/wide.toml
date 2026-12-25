@@ -4552,18 +4552,18 @@ repo = "ggml-org/llama.cpp"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-visibility"
-count = 6
+count = 5
 issue = 784
-reason = "tiled.h and sgemm.h have a .cpp file, so they are read as C++, where clang does not give this warning"
+reason = "tiled.h uses bool without stdbool.h, so it only compiles as C++, where clang does not give this warning"
 
 [[known]]
 repo = "ggml-org/whisper.cpp"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-visibility"
-count = 6
+count = 5
 issue = 784
-reason = "tiled.h and sgemm.h have a .cpp file, so they are read as C++, where clang does not give this warning"
+reason = "tiled.h uses bool without stdbool.h, so it only compiles as C++, where clang does not give this warning"
 
 [[known]]
 repo = "duckdb/duckdb"
@@ -4576,15 +4576,6 @@ reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 
 
 [[known]]
 repo = "tensorflow/tensorflow"
-class = "lost finding"
-command = "lint"
-rule = "clang-tidy/llvm-include-order"
-count = 1
-issue = 784
-reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
-
-[[known]]
-repo = "swiftlang/swift"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/llvm-include-order"
