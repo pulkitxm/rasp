@@ -180,7 +180,8 @@ impl Prepared {
             }
         }
         for (rel, pending) in self.pending {
-            if fresh.failed.iter().any(|failure| failure.path == rel) {
+            let mut unchecked = fresh.failed.iter().chain(&fresh.lost);
+            if unchecked.any(|failure| failure.path == rel) {
                 continue;
             }
             let found = by_path.remove(&rel).unwrap_or_default();

@@ -6,17 +6,12 @@ use super::layout::{Piece, layout};
 use super::lexer::{Kind, Token, lex, mark};
 use super::parser::parse;
 use super::same::same_body;
-use crate::Error;
 use crate::text::{Span, error};
-
-const MAX_PASSES: usize = 16;
+use crate::{Error, limit};
 
 pub fn format(source: &str) -> Result<String, Error> {
     let (mut formatted, mut nested) = pass(source)?;
-    for _ in 1..MAX_PASSES {
-        if !nested {
-            break;
-        }
+    while nested && !limit::look() {
         (formatted, nested) = pass(&formatted)?;
     }
     Ok(formatted)
@@ -38,7 +33,7 @@ fn pass(source: &str) -> Result<(String, bool), Error> {
         return Err(error(
             source,
             0,
-            "one line is so long that aligning the lines beside it needs too much space",
+            "indenting and aligning this file needs too many spaces",
         ));
     };
     let written = tokens

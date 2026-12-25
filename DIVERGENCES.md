@@ -1,6 +1,6 @@
 # Divergences
 
-Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders. The few entries that are only about layout say so.
+Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders. The few entries that are only about layout say so. Entries about `rasp lint` name the linter whose findings differ.
 
 ## YAML: indented front matter stays as written
 
