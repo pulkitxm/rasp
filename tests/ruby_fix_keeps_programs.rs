@@ -394,7 +394,7 @@ fn a_file_that_rubocop_did_not_reach_is_not_shown_as_clean() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!output.status.success(), "{shown}");
+    assert_eq!(output.status.code(), Some(2), "{shown}");
     assert!(shown.contains("Unnecessary spacing detected"), "{shown}");
     assert!(shown.contains("rubocop could not lint sub/a.rb"), "{shown}");
     assert!(shown.contains(".rubocop.yml"), "{shown}");
