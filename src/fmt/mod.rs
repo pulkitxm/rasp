@@ -569,6 +569,7 @@ impl Failed {
 pub(crate) struct Report {
     pub(crate) changed: Vec<Changed>,
     pub(crate) failed: Vec<Failed>,
+    pub(crate) unformatted: usize,
     pub(crate) files: usize,
     pub(crate) duration: Duration,
     pub(crate) notes: Vec<String>,
@@ -862,8 +863,12 @@ pub(crate) fn run(
             }
             FileOutcome::Clean => {}
             FileOutcome::Changed(changed) => report.changed.push(changed),
-            FileOutcome::Failed(failed) => report.failed.push(failed),
+            FileOutcome::Failed(failed) => {
+                report.unformatted += 1;
+                report.failed.push(failed);
+            }
             FileOutcome::Config(config) => {
+                report.unformatted += 1;
                 if broken.insert(config.path.clone()) {
                     report.failed.push(Failed {
                         path: engine::relative(request.root, &config.path),

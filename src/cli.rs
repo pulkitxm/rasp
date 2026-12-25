@@ -1718,9 +1718,19 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     if files.is_empty() {
         return Ok(None);
     }
+    let mut canonical = crate::canonical::Canonical::default();
+    let targets: Vec<PathBuf> = files
+        .iter()
+        .any(|file| tools::linter(file) == Some(tools::Linter::Govet))
+        .then(|| lint_targets(setup))
+        .into_iter()
+        .flatten()
+        .map(|path| canonical.path(&path).unwrap_or(path))
+        .collect();
     let options = tools::LintOptions {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
+        targets: &targets,
     };
     let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, files, options)?;
     Ok(Some(External {
@@ -1732,14 +1742,15 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
 
 impl External {
     fn settle(&self, setup: &Setup) -> Result<u8> {
-        let requested: BTreeSet<tools::Linter> = lint_targets(setup)
+        let mut named = lint_targets(setup);
+        named.retain(|target| target.is_file());
+        let requested: BTreeSet<tools::Linter> = named
             .iter()
-            .filter(|target| target.is_file())
             .filter_map(|target| tools::linter(target))
             .collect();
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
-                requested.contains(linter)
+                (requested.contains(linter) && tools::is_about(error, &setup.root, &named))
                     || error.is::<engine::Unsaved>()
                     || tools::hit_a_limit(error)
                     || error.is::<tools::LostCheck>()
@@ -1757,18 +1768,18 @@ impl External {
         }
         for (linter, failure) in &skipped {
             if let Some(file) = failure.downcast_ref::<tools::FileFailure>() {
-                writeln!(err, "warning: {}", first_line(&file.to_string()))?;
+                writeln!(err, "warning: {}", told(&file.to_string()))?;
                 continue;
             }
             if let Some(fixer) = failure.downcast_ref::<tools::FixFailure>() {
-                writeln!(err, "warning: {}", first_line(&fixer.to_string()))?;
+                writeln!(err, "warning: {}", told(&fixer.to_string()))?;
                 continue;
             }
             writeln!(
                 err,
                 "warning: {} could not run, so its files were not linted: {}",
                 linter.tool(),
-                first_line(&format!("{failure:#}"))
+                told(&format!("{failure:#}"))
             )?;
         }
         for (_, failure) in &fatal {
@@ -1782,6 +1793,9 @@ impl External {
             file.is_some_and(tools::FileFailure::leaves_sql_unread)
         });
         let failing = self.outcome.count(Severity::Error) > 0
+            || skipped
+                .iter()
+                .any(|(linter, error)| tools::left_unchecked(*linter, error))
             || leaves_sql_unread
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
         Ok(setup.forgiven(u8::from(failing)))
@@ -1814,9 +1828,12 @@ fn without_colors(text: &str) -> String {
     plain
 }
 
-fn first_line(text: &str) -> String {
-    without_colors(text)
-        .lines()
+fn told(text: &str) -> String {
+    let text = without_colors(text);
+    if tools::is_verbose() {
+        return text.trim().to_owned();
+    }
+    text.lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or_default()

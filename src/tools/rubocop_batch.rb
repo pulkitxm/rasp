@@ -41,8 +41,9 @@ end
 RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
 
 refused = Hash.new do |known, config|
-  RuboCop::ConfigLoader.configuration_from_file(config, check: true)
-  known[config] = nil
+  loaded = RuboCop::ConfigLoader.configuration_from_file(config, check: true)
+  missing = Partial.refusal(loaded) if defined?(Partial)
+  known[config] = missing && { 'config' => config, 'missing' => missing }
 rescue StandardError, SyntaxError, LoadError => e
   known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
 end
@@ -73,8 +74,8 @@ if seconds
   end
 end
 
-included = lambda do |name|
-  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new)
+included = lambda do |name, **options|
+  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new, **options)
   finder.find([name], :only_recognized_file_types).any?
 rescue StandardError, LoadError
   true
@@ -85,27 +86,36 @@ request['files'].each do |path, text, folder, name|
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
+  Unparsed.forget
   arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
   directory = File.absolute_path(File.dirname(path))
   refusal, status = Dir.chdir(folder) do
     RuboCop::PathUtil.reset_pwd if RuboCop::PathUtil.respond_to?(:reset_pwd)
     RuboCop::ConfigFinder.project_root = nil
     broken = refused[RuboCop::ConfigLoader.configuration_file_for(directory)]
-    if broken
+    if broken&.key?('reason')
       [broken, 2]
-    elsif included.call(name)
-      $stdout = source
-      [nil, RuboCop::CLI.new.run(arguments)]
-    else
+    elsif !included.call(name, force_exclusion: !broken.nil?)
       source.write(text)
       [nil, 0]
+    elsif broken
+      [broken, 2]
+    else
+      $stdout = source
+      [nil, RuboCop::CLI.new.run(arguments)]
     end
   end
   source.close
   text = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
   turn.synchronize do
     started = nil
-    answer.call(refusal ? { 'refused' => refusal } : { 'text' => status <= 1 ? text : nil })
+    if refusal
+      answer.call('refused' => refusal)
+    elsif status <= 1 && Unparsed.reason
+      answer.call('unparsed' => Unparsed.reason.dup.force_encoding(Encoding::UTF_8).scrub)
+    else
+      answer.call('text' => status <= 1 ? text : nil)
+    end
   end
 ensure
   $stdin = input

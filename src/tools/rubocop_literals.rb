@@ -1,16 +1,151 @@
+require 'strscan'
+
+module Shape
+  TEXTS = { str: :str, dstr: :str, xstr: :xstr, regexp: :regexp, sym: :sym, dsym: :sym }.freeze
+  OUTSIDE = /[^\\\[#(]+|\\(?:c|C-|M-)*.|\(\?#(?:\\.|[^)\\])*\)|#[^\n]*/m
+  INSIDE = /[^\\\[\]\n]+|\\(?:c|C-|M-)*[^\n]/
+
+  class << self
+    def of(node)
+      return node unless node.is_a?(Parser::AST::Node)
+      return :int if node.type == :int
+      return [TEXTS[node.type], *joined(node)] if TEXTS.key?(node.type)
+      return [:str, *joined(node)] if sum?(node)
+      return [:squish, *squished(node.children.first)] if squish?(node)
+
+      [node.type, *node.children.map { |child| of(child) }]
+    end
+
+    def free_space?(node)
+      node.type == :regexp && node.extended? && !space_counts?(node)
+    end
+
+    private
+
+    def space_counts?(node)
+      texts = node.children[0...-1].map { |part| part.type == :str ? part.children.first.b : 'x' }
+      text = texts.join
+      text.gsub(/\\./m, '').match?(/\(\?[a-z]*-[a-z]*x/) || class_over_lines?(StringScanner.new(text))
+    end
+
+    def class_over_lines?(text)
+      depth = 0
+      until text.eos?
+        next if text.skip(depth.zero? ? OUTSIDE : INSIDE)
+        return true if depth.positive? && text.skip(/\\?\n/)
+
+        sign = text.skip(/\[\^?\]?/) ? '[' : text.getch
+        depth += 1 if sign == '['
+        depth -= 1 if sign == ']' && depth.positive?
+      end
+      false
+    end
+
+    def joined(node)
+      parts = pieces(node).reject { |part| part == '' }
+      parts = parts.slice_when { |left, right| !left.is_a?(String) || !right.is_a?(String) }
+      parts = parts.map { |part| part.first.is_a?(String) ? part.join : part.first }
+      return parts unless free_space?(node)
+
+      parts.map { |part| part.is_a?(String) ? part.gsub(/\n[ \t]+/, "\n") : part }
+    end
+
+    def pieces(node)
+      case node.type
+      when :str, :sym then [node.children.first.to_s.b]
+      when :dstr, :dsym, :xstr, :regexp then node.children.flat_map { |child| pieces(child) }
+      when :begin then text?(node.children) ? pieces(node.children.first) : [of(node)]
+      when :send then pieces(node.children.first) + pieces(node.children.last)
+      else [of(node)]
+      end
+    end
+
+    def sum?(node)
+      return false unless node.is_a?(Parser::AST::Node)
+      return true if %i[str dstr].include?(node.type)
+
+      left, name, right = node.children
+      node.type == :send && name == :+ && sum?(left) && sum?(right)
+    end
+
+    def text?(children)
+      children.size == 1 && %i[str dstr].include?(children.first.type)
+    end
+
+    def squish?(node)
+      node.type == :send && %i[squish squish!].include?(node.children[1]) && TEXTS.key?(node.receiver&.type)
+    end
+
+    def squished(text)
+      parts = joined(text).map { |part| part.is_a?(String) ? part.gsub(/\s+/, ' ') : part }
+      parts[0] = parts[0].lstrip if parts[0].is_a?(String)
+      parts[-1] = parts[-1].rstrip if parts[-1].is_a?(String)
+      parts.reject { |part| part == '' }
+    end
+  end
+end
+
 module KeepLiteralText
-  LITERALS = %i[str dstr xstr regexp sym dsym].freeze
+  LITERALS = Shape::TEXTS.keys.freeze
+
+  class << self
+    def insides(ast)
+      return [] unless ast
+
+      nodes = ast.each_node(:regexp, :sym, :dsym, :xstr).select do |node|
+        node.loc.respond_to?(:begin) && node.loc.begin && node.loc.end
+      end
+      nodes.reject! { |node| Shape.free_space?(node) }
+      nodes.map { |node| node.loc.begin.end.join(node.loc.end.begin) }
+    end
+  end
+
+  module Alignment
+    private
+
+    def inside_string_ranges(node)
+      return super unless node.is_a?(Parser::AST::Node)
+
+      super + KeepLiteralText.insides(node)
+    end
+  end
+
+  module IndentationStyle
+    private
+
+    def string_literal_ranges(ast)
+      commands = ast ? ast.each_node(:xstr).select(&:heredoc?) : []
+      super.to_a + KeepLiteralText.insides(ast) + commands.map { |node| node.loc.heredoc_body }
+    end
+  end
 
   module TrailingWhitespace
     def add_offense(range, **options, &correction)
       return super unless correction
 
       super(range, **options) do |corrector|
-        correction.call(corrector) unless in_literal?(range)
+        correction.call(corrector) unless text?(range)
       end
     end
 
     private
+
+    def text?(range)
+      heredoc = find_heredoc(range.line)
+      escaped?(range) || (heredoc ? blank_text?(range, heredoc) : in_literal?(range))
+    end
+
+    def escaped?(range)
+      return false unless range.source_line[range.column - 1] == '\\'
+
+      processed_source.comments.none? { |comment| comment.loc.expression.contains?(range) }
+    end
+
+    def blank_text?(range, heredoc)
+      return false if heredoc.source.start_with?('<<~') || !range.source_line.strip.empty?
+
+      whitespace_is_indentation?(range, indent_level(heredoc.loc.heredoc_body.source))
+    end
 
     def in_literal?(range)
       nodes = processed_source.ast ? processed_source.ast.each_node(*LITERALS) : []
@@ -31,6 +166,22 @@ module KeepLiteralText
         correction.call(attempt)
         correction.call(corrector) if parse(attempt.process).ast == processed_source.ast
       end
+    end
+  end
+end
+
+module KeepBlockLocals
+  module Spaces
+    def on_block(node)
+      super unless node.arguments.first&.shadowarg_type?
+    end
+  end
+
+  module Lines
+    private
+
+    def args_on_beginning_line?(node)
+      super || node.arguments.any?(&:shadowarg_type?)
     end
   end
 end
@@ -64,10 +215,78 @@ module SourceOnly
   end
 end
 
+module Unparsed
+  class << self
+    attr_reader :reason
+    attr_accessor :read_as
+
+    def forget
+      @reason = @read_as = nil
+    end
+
+    def newer(source)
+      versions = RuboCop::TargetRuby.supported_versions.select { |version| version > source.ruby_version }
+      known = versions.to_h { |version| [version, valid?(source, version)] }.compact
+      known.key(true) || known.keys.last
+    end
+
+    def valid?(source, version)
+      source.class.new(source.raw_source, version, source.path).valid_syntax?
+    rescue ArgumentError, LoadError
+      nil
+    end
+
+    def note(source)
+      return if source.valid_syntax?
+
+      told = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+      place = "#{told.location.line}:#{told.location.column + 1}: " if told
+      message = told ? told.message : source.parser_error&.message
+      @reason = "#{place}#{message} (read as Ruby #{source.ruby_version})"
+      File.write(File.join(__dir__, 'unparsed'), @reason)
+    end
+  end
+
+  module Version
+    def target_ruby_version
+      Unparsed.read_as || super
+    end
+  end
+
+  module Inspect
+    private
+
+    def get_processed_source(file, *, **)
+      source = super
+      return source if source.valid_syntax? || !@options[:fix_layout] || Unparsed.read_as
+
+      config = @config_store.for_file(file)
+      return source unless RuboCop::TargetRuby.new(config).source.name == 'default'
+
+      Unparsed.read_as = Unparsed.newer(source)
+      return source unless Unparsed.read_as
+
+      @mobilized_cop_classes = nil
+      super
+    end
+
+    def inspect_file(processed_source, *)
+      Unparsed.note(processed_source)
+      super
+    end
+  end
+end
+
 SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
+RuboCop::Runner.prepend(Unparsed::Inspect)
+RuboCop::Config.prepend(Unparsed::Version)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
+RuboCop::Cop::Layout::SpaceAroundBlockParameters.prepend(KeepBlockLocals::Spaces)
+RuboCop::Cop::Layout::MultilineBlockLayout.prepend(KeepBlockLocals::Lines)
+RuboCop::Cop::AlignmentCorrector.singleton_class.prepend(KeepLiteralText::Alignment)
+RuboCop::Cop::Layout::IndentationStyle.prepend(KeepLiteralText::IndentationStyle)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)
 
@@ -136,7 +355,7 @@ module KeepValidSyntax
     return false if corrector.source_buffer.source != source.raw_source.gsub("\r\n", "\n")
 
     corrected = source.class.new(corrector.rewrite, source.ruby_version, source.path)
-    !corrected.valid_syntax?
+    !corrected.valid_syntax? || (@options[:fix_layout] && Shape.of(corrected.ast) != Shape.of(source.ast))
   end
 end
 

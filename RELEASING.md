@@ -54,6 +54,8 @@ The gate runs every read-only command and `rasp fmt` twice on about 40 small pub
 gh workflow run gate.yml -R pulkitxm/rasp
 ```
 
+The wide sweep (`.github/workflows/wide.yml`) runs it on every repository in `eval/repos.toml` after downloading their Go modules, crates, toolchains and RuboCop plugins; its known failures are in `eval/wide.toml`, where an entry has a `reason` when the failure is right and an `issue` when it is not. The `message` of an entry limits it to failures that contain that text, so that another tool that fails in the same repository still shows.
+
 The WinGet, Chocolatey, Snap, AUR and PPA jobs skip with a notice when their secret is not set. When the workflow is done, check that the release has all its assets and that `releases/latest` is the new tag.
 
 ## 6. Merge the pin pull request

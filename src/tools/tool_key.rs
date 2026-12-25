@@ -39,19 +39,7 @@ impl Key {
     }
 
     pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
-        let output = Command::new(binary)
-            .args(args)
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .output()
-            .ok()
-            .filter(|output| output.status.success())?;
-        self.parts.push(format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ));
-        Some(())
+        self.part(answer(Command::new(binary).args(args).current_dir(dir)))
     }
 
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {
@@ -138,25 +126,29 @@ impl Key {
             else {
                 continue;
             };
-            let Ok(serde_yaml_ng::Value::Mapping(map)) = serde_yaml_ng::from_str(&text) else {
+            let read = serde_yaml_ng::from_str(&text).ok();
+            let read = read.filter(|_| !text.contains("<%"))?;
+            let serde_yaml_ng::Value::Mapping(map) = read else {
                 continue;
             };
             let dir = path.parent().unwrap_or_else(|| Path::new("."));
             for key in keys {
                 let references = match map.get(*key) {
                     Some(serde_yaml_ng::Value::String(one)) => vec![one.clone()],
-                    Some(serde_yaml_ng::Value::Sequence(many)) => many
-                        .iter()
-                        .filter_map(|item| item.as_str().map(str::to_owned))
-                        .collect(),
+                    Some(serde_yaml_ng::Value::Sequence(many)) => {
+                        many.iter().filter_map(reference).collect()
+                    }
                     _ => Vec::new(),
                 };
                 for reference in references {
-                    if reference.contains("://") {
+                    if reference.contains("://") || reference.contains(['*', '?', '{', '[']) {
                         return None;
                     }
                     if reference.starts_with("package:") {
                         continue;
+                    }
+                    if RUBY_CODE.contains(key) {
+                        self.ruby_code(dir, &reference);
                     }
                     let target = dir.join(&reference);
                     if self.candidates.insert(target.clone()) {
@@ -166,6 +158,48 @@ impl Key {
             }
         }
         Some(())
+    }
+
+    fn ruby_code(&mut self, dir: &Path, reference: &str) {
+        let Some(code) = ruby_file(dir, reference) else {
+            return;
+        };
+        let folder = code.parent().and_then(|folder| folder.canonicalize().ok());
+        let own = dir.canonicalize().is_ok_and(|dir| {
+            folder
+                .as_ref()
+                .is_some_and(|folder| dir.starts_with(folder))
+        });
+        self.required_code(code);
+        let Some(folder) = folder.filter(|_| !own) else {
+            return;
+        };
+        let beside = ignore::WalkBuilder::new(folder)
+            .standard_filters(false)
+            .follow_links(true)
+            .build()
+            .flatten()
+            .map(ignore::DirEntry::into_path)
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|ext| ["rb", "yml", "yaml"].iter().any(|read| ext == *read))
+            });
+        self.files(beside);
+    }
+
+    fn required_code(&mut self, named: PathBuf) {
+        let mut found = vec![named];
+        let mut next = 0;
+        while let Some(path) = found.get(next).cloned() {
+            next += 1;
+            let text = std::fs::read(&path).unwrap_or_default();
+            let folder = path.parent().unwrap_or_else(|| Path::new(""));
+            for name in required_beside(&String::from_utf8_lossy(&text)) {
+                let code = ruby_file(folder, name).and_then(|code| code.canonicalize().ok());
+                found.extend(code.filter(|code| !found.contains(code)));
+            }
+        }
+        self.files(found);
     }
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
@@ -197,6 +231,39 @@ impl Key {
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))
     }
+}
+
+pub(crate) fn answer(command: &mut Command) -> Option<String> {
+    let output = command
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let told = [&output.stdout, &output.stderr].map(|part| String::from_utf8_lossy(part));
+    Some(told.concat())
+}
+
+const RUBY_CODE: [&str; 2] = ["require", "plugins"];
+
+fn ruby_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    let named = [dir.join(format!("{name}.rb")), dir.join(name)];
+    named.into_iter().find(|path| path.is_file())
+}
+
+fn required_beside(code: &str) -> impl Iterator<Item = &str> {
+    code.split("require_relative").skip(1).filter_map(|after| {
+        let after = after.trim_start_matches([' ', '\t', '(']);
+        let quote = after.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+        after.get(1..)?.split(quote).next()
+    })
+}
+
+fn reference(item: &serde_yaml_ng::Value) -> Option<String> {
+    let path = item.as_str().or_else(|| {
+        let (_, settings) = item.as_mapping()?.iter().next()?;
+        settings.get("require_path")?.as_str()
+    });
+    path.map(str::to_owned)
 }
 
 pub(crate) fn stamp(path: &Path) -> Option<String> {
