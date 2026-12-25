@@ -782,6 +782,23 @@ impl Run {
         failed.or(self.error.as_deref()).map_or(Ok(()), Err)
     }
 
+    fn stopped(&self) -> Option<String> {
+        self.failure
+            .clone()
+            .filter(|_| !self.partial && self.error.is_none())
+    }
+
+    fn left_open(mut self, stopped: Option<&str>) -> Self {
+        if let Some(reason) = stopped {
+            self.first = self
+                .first
+                .map(|first| Box::new(first.left_open(Some(reason))));
+            self.failure = Some(reason.to_owned());
+            self.partial = true;
+        }
+        self
+    }
+
     fn missing(&self) -> Option<&str> {
         self.found
             .iter()
@@ -981,11 +998,13 @@ impl Tidy<'_> {
         if own.compile_error().is_none() && !may_be_c || own.refusal.is_some() {
             return Ok(own.or_first());
         }
+        let mut stopped = None;
         if first_as_cpp {
             let mut run = self.reaching(Request {
                 language: None,
                 ..request
             })?;
+            stopped = run.stopped();
             let is_better = !run.refused
                 && (run.reads().is_ok()
                     || run.compile_error().is_some()
@@ -997,7 +1016,7 @@ impl Tidy<'_> {
             own = own.after(run.consulted());
             own.cpp = cpp;
             if own.reads().is_ok() {
-                return Ok(own);
+                return Ok(own.left_open(stopped.as_deref()));
             }
         } else if alone && !part {
             let (mut languages, likely) = other_languages(&path);
@@ -1031,11 +1050,13 @@ impl Tidy<'_> {
                     own = run.after(own.consulted());
                     own.cpp = cpp;
                 } else {
+                    stopped = stopped.or_else(|| run.stopped());
                     let consulted = run.consulted();
                     own = own.after(consulted);
                 }
             }
         }
+        let own = own.left_open(stopped.as_deref());
         self.read_in_a_source(own, rel, flags).map(Run::or_first)
     }
 

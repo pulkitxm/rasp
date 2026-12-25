@@ -1243,6 +1243,64 @@ fn a_cpp_reading_that_stops_is_reported_and_tried_again() {
     assert_eq!(value["summary"]["errors"], 0, "{value}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_second_reading_that_stops_leaves_the_header_unchecked() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("main.cpp"), "int main() { return 0; }\n").unwrap();
+    let flag = dir.path().join("stop");
+    let wrapper = dir.path().join("clang-tidy");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nif [ -f '{}' ]; then\n  case \"$*\" in\n    *cpp.h*c++-header*) stop=1 ;;\n    *c++-header*) ;;\n    *c.h*) stop=1 ;;\n  esac\n  if [ -n \"$stop\" ]; then\n    '{}' \"$@\" > /dev/null\n    echo 'Stack dump:' >&2\n    exit 9\n  fi\nfi\nexec '{}' \"$@\"\n",
+            flag.display(),
+            tidy.display(),
+            tidy.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &wrapper,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    for (rel, text) in [
+        ("cpp.h", "constexpr int size = 1;\n"),
+        (
+            "c.h",
+            "#include <stdlib.h>\nextern \"C\" int start(int argc);\nMissing broken(void);\n",
+        ),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+        std::fs::write(&flag, "").unwrap();
+        for _ in 0..2 {
+            let stopped = lint_json(&root, &wrapper, true);
+            assert_eq!(stopped["summary"]["complete"], false, "{stopped}");
+            let failed = stopped["failed"].as_array().unwrap();
+            assert_eq!(failed.len(), 1, "{stopped}");
+            assert!(
+                failed[0]["message"].as_str().unwrap().contains(rel),
+                "{stopped}"
+            );
+        }
+        std::fs::remove_file(&flag).unwrap();
+        let value = lint_json(&root, &wrapper, true);
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        assert_eq!(
+            compile_errors(&value).len(),
+            usize::from(rel == "c.h"),
+            "{value}"
+        );
+        std::fs::remove_file(root.join(rel)).unwrap();
+    }
+}
+
 #[test]
 fn a_fragment_of_a_header_is_not_linted_on_its_own() {
     let Some(tidy) = official() else {
