@@ -13500,3 +13500,35 @@ command = "lint"
 rule = "swiftlint/shorthand_operator"
 count = 2
 reason = "Four samples are in Swift 1, with `do` and `while`, a `for` of C and `Int[]`. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/line_length"
+count = 1
+reason = "sample.swift in a test corpus is cut off in the middle of a class. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/nesting"
+count = 3
+reason = "sample.swift in a test corpus is cut off in the middle of a class. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "ruby/ruby"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/Syntax"
+count = 4
+reason = "test_data.rb, test_defined.rb and test_regexp.rb are not valid in Ruby 2.7, which RuboCop reads them as. Both versions report syntax errors in each file, and rasp goes on after the first one at other places"
+
+[[known]]
+repo = "ruby/ruby"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/ClosingHeredocIndentation"
+count = 1
+reason = "The string starts with <<\"\" and ends at an empty line. RuboCop asks to indent that line, and the string would then never end, see DIVERGENCES.md"

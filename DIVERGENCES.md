@@ -988,8 +988,8 @@ project. It takes the first reading that succeeds, in this order:
    second. `sparksql` comes before `clickhouse`, which reads
    most queries of Spark and for which rasp leaves out `CP03` and `CP05`. A query
    with a function of ClickHouse, such as `toDate`, has a sign and is read as
-   `clickhouse`. `FINAL` and `GLOBAL` before a join are no sign, since queries and
-   tables are often named `final`.
+   `clickhouse`. `FINAL`, `GLOBAL IN` and `GLOBAL JOIN` are no sign, since queries
+   and tables are often named `final`.
 
 For a file in the migrations folder of Prisma, the `out` folder of Drizzle or
 directly in a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting and its close
@@ -1399,6 +1399,14 @@ SELECT x FROM a
 
 rasp reports all of them, here on lines 2 and 5. `rasp fmt` and
 `rasp lint --fix` correct all of them, as sqruff does.
+
+## Ruby: files in hidden folders are checked
+
+For a folder, `rubocop` leaves out hidden folders such as `test/.excludes` unless a pattern in `AllCops/Include` names them. It checks a file there when the file is named. rasp gives the same result for `lint .` and for a named file, so it checks these files in both cases: a pattern in `AllCops/Include` also covers files and folders whose names start with a dot. `AllCops/Exclude` and a narrower `AllCops/Include` still apply.
+
+## Ruby: the empty line that ends a `<<""` string is not reported
+
+`Layout/ClosingHeredocIndentation` of RuboCop leaves out strings that start with a plain `<<`, but misses the form `<<""`. It then asks to indent the empty line that ends the string, and with that change the string never ends. rasp leaves this form out as well.
 
 ## Ruby: `lint --fix` leaves out corrections that change the program
 
