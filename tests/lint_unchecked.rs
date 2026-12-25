@@ -2859,3 +2859,43 @@ fn a_test_build_that_was_killed_does_not_hide_an_unchecked_program() {
         report.failed
     );
 }
+
+#[test]
+fn an_error_that_the_test_build_prints_twice_does_not_hide_an_unchecked_program() {
+    let checks = "#[cfg(test)]\nmod tests {\n    macro_rules! inner {\n        () => {\n            let _: u8 = \"\";\n        };\n    }\n    macro_rules! many {\n        ($($n:ident)*) => { $( #[test] fn $n() { inner!(); } )* }\n    }\n    many! { a b }\n}\n";
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/lib.rs", &format!("{EQUAL}{checks}")),
+        ("src/main.rs", "fn main() {}\n"),
+    ]);
+    assert!(says_the_package_was_not_linted(
+        &project,
+        &["."],
+        "Cargo.toml"
+    ));
+}
+
+#[test]
+fn a_rust_fix_is_taken_back_when_only_the_build_script_was_checked_with_the_file() {
+    let code = "#[must_use]\npub fn z(v: &crate::V) -> bool {\n    v.len() == 0\n}\n";
+    let owner = "macro_rules! mods {\n    ($($m:ident)*) => { $(pub mod $m;)* }\n}\nmods! { x }\npub struct V;\nimpl V {\n    pub fn len(&self) -> usize {\n        0\n    }\n}\n";
+    let script = "#[path = \"src/x.rs\"]\nmod x;\ntype V = Vec<u8>;\n\nfn main() {\n    assert!(x::z(&V::new()));\n}\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"b\", \"c\"]\n",
+        ),
+        (
+            "b/Cargo.toml",
+            &package("b", "[dependencies]\nc = { path = \"../c\" }\n"),
+        ),
+        ("b/build.rs", script),
+        ("b/src/lib.rs", owner),
+        ("b/src/x.rs", code),
+        ("c/Cargo.toml", &package("c", "")),
+        ("c/src/lib.rs", GONE),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let kept = std::fs::read_to_string(project.root().join("b/src/x.rs")).unwrap();
+    assert_eq!(kept, code, "{}", report.stderr);
+}

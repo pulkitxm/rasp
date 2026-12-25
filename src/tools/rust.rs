@@ -870,7 +870,6 @@ struct CrateError {
     target: Compiled,
     path: String,
     text: String,
-    key: String,
     stops: bool,
 }
 
@@ -882,7 +881,7 @@ struct Run {
     errors: Vec<CrateError>,
     built: BTreeSet<(Compiled, bool)>,
     refused: BTreeSet<(String, String)>,
-    failed: Vec<(String, String)>,
+    failed: Vec<((String, String), usize)>,
     artifacts: Vec<(Compiled, PathBuf)>,
     lists: Vec<PathBuf>,
     failure: Option<Output>,
@@ -938,20 +937,17 @@ impl Run {
     }
 
     fn is_blocked_by(&self, package: &Package, target: &Target, wanted: &BTreeSet<String>) -> bool {
-        let errors: Vec<&CrateError> = self
+        let (told, others): (Vec<&CrateError>, Vec<&CrateError>) = self
             .errors_in(package, &[target])
-            .filter(|error| error.stops && wanted.contains(&error.path))
-            .collect();
+            .partition(|error| error.stops && wanted.contains(&error.path));
         if target.is(&["custom-build"]) {
-            return !errors.is_empty();
+            return !told.is_empty();
         }
         let normal = self.failures(package, target, false);
-        let all = normal + self.failures(package, target, true);
-        let is_in_all = |error: &&CrateError| {
-            let same = errors.iter().filter(|other| other.key == error.key);
-            same.count() >= all
-        };
-        normal > 0 && !self.is_built(package, target, false) && errors.iter().any(is_in_all)
+        let has_a_told_error = |errors: &usize| *errors > others.len();
+        !normal.is_empty()
+            && !self.is_built(package, target, false)
+            && normal.iter().all(has_a_told_error)
     }
 
     fn is_built(&self, package: &Package, target: &Target, test: bool) -> bool {
@@ -959,9 +955,10 @@ impl Run {
         self.built.contains(&(of, test))
     }
 
-    fn failures(&self, package: &Package, target: &Target, test: bool) -> usize {
+    fn failures(&self, package: &Package, target: &Target, test: bool) -> Vec<usize> {
         let unit = (package.name.clone(), target.unit(test));
-        self.failed.iter().filter(|failed| **failed == unit).count()
+        let failed = self.failed.iter().filter(|(failed, _)| *failed == unit);
+        failed.map(|(_, errors)| *errors).collect()
     }
 
     fn kept_from_tests(
@@ -972,7 +969,7 @@ impl Run {
     ) -> Vec<&CrateError> {
         if !target.test
             || self.is_built(package, target, true)
-            || self.failures(package, target, true) > 0
+            || !self.failures(package, target, true).is_empty()
         {
             return Vec::new();
         }
@@ -1016,7 +1013,7 @@ impl Run {
             .collect()
     }
 
-    fn record_error(&mut self, target: Compiled, path: &str, message: &Message, key: String) {
+    fn record_error(&mut self, target: Compiled, path: &str, message: &Message) {
         if message.level != "error" || message.text.starts_with("aborting due to") {
             return;
         }
@@ -1028,7 +1025,6 @@ impl Run {
             target,
             path: path.to_owned(),
             text,
-            key,
             stops: message.stops_the_crate(),
         });
     }
@@ -1131,6 +1127,15 @@ fn refused_unit(line: &str) -> Option<(String, String)> {
     Some((package.to_owned(), unit.to_owned()))
 }
 
+fn failed_unit(line: &str) -> Option<((String, String), usize)> {
+    let unit = refused_unit(line)?;
+    let errors = line.split_once(" due to ").map_or(0, |(_, errors)| {
+        let count = errors.split(' ').next().unwrap_or_default();
+        count.parse().unwrap_or(1)
+    });
+    Some((unit, errors))
+}
+
 fn stopped_by(output: &Output, package: &Package, all: &[Package]) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut errors: Vec<(&str, String)> = Vec::new();
@@ -1186,14 +1191,6 @@ impl Message {
 
     fn primary(&self) -> Option<&Span> {
         self.spans.iter().find(|span| span.is_primary)
-    }
-
-    fn key(&self) -> String {
-        let place = self.primary().map_or_else(String::new, |span| {
-            let (line, column) = (span.line_start, span.column_start);
-            format!("{}:{line}:{column}", span.file_name)
-        });
-        format!("{place}: {}: {}", self.code(), self.text)
     }
 
     fn point_where_it_is_shown(&mut self) {
@@ -1383,14 +1380,13 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
             && let Some(mut message) = event.message
             && matches!(message.level.as_str(), "error" | "warning")
         {
-            let key = message.key();
             message.point_where_it_is_shown();
             let path = message.primary().map_or_else(String::new, |span| {
                 told_path(root, &workspace.root, &span.file_name)
             });
             if let Some(target) = event.target {
                 let of = (event.package_id.clone(), canonical(&target.src_path));
-                run.record_error(of, &path, &message, key);
+                run.record_error(of, &path, &message);
             }
             let told = message.rendered.as_deref().unwrap_or(line);
             let told = message.primary().map_or_else(
@@ -1412,7 +1408,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         run.lists = folders.flat_map(|dir| written(dir, since)).collect();
         let told = String::from_utf8_lossy(&output.stderr);
         run.refused = refused(&told);
-        run.failed = told.lines().filter_map(refused_unit).collect();
+        run.failed = told.lines().filter_map(failed_unit).collect();
         run.failure = Some(output);
     }
     Ok(run)
@@ -1887,7 +1883,7 @@ struct Holders<'a> {
     members: BTreeMap<PathBuf, &'a Package>,
     missed: Vec<(Held<'a>, BTreeSet<PathBuf>)>,
     checked: BTreeSet<PathBuf>,
-    own: BTreeSet<(&'a str, PathBuf)>,
+    own: BTreeSet<(Compiled, PathBuf)>,
 }
 
 impl<'a> Holders<'a> {
@@ -1908,7 +1904,8 @@ impl<'a> Holders<'a> {
             for target in &package.targets {
                 let files = || super::rust_modules::may_hold(&target.src_path);
                 if run.finished(package, target) {
-                    let built = listed.remove(&(package.id.clone(), target.src_path.clone()));
+                    let of = (package.id.clone(), target.src_path.clone());
+                    let built = listed.remove(&of);
                     let refused = run
                         .is_refused(package, target)
                         .then(|| run.listed(target, &workspace.root).unwrap_or_else(files));
@@ -1916,7 +1913,7 @@ impl<'a> Holders<'a> {
                         (None, None) => files(),
                         (built, refused) => built.into_iter().chain(refused).flatten().collect(),
                     };
-                    own.extend(read.iter().map(|file| (&*package.id, file.clone())));
+                    own.extend(read.iter().map(|file| (of.clone(), file.clone())));
                     checked.extend(read);
                 } else if run.expected(package, target) {
                     missed.push(((package, target), files()));
@@ -1951,7 +1948,12 @@ impl<'a> Holders<'a> {
             .filter(|(_, files)| files.contains(&file))
             .map(|(held, _)| *held)
             .collect();
-        let is_read = |package: &&Package| self.own.contains(&(&*package.id, file.clone()));
+        let is_read = |package: &&Package| {
+            nearest(&file, package).any(|target| {
+                let of = (package.id.clone(), target.src_path.clone());
+                self.own.contains(&(of, file.clone()))
+            })
+        };
         if !holders.is_empty() || package.is_none_or(is_read) {
             return holders;
         }
