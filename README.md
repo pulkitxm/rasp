@@ -116,7 +116,7 @@ rasp ci import
 rasp ci
 ```
 
-Steps that need secrets, services or a deploy target stay on hosted CI, and the import lists them. See [Local CI](https://rasp.pulkit.page/docs/local-ci/).
+Steps that need secrets, services or a deploy target stay on hosted CI, and the import lists them. `rasp init --agents` tells your coding agents to run it too. See [Local CI](https://rasp.pulkit.page/docs/local-ci/).
 
 ## Docs
 

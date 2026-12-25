@@ -2,9 +2,11 @@ mod audit;
 mod commands;
 pub(crate) mod context;
 pub(crate) mod hook;
+mod local_ci;
 mod mcp;
 pub(crate) mod mcp_server;
 mod parts;
+mod section;
 pub(crate) mod setup;
 
 use std::collections::HashSet;

@@ -5,14 +5,14 @@ use std::sync::{PoisonError, RwLock};
 use anyhow::anyhow;
 use serde_json::{Value, json};
 
-use super::{audit, changed_files, check, commands, context};
+use super::{audit, changed_files, check, commands, context, local_ci};
 use crate::config;
 use crate::diagnostic::Severity;
 use crate::engine::{self, Request};
 use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
 
-pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. `spell`, `deadcode` and `audit` (Lighthouse on every page of a built site) are for when you need them, `explain` is for any rule id.";
+pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. Call `ci` before every commit, push and release; it runs the project's CI on this machine. `spell`, `deadcode` and `audit` (Lighthouse on every page of a built site) are for when you need them, `explain` is for any rule id.";
 pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get";
 
 const MOST_ITEMS: usize = 50;
@@ -92,7 +92,14 @@ fn every_tool() -> Vec<Value> {
     let Value::Array(mut listed) = tools() else {
         return Vec::new();
     };
-    drop(listed.splice(1..1, commands::tools().into_iter().chain([audit::tool()])));
+    drop(
+        listed.splice(
+            1..1,
+            commands::tools()
+                .into_iter()
+                .chain([audit::tool(), local_ci::tool()]),
+        ),
+    );
     listed
 }
 
@@ -292,6 +299,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "format" => commands::format(&args, cancelled),
         "deadcode" => commands::deadcode(&args, cancelled),
         "audit" => audit::audit(&args, cancelled),
+        "ci" => local_ci::run(&args, cancelled),
         "explain" => tool_explain(&args),
         "rules" => Ok(json!({ "rules": CATALOG.iter().map(rule_json).collect::<Vec<_>>() })),
         "context" => tool_context(),
@@ -300,7 +308,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "i18n_apply" => tool_i18n_apply(&args, cancelled),
         other => {
             return Err(format!(
-                "unknown tool `{other}`; available: check, lint, format, spell, deadcode, audit, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
+                "unknown tool `{other}`; available: check, lint, format, spell, deadcode, audit, ci, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
             ));
         }
     };
@@ -492,7 +500,7 @@ fn tool_explain(args: &Value) -> ToolResult {
     })
 }
 
-fn string_list(args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
+pub(super) fn string_list(args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(items)) => items
@@ -813,7 +821,7 @@ mod tests {
     fn every_tool_has_schemas_and_annotations() {
         let value = reply(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
         let tools = value["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 13, "tool count");
+        assert_eq!(tools.len(), 14, "tool count");
         for tool in tools {
             assert!(tool["inputSchema"].is_object(), "{tool}");
             assert!(tool["outputSchema"].is_object(), "{tool}");

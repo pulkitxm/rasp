@@ -57,3 +57,9 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - Each PowerShell step runs in its own child process, as on a hosted runner.
 - With Makefile, justfile, Taskfile or package.json targets and no `ci` target, a test waits for `build`: tests often read what the build writes, and git ignores that folder, so an old one would pass broken code.
 - A `configure` that Autoconf generated is taken without following it. `make` without a Makefile is taken when a configure script or its templates are there, and left out together with a configure script that is refused.
+
+## Coding agents (`rasp init --agents`)
+
+- The section is found by its two comments. Undo compares the words between them, so a formatter may rewrap it, and an edited section is kept and named.
+- The bytes around the section stay as they are, with line endings, BOM and a missing final newline.
+- The `ci` tool of the MCP server starts `rasp ci` as a child process, in a process group of its own, so a cancelled call stops every task it started. It takes no lock: a run can take minutes, and the agent must be able to format meanwhile. A pass over files that changed during the run is not cached.

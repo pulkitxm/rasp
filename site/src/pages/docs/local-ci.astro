@@ -1,8 +1,11 @@
 ---
 import Docs from "../../layouts/Docs.astro";
+import { reference } from "../../data/site";
 import imported from "../../../../tests/fixtures/docs/ci-import/output.txt?raw";
 import ran from "../../../../tests/fixtures/docs/ci-run/output.txt?raw";
 import workflow from "../../../../tests/fixtures/docs/ci-import/files/.github/workflows/ci.yml?raw";
+
+const tag = `v${reference.version}`;
 
 const task = `[tasks.test-green]
 source = ".github/workflows/ci.yml#test"
@@ -19,6 +22,26 @@ inputs = ["**/package.json", "!**/node_modules/**", "package-lock.json"]
 creates = ["node_modules/.package-lock.json"]
 env = { CI = "true" }
 run = "npm ci"`;
+const trustStep = `on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: read
+
+jobs:
+  rasp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pulkitxm/rasp@${tag}
+        with:
+          version: ${tag}
+          trust-local: true
+          trusted-users: mira, jonas`;
 ---
 
 <Docs
@@ -65,6 +88,19 @@ run = "npm ci"`;
       </p>
     </li>
   </ol>
+
+  <h2 id="agents">Coding agents</h2>
+  <pre><code>rasp init --agents</code></pre>
+  <p>
+    This tells the coding agents of the project to run <code>rasp ci</code>{" "}
+    before every commit, push and release. It adds a short section to{" "}
+    <code>CLAUDE.md</code>, <code>AGENTS.md</code> and the files the other
+    agents read, and gives them a <code>ci</code> tool through{" "}
+    <a href="/docs/commands/mcp/">
+      <code>rasp mcp</code>
+    </a>
+    . See <a href="/docs/agents/#local-ci">Coding agents</a>.
+  </p>
 
   <h2>What is imported</h2>
   <table>

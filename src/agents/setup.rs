@@ -6,7 +6,8 @@ use std::process::ExitCode;
 use anyhow::{Context as _, Result, bail};
 use clap::ValueEnum;
 
-use super::parts::{self, Edited, Part};
+use super::parts::{self, Edited, Part, SHARED};
+use super::section::{self, Removed};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Target {
@@ -84,6 +85,7 @@ struct Edit {
 
 #[derive(Default)]
 struct Plan {
+    is_incomplete: bool,
     edits: Vec<Edit>,
     changes: Vec<String>,
     kept: Vec<String>,
@@ -120,6 +122,24 @@ impl Plan {
                 }
                 self.changes.push(format!("{file}: created"));
                 self.push(root, file, None, Some(content), executable)
+            }
+            Part::Section(file) => {
+                match editable(root, &file) {
+                    Ok(text) => {
+                        if let Some(added) = section::add(&text) {
+                            self.changes
+                                .push(format!("{file}: added a section about `rasp ci`"));
+                            let before = root.join(&file).exists().then_some(text);
+                            self.push(root, file, before, Some(added), false)?;
+                        }
+                    }
+                    Err(why) => {
+                        self.is_incomplete = true;
+                        self.kept
+                            .push(format!("{file}: not changed, because it {why}"));
+                    }
+                }
+                Ok(())
             }
         }
     }
@@ -158,6 +178,35 @@ impl Plan {
                 }
                 self.changes.push(format!("{file}: removed"));
                 self.push(root, file, Some(text), None, false)
+            }
+            Part::Section(file) => self.remove_section(root, file),
+        }
+    }
+
+    fn remove_section(&mut self, root: &Path, file: String) -> Result<()> {
+        let text = match editable(root, &file) {
+            Ok(text) => text,
+            Err(why) => {
+                if holds_section(root, &file) {
+                    self.kept
+                        .push(format!("{file}: not changed, because it {why}"));
+                }
+                return Ok(());
+            }
+        };
+        match section::remove(&text) {
+            Removed::Nothing => Ok(()),
+            Removed::Changed => {
+                self.kept.push(format!(
+                    "{file}: kept its section about `rasp ci`, because it is not the one this version of rasp writes; delete it if you no longer want it"
+                ));
+                Ok(())
+            }
+            Removed::Text(rest) => {
+                self.changes
+                    .push(format!("{file}: removed the section about `rasp ci`"));
+                let is_empty = rest.trim_start_matches('\u{feff}').trim().is_empty();
+                self.push(root, file, Some(text), (!is_empty).then_some(rest), false)
             }
         }
     }
@@ -219,7 +268,10 @@ pub(crate) fn run(root: &Path, requested: &[Target], undo: bool) -> Result<ExitC
         resolve(root, requested)
     };
     let mut parts: Vec<Part> = Vec::new();
-    for part in targets.iter().copied().flat_map(parts::of) {
+    for part in targets
+        .iter()
+        .flat_map(|target| parts_of(root, *target, undo))
+    {
         if !parts.iter().any(|known| known.file() == part.file()) {
             parts.push(part);
         }
@@ -259,7 +311,75 @@ pub(crate) fn run(root: &Path, requested: &[Target], undo: bool) -> Result<ExitC
             }
         )?;
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(u8::from(plan.is_incomplete)))
+}
+
+fn parts_of(root: &Path, target: Target, undo: bool) -> Vec<Part> {
+    let mut found = Vec::new();
+    for part in parts::of(target) {
+        let Part::Section(file) = part else {
+            found.push(part);
+            continue;
+        };
+        let mut places = section_places(root, &file);
+        places.truncate(if undo { places.len() } else { 1 });
+        found.extend(places.into_iter().map(Part::Section));
+    }
+    found
+}
+
+fn section_places(root: &Path, file: &str) -> Vec<String> {
+    let mut places = Vec::new();
+    let beside = ".claude/CLAUDE.md";
+    let file = if file == "CLAUDE.md" && !root.join(file).exists() && root.join(beside).is_file() {
+        beside
+    } else {
+        file
+    };
+    let includes_shared = file != SHARED
+        && root.join(SHARED).is_file()
+        && std::fs::read_to_string(root.join(file)).is_ok_and(|text| {
+            text.split_whitespace()
+                .any(|word| matches!(word, "@AGENTS.md" | "@./AGENTS.md" | "@../AGENTS.md"))
+        });
+    if includes_shared {
+        places.push(real_name(root, SHARED));
+    }
+    places.push(real_name(root, file));
+    places.dedup();
+    places
+}
+
+fn real_name(root: &Path, file: &str) -> String {
+    let real = || {
+        let path = root.join(file).canonicalize().ok()?;
+        let inside = path.strip_prefix(root.canonicalize().ok()?).ok()?;
+        Some(inside.to_str()?.replace('\\', "/"))
+    };
+    real().unwrap_or_else(|| file.to_owned())
+}
+
+fn holds_section(root: &Path, file: &str) -> bool {
+    std::fs::read_to_string(root.join(file)).is_ok_and(|text| section::is_in(&text))
+}
+
+fn editable(root: &Path, file: &str) -> Result<String, String> {
+    if stays_inside(root, file).is_err() {
+        return Err("leads outside the project".to_owned());
+    }
+    let path = root.join(file);
+    match std::fs::read_to_string(&path) {
+        Ok(_)
+            if path
+                .metadata()
+                .is_ok_and(|meta| meta.permissions().readonly()) =>
+        {
+            Err("is read-only".to_owned())
+        }
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("cannot be read: {error}")),
+    }
 }
 
 fn used_by_others(root: &Path, targets: &[Target], parts: &[Part]) -> BTreeSet<String> {
@@ -268,7 +388,7 @@ fn used_by_others(root: &Path, targets: &[Target], parts: &[Part]) -> BTreeSet<S
         if targets.contains(&other) {
             continue;
         }
-        let (shared, own): (Vec<_>, Vec<_>) = parts::of(other)
+        let (shared, own): (Vec<_>, Vec<_>) = parts_of(root, other, true)
             .into_iter()
             .partition(|part| parts.iter().any(|known| known.file() == part.file()));
         let mut plan = Plan::default();
@@ -279,8 +399,11 @@ fn used_by_others(root: &Path, targets: &[Target], parts: &[Part]) -> BTreeSet<S
             used.extend(
                 shared
                     .iter()
-                    .map(|part| part.file().to_owned())
-                    .filter(|file| root.join(file).exists()),
+                    .filter(|part| match part {
+                        Part::Section(file) => holds_section(root, file),
+                        part => root.join(part.file()).exists(),
+                    })
+                    .map(|part| part.file().to_owned()),
             );
         }
     }
