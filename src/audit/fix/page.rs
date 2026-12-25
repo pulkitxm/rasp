@@ -271,6 +271,7 @@ impl Sheets {
         folder: &Folder,
         from: &Path,
         sheet: Arc<Sheet>,
+        print: bool,
         depth: usize,
         found: &mut Vec<Arc<Sheet>>,
     ) -> bool {
@@ -278,9 +279,9 @@ impl Sheets {
         for import in sheet.imports.iter().filter(|import| !only_fonts(import)) {
             let next = local_target(folder, from, import)
                 .filter(|_| depth < IMPORT_DEPTH)
-                .and_then(|path| self.load(&path, false).map(|sheet| (path, sheet)));
+                .and_then(|path| self.load(&path, print).map(|sheet| (path, sheet)));
             complete &= match next {
-                Some((path, sheet)) => self.follow(folder, &path, sheet, depth + 1, found),
+                Some((path, sheet)) => self.follow(folder, &path, sheet, print, depth + 1, found),
                 None => false,
             };
         }
@@ -298,14 +299,15 @@ impl Sheets {
             match value.name() {
                 "style" if only_for_print(value.attr("media")) => {
                     let css: String = element.text().collect();
-                    found.push(Arc::new(printed(&css)));
+                    let sheet = Arc::new(printed(&css));
+                    complete &= self.follow(folder, path, sheet, true, 0, &mut found);
                 }
                 "style" => {
                     complete &= is_plain_css(&element);
                     complete &= for_every_screen(value.attr("media"));
                     let css: String = element.text().collect();
                     let sheet = Arc::new(Sheet::parse(&css));
-                    complete &= self.follow(folder, path, sheet, 0, &mut found);
+                    complete &= self.follow(folder, path, sheet, false, 0, &mut found);
                 }
                 "link" if loads_styles(&element) => {
                     complete &= (for_every_screen(value.attr("media"))
@@ -317,15 +319,20 @@ impl Sheets {
                         .and_then(|href| page.local(folder, path, href))
                         .and_then(|file| self.load(&file, false).map(|sheet| (file, sheet)));
                     complete &= match sheet {
-                        Some((file, sheet)) => self.follow(folder, &file, sheet, 0, &mut found),
+                        Some((file, sheet)) => {
+                            self.follow(folder, &file, sheet, false, 0, &mut found)
+                        }
                         None => value.attr("href").is_some_and(only_fonts),
                     };
                 }
                 "link" if is_stylesheet(&element) => {
-                    let file = value
-                        .attr("href")
-                        .and_then(|href| page.local(folder, path, href));
-                    found.extend(file.and_then(|file| self.load(&file, true)));
+                    let href = value.attr("href").unwrap_or_default();
+                    complete &= match page.local(folder, path, href) {
+                        Some(file) => self.load(&file, true).is_none_or(|sheet| {
+                            self.follow(folder, &file, sheet, true, 0, &mut found)
+                        }),
+                        None => only_fonts(href),
+                    };
                 }
                 _ => {}
             }
@@ -358,7 +365,9 @@ pub(crate) fn has_a_print_sheet(page: &Page) -> bool {
 }
 
 fn printed(css: &str) -> Sheet {
-    Sheet::parse(&format!("@media print{{{css}}}"))
+    let mut sheet = Sheet::parse(&format!("@media print{{{css}}}"));
+    sheet.imports = Sheet::parse(css).imports;
+    sheet
 }
 
 fn only_for_print(media: Option<&str>) -> bool {

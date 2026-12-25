@@ -279,11 +279,12 @@ impl Script {
             &chosen,
             r"|(?:getElementsByTagName|querySelectorAll|\$|jQuery|\.find)",
             &chosen,
-            r"(?:\s*(?:\?\.)?\[|.*?(?:[\w$)\]]\[\d+\]|\.(?:item|eq|get|at)\(\d|\.(?:first|last|slice)\(|\.forEach\((?:function)?\s*\(?\s*[\w$]+\s*,))",
+            r"(?:\s*(?:(?:\?\.)?\[|\.slice\()|.*?(?:[\w$)\]]\[\d+\]|\.(?:item|eq|get|at)\(\d|\.(?:first|last)\(|\.forEach\((?:function)?\s*\(?\s*[\w$]+\s*,))",
             "|querySelector",
             &chosen,
             &placed,
-            r#"|\bhead\b["'`)\[\]\d]*\.(?:(?:children|childNodes)(?:\[|\.item\()|firstElementChild\.)"#,
+            r#"|\bhead\b["'`)\[\]\d]*\.(?:children|childNodes)(?:\[|\.item\()"#,
+            r#"|(?:document\.|["'`])head["'`)\[\]\d]*\.firstElementChild\."#,
         ]
         .concat();
         self.matches(known, &shape)

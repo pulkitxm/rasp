@@ -1593,6 +1593,20 @@ fn an_imported_google_font_with_icons_or_a_choice_stays() {
 }
 
 #[test]
+fn a_quote_in_a_line_comment_does_not_hide_the_source() {
+    let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    let source = format!("// Don't move\r\n{face}\r\n$x: 1; // was {face}\r\n");
+    let dir = built(
+        &[("src/a.scss", &source), ("dist/a.css", face)],
+        &whole("<link rel=\"stylesheet\" href=\"a.css\">", "x"),
+    );
+    let output = proposed(&dir, "dist");
+    assert_eq!(files(&output), ["src/a.scss"], "{}", said(&output));
+    let diff = report(&output)["fixes"]["diff"].to_string();
+    assert!(diff.contains("+@font-face"), "{diff}");
+}
+
+#[test]
 fn two_slashes_in_an_address_do_not_hide_what_follows() {
     for address in [
         "data:font/woff2;base64,d09//8A",
@@ -1633,14 +1647,27 @@ fn a_print_style_that_sizes_the_image_needs_a_yes() {
             false,
         ),
         ("<style media=\"print\">img{width:200px;}</style>", false),
+        ("<style media=\"print\">@import \"p.css\";</style>", false),
+        (
+            "<link rel=\"stylesheet\" href=\"q.css\" media=\"print\">",
+            false,
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"https://cdn.example/p.css\" media=\"print\">",
+            false,
+        ),
         ("<style media=\"print\">nav{display:none;}</style>", true),
         (
             "<link rel=\"stylesheet\" href=\"gone.css\" media=\"print\">",
-            true,
+            false,
         ),
     ] {
         let page = whole(head, "<img src=\"a.png\" alt=\"x\">");
-        let dir = project(&[("site/index.html", &page), ("site/p.css", sheet)]);
+        let dir = project(&[
+            ("site/index.html", &page),
+            ("site/p.css", sheet),
+            ("site/q.css", "@import 'p.css';"),
+        ]);
         write(dir.path(), "site/a.png", png(300, 200));
         track(dir.path());
         drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
@@ -1787,6 +1814,10 @@ fn links_that_a_script_finds_by_place_need_a_yes() {
             true,
         ),
         (
+            "for (const l of document.getElementsByTagName('link')) log(l.href); x.slice(1)",
+            false,
+        ),
+        (
             "const n = 1; document.getElementsByTagName('link')[n].href = 'dark.css'",
             true,
         ),
@@ -1813,7 +1844,7 @@ fn meta_tags_that_a_script_finds_by_place_need_a_yes() {
             true,
         ),
         (
-            "document.head.insertBefore(x, document.head.firstElementChild)",
+            "head.firstElementChild.focus(); document.head.insertBefore(x, document.head.firstElementChild)",
             false,
         ),
         (

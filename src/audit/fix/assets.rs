@@ -230,7 +230,7 @@ fn faces(css: &str) -> Vec<Face> {
     let css = css.as_str();
     let lower = css.to_ascii_lowercase();
     let mut found = Vec::new();
-    let bare = without_line_comments(&without_strings(&lower));
+    let bare = without_strings(&without_line_comments(&lower));
     for (at, _) in bare.match_indices("@font-face") {
         let Some(open) = lower.get(at + 10..).and_then(|rest| {
             let brace = rest.find('{')?;
@@ -303,14 +303,19 @@ fn loads_fonts(text: &str) -> bool {
     text.contains("@font-face") || text.contains("fonts.googleapis.com/css")
 }
 
-fn without_line_comments(bare: &str) -> String {
-    let mut out = String::with_capacity(bare.len());
-    for line in bare.split_inclusive('\n') {
-        if line.trim_start().starts_with("//") {
-            out.extend(std::iter::repeat_n(' ', line.len()));
-        } else {
-            out.push_str(line);
-        }
+fn without_line_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    for line in css.split_inclusive('\n') {
+        let comment = line.match_indices("//").map(|(at, _)| at).find(|at| {
+            let before = line.get(..*at).unwrap_or_default();
+            let code = before.trim_end();
+            code.is_empty() || code.len() < before.len() && code.ends_with([';', '{', '}'])
+        });
+        let end = line.trim_end_matches(['\r', '\n']).len();
+        let from = comment.unwrap_or(end);
+        out.push_str(line.get(..from).unwrap_or_default());
+        out.extend(std::iter::repeat_n(' ', end.saturating_sub(from)));
+        out.push_str(line.get(end..).unwrap_or_default());
     }
     out
 }
