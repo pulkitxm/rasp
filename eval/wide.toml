@@ -34,14 +34,6 @@ reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, whi
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint"
-tools = ["clippy"]
-message = "clippy could not lint"
-reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
-
-[[known]]
-repo = "github-linguist/linguist"
-class = "tool failure"
-command = "lint"
 tools = ["go vet"]
 message = "go vet could not lint"
 reason = "tools/grammars needs the C header pcre.h, so go vet cannot type check what imports it; rasp names it"

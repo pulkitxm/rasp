@@ -136,6 +136,20 @@ puts list, text, first, last
     );
 }
 
+#[test]
+fn a_literal_in_a_string_prints_the_same() {
+    let source = "# frozen_string_literal: true
+
+puts \"a #{[__FILE__, __LINE__]}\", \"b #{[1, 'x']}\"
+puts <<~OUT
+  one #{[12, <<~IN]}
+    two
+  IN
+OUT
+";
+    assert_fixed(source, source);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_running_rubocop_server_keeps_working() {

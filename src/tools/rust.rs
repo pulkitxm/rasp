@@ -564,7 +564,15 @@ fn metadata(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspace> {
         .skip(1)
         .take_while(|dir| dir.starts_with(&root) && *dir != root)
         .any(configured);
-    if below_root {
+    let relative = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_BUILD_DIR",
+    ]
+    .iter()
+    .filter_map(std::env::var_os)
+    .any(|folder| Path::new(&folder).is_relative());
+    if below_root || relative {
         let above = metadata_from(cargo, &root.join("Cargo.toml"), online)?;
         (found.target, found.build) = (above.target, above.build);
     }
@@ -1326,7 +1334,10 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
                 || told.to_owned(),
                 |span| told.replace(&span.file_name, &path),
             );
-            if seen.insert(told) {
+            let place = message
+                .primary()
+                .map(|span| (path.clone(), span.line_start, span.column_start));
+            if seen.insert((told, place)) {
                 run.record(line, event.package_id, path, &message);
             }
         }
@@ -1660,14 +1671,19 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         ..failure(manifest, error.to_string())
     };
     let (workspaces, broken) = workspaces(&cargo, files, online);
+    let (mut by_manifest, mut loose) = by_manifest(files);
     for (manifest, error) in broken {
+        drop(by_manifest.remove(&canonical(&manifest)));
         linted.failed.push(broke(&manifest, &error));
     }
-    let (mut by_manifest, mut loose) = by_manifest(files);
     let mut read = BTreeSet::new();
     let mut unread = BTreeSet::new();
     for workspace in workspaces {
         let own = workspace.own(&mut by_manifest);
+        if workspace.packages.is_empty() {
+            loose.extend(own);
+            continue;
+        }
         match clippy(&cargo, root, &workspace, online) {
             Ok(run) => {
                 let holders = Holders::of(&workspace, &run);
@@ -1688,6 +1704,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             }
         }
     }
+    unread.extend(by_manifest.into_values().flatten());
     for left in [&mut loose, &mut unread] {
         left.retain(|file| !read.contains(&canonical(file)));
     }
@@ -1803,7 +1820,10 @@ struct Holders<'a> {
 impl<'a> Holders<'a> {
     fn of(workspace: &'a Workspace, run: &Run) -> Self {
         let mut listed: BTreeMap<Compiled, BTreeSet<PathBuf>> = BTreeMap::new();
-        for (target, artifact) in &run.artifacts {
+        let members = workspace.packages.iter().map(|package| &package.id);
+        let members: BTreeSet<&String> = members.collect();
+        let artifacts = run.artifacts.iter();
+        for (target, artifact) in artifacts.filter(|((id, _), _)| members.contains(id)) {
             if let Some(files) = super::rust_modules::listed_by_rustc(artifact, &workspace.root) {
                 listed.entry(target.clone()).or_default().extend(files);
             }
