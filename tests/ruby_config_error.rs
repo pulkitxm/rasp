@@ -80,7 +80,7 @@ fn a_nested_config_rubocop_refuses_stops_only_its_own_files() {
 }
 
 #[test]
-fn a_plugin_that_cannot_be_loaded_is_reported_once_and_tried_once() {
+fn a_plugin_that_cannot_be_loaded_is_reported_once_and_tried_once_more_without_it() {
     let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
         return;
     };
@@ -109,7 +109,8 @@ fn a_plugin_that_cannot_be_loaded_is_reported_once_and_tried_once() {
     assert!(shown.contains("failed .rubocop.yml"), "{shown}");
     assert!(!shown.contains("f7.rb"), "{shown}");
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    assert!(tries() <= cores.max(4), "loaded {} times", tries());
+    let most = 2 * cores.max(4);
+    assert!(tries() <= most, "loaded {} times", tries());
 
     let before = tries();
     let output = rasp(&rubocop, project.path(), &["lint", "."]);
@@ -117,7 +118,7 @@ fn a_plugin_that_cannot_be_loaded_is_reported_once_and_tried_once() {
     assert!(shown.contains("incomplete"), "{shown}");
     assert!(shown.contains("rubocop-no-such-plugin"), "{shown}");
     assert!(
-        tries() - before <= cores.max(4),
+        tries() - before <= most,
         "loaded {} times",
         tries() - before
     );

@@ -11,13 +11,29 @@ use super::vet_output::{self, Missing, Placed, place};
 use crate::diagnostic::Severity;
 
 pub(super) struct Module<'a> {
-    pub(super) go: &'a Path,
+    go: &'a Path,
     pub(super) dir: &'a Path,
     pub(super) online: bool,
     pub(super) outside_workspace: AtomicBool,
 }
 
-impl Module<'_> {
+pub(super) fn stay_offline(command: &mut Command) {
+    _ = command
+        .env("GOPROXY", "off")
+        .env("GONOPROXY", "none")
+        .env("GOTOOLCHAIN", "local");
+}
+
+impl<'a> Module<'a> {
+    pub(super) const fn new(go: &'a Path, dir: &'a Path, online: bool) -> Self {
+        Self {
+            go,
+            dir,
+            online,
+            outside_workspace: AtomicBool::new(false),
+        }
+    }
+
     pub(super) fn run(&self, args: &[&str]) -> Result<Output> {
         self.run_with(&[], args)
     }
@@ -49,7 +65,7 @@ impl Module<'_> {
             _ = command.env("GOWORK", "off");
         }
         if !self.online {
-            _ = command.env("GOPROXY", "off").env("GOTOOLCHAIN", "local");
+            stay_offline(&mut command);
         }
         command
     }
@@ -237,6 +253,27 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
             vetted.add(root, module.dir, said);
         }
     }
+    let without = packages.with_unloadable_tests();
+    let mut checked = HashSet::new();
+    if !without.names.is_empty() {
+        let hidden = without.tests.keys().map(|test| (test, "")).collect();
+        let replaced: BTreeMap<&str, BTreeMap<&PathBuf, &str>> =
+            BTreeMap::from([("Replace", hidden)]);
+        let overlay = tempfile::NamedTempFile::new()?;
+        serde_json::to_writer(&overlay, &replaced)?;
+        let overlay = overlay.path().to_string_lossy();
+        for names in without.names.chunks(PACKAGES_PER_RUN) {
+            let output = module.run(&[&["vet", "-json", "-overlay", &*overlay], names].concat())?;
+            let mut said = read(&output);
+            broken.append(&mut said.broken);
+            if output.status.success() || said.reached_packages {
+                checked.extend(names.iter().filter_map(|name| packages.folder(name)));
+            }
+            vetted.add(root, module.dir, said);
+        }
+    }
+    vetted.left.retain(|folder, _| !checked.contains(&**folder));
+    vetted.left.extend(without.tests);
     vetted.left.extend(packages.behind(&broken));
     Ok(vetted)
 }
