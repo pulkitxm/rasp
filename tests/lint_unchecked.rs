@@ -1114,7 +1114,18 @@ fn crates_behind_one_that_does_not_build_are_named_next_to_the_findings() {
     ]);
     let report = project.lint(&[]);
     assert_eq!(report.rules, ["a/src/lib.rs:2 clippy/eq_op"]);
-    assert_eq!(report.unchecked(), ["b", "c"], "{:?}", report.failed);
+    assert_eq!(
+        report.unchecked(),
+        ["b", "c", "native"],
+        "{:?}",
+        report.failed
+    );
+    for failure in &report.failed {
+        assert!(
+            failure.contains("build command for `native v0.1.0"),
+            "{failure}"
+        );
+    }
 }
 
 #[test]
@@ -1137,7 +1148,8 @@ fn a_crate_with_only_findings_leaves_nothing_unchecked() {
     files[1].1 = EQUAL.replace("v == v", "gone");
     let report = lint(&files);
     assert_eq!(report.rules, ["src/lib.rs:2 rustc/E0425"]);
-    assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(1));
 }
 
 #[test]
@@ -1238,7 +1250,8 @@ fn a_file_is_checked_when_only_another_file_of_its_crate_has_a_finding() {
         ("tests/it.rs", ""),
     ]);
     let report = project.lint_paths(&["src/lost.rs"], &[]);
-    assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
+    let wanted = "clippy did not check it: src/lost.rs";
+    assert!(report.stderr.contains(wanted), "{}", report.stderr);
     let report = project.lint_paths(
         &["src/a.rs", "fix"],
         &[
@@ -2285,12 +2298,12 @@ fn a_rust_file_that_no_target_reads_is_told_beside_a_crate_that_does_not_build()
         ),
         ("b/src/lib.rs", String::new()),
     ]);
-    for paths in [&["."][..], &["a/src/none.rs"]] {
+    for (paths, code) in [(&["."][..], 1), (&["a/src/none.rs"], 0)] {
         let report = project.lint_paths(paths, &[]);
         let wanted =
             "in no target that cargo could build here, so clippy did not check it: a/src/none.rs";
         assert!(report.stderr.contains(wanted), "{}", report.stderr);
-        assert_ne!(report.code, Some(0));
+        assert_eq!(report.code, Some(code));
     }
 }
 
@@ -2553,11 +2566,7 @@ fn denied_rust_lints_that_take_several_passes_are_fixed() {
         ]);
         let report = project.lint_paths(&["--fix", "."], &[]);
         let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
-        let wanted = if rest.is_empty() {
-            before.replace("return x == true;", "x")
-        } else {
-            before
-        };
+        let wanted = before.replace("return x == true;", "x");
         assert_eq!(left, wanted, "{}", report.stderr);
         assert_eq!(report.code, Some(exit), "{}", report.stderr);
     }
