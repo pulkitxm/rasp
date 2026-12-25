@@ -3755,9 +3755,11 @@ fn format_stdin(
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = crate::canonical::named(path)?;
     let rel = engine::relative(root, &absolute);
-    let written = crate::canonical::as_written(root, path)?;
+    let written = engine::without_parents(&crate::canonical::as_written(root, path)?);
     let ignored = is_left_out(resolver, root, &absolute, &bytes)?
-        || (written != absolute && is_left_out(resolver, root, &written, &bytes)?);
+        || (written != absolute
+            && (is_left_out(resolver, root, &written, &bytes)?
+                || tools::ruby::excludes_link(root, &written)));
     if let Some(reason) = fmt::not_text(&rel, &bytes) {
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;

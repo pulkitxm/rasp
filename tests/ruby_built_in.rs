@@ -765,11 +765,21 @@ fn a_missing_gem_leaves_its_files_alone_and_fails() {
         assert_eq!(project.read("a/a.rb"), UGLY);
     }
 
+    let output = project.rasp(&JSON);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["filesChecked"], 1, "{report}");
+
     project.write("rasp.toml", ALLOW);
     let output = project.rasp(&["lint", "."]);
     let text = shown(&output);
     assert!(output.status.success(), "{text}");
     assert!(text.contains("left alone"), "{text}");
+    let output = project.rasp(&JSON);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["filesChecked"], 1, "{report}");
+    assert_eq!(report["skipped"][0]["path"], "a/a.rb", "{report}");
+    let strict = project.rasp(&["lint", "--strict", "."]);
+    assert_eq!(strict.status.code(), Some(2), "{}", shown(&strict));
     let output = project.rasp(&["fmt", "."]);
     let text = shown(&output);
     assert!(output.status.success(), "{text}");

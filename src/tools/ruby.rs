@@ -74,9 +74,13 @@ const NAMES: &[&str] = &[
     "rakefile",
 ];
 
+fn is_russian_document(name: &str) -> bool {
+    name.starts_with(char::is_uppercase) && name.ends_with(".ru")
+}
+
 pub(crate) fn is_ruby(name: &str) -> bool {
     name.rsplit_once('.')
-        .is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
+        .is_some_and(|(_, ext)| EXTENSIONS.contains(&ext) && !is_russian_document(name))
         || NAMES.contains(&name)
         || name.ends_with("Fastfile")
 }
@@ -401,7 +405,8 @@ impl Configs {
             let reason = reason.strip_prefix(&format!("{file}: ")).unwrap_or(&reason);
             let hint = path.parent().and_then(rubocop::bundle_hint);
             let hint = hint.map_or_default(|hint| format!(" ({hint})"));
-            ConfigError::new(PathBuf::from(&file), format!("{reason}{hint}"))
+            let (first, rest) = reason.split_at(reason.find('\n').unwrap_or(reason.len()));
+            ConfigError::new(PathBuf::from(&file), format!("{first}{hint}{rest}"))
         });
         let is_standard = store
             .config_path(path)
@@ -1096,6 +1101,7 @@ struct Split {
     partial: Vec<(PathBuf, Arc<Config>)>,
     installed: Vec<(PathBuf, Chosen<Arc<Config>>)>,
     refused: Vec<ConfigError>,
+    unchecked: Vec<PathBuf>,
     left: BTreeMap<PathBuf, (String, Vec<PathBuf>)>,
 }
 
@@ -1129,6 +1135,7 @@ fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
         partial: Vec::new(),
         installed: Vec::new(),
         refused: Vec::new(),
+        unchecked: Vec::new(),
         left: BTreeMap::new(),
     };
     for (file, engine) in engines {
@@ -1137,7 +1144,7 @@ fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
                 if config.is_standard() && is_file_skipped(&config, file) => {}
             Ok(Engine::Partial(config, error)) => {
                 split.partial.push((file.clone(), config));
-                split.refuse(error);
+                split.refuse(file, error);
             }
             Ok(Engine::BuiltIn(config))
                 if config.is_standard() && is_file_skipped(&config, file) => {}
@@ -1150,14 +1157,15 @@ fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
                     .1
                     .push(file.clone());
             }
-            Err(error) => split.refuse(error),
+            Err(error) => split.refuse(file, error),
         }
     }
     split
 }
 
 impl Split {
-    fn refuse(&mut self, error: ConfigError) {
+    fn refuse(&mut self, file: &Path, error: ConfigError) {
+        self.unchecked.push(file.to_path_buf());
         if !self.refused.iter().any(|known| known.path == error.path) {
             self.refused.push(error);
         }
@@ -1179,7 +1187,7 @@ impl Split {
         for (file, fallback) in std::mem::take(&mut self.installed) {
             match fallback {
                 Ok(config) => self.installed.push((file, Ok(config))),
-                Err(refused) => self.refuse(refused),
+                Err(refused) => self.refuse(&file, refused),
             }
         }
         if self.installed.is_empty() {
@@ -1201,7 +1209,7 @@ impl Split {
                 continue;
             };
             let checked = if let Some(shortfall) = configs.shortfall(&file, &config) {
-                self.refuse(with_failure(&shortfall, &error));
+                self.refuse(&file, with_failure(&shortfall, &error));
                 &mut self.partial
             } else {
                 note_fallback(&error);
@@ -1294,11 +1302,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
     match split.run_installed(&configs, |files| rubocop::lint(root, files)) {
         Ok(found) => linted.found = found.unwrap_or_default(),
         Err(error) if split.refused.is_empty() => return Err(error),
-        Err(error) => linted.failed.push(FileFailure {
-            tool: "rubocop",
-            path: ".".to_owned(),
-            reason: format!("{error:#}"),
-        }),
+        Err(error) => {
+            let files = split.installed_files().into_iter();
+            linted
+                .unlinted
+                .extend(files.map(|file| crate::engine::relative(root, &file)));
+            linted.failed.push(FileFailure {
+                tool: "rubocop",
+                path: ".".to_owned(),
+                reason: format!("{error:#}"),
+            });
+        }
     }
     let results: Vec<_> = crate::fmt::on_large_stacks(|| {
         split
@@ -1314,6 +1328,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
             .collect()
     })?;
     linted.refused = split.refused;
+    let unchecked = split.unchecked.iter();
+    linted
+        .unlinted
+        .extend(unchecked.map(|file| crate::engine::relative(root, file)));
     for (config, (reason, files)) in split.left {
         let path = crate::engine::relative(root, &config);
         linted.skipped.extend(files.iter().map(|file| {
@@ -1349,6 +1367,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
             }
             Err(error) => match error.downcast::<ConfigError>() {
                 Ok(config) => {
+                    linted.unlinted.push(path.clone());
                     if !linted.refused.iter().any(|known| known.path == config.path) {
                         linted.refused.push(config);
                     }

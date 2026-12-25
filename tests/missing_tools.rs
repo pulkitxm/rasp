@@ -973,17 +973,13 @@ fn an_editorconfig_that_cannot_be_read_turns_nothing_off() {
 
 #[test]
 fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
-    for (family, rule, file) in [("ktlint", "ktlint/standard/indent", "a.kt")] {
-        let config = format!(
-            "[rules]\n{family} = \"off\"\n\"{rule}\" = \"warn\"\n\n[[overrides]]\nfiles = [\"{file}\"]\nrules = {{ \"{rule}\" = \"off\" }}\n"
-        );
-        let project = Bare::new(&[(file, "a = 1\n"), ("rasp.toml", &config)]);
-        let ran = project.rasp(&["lint"]);
-        assert_eq!(ran.code, Some(0), "{}", ran.both());
-        project.write(&format!("b{file}"), "a = 1\n");
-        let ran = project.rasp(&["lint"]);
-        assert_eq!(ran.code, Some(2), "{}", ran.both());
-    }
+    let config = "[rules]\nktlint = \"off\"\n\"ktlint/standard/indent\" = \"warn\"\n\n[[overrides]]\nfiles = [\"a.kt\"]\nrules = { \"ktlint/standard/indent\" = \"off\" }\n";
+    let project = Bare::new(&[("a.kt", "a = 1\n"), ("rasp.toml", config)]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    project.write("ba.kt", "a = 1\n");
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
 }
 
 #[cfg(target_os = "linux")]
@@ -1336,7 +1332,7 @@ fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
 fn a_file_the_formatter_could_not_read_is_named_for_what_it_holds() {
     let project = Bare::new(&[
         ("bin.rs", "\0\u{1}"),
-        ("README.ru", "text\n"),
+        ("README.ru", "Привет,  мир (это не Ruby\n"),
         ("good.json", "{}\n"),
     ]);
     std::fs::write(project.root.join("latin.dart"), b"\xff\xfex = 1\n").unwrap();
@@ -1352,7 +1348,7 @@ fn a_file_the_formatter_could_not_read_is_named_for_what_it_holds() {
 
 const LEFT_OUT: &str = "AllCops:\n  Exclude:\n";
 
-fn assert_ruby(project: &Bare, dir: &str, file: &str, is_checked: bool) {
+fn assert_ruby(project: &Bare, dir: &str, file: &str, is_linted: bool, is_formatted: bool) {
     let run = |command: &[&str]| {
         Ran::new(
             &project
@@ -1365,7 +1361,7 @@ fn assert_ruby(project: &Bare, dir: &str, file: &str, is_checked: bool) {
     let ran = run(&["lint"]);
     assert_eq!(
         ran.both().contains("Layout/SpaceAroundOperators"),
-        is_checked,
+        is_linted,
         "lint {dir}/{file}: {}",
         ran.both()
     );
@@ -1373,7 +1369,7 @@ fn assert_ruby(project: &Bare, dir: &str, file: &str, is_checked: bool) {
     let ran = run(&["fmt", "--check"]);
     assert_eq!(
         ran.code,
-        Some(i32::from(is_checked)),
+        Some(i32::from(is_formatted)),
         "fmt {dir}/{file}: {}",
         ran.both()
     );
@@ -1381,13 +1377,14 @@ fn assert_ruby(project: &Bare, dir: &str, file: &str, is_checked: bool) {
 
 #[test]
 fn ruby_needs_no_program_and_leaves_out_what_its_config_names() {
-    for (config, setting, file, is_checked) in [
-        ("README.txt", "a\n".to_owned(), "a.rb", true),
-        ("README.txt", "a\n".to_owned(), "tmp/a.rb", false),
+    for (config, setting, file, is_linted, is_formatted) in [
+        ("README.txt", "a\n".to_owned(), "a.rb", true, true),
+        ("README.txt", "a\n".to_owned(), "tmp/a.rb", false, true),
         (
             ".rubocop.yml",
             "AllCops:\n  NewCops: enable\n".to_owned(),
             "tmp/a.rb",
+            false,
             false,
         ),
         (
@@ -1395,11 +1392,13 @@ fn ruby_needs_no_program_and_leaves_out_what_its_config_names() {
             format!("{LEFT_OUT}    - gen/**/*\n    - !ruby/regexp /old/\n"),
             "gen/b.rb",
             false,
+            false,
         ),
         (
             ".rubocop.yml",
             format!("{LEFT_OUT}    - db/**\n"),
             "db/migrate/x.rb",
+            true,
             true,
         ),
         (
@@ -1407,11 +1406,13 @@ fn ruby_needs_no_program_and_leaves_out_what_its_config_names() {
             "A: &b\n  Exclude: []\nAllCops:\n  <<: *b\n".to_owned(),
             "tmp/x.rb",
             true,
+            true,
         ),
         (
             ".rubocop.yml",
             format!("{LEFT_OUT}    - \"one/**\"\n"),
             "one/deep/a.rb",
+            true,
             true,
         ),
         (
@@ -1419,10 +1420,11 @@ fn ruby_needs_no_program_and_leaves_out_what_its_config_names() {
             format!("{LEFT_OUT}    - \"two.rb/**/*\"\n"),
             "two.rb",
             true,
+            true,
         ),
     ] {
         let project = Bare::new(&[(config, &setting), (file, "x=1\n")]);
-        assert_ruby(&project, "", file, is_checked);
+        assert_ruby(&project, "", file, is_linted, is_formatted);
     }
 }
 
@@ -1440,6 +1442,6 @@ fn ruby_is_left_out_only_by_the_config_that_applies() {
         ("app/Gemfile", ""),
         ("app/x.rb", "x=1\n"),
     ]);
-    assert_ruby(&project, "vendor/app", "a.rb", true);
-    assert_ruby(&project, "app", "x.rb", true);
+    assert_ruby(&project, "vendor/app", "a.rb", true, true);
+    assert_ruby(&project, "app", "x.rb", true, false);
 }

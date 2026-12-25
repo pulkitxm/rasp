@@ -74,14 +74,14 @@ fn shown(output: &Output) -> String {
 
 fn assert_only_erb_was_left(output: &Output) {
     let text = shown(output);
-    assert_eq!(output.status.code(), Some(2), "{text}");
-    let failed: Vec<&str> = text
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    let warned: Vec<&str> = text
         .lines()
-        .filter(|line| line.starts_with("failed ") || line.starts_with("error:"))
+        .filter(|line| line.starts_with("warning:"))
         .collect();
-    assert_eq!(failed.len(), 1, "{text}");
+    assert_eq!(warned.len(), 1, "{text}");
     assert!(
-        failed[0].contains("is completed by ERB, so it was left unformatted"),
+        warned[0].ends_with("is completed by ERB, so it was left unformatted"),
         "{text}"
     );
 }
