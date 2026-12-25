@@ -1822,14 +1822,16 @@ fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
         file.to_str().is_some()
             || takes_a_name(file)
                 .filter(|linter| {
-                    !matches!(
-                        linter,
-                        Linter::Java
-                            | Linter::Ktlint
-                            | Linter::Tflint
-                            | Linter::Buf
-                            | Linter::Rubocop
-                    )
+                    !linter.is_built_in()
+                        && !matches!(
+                            linter,
+                            Linter::Java
+                                | Linter::Ktlint
+                                | Linter::Tflint
+                                | Linter::Buf
+                                | Linter::Swiftlint
+                                | Linter::Rubocop
+                        )
                 })
                 .is_none_or(|linter| readable(root, file, linter.tool()))
     });

@@ -34,7 +34,7 @@ pub fn prepare_for_a_memory_limit() {
     use std::os::unix::process::CommandExt;
 
     const FEW_HEAPS: [(&str, &str); 2] =
-        [("MALLOC_ARENA_MAX", "2"), ("MIMALLOC_ARENA_RESERVE", "0")];
+        [("MALLOC_ARENA_MAX", "1"), ("MIMALLOC_ARENA_RESERVE", "0")];
     let unset: Vec<_> = FEW_HEAPS
         .into_iter()
         .filter(|(name, _)| std::env::var_os(name).is_none())
