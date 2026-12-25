@@ -46,11 +46,15 @@ fn check(root: &Path, paths: &[&str]) -> String {
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
-    format!(
+    let text = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    )
+    );
+    text.lines()
+        .filter(|line| !line.starts_with("Left out "))
+        .map(|line| format!("{line}\n"))
+        .collect()
 }
 
 #[test]

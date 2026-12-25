@@ -918,17 +918,14 @@ fn a_correct_header_gets_no_compile_error_from_its_neighbours() {
             [("own.h", "clang-tidy/bugprone-sizeof-expression")],
             "{value}"
         );
-        let failed: Vec<&str> = value["failed"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|f| f["message"].as_str().unwrap())
-            .collect();
-        assert_eq!(failed.len(), 1, "{value}");
+        assert_eq!(value["failed"].as_array().unwrap().len(), 0, "{value}");
+        let skipped = value["skipped"].as_array().unwrap();
+        assert_eq!(skipped.len(), 1, "{value}");
+        assert_eq!(skipped[0]["path"], "table.h++", "{value}");
+        let reason = skipped[0]["reason"].as_str().unwrap();
         assert!(
-            failed[0].contains("table.h++")
-                && failed[0].contains("without the file that includes it"),
-            "{failed:?}"
+            reason.contains("without the file that includes it"),
+            "{reason}"
         );
     }
 }
@@ -962,13 +959,12 @@ fn a_broken_header_keeps_the_errors_of_its_own_language() {
             .map(|d| (d["path"].as_str().unwrap(), d["line"].as_u64().unwrap()))
             .collect();
         assert_eq!(found, [("bar.h", 3), ("bar.h", 4)], "{value}");
-        let failed = value["failed"].as_array().unwrap();
-        assert_eq!(failed.len(), 1, "{value}");
-        let message = failed[0]["message"].as_str().unwrap();
-        assert!(
-            message.contains("part.h++") && message.contains("'Missing'"),
-            "{message}"
-        );
+        assert_eq!(value["failed"].as_array().unwrap().len(), 0, "{value}");
+        let skipped = value["skipped"].as_array().unwrap();
+        assert_eq!(skipped.len(), 1, "{value}");
+        assert_eq!(skipped[0]["path"], "part.h++", "{value}");
+        let reason = skipped[0]["reason"].as_str().unwrap();
+        assert!(reason.contains("'Missing'"), "{reason}");
     }
 }
 
@@ -1009,8 +1005,8 @@ fn a_part_that_does_not_compile_alone_is_checked_once() {
     let cold = runs();
     assert!(cold > 0, "{first}");
     let second = lint_json(&root, &fake, true);
-    assert_eq!(second["failed"], first["failed"]);
-    assert_eq!(second["failed"].as_array().unwrap().len(), 1, "{second}");
+    assert_eq!(second["skipped"], first["skipped"]);
+    assert_eq!(second["skipped"].as_array().unwrap().len(), 1, "{second}");
     assert_eq!(runs(), cold, "the second run started clang-tidy again");
 }
 
