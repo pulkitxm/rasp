@@ -335,6 +335,16 @@ class CompareTest(unittest.TestCase):
             failures,
         )
 
+    def test_a_build_without_a_report_fails_even_when_the_last_release_has_none(self):
+        empty = {command: collections.Counter() for command in gate.COMPARED}
+        neither = {**empty, "lint": None}
+        with mock.patch.object(gate, "collect", side_effect=[neither, neither]):
+            failures = gate.compare("any", "old", "new")
+        self.assertEqual(
+            [(row["class"], row["detail"]) for row in failures],
+            [("gate error", gate.NO_BASELINE), ("lost finding", gate.UNREADABLE)],
+        )
+
     def test_a_last_release_without_a_report_is_a_failure(self):
         empty = {command: collections.Counter() for command in gate.COMPARED}
         with mock.patch.object(
@@ -405,5 +415,12 @@ class RunTest(unittest.TestCase):
         unlike = dict.fromkeys(("count", "files", "issue", "reason"))
         keys = [json.dumps({**entry, **unlike}) for entry in known]
         self.assertEqual(len(set(keys)), len(keys))
+        lost = [
+            (repo, entry["command"], entry.get("rule"))
+            for entry in known
+            if entry["class"] == "lost finding"
+            for repo in entry.get("repos", [entry.get("repo")])
+        ]
+        self.assertEqual(len(set(lost)), len(lost))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))

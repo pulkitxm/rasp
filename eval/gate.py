@@ -92,7 +92,6 @@ def compare(path, baseline, candidate):
             failures.append(
                 {"class": "gate error", "command": command, "detail": NO_BASELINE}
             )
-            continue
         if after[command] is None:
             failures.append(
                 {
@@ -101,6 +100,7 @@ def compare(path, baseline, candidate):
                     "detail": UNREADABLE,
                 }
             )
+        if before[command] is None or after[command] is None:
             continue
         for rule, lost in lost_findings(before[command], after[command]).items():
             failures.append(
