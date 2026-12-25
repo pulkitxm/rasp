@@ -1,44 +1,39 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::style::plural;
 
 const SHOWN: usize = 3;
 
-const RUFF_LEAVES_OUT: [&str; 24] = [
-    ".bzr",
-    ".direnv",
-    ".eggs",
-    ".git-rewrite",
-    ".hg",
-    ".ipynb_checkpoints",
-    ".mypy_cache",
-    ".nox",
-    ".pants.d",
-    ".pyenv",
-    ".pytest_cache",
-    ".pytype",
-    ".ruff_cache",
-    ".svn",
-    ".tox",
-    ".venv",
-    ".vscode",
-    "__pypackages__",
-    "_build",
-    "buck-out",
-    "dist",
-    "node_modules",
-    "site-packages",
-    "venv",
-];
-
 static FOLDERS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-static READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static READ: Mutex<Read> = Mutex::new(Read {
+    folders: BTreeSet::new(),
+    unresolved: Vec::new(),
+});
 static NAMED_READ: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 static PYTHON: Mutex<BTreeMap<PathBuf, BTreeSet<PathBuf>>> = Mutex::new(BTreeMap::new());
 static OF_LINT: Mutex<Option<BTreeSet<PathBuf>>> = Mutex::new(None);
+
+#[derive(Default)]
+struct Read {
+    folders: BTreeSet<PathBuf>,
+    unresolved: Vec<PathBuf>,
+}
+
+impl Read {
+    fn folders(&mut self) -> &mut BTreeSet<PathBuf> {
+        let unresolved = std::mem::take(&mut self.unresolved);
+        self.folders
+            .extend(unresolved.iter().map(|folder| canonical(folder)));
+        &mut self.folders
+    }
+}
+
+fn read() -> MutexGuard<'static, Read> {
+    READ.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub(crate) fn add(folder: &Path) {
     if folder.file_name().is_some_and(|name| name != ".git") {
@@ -87,7 +82,7 @@ pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
             folders.push(plain(folder));
         }
     }
-    insert(&READ, folders);
+    read().folders.extend(folders);
     insert_named(own);
 }
 
@@ -122,23 +117,51 @@ pub(crate) fn was_read(file: &Path) -> bool {
 
 pub(crate) fn holds_read(folder: &Path) -> bool {
     let folder = dunce::simplified(folder);
-    READ.lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    read()
+        .folders()
         .range(folder.to_path_buf()..)
         .next()
         .is_some_and(|next| next.starts_with(folder))
 }
 
 pub(crate) fn linted_by_ruff() {
-    let real = |place: PathBuf| canonical(&place);
     let [folders, files] = crate::python::places_read();
-    insert(&READ, folders.into_iter().map(real));
-    insert_named(files.into_iter().map(real));
+    read().unresolved.extend(folders);
+    insert_named(files.iter().map(|file| canonical(file)));
+}
+
+const fn is_left_out_name(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b".bzr"
+            | b".direnv"
+            | b".eggs"
+            | b".git-rewrite"
+            | b".hg"
+            | b".ipynb_checkpoints"
+            | b".mypy_cache"
+            | b".nox"
+            | b".pants.d"
+            | b".pyenv"
+            | b".pytest_cache"
+            | b".pytype"
+            | b".ruff_cache"
+            | b".svn"
+            | b".tox"
+            | b".venv"
+            | b".vscode"
+            | b"__pypackages__"
+            | b"_build"
+            | b"buck-out"
+            | b"dist"
+            | b"node_modules"
+            | b"site-packages"
+            | b"venv"
+    )
 }
 
 fn is_left_out_by_ruff(name: Option<&OsStr>) -> bool {
-    name.and_then(OsStr::to_str)
-        .is_some_and(|name| RUFF_LEAVES_OUT.contains(&name))
+    name.is_some_and(|name| is_left_out_name(name.as_encoded_bytes()))
 }
 
 pub(crate) fn is_hidden_from_ruff(folder: &Path) -> bool {
@@ -147,16 +170,48 @@ pub(crate) fn is_hidden_from_ruff(folder: &Path) -> bool {
         || (folder.file_name().is_some_and(is_hidden) && is_left_out_by_ruff(folder.file_name()))
 }
 
-pub(crate) fn is_below_a_left_out_name(file: &Path) -> bool {
-    file.parent()
-        .is_some_and(|parent| parent.iter().any(|name| is_left_out_by_ruff(Some(name))))
+fn is_separator(byte: u8) -> bool {
+    std::path::is_separator(char::from(byte))
+}
+
+#[derive(Default)]
+pub(crate) struct LastFolder {
+    path: PathBuf,
+    is_left_out: bool,
+}
+
+impl LastFolder {
+    pub(crate) fn is_below_a_left_out_name(&mut self, file: &Path) -> bool {
+        if !self.holds(file) {
+            let Some(parent) = file.parent() else {
+                return false;
+            };
+            self.is_left_out = parent
+                .as_os_str()
+                .as_encoded_bytes()
+                .split(|byte| is_separator(*byte))
+                .any(is_left_out_name);
+            parent.clone_into(&mut self.path);
+        }
+        self.is_left_out
+    }
+
+    fn holds(&self, file: &Path) -> bool {
+        file.as_os_str()
+            .as_encoded_bytes()
+            .strip_prefix(self.path.as_os_str().as_encoded_bytes())
+            .and_then(<[u8]>::split_first)
+            .is_some_and(|(first, name)| {
+                is_separator(*first) && !name.iter().copied().any(is_separator)
+            })
+    }
 }
 
 pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
     let Some(parent) = file.parent() else {
         return;
     };
-    if !is_below_a_left_out_name(file) || targets.contains(file) {
+    if targets.contains(file) {
         return;
     }
     let folder = parent
@@ -203,12 +258,11 @@ pub(crate) fn start_afresh() {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clear();
-    for folders in [&FOLDERS, &READ] {
-        folders
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-    }
+    FOLDERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    *read() = Read::default();
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -234,14 +288,14 @@ impl State {
             return state;
         }
         Self {
-            read: copy(&READ),
+            read: read().folders().clone(),
             ..state
         }
     }
 
     pub(crate) fn restore(self) {
         insert(&FOLDERS, self.folders);
-        insert(&READ, self.read);
+        read().folders.extend(self.read);
         *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = self.of_lint;
         PYTHON
             .lock()
@@ -302,9 +356,7 @@ fn parts(root: &Path) -> BTreeMap<String, Part> {
 }
 
 fn holds_a_file_read(folder: &Path) -> bool {
-    READ.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .contains(dunce::simplified(folder))
+    read().folders().contains(dunce::simplified(folder))
 }
 
 fn beside_the_python_read(folder: &Path) -> (Option<Part>, BTreeSet<PathBuf>) {
@@ -425,7 +477,36 @@ fn describe(folders: &[String]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::describe;
+    use std::path::Path;
+
+    use super::{LastFolder, describe};
+
+    #[test]
+    fn the_last_folder_answers_for_its_own_files_only() {
+        let mut last = LastFolder::default();
+        for (file, wanted) in [
+            ("/p/a.py", false),
+            ("/p/venv/a.py", true),
+            ("/p/venv/b.py", true),
+            ("/p/venv/lib/deep/a.py", true),
+            ("/p/venv.py", false),
+            ("/p/venv2/a.py", false),
+            ("/p/my.dist/a.py", false),
+            ("/p/dist/a.py", true),
+            ("/p/distant/a.py", false),
+            ("/p/a.py", false),
+            ("/a.py", false),
+            ("a.py", false),
+            ("dist/a.py", true),
+            ("dist", false),
+        ] {
+            assert_eq!(
+                last.is_below_a_left_out_name(Path::new(file)),
+                wanted,
+                "{file}"
+            );
+        }
+    }
 
     #[test]
     fn the_line_names_three_folders_and_counts_the_rest() {

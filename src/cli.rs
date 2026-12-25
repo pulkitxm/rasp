@@ -1674,6 +1674,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let survey = setup.survey(&targets);
     let found = survey.files_within_reach().map(Path::to_path_buf);
     let mut installed = BTreeSet::new();
+    let mut last_folder = crate::left_out::LastFolder::default();
     let mut folders = homes::Folders::below(&setup.root);
     let mut nested = python::may_list_ignored(&setup.cwd, &setup.home.config, &setup.extras.rest)
         || targets.iter().any(|target| folders.may_differ_for(target))
@@ -1700,7 +1701,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         let linted = tools::linter(&path).is_some();
         let lintable = linted || (scripts && oxlint::is_lintable(&path));
         if python::is_python(&path)
-            && crate::left_out::is_below_a_left_out_name(&path)
+            && last_folder.is_below_a_left_out_name(&path)
             && only.as_ref().is_none_or(|only| {
                 only.contains(&canonical.path(&path).unwrap_or_else(|_| path.clone()))
             })
