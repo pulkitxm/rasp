@@ -68,6 +68,7 @@ fn closing_operator<'t, 'a>(
     f: &JsFormatter<'_, '_>,
 ) -> Option<&'t BinaryExpression<'a>> {
     let mut open = 1;
+    let mut steps = MAX_STEPS;
     let mut node = less_than.span;
     let mut parent = *less_than.parent();
     loop {
@@ -75,7 +76,7 @@ fn closing_operator<'t, 'a>(
             AstNodes::BinaryExpression(binary)
                 if binary.operator == BinaryOperator::LessThan && binary.left.span() == node =>
             {
-                open = match scan_forward(&binary.inner().right, open + 1) {
+                open = match scan_forward(&binary.inner().right, open + 1, &mut steps) {
                     ControlFlow::Continue(open) => open,
                     ControlFlow::Break(found) => return found,
                 };
@@ -85,9 +86,10 @@ fn closing_operator<'t, 'a>(
             }
             AstNodes::BinaryExpression(binary) => binary.right.span(),
             AstNodes::LogicalExpression(logical) => logical.right.span(),
+            AstNodes::AssignmentExpression(assignment) => assignment.right.span(),
             AstNodes::ConditionalExpression(conditional) => conditional.alternate.span(),
             AstNodes::ArrowFunctionExpression(arrow) => arrow.body.span(),
-            AstNodes::YieldExpression(r#yield) => r#yield.span,
+            AstNodes::YieldExpression(r#yield) => r#yield.argument.as_ref()?.span(),
             _ => break,
         };
         if last.end != node.end || parent.needs_parentheses(f) {
@@ -99,7 +101,7 @@ fn closing_operator<'t, 'a>(
 
     let items = Items::of(&parent)?;
     let index = items.index_of(node.start)? + 1;
-    items.scan_forward(index, open).break_value()?
+    items.scan_forward(index, open, &mut steps).break_value()?
 }
 
 /// Reads `expression` behind `open` open type argument lists.
@@ -109,23 +111,37 @@ fn closing_operator<'t, 'a>(
 fn scan_forward<'t, 'a>(
     mut expression: &'t Expression<'a>,
     mut open: usize,
+    steps: &mut usize,
 ) -> ControlFlow<Option<&'t BinaryExpression<'a>>, usize> {
     // Whether the end of `expression` is the end of the item
     let mut is_whole = true;
     loop {
-        if open > MAX_OPEN {
+        if *steps == 0 {
             return ControlFlow::Break(None);
         }
+        *steps -= 1;
         expression = match expression {
             Expression::BinaryExpression(binary) => match binary.operator {
                 BinaryOperator::LessThan => {
-                    open = scan_forward(&binary.left, open)? + 1;
+                    open = scan_forward(&binary.left, open, steps)? + 1;
                     &binary.right
                 }
-                BinaryOperator::BitwiseOR | BinaryOperator::BitwiseAnd => {
+                operator if is_type_operator(operator) => {
+                    // A loop, as the chain can be long
+                    let mut first = &binary.left;
+                    let mut others = vec![&binary.right];
+                    while let Expression::BinaryExpression(binary) = first
+                        && is_type_operator(binary.operator)
+                        && others.len() < MAX_STEPS
+                    {
+                        first = &binary.left;
+                        others.push(&binary.right);
+                    }
                     // A comparison has parentheses here, so what it opens ends with it
-                    scan_forward(&binary.left, open)?;
-                    scan_forward(&binary.right, open)?;
+                    scan_forward(first, open, steps)?;
+                    for operand in others.into_iter().rev() {
+                        scan_forward(operand, open, steps)?;
+                    }
                     break;
                 }
                 operator if closing_count(operator) > 0 && is_operand_type(&binary.left) => {
@@ -154,7 +170,7 @@ fn scan_forward<'t, 'a>(
                 }
             }
             Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::LogicalNot => {
-                scan_forward(&unary.argument, open)?;
+                scan_forward(&unary.argument, open, steps)?;
                 break;
             }
             Expression::ArrayExpression(array) => {
@@ -162,13 +178,13 @@ fn scan_forward<'t, 'a>(
                     if let Some(item) = element.as_expression()
                         && !is_call(item)
                     {
-                        scan_forward(item, open)?;
+                        scan_forward(item, open, steps)?;
                     }
                 }
                 break;
             }
             Expression::SequenceExpression(sequence) => {
-                Items::Expressions(&sequence.expressions).scan_forward(0, open)?;
+                Items::Expressions(&sequence.expressions).scan_forward(0, open, steps)?;
                 break;
             }
             Expression::ObjectExpression(object) => {
@@ -177,7 +193,7 @@ fn scan_forward<'t, 'a>(
                         return ControlFlow::Break(None);
                     };
                     if !is_call(&property.value) {
-                        scan_forward(&property.value, open)?;
+                        scan_forward(&property.value, open, steps)?;
                     }
                 }
                 break;
@@ -321,30 +337,49 @@ fn has_fitting_token_behind(
     greater_than: &AstNode<'_, '_, BinaryExpression<'_>>,
     f: &JsFormatter<'_, '_>,
 ) -> bool {
-    let mut expression = &greater_than.inner().right;
+    let right = &greater_than.inner().right;
     let greater_than = AstNodes::BinaryExpression(greater_than);
-    if AstNode::new(expression, greater_than).as_kind().as_ast_nodes().needs_parentheses(f) {
+    if AstNode::new(right, greater_than).as_kind().as_ast_nodes().needs_parentheses(f) {
         return true;
     }
     // Only one parent at a time, as a chain of members can be long.
     // `greater_than` stands for the ones above it, none of them starts further to the left.
-    while let Some(LeftSide::Expression(left)) = LeftSide::Expression(expression).left() {
-        let node = AstNode::new(expression, greater_than);
-        let kind = node.as_kind();
+    let mut first = LeftSide::Expression(right);
+    while let Some(left) = first.left() {
+        let kind = match first {
+            LeftSide::Expression(expression) => AstNode::new(expression, greater_than).as_kind(),
+            LeftSide::SimpleAssignmentTarget(target) => {
+                AstNode::new(target, greater_than).as_kind()
+            }
+            // An assignment has parentheses
+            LeftSide::AssignmentTarget(_) => return true,
+        };
         let parent = kind.as_ast_nodes();
-        let needs_parentheses = if let AstNodes::ChainExpression(chain) = parent {
-            let element = chain.expression();
-            let kind = element.as_kind();
-            AstNode::new(left, kind.as_ast_nodes()).as_kind().as_ast_nodes().needs_parentheses(f)
-        } else {
-            AstNode::new(left, parent).as_kind().as_ast_nodes().needs_parentheses(f)
+        let needs_parentheses = match left {
+            LeftSide::Expression(left) => {
+                if let AstNodes::ChainExpression(chain) = parent {
+                    let element = chain.expression();
+                    let kind = element.as_kind();
+                    let left = AstNode::new(left, kind.as_ast_nodes());
+                    left.as_kind().as_ast_nodes().needs_parentheses(f)
+                } else {
+                    AstNode::new(left, parent).as_kind().as_ast_nodes().needs_parentheses(f)
+                }
+            }
+            LeftSide::SimpleAssignmentTarget(left) => {
+                AstNode::new(left, parent).as_kind().as_ast_nodes().needs_parentheses(f)
+            }
+            LeftSide::AssignmentTarget(_) => true,
         };
         if needs_parentheses {
             return true;
         }
-        expression = left;
+        first = left;
     }
-    matches!(expression, Expression::TemplateLiteral(_) | Expression::RegExpLiteral(_))
+    matches!(
+        first,
+        LeftSide::Expression(Expression::TemplateLiteral(_) | Expression::RegExpLiteral(_))
+    )
 }
 
 /// Whether type arguments can follow the left side.
@@ -352,8 +387,10 @@ fn is_opening(less_than: &BinaryExpression<'_>) -> bool {
     !matches!(&less_than.left, Expression::UpdateExpression(update) if !update.prefix)
 }
 
-/// Keeps the time linear for a long list of comparisons.
-const MAX_OPEN: usize = 64;
+/// How many expressions are read behind a `<`.
+///
+/// Keeps the time linear for a long list of comparisons, also when it is nested.
+const MAX_STEPS: usize = 256;
 
 /// How many type argument lists the operator could close.
 fn closing_count(operator: BinaryOperator) -> usize {
@@ -386,12 +423,11 @@ fn is_type(expression: &Expression<'_>) -> bool {
         | Expression::BooleanLiteral(_)
         | Expression::NullLiteral(_)
         | Expression::ThisExpression(_)
-        | Expression::TemplateLiteral(_)
         | Expression::ImportExpression(_)
-        | Expression::ImportMeta(_)
         | Expression::NewTarget(_)
         // Prints with parentheses
         | Expression::AssignmentExpression(_) => true,
+        Expression::TemplateLiteral(template) => template.expressions.iter().all(is_enclosed_type),
         Expression::SequenceExpression(sequence) => sequence.expressions.iter().all(is_enclosed_type),
         Expression::ArrayExpression(array) => array.elements.iter().all(|element| {
             element.as_expression().is_none_or(|item| is_call(item) || is_enclosed_type(item))
@@ -403,10 +439,21 @@ fn is_type(expression: &Expression<'_>) -> bool {
         Expression::StaticMemberExpression(member) => {
             !member.optional && is_type_name(&member.object)
         }
-        Expression::ComputedMemberExpression(member) => !member.optional && is_type(&member.object),
+        Expression::ComputedMemberExpression(member) => {
+            !member.optional && is_type(&member.object) && is_enclosed_type(&member.expression)
+        }
         Expression::TSNonNullExpression(non_null) => is_type(&non_null.expression),
+        Expression::TSInstantiationExpression(instantiation) => {
+            is_type_name(&instantiation.expression)
+        }
         Expression::UnaryExpression(unary) => match unary.operator {
-            UnaryOperator::Typeof => is_type(&unary.argument),
+            UnaryOperator::Typeof => {
+                is_type(&unary.argument)
+                    || matches!(
+                        first_object(&unary.argument),
+                        Some(Expression::ThisExpression(_))
+                    )
+            }
             UnaryOperator::LogicalNot => is_enclosed_type(&unary.argument),
             UnaryOperator::UnaryNegation => matches!(
                 unary.argument,
@@ -414,13 +461,27 @@ fn is_type(expression: &Expression<'_>) -> bool {
             ),
             _ => false,
         },
-        Expression::BinaryExpression(binary) => {
-            matches!(binary.operator, BinaryOperator::BitwiseOR | BinaryOperator::BitwiseAnd)
-                && is_enclosed_type(&binary.right)
-                && is_enclosed_type(&binary.left)
+        Expression::BinaryExpression(binary) if is_type_operator(binary.operator) => {
+            // A loop, as the chain can be long
+            let mut binary = binary;
+            loop {
+                if !is_enclosed_type(&binary.right) {
+                    return false;
+                }
+                match &binary.left {
+                    Expression::BinaryExpression(left) if is_type_operator(left.operator) => {
+                        binary = left;
+                    }
+                    left => return is_enclosed_type(left),
+                }
+            }
         }
         _ => false,
     }
+}
+
+fn is_type_operator(operator: BinaryOperator) -> bool {
+    matches!(operator, BinaryOperator::BitwiseOR | BinaryOperator::BitwiseAnd)
 }
 
 /// Whether TypeScript goes on behind `expression` inside of brackets, where it could read a type.
@@ -444,14 +505,22 @@ fn is_call(expression: &Expression<'_>) -> bool {
     matches!(expression, Expression::CallExpression(_))
 }
 
-fn is_type_name(mut expression: &Expression<'_>) -> bool {
+fn is_type_name(expression: &Expression<'_>) -> bool {
+    matches!(
+        first_object(expression),
+        Some(Expression::Identifier(_) | Expression::ImportExpression(_))
+    )
+}
+
+/// The `a` of `a.b.c`, [None] if there is a `?.`.
+fn first_object<'t, 'a>(mut expression: &'t Expression<'a>) -> Option<&'t Expression<'a>> {
     while let Expression::StaticMemberExpression(member) = expression {
         if member.optional {
-            return false;
+            return None;
         }
         expression = &member.object;
     }
-    matches!(expression, Expression::Identifier(_) | Expression::ImportExpression(_))
+    Some(expression)
 }
 
 enum Item<'t, 'a> {
@@ -467,6 +536,7 @@ enum Items<'t, 'a> {
     Arguments(&'t [Argument<'a>]),
     Elements(&'t [ArrayExpressionElement<'a>]),
     Expressions(&'t [Expression<'a>]),
+    Import(&'t ImportExpression<'a>),
 }
 
 impl<'t, 'a> Items<'t, 'a> {
@@ -478,6 +548,7 @@ impl<'t, 'a> Items<'t, 'a> {
             AstNodes::SequenceExpression(sequence) => {
                 Some(Self::Expressions(&sequence.expressions))
             }
+            AstNodes::ImportExpression(import) => Some(Self::Import(import.inner())),
             _ => None,
         }
     }
@@ -487,6 +558,7 @@ impl<'t, 'a> Items<'t, 'a> {
             Self::Arguments(items) => items.len(),
             Self::Elements(items) => items.len(),
             Self::Expressions(items) => items.len(),
+            Self::Import(import) => 1 + usize::from(import.options.is_some()),
         }
     }
 
@@ -500,6 +572,8 @@ impl<'t, 'a> Items<'t, 'a> {
                 items[index].as_expression()
             }
             Self::Expressions(items) => Some(&items[index]),
+            Self::Import(import) if index == 0 => Some(&import.source),
+            Self::Import(import) => import.options.as_ref(),
         };
         expression.map_or(Item::Spread, Item::Expression)
     }
@@ -512,18 +586,21 @@ impl<'t, 'a> Items<'t, 'a> {
             Self::Expressions(items) => {
                 items.binary_search_by_key(&start, |item| item.span().start)
             }
+            Self::Import(import) => return Some(usize::from(import.source.span().start != start)),
         };
         index.ok()
     }
+
     /// [scan_forward] for the items from `index` on.
     fn scan_forward(
         self,
         index: usize,
         mut open: usize,
+        steps: &mut usize,
     ) -> ControlFlow<Option<&'t BinaryExpression<'a>>, usize> {
         for index in index..self.len() {
             match self.get(index) {
-                Item::Expression(expression) => open = scan_forward(expression, open)?,
+                Item::Expression(expression) => open = scan_forward(expression, open, steps)?,
                 Item::Hole => {}
                 Item::Spread => return ControlFlow::Break(None),
             }
