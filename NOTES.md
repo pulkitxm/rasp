@@ -30,6 +30,18 @@ Repeated runs beat ruff on all 20 measured projects, except `rasp fmt --check` o
 project holds files that cannot be formatted, and such a run is not remembered. These notes are
 about first runs, measured on Linux with four cores.
 
+### Where it stands
+
+Release build for musl against ruff 0.17.7 on 20 public projects, median of five runs, geometric
+mean of the time of rasp divided by the time of ruff:
+
+| Run                     | main | branch | projects slower than ruff |
+| ----------------------- | ---- | ------ | ------------------------- |
+| `lint`, first           | 1.21 | 1.00   | 13                        |
+| `lint`, repeated        | 0.20 | 0.18   | 0                         |
+| `fmt --check`, first    | 1.60 | 1.45   | 20                        |
+| `fmt --check`, repeated | 0.37 | 0.35   | 1                         |
+
 ### What a first run spends beyond ruff
 
 - `may_list_ignored` searched the text of `pyproject.toml` for the word `extend`. A project
