@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - unneeded_parentheses_in_closure_argument\n", "examples": [
+{"path": "1.swift", "source": "let foo = { (bar: Int) in }", "findings": []},
+{"path": "2.swift", "source": "let foo = { bar, _  in }", "findings": []},
+{"path": "3.swift", "source": "let foo = { bar in }", "findings": []},
+{"path": "4.swift", "source": "let foo = { bar -> Bool in return true }", "findings": []},
+{"path": "5.swift", "source": "DispatchQueue.main.async { () -> Void in\n    doSomething()\n}", "findings": []},
+{"path": "6.swift", "source": "call(arg: { (bar) in })", "findings": ["1:13 warning: Parentheses are not needed when declaring closure arguments"], "fixed": "call(arg: { bar in })"},
+{"path": "7.swift", "source": "call(arg: { (bar, _) in })", "findings": ["1:13 warning: Parentheses are not needed when declaring closure arguments"], "fixed": "call(arg: { bar, _ in })"},
+{"path": "8.swift", "source": "let foo = { (bar) -> Bool in return true }", "findings": ["1:13 warning: Parentheses are not needed when declaring closure arguments"], "fixed": "let foo = { bar -> Bool in return true }"},
+{"path": "9.swift", "source": "foo.map { ($0, $0) }.forEach { (x, y) in }", "findings": ["1:32 warning: Parentheses are not needed when declaring closure arguments"], "fixed": "foo.map { ($0, $0) }.forEach { x, y in }"},
+{"path": "10.swift", "source": "foo.bar { [weak self] (x, y) in }", "findings": ["1:23 warning: Parentheses are not needed when declaring closure arguments"], "fixed": "foo.bar { [weak self] x, y in }"},
+{"path": "11.swift", "source": "[].first { (temp) in\n    [].first { (temp) in\n        [].first { (temp) in\n            _ = temp\n            return false\n        }\n        return false\n    }\n    return false\n}", "findings": ["1:12 warning: Parentheses are not needed when declaring closure arguments", "2:16 warning: Parentheses are not needed when declaring closure arguments", "3:20 warning: Parentheses are not needed when declaring closure arguments"], "fixed": "[].first { temp in\n    [].first { temp in\n        [].first { temp in\n            _ = temp\n            return false\n        }\n        return false\n    }\n    return false\n}"},
+{"path": "12.swift", "source": "[].first { temp in\n    [].first { (temp) in\n        [].first { (temp) in\n            _ = temp\n            return false\n        }\n        return false\n    }\n    return false\n}", "findings": ["2:16 warning: Parentheses are not needed when declaring closure arguments", "3:20 warning: Parentheses are not needed when declaring closure arguments"], "fixed": "[].first { temp in\n    [].first { temp in\n        [].first { temp in\n            _ = temp\n            return false\n        }\n        return false\n    }\n    return false\n}"}
+]}
+]

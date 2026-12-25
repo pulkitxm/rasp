@@ -1,4 +1,4 @@
-use std::io::{ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -8,8 +8,11 @@ use tempfile::TempDir;
 pub(crate) const PATIENTLY: usize = 200;
 pub(crate) const ONCE: usize = 1;
 const PAUSE: Duration = Duration::from_millis(5);
+const LONG_PAUSE: Duration = Duration::from_millis(45);
+const SHORT_PAUSES: usize = 100;
+const WINDOWS_SHARING_VIOLATION: i32 = 32;
+const WINDOWS_DELETE_PENDING: i32 = 303;
 const ASIDE: &str = ".rasp-removed-";
-const IN_USE_ON_WINDOWS: i32 = 32;
 
 pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
     for _ in 0..attempts {
@@ -19,11 +22,16 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
         let moved = aside.path().join("folder");
         match std::fs::rename(folder, &moved) {
             Ok(()) => {
-                return until_gone(&moved, attempts, |moved| std::fs::remove_dir_all(moved))
-                    .inspect_err(|_| drop(std::fs::rename(&moved, folder)));
+                until_gone(&moved, attempts, |moved| std::fs::remove_dir_all(moved))
+                    .inspect_err(|_| drop(std::fs::rename(&moved, folder)))?;
+                let aside = aside.keep();
+                drop(until_gone(&aside, attempts, |aside| {
+                    std::fs::remove_dir_all(aside)
+                }));
+                return Ok(());
             }
             Err(_) if is_gone(folder) => return Ok(()),
-            Err(error) if removed_by_others_too(&error) => std::thread::sleep(PAUSE),
+            Err(error) if may_pass_soon(&error) => std::thread::sleep(PAUSE),
             Err(_) => break,
         }
     }
@@ -69,31 +77,44 @@ fn aside_of(path: &Path) -> Option<TempDir> {
 }
 
 fn until_gone(path: &Path, attempts: usize, remove: impl Fn(&Path) -> Result<()>) -> Result<()> {
-    for _ in 1..attempts {
+    let mut tried = 0;
+    loop {
+        tried += 1;
         match remove(path) {
             Err(_) if is_gone(path) => return Ok(()),
-            Err(error) if removed_by_others_too(&error) => std::thread::sleep(PAUSE),
+            Err(error) if tried < attempts && may_pass_soon(&error) => {
+                std::thread::sleep(if tried <= SHORT_PAUSES {
+                    PAUSE
+                } else {
+                    LONG_PAUSE
+                });
+            }
             result => return result,
         }
     }
-    remove(path)
 }
 
 fn is_gone(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == ErrorKind::NotFound)
 }
 
-fn removed_by_others_too(error: &std::io::Error) -> bool {
+fn may_pass_soon(error: &Error) -> bool {
     match error.kind() {
         ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty => true,
         ErrorKind::PermissionDenied => cfg!(windows),
-        _ => cfg!(windows) && error.raw_os_error() == Some(IN_USE_ON_WINDOWS),
+        _ => {
+            cfg!(windows)
+                && matches!(
+                    error.raw_os_error(),
+                    Some(WINDOWS_SHARING_VIOLATION | WINDOWS_DELETE_PENDING)
+                )
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ASIDE, PATIENTLY, file, finish, folder};
+    use super::{ASIDE, ONCE, PATIENTLY, file, finish, folder, until_gone};
 
     #[test]
     fn what_others_removed_is_gone() {
@@ -101,6 +122,29 @@ mod tests {
         let missing = dir.path().join("missing");
         folder(&missing, PATIENTLY).unwrap();
         file(&missing).unwrap();
+        until_gone(&missing, ONCE, |path| std::fs::remove_dir_all(path)).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_another_process_still_uses_is_waited_for() {
+        const ACCESS_DENIED: i32 = 5;
+        for code in [
+            ACCESS_DENIED,
+            super::WINDOWS_SHARING_VIOLATION,
+            super::WINDOWS_DELETE_PENDING,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let first = std::cell::Cell::new(true);
+            until_gone(dir.path(), PATIENTLY, |path| {
+                if first.replace(false) {
+                    return Err(std::io::Error::from_raw_os_error(code));
+                }
+                std::fs::remove_dir_all(path)
+            })
+            .unwrap();
+            assert!(!dir.path().exists(), "{code}");
+        }
     }
 
     #[test]
@@ -193,7 +237,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             std::fs::remove_file(&entry).unwrap_err().raw_os_error(),
-            Some(super::IN_USE_ON_WINDOWS)
+            Some(super::WINDOWS_SHARING_VIOLATION)
         );
         std::thread::scope(|scope| {
             drop(scope.spawn(move || {

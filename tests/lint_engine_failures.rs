@@ -55,18 +55,18 @@ fn lint(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, Stri
 
 #[test]
 fn an_engine_that_cannot_run_fails_the_run_and_the_others_still_report() {
-    let (_dir, root) = project(&[("app.py", "import os\n"), ("Dockerfile", "FROM alpine\n")]);
+    let (_dir, root) = project(&[("app.py", "import os\n"), ("deploy.sh", "echo hi\n")]);
     let broken = script(
         &root,
-        "broken-hadolint",
-        "echo 'config is invalid' >&2\nexit 1\n",
+        "broken-shellcheck",
+        "echo 'config is invalid' >&2\nexit 2\n",
     );
-    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_HADOLINT", &broken)]);
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_SHELLCHECK", &broken)]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "{stdout}");
     assert_eq!(
         stderr
-            .matches("rasp: hadolint failed: config is invalid")
+            .matches("rasp: shellcheck could not lint deploy.sh: config is invalid")
             .count(),
         1,
         "{stderr}"
@@ -75,20 +75,20 @@ fn an_engine_that_cannot_run_fails_the_run_and_the_others_still_report() {
 
 #[test]
 fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run() {
-    let (_dir, root) = project(&[("Dockerfile", "FROM alpine\n")]);
+    let (_dir, root) = project(&[("deploy.sh", "echo hi\n")]);
     let broken = script(
         &root,
-        "broken-hadolint",
-        "echo 'config is invalid' >&2\nexit 1\n",
+        "broken-shellcheck",
+        "echo 'config is invalid' >&2\nexit 2\n",
     );
-    let (code, _, stderr) = lint(&root, &["Dockerfile"], &[("RASP_HADOLINT", &broken)]);
+    let (code, _, stderr) = lint(&root, &["deploy.sh"], &[("RASP_SHELLCHECK", &broken)]);
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
-        stderr.contains("rasp: hadolint failed: config is invalid"),
+        stderr.contains("rasp: shellcheck could not lint deploy.sh: config is invalid"),
         "{stderr}"
     );
     for _ in 0..2 {
-        let (code, _, stderr) = lint(&root, &[], &[("RASP_HADOLINT", &broken)]);
+        let (code, _, stderr) = lint(&root, &[], &[("RASP_SHELLCHECK", &broken)]);
         assert_eq!(code, Some(2), "{stderr}");
     }
 }

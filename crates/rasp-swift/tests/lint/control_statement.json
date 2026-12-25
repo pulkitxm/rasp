@@ -1,0 +1,31 @@
+[
+{"config": "only_rules:\n  - control_statement\n", "examples": [
+{"path": "1.swift", "source": "if condition {}", "findings": []},
+{"path": "2.swift", "source": "if (a, b) == (0, 1) {}", "findings": []},
+{"path": "3.swift", "source": "if (a || b) && (c || d) {}", "findings": []},
+{"path": "4.swift", "source": "if (min...max).contains(value) {}", "findings": []},
+{"path": "5.swift", "source": "if renderGif(data) {}", "findings": []},
+{"path": "6.swift", "source": "renderGif(data)", "findings": []},
+{"path": "7.swift", "source": "guard condition else {}", "findings": []},
+{"path": "8.swift", "source": "while condition {}", "findings": []},
+{"path": "11.swift", "source": "switch foo {}", "findings": []},
+{"path": "12.swift", "source": "do {} catch let error as NSError {}", "findings": []},
+{"path": "13.swift", "source": "foo().catch(all: true) {}", "findings": []},
+{"path": "14.swift", "source": "if max(a, b) < c {}", "findings": []},
+{"path": "15.swift", "source": "switch (lhs, rhs) {}", "findings": []},
+{"path": "16.swift", "source": "if (f() { g() {} }) {}", "findings": []},
+{"path": "17.swift", "source": "if (a + f() {} == 1) {}", "findings": []},
+{"path": "18.swift", "source": "if ({ true }()) {}", "findings": []},
+{"path": "19.swift", "source": "if (condition) {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "if condition {}"},
+{"path": "20.swift", "source": "if(condition) {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "if condition {}"},
+{"path": "21.swift", "source": "if (condition == endIndex) {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "if condition == endIndex {}"},
+{"path": "22.swift", "source": "if ((a || b) && (c || d)) {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "if (a || b) && (c || d) {}"},
+{"path": "23.swift", "source": "if ((min...max).contains(value)) {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "if (min...max).contains(value) {}"},
+{"path": "24.swift", "source": "guard (condition) else {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "guard condition else {}"},
+{"path": "25.swift", "source": "while (condition) {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "while condition {}"},
+{"path": "26.swift", "source": "while(condition) {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "while condition {}"},
+{"path": "29.swift", "source": "switch (foo) {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "switch foo {}"},
+{"path": "30.swift", "source": "do {} catch(let error as NSError) {}", "findings": ["1:7 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "do {} catch let error as NSError {}"},
+{"path": "31.swift", "source": "if (max(a, b) < c) {}", "findings": ["1:1 warning: `if`, `for`, `guard`, `switch`, `while`, and `catch` statements shouldn't unnecessarily wrap their conditionals or arguments in parentheses"], "fixed": "if max(a, b) < c {}"}
+]}
+]

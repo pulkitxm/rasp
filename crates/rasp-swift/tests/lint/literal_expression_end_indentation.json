@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - literal_expression_end_indentation\n", "examples": [
+{"path": "1.swift", "source": "[1, 2, 3]", "findings": []},
+{"path": "2.swift", "source": "[1,\n 2\n]", "findings": []},
+{"path": "3.swift", "source": "[\n   1,\n   2\n]", "findings": []},
+{"path": "4.swift", "source": "[\n   1,\n   2]", "findings": []},
+{"path": "5.swift", "source": "   let x = [\n       1,\n       2\n   ]", "findings": []},
+{"path": "6.swift", "source": "[key: 2, key2: 3]", "findings": []},
+{"path": "7.swift", "source": "[key: 1,\n key2: 2\n]", "findings": []},
+{"path": "8.swift", "source": "[\n   key: 0,\n   key2: 20\n]", "findings": []},
+{"path": "9.swift", "source": "let x = [\n   1,\n   2\n   ]", "findings": ["4:4 warning: Array and dictionary literal end should have the same indentation as the line that started it; expected indentation of 0, got 3"], "fixed": "let x = [\n   1,\n   2\n]"},
+{"path": "10.swift", "source": "   let x = [\n       1,\n       2\n]", "findings": ["4:1 warning: Array and dictionary literal end should have the same indentation as the line that started it; expected indentation of 3, got 0"], "fixed": "   let x = [\n       1,\n       2\n   ]"},
+{"path": "11.swift", "source": "let x = [\n   key: value\n   ]", "findings": ["3:4 warning: Array and dictionary literal end should have the same indentation as the line that started it; expected indentation of 0, got 3"], "fixed": "let x = [\n   key: value\n]"},
+{"path": "12.swift", "source": "let x = [\n   foo(\n      1,\n      2)]", "findings": ["4:9 warning: Array and dictionary literal end should have the same indentation as the line that started it; expected indentation of 0, got 8"], "fixed": "let x = [\n   foo(\n      1,\n      2)\n]"}
+]}
+]
