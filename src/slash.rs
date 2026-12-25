@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
-const RELAYED: &str = "RASP_SLASH_CHILD";
+pub(crate) const RELAYED: &str = "RASP_SLASH_CHILD";
 
 const LOCATION: &str = r"(?:[A-Za-z]:\\[^\s:\x1b\]]*|[A-Za-z0-9_.~][^\s:\x1b\]]*\\[^\s:\x1b\]]*)";
 

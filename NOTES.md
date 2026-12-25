@@ -10,6 +10,7 @@ Choices made while finishing `rasp lsp`:
 - An edit that cuts a character in two, or that adds half of one to a part of the file, is not guessed: the server asks to open the file again, because a wrong guess would put wrong text into the next fix.
 - A selection in a file with Windows line endings keeps them. `rasp fmt` on the whole file still writes the line endings of the config.
 - `rasp fmt --check` exits with 2 for text on stdin that it cannot read. For files on disk it still prints a warning only, as the docs say.
+- On Windows `rasp lint` starts itself once more to write its paths with slashes. The server skips that step, because the second process would not know the unsaved text.
 - A clippy or go vet run that is under way outlives an editor and a server that are both killed on macOS, which has no signal for the death of a parent. It ends when the tool is done.
 - The server shows for a file what a run on the whole project finds in it. Naming an excluded file on the command line can find more, for example in files that `.eslintignore` lists.
 
