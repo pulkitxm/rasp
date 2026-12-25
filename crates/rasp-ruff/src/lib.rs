@@ -32,7 +32,7 @@ mod diagnostics;
 mod diffs;
 pub mod notebook;
 mod printer;
-mod removed;
+pub mod removed;
 pub mod resolve;
 mod stdin;
 mod unchanged;
