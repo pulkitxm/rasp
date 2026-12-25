@@ -413,7 +413,9 @@ const annotations = `::group::check failed
       Audit: <code>rasp audit web --post github &lt;audit-args&gt;</code>, which
       runs Lighthouse on every page of a site and posts a check run and one
       comment. It keeps Lighthouse, Chrome and the results of unchanged pages in
-      its own cache. See <a href="/docs/audit/#ci">Web audits</a>.
+      its own cache. A page that misses a limit on timing is{" "}
+      <a href="/docs/audit/#measured-again">measured once more</a> before it
+      fails. See <a href="/docs/audit/#ci">Web audits</a>.
     </li>
   </ol>
   <table>
@@ -823,9 +825,11 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
     a few files only checks those again. It saves after failing runs too. Its
     key holds the runner OS, the pipeline, the rasp version and the commit. It
     falls back to an earlier cache for the same OS, pipeline and version, then
-    for the same OS and pipeline. Formatters and linters that rasp downloads,
-    such as ShellCheck or hadolint, are fetched once per runner. To skip that
-    download too, restore <code>RASP_TOOLS_DIR</code> from your CI cache.
+    for the same OS and pipeline. The formatters and linters that rasp
+    downloads, such as ShellCheck or hadolint, have a cache of their own that
+    all pipelines share, and it is saved again only when a tool was added. On
+    another CI, restore <code>~/.cache/rasp/tools</code> or the folder in{" "}
+    <code>RASP_TOOLS_DIR</code> from your cache.
   </p>
   <h3>Pull requests, hooks and annotations</h3>
   <ul>

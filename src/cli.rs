@@ -210,6 +210,8 @@ enum Command {
         #[command(subcommand)]
         command: CacheCommand,
     },
+    #[command(about = "Print the licenses of rasp and of the third-party software in it")]
+    Licenses,
 }
 
 #[derive(Debug, Subcommand)]
@@ -276,6 +278,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Fmt { args }) => format_files(args),
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
+        Some(Command::Licenses) => print_licenses(),
         Some(Command::Mcp) => agents::mcp_server::serve(),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
@@ -1738,6 +1741,8 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || tools::hit_a_limit(error)
+                    || error.is::<tools::LostCheck>()
                     || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
@@ -2663,7 +2668,7 @@ fn native_report(
     }
     let dry = flags.dry();
     let mode = fmt::Mode {
-        write: !dry,
+        saves: (!dry).then(crate::write::formatted),
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
@@ -2677,7 +2682,7 @@ fn native_report(
         fix: false,
         rule_filter: Vec::new(),
     };
-    fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
+    fmt::run(&request, &resolver, mode, &|_| {}).map(Native::Report)
 }
 
 fn format_stdin(
@@ -2762,6 +2767,16 @@ fn format_stdin(
         out.write_all(formatted.as_bytes())?;
     }
     Ok(u8::from(flags.dry() && differs))
+}
+
+fn print_licenses() -> Result<ExitCode> {
+    const OWN: &str = include_str!("../LICENSE");
+    const OTHERS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/licenses.gz"));
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{OWN}")?;
+    _ = std::io::copy(&mut flate2::read::GzDecoder::new(OTHERS), &mut out)?;
+    crate::footer::say_beside_data("Printed the licenses");
+    Ok(ExitCode::SUCCESS)
 }
 
 fn list_rules(json: bool) -> Result<ExitCode> {

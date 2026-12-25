@@ -577,7 +577,9 @@ const S = {
     edits stay in your files, and the next <code>--fix</code> puts them back
     before it starts. If a build of the stopped run still runs after 5 seconds,
     it says so and changes nothing. A file that something else changed or that
-    you committed in between, or that is gone, is left alone and named.
+    you committed in between, or that is gone, is left alone and named. When
+    rasp cannot put a file back, it keeps the text from before the fix and says
+    where.
   </p>
 
   <h2 id="large-sites">Large sites</h2>

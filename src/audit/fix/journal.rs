@@ -17,10 +17,13 @@ use crate::audit::run::progress;
 use crate::audit::store::digest;
 use crate::hooks::git;
 use crate::style::plural;
+use crate::write::replace_without_gap;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Entry {
     before: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<u32>,
     written: BTreeSet<String>,
 }
 
@@ -49,13 +52,83 @@ pub(crate) struct Journal {
     lock: File,
 }
 
-type Write<'a> = &'a dyn Fn(&Path, &str) -> std::io::Result<()>;
+type PutBack<'a> = &'a dyn Fn(&Path, Option<&[u8]>, &str) -> std::io::Result<()>;
 
-fn write(path: &Path, text: &str) -> std::io::Result<()> {
-    crate::write::replace(path, text)
+pub(crate) fn put_back(path: &Path, read: Option<&[u8]>, text: &str) -> std::io::Result<()> {
+    read.map_or_else(
+        || crate::write::create_new(path, text),
+        |read| crate::write::update(path, read, text),
+    )
+}
+
+#[cfg(unix)]
+pub(crate) fn mode_of(path: &Path) -> Option<u32> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let found = std::fs::metadata(path).ok()?;
+    Some(found.permissions().mode())
+}
+
+#[cfg(not(unix))]
+pub(crate) const fn mode_of(_: &Path) -> Option<u32> {
+    None
+}
+
+#[cfg(unix)]
+fn give_mode(path: &Path, mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+const fn give_mode(_: &Path, _: u32) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn make_private(folder: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    if let Some(above) = folder.parent() {
+        std::fs::create_dir_all(above)?;
+    }
+    match std::fs::DirBuilder::new().mode(0o700).create(folder) {
+        Err(_) if folder.is_dir() => Ok(()),
+        made => made,
+    }
+}
+
+#[cfg(not(unix))]
+fn make_private(folder: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)
+}
+
+pub(crate) fn create(
+    path: &Path,
+    text: &str,
+    mode: Option<u32>,
+    put_back: PutBack<'_>,
+) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    put_back(path, None, text)?;
+    mode.map_or(Ok(()), |mode| give_mode(path, mode))
+}
+
+pub(crate) fn read_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::metadata(path) {
+        Ok(found) if found.is_file() => std::fs::read(path).map(Some),
+        Err(error) if !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Err(error)
+        }
+        _ => Ok(None),
+    }
 }
 
 const PATIENCE: Duration = Duration::from_secs(5);
+
+fn beside(root: &Path) -> PathBuf {
+    root.join(".rasp").join("fix")
+}
 
 fn place(root: &Path) -> (PathBuf, String) {
     let inside = git::git_path(root, "rasp").and_then(|inside| {
@@ -63,63 +136,65 @@ fn place(root: &Path) -> (PathBuf, String) {
         Ok((inside, below))
     });
     inside.map_or_else(
-        |_| (root.join(".rasp").join("fix"), String::new()),
+        |_| (beside(root), String::new()),
         |(inside, below)| (inside.join("fix"), below),
     )
 }
 
 pub(crate) fn unfinished(root: &Path) -> bool {
-    let (dir, below) = place(root);
-    let record = Record {
-        root: root.to_path_buf(),
-        below,
-        file: dir.join("fix.journal"),
-    };
-    record.entries().map_or(true, |entries| !entries.is_empty())
+    let record = Record::of(root);
+    let earlier = record.earlier();
+    [Some(record), earlier]
+        .into_iter()
+        .flatten()
+        .any(|record| record.entries().map_or(true, |entries| !entries.is_empty()))
+}
+
+fn lock(dir: &Path, root: &Path) -> Result<File> {
+    let path = dir.join("fix.lock");
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("cannot open {}", path.display()))?;
+    let asked = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(TryLockError::WouldBlock) if asked.elapsed() < PATIENCE => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(TryLockError::WouldBlock) => {
+                bail!(
+                    "another rasp audit web --fix is running in {}, or something that a build started still runs",
+                    root.display()
+                )
+            }
+            Err(TryLockError::Error(error)) => {
+                return Err(error).with_context(|| format!("cannot lock {}", path.display()));
+            }
+        }
+    }
 }
 
 impl Journal {
     pub(crate) fn open(root: &Path) -> Result<Self> {
-        let (dir, below) = place(root);
-        std::fs::create_dir_all(&dir)
-            .with_context(|| format!("cannot create {}", dir.display()))?;
+        let record = Record::of(root);
+        let dir = record.folder();
+        make_private(dir).with_context(|| format!("cannot create {}", dir.display()))?;
         let ignore = dir.join(".gitignore");
         if !ignore.exists() {
             std::fs::write(&ignore, "*\n")
                 .with_context(|| format!("cannot write {}", ignore.display()))?;
         }
-        let path = dir.join("fix.lock");
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(&path)
-            .with_context(|| format!("cannot open {}", path.display()))?;
-        let asked = Instant::now();
-        loop {
-            match lock.try_lock() {
-                Ok(()) => break,
-                Err(TryLockError::WouldBlock) if asked.elapsed() < PATIENCE => {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                Err(TryLockError::WouldBlock) => {
-                    bail!(
-                        "another rasp audit web --fix is running in {}, or something that a build started still runs",
-                        root.display()
-                    )
-                }
-                Err(TryLockError::Error(error)) => {
-                    return Err(error).with_context(|| format!("cannot lock {}", path.display()));
-                }
-            }
+        let held = lock(dir, root)?;
+        if let Some(earlier) = record.earlier() {
+            let _held = lock(earlier.folder(), root)?;
+            record.take_over(&earlier)?;
         }
-        let record = Record {
-            root: root.to_path_buf(),
-            below,
-            file: dir.join("fix.journal"),
-        };
-        Ok(Self { record, lock })
+        Ok(Self { record, lock: held })
     }
 
     #[cfg(unix)]
@@ -135,16 +210,17 @@ impl Journal {
     }
 
     pub(crate) fn recover(&self) -> Result<Vec<String>> {
-        self.record.put_back(&write, false)
+        self.record.put_back(&put_back, false)
     }
 
     #[cfg(unix)]
     pub(crate) fn guard(&self) {
         let record = self.record.clone();
         crate::child::before_stop(Box::new(move |blocked| {
-            let write =
-                |path: &Path, text: &str| rasp_write::replace_while_blocked(blocked, path, text);
-            match record.put_back(&write, true) {
+            let put_back = |path: &Path, read: Option<&[u8]>, text: &str| {
+                rasp_write::put_while_blocked(blocked, path, read, text)
+            };
+            match record.put_back(&put_back, true) {
                 Ok(notes) => {
                     let notes = notes.iter().map(|note| format!("rasp: {note}"));
                     tell(notes.collect::<Vec<_>>().join("\n"));
@@ -169,7 +245,7 @@ impl Journal {
             return;
         }
         if let Ok(text) = serde_json::to_string(failed) {
-            drop(write(&self.record.failed(), &text));
+            drop(replace_without_gap(&self.record.failed(), text));
         }
     }
 
@@ -210,6 +286,40 @@ fn plural_were(checked: usize) -> String {
 }
 
 impl Record {
+    fn of(root: &Path) -> Self {
+        let (dir, below) = place(root);
+        Self {
+            root: root.to_path_buf(),
+            below,
+            file: dir.join("fix.journal"),
+        }
+    }
+
+    fn folder(&self) -> &Path {
+        self.file.parent().unwrap_or(&self.root)
+    }
+
+    fn earlier(&self) -> Option<Self> {
+        let file = beside(&self.root).join("fix.journal");
+        (file != self.file && file.exists()).then(|| Self {
+            root: self.root.clone(),
+            below: String::new(),
+            file,
+        })
+    }
+
+    fn take_over(&self, earlier: &Self) -> Result<()> {
+        let mut entries = self.entries()?;
+        for (name, entry) in earlier.entries()? {
+            _ = entries
+                .entry(format!("{}{name}", self.below))
+                .or_insert(entry);
+        }
+        self.save(&entries)?;
+        earlier.clear();
+        Ok(())
+    }
+
     fn failed(&self) -> PathBuf {
         self.file.with_file_name("undone.json")
     }
@@ -246,7 +356,25 @@ impl Record {
             && git::succeeds(&self.root, &["diff", "--quiet", "HEAD", "--", own])
     }
 
-    fn put_back(&self, write: Write<'_>, stopping: bool) -> Result<Vec<String>> {
+    fn keep(&self, name: &str, entry: &Entry) -> std::io::Result<String> {
+        let file = name.rsplit('/').next().unwrap_or(name);
+        let place = self
+            .file
+            .with_file_name("kept")
+            .join(digest(&[name, &entry.before]))
+            .join(file);
+        let made = std::fs::create_dir_all(place.parent().unwrap_or(&place));
+        made.and_then(|()| replace_without_gap(&place, &entry.before))
+            .map_err(|error| {
+                let place = place.display();
+                let why =
+                    format!("its text from before the fix cannot be saved in {place}: {error}");
+                std::io::Error::new(error.kind(), why)
+            })?;
+        Ok(relative(&place, &self.root))
+    }
+
+    fn put_back(&self, put_back: PutBack<'_>, stopping: bool) -> Result<Vec<String>> {
         let mut back = Vec::new();
         let mut notes = Vec::new();
         let mut stuck = Entries::new();
@@ -261,33 +389,30 @@ impl Record {
             }
             let (shown, path) = self.path_of(&name);
             folders.extend(path.parent().map(Path::to_path_buf));
-            let put_back = match std::fs::read(&path) {
-                Ok(found) if found == entry.before.as_bytes() => continue,
-                Ok(found) => {
-                    if !entry.wrote(&found) {
-                        notes.push(format!(
-                            "{shown} may hold a fix of an earlier run that was stopped, and it changed since; look at it with git diff"
-                        ));
-                        continue;
-                    }
-                    if !stopping && self.is_committed(&shown) {
-                        notes.push(format!(
-                            "{shown} holds a fix of an earlier run that was stopped before it was checked, and it was committed since, so rasp left it"
-                        ));
-                        continue;
-                    }
-                    write(&path, &entry.before)
-                }
-                Err(error) if error.kind() == ErrorKind::NotFound => {
-                    notes.push(format!(
-                        "{shown} held a fix of an earlier run that was stopped, and the file is gone now"
-                    ));
-                    continue;
-                }
+            let left = match read_file(&path) {
+                Ok(Some(found)) if found == entry.before.as_bytes() => continue,
+                Ok(Some(found)) if !entry.wrote(&found) => self.keep(&name, &entry).map(|kept| {
+                    Some(if stopping {
+                        format!("{shown} changed while rasp was checking its fixes, so rasp left it; the text from before the fixes is in {kept}")
+                    } else {
+                        format!("{shown} may hold a fix of an earlier run that was stopped, and it changed since; the text from before the fix is in {kept}")
+                    })
+                }),
+                Ok(Some(_)) if !stopping && self.is_committed(&shown) => Ok(Some(format!(
+                    "{shown} holds a fix of an earlier run that was stopped before it was checked, and it was committed since, so rasp left it"
+                ))),
+                Ok(Some(found)) => put_back(&path, Some(&found), &entry.before).map(|()| None),
+                Ok(None) if stopping && create(&path, &entry.before, entry.mode, put_back).is_ok() => Ok(None),
+                Ok(None) => self.keep(&name, &entry).map(|kept| {
+                    Some(format!(
+                        "{shown} held a fix of an earlier run that was stopped, and the file is gone now; the text from before the fix is in {kept}"
+                    ))
+                }),
                 Err(error) => Err(error),
             };
-            match put_back {
-                Ok(()) => back.push(shown),
+            match left {
+                Ok(None) => back.push(shown),
+                Ok(Some(note)) => notes.push(note),
                 Err(error) => {
                     why.push(format!("{shown}: {error}"));
                     drop(stuck.insert(name, entry));
@@ -298,11 +423,15 @@ impl Record {
             drop_unfinished(&folder);
         }
         if !stuck.is_empty() {
-            self.save(&stuck, write)?;
-            bail!(
-                "an earlier --fix was stopped, and rasp cannot put back what it changed in {}",
-                why.join(", ")
+            self.save(&stuck)?;
+            notes.insert(
+                0,
+                format!(
+                    "an earlier --fix was stopped, and rasp cannot put back what it changed in {}",
+                    why.join(", ")
+                ),
             );
+            bail!(notes.join("\nrasp: "));
         }
         if !back.is_empty() {
             notes.push(format!(
@@ -321,12 +450,12 @@ impl Record {
         Ok(notes)
     }
 
-    fn save(&self, entries: &Entries, write: Write<'_>) -> Result<()> {
+    fn save(&self, entries: &Entries) -> Result<()> {
         if let Some(folder) = self.file.parent() {
             std::fs::create_dir_all(folder)
                 .with_context(|| format!("cannot create {}", folder.display()))?;
         }
-        write(&self.file, &serde_json::to_string(entries)?)
+        replace_without_gap(&self.file, serde_json::to_string(entries)?)
             .with_context(|| format!("cannot write {}", self.file.display()))
     }
 
@@ -340,13 +469,14 @@ impl Record {
                 .entry(format!("{}{}", self.below, relative(path, &self.root)))
                 .or_insert_with(|| Entry {
                     before: before.clone(),
+                    mode: mode_of(path),
                     written: BTreeSet::new(),
                 });
             if text != before {
                 _ = entry.written.insert(digest(&[text]));
             }
         }
-        self.save(&entries, &write)
+        self.save(&entries)
     }
 
     fn clear(&self) {
@@ -384,21 +514,9 @@ fn tell(text: String) {
 }
 
 fn drop_unfinished(folder: &Path) {
-    const RANDOM: usize = 6;
-    let ours = |name: &str| {
-        name.strip_prefix(".rasp-")
-            .and_then(|name| name.strip_suffix(".tmp"))
-            .is_some_and(|name| {
-                name.len() == RANDOM && name.chars().all(|c| c.is_ascii_alphanumeric())
-            })
-    };
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        if entry.file_name().to_str().is_some_and(ours)
-            && entry
-                .file_type()
-                .is_ok_and(|kind| !kind.is_dir() && !kind.is_symlink())
-        {
-            drop(std::fs::remove_file(entry.path()));
+        if rasp_write::is_staged(&entry.file_name()) {
+            rasp_write::forget(&entry.path());
         }
     }
 }
@@ -412,6 +530,33 @@ pub(crate) fn below(folder: &Path, path: &str) -> PathBuf {
 mod tests {
     use super::{Journal, below, unfinished};
     use crate::audit::fix::plan::Files;
+
+    fn kept(note: &str, root: &std::path::Path) -> String {
+        let (_, place) = note.rsplit_once(" is in ").unwrap();
+        std::fs::read_to_string(below(root, place)).unwrap()
+    }
+
+    #[test]
+    fn a_journal_from_before_the_project_had_a_git_folder_is_still_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("a.html");
+        let files = |text: &str| Files::from([(page.clone(), text.to_owned())]);
+        let journal = Journal::open(dir.path()).unwrap();
+        journal.note(&files("one"), &files("two")).unwrap();
+        drop(journal);
+        std::fs::write(&page, "two").unwrap();
+        let made = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status();
+        assert!(made.unwrap().success());
+        assert!(unfinished(dir.path()));
+        let journal = Journal::open(dir.path()).unwrap();
+        assert!(Journal::open(dir.path()).is_err(), "one run at a time");
+        drop(journal.recover().unwrap());
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), "one");
+        assert!(!unfinished(dir.path()));
+    }
 
     #[test]
     fn a_stopped_run_is_put_back() {
@@ -436,13 +581,21 @@ mod tests {
         let half = below(root, "src/.rasp-aB3dE6.tmp");
         let own = below(root, "src/.rasp-notes.tmp");
         std::fs::write(&half, "tw").unwrap();
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_hours(1);
+        let half_file = std::fs::File::options().write(true).open(&half).unwrap();
+        half_file.set_modified(long_ago).unwrap();
+        drop(half_file);
+        let busy = below(root, "src/.rasp-aB3dE7.tmp");
+        std::fs::write(&busy, "tw").unwrap();
         std::fs::write(&own, "mine").unwrap();
         assert!(Journal::open(root).is_err(), "one run at a time");
         let notes = journal.recover().unwrap();
         assert_eq!(notes.len(), 2, "{notes:?}");
+        assert_eq!(kept(&notes[0], root), "one", "{notes:?}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "one");
         assert_eq!(std::fs::read_to_string(&other).unwrap(), "someone else");
         assert!(!half.exists(), "a half written file goes");
+        assert!(busy.exists(), "one that may still be written stays");
         assert!(own.exists(), "a file of someone else stays");
         assert!(!unfinished(root), "done");
         assert_eq!(journal.recover().unwrap().len(), 0, "nothing to say");
@@ -463,14 +616,27 @@ mod tests {
         };
         let journal = Journal::open(root).unwrap();
         journal.note(&files("one"), &files("two")).unwrap();
+        let in_the_way = journal
+            .record
+            .folder()
+            .join("kept")
+            .join(crate::audit::store::digest(&["b.html", "one"]));
+        std::fs::create_dir_all(in_the_way.parent().unwrap()).unwrap();
+        std::fs::write(&in_the_way, "").unwrap();
         let said = format!("{:#}", journal.recover().unwrap_err());
-        assert!(said.contains("b.html"), "{said}");
+        assert!(said.contains("b.html: its text from before"), "{said}");
+        assert!(said.contains("src/a.html held"), "still named: {said}");
         assert!(unfinished(root), "still to do");
+        std::fs::remove_file(&in_the_way).unwrap();
+        let notes = journal.recover().unwrap();
+        assert_eq!(kept(&notes[0], root), "one", "a folder is there: {notes:?}");
+        assert!(blocked.is_dir() && !unfinished(root), "done");
         std::fs::remove_dir(&blocked).unwrap();
         std::fs::write(&blocked, "two").unwrap();
         journal.note(&files("one"), &files("two")).unwrap();
         let notes = journal.recover().unwrap();
-        assert!(notes.iter().any(|note| note.contains("src/a.html held")));
+        let gone_note = notes.iter().find(|note| note.contains("src/a.html held"));
+        assert_eq!(kept(gone_note.unwrap(), root), "one", "{notes:?}");
         assert!(notes.iter().any(|note| note.contains("again: b.html")));
         assert!(!gone.exists(), "someone took it away since");
         assert_eq!(std::fs::read_to_string(&blocked).unwrap(), "one");

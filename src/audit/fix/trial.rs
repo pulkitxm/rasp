@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, bail};
 
 use super::assets::Assets;
-use super::journal::Journal;
+use super::journal::{Journal, create, mode_of, put_back, read_file};
 use super::outcome::{by_page, fixes};
 use super::plan::{Cure, Files, Plan, Planned, TOGETHER};
 use super::site::{Kinds, Site};
@@ -198,7 +199,13 @@ struct Ledger<'a> {
     originals: Files,
     now: Files,
     lost: BTreeSet<PathBuf>,
+    unsure: Option<PathBuf>,
+    modes: BTreeMap<PathBuf, Option<u32>>,
     journal: Option<&'a Journal>,
+}
+
+fn text_of(path: &Path) -> Option<Vec<u8>> {
+    read_file(path).ok().flatten()
 }
 
 impl Ledger<'_> {
@@ -216,8 +223,9 @@ impl Ledger<'_> {
             journal.note(&self.originals, &next)?;
         }
         for (path, text) in next {
-            let found =
-                std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+            let found = read_file(&path)
+                .and_then(|found| found.ok_or_else(|| ErrorKind::NotFound.into()))
+                .with_context(|| format!("cannot read {}", path.display()))?;
             if found != text.as_bytes() {
                 if self.now.get(&path).map(String::as_bytes) != Some(&found) {
                     bail!(
@@ -225,7 +233,16 @@ impl Ledger<'_> {
                         path.display()
                     );
                 }
-                crate::write::replace(&path, &text)
+                _ = self
+                    .modes
+                    .entry(path.clone())
+                    .or_insert_with(|| mode_of(&path));
+                crate::write::update(&path, &found, &text)
+                    .inspect_err(|error| {
+                        if error.kind() != ErrorKind::NotFound {
+                            self.unsure = Some(path.clone());
+                        }
+                    })
                     .with_context(|| format!("cannot write {}", path.display()))?;
             }
             drop(self.now.insert(path, text));
@@ -241,8 +258,9 @@ impl Ledger<'_> {
                 let original = self.originals.get(*path);
                 original != Some(*now)
                     && !self.lost.contains(*path)
-                    && std::fs::read(path)
-                        .is_ok_and(|found| Some(found.as_slice()) == original.map(String::as_bytes))
+                    && text_of(path).is_some_and(|found| {
+                        Some(found.as_slice()) == original.map(String::as_bytes)
+                    })
             })
             .map(|(path, _)| path.clone())
             .collect();
@@ -259,7 +277,7 @@ impl Ledger<'_> {
                     && !self.lost.contains(*path)
                     && (pages.is_empty()
                         || pages.iter().any(|folder| path.starts_with(&folder.dir)))
-                    && std::fs::read(path).is_ok_and(|found| {
+                    && text_of(path).is_some_and(|found| {
                         found != now.as_bytes()
                             && self.originals.get(*path).map(String::as_bytes) != Some(&found)
                     })
@@ -280,31 +298,36 @@ impl Ledger<'_> {
             .keys()
             .filter(|path| {
                 std::fs::symlink_metadata(path)
-                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                    .is_err_and(|error| error.kind() == ErrorKind::NotFound)
             })
             .map(|path| path.display().to_string())
             .collect();
         (!gone.is_empty()).then(|| format!("the build deletes {}", gone.join(", ")))
     }
 
-    fn restore(&mut self) -> Vec<PathBuf> {
+    fn restore(&mut self) -> Vec<(PathBuf, std::io::Error)> {
         let mut left = Vec::new();
         for (path, original) in &self.originals {
             let Some(now) = self
                 .now
                 .get(path)
-                .filter(|now| *now != original && !self.lost.contains(path))
+                .filter(|now| *now != original || self.unsure.as_ref() == Some(path))
+                .filter(|_| !self.lost.contains(path))
             else {
                 continue;
             };
-            let found = std::fs::read(path);
-            let ours = match &found {
-                Ok(found) if found == original.as_bytes() => continue,
-                Ok(found) => found == now.as_bytes(),
-                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+            let back = match read_file(path) {
+                Ok(Some(found)) if found == original.as_bytes() => Ok(()),
+                Ok(Some(_)) if now == original => Ok(()),
+                Ok(Some(_)) => crate::write::update(path, now, original),
+                Ok(None) => {
+                    let mode = self.modes.get(path).copied().flatten();
+                    create(path, original, mode, &put_back)
+                }
+                Err(error) => Err(error),
             };
-            if !ours || crate::write::replace(path, original).is_err() {
-                left.push(path.clone());
+            if let Err(error) = back {
+                left.push((path.clone(), error));
             }
         }
         self.now.clone_from(&self.originals);
@@ -313,9 +336,7 @@ impl Ledger<'_> {
 
     fn is_in_place(&self) -> Result<()> {
         for (path, now) in &self.now {
-            if !self.lost.contains(path)
-                && std::fs::read(path).ok().as_deref() != Some(now.as_bytes())
-            {
+            if !self.lost.contains(path) && text_of(path).as_deref() != Some(now.as_bytes()) {
                 bail!("{} changed while rasp was checking it", path.display());
             }
         }
@@ -434,6 +455,8 @@ impl<'a> Trial<'a> {
                 now: originals.clone(),
                 originals,
                 lost: BTreeSet::new(),
+                unsure: None,
+                modes: BTreeMap::new(),
                 journal: case.journal,
             },
             tried: BTreeSet::new(),
@@ -467,7 +490,7 @@ impl<'a> Trial<'a> {
                     format!(
                         "rasp could not finish, and could not put back {}",
                         left.iter()
-                            .map(|path| path.display().to_string())
+                            .map(|(path, error)| format!("{}: {error}", path.display()))
                             .collect::<Vec<_>>()
                             .join(", ")
                     )
@@ -842,17 +865,24 @@ mod tests {
             originals: files("one"),
             now: files("one"),
             lost: std::collections::BTreeSet::new(),
+            unsure: None,
+            modes: std::collections::BTreeMap::new(),
             journal: None,
         };
         ledger.write(files("two")).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two", "written");
         std::fs::write(&path, "theirs").unwrap();
         assert!(ledger.write(files("three")).is_err(), "refused");
-        assert_eq!(
-            ledger.restore(),
-            std::slice::from_ref(&path),
-            "not put back"
-        );
+        let left = ledger.restore();
+        assert_eq!(left.len(), 1, "not put back");
+        assert!(left[0].1.to_string().contains("changed while"), "{left:?}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs", "kept");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(ledger.restore().len(), 0);
+        assert!(!path.exists(), "someone took it away");
+        ledger.unsure = Some(path.clone());
+        assert_eq!(ledger.restore().len(), 0);
+        let now = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(now, "one", "a save that failed took it away");
     }
 }

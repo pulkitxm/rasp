@@ -10,6 +10,7 @@ mod erb;
 mod external_cache;
 #[cfg(feature = "js")]
 mod liquid_code;
+mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;
 #[cfg(feature = "js")]
@@ -25,6 +26,8 @@ mod range;
 mod same_js;
 #[cfg(feature = "js")]
 mod server_tags;
+#[cfg(feature = "js")]
+mod shortcodes;
 mod sort_order;
 mod stable;
 #[cfg(feature = "js")]
@@ -35,7 +38,7 @@ mod template;
 mod yaml_quotes;
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -541,10 +544,20 @@ pub(crate) struct Failed {
 }
 
 impl Failed {
+    fn unsaved(path: &str, error: &std::io::Error) -> Self {
+        Self {
+            path: path.to_owned(),
+            message: error.to_string(),
+            missing: None,
+        }
+    }
+
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
-            message: format!("{error:#}"),
+            message: error
+                .downcast_ref::<crate::child::Stopped>()
+                .map_or_else(|| format!("{error:#}"), ToString::to_string),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
@@ -562,9 +575,9 @@ pub(crate) struct Report {
     pub(crate) sources: Vec<(String, String)>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Default)]
 pub(crate) struct Mode {
-    pub(crate) write: bool,
+    pub(crate) saves: Option<crate::write::Writers>,
     pub(crate) diff: bool,
     pub(crate) range: Option<Span>,
     pub(crate) trace: bool,
@@ -586,10 +599,7 @@ impl FileOutcome {
         if let Some(config) = error.downcast_ref::<ConfigError>() {
             return Self::Config(config.clone());
         }
-        error.downcast_ref::<crate::child::Stopped>().map_or_else(
-            || Self::Failed(Failed::external(rel, error)),
-            |stopped| Self::Left(format!("skipped: {rel} ({stopped})")),
-        )
+        Self::Failed(Failed::external(rel, error))
     }
 }
 
@@ -668,7 +678,7 @@ fn chosen_lines(
         return Ok(formatted.to_owned());
     };
     let part = formatted_part(text, formatted, span, printer)?;
-    if crate::tools::keeps_code(path, text, &part) {
+    if crate::tools::keeps_code(path, text, formatted, &part) {
         Ok(part)
     } else {
         Err(Left("needs more than the chosen lines to be formatted".to_owned()).into())
@@ -747,13 +757,31 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
     Some(format!("{path} {reason}, so it was left unformatted"))
 }
 
+impl Report {
+    fn close(&mut self, root: &Path, saves: Option<crate::write::Writers>) {
+        let unsaved = saves.map_or_else(Vec::new, crate::write::Writers::finish);
+        let failed: Vec<Failed> = unsaved
+            .iter()
+            .map(|unsaved| Failed::unsaved(&engine::relative(root, &unsaved.path), &unsaved.error))
+            .collect();
+        let paths: BTreeSet<&str> = failed.iter().map(|failed| &*failed.path).collect();
+        self.changed
+            .retain(|changed| !paths.contains(&*changed.path));
+        self.failed.extend(failed);
+        self.changed.sort_by(|a, b| a.path.cmp(&b.path));
+        self.failed.sort_by(|a, b| a.path.cmp(&b.path));
+        self.sources.sort();
+    }
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     resolver: &Resolver,
-    mode: &Mode,
+    mode: Mode,
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
+    let view = &mode;
     let selected = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
@@ -771,16 +799,16 @@ pub(crate) fn run(
         })
         .collect();
     let total = files.len();
-    let caches = external_caches(request.root, &files, resolver, mode);
+    let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
+    fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
-    let (c_family, files) = split_small_c_family(files);
-    let results = result_cache(request.root, mode);
+    let results = result_cache(request.root, view);
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
             .map(|(tool, batch)| {
-                scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
+                scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver.external()))
             })
             .collect();
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
@@ -792,19 +820,14 @@ pub(crate) fn run(
                         progress(count);
                     }
                     if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), mode)
+                        return external(&caches, *formatter, path, rel, resolver.external(), view)
                             .map(|outcome| (outcome, None));
                     }
                     if let Some(results) = &results {
-                        return cached(results, resolver, mode, path, rel, *kind);
+                        return cached(results, resolver, view, path, rel, *kind);
                     }
-                    uncached(resolver, mode, path, rel, *kind)
+                    uncached(resolver, view, path, rel, *kind)
                 })
-                .chain(clang_format_batches(&c_family).flat_map_iter(|batch| {
-                    progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
-                    let tool = crate::tools::Formatter::ClangFormat;
-                    format_batch(tool, batch, mode, &caches, resolver.external())
-                }))
                 .collect()
         });
         let batched: Outcomes = handles
@@ -852,9 +875,7 @@ pub(crate) fn run(
         }
         report.files += 1;
     }
-    report.changed.sort_by(|a, b| a.path.cmp(&b.path));
-    report.failed.sort_by(|a, b| a.path.cmp(&b.path));
-    report.sources.sort();
+    report.close(request.root, mode.saves);
     report.duration = started.elapsed();
     Ok(report)
 }
@@ -1089,6 +1110,26 @@ fn external_caches(
     external_cache::Caches::open(root, external, resolver.external())
 }
 
+fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Caches) {
+    let mut wanted = BTreeMap::new();
+    for (path, rel, kind) in files {
+        if let Kind::External(formatter) = kind
+            && let Some(tool) = crate::tools::formatter_tool(*formatter)
+            && !*wanted
+                .entry(tool.name)
+                .or_insert_with(|| tool.is_installed())
+            && matches!(
+                caches.lookup(*formatter, path, rel),
+                external_cache::Cached::Miss(_)
+            )
+            && source(*formatter, path, rel).is_some()
+        {
+            _ = wanted.insert(tool.name, true);
+            crate::tools::managed::prefetch([tool]);
+        }
+    }
+}
+
 fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
     engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
 }
@@ -1151,22 +1192,6 @@ fn result_cache(root: &Path, mode: &Mode) -> Option<crate::cache::ResultCache> {
 }
 
 type Files = Vec<(PathBuf, String, Kind)>;
-
-const CLANG_FORMAT_BATCHED_SIZE: u64 = 64 * 1024;
-
-fn split_small_c_family(files: Files) -> (Files, Files) {
-    files.into_iter().partition(|(path, _, kind)| {
-        *kind == Kind::External(crate::tools::Formatter::ClangFormat)
-            && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= CLANG_FORMAT_BATCHED_SIZE)
-    })
-}
-
-fn clang_format_batches(
-    files: &[(PathBuf, String, Kind)],
-) -> rayon::slice::Chunks<'_, (PathBuf, String, Kind)> {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    files.par_chunks(files.len().div_ceil(cores * 4).clamp(1, 32))
-}
 
 fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
     let mut rest = files;
@@ -1268,7 +1293,7 @@ fn format_batch(
 }
 
 fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
-    if mode.write {
+    if mode.saves.is_some() {
         return FileOutcome::Left(stable::left(rel, reason));
     }
     FileOutcome::Failed(Failed {
@@ -1310,14 +1335,8 @@ fn finish(
 
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
     let (added, removed) = line_changes(text, formatted);
-    if mode.write
-        && let Err(error) = engine::overwrite(path, text, formatted)
-    {
-        return FileOutcome::Failed(Failed {
-            path: rel.to_owned(),
-            message: error.to_string(),
-            missing: None,
-        });
+    if let Some(saves) = &mode.saves {
+        saves.update(path, text, formatted);
     }
     FileOutcome::Changed(Changed {
         path: rel.to_owned(),

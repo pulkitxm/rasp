@@ -1,0 +1,37 @@
+-- buf.yaml --
+version: v1
+lint:
+  use:
+    - DEFAULT
+  except:
+    - PACKAGE_VERSION_SUFFIX
+  ignore:
+    - old
+  ignore_only:
+    ENUM_VALUE_PREFIX:
+      - app/kept.proto
+    FIELD_LOWER_SNAKE_CASE:
+      - app
+  allow_comment_ignores: true
+-- old/bad.proto --
+syntax = "proto3";
+package Bad;
+message bad {}
+-- app/kept.proto --
+syntax = "proto3";
+package app;
+
+enum Color {
+  RED = 0;
+}
+
+// buf:lint:ignore MESSAGE_PASCAL_CASE
+message kept {
+  string badName = 1;
+}
+
+// buf:lint:ignore FIELD_LOWER_SNAKE_CASE
+message lost {}
+-- want --
+app/kept.proto:5:3-5:6: ENUM_ZERO_VALUE_SUFFIX: Enum zero value name "RED" should be suffixed with "_UNSPECIFIED".
+app/kept.proto:14:9-14:13: MESSAGE_PASCAL_CASE: Message name "lost" should be PascalCase, such as "Lost".

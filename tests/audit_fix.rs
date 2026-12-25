@@ -5783,3 +5783,183 @@ fn a_shadowed_import_is_not_the_imported_image() {
         );
     }
 }
+
+#[cfg(all(debug_assertions, unix))]
+mod saves {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Output, Stdio};
+    use std::time::{Duration, Instant};
+
+    use super::{built, read, said, whole, write};
+
+    const PAGE: &str = "src/index.html";
+
+    struct Run {
+        dir: tempfile::TempDir,
+        pauses: tempfile::TempDir,
+        child: Child,
+    }
+
+    impl Run {
+        fn new(armed: &[&str], once_fixed: &str) -> Self {
+            let page = page();
+            let dir = built(&[(PAGE, &page)], &page);
+            let private = fs::Permissions::from_mode(0o600);
+            fs::set_permissions(dir.path().join(PAGE), private).unwrap();
+            let pauses = tempfile::tempdir().unwrap();
+            for point in armed {
+                write(pauses.path(), point, "");
+            }
+            let build = format!(
+                "[ -f {PAGE} ] || exit 1; cp {PAGE} dist/; if grep -q noopener {PAGE}; then cd {}; {once_fixed}; fi",
+                pauses.path().display()
+            );
+            let child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["audit", "web", "dist", "--static-only", "--fix"])
+                .args(["--build", &build])
+                .current_dir(dir.path())
+                .env("NO_COLOR", "1")
+                .env("RASP_PAUSE_SAVES", pauses.path())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            Self { dir, pauses, child }
+        }
+
+        fn edit_at(&self, point: &str, text: &str) {
+            let reached = self.pauses.path().join(point).with_extension("reached");
+            wait_for(&reached);
+            write(self.dir.path(), PAGE, text);
+            fs::remove_file(reached).unwrap();
+        }
+
+        fn end(self) -> (tempfile::TempDir, Output) {
+            (self.dir, self.child.wait_with_output().unwrap())
+        }
+    }
+
+    fn wait_for(path: &Path) {
+        let asked = Instant::now();
+        while !path.exists() {
+            assert!(asked.elapsed() < Duration::from_mins(1), "{path:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn page() -> String {
+        whole(
+            "",
+            "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+        )
+    }
+
+    #[test]
+    fn an_edit_saved_while_a_fix_is_written_stays() {
+        let run = Run::new(&["checked"], "true");
+        run.edit_at("checked", "typed");
+        let (dir, output) = run.end();
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert_eq!(read(dir.path(), PAGE), "typed");
+        assert!(said(&output).contains("changed while"), "{}", said(&output));
+    }
+
+    #[test]
+    fn an_edit_saved_while_a_stopped_run_puts_a_fix_back_stays() {
+        let run = Run::new(&[], "touch checked; kill -TERM $PPID; sleep 9");
+        run.edit_at("checked", "typed");
+        let (dir, output) = run.end();
+        assert_eq!(output.status.code(), None, "{}", said(&output));
+        assert_eq!(read(dir.path(), PAGE), "typed");
+        assert!(
+            said(&output).contains(&format!("{PAGE}: the file changed while")),
+            "{}",
+            said(&output)
+        );
+    }
+
+    #[test]
+    fn the_text_from_before_is_never_lost_when_a_build_that_was_stopped_broke_a_page() {
+        for (broken, is_back) in [
+            ("printf half > index.html", false),
+            ("rm index.html", true),
+            ("mv index.html ../moved.html", true),
+            ("cd ..; rm -r src", true),
+            ("rm index.html; mkfifo index.html", false),
+        ] {
+            let run = Run::new(
+                &[],
+                &format!("cd \"$OLDPWD/src\"; {broken}; kill -INT $PPID; sleep 9"),
+            );
+            let (dir, output) = run.end();
+            assert_eq!(output.status.code(), None, "{broken}: {}", said(&output));
+            if is_back {
+                assert_is_back(dir.path(), &output);
+                continue;
+            }
+            let journal = dir.path().join(".git/rasp/fix");
+            let mode = fs::metadata(&journal).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "the kept text is private");
+            let texts: Vec<String> = ignore::WalkBuilder::new(journal)
+                .standard_filters(false)
+                .build()
+                .filter_map(|entry| fs::read_to_string(entry.unwrap().path()).ok())
+                .collect();
+            let whole_page = serde_json::to_string(&page()).unwrap();
+            assert!(
+                texts
+                    .iter()
+                    .any(|text| *text == page() || text.contains(&whole_page)),
+                "{broken}: {}",
+                said(&output)
+            );
+            assert!(said(&output).contains(PAGE), "{}", said(&output));
+        }
+    }
+
+    #[test]
+    fn a_page_that_a_build_takes_away_before_it_fails_comes_back() {
+        let run = Run::new(&[], "rm -r \"$OLDPWD/src\"; exit 1");
+        let (dir, output) = run.end();
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert_is_back(dir.path(), &output);
+        let run = Run::new(
+            &[],
+            "cd \"$OLDPWD\"; rm src/index.html; mkfifo src/index.html; exit 1",
+        );
+        let (dir, output) = run.end();
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(
+            said(&output).contains("could not put back"),
+            "{}",
+            said(&output)
+        );
+        fs::remove_file(dir.path().join(PAGE)).unwrap();
+    }
+
+    fn assert_is_back(root: &Path, output: &Output) {
+        assert_eq!(read(root, PAGE), page(), "{}", said(output));
+        let mode = fs::metadata(root.join(PAGE)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{}", said(output));
+    }
+
+    #[test]
+    fn an_edit_that_an_undo_took_out_is_named() {
+        let run = Run::new(&[], "touch checked swapped; exit 1");
+        run.edit_at("checked", "typed first");
+        run.edit_at("swapped", "typed next");
+        let (dir, output) = run.end();
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert_eq!(read(dir.path(), PAGE), "typed next");
+        let kept: Vec<PathBuf> = fs::read_dir(dir.path().join("src"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| fs::read_to_string(path).unwrap() == "typed first")
+            .collect();
+        assert_eq!(kept.len(), 1, "{}", said(&output));
+        let name = kept[0].file_name().unwrap().to_str().unwrap();
+        assert!(said(&output).contains(name), "{}", said(&output));
+    }
+}

@@ -28,6 +28,7 @@ mod doctor;
 mod engine;
 mod env;
 mod files;
+mod first_look;
 mod fmt;
 mod footer;
 mod github;
@@ -78,6 +79,9 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
     child::end_with_parent();
+    if std::process::id() == 1 {
+        child::watch_signals();
+    }
     footer::start();
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|command| command == "grep") {
@@ -86,12 +90,14 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
-    match cli::run() {
+    let ran = cli::run();
+    write::name_left_texts();
+    match ran {
         Ok(code) => {
             footer::finish();
             code
         }
-        Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
+        Err(error) if closed_stdout(&error) => write::name_unsaved(),
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));
