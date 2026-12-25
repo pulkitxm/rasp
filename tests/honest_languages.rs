@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 use serde_json::Value;
 
@@ -42,6 +43,32 @@ const fn language(
         broken,
         comment,
     }
+}
+
+const DART_FILE: &str = "lib/a.dart";
+
+static DART: LazyLock<Option<OsString>> = LazyLock::new(|| {
+    let on_path = || {
+        let name = if cfg!(windows) { "dart.exe" } else { "dart" };
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|dir| dir.join(name))
+            .find(|path| path.is_file())
+            .map(PathBuf::into_os_string)
+    };
+    let dart = std::env::var_os("RASP_PARITY_DART")
+        .or_else(|| std::env::var_os("RASP_DART"))
+        .or_else(on_path);
+    assert!(
+        dart.is_some() || std::env::var_os("CI").is_none(),
+        "RASP_PARITY_DART must point at the official dart binary in CI"
+    );
+    dart
+});
+
+fn languages() -> impl Iterator<Item = &'static Language> {
+    LANGUAGES
+        .iter()
+        .filter(|it| it.file != DART_FILE || DART.is_some())
 }
 
 const LANGUAGES: &[Language] = &[
@@ -302,7 +329,7 @@ const LANGUAGES: &[Language] = &[
         "# note\n",
     ),
     language(
-        "lib/a.dart",
+        DART_FILE,
         (Syntax, Syntax),
         "",
         "int a = 1;\n",
@@ -408,7 +435,7 @@ impl Project {
         let dir = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(dir.path()).unwrap();
         std::fs::create_dir_all(root.join(".git")).unwrap();
-        for it in LANGUAGES {
+        for it in languages() {
             let path = root.join(it.file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, make(it)).unwrap();
@@ -421,7 +448,11 @@ impl Project {
     }
 
     fn rasp(&self, args: &[&str]) -> (Option<i32>, String, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        if let Some(dart) = &*DART {
+            _ = command.env("RASP_DART", dart);
+        }
+        let output = command
             .args(args)
             .current_dir(&self.root)
             .env("RASP_CACHE_DIR", self.cache.path())
@@ -472,8 +503,7 @@ impl Told {
 }
 
 fn named(message: &str) -> BTreeSet<String> {
-    LANGUAGES
-        .iter()
+    languages()
         .map(|it| it.file)
         .filter(|file| {
             message
@@ -488,8 +518,7 @@ fn lint(project: &Project) -> Told {
     let args = ["lint", "--output-format", "json"];
     let (code, stdout, stderr) = project.rasp(&args);
     let mut told = Told::read(code, &stdout, &stderr);
-    let with_linter = LANGUAGES
-        .iter()
+    let with_linter = languages()
         .filter(|it| it.lint != Nothing)
         .filter(|it| !told.failed.contains(it.file) && !told.skipped.contains(it.file))
         .count();
@@ -501,7 +530,7 @@ fn lint(project: &Project) -> Told {
 fn check(project: &Project) -> Told {
     let (code, stdout, stderr) = project.rasp(&["check", "--format", "json"]);
     let mut told = Told::read(code, &stdout, &stderr);
-    let all = LANGUAGES.len() - told.skipped.len();
+    let all = languages().count() - told.skipped.len();
     told.miscounted =
         (told.checked != all).then(|| format!("counts {} files, not {all}", told.checked));
     told
@@ -540,7 +569,7 @@ fn fmt(project: &Project) -> Told {
 
 fn problems(told: &Told, expect: Expect, condition: &str, command: &str) -> Vec<String> {
     let mut problems = Vec::new();
-    for it in LANGUAGES {
+    for it in languages() {
         let has = |paths: &BTreeSet<String>| paths.contains(it.file);
         let is_fmt = command == "fmt";
         let reads = if is_fmt { it.fmt } else { it.lint };
