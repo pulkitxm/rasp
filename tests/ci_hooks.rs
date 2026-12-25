@@ -449,7 +449,28 @@ fn a_push_with_nothing_to_push_runs_nothing() {
     commit(&root, "start");
     drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
     let out = git(&root, &["push", "origin", "main"]);
-    assert!(out.contains("git named nothing to push"), "{out}");
+    assert!(out.contains("so there is nothing to run"), "{out}");
+}
+
+#[test]
+fn a_tag_whose_refs_were_read_before_still_runs_the_release_pipeline() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    write(
+        &root,
+        "rasp.toml",
+        &(read(&root, "rasp.toml")
+            + "\n[tasks.notes]\nrun = \"exit 1\"\n\n[pipelines.release]\ntasks = [\"notes\"]\n"),
+    );
+    commit(&root, "start");
+    drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
+    let hook = read(&root, ".git/hooks/pre-push");
+    let script = hook.replacen('\n', "\ncat > /dev/null\n", 1);
+    write(&root, ".git/hooks/pre-push", &script);
+    drop(git(&root, &["tag", "v1"]));
+    let out = refused(&root, &["push", "origin", "v1"]);
+    assert!(out.contains("notes"), "{out}");
 }
 
 #[test]

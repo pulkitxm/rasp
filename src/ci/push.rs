@@ -160,6 +160,10 @@ fn reaches_everything(top: &Path, root: &Path, base: &str) -> bool {
         })
 }
 
+fn has_a_tag(top: &Path) -> bool {
+    git::text(top, &["tag", "--points-at", "HEAD"]).is_ok_and(|found| !found.trim().is_empty())
+}
+
 fn is_on_a_remote(top: &Path) -> bool {
     let missing = ["rev-list", "--max-count=1", "HEAD", "--not", &remotes()];
     git::text(top, &missing).is_ok_and(|found| found.trim().is_empty())
@@ -173,10 +177,12 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
             base: None,
         }]);
     };
-    if std::env::var_os(NO_REFS).is_some() && is_on_a_remote(&top) {
+    let has_no_refs = std::env::var_os(NO_REFS).is_some();
+    let may_push_a_tag = has_no_refs && has_a_tag(&top);
+    if has_no_refs && !may_push_a_tag && is_on_a_remote(&top) {
         writeln!(
             out,
-            "git named nothing to push and this commit is on a remote already, so there is nothing to run"
+            "the hook got no list of what is pushed, and this commit is on a remote already, so there is nothing to run"
         )?;
         return Ok(Vec::new());
     }
@@ -187,7 +193,15 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
     };
     let input = crate::hooks::run::piped(patience).data();
     let head = commit(&top, "HEAD");
-    let refs = refs(&top, &String::from_utf8_lossy(&input));
+    let mut refs = refs(&top, &String::from_utf8_lossy(&input));
+    if let Some(sha) = head.clone().filter(|_| may_push_a_tag) {
+        refs.push(Ref {
+            local: "HEAD".to_owned(),
+            remote: "refs/tags/".to_owned(),
+            sha,
+            remote_sha: "0".to_owned(),
+        });
+    }
     if refs.is_empty() {
         writeln!(out, "there is no commit to push yet")?;
         return Ok(Vec::new());

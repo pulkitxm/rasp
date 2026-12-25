@@ -97,7 +97,8 @@ struct Job {
     env: BTreeMap<String, String>,
     pass_env: Vec<String>,
     needs: Vec<String>,
-    takes: bool,
+    takes: Vec<String>,
+    downloads: bool,
     outputs: Vec<String>,
     uncached: bool,
     toolchain: Option<String>,
@@ -605,29 +606,43 @@ fn note_needs_outside(found: &mut Found) {
     }
 }
 
+fn all_needs(job: &Job, waits: &BTreeMap<String, Vec<String>>) -> BTreeSet<String> {
+    let mut all = BTreeSet::new();
+    let mut queue = job.needs.clone();
+    while let Some(need) = queue.pop() {
+        if need != job.source && !all.contains(&need) {
+            queue.extend(waits.get(&need).into_iter().flatten().cloned());
+            _ = all.insert(need);
+        }
+    }
+    all
+}
+
 fn without_what_it_needs(
     job: &Job,
     runs: &BTreeSet<String>,
-    gives: &BTreeSet<String>,
+    found: (&BTreeSet<String>, &BTreeMap<String, Vec<String>>),
 ) -> Option<String> {
+    let (gives, waits) = found;
     let lacks = |need: &&String| !runs.contains(*need);
     let named = |need: &String| {
         need.split_once('#')
             .map_or(need.as_str(), |(_, name)| name)
             .to_owned()
     };
-    let gave = job
-        .needs
-        .iter()
+    let needs = all_needs(job, waits);
+    let downloaded = needs.iter().filter(|_| job.downloads);
+    let gave = downloaded
+        .chain(&job.takes)
         .filter(|need| gives.contains(*need))
         .find(lacks);
-    if let Some(need) = gave.filter(|_| job.takes) {
+    if let Some(need) = gave {
         return Some(format!(
             "uses what {} makes, which is not in the ci pipeline",
             named(need)
         ));
     }
-    let need = job.needs.iter().find(lacks)?;
+    let need = needs.iter().find(lacks)?;
     let only_reports = job
         .steps
         .iter()
@@ -642,16 +657,20 @@ fn without_what_it_needs(
 
 fn leave_out_what_lacks_its_needs(found: &mut Found, own: &BTreeMap<String, String>) {
     loop {
+        let is_whole = |job: &&Job| {
+            let mut legs = found.jobs.iter().filter(|leg| leg.source == job.source);
+            legs.all(|leg| leg.outside.is_none())
+        };
         let runs: BTreeSet<String> = found
             .jobs
             .iter()
-            .filter(|job| job.outside.is_none())
+            .filter(is_whole)
             .map(|job| job.source.clone())
             .chain(own.keys().cloned())
             .collect();
         let mut has_changed = false;
         for job in found.jobs.iter_mut().filter(|job| job.outside.is_none()) {
-            if let Some(why) = without_what_it_needs(job, &runs, &found.gives) {
+            if let Some(why) = without_what_it_needs(job, &runs, (&found.gives, &found.waits)) {
                 job.outside = Some(why);
                 job.uncached = true;
                 has_changed = true;

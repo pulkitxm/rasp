@@ -242,6 +242,37 @@ pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
         .collect())
 }
 
+pub(crate) fn submodules(top: &Path) -> Vec<String> {
+    if !top.join(".gitmodules").is_file() {
+        return Vec::new();
+    }
+    let named = ["config", "-z", "-f", ".gitmodules"];
+    let args = [&named[..], &["--get-regexp", r"^submodule\..*\.path$"]].concat();
+    paths(top, &args)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| Some(entry.split_once('\n')?.1.to_owned()))
+        .filter(|path| top.join(path).join(".git").exists())
+        .collect()
+}
+
+pub(crate) fn paths_of_a_submodule(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
+    let mut command = git(dir);
+    for name in LOCAL_VARIABLES {
+        _ = command.env_remove(name);
+    }
+    let out = command.args(args).output().context("cannot run git")?;
+    if !out.status.success() {
+        bail!("git {} failed in {}", args.join(" "), dir.display());
+    }
+    Ok(out
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|item| !item.is_empty())
+        .map(|item| String::from_utf8_lossy(item).into_owned())
+        .collect())
+}
+
 pub(crate) fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }

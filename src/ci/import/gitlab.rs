@@ -51,7 +51,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     };
     let stages = reader.stages();
     let mut images = BTreeSet::new();
-    let mut made: Vec<(usize, Option<Vec<String>>, Job)> = Vec::new();
+    let mut made: Vec<(usize, Option<Vec<String>>, Option<Vec<String>>, Job)> = Vec::new();
     let mut listed: Vec<(String, usize, Option<Vec<String>>)> = Vec::new();
     for (name, job) in yaml::entries(Some(&config)) {
         if name.starts_with('.') || KEYWORDS.contains(&name.as_str()) || !job.is_mapping() {
@@ -78,6 +78,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             _ = found.gives.insert(source.clone());
         }
         listed.push((source, stage, needs.clone()));
+        let takes = takes(&job);
         if let Some(why) = refused(&name, &job) {
             found.leave_out(&name, "", why);
             continue;
@@ -88,7 +89,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
                 .and_then(|image| yaml::scalar(image).or_else(|| yaml::text(image, "name"))),
         );
         for built in reader.legs(&name, &job, &mut found) {
-            made.push((stage, needs.clone(), built));
+            made.push((stage, needs.clone(), takes.clone(), built));
         }
     }
     if !images.is_empty() {
@@ -117,7 +118,8 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         .collect();
     found.jobs = made
         .into_iter()
-        .map(|(stage, needs, job)| Job {
+        .map(|(stage, needs, takes, job)| Job {
+            takes: waits_for(takes, stage),
             needs: waits_for(needs, stage),
             ..job
         })
@@ -279,6 +281,16 @@ fn holds(condition: &str) -> Holds {
         .skip(1)
         .any(|rest| !rest.trim_start_matches('{').starts_with("CI_"));
     if foreign { Holds::Unknown } else { Holds::Yes }
+}
+
+fn takes(job: &Yaml) -> Option<Vec<String>> {
+    let named = |need: &Yaml| yaml::scalar(need).or_else(|| yaml::text(need, "job"));
+    let has_files = |need: &&Yaml| need.get("artifacts").and_then(Yaml::as_bool) != Some(false);
+    let listed = ["dependencies", "needs"]
+        .iter()
+        .find_map(|key| job.get(*key).and_then(Yaml::as_sequence))?;
+    let taken = listed.iter().filter(has_files).filter_map(named);
+    Some(taken.map(|need| format!("{FILE}#{need}")).collect())
 }
 
 fn split(
@@ -683,7 +695,6 @@ impl Reader<'_> {
             }],
             env,
             outputs,
-            takes: true,
             uncached: loses_outputs || outside.is_some(),
             outside,
             ..Job::default()

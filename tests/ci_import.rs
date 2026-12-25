@@ -2130,6 +2130,44 @@ fn a_job_never_tests_what_a_job_that_is_left_out_would_build() {
 }
 
 #[test]
+fn a_download_counts_through_other_jobs_and_for_each_matrix_run() {
+    let through = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob build\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  lint:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fmt --check\n  smoke:\n    needs: lint\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n";
+    let legs = "on: push\njobs:\n  build:\n    strategy:\n      matrix:\n        make: [cargo build, frob build]\n    runs-on: ubuntu-latest\n    steps:\n      - run: ${{ matrix.make }}\n      - run: cargo doc\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  smoke:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n";
+    for text in [through, legs] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".github/workflows/ci.yml", text);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains("smoke (not in the ci pipeline: uses what build makes"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_gitlab_job_that_takes_no_files_stays_in() {
+    for (key, is_in) in [
+        ("dependencies: []", true),
+        ("needs: [{job: build, artifacts: false}]", true),
+        ("needs: [build]", false),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        let text = format!(
+            "stages: [build, test]\nbuild:\n  stage: build\n  script: [frob build]\n  artifacts:\n    paths: [dist]\nsmoke:\n  stage: test\n  {key}\n  script: [cargo test]\n"
+        );
+        write(root, ".gitlab-ci.yml", &text);
+        let said = ok(root, &["ci", "import"]);
+        assert_eq!(
+            !said.contains("not in the ci pipeline"),
+            is_in,
+            "{key}: {said}"
+        );
+    }
+}
+
+#[test]
 fn a_job_that_says_all_passed_needs_the_others() {
     let text = |run: &str| {
         format!(

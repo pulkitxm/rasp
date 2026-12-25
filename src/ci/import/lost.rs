@@ -55,12 +55,16 @@ const CHECK: &[&str] = &[
     "tests",
     "typecheck",
     "upload",
+    "validate",
+    "validator",
     "verify",
 ];
 const FETCH: &[&str] = &[
     "add", "ci", "config", "dedupe", "get", "i", "install", "set", "update", "upgrade",
 ];
 const CHECKERS: &[&str] = &[
+    ".",
+    "source",
     "[",
     "[[",
     "}",
@@ -127,7 +131,6 @@ const CHECKERS: &[&str] = &[
     "shellcheck",
     "shfmt",
     "sleep",
-    "sudo",
     "tox",
     "trivy",
     "typos",
@@ -138,6 +141,7 @@ const CHECKERS: &[&str] = &[
     "zizmor",
 ];
 const BUILD_BY_THEMSELVES: &[&str] = &["cargo", "go"];
+const GENERATE: &[&str] = &["codegen", "generate", "xtask"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -176,10 +180,24 @@ fn kind_of_word(word: &str) -> Option<Kind> {
 }
 
 fn kind_of_command(command: &Command) -> Kind {
-    let Some((first, rest)) = command.words.split_first() else {
+    let mut words = command.words.as_slice();
+    if words.first().is_some_and(|word| program(word) == "sudo") {
+        let is_an_option = |word: &String| word.starts_with('-') || word.contains('=');
+        let options = words.iter().skip(1).take_while(|word| is_an_option(word));
+        words = words.get(1 + options.count()..).unwrap_or_default();
+    }
+    let Some((first, rest)) = words.split_first() else {
         return Kind::Checks;
     };
     let name = program(first);
+    if BUILD_BY_THEMSELVES.contains(&name) {
+        let generates = |word: &String| GENERATE.contains(&word.as_str());
+        return if rest.iter().any(generates) {
+            Kind::Builds
+        } else {
+            Kind::Checks
+        };
+    }
     let given: Vec<&str> = rest
         .iter()
         .map(String::as_str)
@@ -190,10 +208,7 @@ fn kind_of_command(command: &Command) -> Kind {
     let fetches = given.iter().any(|word| FETCH.contains(word));
     let told: Vec<Kind> = given.iter().filter_map(|word| kind_of_word(word)).collect();
     let is_a_checker = CHECKERS.contains(&name) && name != "docker";
-    if is_a_checker
-        || by_name != Some(Kind::Builds) && fetches
-        || BUILD_BY_THEMSELVES.contains(&name)
-    {
+    if is_a_checker || by_name != Some(Kind::Builds) && fetches {
         Kind::Checks
     } else if told.contains(&Kind::Builds) {
         Kind::Builds
@@ -261,10 +276,16 @@ impl Lost {
     pub(super) fn needed_by(&self, step: &Step, root: &Path) -> Option<String> {
         let last = self.scripts.last().filter(|_| !only_prepares(&step.run))?;
         let of_kind = |kind: Kind| self.scripts.iter().rfind(|script| script.kind == kind);
-        let builds = of_kind(Kind::Builds).or_else(|| of_kind(Kind::Unknown));
-        let script = builds.or_else(|| runs_what_is_built(step, root).then_some(last))?;
+        let builds = || runs_what_is_built(step, root).then_some(last);
+        if let Some(script) = of_kind(Kind::Builds).or_else(builds) {
+            return Some(format!(
+                "`{}` is left out, and a later step may need what it builds",
+                script.label
+            ));
+        }
+        let script = of_kind(Kind::Unknown)?;
         Some(format!(
-            "`{}` is left out, and a later step may need what it builds",
+            "`{}` is left out, and a later step may need what it does",
             script.label
         ))
     }
@@ -290,12 +311,18 @@ mod tests {
             "npm run dist",
             "npx gulp",
             "make test build",
+            "sudo make all",
+            "sudo ./build.sh",
+            "sudo -E npm run build",
+            "go generate ./...",
             "node scripts/build.js",
         ] {
             assert!(kind_of(run) == Kind::Builds, "{run}");
         }
         for run in [
             "make lint",
+            "sudo rm -rf /opt/thing",
+            "source .venv/bin/activate",
             "make test",
             "grove lint --all",
             "cargo build",

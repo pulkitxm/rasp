@@ -14,6 +14,7 @@ const MOST_BYTES: u64 = 64 * 1024 * 1024;
 const MOST_COPIES: usize = 10;
 const MOST_NEW_FILES: usize = 2000;
 const MOST_NAMED: usize = 10;
+const MOST_REPOSITORIES: usize = 100;
 
 #[derive(Debug)]
 struct Kept {
@@ -26,6 +27,7 @@ struct Kept {
 #[derive(Debug)]
 struct Work {
     top: PathBuf,
+    folders: Vec<String>,
     folder: PathBuf,
     kept: Vec<Kept>,
     changed: BTreeSet<String>,
@@ -75,12 +77,48 @@ fn stamp(path: &Path) -> Option<(u64, SystemTime)> {
     Some((found.len(), found.modified().ok()?))
 }
 
-fn differing(top: &Path) -> Result<BTreeSet<String>> {
-    let mut names = git::paths(top, &["ls-files", "-z", "--modified", "--deleted"])?;
-    names.extend(git::paths(
+fn repositories(top: &Path) -> Vec<String> {
+    let mut found = vec![String::new()];
+    let mut next = 0;
+    while let Some(folder) = found
+        .get(next)
+        .filter(|_| next < MOST_REPOSITORIES)
+        .cloned()
+    {
+        next += 1;
+        for path in git::submodules(&top.join(&folder)) {
+            found.push(format!("{folder}{path}/"));
+        }
+    }
+    found
+}
+
+fn listed(top: &Path, folders: &[String], args: &[&str]) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for folder in folders {
+        if folder.is_empty() {
+            names.extend(git::paths(top, args)?);
+            continue;
+        }
+        let inside = git::paths_of_a_submodule(&top.join(folder), args)?;
+        names.extend(inside.iter().map(|name| format!("{folder}{name}")));
+    }
+    Ok(names)
+}
+
+fn differing(top: &Path, folders: &[String]) -> Result<BTreeSet<String>> {
+    let mut names = listed(top, folders, &["ls-files", "-z", "--modified", "--deleted"])?;
+    names.extend(listed(
         top,
+        folders,
         &["diff", "--cached", "--name-only", "-z", "--no-renames"],
     )?);
+    let is_a_submodule = |name: &String| {
+        folders
+            .iter()
+            .any(|folder| folder.strip_suffix('/') == Some(name))
+    };
+    names.retain(|name| !is_a_submodule(name));
     Ok(names.into_iter().collect())
 }
 
@@ -119,8 +157,10 @@ fn prune(folder: &Path) {
 impl Work {
     fn keep(root: &Path) -> Option<Self> {
         let top = git::toplevel(root).ok()?;
-        let changed = differing(&top).ok()?;
-        let new = git::paths(&top, &["ls-files", "-z", "--others", "--exclude-standard"]).ok()?;
+        let folders = repositories(&top);
+        let changed = differing(&top, &folders).ok()?;
+        let others = ["ls-files", "-z", "--others", "--exclude-standard"];
+        let new = listed(&top, &folders, &others).ok()?;
         let cache = pipeline::prepared_cache(root).ok()?.join(FOLDER);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
         let folder = cache.join(format!("{:015}-{}", now.as_millis(), std::process::id()));
@@ -162,6 +202,7 @@ impl Work {
             .collect();
         Some(Self {
             top,
+            folders,
             folder,
             kept,
             changed,
@@ -186,7 +227,7 @@ impl Work {
             drop(std::fs::remove_dir_all(&self.folder));
         }
         let known: BTreeSet<&str> = self.kept.iter().map(|kept| kept.name.as_str()).collect();
-        let committed: Vec<String> = differing(&self.top)
+        let committed: Vec<String> = differing(&self.top, &self.folders)
             .unwrap_or_default()
             .into_iter()
             .filter(|name| !self.changed.contains(name) && !known.contains(name.as_str()))

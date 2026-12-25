@@ -966,6 +966,31 @@ fn files_git_was_told_to_overlook_are_kept_too() {
 }
 
 #[test]
+fn work_in_a_submodule_is_kept_too() {
+    let dir = repo();
+    let root = dir.path();
+    let config = "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo gone > lib/tea.md && echo gone > lib/milk.md\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n";
+    write(root, "rasp.toml", config);
+    let lib = repo();
+    write(lib.path(), "tea.md", "one\n");
+    write(lib.path(), "milk.md", "one\n");
+    drop(git(lib.path(), &["add", "-A"]));
+    drop(git(lib.path(), &["commit", "-qm", "lib"]));
+    let from = lib.path().to_string_lossy().replace('\\', "/");
+    let allow = "protocol.file.allow=always";
+    drop(git(
+        root,
+        &["-c", allow, "submodule", "add", "-q", &from, "lib"],
+    ));
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    write(root, "lib/tea.md", "hours of work\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains("lib/tea.md (as it was before:"), "{said}");
+    assert!(said.contains("lib/milk.md (it was as committed"), "{said}");
+}
+
+#[test]
 fn work_that_cannot_be_kept_is_said_before_the_run() {
     let dir = tempfile::tempdir().expect("a folder");
     let root = dir.path();

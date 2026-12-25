@@ -104,9 +104,11 @@ pub(super) fn find(root: &Root) -> Result<Found> {
                 job.needs.extend(made.iter().cloned());
             }
         }
+        let inside = found.waits.get(&call).cloned().unwrap_or_default();
         for waits in found.waits.values_mut() {
-            if waits.contains(&call) {
-                waits.extend(made.iter().cloned());
+            if waits.contains(&call) && !inside.is_empty() {
+                waits.retain(|need| *need != call);
+                waits.extend(inside.iter().cloned());
             }
         }
     }
@@ -566,7 +568,7 @@ impl Reader<'_> {
             env: env.known,
             outputs: built.outputs,
             uncached: built.loses_outputs,
-            takes: built.downloads,
+            downloads: built.downloads,
             toolchain: built.toolchain,
             outside: built.unchecked,
             ..Job::default()
@@ -888,19 +890,24 @@ impl Reader<'_> {
             .into_iter()
             .map(|need| format!("{}#{}{need}", self.file, self.prefix))
             .collect();
+        let mut inside = needs.clone();
         for (source, waits) in &mut self.found.waits {
             if !before.contains(source) {
                 waits.extend(needs.iter().cloned());
+                inside.push(source.clone());
             }
+        }
+        let call = format!("{}#{shown}", self.file);
+        if inside.len() > needs.len() {
+            _ = self.found.gives.remove(&call);
+            drop(self.found.waits.insert(call.clone(), inside));
         }
         let mut made = Vec::new();
         for called in self.found.jobs.iter_mut().skip(first) {
             called.needs.extend(needs.iter().cloned());
             made.push(called.source.clone());
         }
-        self.found
-            .calls
-            .push((format!("{}#{shown}", self.file), made));
+        self.found.calls.push((call, made));
         Ok(())
     }
 }
