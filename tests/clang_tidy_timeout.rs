@@ -155,6 +155,7 @@ fn header_beside_a_slow_includer(header: &str, answer: &str, expected: &[&str]) 
     std::fs::create_dir_all(root.join("lib")).unwrap();
     for (rel, text) in [
         ("rasp.toml", "[limits]\ntimeout = 2\n"),
+        ("early.cpp", "#include \"use.h\"\n"),
         ("slow.cpp", "#include \"use.h\"\nint slow() { return 1; }\n"),
         ("lib/dep.h", "int dep(int a);\n"),
         ("use.h", header),
@@ -164,7 +165,7 @@ fn header_beside_a_slow_includer(header: &str, answer: &str, expected: &[&str]) 
     let tools = tempfile::tempdir().unwrap();
     let tidy = tools.path().join("clang-tidy");
     let script = format!(
-        "#!/bin/sh\ncase \"$*\" in\n*slow.cpp*) sleep 30 ;;\n*use.h*)\n  {answer}\n  ;;\nesac\n"
+        "#!/bin/sh\ncase \"$*\" in\n*slow.cpp*) sleep 30 ;;\n*early.cpp*)\n  echo \"early.cpp:1:1: error: no type [clang-diagnostic-error]\"\n  exit 1\n  ;;\n*use.h*)\n  {answer}\n  ;;\nesac\n"
     );
     std::fs::write(&tidy, script).unwrap();
     std::fs::set_permissions(&tidy, std::fs::Permissions::from_mode(0o755)).unwrap();

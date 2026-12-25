@@ -598,7 +598,7 @@ fn files_with_settings_of_their_own_are_counted_apart() {
         ),
     ]);
     std::fs::create_dir_all(root.join("b")).unwrap();
-    for file in 0..500 {
+    for file in 0..501 {
         std::fs::write(root.join(format!("b/{file}.c")), "\n").unwrap();
     }
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))

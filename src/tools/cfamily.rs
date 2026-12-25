@@ -147,17 +147,20 @@ pub(crate) fn missing_headers(
     if files.is_empty() {
         return None;
     }
-    let files = crate::style::plural(files.len(), "file");
-    let mut together: BTreeMap<String, usize> = BTreeMap::new();
+    let settings = |path: &str| Some(format!("{:?}", home(path)?.config.lint.cpp));
+    let mut together: BTreeMap<String, usize> = files
+        .iter()
+        .filter_map(|path| Some((settings(path)?, 0)))
+        .collect();
     for file in linted {
         let file = crate::engine::relative(root, file);
         if is_c_family(&file)
-            && let Some(home) = home(&file)
+            && let Some(count) = settings(&file).and_then(|all| together.get_mut(&all))
         {
-            let settings = format!("{:?}", home.config.lint.cpp);
-            *together.entry(settings).or_default() += 1;
+            *count += 1;
         }
     }
+    let files = crate::style::plural(files.len(), "file");
     let linted = together.into_values().max().unwrap_or_default();
     let search = if linted > SEARCHED {
         format!(
@@ -748,6 +751,13 @@ impl Run {
             .filter(|_| self.partial || self.failure.is_none())
     }
 
+    fn doubt(&self) -> Option<String> {
+        let mut found = self.found.iter().filter(|_| self.failure.is_none());
+        found
+            .find(|item| item.severity == Severity::Error && is_doubtful(&item.rule))
+            .map(|item| format!("{}:{}: {}", item.path, item.line, item.message))
+    }
+
     fn reads(&self) -> Result<(), &str> {
         let failed = self.failure.as_deref().filter(|_| !self.partial);
         failed.or(self.error.as_deref()).map_or(Ok(()), Err)
@@ -928,8 +938,15 @@ impl Tidy<'_> {
             own.includers = Some(self.includers.of(self.root, rel));
             own.cpp = Some(self.includers.cpp(self.root, rel));
         }
-        if own.compile_error().is_none() || own.refusal.is_some() {
+        if own.refusal.is_some() {
             return Ok(own.or_first());
+        }
+        if own.compile_error().is_none() {
+            return match own.doubt().filter(|_| is_header(rel)) {
+                Some(error) => self.read_in_a_source(own, rel, flags, error),
+                None => Ok(own),
+            }
+            .map(Run::or_first);
         }
         if first_as_cpp {
             let mut run = self.reaching(Request {
@@ -977,7 +994,11 @@ impl Tidy<'_> {
                 }
             }
         }
-        self.read_in_a_source(own, rel, flags).map(Run::or_first)
+        let Some(error) = own.compile_error().map(str::to_owned) else {
+            return Ok(own.or_first());
+        };
+        self.read_in_a_source(own, rel, flags, error)
+            .map(Run::or_first)
     }
 
     fn reaching(&self, request: Request<'_>) -> Result<Run> {
@@ -1012,11 +1033,14 @@ impl Tidy<'_> {
         Ok(run)
     }
 
-    fn read_in_a_source(&self, mut own: Run, rel: &str, flags: Flags) -> Result<Run> {
+    fn read_in_a_source(
+        &self,
+        mut own: Run,
+        rel: &str,
+        flags: Flags,
+        error: String,
+    ) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
-        let Some(error) = own.compile_error().map(str::to_owned) else {
-            return Ok(own);
-        };
         let missing = flags == Flags::Alone && error.contains("file not found");
         let sources = if missing {
             Vec::new()
@@ -1057,10 +1081,10 @@ impl Tidy<'_> {
                     _ = tried.get_or_insert_with(|| (source, "it is left out there".to_owned()));
                 }
                 Err(reason) => {
-                    stopped |= whole.stopped;
-                    if failures == 0 {
+                    if failures == 0 || whole.stopped && !stopped {
                         tried = Some((source, reason.to_owned()));
                     }
+                    stopped |= whole.stopped;
                     failures += 1;
                     if failures == SOURCES_TRIED {
                         break;
@@ -1372,9 +1396,7 @@ impl Tidy<'_> {
         let placed = found
             .iter()
             .find(|item| {
-                item.rule == COMPILE_ERROR
-                    || (request.reach.is_some() || is_header(request.rel))
-                        && is_doubtful(&item.rule)
+                item.rule == COMPILE_ERROR || (request.reach.is_some() && is_doubtful(&item.rule))
             })
             .map(|item| format!("{}:{}: {}", item.path, item.line, item.message));
         let failed = !output.status.success();

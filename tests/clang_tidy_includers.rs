@@ -459,3 +459,18 @@ fn a_header_that_calls_a_function_of_the_file_that_includes_it_is_no_error() {
     let rule = "clang-tidy/clang-diagnostic-implicit-function-declaration";
     assert_eq!(linted.lines(rule, "a.h"), [1], "{:?}", linted.found);
 }
+
+#[test]
+fn a_header_with_an_undeclared_function_still_serves_the_header_it_includes() {
+    let calls: String = (0..30)
+        .map(|at| format!("static inline int f{at}(void) {{ return g{at}(); }}\n"))
+        .collect();
+    let outer = format!("typedef struct S {{ int x; }} S;\n#include \"a.h\"\n{calls}");
+    let (_dir, root) = project(&[("a.h", b"S *get(void);\n"), ("b.h", outer.as_bytes())]);
+    let linted = lint(&root, &["."], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    assert!(linted.errors().is_empty(), "{:?}", linted.found);
+    let rule = "clang-tidy/clang-diagnostic-implicit-function-declaration";
+    let lines: Vec<u64> = (3..33).collect();
+    assert_eq!(linted.lines(rule, "b.h"), lines);
+}
