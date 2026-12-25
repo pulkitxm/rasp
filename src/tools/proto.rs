@@ -131,16 +131,15 @@ impl Sources {
 
     fn find(&self, import: &str) -> Option<String> {
         let named = self.named.get_or_init(|| {
+            let mut paths: Vec<String> = super::walk(std::slice::from_ref(&self.root))
+                .map(|path| crate::engine::relative(&self.root, &path))
+                .filter(|path| is_proto(path))
+                .collect();
+            paths.sort_unstable();
             let mut named: HashMap<String, Vec<String>> = HashMap::new();
-            for path in super::walk(std::slice::from_ref(&self.root)) {
-                let name = path.file_name().and_then(|name| name.to_str());
-                if let Some(name) = name.filter(|name| is_proto(name)) {
-                    let path = crate::engine::relative(&self.root, &path);
-                    named.entry(name.to_owned()).or_default().push(path);
-                }
-            }
-            for paths in named.values_mut() {
-                paths.sort_unstable();
+            for path in paths {
+                let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+                named.entry(name).or_default().push(path);
             }
             named
         });

@@ -4,8 +4,9 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use super::eval::Evaluated;
 use super::lines::Range;
@@ -55,60 +56,85 @@ pub(super) struct Compiler<'p, 'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Place<'c> {
-    Module,
     Folder(&'c str),
     Importer(usize),
 }
+
+type Groups = Rc<BTreeSet<BTreeSet<usize>>>;
 
 struct Places<'c, 'p, 'a> {
     compiler: &'c Compiler<'p, 'a>,
     local: &'c [usize],
     importers: OnceCell<HashMap<usize, Vec<usize>>>,
+    groups: RefCell<HashMap<BTreeSet<usize>, Groups>>,
 }
 
 impl<'p> Places<'_, 'p, '_> {
     fn importers(&self) -> HashMap<usize, Vec<usize>> {
+        let targets = self.local.iter().map(|at| {
+            let targets = self.compiler.program.targets.get(*at);
+            targets.into_iter().flatten()
+        });
+        let imported: HashSet<usize> = targets
+            .flatten()
+            .filter_map(|target| match target {
+                Target::Unit(at) => Some(*at),
+                Target::Missing | Target::Unknown => None,
+            })
+            .collect();
+        let (inner, outer): (Vec<usize>, Vec<usize>) =
+            self.local.iter().partition(|at| imported.contains(at));
         let mut importers: HashMap<usize, Vec<usize>> = HashMap::new();
-        for importer in self.local {
+        for importer in outer.into_iter().chain(inner) {
             if limit::look() {
                 break;
             }
-            for at in self.compiler.reachable(&[*importer]) {
-                importers.entry(at).or_default().push(*importer);
+            if importers.contains_key(&importer) {
+                continue;
+            }
+            for at in self.compiler.reachable(&[importer]) {
+                importers.entry(at).or_default().push(importer);
             }
         }
         importers
     }
 
-    fn of(&self, at: usize) -> Vec<Place<'p>> {
-        if !self.compiler.is_guessed {
-            return vec![Place::Module];
-        }
+    fn of(&self, at: usize) -> impl Iterator<Item = Place<'p>> {
         let folder = self.compiler.externals.get(at).map(|path| parent(path));
         let importers = self.importers.get_or_init(|| self.importers()).get(&at);
         let importers = importers.into_iter().flatten();
-        folder
-            .map(Place::Folder)
-            .into_iter()
-            .chain(importers.map(|importer| Place::Importer(*importer)))
-            .collect()
+        let importers = importers.map(|importer| Place::Importer(*importer));
+        folder.map(Place::Folder).into_iter().chain(importers)
+    }
+
+    fn groups(&self, units: BTreeSet<usize>) -> Groups {
+        if !self.compiler.is_guessed {
+            return Rc::new(BTreeSet::from([units]));
+        }
+        if let Some(known) = self.groups.borrow().get(&units) {
+            return Rc::clone(known);
+        }
+        let mut groups: BTreeMap<Place<'_>, BTreeSet<usize>> = BTreeMap::new();
+        for unit in &units {
+            for place in self.of(*unit) {
+                groups.entry(place).or_default().insert(*unit);
+            }
+        }
+        let groups: Groups = Rc::new(groups.into_values().collect());
+        self.groups.borrow_mut().insert(units, Rc::clone(&groups));
+        groups
     }
 
     fn shared<T: Copy>(&self, found: &[T], unit: impl Fn(&T) -> usize) -> Vec<Vec<T>> {
         if found.len() < 2 {
             return Vec::new();
         }
-        let mut groups: BTreeMap<Place<'_>, Vec<T>> = BTreeMap::new();
-        for item in found {
-            if limit::step() {
-                break;
-            }
-            for place in self.of(unit(item)) {
-                groups.entry(place).or_default().push(*item);
-            }
-        }
-        groups.retain(|_, group| group.len() > 1);
-        groups.into_values().collect()
+        let groups = self.groups(found.iter().map(&unit).collect());
+        let groups = groups.iter().map(|group| {
+            let items = found.iter().copied();
+            items.filter(|item| group.contains(&unit(item))).collect()
+        });
+        groups.filter(|group: &Vec<T>| group.len() > 1).collect()
     }
 }
 
@@ -208,6 +234,7 @@ impl Compiler<'_, '_> {
             compiler: self,
             local,
             importers: OnceCell::new(),
+            groups: RefCell::default(),
         };
         self.duplicates(local, &places, &mut output);
         self.extensions(local, &places, &mut output);
