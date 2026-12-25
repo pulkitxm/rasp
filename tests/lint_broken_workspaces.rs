@@ -579,12 +579,7 @@ fn a_healthy_file_beside_a_target_that_fails_is_clean() {
             "#[test]\nfn on() {\n    let _: i32 = \"s\";\n}\n",
         ),
     ]);
-    for path in [
-        "benches/speed.rs",
-        "examples/show.rs",
-        "tests/off.rs",
-        "tests/ui/case.rs",
-    ] {
+    for path in ["benches/speed.rs", "examples/show.rs", "tests/off.rs"] {
         let (code, stdout, stderr) = lint(&root, &[path]);
         assert_eq!(code, Some(0), "{path}: {stdout}{stderr}");
         assert!(
@@ -595,6 +590,7 @@ fn a_healthy_file_beside_a_target_that_fails_is_clean() {
     for (path, reason) in [
         ("src/loose.rs", "src/main.rs:2: mismatched types"),
         ("src/part.rs", "src/wrong.rs:2: mismatched types"),
+        ("tests/ui/case.rs", "tests/on.rs:3: mismatched types"),
     ] {
         let (code, stdout, stderr) = lint(&root, &[path]);
         assert_eq!(code, Some(2), "{path}: {stdout}{stderr}");

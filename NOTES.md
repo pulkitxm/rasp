@@ -12,6 +12,8 @@ Choices made while #748, #750 and #756 were combined with main.
 - `tests/lint_broken_workspaces.rs` of #750 follows main where the two differ: a file that no checked
   target is known to hold, or whose test build failed, is named instead of passed as clean, and a
   file that two workspaces hold is not changed by `lint --fix`.
+- `src/tools/golang.rs` of #750 lints a module without the go tool when `go vet` cannot read it and
+  names its `go.mod`, so `tests/sql_dialects.rs` ignores that one message.
 - Terraform folders whose name starts with a dot stay as in main: they are linted when they have their
   own TFLint config and named in a warning otherwise.
 - A file name that is not valid Unicode: #748 refuses it, #750 lints it. It is refused only for a tool
