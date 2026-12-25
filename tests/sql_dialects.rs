@@ -3704,6 +3704,15 @@ fn the_files_around_a_file_speak_against_the_name_of_a_folder_with_proof_or_toge
     let around = "CREATE TABLE t (a int) USING PARQUET;\n";
     let view = "CREATE OR REPLACE TEMPORARY VIEW v AS SELECT 1 AS a;\n";
     let quoted = "SELECT 1 AS `not null`;\n";
+    let engine = "CREATE TABLE t (a int) ENGINE=InnoDB;\n";
+    let around_mysql: Vec<_> = (0..5).map(|at| format!("postgres/{at}.sql")).collect();
+    let mut files: Vec<_> = around_mysql
+        .iter()
+        .map(|name| (name.as_str(), engine))
+        .collect();
+    files.push(("postgres/x.sql", "INSERT INTO `t` VALUES (1, 'a');\n"));
+    let dir = project(&files);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
     let broken = "SELECT (a FROM t;\n";
     for (count, unclear) in [(2, 2), (5, 1)] {
         let around: Vec<_> = (0..count)
