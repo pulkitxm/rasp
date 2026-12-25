@@ -127,7 +127,7 @@ const SEARCHED: usize = 500;
 
 pub(crate) fn missing_headers(
     root: &Path,
-    config: &crate::config::Config,
+    home: impl Fn(&str) -> Option<Arc<crate::config::Home>>,
     linted: &[PathBuf],
     found: &[Diagnostic],
 ) -> Option<String> {
@@ -136,7 +136,15 @@ pub(crate) fn missing_headers(
         .filter(|item| item.rule == COMPILE_ERROR && item.message.ends_with("file not found"))
         .map(|item| item.path.as_str())
         .collect();
-    if files.is_empty() || !matches!(compile_commands(root, &config.lint.cpp), Ok(None)) {
+    let files: Vec<&str> = files
+        .into_iter()
+        .filter(|path| {
+            home(path).is_some_and(|home| {
+                matches!(compile_commands(root, &home.config.lint.cpp), Ok(None))
+            })
+        })
+        .collect();
+    if files.is_empty() {
         return None;
     }
     let files = crate::style::plural(files.len(), "file");

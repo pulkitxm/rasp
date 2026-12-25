@@ -94,9 +94,9 @@ pub(super) struct Attempt {
 
 impl Attempt {
     fn refuse(&self, certain: &BTreeMap<Error, Vec<usize>>, refused: &mut Refused) -> bool {
-        let mut found: BTreeMap<&Edge, (&Loan, Vec<(&String, &Range, &String)>)> = BTreeMap::new();
-        for ((path, range, text), loans) in &self.blamed {
-            if certain.contains_key(&(path.clone(), *range, text.clone())) {
+        let mut found: BTreeMap<&Edge, (&Loan, Vec<&Error>)> = BTreeMap::new();
+        for (error, loans) in &self.blamed {
+            if certain.contains_key(error) {
                 continue;
             }
             for loan in loans.iter().filter_map(|at| self.loans.get(*at)) {
@@ -104,12 +104,12 @@ impl Attempt {
                     .entry(&loan.edge)
                     .or_insert((loan, Vec::new()))
                     .1
-                    .push((path, range, text));
+                    .push(error);
             }
         }
         let before = refused.len();
         for (edge, (loan, errors)) in found {
-            let own = errors.iter().find(|(path, ..)| **path == loan.candidate);
+            let own = errors.iter().find(|(path, ..)| *path == loan.candidate);
             let Some((path, range, text)) = own.or_else(|| errors.first()) else {
                 continue;
             };
@@ -117,9 +117,9 @@ impl Attempt {
                 .entry(edge.clone())
                 .or_insert_with(|| Reason::Misfit {
                     candidate: loan.candidate.clone(),
-                    path: (*path).clone(),
+                    path: path.clone(),
                     line: range.start_line,
-                    message: (*text).clone(),
+                    message: text.clone(),
                     others: errors.len() - 1,
                 });
         }
@@ -130,7 +130,7 @@ impl Attempt {
 pub(super) fn lint(
     files: &impl Files,
     workspace: &Workspace,
-    notices: Vec<Notice>,
+    notices: &[Notice],
     guess: &Guess<'_>,
 ) -> Result<Report, String> {
     let slots: Vec<Slot> = slots(workspace);
@@ -139,7 +139,7 @@ pub(super) fn lint(
             files,
             workspace,
             &slots,
-            notices.clone(),
+            notices.to_vec(),
             Some((guess, refused)),
         )
     };

@@ -147,7 +147,7 @@ pub fn lint_guessing(files: &impl Files, input: &str, guess: &Guess<'_>) -> Resu
     let input = path::normalize(input)?;
     let mut workspace = Workspace::find(files, &input)?;
     let notices = std::mem::take(&mut workspace.notices);
-    guess::lint(files, &workspace, notices, guess)
+    guess::lint(files, &workspace, &notices, guess)
 }
 
 fn attempt(

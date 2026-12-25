@@ -4543,6 +4543,7 @@ dependencies = [
  "ruff_python_trivia",
  "ruff_text_size",
  "ruff_workspace",
+ "rustc-hash",
  "rustfix",
  "rustls",
  "rustls-native-certs",

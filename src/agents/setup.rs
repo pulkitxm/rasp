@@ -364,10 +364,8 @@ fn keep_formatted(root: &Path, file: &str, before: &str, text: String) -> String
 }
 
 fn format_settings(root: &Path, file: &str, text: &str) -> Option<String> {
-    let loaded = crate::config::load(root, None).ok()?;
-    let resolver =
-        crate::fmt::Resolver::new(root, &loaded.config.fmt, crate::fmt::Discovery::Auto, &[])
-            .ok()?;
+    let tree = std::sync::Arc::new(crate::config::Tree::new(root, None).ok()?);
+    let resolver = crate::fmt::Resolver::new(root, tree, crate::fmt::Discovery::Auto, &[]).ok()?;
     crate::fmt::format_file(root, &resolver, &root.join(file), file, text, None)
         .ok()
         .flatten()
