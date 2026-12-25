@@ -297,6 +297,8 @@ const WITH_ESCAPES: &[DialectKind] = &[
     DialectKind::Snowflake,
 ];
 
+const IN_A_STATEMENT: [char; 6] = [';', 'G', 'N', 'c', 'g', 'p'];
+
 const WITHOUT_ESCAPES: &[DialectKind] = &[
     DialectKind::Postgres,
     DialectKind::Sqlite,
@@ -359,12 +361,15 @@ pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -
         WITH_ESCAPES
     };
     let others = others.iter().map(|other| Syntax::new(*other, false));
-    let strings = |syntax: Syntax| {
-        Lexer::new(text, syntax)
-            .filter(|token| token.kind == Kind::Quoted && token.text.contains('\\'))
-            .map(|token| (token.start, token.text.len()))
+    let quoted =
+        |syntax: Syntax| Lexer::new(text, syntax).filter(|token| token.kind == Kind::Quoted);
+    let place = |token: Token<'_>| (token.start, token.text.len());
+    let escaped = |syntax: Syntax| {
+        quoted(syntax)
+            .filter(|token| token.text.contains('\\'))
+            .map(place)
     };
-    let known: Vec<_> = strings(own).collect();
+    let known: Vec<_> = escaped(own).collect();
     let comments: Vec<_> = Lexer::new(text, own)
         .filter(|token| token.kind == Kind::Comment)
         .map(|token| (token.start, token.start + token.text.len()))
@@ -383,10 +388,12 @@ pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -
             .binary_search_by_key(&start, |known| known.0)
             .is_ok_and(|at| known.get(at).is_some_and(|known| known.1 != length))
     };
+    let is_plain = !has_a_backslash_in_a_statement(text, own);
     std::iter::once(flipped).chain(others).any(|other| {
         is_whole(text, other)
-            && strings(other).any(ends_elsewhere)
-            && !strings(other).any(ends_at_an_apostrophe)
+            && !(is_plain && has_a_backslash_in_a_statement(text, other))
+            && escaped(other).any(ends_elsewhere)
+            && !quoted(other).map(place).any(ends_at_an_apostrophe)
             && !squeezes_a_word_between_strings(text, other)
     })
 }
@@ -414,18 +421,49 @@ fn squeezes_a_word_between_strings(text: &str, syntax: Syntax) -> bool {
     })
 }
 
-fn is_whole(text: &str, syntax: Syntax) -> bool {
-    let is_quote = |at: usize| matches!(text.as_bytes().get(at), Some(b'\'' | b'"'));
-    Lexer::new(text, syntax).all(|token| {
-        let is_stray = token.text.starts_with('\\');
-        let stray = text.get(token.start..).unwrap_or_default();
-        let after = text.len() - stray.trim_start_matches('\\').len();
-        if syntax.escapes {
-            (token.complete || token.text.starts_with('`')) && !(is_stray && is_quote(after))
-        } else {
-            token.complete && !is_stray
-        }
+fn starts_a_command(text: &str, at: usize) -> bool {
+    let before = text.get(..at).unwrap_or_default();
+    let before = before.trim_end_matches([' ', '\t']);
+    before.is_empty() || before.ends_with(['\n', ';'])
+}
+
+fn has_a_backslash_in_a_statement(text: &str, syntax: Syntax) -> bool {
+    Lexer::new(text, syntax).any(|token| {
+        let after = token.text.trim_start_matches('\\');
+        after.len() < token.text.len()
+            && !after.starts_with(IN_A_STATEMENT)
+            && !starts_a_command(text, token.start)
     })
+}
+
+fn is_whole(text: &str, syntax: Syntax) -> bool {
+    let mut from = 0;
+    while let Some(rest) = text.get(from..) {
+        let mut stray = None;
+        for token in Lexer::new(rest, syntax) {
+            if token.text.starts_with('\\') {
+                stray = Some(token);
+                break;
+            }
+            if !(token.complete || syntax.escapes && token.text.starts_with('`')) {
+                return false;
+            }
+        }
+        let Some(stray) = stray else {
+            return true;
+        };
+        let after = stray.text.trim_start_matches('\\');
+        if !syntax.escapes || after.starts_with(['\'', '"']) {
+            return false;
+        }
+        let start = from + stray.start;
+        from = start + stray.text.len();
+        if !starts_a_command(text, start) {
+            let letter = after.chars().next().map_or(0, char::len_utf8);
+            from -= after.len() - letter;
+        }
+    }
+    true
 }
 
 type OpenTag = (usize, &'static str);

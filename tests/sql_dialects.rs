@@ -3538,7 +3538,14 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
     let replaced = "SELECT a::text, REPLACE(REPLACE(b, '\\', '\\\\'), '/', '\\/') AS c\nFROM t;\n";
     let schema = "datasource db {\n  provider = \"mysql\"\n}\n";
     let dump = format!("-- MySQL dump 10.13\n{mysql}");
+    let patterns = [
+        "SELECT a::text FROM t WHERE c LIKE $1 ESCAPE '\\' AND d ~ '^\\d+$';\n",
+        "SELECT a::text FROM t WHERE b = 'C:\\' AND c LIKE '%\\_%';\n",
+        "INSERT INTO t (a, b) VALUES ('C:\\', '%\\_%') ON CONFLICT DO NOTHING;\n",
+        "SELECT a::text, string_to_array(b, '\\') AS c, replace(d, '_', '\\_') AS e\nFROM t;\n",
+    ];
     let insert = "INSERT INTO `t` VALUES (1, 'it\\'s');\n\n-- don't remove\nSELECT 1;\n";
+    let large = insert.repeat(1200);
     for files in [
         &[
             ("prisma/schema.prisma", schema),
@@ -3550,6 +3557,10 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
         &[("db/a.sql", &dump)],
         &[("postgres/a.sql", postgres)],
         &[("db/a.sql", replaced)],
+        &[("db/a.sql", patterns[0])],
+        &[("package.json", PG), ("db/a.sql", patterns[1])],
+        &[("postgres/a.sql", patterns[2])],
+        &[("package.json", PG), ("db/a.sql", patterns[3])],
     ] {
         let dir = project(files);
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
@@ -3559,6 +3570,9 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
         let count = |texts: &[String]| texts.iter().map(|text| strings(text)).sum::<usize>();
         assert_eq!(count(&contents(dir.path())), count(&before), "{files:?}");
     }
+    let dir = project(&[("db/a.sql", &large)]);
+    let output = rasp(dir.path(), &["fmt", "--check"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 fn contents(root: &Path) -> Vec<String> {
@@ -3723,6 +3737,8 @@ fn strings_that_end_in_a_backslash_are_read_where_the_other_reading_is_no_sql() 
     let like = "WHERE a LIKE 'x\\_%' ESCAPE '\\' OR b LIKE 'x\\_%' ESCAPE '\\';\n";
     let paths = "CREATE TABLE [dbo].[p] ([a] NVARCHAR(50), [b] INT);\nINSERT INTO [dbo].[p] VALUES ('C:\\Temp\\', 1), ('D:\\Temp\\', 2);\n";
     let dogs = "CREATE TABLE `t` (`id` int AUTO_INCREMENT, `a` text) ENGINE=InnoDB;\nINSERT INTO `t` VALUES (1, 'the dogs\\' tail'), (2, 'b');\n-- don't remove\nSELECT 1;\n";
+    let split = "SELECT split_part(a::text, 'a\\', 1), '^\\w+\\s*' AS b FROM t; -- it's\n";
+    let tail = "INSERT INTO `t` VALUES ('\\n', 'dogs\\' x'); -- it's\n";
     let with = |start: &str| format!("{start}\nSELECT a FROM t\n{like}");
     let dir = project(&[
         ("mssql/a.sql", paths),
@@ -3730,6 +3746,8 @@ fn strings_that_end_in_a_backslash_are_read_where_the_other_reading_is_no_sql() 
         ("postgres/a.sql", &with("SELECT a::text FROM t;")),
         ("oracle/a.sql", &with("CREATE TABLE q (a VARCHAR2(10));")),
         ("sqlite/a.sql", &with("PRAGMA foreign_keys = ON;")),
+        ("postgres/b.sql", split),
+        ("mysql/b.sql", tail),
     ]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
     let count = || -> Vec<_> {
