@@ -1220,8 +1220,25 @@ pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
     decode(read_bytes(path)?)
 }
 
+const FREE_FILE_WAITS: u32 = 10;
+
+fn once_a_file_is_free<T>(open: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut waits = 0..FREE_FILE_WAITS;
+    loop {
+        match open() {
+            Err(error) if rasp_write::has_too_many_open_files(&error) => {
+                let Some(wait) = waits.next() else {
+                    return Err(error);
+                };
+                std::thread::sleep(Duration::from_millis(1 << wait));
+            }
+            done => return done,
+        }
+    }
+}
+
 pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
-    std::fs::read(path)
+    once_a_file_is_free(|| std::fs::read(path))
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
 }
