@@ -193,10 +193,19 @@ pub(crate) fn options_load_more(path: &Path, text: &[u8]) -> bool {
 }
 
 fn loads_more(options: &str) -> bool {
-    options.split_whitespace().any(|option| {
-        ["-r", "-c", "--require", "--config", "--plugin"]
-            .iter()
-            .any(|loads| option.trim_start_matches(['\'', '"']).starts_with(loads))
+    let plain = options.replace(['\'', '"', '\\'], "");
+    plain.split_whitespace().any(|option| {
+        if option.starts_with("--") {
+            let name = option.split('=').next().unwrap_or(option);
+            return name.len() > 2
+                && ["--require", "--config", "--plugin"]
+                    .iter()
+                    .any(|loads| loads.starts_with(name));
+        }
+        option.strip_prefix('-').is_some_and(|short| {
+            let mut letters = short.chars().take_while(|c| !"Cfos".contains(*c));
+            letters.any(|c| "rc".contains(c))
+        })
     })
 }
 
@@ -1572,7 +1581,7 @@ mod tests {
 
     use super::{
         Answer, Plugins, argument, available, first_of, format, format_all, is_another_job,
-        other_encoding, tells, together,
+        loads_more, other_encoding, tells, together,
     };
 
     #[test]
@@ -1614,6 +1623,40 @@ mod tests {
             "--no-server",
         ] {
             assert!(!is_another_job(option), "{option}");
+        }
+    }
+
+    #[test]
+    fn every_way_to_name_a_config_or_code_in_an_option_is_found() {
+        for option in [
+            "-c a.yml",
+            "-ca.yml",
+            "-Dc a.yml",
+            "-Dra",
+            "'-c' a.yml",
+            "--config a.yml",
+            "--config=a.yml",
+            "--conf a.yml",
+            "--require a",
+            "--req=a",
+            "--plugin a",
+            "--pl a",
+        ] {
+            assert!(loads_more(option), "{option}");
+        }
+        for option in [
+            "",
+            "-D",
+            "-fc",
+            "-C true",
+            "--color",
+            "--cache false",
+            "--parallel",
+            "--only Style/AndOr",
+            "--no-color",
+            "-",
+        ] {
+            assert!(!loads_more(option), "{option}");
         }
     }
 

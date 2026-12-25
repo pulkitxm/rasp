@@ -1558,3 +1558,59 @@ fn an_edit_to_code_that_a_loader_beside_the_config_finds_ends_the_cached_result(
         cached.check("a.rb", 1);
     }
 }
+
+#[test]
+fn an_edit_to_a_file_that_a_cop_reads_ends_the_cached_result() {
+    for words in [
+        "\"in #{File.read('words.txt')}\"",
+        "[/[\"']/, File.read('words.txt')].last",
+        "File.new('words.txt').read",
+        "File.read(File.join(__dir__, 'words.txt'))",
+        "JSON.load_file(File.join(__dir__, 'words.txt'))",
+        "Dir.children(File.join(__dir__, 'words')).join",
+        "<<~X\n  in #{File.read('words.txt')}\nX\n",
+    ] {
+        let cop = format!(
+            "require 'json'\nmodule RuboCop\n  module Cop\n    module Layout\n      class Mine < Base\n        extend AutoCorrector\n        MSG = 'no'.freeze\n        WORDS = {words}\n        def on_new_investigation\n          comment = processed_source.comments.first\n          comment && WORDS.include?('on') && add_offense(comment) {{ |corrector| corrector.remove(comment) }}\n        end\n      end\n    end\n  end\nend\n"
+        );
+        let config = format!("require: ./lib/own.rb\n{QUIET}");
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", &config),
+            ("lib/own.rb", &cop),
+            ("words.txt", "[\"off\"]"),
+            ("lib/words.txt", "[\"off\"]"),
+            ("lib/words/a.txt", ""),
+            ("a.rb", "puts 1 # x\n"),
+        ]) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        for (file, text) in [
+            ("words.txt", "[\"on\"]"),
+            ("lib/words.txt", "[\"on\"]"),
+            ("lib/words/on.txt", ""),
+        ] {
+            write(&cached.project.root.join(file), text);
+        }
+        cached.check("a.rb", 1);
+    }
+}
+
+#[test]
+fn an_edit_to_a_config_that_an_option_names_ends_the_cached_result() {
+    let config = |on: bool| format!("{QUIET}Layout/ExtraSpacing:\n  Enabled: {on}\n");
+    for option in ["-Dc other.yml", "--conf other.yml"] {
+        let (off, on) = (config(false), config(true));
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", QUIET),
+            (".rubocop", option),
+            ("other.yml", &off),
+            ("a.rb", "x  = 1\nputs x\n"),
+        ]) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        write(&cached.project.root.join("other.yml"), &on);
+        cached.check("a.rb", 1);
+    }
+}
