@@ -696,7 +696,7 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<HashSet<(S
     let mut found = HashSet::new();
     for (folder, files) in by_project(root, files) {
         for chunk in files.chunks(256) {
-            let dir = tempfile::tempdir()?;
+            let dir = crate::child::private_temp_folder()?;
             let script = dir.path().join("corrections.rb");
             let report = dir.path().join("report.json");
             std::fs::write(&script, CORRECTIONS)?;

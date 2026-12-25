@@ -428,7 +428,7 @@ fn a_file_that_the_chosen_dialect_cannot_read_still_fails() {
     );
     let check = rasp(dir.path(), &["fmt", "--check", "."]);
     assert_eq!(check.status.code(), Some(2), "{}", stderr(&check));
-    let named = "failed a.sql  could not be parsed as mysql SQL";
+    let named = "failed a.sql  the file could not be parsed as mysql SQL";
     assert!(stdout(&check).contains(named), "{}", stdout(&check));
     assert_eq!(
         std::fs::read_to_string(dir.path().join("a.sql")).unwrap(),

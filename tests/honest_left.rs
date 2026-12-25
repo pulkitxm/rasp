@@ -128,7 +128,13 @@ fn every_file_left_as_written_is_counted_with_its_reason_and_fails_a_strict_run(
             assert!(said.contains(name), "{name} {args:?} {said}");
         }
         assert_eq!(std::fs::read(root.join(name)).unwrap(), bytes, "{name}");
-        if reason != ERB {
+        if reason == LWC {
+            let check = command(root, &["--check"]).output().unwrap();
+            let said = text(&check);
+            assert_eq!(check.status.code(), Some(2), "{said}");
+            let failure = format!("failed {name}  the file {reason}, so it was not checked");
+            assert!(said.contains(&failure), "{said}");
+        } else if reason != ERB {
             assert_eq!(skipped(root), [(name.to_owned(), reason.to_owned())]);
         }
     }
@@ -200,6 +206,13 @@ fn standard_input_left_as_written_fails_a_strict_run() {
             said.contains("strict mode: 1 file was not checked"),
             "{name} {said}"
         );
+        if [LWC, LATIN].contains(&reason) {
+            let check = piped(dir.path(), &["--check"], name, bytes);
+            let said = text(&check);
+            assert_eq!(check.status.code(), Some(2), "{name} {said}");
+            let failure = format!("error: {name}: the file {reason}, so it was not checked");
+            assert!(said.contains(&failure), "{name} {said}");
+        }
     }
 }
 

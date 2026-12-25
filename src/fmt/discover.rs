@@ -376,6 +376,7 @@ pub(crate) struct Resolver {
     astro_projects: Mutex<HashMap<PathBuf, Option<AstroCompressHtml>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
+    left: Mutex<Option<String>>,
     untouched: Mutex<Option<String>>,
 }
 
@@ -422,6 +423,7 @@ impl Resolver {
             astro_projects: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(BTreeSet::new()),
+            left: Mutex::new(None),
             untouched: Mutex::new(None),
         })
     }
@@ -455,6 +457,12 @@ impl Resolver {
             );
     }
 
+    pub(crate) fn leave(&self, rel: &str, reason: &str) {
+        *self.left.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(super::stable::unchecked(reason));
+        self.skip(rel, reason);
+    }
+
     pub(crate) fn skip(&self, rel: &str, reason: &str) {
         self.keep(reason);
         self.warn(super::left_unformatted(rel, reason));
@@ -469,6 +477,13 @@ impl Resolver {
 
     pub(crate) fn untouched(&self) -> Option<String> {
         self.untouched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn unchecked(&self) -> Option<String> {
+        self.left
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()

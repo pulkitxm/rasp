@@ -265,11 +265,17 @@ fn a_video_with_the_extension_of_typescript_is_not_source() {
 }
 
 #[test]
-fn a_file_over_the_size_limit_fails_and_is_named() {
+fn a_file_over_the_size_limit_is_named_and_fails_a_strict_run() {
     let large = "var needle = 1;\n".repeat(700_000);
     let dir = project(&[("bundle.js", large.as_bytes())]);
-    for arguments in [&["fmt", "--check"][..], &["fmt"], &["lint"]] {
-        expect(dir.path(), arguments, 2, "bundle.js");
+    let said = "skipped bundle.js: 11 MiB is over the 10 MiB limit";
+    for (arguments, strict) in [
+        (&["fmt", "--check"][..], &["fmt", "--check", "--strict"][..]),
+        (&["fmt"], &["fmt", "--strict"]),
+        (&["lint"], &["lint", "--strict"]),
+    ] {
+        expect(dir.path(), arguments, 0, said);
+        expect(dir.path(), strict, 2, said);
     }
 }
 
@@ -357,10 +363,8 @@ fn scripts_that_are_not_utf8_fail_even_when_findings_are_forgiven() {
 
 #[test]
 fn a_reader_that_stops_early_does_not_turn_a_failure_into_a_success() {
-    let large = "var needle = 1;\n".repeat(700_000);
     for (name, text, arguments) in [
-        ("bundle.js", large.as_bytes(), &["fmt", "--check"][..]),
-        ("bad.ts", b"const a = '\xe9'\n", &["fmt"]),
+        ("bad.ts", &b"const a = '\xe9'\n"[..], &["fmt"][..]),
         ("bad.ts", b"const a = '\xe9'\n", &["fmt", "--check"]),
         ("bad.ts", b"const a = '\xe9'\n", &["fmt", "--diff"]),
         ("bad.ts", b"const a = '\xe9'\n", &["lint"]),
@@ -402,14 +406,9 @@ fn a_large_file_is_checked_when_its_budget_is_off() {
     let arguments = ["check", "--deny-warnings", "--rule", "trailing-whitespace"];
     expect(dir.path(), &arguments, 1, "big.js");
     std::fs::write(dir.path().join("big.js"), large.repeat(6)).unwrap();
-    expect(dir.path(), &arguments, 2, "big.js");
-    let mut binary = vec![0; 11 * 1024 * 1024];
-    binary[0] = b'a';
-    std::fs::write(dir.path().join("big.js"), &binary).unwrap();
-    expect(dir.path(), &arguments, 2, "big.js");
-    std::fs::remove_file(dir.path().join("big.js")).unwrap();
-    std::fs::write(dir.path().join("big.bin"), binary).unwrap();
-    expect(dir.path(), &arguments, 0, "");
+    expect(dir.path(), &arguments, 0, "1 over the size limit");
+    let strict = [&arguments[..], &["--strict"]].concat();
+    expect(dir.path(), &strict, 2, "1 over the size limit");
 }
 
 #[test]
@@ -420,21 +419,6 @@ fn python_that_is_not_utf8_fails_a_search_for_dead_code() {
         ("pyproject.toml", b"[project]\nname = \"a\"\n"),
     ]);
     expect(dir.path(), &["deadcode"], 2, "bad.py");
-}
-
-#[test]
-fn a_large_file_that_no_formatter_handles_passes() {
-    let large = "a = 1\n".repeat(2_000_000);
-    let dir = project(&[
-        ("video.mp4", large.as_bytes()),
-        ("data.csv", large.as_bytes()),
-        ("notes", large.as_bytes()),
-        ("a.ts", b"const a = 1;\n"),
-    ]);
-    let output = run(dir.path(), &["fmt", "--check"], b"");
-    let said = said(&output);
-    assert_eq!(output.status.code(), Some(0), "{said}");
-    assert!(!said.contains("skipped"), "{said}");
 }
 
 #[test]
@@ -725,4 +709,24 @@ fn an_export_stays_when_a_script_of_a_later_project_does_not_parse() {
     expect(dir.path(), &["deadcode", "--fix"], 2, "b/src/main.ts");
     let after = std::fs::read(dir.path().join("a/src/tpl.ts")).unwrap();
     assert_eq!(after, used);
+}
+
+#[test]
+fn a_script_that_is_missing_fails_with_both_spellings_of_exit_zero() {
+    let dir = project(&[("a.ts", b"const a = 1;\n")]);
+    for flag in ["-e", "--exit-zero"] {
+        expect(dir.path(), &["lint", flag, "nope.ts"], 2, "nope.ts");
+    }
+}
+
+#[test]
+fn a_listed_php_file_in_another_encoding_is_a_refused_file() {
+    let list = format!("{HEX}  l.php\n");
+    let text = b"<?php\n// Ren\xe9\n$a = array(1);\necho $a;\n";
+    let dir = project(&[("l.php", text), ("SHA256SUMS", list.as_bytes())]);
+    let output = run(dir.path(), &["lint", "--fix"], b"");
+    let said = said(&output);
+    assert_eq!(std::fs::read(dir.path().join("l.php")).unwrap(), text);
+    assert!(!said.contains("cannot write"), "{said}");
+    assert!(!said.contains("could not save"), "{said}");
 }

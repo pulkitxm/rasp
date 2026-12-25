@@ -147,7 +147,7 @@ fn source_with_a_nul_byte_fails_and_is_named() {
         &["fmt", "--check"],
     ] {
         let said = heard(dir.path(), arguments, 2, "nul.js");
-        assert!(!said.contains("data.bin"), "{said}");
+        assert!(!said.contains("cannot check data.bin"), "{said}");
     }
     let said = heard(dir.path(), &["check", "--format", "json"], 2, "");
     assert!(said.contains("\"complete\": false"), "{said}");
@@ -187,8 +187,8 @@ fn a_file_over_its_budget_is_still_checked() {
     assert!(said.contains("budget is"), "{said}");
     let huge = format!("{}{CONFLICT}", "let a = 1;\n".repeat(1_000_000));
     std::fs::write(dir.path().join("big.js"), huge).unwrap();
-    for arguments in [&["check"][..], &["check", "-q"], &["check", "--fix", "-q"]] {
-        expect(dir.path(), arguments, 2, "big.js");
+    for arguments in [&["check"][..], &["check", "--fix"]] {
+        expect(dir.path(), arguments, 0, "too large for the other rules");
     }
 }
 
@@ -204,15 +204,14 @@ fn a_quiet_lint_names_the_python_it_could_not_check() {
 
 #[test]
 fn reports_for_machines_name_unchecked_files() {
-    let large = "let a = 1;\n".repeat(1_100_000);
-    let dir = project(&[("big.js", large.as_bytes())]);
+    let dir = project(&[("nul.js", b"\0let a = 1;\n")]);
     for format in ["json", "sarif"] {
         let output = command(dir.path(), &["fmt", "--check", "--output-format", format])
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(2), "{format}");
         let report = String::from_utf8_lossy(&output.stdout);
-        assert!(report.contains("big.js"), "{format}: {report}");
+        assert!(report.contains("nul.js"), "{format}: {report}");
     }
 }
 
@@ -242,7 +241,7 @@ fn an_agent_is_told_which_files_were_not_checked() {
     let [check, fix, format, clean] = answers.as_slice() else {
         panic!("{answers:?}");
     };
-    assert!(check["failed"].to_string().contains("big.js"), "{check}");
+    assert!(check["skipped"].to_string().contains("big.js"), "{check}");
     assert!(check["failed"].to_string().contains("nul.js"), "{check}");
     assert!(fix["failed"].to_string().contains("nul.js"), "{fix}");
     assert!(format["failed"].to_string().contains("nul.js"), "{format}");
@@ -351,7 +350,7 @@ fn with_tool(dir: &Path, name: &str, script: &str) -> std::path::PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn source_that_its_linter_silently_skips_fails() {
+fn source_that_its_linter_silently_skips_is_named() {
     let tools = tempfile::tempdir().unwrap();
     let swiftlint = with_tool(tools.path(), "swiftlint", "#!/bin/sh\necho '[]'\n");
     let go = with_tool(
@@ -359,14 +358,18 @@ fn source_that_its_linter_silently_skips_fails() {
         "go",
         "#!/bin/sh\necho 'a.go:1:7: illegal UTF-8 encoding' >&2\nexit 1\n",
     );
-    for (name, more) in [
-        ("a.swift", None),
-        ("a.go", Some(("go.mod", &b"module a\n\ngo 1.21\n"[..]))),
+    for (name, more, arguments) in [
+        ("a.swift", None, &["lint", "--strict"][..]),
+        (
+            "a.go",
+            Some(("go.mod", &b"module a\n\ngo 1.21\n"[..])),
+            &["lint"],
+        ),
     ] {
         let mut files = vec![(name, &b"// Ren\xe9\n"[..])];
         files.extend(more);
         let dir = project(&files);
-        let output = command(dir.path(), &["lint"])
+        let output = command(dir.path(), arguments)
             .env("RASP_SWIFTLINT", &swiftlint)
             .env("RASP_GO", &go)
             .output()
@@ -535,7 +538,7 @@ fn every_report_format_names_an_unchecked_file() {
             ("sarif", "\"executionSuccessful\": false"),
             ("junit", "errors=\"1\""),
             ("github", "::error"),
-            ("gitlab", "\"path\": \"nul.js\""),
+            ("gitlab", "check incomplete"),
             ("json", "\"complete\": false"),
         ] {
             let output = command(dir.path(), &[command_name, "--format", format])
@@ -566,8 +569,9 @@ fn a_very_large_file_in_another_encoding_is_named() {
         ("nul.js", &nul),
         ("rasp.toml", b"[rules]\nmax-file-size = \"off\"\n"),
     ]);
-    expect(dir.path(), &["check"], 2, "latin.js");
-    expect(dir.path(), &["check"], 2, "nul.js");
+    expect(dir.path(), &["check"], 0, "2 over the size limit");
+    let said = heard(dir.path(), &["check", "--strict"], 2, "latin.js");
+    assert!(said.contains("nul.js"), "{said}");
 }
 
 #[test]
@@ -763,7 +767,7 @@ fn an_agent_is_told_that_a_file_is_too_large_to_fix() {
     let dir = project(&[("big.js", large.as_bytes())]);
     let answers = ask_mcp(dir.path(), &[("fix", json!({"dry_run": true}))]);
     assert!(
-        answers[0]["failed"].to_string().contains("big.js"),
+        answers[0]["skipped"].to_string().contains("big.js"),
         "{answers:?}"
     );
 }
@@ -815,14 +819,6 @@ fn a_report_names_a_file_once() {
         .unwrap();
     let report = String::from_utf8_lossy(&output.stdout).into_owned();
     assert_eq!(report.matches("tsconfig.json").count(), 1, "{report}");
-    let dir = project(&[("lat.js", b"// Ren\xe9\nlet a = 1;\n")]);
-    for format in ["gitlab", "junit"] {
-        let output = command(dir.path(), &["lint", "--format", format])
-            .output()
-            .unwrap();
-        let report = String::from_utf8_lossy(&output.stdout).into_owned();
-        assert_eq!(report.matches("invalid utf-8").count(), 1, "{report}");
-    }
 }
 
 #[test]

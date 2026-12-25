@@ -129,9 +129,12 @@ fn failure(root: &Path, module: &Path, tool: &'static str, error: &anyhow::Error
 
 fn syntax_error(root: &Path, file: &Path) -> Option<Found> {
     let bytes = std::fs::read(file).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
+    let Ok(text) = str::from_utf8(&bytes) else {
+        crate::skipped::unchecked(file, &"it is not UTF-8 text");
+        return None;
+    };
     let Err(rasp_go::FormatError::Syntax(error)) =
-        rasp_go::format(&text, rasp_go::Options::default())
+        rasp_go::format(text, rasp_go::Options::default())
     else {
         return None;
     };

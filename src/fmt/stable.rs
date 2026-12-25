@@ -19,7 +19,7 @@ pub(crate) struct Left(pub(crate) String);
 
 impl std::fmt::Display for Left {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}, so it was left unformatted", self.0)
+        write!(f, "the file {}", self.0)
     }
 }
 

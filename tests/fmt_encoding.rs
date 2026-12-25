@@ -34,7 +34,7 @@ fn printed(output: &Output) -> String {
 }
 
 #[test]
-fn a_utf16_markdown_file_fails_the_run_and_the_other_files_are_formatted() {
+fn a_utf16_markdown_file_is_skipped_with_a_warning_and_the_run_goes_on() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -42,17 +42,13 @@ fn a_utf16_markdown_file_fails_the_run_and_the_other_files_are_formatted() {
     std::fs::write(root.join("README.md"), &readme).unwrap();
     std::fs::write(root.join("notes.md"), "# Notes\n\nfine\n").unwrap();
     std::fs::write(root.join("app.js"), "const a=1\n").unwrap();
-    let reason = "could not be read as UTF-8 text, so it was left unformatted";
+    let warning = "README.md could not be read as UTF-8 text, so it was left unformatted";
 
     let check = rasp(&root, &["fmt", "--check"], None);
     let text = printed(&check);
-    assert_eq!(check.status.code(), Some(2), "{text}");
+    assert_eq!(check.status.code(), Some(1), "{text}");
     assert!(text.contains("app.js"), "{text}");
-    assert_eq!(
-        text.matches(&format!("failed README.md  {reason}")).count(),
-        1,
-        "{text}"
-    );
+    assert_eq!(text.matches(warning).count(), 1, "{text}");
     assert!(
         !text.contains("stream did not contain valid UTF-8"),
         "{text}"
@@ -60,7 +56,7 @@ fn a_utf16_markdown_file_fails_the_run_and_the_other_files_are_formatted() {
 
     let write = rasp(&root, &["fmt"], None);
     let text = printed(&write);
-    assert_eq!(write.status.code(), Some(2), "{text}");
+    assert_eq!(write.status.code(), Some(0), "{text}");
     assert_eq!(std::fs::read(root.join("README.md")).unwrap(), readme);
     assert_eq!(
         std::fs::read_to_string(root.join("app.js")).unwrap(),
@@ -72,17 +68,17 @@ fn a_utf16_markdown_file_fails_the_run_and_the_other_files_are_formatted() {
         &["fmt", "--stdin-filepath", "README.md"],
         Some(&readme),
     );
-    assert_eq!(piped.status.code(), Some(2), "{}", printed(&piped));
+    assert_eq!(piped.status.code(), Some(0), "{}", printed(&piped));
     assert_eq!(piped.stdout, readme);
     assert!(
-        String::from_utf8_lossy(&piped.stderr).contains(&format!("error: README.md: {reason}")),
+        String::from_utf8_lossy(&piped.stderr).contains(warning),
         "{}",
         printed(&piped)
     );
 }
 
 #[test]
-fn a_utf8_file_with_a_nul_byte_fails_the_run_and_the_nul_byte_is_named() {
+fn a_utf8_file_with_a_nul_byte_is_skipped_with_a_warning_that_names_the_nul_byte() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -93,10 +89,10 @@ fn a_utf8_file_with_a_nul_byte_fails_the_run_and_the_nul_byte_is_named() {
 
     let write = rasp(&root, &["fmt"], None);
     let text = printed(&write);
-    assert_eq!(write.status.code(), Some(2), "{text}");
+    assert_eq!(write.status.code(), Some(0), "{text}");
     for name in ["app.js", "run.sh"] {
-        let failure = format!("failed {name}  contains a NUL byte, so it was left unformatted");
-        assert_eq!(text.matches(&failure).count(), 1, "{text}");
+        let warning = format!("{name} contains a NUL byte, so it was left unformatted");
+        assert_eq!(text.matches(&warning).count(), 1, "{text}");
     }
     assert!(!text.contains("UTF-8"), "{text}");
     assert_eq!(

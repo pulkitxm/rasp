@@ -227,7 +227,7 @@ fn a_large_file_names_the_statement_that_cannot_be_parsed() {
     let dir = project(&[("dump.sql", &text)]);
     let output = rasp(dir.path(), &["fmt", "."]);
     let shown = shown(&output);
-    let message = "dump.sql  could not be parsed as ansi SQL at line 40002";
+    let message = "dump.sql could not be parsed as ansi SQL at line 40002";
     assert!(shown.contains(message), "{shown}");
     assert_eq!(read(dir.path(), "dump.sql"), text);
 }
@@ -359,7 +359,7 @@ fn a_file_of_medium_size_names_the_statement_that_cannot_be_parsed() {
     let dir = project(&[("dump.sql", &text)]);
     let output = rasp(dir.path(), &["fmt", "."]);
     let shown = shown(&output);
-    let message = "dump.sql  could not be parsed as ansi SQL at line 8001";
+    let message = "dump.sql could not be parsed as ansi SQL at line 8001";
     assert!(shown.contains(message), "{shown}");
 }
 

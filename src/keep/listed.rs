@@ -150,6 +150,32 @@ pub(crate) fn walked(walked: Walked) {
     known.fresh.push(walked.folders);
 }
 
+pub(crate) fn looked_into() -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let folders: Vec<PathBuf> = {
+        let mut known = known();
+        _ = known.walked(Path::new(""));
+        let ignored = |name: &&String| is_often_ignored(name.as_bytes());
+        known
+            .walked
+            .iter()
+            .flat_map(|(dir, names)| {
+                let below = names.iter().filter(ignored);
+                below.map(|name| Path::new(dir).join(name))
+            })
+            .filter(|dir| dir.is_dir())
+            .collect()
+    };
+    let lists = folders
+        .iter()
+        .flat_map(|dir| {
+            entries_of(dir)
+                .filter(|name| may_list_files(name))
+                .map(|name| dir.join(name))
+        })
+        .collect();
+    (folders, lists)
+}
+
 pub(super) fn forget() {
     *known() = Known::default();
     projects().clear();

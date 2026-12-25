@@ -238,7 +238,7 @@ pub(crate) fn lint_path(
                 .filter(|recalled| {
                     cache
                         .surroundings(&project.settings)
-                        .still_holds(package, recalled)
+                        .still_holds(path, package, recalled)
                 });
             if let Some(recalled) = recalled {
                 return Ok(Diagnostics {
@@ -310,7 +310,7 @@ pub(crate) fn lint_path(
                     )
                 };
                 if fixed.is_empty() {
-                    say_why_not_fixed(path, &contents, refused, &mut diagnostics);
+                    _ = say_why_not_fixed(path, &contents, refused, &mut diagnostics);
                 }
                 (diagnostics, fixed)
             } else {
@@ -456,8 +456,9 @@ pub(crate) fn lint_path(
         note_unparsed(&path.to_string_lossy());
     }
     let mut diagnostics = result.diagnostics;
+    let mut kept = None;
     if fixed.is_empty() {
-        say_why_not_fixed(path, transformed.source_code(), refused, &mut diagnostics);
+        kept = say_why_not_fixed(path, transformed.source_code(), refused, &mut diagnostics);
     }
 
     let notebook_indexes = if let SourceKind::IpyNotebook(notebook) = &transformed {
@@ -487,7 +488,7 @@ pub(crate) fn lint_path(
                 let modules = recall::imported(path, package, &parse(&transformed));
                 surroundings.place(outer_package, modules)
             });
-            surroundings.remember(path, outer_package, place, &diagnostics)
+            surroundings.remember(path, outer_package, place, &diagnostics, kept)
         } else {
             None
         };
@@ -578,7 +579,7 @@ fn say_why_not_fixed(
     text: &str,
     refused: Option<&'static str>,
     diagnostics: &mut [Diagnostic],
-) {
+) -> Option<&'static str> {
     if refused.is_some() {
         mark_refused();
     }
@@ -586,17 +587,14 @@ fn say_why_not_fixed(
         .iter_mut()
         .filter(|diagnostic| diagnostic.fix().is_some())
         .peekable();
-    if fixable.peek().is_none() {
-        return;
-    }
-    let Some(reason) = refused.or_else(|| rasp_write::why_unfixable(path, text)) else {
-        return;
-    };
+    _ = fixable.peek()?;
+    let reason = refused.or_else(|| rasp_write::why_unfixable(path, text))?;
     for diagnostic in fixable {
         let message = format!("{} ({reason})", diagnostic.headline_message());
         diagnostic.set_headline_message(message);
         diagnostic.remove_fix();
     }
+    Some(reason)
 }
 
 /// Generate `Diagnostic`s from source code content derived from stdin.
@@ -666,7 +664,7 @@ pub(crate) fn lint_stdin(
                     )
                 };
                 if fixed.is_empty() {
-                    say_why_not_fixed(path, &contents, refused, &mut diagnostics);
+                    _ = say_why_not_fixed(path, &contents, refused, &mut diagnostics);
                 }
 
                 return Ok(Diagnostics {
@@ -787,7 +785,7 @@ pub(crate) fn lint_stdin(
     }
     let mut diagnostics = result.diagnostics;
     if let Some(path) = path.filter(|_| fixed.is_empty()) {
-        say_why_not_fixed(path, transformed.source_code(), refused, &mut diagnostics);
+        _ = say_why_not_fixed(path, transformed.source_code(), refused, &mut diagnostics);
     }
 
     let notebook_indexes = if let SourceKind::IpyNotebook(notebook) = transformed {

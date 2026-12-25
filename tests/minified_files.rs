@@ -70,14 +70,19 @@ fn a_format_run_skips_minified_files_and_source_maps_and_names_them() {
             "lib/c.js",
         ],
         &["fmt", "--diff"],
+        &["fmt", "--check", "--strict"],
     ] {
         let output = rasp(dir.path(), arguments);
         let said = said(&output);
         assert_eq!(output.status.code(), Some(0), "{arguments:?} {said}");
-        let minified = "skipped, because they are minified: lib/a b.css, lib/a.js";
-        let mapped = "skipped, because they are source maps or tied to one: lib/c.js, lib/map.json";
-        assert!(said.contains(minified), "{arguments:?} {said}");
-        assert!(said.contains(mapped), "{arguments:?} {said}");
+        for left in [
+            "lib/a b.css is a minified file, so it was left unformatted",
+            "lib/a.js is a minified file, so it was left unformatted",
+            "lib/c.js is a source map or a file tied to one, so it was left unformatted",
+            "lib/map.json is a source map or a file tied to one, so it was left unformatted",
+        ] {
+            assert!(said.contains(left), "{arguments:?} {said}");
+        }
         assert_eq!(contents(dir.path()), before, "{arguments:?}");
     }
 }

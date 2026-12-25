@@ -19,21 +19,22 @@ fn rasp(source: &str, args: &[&str]) -> (Output, String) {
 }
 
 fn assert_left(source: &str) {
-    for args in [[].as_slice(), &["--check"]] {
-        let (output, text) = rasp(source, args);
-        assert_eq!(
-            output.status.code(),
-            Some(2),
-            "{args:?} {source:?} {output:?}"
-        );
-        assert_eq!(text, source);
-        let printed = printed(&output);
-        assert!(
-            printed.contains("database.yml")
-                && printed.contains("is completed by ERB, so it was left unformatted"),
-            "{args:?} {source:?} {printed}"
-        );
-    }
+    let (output, text) = rasp(source, &[]);
+    assert!(output.status.success(), "{source:?} {output:?}");
+    assert_eq!(text, source);
+    let printed = printed(&output);
+    assert!(
+        printed.contains("database.yml is completed by ERB, so it was left unformatted"),
+        "{source:?} {printed}"
+    );
+    let (output, text) = rasp(source, &["--check"]);
+    assert_eq!(output.status.code(), Some(2), "{source:?} {output:?}");
+    assert_eq!(text, source);
+    let printed = self::printed(&output);
+    assert!(
+        printed.contains("the file is completed by ERB, so it was not checked"),
+        "{source:?} {printed}"
+    );
 }
 
 fn printed(output: &Output) -> String {
@@ -80,9 +81,9 @@ fn a_file_skipped_for_its_missing_pragma_is_not_called_a_template() {
 }
 
 #[test]
-fn yaml_that_erb_completes_is_echoed_from_stdin_and_never_passes() {
+fn yaml_that_erb_completes_is_echoed_from_stdin_and_not_passed_by_check() {
     use std::io::Write as _;
-    for args in [[].as_slice(), &["--check"]] {
+    for (args, code) in [([].as_slice(), 0), (&["--check"], 2)] {
         let project = tempfile::tempdir().unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "--no-cache", "--stdin-filepath", "database.yml"])
@@ -100,7 +101,7 @@ fn yaml_that_erb_completes_is_echoed_from_stdin_and_never_passes() {
             .write_all(ERB.as_bytes())
             .unwrap();
         let output = child.wait_with_output().unwrap();
-        assert_eq!(output.status.code(), Some(2), "{args:?} {output:?}");
+        assert_eq!(output.status.code(), Some(code), "{args:?} {output:?}");
         if args.is_empty() {
             assert_eq!(String::from_utf8_lossy(&output.stdout), ERB);
         }

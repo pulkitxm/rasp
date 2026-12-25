@@ -142,10 +142,10 @@ fn a_file_that_cannot_be_parsed_is_named() {
     ]);
     for _ in 0..2 {
         let output = rasp(dir.path(), &["fmt", "."]);
-        assert_eq!(output.status.code(), Some(2), "{output:?}");
-        let message = "broken.sql  could not be parsed as ansi SQL at line 1: it looks like a template with `{{` at line 1, so it was left unformatted";
-        assert!(shown(&output).contains(message), "{output:?}");
-        assert!(!shown(&output).contains("failed good.sql"), "{output:?}");
+        assert!(output.status.success(), "{}", stderr(&output));
+        let message = "broken.sql could not be parsed as ansi SQL at line 1: it looks like a template with `{{` at line 1, so it was left unformatted";
+        assert!(stderr(&output).contains(message), "{}", stderr(&output));
+        assert!(!stderr(&output).contains("good.sql"));
     }
     assert_eq!(read(dir.path(), "broken.sql"), broken);
     assert_eq!(read(dir.path(), "good.sql"), "SELECT a FROM t;\n");
@@ -153,7 +153,7 @@ fn a_file_that_cannot_be_parsed_is_named() {
     assert!(stderr(&output).contains("skipped broken.sql: it could not be parsed as ansi SQL"));
     let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", "x.sql"], broken);
     assert_eq!(String::from_utf8_lossy(&output.stdout), broken);
-    assert!(stderr(&output).contains("x.sql: could not be parsed"));
+    assert!(stderr(&output).contains("x.sql could not be parsed"));
 }
 
 #[test]
@@ -691,7 +691,7 @@ fn an_unparsable_file_is_named_whatever_the_config_says() {
 fn a_check_of_a_file_that_cannot_be_parsed_fails() {
     let broken = "SELECT a FROM {{ ref('x') }} WHERE;\n";
     let dir = project(&[("bad.sql", broken), ("good.sql", "SELECT a FROM t;\n")]);
-    let message = "could not be parsed as ansi SQL at line 1: it looks like a template with `{{` at line 1, so it was left unformatted";
+    let message = "the file could not be parsed as ansi SQL at line 1: it looks like a template with `{{` at line 1, so it was not checked";
     for args in [
         &["fmt", "--check", "."][..],
         &["fmt", "--check", "bad.sql"],

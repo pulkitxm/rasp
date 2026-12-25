@@ -34,7 +34,7 @@ use crate::diagnostic::{Finding, Fix};
 use crate::engine::{absolute, relative};
 use crate::lang::Lang;
 pub(crate) use include::{FixConfig, Included};
-pub(crate) use listed::{Walked, beside, is_notable, walked};
+pub(crate) use listed::{Walked, beside, is_notable, looked_into, walked};
 pub(crate) use literals::Literals;
 pub(crate) use rasp_write::Change;
 pub(crate) use spans::{Spans, damaged};

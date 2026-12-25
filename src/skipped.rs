@@ -220,7 +220,7 @@ pub(crate) fn all_unread() -> Vec<(PathBuf, String)> {
 fn unchecked_so_far() -> Vec<String> {
     entries(&UNCHECKED)
         .into_iter()
-        .filter(|(path, _)| is_wanted(path))
+        .filter(|(path, _)| is_wanted(path) && !is_in(&UNREAD, path))
         .map(|(path, reason)| format!("cannot check {}: {reason}", shown(&path)))
         .collect()
 }
@@ -360,11 +360,18 @@ pub(crate) fn unread_files() -> usize {
         .count()
 }
 
+fn is_in(ledger: &Ledger, path: &Path) -> bool {
+    ledger
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains_key(path)
+}
+
 pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
+    let unchecked = unchecked_so_far();
     let unread = take_unread()
         .into_iter()
         .map(|(path, reason)| unread_message(&path, &reason));
-    let unchecked = unchecked_so_far();
     UNCHECKED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

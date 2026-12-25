@@ -1357,7 +1357,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     };
     let missing = |path: &PathBuf| setup.cwd.join(path).symlink_metadata().is_err();
     let nothing_given =
-        !setup.flag("--exit-zero") && !setup.extras.scoped() && given.iter().all(missing);
+        !setup.exits_zero() && !setup.extras.scoped() && given.iter().all(missing);
     let left_to_oxlint = nothing_given
         || setup.flag("--no-error-on-unmatched-pattern")
         || script.as_ref().is_some_and(oxlint::Invocation::standalone);
@@ -2057,11 +2057,12 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
     Ok(2)
 }
 
-fn note_unread_python(root: &Path, found: &[Diagnostic]) {
+fn note_unread_python(setup: &Setup, found: &[Diagnostic]) {
+    let is_quiet = setup.extras.rest.iter().any(|arg| is_quiet(arg));
     for (path, reason) in python::unread() {
         let path = path.canonicalize().unwrap_or(path);
-        let rel = engine::relative(root, &path);
-        if found.iter().all(|diagnostic| diagnostic.path != rel) {
+        let rel = engine::relative(&setup.root, &path);
+        if is_quiet || found.iter().all(|diagnostic| diagnostic.path != rel) {
             crate::skipped::unchecked(&path, &reason);
         }
     }
@@ -2116,7 +2117,7 @@ fn show_lint(
         }
     };
     found.failed.extend(unreadable);
-    note_unread_python(&setup.root, &found.diagnostics);
+    note_unread_python(setup, &found.diagnostics);
     setup.add_reported(&mut found.skipped);
     let unread = crate::skipped::unread_files();
     let files_checked = scan.checked(&found, unread);
@@ -2215,7 +2216,7 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
-    note_unread_python(&setup.root, &found.diagnostics);
+    note_unread_python(setup, &found.diagnostics);
     setup.add_reported(&mut found.skipped);
     let unread = crate::skipped::unread_files();
     let files_checked = scan.checked(&found, unread);
@@ -3871,6 +3872,17 @@ fn is_left_out(resolver: &fmt::Resolver, root: &Path, path: &Path, bytes: &[u8])
         || tools::in_scope(root, vec![path.to_path_buf()], true, Some(&text))?.is_empty())
 }
 
+fn piped_error(level: LogLevel, path: &Path, reason: &str) -> Result<()> {
+    if level >= LogLevel::Error {
+        writeln!(
+            std::io::stderr().lock(),
+            "error: {}: {reason}",
+            path.display()
+        )?;
+    }
+    Ok(())
+}
+
 fn format_stdin(
     flags: &WebFlags,
     resolver: &fmt::Resolver,
@@ -3896,14 +3908,19 @@ fn format_stdin(
         if ignored || engine::skip_by_name(&rel) {
             return Ok(0);
         }
-        if level >= LogLevel::Error {
+        if flags.dry() {
+            piped_error(level, path, &fmt::unchecked_text(reason))?;
+            return Ok(2);
+        }
+        if level >= LogLevel::Warn {
             writeln!(
                 std::io::stderr().lock(),
-                "error: {}: {reason}, so it was left unformatted",
-                path.display(),
+                "warning: {}",
+                fmt::left_unformatted(&path.display().to_string(), reason)
             )?;
         }
-        return Ok(2);
+        let fails = strict::conclude(&[Skipped::new(&rel, reason)], strict, quiet)?;
+        return Ok(if fails { 2 } else { 0 });
     }
     let text = String::from_utf8(bytes)?;
     let mut skipped = crate::skipped::reported(root);
@@ -3921,26 +3938,20 @@ fn format_stdin(
                 None
             }
             Err(error) => {
-                if level >= LogLevel::Error {
-                    writeln!(
-                        std::io::stderr().lock(),
-                        "error: {}: {}",
-                        path.display(),
-                        fmt::problem(&error)
-                    )?;
-                }
-                if error.is::<fmt::Left>() {
-                    if level >= LogLevel::Log {
-                        tools::say_sql_dialects();
-                    }
-                    if !flags.dry() {
-                        std::io::stdout().lock().write_all(text.as_bytes())?;
-                    }
-                }
+                piped_error(level, path, &fmt::problem(&error))?;
                 return Ok(2);
             }
         }
     };
+    if level >= LogLevel::Log && resolver.unchecked().is_some() {
+        tools::say_sql_dialects();
+    }
+    if flags.dry()
+        && let Some(reason) = resolver.unchecked()
+    {
+        piped_error(level, path, &reason)?;
+        return Ok(2);
+    }
     if let Some(reason) = resolver.untouched() {
         skipped.push(Skipped::new(&rel, reason));
     }

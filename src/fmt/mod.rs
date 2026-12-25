@@ -58,7 +58,7 @@ pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 use self::oxc::verbatim_lines;
 pub(crate) use self::range::Span;
 use self::range::{Printer, Yaml, formatted_part};
-pub(crate) use self::stable::Left;
+pub(crate) use self::stable::{Left, unchecked as unchecked_text};
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
 use crate::keep::{Included, Keep};
@@ -552,15 +552,6 @@ pub(crate) struct Failed {
 }
 
 impl Failed {
-    fn left(path: &str, reason: &str) -> Self {
-        Self {
-            path: path.to_owned(),
-            message: format!("{reason}, so it was left unformatted"),
-            missing: None,
-            unread: false,
-        }
-    }
-
     fn unsaved(path: &str, error: &std::io::Error) -> Self {
         Self {
             path: path.to_owned(),
@@ -745,15 +736,15 @@ impl FileOutcome {
 
     fn unread(path: &Path, rel: &str) -> Self {
         match std::fs::read(path) {
-            Ok(bytes) if engine::is_video(&bytes) => Self::Skipped(Skipped::new(rel, "binary")),
-            Ok(bytes) => {
-                let reason = not_text(rel, &bytes)
-                    .or_else(|| engine::is_binary(&bytes).then_some("contains a NUL byte"));
-                reason.map_or_else(
-                    || Self::Skipped(Skipped::new(rel, "changed while rasp was running")),
-                    |reason| Self::Failed(Failed::left(rel, reason)),
-                )
+            Ok(bytes) if engine::is_video(&bytes) => {
+                Self::Skipped(Skipped::by_design(rel, "binary"))
             }
+            Ok(bytes) => Self::Skipped(Skipped::new(
+                rel,
+                not_text(rel, &bytes)
+                    .or_else(|| engine::is_binary(&bytes).then_some("contains a NUL byte"))
+                    .unwrap_or("changed while rasp was running"),
+            )),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::Skipped(
                 Skipped::by_design(rel, "was removed while rasp was running"),
             ),
@@ -843,7 +834,7 @@ pub(crate) fn format_file(
         let home = resolver.home(path)?;
         let settled = settle_external(root, formatter, path, rel, text, &home)?;
         let printer = external_printer(formatter, path, &home.config.fmt);
-        return settled_text(text, settled, |formatted| {
+        return settled_text(resolver, rel, text, settled, |formatted| {
             chosen_lines(path, text, formatted, range, &printer)
         })
         .map(Some);
@@ -852,9 +843,13 @@ pub(crate) fn format_file(
     if settings.skip || Keep::skips_layout(rel, text, resolver.included(path)?).is_some() {
         return Ok(None);
     }
-    let kind = kind
-        .with_parser(settings.options.parser)
-        .map_err(|parser| Left(unsupported(parser)))?;
+    let kind = match kind.with_parser(settings.options.parser) {
+        Ok(kind) => kind,
+        Err(parser) => {
+            resolver.leave(rel, &unsupported(parser));
+            return Ok(None);
+        }
+    };
     on_large_stack(|| {
         let kept = Cell::default();
         let printer = Printer {
@@ -873,7 +868,7 @@ pub(crate) fn format_file(
             }
             Kept::Page | Kept::Nothing => {}
         }
-        settled_text(text, settled, |formatted| {
+        settled_text(resolver, rel, text, settled, |formatted| {
             chosen_lines(path, text, formatted, range, &printer)
         })
     })?
@@ -899,19 +894,29 @@ fn chosen_lines(
 }
 
 fn settled_text(
+    resolver: &Resolver,
+    rel: &str,
     text: &str,
     settled: Settled,
     chosen: impl FnOnce(&str) -> Result<String>,
 ) -> Result<String> {
-    match settled {
-        Settled::Clean => Ok(text.to_owned()),
+    let reason = match settled {
+        Settled::Clean => return Ok(text.to_owned()),
         Settled::Becomes {
             text: formatted, ..
-        } => chosen(&formatted),
-        Settled::Never => bail!(Left(stable::never())),
-        Settled::LeftAlone(reason) => bail!(LeftAlone(reason)),
-        Settled::Left(reason) => bail!(Left(reason)),
-    }
+        } => match chosen(&formatted) {
+            Ok(part) => return Ok(part),
+            Err(error) => error.downcast::<Left>()?.0,
+        },
+        Settled::Never => stable::never(),
+        Settled::LeftAlone(reason) => {
+            resolver.skip(rel, &reason);
+            return Ok(text.to_owned());
+        }
+        Settled::Left(reason) => reason,
+    };
+    resolver.leave(rel, &reason);
+    Ok(text.to_owned())
 }
 
 fn settle_external(
@@ -1265,12 +1270,7 @@ fn uncached(
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
-        Err(parser) => {
-            return Some((
-                FileOutcome::Failed(Failed::left(rel, &unsupported(parser))),
-                trace,
-            ));
-        }
+        Err(parser) => return Some((kept(rel, &unsupported(parser), mode), trace)),
     };
     let outcome = native(
         (path, resolver.included(path).unwrap_or_default()),
@@ -1328,12 +1328,7 @@ fn cached(
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
-        Err(parser) => {
-            return Some((
-                FileOutcome::Failed(Failed::left(rel, &unsupported(parser))),
-                trace,
-            ));
-        }
+        Err(parser) => return Some((kept(rel, &unsupported(parser), mode), trace)),
     };
     let key = format!(
         "{rel}\n{:032x}",
@@ -1769,10 +1764,18 @@ fn look_up<'a>(
 }
 
 fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
-    FileOutcome::Failed(if mode.saves.is_some() {
-        Failed::left(rel, reason)
-    } else {
-        Failed::external(rel, &anyhow::anyhow!(stable::unchecked(reason)))
+    if mode.saves.is_some() {
+        return FileOutcome::Skipped(Skipped::new(rel, reason));
+    }
+    unchecked(rel, reason)
+}
+
+fn unchecked(rel: &str, reason: &str) -> FileOutcome {
+    FileOutcome::Failed(Failed {
+        path: rel.to_owned(),
+        message: stable::unchecked(reason),
+        missing: None,
+        unread: false,
     })
 }
 
@@ -1786,7 +1789,10 @@ fn finish(
 ) -> FileOutcome {
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
-        Settled::Never => return kept(rel, &stable::never(), mode),
+        Settled::Never if mode.saves.is_none() => return unchecked(rel, &stable::never()),
+        Settled::Never => {
+            return FileOutcome::Skipped(Skipped::new(rel, stable::never()));
+        }
         Settled::LeftAlone(reason) => {
             return FileOutcome::Skipped(Skipped::new(rel, reason));
         }

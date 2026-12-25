@@ -168,9 +168,10 @@ fn tools() -> Value {
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
                     "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files a fix may not touch, such as signed or generated files, with the reason" },
-                    "failed": failed_schema("What could not be read; these files were not fixed")
+                    "failed": failed_schema("What could not be read; these files were not fixed"),
+                    "skipped": skipped_schema()
                 },
-                "required": ["dry_run", "files", "omitted", "left_alone", "failed"]
+                "required": ["dry_run", "files", "omitted", "left_alone", "failed", "skipped"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -461,11 +462,6 @@ fn tool_check(args: &Value) -> ToolResult {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| fail(&anyhow!(e)))?;
     let (diagnostics, omitted) = limited(found);
-    let skipped = outcome
-        .skipped
-        .iter()
-        .map(|file| json!({ "path": file.path, "reason": file.reason }))
-        .collect();
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
@@ -473,8 +469,15 @@ fn tool_check(args: &Value) -> ToolResult {
         "warnings": outcome.count(Severity::Warn),
         "files_checked": outcome.files_checked,
         "failed": super::unchecked(&outcome),
-        "skipped": limited(skipped).0
+        "skipped": named(&outcome.skipped)
     }))
+}
+
+fn named(skipped: &[crate::skipped::Skipped]) -> Value {
+    let named = skipped
+        .iter()
+        .map(|file| json!({ "path": file.path, "reason": file.reason }));
+    json!(limited(named.collect()).0)
 }
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
@@ -527,7 +530,8 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         "files": changed,
         "omitted": omitted,
         "left_alone": crate::keep::take_notes(),
-        "failed": failed
+        "failed": failed,
+        "skipped": named(&crate::skipped::reported(&root))
     }))
 }
 

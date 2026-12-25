@@ -1670,7 +1670,11 @@ fn cached_check(
             };
         }
     };
+    let count = found.len();
     name_unread(path, &mut found);
+    if found.len() < count && oversized.is_none() {
+        return Checked::Unread;
+    }
     if found.iter().any(|d| d.fixable) {
         if let Some(keep) = crate::keep::beside(path) {
             keep_all(&mut found, keep);
@@ -1712,7 +1716,15 @@ impl FilePlan<'_> {
             column: 1,
             end_line: 1,
             end_column: 1,
-            message: format!("{len} bytes, budget is {}", self.options.max_bytes),
+            message: format!(
+                "{len} bytes, budget is {}{}",
+                self.options.max_bytes,
+                if len > crate::skipped::MAX_BYTES {
+                    "; it is too large for the other rules, so they did not check it"
+                } else {
+                    ""
+                }
+            ),
             source: None,
             fixable: false,
         }
@@ -1923,7 +1935,7 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     }
     let file = plan.for_file(rel);
     let len = std::fs::metadata(path).map_or(0, |about| about.len());
-    if len > crate::skipped::MAX_BYTES && len > file.options.max_bytes {
+    if len > file.options.max_bytes && crate::skipped::too_large(path, len) {
         return None;
     }
     let text = match contents(rel, read_bytes(path)?) {

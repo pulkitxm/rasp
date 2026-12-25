@@ -1368,11 +1368,10 @@ fn without_kept(by_linter: &mut BTreeMap<Linter, Vec<PathBuf>>) {
         let is_open: Vec<bool> = files
             .par_iter()
             .map(|file| {
-                engine::read_bytes(file)
-                    .and_then(engine::decode)
-                    .is_none_or(|text| {
-                        crate::keep::of(file, &text, crate::keep::Change::Content).is_none()
-                    })
+                engine::read_bytes(file).is_none_or(|bytes| {
+                    let text = String::from_utf8_lossy(&bytes);
+                    crate::keep::of(file, &text, crate::keep::Change::Content).is_none()
+                })
             })
             .collect();
         let mut is_open = is_open.into_iter();
@@ -1449,11 +1448,12 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
         .into_par_iter()
         .filter_map(|rel| {
             let path = root.join(rel);
-            let keep = match engine::decode(engine::read_bytes(&path)?) {
-                Some(text) => of(&path, &text, Change::Content)?,
-                None if fixes_on_its_own(&path) => return None,
-                None => crate::keep::Keep::Foreign,
-            };
+            let bytes = engine::read_bytes(&path)?;
+            let listed = of(&path, &String::from_utf8_lossy(&bytes), Change::Content);
+            let keep = listed.or_else(|| {
+                let is_foreign = !fixes_on_its_own(&path) && engine::decode(bytes).is_none();
+                is_foreign.then_some(crate::keep::Keep::Foreign)
+            })?;
             if fix {
                 crate::keep::note_left(&path, keep);
             }

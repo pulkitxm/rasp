@@ -4,4 +4,3 @@ os = ["linux", "macos"]
 rasp = ["fmt"]
 dir = "project"
 show = "all"
-exit = 2
