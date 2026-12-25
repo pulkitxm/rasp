@@ -2747,3 +2747,115 @@ fn an_error_only_outside_the_test_build_explains_why_a_program_never_started() {
     assert_eq!(report.rules, ["src/lib.rs:3 rustc/E0308"]);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
 }
+
+fn says_the_package_was_not_linted(project: &Project, paths: &[&str], manifest: &str) -> bool {
+    let report = project.lint_paths(paths, &[]);
+    let wanted = format!("clippy could not lint {manifest}: ");
+    report.failed.iter().any(|line| line.starts_with(&wanted))
+}
+
+#[test]
+fn an_error_of_another_build_of_the_library_does_not_hide_an_unchecked_program() {
+    let library = "#[cfg(not(test))]\n#[must_use]\npub fn f(a: u32) -> bool {\n    a == a\n}\n#[cfg(feature = \"x\")]\npub fn broken() -> u8 {\n    \"\"\n}\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "[features]\nx = []\n")),
+        ("a/src/lib.rs", library),
+        ("a/src/main.rs", "fn main() {}\n"),
+        (
+            "b/Cargo.toml",
+            &package(
+                "b",
+                "[build-dependencies]\na = { path = \"../a\", features = [\"x\"] }\n",
+            ),
+        ),
+        ("b/build.rs", "fn main() {}\n"),
+        ("b/src/lib.rs", ""),
+    ]);
+    assert!(says_the_package_was_not_linted(
+        &project,
+        &["a"],
+        "a/Cargo.toml"
+    ));
+}
+
+#[test]
+fn an_error_with_other_help_in_the_test_build_explains_why_a_program_never_started() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        (
+            "src/lib.rs",
+            "#[cfg(test)]\nfn opened() {}\npub fn go() {\n    openet()\n}\n",
+        ),
+        ("src/main.rs", "fn main() {}\n"),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.rules, ["src/lib.rs:4 rustc/E0425"]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+}
+
+#[test]
+fn a_test_module_that_waited_for_another_crate_is_told_with_the_error_of_that_crate() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"d\"]\n",
+        ),
+        (
+            "a/Cargo.toml",
+            &package("a", "[dev-dependencies]\nd = { path = \"../d\" }\n"),
+        ),
+        (
+            "a/src/lib.rs",
+            "pub fn bad() -> u8 {\n    \"\"\n}\n#[cfg(test)]\nmod tests;\n",
+        ),
+        ("a/src/tests.rs", EQUAL),
+        ("d/Cargo.toml", &package("d", "")),
+        ("d/src/lib.rs", GONE),
+    ]);
+    let report = project.lint_paths(&["a"], &[]);
+    assert!(
+        report
+            .failed
+            .iter()
+            .any(|line| line.starts_with("clippy could not lint a/Cargo.toml: d/src/lib.rs:")),
+        "{:?}",
+        report.failed
+    );
+    let whole = project.lint(&[]);
+    assert!(whole.failed.is_empty(), "{:?}", whole.failed);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_test_build_that_was_killed_does_not_hide_an_unchecked_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        (
+            "src/lib.rs",
+            &format!(
+                "{EQUAL}#[cfg(test)]\nmod tests {{\n    fn t() {{\n        let _: u8 = \"\";\n    }}\n}}\n"
+            ),
+        ),
+        ("src/main.rs", "fn main() {}\n"),
+        (
+            "wrap.sh",
+            "#!/bin/sh\n\"$@\"\ncode=$?\ncase \" $* \" in *\" --test \"*) [ $code = 0 ] || kill -9 $$ ;; esac\nexit $code\n",
+        ),
+    ]);
+    let wrapper = project.root().join("wrap.sh");
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let report = project.lint_paths(&["src"], &[("RUSTC_WRAPPER", &wrapper)]);
+    assert!(
+        report
+            .failed
+            .iter()
+            .any(|line| line.starts_with("clippy could not lint Cargo.toml: ")),
+        "{:?}",
+        report.failed
+    );
+}

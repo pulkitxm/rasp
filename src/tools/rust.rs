@@ -870,7 +870,7 @@ struct CrateError {
     target: Compiled,
     path: String,
     text: String,
-    whole: String,
+    key: String,
     stops: bool,
 }
 
@@ -882,6 +882,7 @@ struct Run {
     errors: Vec<CrateError>,
     built: BTreeSet<(Compiled, bool)>,
     refused: BTreeSet<(String, String)>,
+    failed: Vec<(String, String)>,
     artifacts: Vec<(Compiled, PathBuf)>,
     lists: Vec<PathBuf>,
     failure: Option<Output>,
@@ -937,27 +938,54 @@ impl Run {
     }
 
     fn is_blocked_by(&self, package: &Package, target: &Target, wanted: &BTreeSet<String>) -> bool {
-        let is_refused = |test: bool| {
-            let unit = (package.name.clone(), target.unit(test));
-            self.refused.contains(&unit)
-        };
-        let is_script = target.is(&["custom-build"]);
-        if !is_script && !is_refused(false) {
-            return false;
-        }
         let errors: Vec<&CrateError> = self
             .errors_in(package, &[target])
             .filter(|error| error.stops && wanted.contains(&error.path))
             .collect();
-        let is_in_both = |error: &&CrateError| {
-            let same = errors.iter().filter(|other| other.whole == error.whole);
-            same.count() > 1
-        };
-        if is_script || !is_refused(true) {
-            !errors.is_empty()
-        } else {
-            errors.iter().any(is_in_both)
+        if target.is(&["custom-build"]) {
+            return !errors.is_empty();
         }
+        let normal = self.failures(package, target, false);
+        let all = normal + self.failures(package, target, true);
+        let is_in_all = |error: &&CrateError| {
+            let same = errors.iter().filter(|other| other.key == error.key);
+            same.count() >= all
+        };
+        normal > 0 && !self.is_built(package, target, false) && errors.iter().any(is_in_all)
+    }
+
+    fn is_built(&self, package: &Package, target: &Target, test: bool) -> bool {
+        let of = (package.id.clone(), target.src_path.clone());
+        self.built.contains(&(of, test))
+    }
+
+    fn failures(&self, package: &Package, target: &Target, test: bool) -> usize {
+        let unit = (package.name.clone(), target.unit(test));
+        self.failed.iter().filter(|failed| **failed == unit).count()
+    }
+
+    fn kept_from_tests(
+        &self,
+        package: &Package,
+        target: &Target,
+        all: &[Package],
+    ) -> Vec<&CrateError> {
+        if !target.test
+            || self.is_built(package, target, true)
+            || self.failures(package, target, true) > 0
+        {
+            return Vec::new();
+        }
+        let names: BTreeSet<&str> = needed(package, all).into_iter().skip(1).collect();
+        let ids: BTreeSet<&String> = all
+            .iter()
+            .filter(|package| names.contains(&*package.name))
+            .map(|package| &package.id)
+            .collect();
+        let errors = self.errors.iter();
+        errors
+            .filter(|error| ids.contains(&error.target.0))
+            .collect()
     }
 
     fn is_refused(&self, package: &Package, target: &Target) -> bool {
@@ -988,7 +1016,7 @@ impl Run {
             .collect()
     }
 
-    fn record_error(&mut self, target: Compiled, path: &str, message: &Message, whole: &str) {
+    fn record_error(&mut self, target: Compiled, path: &str, message: &Message, key: String) {
         if message.level != "error" || message.text.starts_with("aborting due to") {
             return;
         }
@@ -1000,7 +1028,7 @@ impl Run {
             target,
             path: path.to_owned(),
             text,
-            whole: whole.to_owned(),
+            key,
             stops: message.stops_the_crate(),
         });
     }
@@ -1158,6 +1186,14 @@ impl Message {
 
     fn primary(&self) -> Option<&Span> {
         self.spans.iter().find(|span| span.is_primary)
+    }
+
+    fn key(&self) -> String {
+        let place = self.primary().map_or_else(String::new, |span| {
+            let (line, column) = (span.line_start, span.column_start);
+            format!("{}:{line}:{column}", span.file_name)
+        });
+        format!("{place}: {}: {}", self.code(), self.text)
     }
 
     fn point_where_it_is_shown(&mut self) {
@@ -1347,13 +1383,14 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
             && let Some(mut message) = event.message
             && matches!(message.level.as_str(), "error" | "warning")
         {
+            let key = message.key();
             message.point_where_it_is_shown();
             let path = message.primary().map_or_else(String::new, |span| {
                 told_path(root, &workspace.root, &span.file_name)
             });
             if let Some(target) = event.target {
                 let of = (event.package_id.clone(), canonical(&target.src_path));
-                run.record_error(of, &path, &message, line);
+                run.record_error(of, &path, &message, key);
             }
             let told = message.rendered.as_deref().unwrap_or(line);
             let told = message.primary().map_or_else(
@@ -1373,7 +1410,9 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         let moved = workspace.build.iter().filter(|build| *build != built);
         let folders = std::iter::once(built).chain(moved);
         run.lists = folders.flat_map(|dir| written(dir, since)).collect();
-        run.refused = refused(&String::from_utf8_lossy(&output.stderr));
+        let told = String::from_utf8_lossy(&output.stderr);
+        run.refused = refused(&told);
+        run.failed = told.lines().filter_map(refused_unit).collect();
         run.failure = Some(output);
     }
     Ok(run)
@@ -1796,8 +1835,22 @@ fn unchecked(
         .packages
         .iter()
         .filter_map(|package| {
+            let is_told = |error: &&CrateError| error.stops && wanted.contains(&error.path);
+            let kept = |target: &Target| {
+                let has_error = run.errors_in(package, &[target]).any(|error| error.stops);
+                if !has_error {
+                    return None;
+                }
+                let kept = run.kept_from_tests(package, target, &workspace.packages);
+                let is_explained = kept.iter().any(is_told);
+                kept.first()
+                    .filter(|_| !is_explained)
+                    .map(|error| error.text.clone())
+            };
             let is_shown = |target: &Target| {
-                let is_told = |error: &&CrateError| error.stops && wanted.contains(&error.path);
+                if kept(target).is_some() {
+                    return false;
+                }
                 if run.errors_in(package, &[target]).any(|error| error.stops) {
                     return run
                         .errors_in(package, &[target])
@@ -1818,7 +1871,9 @@ fn unchecked(
                 .filter(|target| !is_shown(target))
                 .collect();
             (!missed.is_empty()).then(|| {
-                let reason = run.reason(output, package, &missed, &workspace.packages);
+                let kept = missed.iter().find_map(|target| kept(target));
+                let reason = kept
+                    .unwrap_or_else(|| run.reason(output, package, &missed, &workspace.packages));
                 (package.manifest_path.clone(), reason)
             })
         })
