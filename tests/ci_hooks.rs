@@ -109,7 +109,7 @@ fn installs_and_uninstalls_without_a_trace() {
             "{CONFIG}\n[hooks.pre-commit]\nparallel = true\n\n[[hooks.pre-commit.commands]]\nrun = \"echo own\" # mine\n"
         ),
         "hooks.pre-push.commands = [{ run = \"echo own\" }]\n".to_owned(),
-        "# only notes\n# caf\u{e9}\n".to_owned(),
+        "# only notes\n# \u{1f375} tea\n".to_owned(),
         format!("{CONFIG}\n# [tasks.later]\n# run = \"echo later\"\n"),
         format!("{CONFIG}\n# [tasks.later]\n# run = \"echo later\"\n").replace('\n', "\r\n"),
         format!("{CONFIG}\n[hooks]\n"),
