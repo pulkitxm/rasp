@@ -313,9 +313,7 @@ class = "tool failure"
 command = "lint"
 message = "while it followed the data flow"
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
-files = [
-  "src/core.sh",
-]
+files = ["src/core.sh"]
 
 [[known]]
 repo = "233boy/v2ray"
@@ -335,9 +333,7 @@ class = "tool failure"
 command = "lint"
 message = "while it followed the data flow"
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on acme.sh; the rules that work without it run"
-files = [
-  "acme.sh",
-]
+files = ["acme.sh"]
 
 [[known]]
 repo = "acmesh-official/acme.sh"
@@ -451,9 +447,7 @@ class = "tool failure"
 command = "lint"
 message = "used more than"
 reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about 4096 MiB"
-files = [
-  "packages/flutter/test",
-]
+files = ["packages/flutter/test"]
 
 [[known]]
 repo = "flutter/flutter"
@@ -570,9 +564,7 @@ class = "tool failure"
 command = "lint"
 message = "timed out"
 reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs about the limit of 120 s"
-files = [
-  "src/modules/ZoomIt/ZoomIt/rnnoise/rnnoise_data_little.c",
-]
+files = ["src/modules/ZoomIt/ZoomIt/rnnoise/rnnoise_data_little.c"]
 
 [[known]]
 repo = "microsoft/PowerToys"
@@ -605,10 +597,7 @@ class = "tool failure"
 command = "lint"
 message = "while it followed the data flow"
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh, which update_test_mocks.sh reads; the rules that work without it run"
-files = [
-  "nvm.sh",
-  "update_test_mocks.sh",
-]
+files = ["nvm.sh", "update_test_mocks.sh"]
 
 [[known]]
 repo = "nvm-sh/nvm"
@@ -650,9 +639,7 @@ class = "tool failure"
 command = "lint"
 message = "crashes on it in"
 reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on 3rdparty/protobuf/src/google/protobuf/generated_message_reflection.h while the headers it includes are not found; every other check runs"
-files = [
-  "3rdparty/protobuf/src/google/protobuf/generated_message_reflection.h",
-]
+files = ["3rdparty/protobuf/src/google/protobuf/generated_message_reflection.h"]
 
 [[known]]
 repo = "opencv/opencv"
@@ -688,9 +675,7 @@ class = "tool failure"
 command = "lint"
 message = "crashes on it in"
 reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object, also under its name cert-ctr56-cpp, on plugin.cpp; every other check runs"
-files = [
-  "src/base/plugins/plugin.cpp",
-]
+files = ["src/base/plugins/plugin.cpp"]
 
 [[known]]
 repo = "sbt/sbt"
@@ -698,9 +683,7 @@ class = "tool failure"
 command = "lint"
 message = "checkstyle could not lint"
 reason = "the test Fail.java is broken on purpose, and javac refuses it too"
-files = [
-  "sbt-app/src/sbt-test/java/error/changes/Fail.java",
-]
+files = ["sbt-app/src/sbt-test/java/error/changes/Fail.java"]
 
 [[known]]
 repo = "scala/scala"
@@ -731,9 +714,7 @@ class = "tool failure"
 command = "lint"
 message = "checkstyle could not lint"
 reason = "tests/syntax-tests/highlighted/Java/test.java holds terminal colour codes, and javac refuses it too"
-files = [
-  "tests/syntax-tests/highlighted/Java/test.java",
-]
+files = ["tests/syntax-tests/highlighted/Java/test.java"]
 
 [[known]]
 repo = "software-mansion/react-native-reanimated"
@@ -966,10 +947,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "aseprite/aseprite",
-  "ggml-org/llama.cpp",
-]
+repos = ["aseprite/aseprite", "ggml-org/llama.cpp"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/misc-unused-parameters"
@@ -1109,10 +1087,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-narrowing-conversions"
@@ -1120,10 +1095,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-reserved-identifier"
@@ -1131,10 +1103,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-signed-bitwise"
@@ -1142,10 +1111,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
@@ -1153,9 +1119,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-]
+repos = ["coolsnowwolf/lede"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
@@ -1163,9 +1127,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-]
+repos = ["coolsnowwolf/lede"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-implicit-int"
@@ -1173,9 +1135,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-]
+repos = ["coolsnowwolf/lede"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-int-conversion"
@@ -1183,10 +1143,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-visibility"
@@ -1194,10 +1151,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "dotnet/aspnetcore",
-  "twitter/the-algorithm",
-]
+repos = ["dotnet/aspnetcore", "twitter/the-algorithm"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-empty-catch"
@@ -1205,9 +1159,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "duckdb/duckdb",
-]
+repos = ["duckdb/duckdb"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/cppcoreguidelines-avoid-non-const-global-variables"
@@ -1215,10 +1167,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ethereum/go-ethereum",
-  "permissionlesstech/bitchat",
-]
+repos = ["ethereum/go-ethereum", "permissionlesstech/bitchat"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-warning"
@@ -1226,10 +1175,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "facebook/react-native",
-  "react/react-native",
-]
+repos = ["facebook/react-native", "react/react-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-macro-parentheses"
@@ -1237,10 +1183,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
 
 [[known]]
-repos = [
-  "facebook/react-native",
-  "react/react-native",
-]
+repos = ["facebook/react-native", "react/react-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-reserved-identifier"
@@ -1269,9 +1212,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "Genymobile/scrcpy",
-]
+repos = ["Genymobile/scrcpy"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-not-null-terminated-result"
@@ -1321,9 +1262,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ggml-org/llama.cpp",
-]
+repos = ["ggml-org/llama.cpp"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/misc-include-cleaner"
@@ -1331,9 +1270,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; four findings, on htp-common.h, ggml-cpu/common.h, models.h and mtmd-impl.h, are real and need the include folders, which rasp does not search for in a run over 500 C and C++ files"
 
 [[known]]
-repos = [
-  "ggml-org/llama.cpp",
-]
+repos = ["ggml-org/llama.cpp"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/performance-no-int-to-ptr"
@@ -1341,9 +1278,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ggml-org/llama.cpp",
-]
+repos = ["ggml-org/llama.cpp"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/performance-type-promotion-in-math-fn"
@@ -1351,10 +1286,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ggml-org/llama.cpp",
-  "grpc/grpc",
-]
+repos = ["ggml-org/llama.cpp", "grpc/grpc"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/readability-inconsistent-declaration-parameter-name"
@@ -1362,9 +1294,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ggml-org/llama.cpp",
-]
+repos = ["ggml-org/llama.cpp"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/readability-named-parameter"
@@ -1372,11 +1302,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ggml-org/llama.cpp",
-  "LadybirdBrowser/ladybird",
-  "x64dbg/x64dbg",
-]
+repos = ["ggml-org/llama.cpp", "LadybirdBrowser/ladybird", "x64dbg/x64dbg"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/readability-redundant-declaration"
@@ -1384,11 +1310,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "git/git",
-  "ocornut/imgui",
-  "php/php-src",
-]
+repos = ["git/git", "ocornut/imgui", "php/php-src"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-ignored-attributes"
@@ -1396,10 +1318,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "google/googletest",
-  "google/leveldb",
-]
+repos = ["google/googletest", "google/leveldb"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-derived-method-shadowing-base-method"
@@ -1407,10 +1326,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "google/googletest",
-  "twitter/the-algorithm",
-]
+repos = ["google/googletest", "twitter/the-algorithm"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-std-namespace-modification"
@@ -1418,9 +1334,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "google/googletest",
-]
+repos = ["google/googletest"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-unused-local-non-trivial-variable"
@@ -1428,10 +1342,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "meta/zstd",
-  "pbatard/rufus",
-]
+repos = ["meta/zstd", "pbatard/rufus"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-implicit-widening-of-multiplication-result"
@@ -1439,10 +1350,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "microsoft/PowerToys",
-  "microsoft/terminal",
-]
+repos = ["microsoft/PowerToys", "microsoft/terminal"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-c23-extensions"
@@ -1450,9 +1358,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "microsoft/terminal",
-]
+repos = ["microsoft/terminal"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-default-const-init-var-unsafe"
@@ -1460,9 +1366,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "nothings/stb",
-]
+repos = ["nothings/stb"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-suspicious-realloc-usage"
@@ -1470,9 +1374,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "nvm-sh/nvm",
-]
+repos = ["nvm-sh/nvm"]
 class = "lost finding"
 command = "lint"
 rule = "shellcheck/SC1091"
@@ -1480,9 +1382,7 @@ issue = 794
 reason = "update_test_mocks.sh is linted with nvm.sh, which it reads, so nothing is left unfollowed"
 
 [[known]]
-repos = [
-  "nvm-sh/nvm",
-]
+repos = ["nvm-sh/nvm"]
 class = "lost finding"
 command = "lint"
 rule = "shellcheck/SC2329"
@@ -1490,9 +1390,7 @@ issue = 794
 reason = "update_test_mocks.sh reads nvm.sh, whose data flow needs too much memory, so the file is named as not fully checked"
 
 [[known]]
-repos = [
-  "opencv/opencv",
-]
+repos = ["opencv/opencv"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-switch-missing-default-case"
@@ -1500,10 +1398,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "qbittorrent/qBittorrent",
-  "swiftlang/swift",
-]
+repos = ["qbittorrent/qBittorrent", "swiftlang/swift"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/misc-include-cleaner"
@@ -1511,9 +1406,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "raysan5/raylib",
-]
+repos = ["raysan5/raylib"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-suspicious-memory-comparison"
@@ -1521,9 +1414,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "redis/redis",
-]
+repos = ["redis/redis"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-narrowing-conversions"
@@ -1531,10 +1422,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
 
 [[known]]
-repos = [
-  "redis/redis",
-  "wg/wrk",
-]
+repos = ["redis/redis", "wg/wrk"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-int-conversion"
@@ -1542,9 +1430,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "scala-native/scala-native",
-]
+repos = ["scala-native/scala-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-reserved-identifier"
@@ -1552,9 +1438,7 @@ issue = 794
 reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
 
 [[known]]
-repos = [
-  "scala-native/scala-native",
-]
+repos = ["scala-native/scala-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-signed-bitwise"
@@ -1562,9 +1446,7 @@ issue = 794
 reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
 
 [[known]]
-repos = [
-  "scala-native/scala-native",
-]
+repos = ["scala-native/scala-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-builtin-requires-header"
@@ -1572,9 +1454,7 @@ issue = 794
 reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
 
 [[known]]
-repos = [
-  "scala-native/scala-native",
-]
+repos = ["scala-native/scala-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
@@ -1582,9 +1462,7 @@ issue = 794
 reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
 
 [[known]]
-repos = [
-  "scala-native/scala-native",
-]
+repos = ["scala-native/scala-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
@@ -1592,9 +1470,7 @@ issue = 794
 reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
 
 [[known]]
-repos = [
-  "scala-native/scala-native",
-]
+repos = ["scala-native/scala-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-implicit-int"
@@ -1602,9 +1478,7 @@ issue = 794
 reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
 
 [[known]]
-repos = [
-  "swiftlang/swift",
-]
+repos = ["swiftlang/swift"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-elaborated-enum-base"
@@ -1612,9 +1486,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "swiftlang/swift",
-]
+repos = ["swiftlang/swift"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/misc-misplaced-const"
@@ -1622,9 +1494,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "tensorflow/tensorflow",
-]
+repos = ["tensorflow/tensorflow"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-undef-true"
@@ -1632,9 +1502,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "tensorflow/tensorflow",
-]
+repos = ["tensorflow/tensorflow"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/llvm-include-order"
@@ -1642,9 +1510,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ventoy/Ventoy",
-]
+repos = ["ventoy/Ventoy"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-builtin-requires-header"
@@ -1652,9 +1518,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "dotnet/aspnetcore",
-]
+repos = ["dotnet/aspnetcore"]
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
@@ -1662,9 +1526,7 @@ issue = 794
 reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 8 files that lost an error"
 
 [[known]]
-repos = [
-  "grpc/grpc",
-]
+repos = ["grpc/grpc"]
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
@@ -1672,9 +1534,7 @@ issue = 794
 reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 4 files that lost an error"
 
 [[known]]
-repos = [
-  "moby/moby",
-]
+repos = ["moby/moby"]
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
@@ -1682,9 +1542,7 @@ issue = 794
 reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 10 files that lost an error"
 
 [[known]]
-repos = [
-  "netdata/netdata",
-]
+repos = ["netdata/netdata"]
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
@@ -1692,9 +1550,7 @@ issue = 794
 reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts both files that lost an error"
 
 [[known]]
-repos = [
-  "protocolbuffers/protobuf",
-]
+repos = ["protocolbuffers/protobuf"]
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
@@ -1702,9 +1558,7 @@ issue = 794
 reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; of the 49 files that lost an error protoc 35.1 accepts 41, 2 keep the error for their missing import, and 6 need edition 2026, which protoc 35.1 cannot read"
 
 [[known]]
-repos = [
-  "tensorflow/tensorflow",
-]
+repos = ["tensorflow/tensorflow"]
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
@@ -1712,9 +1566,7 @@ issue = 794
 reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 30 files that lost an error"
 
 [[known]]
-repos = [
-  "twitter/the-algorithm",
-]
+repos = ["twitter/the-algorithm"]
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
@@ -1722,9 +1574,7 @@ issue = 794
 reason = "0.1.6 did not find imports from another source folder of the project; of the 55 files that lost an error protoc 35.1 accepts 54, and the other keeps the error for its missing import"
 
 [[known]]
-repos = [
-  "sharkdp/bat",
-]
+repos = ["sharkdp/bat"]
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
