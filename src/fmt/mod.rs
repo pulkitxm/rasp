@@ -1059,12 +1059,14 @@ pub(crate) fn has_formatter(path: &Path, rel: &str) -> bool {
 }
 
 impl Report {
-    fn excuse(&mut self, root: &Path, resolver: &Resolver) {
-        self.skipped
-            .par_iter_mut()
-            .filter(|file| !file.by_design && is_unread(&file.reason))
-            .filter(|file| left_out(root, &file.path, resolver))
-            .for_each(|file| (file.by_design, file.said) = (true, true));
+    fn excuse(&mut self, root: &Path, resolver: &Resolver) -> Result<()> {
+        on_large_stacks(|| {
+            self.skipped
+                .par_iter_mut()
+                .filter(|file| !file.by_design && is_unread(&file.reason))
+                .filter(|file| left_out(root, &file.path, resolver))
+                .for_each(|file| (file.by_design, file.said) = (true, true));
+        })
     }
 
     fn close(&mut self, root: &Path, saves: Option<crate::write::Writers>) {
@@ -1246,7 +1248,7 @@ pub(crate) fn run(
             .map(|(_, outcome)| outcome)
             .chain(batched_outcomes),
     );
-    report.excuse(request.root, resolver);
+    report.excuse(request.root, resolver)?;
     report.close(request.root, mode.saves);
     report.duration = started.elapsed();
     Ok(report)
