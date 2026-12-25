@@ -914,7 +914,6 @@ fn linter_tools(
 pub(crate) const fn formatter_tool(formatter: Formatter) -> Option<&'static managed::Tool> {
     match formatter {
         Formatter::Shfmt => Some(&shell::SHFMT),
-        Formatter::Mago => Some(&php::MAGO),
         _ => None,
     }
 }
