@@ -202,7 +202,7 @@ const GENERATED: &[&str] = &[
     ".svelte-kit",
 ];
 
-fn outputs<'a>(root: &Path, paths: impl Iterator<Item = &'a str>) -> (Vec<String>, bool) {
+fn outputs<'a>(root: &Root, paths: impl Iterator<Item = &'a str>) -> (Vec<String>, bool) {
     let mut found: Vec<String> = Vec::new();
     let mut loses = false;
     for line in paths.map(str::trim) {
@@ -220,9 +220,7 @@ fn outputs<'a>(root: &Path, paths: impl Iterator<Item = &'a str>) -> (Vec<String
             && !base.contains("..")
             && !line.contains("${{")
             && base.split('/').any(|part| GENERATED.contains(&part))
-            && [base, &format!("{base}/")]
-                .iter()
-                .any(|path| crate::hooks::git::ignores(root, path));
+            && root.ignores(base);
         if is_ours {
             if !found.iter().any(|known| known == relative) {
                 found.push(relative.to_owned());
