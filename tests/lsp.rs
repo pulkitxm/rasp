@@ -644,6 +644,44 @@ fn an_outside_tool_reads_the_saved_file_and_its_findings_move_with_edits() {
 }
 
 #[test]
+fn a_built_in_linter_that_reads_the_disk_waits_for_the_save() {
+    for (name, text, rule) in [
+        (
+            "main.tf",
+            "variable \"unused\" {\n  type = string\n}\n",
+            "tflint/terraform_unused_declarations",
+        ),
+        (
+            "a.proto",
+            "syntax = \"proto3\";\n\nmessage bad_name {}\n",
+            "buf/MESSAGE_PASCAL_CASE",
+        ),
+    ] {
+        let dir = project(&[(name, text)]);
+        let path = dir.path().join(name);
+        let mut client = Client::start(dir.path(), &json!({}));
+        client.open(&path, text);
+        let uri = uri(&path);
+        let said = client.wait(|message| {
+            let found = message["params"]["diagnostics"].as_array();
+            message["params"]["uri"] == uri.as_str()
+                && found.is_some_and(|found| rules(found).contains(&rule))
+        });
+        let found = said["params"]["diagnostics"].as_array().unwrap();
+        assert_eq!(from_server(found), from_cli(dir.path(), name));
+        let typed = format!("\n{text}");
+        client.replace(&path, 2, &typed);
+        let found = client.published(&path, 2);
+        assert!(rules(&found).contains(&rule), "{found:?}");
+        std::fs::write(&path, &typed).unwrap();
+        client.save(&path);
+        let found = client.published(&path, 2);
+        assert_eq!(from_server(&found), from_cli(dir.path(), name));
+        assert_eq!(client.stop(), Some(0));
+    }
+}
+
+#[test]
 fn a_file_in_a_skipped_folder_stays_quiet_and_says_so() {
     let dir = project(&[
         ("node_modules/a/b.js", "debugger;\n"),

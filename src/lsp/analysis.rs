@@ -76,7 +76,7 @@ fn skipped(kind: Kind, state: State, names: &[PathBuf]) -> Vec<String> {
             kind.name()
         )],
         State::Unsaved => vec![format!(
-            "{shown} is checked by its linter, a separate program, once it is saved"
+            "{shown} is checked by its linter, which reads it from disk, once it is saved"
         )],
         _ => Vec::new(),
     }
