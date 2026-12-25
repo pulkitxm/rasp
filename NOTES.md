@@ -6,6 +6,8 @@ Choices made where the task left room.
   actionlint or sqruff cannot check ends `rasp lint` with `1`, as it does on
   main. Any other file that cannot be read or is in the wrong encoding, and a
   fixer that fails, end it with `2`, also with `--exit-zero`.
+- A file that cannot be opened is named once by rasp before any linter runs, so
+  the message is the same for every language and ends the run with `2`.
 - `--exit-zero` is the only way to forgive a refused file. The run still names
   it.
 - `rasp fmt` formats generated files, licence texts and test data, because it
@@ -29,10 +31,10 @@ Choices made where the task left room.
 - A minified script has a line of 500 bytes or more, or more than two statements
   on each long line. A minified style sheet has more than one rule on each long
   line.
-- A correction that RuboCop calls unsafe is not one that rasp would make, so it
-  does not name the kind of file. The list of those cops is in
-  `src/tools/ruby.rs` and follows the pinned RuboCop.
-- A script over 1 MB, one with a statement over 128 KB, one with a syntax error,
+- `rasp lint --fix` asks RuboCop which findings of a refused file it would
+  correct with the settings of the project, and throws the corrections away. Only
+  those findings name the kind of file.
+- A script over 128 KB, one with more than 1,000 levels of brackets, one with a syntax error,
   and every script in a build without the `js` feature are not parsed. Everything
   between the first and the last back quote then counts as a value.
 - `rasp lint --fix` puts a Swift file back and exits `2` when `swiftlint --fix`

@@ -1161,9 +1161,45 @@ fn fixes_on_its_own(path: &Path) -> bool {
     )
 }
 
+fn ask_rubocop(root: &Path, found: &mut [Found]) {
+    let paths: HashSet<&str> = found
+        .iter()
+        .filter(|item| item.has_fix && item.rule.starts_with("rubocop/"))
+        .map(|item| item.path.as_str())
+        .collect();
+    let refused: Vec<PathBuf> = paths
+        .into_iter()
+        .map(|rel| root.join(rel))
+        .filter(|path| {
+            let text = engine::read_bytes(path).and_then(engine::decode);
+            text.is_some_and(|text| {
+                crate::keep::of(path, &text, crate::keep::Change::Content).is_some()
+            })
+        })
+        .collect();
+    if refused.is_empty() {
+        return;
+    }
+    let Ok(made) = ruby::would_correct(root, &refused) else {
+        return;
+    };
+    let refused: HashSet<String> = refused
+        .iter()
+        .map(|path| engine::relative(root, path))
+        .collect();
+    for item in found {
+        if refused.contains(&item.path) && item.rule.starts_with("rubocop/") {
+            item.has_fix = made.contains(&(item.path.clone(), item.rule.clone()));
+        }
+    }
+}
+
 fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
     use crate::keep::{Change, of};
 
+    if fix {
+        ask_rubocop(root, found);
+    }
     let could_change = |item: &Found| {
         !item.fixes.is_empty() || fix && item.has_fix && fixes_on_its_own(&root.join(&item.path))
     };

@@ -683,7 +683,7 @@ fn says_licence(text: &str) -> bool {
 
 fn inside_project(rel: &str) -> &str {
     let path = Path::new(rel);
-    if !path.is_absolute() {
+    if !path.has_root() {
         return rel;
     }
     path.ancestors()
@@ -700,7 +700,7 @@ fn inside_project(rel: &str) -> &str {
 fn placed(scope: &Scope, rel: &str) -> Option<Keep> {
     let above = &scope.above;
     let rel = match inside_project(rel) {
-        inside if above.is_empty() || Path::new(rel).is_absolute() => Cow::Borrowed(inside),
+        inside if above.is_empty() || Path::new(rel).has_root() => Cow::Borrowed(inside),
         inside => Cow::Owned(format!("{above}/{inside}")),
     };
     let (folders, name) = rel.rsplit_once('/').unwrap_or(("", &rel));

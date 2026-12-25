@@ -748,17 +748,21 @@ impl Literals {
         if has_one_line_strings(lang, ext, text) {
             return Self { ranges, lost, rule };
         }
-        let read = matches!(lang, Lang::JavaScript | Lang::TypeScript)
-            .then(|| script::of_script(rel, text))
-            .flatten();
-        if let Some(strings) = read {
-            ranges.extend(strings);
-        } else if lang.is_js_family() || lang == Lang::Rust {
+        if lang.is_js_family() || lang == Lang::Rust {
             let strings = strings(lang).into_iter();
             ranges.extend(strings.map(|(start, end)| start..end));
             if matches!(lang, Lang::JavaScript | Lang::TypeScript) {
                 ranges.extend(embedded::attributes(text));
                 ranges.extend(between_ticks(text));
+                ranges.retain(|range| {
+                    let held = text.get(range.clone());
+                    held.is_none_or(|held| held.contains(['\n', '\r']))
+                });
+                if !ranges.is_empty()
+                    && let Some(exact) = script::of_script(rel, text)
+                {
+                    ranges = exact;
+                }
             }
         } else if lang == Lang::Yaml {
             ranges.extend(yaml_blocks(text));
@@ -940,7 +944,9 @@ fn kept_elements(text: &str) -> Vec<Range<usize>> {
             let start = from + at;
             from = start + open.len();
             let rest = lower.get(from..).unwrap_or("");
-            if open.ends_with(|c: char| c.is_ascii_alphabetic()) && rest.starts_with(is_word) {
+            if open.ends_with(|c: char| c.is_ascii_alphabetic())
+                && rest.starts_with(|c| c == '-' || is_word(c))
+            {
                 continue;
             }
             let is_whole = |end: &usize| {

@@ -209,6 +209,13 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
             "\u{feff}---\nlet a = 1;\n---\n<p>{`x  \n`}</p>\n",
         ),
         ("a.vue", "<i18n lang=\"yaml\">\na: |\n  b  \n</i18n>\n"),
+        (
+            "a.vue",
+            "<template>\n<p>{{ `<b>x  \n</b>` }}</p>\n</template>\n",
+        ),
+        ("a.html", "<a x-format=\"a  \nb\"></a>\n"),
+        ("a.html", "<a x-forward=\"a  \nb\"></a>\n"),
+        ("a.html", "<a onkeynote=\"a  \nb\"></a>\n"),
         ("a.kt", "val a = \"\"\"${\"\"\"x  \n\"\"\"}\"\"\"\n"),
         ("a.tf", "a = \"${b(<<EOT\nx  \nEOT\n)}\"\n"),
     ] {
@@ -266,6 +273,19 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
             "a.py",
             "a = f\"\"\"{{b}} {c}\nd\"\"\"\ne = 1  \n".to_owned(),
         ),
+        (
+            "a.vue",
+            "<template>\n<i18n-t a=\"b\"></i18n-t>  \n</template>\n".to_owned(),
+        ),
+        (
+            "a.html",
+            "<a x-on:click.once=\"a()  \n\" onkeydown=\"b\"></a>\n".to_owned(),
+        ),
+        (
+            "a.tf",
+            "a = <<EOT\ncat > \"${b}/x\" <<EOF\nEOT\nc = 1  \n".to_owned(),
+        ),
+        ("a.tf", "a = \"${b}\" # a << b\nc = 1  \n".to_owned()),
     ] {
         let at = text.find("  \n").unwrap();
         assert!(
@@ -302,33 +322,93 @@ fn a_parsed_script_holds_only_the_text_of_its_templates() {
 }
 
 #[test]
-fn a_script_of_one_long_statement_is_read_without_a_crash() {
-    let calls = |count: usize| format!("$('a')\n{};  \n", ".add('b')\n".repeat(count));
-    for text in [
-        calls(9_000),
-        calls(100_000),
-        format!("a = {}1;  \n", "!".repeat(120_000)),
-        format!("a = 1{};  \n", "\n+ 'x'".repeat(20_000)),
-        format!("if (a) {{}}{}  \n", " else if (a) { b; }".repeat(50_000)),
-        format!("a = {}1;  \n", "a?b:".repeat(30_000)),
+fn a_script_with_deep_code_is_read_without_a_crash() {
+    const END: &str = "\nconst z = `y  \n`;\n";
+    let long = 250_000;
+    for (before, part, after) in [
+        ("x = ", "a=>", "1;"),
+        ("x = ", "a=", "1;"),
+        ("x = ", "a?b:", "1;"),
+        ("x = ", "a**", "1;"),
+        ("x = ", "a??", "1;"),
+        ("x = ", "()=>", "1;"),
+        ("x = ", "async a=>", "1;"),
+        ("x = ", "!", "1;"),
+        ("x = ", "- ", "1;"),
+        ("x = ", "new ", "A;"),
+        ("x = ", "typeof ", "1;"),
+        ("x = 1", "+1", ";"),
+        ("x = a", ".b", ";"),
+        ("x = a", "()", ";"),
+        ("x = a", "?.b", ";"),
+        ("x = a", "``", ";"),
+        ("x = a", "\n  .b(c)", ";"),
+        ("", "for(;;)\n", ";"),
+        ("", "while(a)", ";"),
+        ("", "if(a)", ";"),
+        ("", "if(a);else ", ";"),
+        ("", "do ", ";"),
+        ("type A = ", "keyof ", "B;"),
+        ("type A = ", "()=>", "B;"),
+        ("type A = ", "a extends b?c:", "B;"),
+        ("type A = ", "A<", "B;"),
+        ("type A = B", "|C", ";"),
+        ("type A = B", "[]", ";"),
+        ("x = ", "(", ";"),
+        ("x = ", "[", ";"),
+        ("x = ", "{a:", ";"),
+        ("x = ", "`${", ";"),
+        ("x = ", "<a>", ";"),
     ] {
-        let at = text.rfind("  \n").unwrap();
-        for rel in ["a.js", "a.ts"] {
-            assert!(!Literals::find(rel, &text).keeps_blank(&text, at), "{rel}");
+        for size in [long, 5_000, 2_900, 990] {
+            let code = part.repeat(size / part.len());
+            let text = format!("{before}{code}{after}{END}");
+            let at = text.rfind("  \n").unwrap();
+            for rel in ["a.js", "a.ts"] {
+                assert!(
+                    Literals::find(rel, &text).keeps_blank(&text, at),
+                    "{rel} {part} {size}"
+                );
+            }
         }
     }
+    let labels: String = (0..30_000).map(|label| format!("a{label}:")).collect();
+    let text = format!("{labels};{END}");
+    let at = text.rfind("  \n").unwrap();
+    assert!(Literals::find("a.js", &text).keeps_blank(&text, at));
 }
 
 #[test]
 fn many_open_marks_in_a_page_are_read_once() {
+    let work = |rel: &str, mark: &str, count: usize| {
+        let text = mark.repeat(count);
+        _ = super::work::take();
+        drop(Literals::find(rel, &text));
+        super::work::take()
+    };
     for mark in [
-        "{", "<%", "{`", "=\"", " a=\"", "<script>", "{{", "{%", "<i18n", "\"${<<",
+        "{",
+        "<%",
+        "{`",
+        "=\"",
+        " a=\"",
+        "<script>",
+        "{{",
+        "{%",
+        "<i18n",
+        "\"${<<",
+        " a=\"{{\"",
+        " a=\"<%\"",
+        " a=\"{{}}",
+        "{{{%%}",
+        " a=\"{{\"}}",
     ] {
-        let text = mark.repeat(200_000);
         for rel in [
-            "a.vue", "a.html", "a.erb", "a.svelte", "a.twig", "a.tf", "a.kt",
+            "a.vue", "a.html", "a.erb", "a.svelte", "a.twig", "a.tf", "a.kt", "a.js",
         ] {
-            drop(Literals::find(rel, &text));
+            let few = work(rel, mark, 5_000);
+            let many = work(rel, mark, 20_000);
+            assert!(many <= few * 5 + 1_000, "{rel} {mark}: {few} {many}");
         }
     }
 }

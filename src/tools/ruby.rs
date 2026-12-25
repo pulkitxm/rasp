@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{LazyLock, OnceLock};
@@ -541,6 +541,8 @@ struct Offense {
     cop_name: String,
     #[serde(default)]
     correctable: bool,
+    #[serde(default)]
+    corrected: bool,
     location: Location,
 }
 
@@ -618,6 +620,37 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
 }
 
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
+
+pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<HashSet<(String, String)>> {
+    let mut found = HashSet::new();
+    for (folder, files) in by_project(root, files) {
+        for chunk in files.chunks(256) {
+            let dir = tempfile::tempdir()?;
+            let script = dir.path().join("corrections.rb");
+            let report = dir.path().join("report.json");
+            std::fs::write(&script, CORRECTIONS)?;
+            std::fs::create_dir_all(dir.path().join("corrected"))?;
+            let mut args = vec![
+                "--require".to_owned(),
+                script.display().to_string(),
+                "--autocorrect".to_owned(),
+                "--force-exclusion".to_owned(),
+                "--format=json".to_owned(),
+                format!("--out={}", report.display()),
+            ];
+            args.extend(chunk.iter().map(|path| argument(folder, path)));
+            let limits = crate::child::Limits::per_file(chunk.len());
+            drop(run_correction(&args, None, folder, limits)?);
+            let report: Report = serde_json::from_slice(&std::fs::read(&report)?)?;
+            for file in report.files {
+                let path = crate::engine::relative(root, &folder.join(&file.path));
+                let made = file.offenses.into_iter().filter(|made| made.corrected);
+                found.extend(made.map(|made| (path.clone(), format!("rubocop/{}", made.cop_name))));
+            }
+        }
+    }
+    Ok(found)
+}
 
 fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -703,149 +736,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     Ok(found.into_iter().flatten().collect())
 }
 
-const UNSAFE: &[&str] = &[
-    "Layout/ClassStructure",
-    "Lint/AmbiguousRange",
-    "Lint/ArrayLiteralInRegexp",
-    "Lint/AssignmentInCondition",
-    "Lint/BinaryOperatorWithIdenticalOperands",
-    "Lint/BooleanSymbol",
-    "Lint/DisjunctiveAssignmentInConstructor",
-    "Lint/DuplicateRequire",
-    "Lint/HashCompareByIdentity",
-    "Lint/IncompatibleIoSelectWithFiberScheduler",
-    "Lint/InheritException",
-    "Lint/InterpolationCheck",
-    "Lint/Loop",
-    "Lint/MisplacedMagicComment",
-    "Lint/MixedCaseRange",
-    "Lint/NonAtomicFileOperation",
-    "Lint/NonDeterministicRequireOrder",
-    "Lint/NumberConversion",
-    "Lint/NumericOperationWithConstantResult",
-    "Lint/OrAssignmentToConstant",
-    "Lint/OrderedMagicComments",
-    "Lint/OutOfRangeRegexpRef",
-    "Lint/PercentStringArray",
-    "Lint/RaiseException",
-    "Lint/RedundantDirGlobSort",
-    "Lint/RedundantSafeNavigation",
-    "Lint/RedundantWithObject",
-    "Lint/RefinementImportMethods",
-    "Lint/SafeNavigationChain",
-    "Lint/SafeNavigationConsistency",
-    "Lint/SuppressedExceptionInNumberConversion",
-    "Lint/UnexpectedBlockArity",
-    "Lint/UselessDefaultValueArgument",
-    "Lint/UselessMethodDefinition",
-    "Lint/UselessOr",
-    "Lint/UselessSetterCall",
-    "Lint/UselessTimes",
-    "Naming/MemoizedInstanceVariableName",
-    "Security/CompoundHash",
-    "Security/IoMethods",
-    "Security/JSONLoad",
-    "Security/Open",
-    "Security/YAMLLoad",
-    "Style/AccessModifierDeclarations",
-    "Style/AndOr",
-    "Style/ArrayCoercion",
-    "Style/ArrayFirstLast",
-    "Style/ArrayIntersect",
-    "Style/ArrayIntersectWithSingleElement",
-    "Style/BitwisePredicate",
-    "Style/CaseLikeIf",
-    "Style/ClassAndModuleChildren",
-    "Style/ClassEqualityComparison",
-    "Style/CollectionCompact",
-    "Style/CollectionMethods",
-    "Style/CollectionQuerying",
-    "Style/CombinableLoops",
-    "Style/CommentedKeyword",
-    "Style/ComparableBetween",
-    "Style/ConcatArrayLiterals",
-    "Style/DataInheritance",
-    "Style/DateTime",
-    "Style/DigChain",
-    "Style/DirectiveScope",
-    "Style/DoubleNegation",
-    "Style/EnvHome",
-    "Style/FileEmpty",
-    "Style/FileNull",
-    "Style/FileOpen",
-    "Style/FileTouch",
-    "Style/FloatDivision",
-    "Style/For",
-    "Style/FrozenStringLiteralComment",
-    "Style/GlobalStdStream",
-    "Style/HashConversion",
-    "Style/HashEachMethods",
-    "Style/HashExcept",
-    "Style/HashFetchChain",
-    "Style/HashLookupMethod",
-    "Style/HashSlice",
-    "Style/HashTransformKeys",
-    "Style/HashTransformValues",
-    "Style/IdenticalConditionalBranches",
-    "Style/IfWithBooleanLiteralBranches",
-    "Style/InfiniteLoop",
-    "Style/InverseMethods",
-    "Style/InvertibleUnlessCondition",
-    "Style/LineEndConcatenation",
-    "Style/MapCompactWithConditionalBlock",
-    "Style/MapIntoArray",
-    "Style/MapJoin",
-    "Style/MapToHash",
-    "Style/MapToSet",
-    "Style/MinMaxComparison",
-    "Style/ModuleFunction",
-    "Style/MutableConstant",
-    "Style/NegativeArrayIndex",
-    "Style/NumericPredicate",
-    "Style/OpenStructUse",
-    "Style/OptionalArguments",
-    "Style/OptionalBooleanParameter",
-    "Style/PartitionInsteadOfDoubleSelect",
-    "Style/PredicateWithKind",
-    "Style/PreferredHashMethods",
-    "Style/RaiseArgs",
-    "Style/ReduceToHash",
-    "Style/RedundantArgument",
-    "Style/RedundantArrayFlatten",
-    "Style/RedundantEach",
-    "Style/RedundantFetchBlock",
-    "Style/RedundantFilterChain",
-    "Style/RedundantFormat",
-    "Style/RedundantInitialize",
-    "Style/RedundantInterpolation",
-    "Style/RedundantSelfAssignment",
-    "Style/RedundantSort",
-    "Style/RedundantStructKeywordInit",
-    "Style/RequireOrder",
-    "Style/ReturnNilInPredicateMethodDefinition",
-    "Style/ReverseFind",
-    "Style/SafeNavigation",
-    "Style/SelectByKind",
-    "Style/SelectByRange",
-    "Style/SelectByRegexp",
-    "Style/SendWithLiteralMethodName",
-    "Style/SingleArgumentDig",
-    "Style/SlicingWithRange",
-    "Style/SpecialGlobalVars",
-    "Style/StaticClass",
-    "Style/StringChars",
-    "Style/StringConcatenation",
-    "Style/StringHashKeys",
-    "Style/StructInheritance",
-    "Style/SwapValues",
-    "Style/SymbolProc",
-    "Style/TallyMethod",
-    "Style/TrailingCommaInBlockArgs",
-    "Style/YodaCondition",
-    "Style/YodaExpression",
-    "Style/ZeroLengthPredicate",
-];
-
 fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> {
     let mut found = Vec::new();
     let report = tempfile::NamedTempFile::new()?.into_temp_path();
@@ -881,8 +771,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> 
                 end_line: offense.location.last_line,
                 end_column: offense.location.last_column,
                 message: offense.message,
-                has_fix: offense.correctable
-                    && UNSAFE.binary_search(&offense.cop_name.as_str()).is_err(),
+                has_fix: offense.correctable,
                 fixes: Vec::new(),
             });
         }
@@ -896,9 +785,7 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{
-        Answer, UNSAFE, argument, available, format, format_all, other_encoding, together,
-    };
+    use super::{Answer, argument, available, format, format_all, other_encoding, together};
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
@@ -906,11 +793,6 @@ mod tests {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
-    }
-
-    #[test]
-    fn the_cops_with_unsafe_corrections_are_in_order() {
-        assert!(UNSAFE.is_sorted());
     }
 
     #[test]

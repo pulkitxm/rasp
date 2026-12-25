@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -21,42 +22,134 @@ const UNORDERED: &[&str] = &[
 
 const EVENTS: &[&str] = &[
     "abort",
-    "after",
-    "before",
+    "afterprint",
+    "afterscriptexecute",
+    "animationcancel",
+    "animationend",
+    "animationiteration",
+    "animationstart",
+    "auxclick",
+    "beforecopy",
+    "beforecut",
+    "beforeinput",
+    "beforepaste",
+    "beforeprint",
+    "beforetoggle",
+    "beforeunload",
     "blur",
+    "cancel",
+    "canplay",
+    "canplaythrough",
     "change",
     "click",
     "close",
-    "context",
+    "contextmenu",
     "copy",
+    "cuechange",
     "cut",
-    "dbl",
+    "dblclick",
     "drag",
+    "dragend",
+    "dragenter",
+    "dragexit",
+    "dragleave",
+    "dragover",
+    "dragstart",
     "drop",
+    "durationchange",
+    "emptied",
+    "ended",
     "error",
     "focus",
+    "focusin",
+    "focusout",
+    "formdata",
+    "fullscreenchange",
+    "fullscreenerror",
+    "gotpointercapture",
+    "hashchange",
     "input",
     "invalid",
-    "key",
+    "keydown",
+    "keypress",
+    "keyup",
+    "languagechange",
     "load",
+    "loadeddata",
+    "loadedmetadata",
+    "loadstart",
+    "lostpointercapture",
     "message",
-    "mouse",
-    "page",
+    "messageerror",
+    "mousedown",
+    "mouseenter",
+    "mouseleave",
+    "mousemove",
+    "mouseout",
+    "mouseover",
+    "mouseup",
+    "mousewheel",
+    "offline",
+    "online",
+    "pagehide",
+    "pageshow",
     "paste",
-    "pointer",
+    "pause",
+    "play",
+    "playing",
+    "pointercancel",
+    "pointerdown",
+    "pointerenter",
+    "pointerleave",
+    "pointermove",
+    "pointerout",
+    "pointerover",
+    "pointerup",
+    "popstate",
+    "progress",
+    "ratechange",
+    "readystatechange",
     "reset",
     "resize",
     "scroll",
+    "scrollend",
+    "search",
+    "securitypolicyviolation",
+    "seeked",
+    "seeking",
     "select",
+    "selectionchange",
+    "selectstart",
+    "slotchange",
+    "stalled",
+    "storage",
     "submit",
+    "suspend",
+    "timeupdate",
     "toggle",
-    "touch",
-    "transition",
+    "touchcancel",
+    "touchend",
+    "touchmove",
+    "touchstart",
+    "transitioncancel",
+    "transitionend",
+    "transitionrun",
+    "transitionstart",
+    "unhandledrejection",
     "unload",
+    "volumechange",
+    "waiting",
+    "webkitanimationend",
+    "webkitanimationiteration",
+    "webkitanimationstart",
+    "webkittransitionend",
     "wheel",
 ];
+
 const ALPINE: &[&str] = &[
+    "anchor",
     "bind",
+    "collapse",
     "data",
     "effect",
     "for",
@@ -64,42 +157,129 @@ const ALPINE: &[&str] = &[
     "id",
     "if",
     "init",
+    "intersect",
+    "mask",
     "model",
+    "modelable",
     "on",
+    "ref",
+    "resize",
     "show",
+    "sort",
+    "teleport",
     "text",
     "transition",
+    "trap",
 ];
 
-fn starts_with_one_of(name: &str, start: &str, rest: &[&str]) -> bool {
-    let after = name.strip_prefix(start);
-    after.is_some_and(|after| rest.iter().any(|word| after.starts_with(word)))
+fn is_code(name: &str) -> bool {
+    let event = |event: &str| EVENTS.contains(&event);
+    let directive = |rest: &str| {
+        let word = rest.split([':', '.']).next().unwrap_or(rest);
+        ALPINE.contains(&word)
+    };
+    name.starts_with(['@', ':', '#', '*', '(', '['])
+        || name.starts_with("v-")
+        || name.strip_prefix("on").is_some_and(event)
+        || name.strip_prefix("x-").is_some_and(directive)
+}
+
+struct Marks<'a> {
+    text: &'a str,
+    known: HashMap<&'static str, Vec<usize>>,
+    ends: HashMap<(usize, &'static str), Option<usize>>,
+}
+
+impl<'a> Marks<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            known: HashMap::new(),
+            ends: HashMap::new(),
+        }
+    }
+
+    fn next(&mut self, mark: &'static str, from: usize) -> Option<usize> {
+        let text = self.text;
+        let places = self
+            .known
+            .entry(mark)
+            .or_insert_with(|| text.match_indices(mark).map(|(at, _)| at).collect());
+        let next = places.partition_point(|at| *at < from);
+        places.get(next).copied()
+    }
+
+    fn next_code(&mut self, from: usize) -> Option<Range<usize>> {
+        let mut found: Option<Range<usize>> = None;
+        for (open, close) in [("<%", "%>"), ("{{", "}}")] {
+            let Some(start) = self.next(open, from) else {
+                continue;
+            };
+            if let Some(end) = self.next(close, start + open.len())
+                && found.as_ref().is_none_or(|found| start < found.start)
+            {
+                found = Some(start..end + close.len());
+            }
+        }
+        found
+    }
+
+    fn end_of_value(&mut self, from: usize, quote: &'static str) -> Option<usize> {
+        let mut passed = Vec::new();
+        let mut at = from;
+        let end = loop {
+            if let Some(end) = self.ends.get(&(at, quote)) {
+                break *end;
+            }
+            #[cfg(test)]
+            crate::keep::work::add(1);
+            passed.push(at);
+            let Some(end) = self.next(quote, at) else {
+                break None;
+            };
+            match self.next_code(at) {
+                Some(code) if code.start < end => at = code.end,
+                _ => break Some(end),
+            }
+        };
+        let ends = passed.into_iter().map(|at| ((at, quote), end));
+        self.ends.extend(ends);
+        end.or_else(|| self.next(quote, from))
+    }
 }
 
 pub(super) fn attributes(text: &str) -> Vec<Range<usize>> {
-    static VALUE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r#"[\s"'](?P<name>[\w:@.#*()\[\]-]+)\s*=\s*(?P<value>"(?s:<%.*?%>|\{\{.*?\}\}|[^"])*"|'(?s:<%.*?%>|\{\{.*?\}\}|[^'])*')"#).ok()
+    static START: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r#"[\s"'}/](?P<name>[\w:@.#*()\[\]$-]+)\s*=\s*(?P<quote>["'])"#).ok()
     });
-    let Some(value) = VALUE.as_ref() else {
-        return Vec::new();
-    };
     let mut found = Vec::new();
-    for attribute in value.captures_iter(text) {
-        let (Some(name), Some(value)) = (attribute.name("name"), attribute.name("value")) else {
+    let Some(start) = START.as_ref() else {
+        return found;
+    };
+    let mut marks = Marks::new(text);
+    let mut from = 0;
+    while let Some(attribute) = start.captures_at(text, from) {
+        let (Some(name), Some(quote)) = (attribute.name("name"), attribute.name("quote")) else {
+            break;
+        };
+        let mark = if quote.as_str() == "'" { "'" } else { "\"" };
+        let Some(end) = marks.end_of_value(quote.end(), mark) else {
+            from = quote.end();
             continue;
         };
+        from = end;
+        let value = text.get(quote.range().start..end).unwrap_or("");
+        if !value.contains('\n') {
+            continue;
+        }
         let name = name.as_str().to_ascii_lowercase();
-        let is_code = name.starts_with(['@', ':', '#', '*', '(', '['])
-            || name.starts_with("v-")
-            || starts_with_one_of(&name, "on", EVENTS)
-            || starts_with_one_of(&name, "x-", ALPINE);
-        let is_free = if is_code {
-            !value.as_str().contains('`')
+        let is_free = if is_code(&name) {
+            !value.contains('`')
         } else {
             UNORDERED.contains(&name.as_str())
         };
-        if value.as_str().contains('\n') && !is_free {
-            found.push(value.range());
+        if !is_free {
+            found.push(quote.start()..end + 1);
         }
     }
     found
@@ -141,19 +321,27 @@ pub(super) fn braces(text: &str) -> Vec<Range<usize>> {
 }
 
 pub(super) fn double_braces(text: &str, has_strings: bool) -> Vec<Range<usize>> {
-    static MARKS: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"(?s)\{\{.*?\}\}|\{%.*?%\}").ok());
     let quotes: &[char] = if has_strings {
         &['`', '"', '\'']
     } else {
         &['`']
     };
-    let marks = MARKS.iter().flat_map(|marks| marks.find_iter(text));
-    marks
-        .filter(|mark| mark.as_str().contains('\n') && mark.as_str().contains(quotes))
-        .filter(|mark| has_strings || !mark.as_str().contains("</"))
-        .map(|mark| mark.range())
-        .collect()
+    let mut marks = Marks::new(text);
+    let mut found = Vec::new();
+    for (open, close) in [("{{", "}}"), ("{%", "%}")] {
+        let mut from = 0;
+        while let Some(start) = marks.next(open, from) {
+            let Some(end) = marks.next(close, start + open.len()) else {
+                break;
+            };
+            from = end + close.len();
+            let held = text.get(start..from).unwrap_or("");
+            if held.contains('\n') && held.contains(quotes) {
+                found.push(start..from);
+            }
+        }
+    }
+    found
 }
 
 pub(super) fn tags(text: &str) -> Vec<Range<usize>> {
@@ -233,6 +421,20 @@ pub(super) fn has_a_nested_heredoc(text: &str) -> bool {
         let Some((before, code)) = line.split_once("${") else {
             return false;
         };
-        before.contains('"') && code.contains("<<")
+        before.contains('"') && opens_a_heredoc(code)
     })
+}
+
+fn opens_a_heredoc(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    let mut depth = 1_usize;
+    for (at, byte) in bytes.iter().enumerate() {
+        match byte {
+            b'{' if depth > 0 || at > 0 && bytes.get(at - 1) == Some(&b'$') => depth += 1,
+            b'}' => depth = depth.saturating_sub(1),
+            b'<' if depth > 0 && bytes.get(at + 1) == Some(&b'<') => return true,
+            _ => {}
+        }
+    }
+    false
 }
