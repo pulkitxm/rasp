@@ -1051,6 +1051,13 @@ pub(crate) struct Cleaned {
     pub(crate) stale: usize,
 }
 
+fn is_there(path: &Path) -> Result<bool> {
+    match path.try_exists() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => Ok(false),
+        found => found.with_context(|| format!("cannot read {}", path.display())),
+    }
+}
+
 fn remove_whole(target: &Path, all: bool) -> Result<bool> {
     if all && std::fs::symlink_metadata(target).is_ok_and(|found| found.is_dir()) {
         return Ok(removal::contents(target, |_| false)? || !target.exists());
@@ -1082,7 +1089,7 @@ fn clean_named(
             }
         }
     }
-    let removed = target.exists() && remove_whole(&target, all)?;
+    let removed = is_there(&target)? && remove_whole(&target, all)?;
     drop(std::fs::remove_dir(&named));
     Ok(removed.then_some(target))
 }
@@ -1127,7 +1134,7 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
             }
         }
     }
-    if target.exists() && remove_whole(&target, all)? {
+    if is_there(&target)? && remove_whole(&target, all)? {
         cleaned.removed = Some(target);
     }
     if repo_dirs(&base).is_empty() {

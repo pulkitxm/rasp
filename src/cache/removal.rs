@@ -118,7 +118,13 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
 
 pub(crate) fn contents(folder: &Path, kept: impl Fn(&Path) -> bool) -> anyhow::Result<bool> {
     let entries = match std::fs::read_dir(folder) {
-        Err(_) if is_gone(folder) || folder.is_file() => return Ok(false),
+        Err(error)
+            if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+                || is_gone(folder)
+                || folder.is_file() =>
+        {
+            return Ok(false);
+        }
         entries => entries
             .and_then(Iterator::collect::<Result<Vec<_>>>)
             .with_context(|| format!("cannot read {}", folder.display()))?,
@@ -334,10 +340,23 @@ mod tests {
         std::fs::write(left.join("folder"), "").unwrap();
         assert!(finish(cache.path(), PATIENTLY).unwrap());
         assert!(!left.exists());
-        let no_folder = cache.path().join("file");
-        std::fs::write(&no_folder, "").unwrap();
-        assert!(!contents(&no_folder, |_| false).unwrap());
-        assert!(no_folder.exists());
+    }
+
+    #[test]
+    fn a_cache_that_is_no_folder_holds_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        for nothing in [&file, &file.join("below"), &dir.path().join("missing")] {
+            assert!(!contents(nothing, |_| false).unwrap());
+        }
+        assert!(file.exists());
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(dir.path().join("gone"), &link).unwrap();
+            assert!(!contents(&link, |_| false).unwrap());
+        }
     }
 
     #[test]

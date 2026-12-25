@@ -236,7 +236,7 @@ runs:
       shell: bash
       run: |
         for home in "$JAVA_HOME_21_arm64" "$JAVA_HOME_21_ARM64" "$JAVA_HOME_21_X64"; do
-          if [ -n "$home" ] && [ -e "$home/bin" ]; then
+          if [ -e "$home/bin/java" ] || [ -e "$home/bin/java.exe" ]; then
             echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
             echo "$home/bin" >> "$GITHUB_PATH"
             echo "found=true" >> "$GITHUB_OUTPUT"

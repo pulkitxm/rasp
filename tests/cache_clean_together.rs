@@ -186,3 +186,28 @@ fn what_cannot_be_removed_is_named_after_all_else_is_gone() {
     assert!(!task.exists());
     assert!(locked.join("leaf").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn results_that_cannot_be_read_are_not_taken_for_none() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("cache");
+    let results = cache.join("results");
+    std::fs::create_dir_all(results.join("project")).unwrap();
+    let allow = |mode| {
+        std::fs::set_permissions(&results, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o000);
+    if std::fs::read_dir(&results).is_ok() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    let output = clean(project.path(), &cache).wait_with_output().unwrap();
+    allow(0o700);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains(results.to_str().unwrap()), "{said}");
+}
