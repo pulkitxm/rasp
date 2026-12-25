@@ -600,6 +600,21 @@ fn entries_on_one_line() -> Vec<Named> {
     let sha1 = digest::<sha1::Sha1>("another\n");
     vec![
         (
+            "a.json",
+            "release/checksums.txt",
+            format!("BLAKE2b (a.json) = {other}{other}\n"),
+        ),
+        (
+            "a.json",
+            "release/checksums.txt",
+            format!("SHA3-256(a.json)= {other}\n"),
+        ),
+        (
+            "my file.json",
+            "checksums.txt",
+            format!("BLAKE2B-512(my file.json)= {other}{other}\n"),
+        ),
+        (
             "app/(main)/a.json",
             "checksums.yml",
             format!("app/(main)/a.json: {hex}\n"),

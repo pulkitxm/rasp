@@ -380,7 +380,7 @@ static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 static FOREIGN: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        "(?:^|[^0-9a-z])(?:blake[23]?[bs]?|b[23](?:sum)?|sha3|ripemd|rmd|whirlpool|streebog|sm3)(?:[-_]?[0-9]+)?[\"']?[ \t]*[:=>][ \t]*[\"']?[0-9a-f]{40}|(?:^|[^0-9a-z])h1:[0-9a-z+/]{43}=|(?:blake|b[23]sum|sha3-|sha3_)[0-9a-z_-]*[-:=(> \t]+[\"']?[0-9a-f]{40}",
+        "(?:^|[^0-9a-z])(?:blake[23]?[bs]?|b[23](?:sum)?|sha3|ripemd|rmd|whirlpool|streebog|sm3)(?:[-_]?[0-9]+)?[\"']?[ \t]*[:=>][ \t]*[\"']?[0-9a-f]{40}|(?:^|[^0-9a-z])h1:[0-9a-z+/]{43}=|(?:blake|sha3|ripemd|rmd|whirlpool|streebog|sm3)[0-9a-z/_-]*[ \t]*\\([^\n]*\\)[ \t]*=[ \t]*[0-9a-f]{40}|(?:blake|b[23]sum|sha3-|sha3_)[0-9a-z_-]*[-:=(> \t]+[\"']?[0-9a-f]{40}",
     )
     .ok()
 });
