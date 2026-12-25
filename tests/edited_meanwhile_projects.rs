@@ -414,7 +414,7 @@ fn an_edit_while_clippy_runs_survives_its_fixes() {
         (
             2,
             "pub fn mine( {\n",
-            "it was saved while rasp tried a fix in it, so rasp left it alone",
+            "the file changed while rasp tried a fix in it, so rasp left it alone",
         ),
     ] {
         let dir = project(&[
