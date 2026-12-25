@@ -89,8 +89,9 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 - rasp accepts a line break inside the brackets of `a[*]`. For `terraform fmt` it is a syntax error.
 - `terraform fmt` puts spaces around a comment beside the `::` in the name of a function. rasp leaves such a file as it was, with an error, unless the spaces are there already.
 - A carriage return alone at the end of a file, behind a line comment, is an error in rasp.
-- rasp leaves a file that holds only a byte order mark as it was, with an error. `terraform fmt` writes three spaces.
-- What stands behind three rare kinds of characters is one column off: the letter U+11A3A, two emoji with more than one joiner between them or a joiner behind half a flag, and Korean syllables written as a mix of whole syllables and parts.
+- rasp leaves a file that holds only a byte order mark as it was, with an error. `terraform fmt` writes three spaces. With white space behind the mark, it writes that as well.
+- A carriage return alone inside a heredoc is an error for `terraform fmt`. rasp keeps it.
+- A comment is one column off when one of these stands before it: the letter U+11A3A, two emoji with more than one joiner between them, a joiner behind half a flag, Korean syllables written as a mix of whole syllables and parts, a Korean syllable joined to an emoji, a `%` or `$` with a combining mark behind it, and a line of a heredoc that ends in `%` or `$` and has Windows line endings.
 
 ### Choices
 
