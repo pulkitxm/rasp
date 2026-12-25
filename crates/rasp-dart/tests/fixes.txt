@@ -1,0 +1,5156 @@
+=== avoid_empty_else | lib/avoid_empty_else.dart
+void f(bool x) {
+  if (x)
+    print(1);
+  else ;
+  print(2);
+  if (x) print(1); else ; print(2);
+  if (x) {
+    print(3);
+  } else ;
+  if (x) if (!x) print(3); else ; else print(4);
+  if (x) print(1);
+  else /* why */ ;
+}
+=>
+void f(bool x) {
+  if (x)
+    print(1);
+  print(2);
+  if (x) print(1); print(2);
+  if (x) {
+    print(3);
+  }
+  if (x) if (!x) print(3); else ; else print(4);
+  if (x) print(1);
+  else /* why */ ;
+}
+=== avoid_init_to_null | lib/avoid_init_to_null.dart
+int? a = null;
+int? b = null, c = 3, d = null;
+late int? e = null;
+var g = null;
+dynamic h /* why */ = null;
+class A {
+  int? x = null;
+  static int? y = null;
+  late int? z = null, w = null;
+  A({this.x = null});
+  void f([int? p = null, int? q = null]) {
+    int? r = null;
+    late int? s = null;
+    print([p, q, r, s]);
+  }
+}
+void f({int? a = null, int? Function()? b = null}) {
+  for (int? i = null; i != null;) {}
+}
+=>
+int? a;
+int? b, c = 3, d;
+int? e;
+var g;
+dynamic h /* why */ = null;
+class A {
+  int? x;
+  static int? y;
+  late int? z = null, w = null;
+  A({this.x});
+  void f([int? p, int? q]) {
+    int? r;
+    int? s;
+    print([p, q, r, s]);
+  }
+}
+void f({int? a, int? Function()? b}) {
+  for (int? i; i != null;) {}
+}
+=== avoid_return_types_on_setters | lib/avoid_return_types_on_setters.dart
+void set a(int x) {}
+class A {
+  void set b(int x) {}
+  static void set c(int x) {}
+  @override
+  void /* why */ set d(int x) {}
+  external void set e(int x);
+}
+=>
+set a(int x) {}
+class A {
+  set b(int x) {}
+  static set c(int x) {}
+  @override
+  void /* why */ set d(int x) {}
+  external set e(int x);
+}
+=== avoid_single_cascade_in_expression_statements | lib/avoid_single_cascade_in_expression_statements.dart
+class A {
+  A? n;
+  int x = 0;
+  List<int> l = [];
+  void m() {}
+  A operator +(A o) => o;
+  void operator []=(int i, int j) {}
+  int operator [](int i) => i;
+}
+Future<void> f(A a, A? b, Future<A> c, bool d) async {
+  a..m();
+  a..x = 3;
+  a..[1] = 2;
+  b?..m();
+  b?..x = 3;
+  b?..[1] = 2;
+  a..l.add(1);
+  a..n?.m();
+  a..l[0] = 1;
+  (await c)..m();
+  await c..m();
+  a + a..m();
+  d ? a : a..m();
+  A()..m();
+  new A()..x = 1;
+  a.n!..m();
+  a // why
+    ..m();
+  [1]..add(2);
+  'a'..length;
+}
+=>
+class A {
+  A? n;
+  int x = 0;
+  List<int> l = [];
+  void m() {}
+  A operator +(A o) => o;
+  void operator []=(int i, int j) {}
+  int operator [](int i) => i;
+}
+Future<void> f(A a, A? b, Future<A> c, bool d) async {
+  a.m();
+  a.x = 3;
+  a[1] = 2;
+  b?.m();
+  b?.x = 3;
+  b?[1] = 2;
+  a..l.add(1);
+  a..n?.m();
+  a.l[0] = 1;
+  (await c).m();
+  await c..m();
+  a + a..m();
+  d ? a : a..m();
+  A().m();
+  new A().x = 1;
+  a.n!.m();
+  a // why
+    .m();
+  [1].add(2);
+  'a'.length;
+}
+=== constant_identifier_names | lib/constant_identifier_names.dart
+const TOP_LEVEL = 1;
+const Upper = 1;
+class A {
+  static const FOO_BAR = 1;
+}
+enum E { FOO_BAR, B }
+void f() {
+  const LOCAL_NAME = 1, OTHER_NAME = 2;
+  print(LOCAL_NAME + OTHER_NAME);
+  print('$LOCAL_NAME ${OTHER_NAME}');
+  void g() {
+    const LOCAL_NAME = 3;
+    print(LOCAL_NAME);
+  }
+  g();
+}
+void h(int fooBar) {
+  const FOO_BAR = 1;
+  print(FOO_BAR + fooBar);
+}
+void i() {
+  const FOO = 1;
+  print(FOO);
+  const FOO_BAR_ = 1;
+  print(FOO_BAR_);
+}
+=>
+const TOP_LEVEL = 1;
+const Upper = 1;
+class A {
+  static const FOO_BAR = 1;
+}
+enum E { FOO_BAR, B }
+void f() {
+  const localName = 1, otherName = 2;
+  print(localName + otherName);
+  print('$localName ${otherName}');
+  void g() {
+    const localName = 3;
+    print(localName);
+  }
+  g();
+}
+void h(int fooBar) {
+  const FOO_BAR = 1;
+  print(FOO_BAR + fooBar);
+}
+void i() {
+  const FOO = 1;
+  print(FOO);
+  const FOO_BAR_ = 1;
+  print(FOO_BAR_);
+}
+=== curly_braces_in_flow_control_structures | lib/curly_braces_in_flow_control_structures.dart
+void f(bool a, List<int> l) {
+  if (a)
+    print(1);
+  if (a)
+    print(1); // why
+  if (a)
+    // before
+    print(1);
+  if (a) print(1);
+  else print(2);
+  if (a)
+    print(1);
+  else
+    print(2);
+  if (a)
+    print(1);
+  else if (!a)
+    print(2);
+  else
+    print(3);
+  if (a) {
+    print(1);
+  } else print(2);
+  if (a) { print(1); } else if (!a)
+    print(2);
+  while (a)
+    print(1);
+  for (var i in l)
+    print(i);
+  for (var i in l)
+    if (a)
+      print(i);
+  for (var i in l)
+    for (var j in l)
+      print(i + j);
+  do
+    print(1);
+  while (a);
+  do print(1); while (a);
+  if (a)
+    print(
+      1,
+    );
+  if (a) return
+      print(1);
+  while (a) if (a)
+    print(3);
+  else
+    print(4);
+  if (a) /* one */
+    print(1); /* two */ // three
+  if (a)
+    print(1);
+  // after
+  else
+    print(2);
+}
+=>
+void f(bool a, List<int> l) {
+  if (a) {
+    print(1);
+  }
+  if (a) {
+    print(1); // why
+  }
+  if (a) {
+    // before
+    print(1);
+  }
+  if (a) {
+    print(1);
+  } else {
+    print(2);
+  }
+  if (a) {
+    print(1);
+  } else {
+    print(2);
+  }
+  if (a) {
+    print(1);
+  } else if (!a)
+    print(2);
+  else
+    print(3);
+  if (a) {
+    print(1);
+  } else {
+    print(2);
+  }
+  if (a) { print(1); } else if (!a)
+    print(2);
+  while (a) {
+    print(1);
+  }
+  for (var i in l) {
+    print(i);
+  }
+  for (var i in l) {
+    if (a) {
+      print(i);
+    }
+  }
+  for (var i in l) {
+    for (var j in l) {
+      print(i + j);
+    }
+  }
+  do {
+    print(1);
+  } while (a);
+  do {
+    print(1);
+  } while (a);
+  if (a) {
+    print(
+      1,
+    );
+  }
+  if (a) {
+    return
+      print(1);
+  }
+  while (a) {
+    if (a) {
+      print(3);
+    } else {
+      print(4);
+    }
+  }
+  if (a) {
+    /* one */
+    print(1); /* two */
+  } // three
+  if (a)
+    print(1);
+  // after
+  else {
+    print(2);
+  }
+}
+=== dangling_library_doc_comments | lib/dangling2.dart
+// Copyright.
+
+/// Doc of the library.
+@Deprecated('x')
+import 'dart:io';
+
+File? f;
+=>
+// Copyright.
+
+/// Doc of the library.
+@Deprecated('x')
+library;
+
+import 'dart:io';
+
+File? f;
+=== dangling_library_doc_comments | lib/dangling3.dart
+#!/usr/bin/env dart
+/// Doc of the library.
+
+/// Doc of the function.
+void f() {}
+=>
+#!/usr/bin/env dart
+/// Doc of the library.
+library;
+
+/// Doc of the function.
+void f() {}
+=== dangling_library_doc_comments | lib/dangling4.dart
+/**
+ * Doc.
+ */
+
+// other
+export 'dart:io';
+=>
+/**
+ * Doc.
+ */
+library;
+
+// other
+export 'dart:io';
+=== dangling_library_doc_comments | lib/dangling5.dart
+/// Doc of the library.
+
+class A {}
+=>
+/// Doc of the library.
+library;
+
+class A {}
+=== dangling_library_doc_comments | lib/dangling_library_doc_comments.dart
+/// Doc of the library.
+/// More.
+
+import 'dart:io';
+
+File? f;
+=>
+/// Doc of the library.
+/// More.
+library;
+
+import 'dart:io';
+
+File? f;
+=== empty_constructor_bodies | lib/empty_constructor_bodies.dart
+class A {
+  int x;
+  A(this.x) {}
+  A.b(this.x) { }
+  A.c()
+      : x = 1 {
+  }
+  A.d() : x = 1
+  {}
+  A.e() : x = 1 { /* why */ }
+  A.g() : x = 1 {} // after
+}
+=>
+class A {
+  int x;
+  A(this.x);
+  A.b(this.x);
+  A.c()
+      : x = 1;
+  A.d() : x = 1;
+  A.e() : x = 1 { /* why */ }
+  A.g() : x = 1; // after
+}
+=== empty_statements | lib/empty_statements.dart
+void f(bool a) {
+  ;
+  print(1);;
+  if (a);
+  while (a);
+  for (; a;)
+    ;
+  for (; a;) ; // why
+  if (a) print(1); else;
+  if (a);
+  else print(2);
+  // before
+  ;
+  switch (a) { case true: ; print(1); }
+  label: ;
+  do; while (a);
+}
+=>
+void f(bool a) {
+  print(1);
+  if (a) {}
+  while (a) {}
+  for (; a;) {}
+  for (; a;) {} // why
+  if (a) print(1); else {}
+  if (a) {}
+  else print(2);
+  // before
+  ;
+  switch (a) { case true: {} print(1); }
+  label: {}
+  do {} while (a);
+}
+=== prefer_initializing_formals | lib/formals.dart
+class A {
+  int? x;
+  int y = 0;
+  final int z;
+  A(int? x, this.z) : x = x { x = 3; }
+  A.a(int? x, this.z) : x = x { if (x != null) print(x + 1); }
+  A.b(int z) : z = z { print(z); }
+  A.c(int z) : z = z, assert(z > 1), y = z;
+  A.d(int? x, int z) : z = z { this.x = x; void f() => x; }
+  A.e(int? x, int z) : z = z { { this.x = x; } }
+  A.f(int? x, int z) : z = z { if (z > 1) this.x = x; }
+  A.g(int x, int z) : x = z, z = x;
+  A.h(int y, int z) : z = z { this.y = y; this.y = z; }
+  A.i(int y, int z) : z = z { this.y += y; }
+  A.j([int y = 1, int z = 1]) : z = z, y = y;
+  A.k({required int z}) : z = z;
+  A.l(num z) : z = z as int;
+  A.m(covariant int z) : z = z;
+  A.n(@deprecated int z) : z = z;
+  A.o(/* c */ int /* d */ z) : z = z;
+  A.p(int z) : z = z /* e */;
+}
+=>
+class A {
+  int? x;
+  int y = 0;
+  final int z;
+  A(int? x, this.z) : x = x { x = 3; }
+  A.a(int? x, this.z) : x = x { if (x != null) print(x + 1); }
+  A.b(int z) : z = z { print(z); }
+  A.c(int z) : z = z, assert(z > 1), y = z;
+  A.d(int? x, this.z) { this.x = x; void f() => x; }
+  A.e(int? x, this.z) { { this.x = x; } }
+  A.f(int? x, int z) : z = z { if (z > 1) this.x = x; }
+  A.g(int x, int z) : x = z, z = x;
+  A.h(int y, int z) : z = z { this.y = y; this.y = z; }
+  A.i(int y, this.z) { this.y += y; }
+  A.j([this.y = 1, this.z = 1]);
+  A.k({required this.z});
+  A.l(num z) : z = z as int;
+  A.m(covariant this.z);
+  A.n(@deprecated this.z);
+  A.o(/* c */ int /* d */ z) : z = z;
+  A.p(this.z) /* e */;
+}
+=== unnecessary_library_name | lib/library2.dart
+library some;
+part 'part.dart';
+=>
+library some;
+part 'part.dart';
+=== unnecessary_library_name | lib/library3.dart
+@deprecated
+library /* why */ x;
+=>
+@deprecated
+library /* why */ x;
+=== slash_for_doc_comments | lib/misc.dart
+/** a /* b */ c */
+int a = 1;
+/** See [x]
+ *      code
+ *  - y */
+int b = 1;
+/**   */
+int c = 1;
+/** */ // x
+int d = 1;
+/** a */
+/** b */
+int e = 1;
+f(x, y) {
+  /** local */
+  var _a = 1;
+  '$x\_ $x\a ${x}\_';
+  '${x}\$ \${x} \$\{x}';
+  [
+    'a' + 'b',
+    'a' 'c' + 'd' 'e',
+    ('a' + 'b').length,
+    -('a' + 'b').length,
+  ];
+  if (x) {} else ;
+  l: for (;;) continue l;
+  if (x) try {} finally {}
+  if (x) return
+    ; else return
+    1;
+}
+=>
+/// a /* b */ c
+int a = 1;
+/// See [x]
+///      code
+///  - y
+int b = 1;
+
+int c = 1;
+/** */ // x
+int d = 1;
+/** a */
+/// b
+int e = 1;
+f(x, y) {
+  /** local */
+  var _a = 1;
+  '$x\_ $x\a ${x}\_';
+  '${x}\$ \${x} \$\{x}';
+  [
+    'a' + 'b',
+    'a' 'c' + 'd' 'e',
+    ('a' + 'b').length,
+    -('a' + 'b').length,
+  ];
+  if (x) {} else ;
+  l: for (;;) continue l;
+  if (x) try {} finally {}
+  if (x) return
+    ; else return
+    1;
+}
+=== unnecessary_string_escapes | lib/misc.dart
+/** a /* b */ c */
+int a = 1;
+/** See [x]
+ *      code
+ *  - y */
+int b = 1;
+/**   */
+int c = 1;
+/** */ // x
+int d = 1;
+/** a */
+/** b */
+int e = 1;
+f(x, y) {
+  /** local */
+  var _a = 1;
+  '$x\_ $x\a ${x}\_';
+  '${x}\$ \${x} \$\{x}';
+  [
+    'a' + 'b',
+    'a' 'c' + 'd' 'e',
+    ('a' + 'b').length,
+    -('a' + 'b').length,
+  ];
+  if (x) {} else ;
+  l: for (;;) continue l;
+  if (x) try {} finally {}
+  if (x) return
+    ; else return
+    1;
+}
+=>
+/** a /* b */ c */
+int a = 1;
+/** See [x]
+ *      code
+ *  - y */
+int b = 1;
+/**   */
+int c = 1;
+/** */ // x
+int d = 1;
+/** a */
+/** b */
+int e = 1;
+f(x, y) {
+  /** local */
+  var _a = 1;
+  '${x}_ ${x}a ${x}_';
+  '${x}\$ \${x} \${x}';
+  [
+    'a' + 'b',
+    'a' 'c' + 'd' 'e',
+    ('a' + 'b').length,
+    -('a' + 'b').length,
+  ];
+  if (x) {} else ;
+  l: for (;;) continue l;
+  if (x) try {} finally {}
+  if (x) return
+    ; else return
+    1;
+}
+=== prefer_adjacent_string_concatenation | lib/misc.dart
+/** a /* b */ c */
+int a = 1;
+/** See [x]
+ *      code
+ *  - y */
+int b = 1;
+/**   */
+int c = 1;
+/** */ // x
+int d = 1;
+/** a */
+/** b */
+int e = 1;
+f(x, y) {
+  /** local */
+  var _a = 1;
+  '$x\_ $x\a ${x}\_';
+  '${x}\$ \${x} \$\{x}';
+  [
+    'a' + 'b',
+    'a' 'c' + 'd' 'e',
+    ('a' + 'b').length,
+    -('a' + 'b').length,
+  ];
+  if (x) {} else ;
+  l: for (;;) continue l;
+  if (x) try {} finally {}
+  if (x) return
+    ; else return
+    1;
+}
+=>
+/** a /* b */ c */
+int a = 1;
+/** See [x]
+ *      code
+ *  - y */
+int b = 1;
+/**   */
+int c = 1;
+/** */ // x
+int d = 1;
+/** a */
+/** b */
+int e = 1;
+f(x, y) {
+  /** local */
+  var _a = 1;
+  '$x\_ $x\a ${x}\_';
+  '${x}\$ \${x} \$\{x}';
+  [
+    'a' 'b',
+    'a' 'c' 'd' 'e',
+    ('a' 'b').length,
+    -('a' 'b').length,
+  ];
+  if (x) {} else ;
+  l: for (;;) continue l;
+  if (x) try {} finally {}
+  if (x) return
+    ; else return
+    1;
+}
+=== curly_braces_in_flow_control_structures | lib/misc.dart
+/** a /* b */ c */
+int a = 1;
+/** See [x]
+ *      code
+ *  - y */
+int b = 1;
+/**   */
+int c = 1;
+/** */ // x
+int d = 1;
+/** a */
+/** b */
+int e = 1;
+f(x, y) {
+  /** local */
+  var _a = 1;
+  '$x\_ $x\a ${x}\_';
+  '${x}\$ \${x} \$\{x}';
+  [
+    'a' + 'b',
+    'a' 'c' + 'd' 'e',
+    ('a' + 'b').length,
+    -('a' + 'b').length,
+  ];
+  if (x) {} else ;
+  l: for (;;) continue l;
+  if (x) try {} finally {}
+  if (x) return
+    ; else return
+    1;
+}
+=>
+/** a /* b */ c */
+int a = 1;
+/** See [x]
+ *      code
+ *  - y */
+int b = 1;
+/**   */
+int c = 1;
+/** */ // x
+int d = 1;
+/** a */
+/** b */
+int e = 1;
+f(x, y) {
+  /** local */
+  var _a = 1;
+  '$x\_ $x\a ${x}\_';
+  '${x}\$ \${x} \$\{x}';
+  [
+    'a' + 'b',
+    'a' 'c' + 'd' 'e',
+    ('a' + 'b').length,
+    -('a' + 'b').length,
+  ];
+  if (x) {} else {
+    ;
+  }
+  l: for (;;) {
+    continue l;
+  }
+  if (x) try {} finally {}
+  if (x) {
+    return
+    ;
+  } else {
+    return
+    1;
+  }
+}
+=== no_leading_underscores_for_library_prefixes | lib/no_leading_underscores_for_library_prefixes.dart
+import 'dart:io' as _io;
+import 'dart:math' as __math;
+import 'dart:async' as _async;
+import 'dart:convert' as _if;
+_io.File? f;
+var x = _io.File('a');
+@_async.visible
+int g(int math) => __math.max(1, math);
+_async.Future<_io.File>? h;
+var y = _if.json;
+class A extends _io.IOOverrides {
+  int io = 1;
+}
+=>
+import 'dart:io' as io;
+import 'dart:math' as __math;
+import 'dart:async' as async;
+import 'dart:convert' as _if;
+io.File? f;
+var x = io.File('a');
+@async.visible
+int g(int math) => __math.max(1, math);
+async.Future<io.File>? h;
+var y = _if.json;
+class A extends io.IOOverrides {
+  int io = 1;
+}
+=== no_leading_underscores_for_local_identifiers | lib/no_leading_underscores_for_local_identifiers.dart
+int foo = 1;
+void f(int _a, [int _b = 1]) {
+  var _c = 1, _d = _a;
+  print('$_c $_d ${_b}');
+  void _g(int _h) => print(_h);
+  _g(1);
+  var (_i, j: _j) = (1, j: 2);
+  print(_i + _j);
+  for (final _k in [1]) print(_k);
+  for (var _l = 0; _l < 1; _l++) print(_l);
+  try {} catch (_e, _s) { print(_e); }
+  [1].map((_m) => _m + 1);
+  var _foo = 2;
+  print(_foo + foo);
+  var _class = 1;
+  print(_class);
+  var _1 = 1;
+  print(_1);
+  var _n = 1;
+  void o(int n) => print(_n + n);
+  o(1);
+  var _p = 1;
+  print((_p: _p));
+  switch (1) { case var _q when _q > 1: print(_q); }
+  if (j() case [int _r, ...var _s]) print([_r, _s]);
+  var _t = 1;
+  _t = 2; _t++; _t += 1;
+  (_t, foo) = (1, 2);
+}
+Object j() => [1];
+class A {
+  int _x;
+  int y;
+  A(int _x, int _y) : _x = _x, y = _y;
+  A.b(this._x, int _z) : y = _z;
+  void m(int _x) { print(_x + this._x); }
+}
+=>
+int foo = 1;
+void f(int a, [int b = 1]) {
+  var c = 1, d = a;
+  print('$c $d ${b}');
+  void g(int h) => print(h);
+  g(1);
+  var (i, j: _j) = (1, j: 2);
+  print(i + _j);
+  for (final _k in [1]) print(_k);
+  for (var l = 0; l < 1; l++) print(l);
+  try {} catch (_e, _s) { print(_e); }
+  [1].map((m) => m + 1);
+  var _foo = 2;
+  print(_foo + foo);
+  var _class = 1;
+  print(_class);
+  var _1 = 1;
+  print(_1);
+  var _n = 1;
+  void o(int n) => print(_n + n);
+  o(1);
+  var p = 1;
+  print((_p: p));
+  switch (1) { case var q when q > 1: print(q); }
+  if (j() case [int r, ...var s]) print([r, s]);
+  var t = 1;
+  t = 2; t++; t += 1;
+  (t, foo) = (1, 2);
+}
+Object j() => [1];
+class A {
+  int _x;
+  int y;
+  A(int x, int y) : _x = x, y = y;
+  A.b(this._x, int _z) : y = _z;
+  void m(int x) { print(x + this._x); }
+}
+=== non_constant_identifier_names | lib/non_constant_identifier_names.dart
+int top_level = 1;
+void some_function(int param_one, {int named_one = 1, required int two_named}) {
+  print(param_one);
+}
+void Function(int some_name)? x;
+(int first_one, String b_c) r = (1, 'a');
+({int first_one, String b_c}) s = (first_one: 1, b_c: 'a');
+class A {
+  int field_one = 1;
+  A();
+  A.named_one(int some_param) : field_one = some_param;
+  void m(int some_param, [int opt_param = 1]) {
+    some_param = opt_param;
+    int local_one = 1, local_two = local_one;
+    print(some_param + local_two);
+    this.field_one = local_one;
+    void local_function(int inner_param) => print(inner_param);
+    local_function(1);
+    final l = [1].map((e_f) => e_f + 1);
+    for (var i_j = 0; i_j < 3; i_j++) print(i_j);
+    for (final k_l in l) print(k_l);
+    var (a_b, c: d_e) = (1, c: 2);
+    print(a_b + d_e);
+    try {} catch (e_x, s_t) {
+      print(e_x);
+    }
+    int foo_bar = 1;
+    {
+      int fooBar = 2;
+      print(foo_bar + fooBar);
+    }
+    var x_y = 1;
+    print((x_y: x_y, z: x_y));
+  }
+}
+=>
+int top_level = 1;
+void some_function(int paramOne, {int named_one = 1, required int two_named}) {
+  print(paramOne);
+}
+void Function(int some_name)? x;
+(int firstOne, String bC) r = (1, 'a');
+({int first_one, String b_c}) s = (first_one: 1, b_c: 'a');
+class A {
+  int field_one = 1;
+  A();
+  A.named_one(int some_param) : field_one = some_param;
+  void m(int someParam, [int optParam = 1]) {
+    someParam = optParam;
+    int localOne = 1, localTwo = localOne;
+    print(someParam + localTwo);
+    this.field_one = localOne;
+    void local_function(int innerParam) => print(innerParam);
+    local_function(1);
+    final l = [1].map((eF) => eF + 1);
+    for (var iJ = 0; iJ < 3; iJ++) print(iJ);
+    for (final k_l in l) print(k_l);
+    var (a_b, c: d_e) = (1, c: 2);
+    print(a_b + d_e);
+    try {} catch (e_x, s_t) {
+      print(e_x);
+    }
+    int foo_bar = 1;
+    {
+      int fooBar = 2;
+      print(foo_bar + fooBar);
+    }
+    var xY = 1;
+    print((x_y: xY, z: xY));
+  }
+}
+=== prefer_conditional_assignment | lib/nulls.dart
+final x = null;
+final int? y = null;
+const z = null;
+class A { final int? a = null; static final int? b = null; final c = null; A? d; int i = 0; List<int?> l = []; }
+extension type B(int? a) {}
+int? g() => null;
+void f(A a, List<int?> l, int i, Map<String, int> m) {
+  final int? p = null; const q = null; var r = null; final s = null;
+  if (l[i++] == null) l[i++] = 1;
+  if (l[i] == null) l[i] = 1;
+  if (m['a'] == null) m['a'] = 1;
+  if (a.d == null) a.d = a.d;
+  if (a.d?.i == null) a.d?.i = 1;
+  int j = g() == null ? 1 : g()!;
+  int k = l[i] == null ? 1 : l[i]!;
+  var n = l[i++] == null ? 1 : l[i++];
+  int? o = l[i] == null ? 1 : l[i];
+  if (null == a.d) { a.d = A(); }<SPACE>
+  if (a.d == null) a.d ??= A();
+  if (l.first == null) l.first = 1;
+}
+=>
+final x = null;
+final int? y = null;
+const z = null;
+class A { final int? a = null; static final int? b = null; final c = null; A? d; int i = 0; List<int?> l = []; }
+extension type B(int? a) {}
+int? g() => null;
+void f(A a, List<int?> l, int i, Map<String, int> m) {
+  final int? p = null; const q = null; var r = null; final s = null;
+  if (l[i++] == null) l[i++] = 1;
+  if (l[i] == null) l[i] = 1;
+  if (m['a'] == null) m['a'] = 1;
+  a.d ??= a.d;
+  if (a.d?.i == null) a.d?.i = 1;
+  int j = g() == null ? 1 : g()!;
+  int k = l[i] == null ? 1 : l[i]!;
+  var n = l[i++] == null ? 1 : l[i++];
+  int? o = l[i] == null ? 1 : l[i];
+  a.d ??= A();<SPACE>
+  if (a.d == null) a.d ??= A();
+  l.first ??= 1;
+}
+=== prefer_if_null_operators | lib/nulls.dart
+final x = null;
+final int? y = null;
+const z = null;
+class A { final int? a = null; static final int? b = null; final c = null; A? d; int i = 0; List<int?> l = []; }
+extension type B(int? a) {}
+int? g() => null;
+void f(A a, List<int?> l, int i, Map<String, int> m) {
+  final int? p = null; const q = null; var r = null; final s = null;
+  if (l[i++] == null) l[i++] = 1;
+  if (l[i] == null) l[i] = 1;
+  if (m['a'] == null) m['a'] = 1;
+  if (a.d == null) a.d = a.d;
+  if (a.d?.i == null) a.d?.i = 1;
+  int j = g() == null ? 1 : g()!;
+  int k = l[i] == null ? 1 : l[i]!;
+  var n = l[i++] == null ? 1 : l[i++];
+  int? o = l[i] == null ? 1 : l[i];
+  if (null == a.d) { a.d = A(); }<SPACE>
+  if (a.d == null) a.d ??= A();
+  if (l.first == null) l.first = 1;
+}
+=>
+final x = null;
+final int? y = null;
+const z = null;
+class A { final int? a = null; static final int? b = null; final c = null; A? d; int i = 0; List<int?> l = []; }
+extension type B(int? a) {}
+int? g() => null;
+void f(A a, List<int?> l, int i, Map<String, int> m) {
+  final int? p = null; const q = null; var r = null; final s = null;
+  if (l[i++] == null) l[i++] = 1;
+  if (l[i] == null) l[i] = 1;
+  if (m['a'] == null) m['a'] = 1;
+  if (a.d == null) a.d = a.d;
+  if (a.d?.i == null) a.d?.i = 1;
+  int j = g() == null ? 1 : g()!;
+  int k = l[i] == null ? 1 : l[i]!;
+  var n = l[i++] == null ? 1 : l[i++];
+  int? o = l[i] == null ? 1 : l[i];
+  if (null == a.d) { a.d = A(); }<SPACE>
+  if (a.d == null) a.d ??= A();
+  if (l.first == null) l.first = 1;
+}
+=== avoid_init_to_null | lib/nulls.dart
+final x = null;
+final int? y = null;
+const z = null;
+class A { final int? a = null; static final int? b = null; final c = null; A? d; int i = 0; List<int?> l = []; }
+extension type B(int? a) {}
+int? g() => null;
+void f(A a, List<int?> l, int i, Map<String, int> m) {
+  final int? p = null; const q = null; var r = null; final s = null;
+  if (l[i++] == null) l[i++] = 1;
+  if (l[i] == null) l[i] = 1;
+  if (m['a'] == null) m['a'] = 1;
+  if (a.d == null) a.d = a.d;
+  if (a.d?.i == null) a.d?.i = 1;
+  int j = g() == null ? 1 : g()!;
+  int k = l[i] == null ? 1 : l[i]!;
+  var n = l[i++] == null ? 1 : l[i++];
+  int? o = l[i] == null ? 1 : l[i];
+  if (null == a.d) { a.d = A(); }<SPACE>
+  if (a.d == null) a.d ??= A();
+  if (l.first == null) l.first = 1;
+}
+=>
+final x = null;
+final int? y = null;
+const z = null;
+class A { final int? a = null; static final int? b = null; final c = null; A? d; int i = 0; List<int?> l = []; }
+extension type B(int? a) {}
+int? g() => null;
+void f(A a, List<int?> l, int i, Map<String, int> m) {
+  final int? p = null; const q = null; var r; final s = null;
+  if (l[i++] == null) l[i++] = 1;
+  if (l[i] == null) l[i] = 1;
+  if (m['a'] == null) m['a'] = 1;
+  if (a.d == null) a.d = a.d;
+  if (a.d?.i == null) a.d?.i = 1;
+  int j = g() == null ? 1 : g()!;
+  int k = l[i] == null ? 1 : l[i]!;
+  var n = l[i++] == null ? 1 : l[i++];
+  int? o = l[i] == null ? 1 : l[i];
+  if (null == a.d) { a.d = A(); }<SPACE>
+  if (a.d == null) a.d ??= A();
+  if (l.first == null) l.first = 1;
+}
+=== prefer_generic_function_type_aliases | lib/old.dart
+// @dart = 3.0
+typedef void F(final int x);
+class A { int x; A.e(final int x) : x = x; A.d(final int this.x); A.f(var x) : x = x; }
+void f(void g(final int x)) {}
+=>
+// @dart = 3.0
+typedef void F(final int x);
+class A { int x; A.e(final int x) : x = x; A.d(final int this.x); A.f(var x) : x = x; }
+void f(void g(final int x)) {}
+=== use_function_type_syntax_for_parameters | lib/old.dart
+// @dart = 3.0
+typedef void F(final int x);
+class A { int x; A.e(final int x) : x = x; A.d(final int this.x); A.f(var x) : x = x; }
+void f(void g(final int x)) {}
+=>
+// @dart = 3.0
+typedef void F(final int x);
+class A { int x; A.e(final int x) : x = x; A.d(final int this.x); A.f(var x) : x = x; }
+void f(void g(final int x)) {}
+=== type_init_formals | lib/old.dart
+// @dart = 3.0
+typedef void F(final int x);
+class A { int x; A.e(final int x) : x = x; A.d(final int this.x); A.f(var x) : x = x; }
+void f(void g(final int x)) {}
+=>
+// @dart = 3.0
+typedef void F(final int x);
+class A { int x; A.e(final int x) : x = x; A.d(final this.x); A.f(var x) : x = x; }
+void f(void g(final int x)) {}
+=== prefer_initializing_formals | lib/old.dart
+// @dart = 3.0
+typedef void F(final int x);
+class A { int x; A.e(final int x) : x = x; A.d(final int this.x); A.f(var x) : x = x; }
+void f(void g(final int x)) {}
+=>
+// @dart = 3.0
+typedef void F(final int x);
+class A { int x; A.e(final this.x); A.d(final int this.x); A.f(var x) : x = x; }
+void f(void g(final int x)) {}
+=== prefer_adjacent_string_concatenation | lib/prefer_adjacent_string_concatenation.dart
+var a = 'a' + 'b';
+var b = 'a' +
+    'b' +
+    'c';
+var c = 'a' + /* why */ 'b';
+var d = '' + 'a';
+var e = ''+'a';
+var f = 'a'+r'b';
+var g = 'a'
+    // why
+    + 'b';
+var h = "a" + 'b' + "$a";
+=>
+var a = 'a' 'b';
+var b = 'a' 'b' 'c';
+var c = 'a' + /* why */ 'b';
+var d = '' 'a';
+var e = '' 'a';
+var f = 'a'r'b';
+var g = 'a'
+    // why
+    'b';
+var h = "a" 'b' "$a";
+=== prefer_conditional_assignment | lib/prefer_conditional_assignment.dart
+class A { int? x; A? a; }
+void f(A a, int? x, int Function(Object?) g) {
+  if (x == null) x = 1;
+  if (x == null) {
+    x = 1;
+  }
+  if (null == x) { x = 1; }
+  if (a.x == null) a.x = 3;
+  if (a.a == null) { a.a = A()..x = 3; }
+  if (x == null) { // why
+    x = 1;
+  }
+  if (x == null) x = g(x);
+  if (x == null) { { x = 2; } }
+  if (x == null)
+    x = g(
+      1,
+    );
+  if ((x) == null) x = 1;
+}
+=>
+class A { int? x; A? a; }
+void f(A a, int? x, int Function(Object?) g) {
+  x ??= 1;
+  x ??= 1;
+  x ??= 1;
+  a.x ??= 3;
+  a.a ??= A()..x = 3;
+  if (x == null) { // why
+    x = 1;
+  }
+  x ??= g(x);
+  x ??= 2;
+  x ??= g(
+      1,
+    );
+  x ??= 1;
+}
+=== prefer_generic_function_type_aliases | lib/prefer_generic_function_type_aliases.dart
+typedef void A(int x);
+typedef B(int x);
+typedef T C<T>(T x, {required int y, String? z});
+typedef void D(x);
+typedef void E1(void g(int y));
+typedef int G([int x]);
+typedef void H(int x, /* why */ int y);
+/// Doc.
+@deprecated
+typedef List<int> I();
+typedef /* why */ void J();
+typedef void K(int x, );
+typedef void L(@deprecated int x);
+typedef void M(void Function(int) x);
+=>
+typedef A = void Function(int x);
+typedef B = Function(int x);
+typedef C<T> = T Function(T x, {required int y, String? z});
+typedef void D(x);
+typedef void E1(void g(int y));
+typedef G = int Function([int x]);
+typedef H = void Function(int x, /* why */ int y);
+/// Doc.
+@deprecated
+typedef I = List<int> Function();
+typedef /* why */ J = void Function();
+typedef K = void Function(int x, );
+typedef L = void Function(@deprecated int x);
+typedef M = void Function(void Function(int) x);
+=== prefer_if_null_operators | lib/prefer_if_null_operators.dart
+class A { int? x; void m() {} }
+int f(int? a, int b, A c, bool z) {
+  int d = a == null ? b : a;
+  int e = a != null ? a : b;
+  var g = a == null ? b : a;
+  int h = (null == a ? b : a) + 1;
+  int? i = c.x == null ? b : c.x;
+  int j = a == null ? z ? 1 : 2 : a;
+  int k = a == null ? throw 'x' : a;
+  int? l = a == null ? null : a;
+  z = a == null ? true : a == 1;
+  print(a == null ? b : a);
+  int m = a == null ? b = 3 : a;
+  int n = a == null ? b + 1 : a;
+  int o = (a ?? b) == null ? b : (a ?? b);
+  d = a == null ? b : a;
+  d += a == null ? b : a;
+  int q = a == null ? /* why */ b : a;
+  int s = z ? a == null ? b : a : 3;
+  return a == null ? b : a;
+}
+int g(int? a, int b) => a == null ? b : a;
+String h(int? a) => '${a == null ? 1 : a}';
+=>
+class A { int? x; void m() {} }
+int f(int? a, int b, A c, bool z) {
+  int d = a ?? b;
+  int e = a ?? b;
+  var g = a == null ? b : a;
+  int h = (a ?? b) + 1;
+  int? i = c.x == null ? b : c.x;
+  int j = a ?? (z ? 1 : 2);
+  int k = a ?? (throw 'x');
+  int? l = a;
+  z = a == null ? true : a == 1;
+  print(a ?? b);
+  int m = a ?? (b = 3);
+  int n = a ?? b + 1;
+  int o = (a ?? b) == null ? b : (a ?? b);
+  d = a ?? b;
+  d += a ?? b;
+  int q = a == null ? /* why */ b : a;
+  int s = z ? a ?? b : 3;
+  return a ?? b;
+}
+int g(int? a, int b) => a ?? b;
+String h(int? a) => '${a ?? 1}';
+=== prefer_initializing_formals | lib/prefer_initializing_formals.dart
+class A {
+  int x;
+  int? y;
+  A(int x) : x = x;
+  A.a(int x, int y) : x = x, y = y;
+  A.b(int x, int? y) : this.x = x, this.y = y, super();
+  A.c(x) : x = x;
+  A.d({required int x, int? y}) : x = x, y = y { print(1); }
+  A.f(int x, [int? y = 3]) : x = x { this.y = y; }
+  A.g(int x, int? y) : x = x { print(1); this.y = y; }
+  A.h(int x) : assert(x > 1), x = x;
+  A.i(int x) : x = x, assert(x > 1);
+  /// Takes [x].
+  A.j(int x) : x = x;
+}
+class B {
+  int? x;
+  B(int? x) {
+    this.x = x;
+  }
+  B.a(int? x) {
+    this.x = x;
+    print(x);
+  }
+  B.b(int? x) { this.x = x; }
+}
+class C {
+  final int? _x;
+  final int? y;
+  void Function(int)? g;
+  C({int? x, int? y}) : _x = x, y = y;
+  C.a(int? x, this.y) : _x = x;
+  C.b(int? _x, this.y) : _x = _x;
+  C.c(this.y, this._x, void g(int x)) : g = g;
+}
+class D<T> {
+  List<T> l;
+  var v = 1;
+  final w;
+  D(List<T> l, this.w) : l = l;
+  D.a(List<T> l, dynamic w) : l = l, w = w;
+  D.b(this.l, int v, w) : v = v, w = w;
+}
+=>
+class A {
+  int x;
+  int? y;
+  A(this.x);
+  A.a(this.x, int this.y);
+  A.b(this.x, this.y) : super();
+  A.c(x) : x = x;
+  A.d({required this.x, this.y}) { print(1); }
+  A.f(this.x, [int? y = 3]) { this.y = y; }
+  A.g(this.x, int? y) { print(1); this.y = y; }
+  A.h(int x) : assert(x > 1), x = x;
+  A.i(int x) : x = x, assert(x > 1);
+  /// Takes [x].
+  A.j(this.x);
+}
+class B {
+  int? x;
+  B(int? x) {
+    this.x = x;
+  }
+  B.a(int? x) {
+    this.x = x;
+    print(x);
+  }
+  B.b(int? x) { this.x = x; }
+}
+class C {
+  final int? _x;
+  final int? y;
+  void Function(int)? g;
+  C({this._x, this.y});
+  C.a(int? x, this.y) : _x = x;
+  C.b(int? _x, this.y) : _x = _x;
+  C.c(this.y, this._x, void g(int x)) : g = g;
+}
+class D<T> {
+  List<T> l;
+  var v = 1;
+  final w;
+  D(this.l, this.w);
+  D.a(this.l, this.w);
+  D.b(this.l, this.v, this.w);
+}
+=== prefer_inlined_adds | lib/prefer_inlined_adds.dart
+var a = <int>[1]..add(2);
+var b = <int>[]..add(2);
+var c = ['a']..add('b');
+var d = <int>[1]..add(2)..add(3);
+var e = <int>[1]..addAll([2, 3]);
+var f = <int>[1,]..add(2);
+var g = <int>[1]..addAll([]);
+var h = <int>[1 /* why */ ]..add(2);
+var i = <int>[
+  1,
+]..add(
+    2,
+  );
+var j = <num>[1]..addAll([2, 3,]);
+=>
+var a = <int>[1, 2];
+var b = <int>[2];
+var c = ['a']..add('b');
+var d = <int>[1, 2, 3];
+var e = <int>[1, 2, 3];
+var f = <int>[1, 2,];
+var g = <int>[1]..addAll([]);
+var h = <int>[1 /* why */ ]..add(2);
+var i = <int>[
+  1, 2,
+];
+var j = <num>[1, 2, 3];
+=== prefer_is_not_operator | lib/prefer_is_not_operator.dart
+bool f(Object a, bool b) {
+  if (!(a is int)) return false;
+  var c = !(a is int) && b;
+  c = !(a is int) == b;
+  c = !(a is int) ? c : b;
+  c = !(a is int) as bool;
+  !(a is int).toString();
+  c = !!(a is int);
+  c = !(a is int /* why */);
+  c = ! (a is int);
+  c = !((a is int));
+  c = !(a is int?);
+  print(!(a is int));
+  return!(a is int);
+}
+bool g(Object a) => !(a is String);
+=>
+bool f(Object a, bool b) {
+  if (a is! int) return false;
+  var c = a is! int && b;
+  c = a is! int == b;
+  c = a is! int ? c : b;
+  c = (a is! int) as bool;
+  !(a is int).toString();
+  c = !(a is! int);
+  c = a is! int /* why */;
+  c = a is! int;
+  c = !((a is int));
+  c = a is! int?;
+  print(a is! int);
+  return!(a is int);
+}
+bool g(Object a) => a is! String;
+=== prefer_spread_collections | lib/prefer_spread_collections.dart
+List<int>? n;
+bool z = true;
+List<int> m = [];
+var a = <int>[1]..addAll(m);
+var b = <int>[1]..addAll(n ?? []);
+var c = <int>[1]..addAll(z ? m : []);
+var d = <int>[1]..addAll(z ? m : n!);
+var e = <int>[1]..addAll(m.map((e) => e));
+var f = ['a']..addAll(m.map((e) => '$e'));
+var g = <int>[]..addAll(m)..addAll(m);
+var h = <int>[1]..addAll(z ? m : m..clear());
+var i = <int>[1]..addAll(n ?? <int>[]);
+var j = {1}..addAll(m);
+var k = {'a': 1}..addAll({});
+=>
+List<int>? n;
+bool z = true;
+List<int> m = [];
+var a = <int>[1, ...m];
+var b = <int>[1, ...?n];
+var c = <int>[1, if (z) ...m];
+var d = <int>[1, ...z ? m : n!];
+var e = <int>[1, ...m.map((e) => e)];
+var f = ['a']..addAll(m.map((e) => '$e'));
+var g = <int>[...m, ...m];
+var h = <int>[1, ...z ? m : m..clear()];
+var i = <int>[1, ...?n];
+var j = {1}..addAll(m);
+var k = {'a': 1}..addAll({});
+=== no_leading_underscores_for_local_identifiers | lib/rename.dart
+int g = 0;
+void f() {
+  var _a = 1;
+  void h() { var a = 2; print(a); }
+  print(_a);
+  [1].map((a) => a + 1);
+  [1].map((a) { return a + _a; });
+}
+void f2() {
+  var _b = 1;
+  { int b = 2; print(b); }
+  { int b = 3; }
+  print(_b);
+}
+void f3() { var _c = 1; var c = 2; print(_c + c); }
+void f4() { var _d = 1; for (var d = 1; d < 2; d++) print(d + _d); }
+void f5() { var _e = 1; { print(_e); var e = 1; print(e); } }
+void f6() { [1].map((h) => switch (h) { var _h => h + _h }); }
+void f7() { var _i = 1; void i() {} i(); print(_i); }
+void f8() { var _j = 1; { void j() {} j(); } print(_j); }
+void f9() { var _k = 1; k(int k) => k; print(_k); }
+void f10(int _l) { { var l = 1; print(l); } print(_l); }
+void f11() { var _m = 1; if (g case var m) print(m); print(_m); }
+void f12() { var _n = 1; { try {} catch (n) { print(n); } } print(_n); }
+class Shadow {
+  int x = 1;
+  static int s = 1;
+  void m() {
+    var _x = 1, _s = 1, _m = 1, _g = 1, _int = 1, _y = 1;
+    print([_x, _s, _m, _g, _int, _y]);
+  }
+}
+=>
+int g = 0;
+void f() {
+  var _a = 1;
+  void h() { var a = 2; print(a); }
+  print(_a);
+  [1].map((a) => a + 1);
+  [1].map((a) { return a + _a; });
+}
+void f2() {
+  var b = 1;
+  { int b = 2; print(b); }
+  { int b = 3; }
+  print(b);
+}
+void f3() { var _c = 1; var c = 2; print(_c + c); }
+void f4() { var _d = 1; for (var d = 1; d < 2; d++) print(d + _d); }
+void f5() { var _e = 1; { print(_e); var e = 1; print(e); } }
+void f6() { [1].map((h) => switch (h) { var _h => h + _h }); }
+void f7() { var _i = 1; void i() {} i(); print(_i); }
+void f8() { var _j = 1; { void j() {} j(); } print(_j); }
+void f9() { var _k = 1; k(int k) => k; print(_k); }
+void f10(int _l) { { var l = 1; print(l); } print(_l); }
+void f11() { var _m = 1; if (g case var m) print(m); print(_m); }
+void f12() { var _n = 1; { try {} catch (n) { print(n); } } print(_n); }
+class Shadow {
+  int x = 1;
+  static int s = 1;
+  void m() {
+    var _x = 1, _s = 1, _m = 1, _g = 1, _int = 1, y = 1;
+    print([_x, _s, _m, _g, _int, y]);
+  }
+}
+=== slash_for_doc_comments | lib/slash_for_doc_comments.dart
+/** One. */
+int a = 1;
+/**
+ * Two.
+ *
+ * - x
+ */
+int b = 1;
+class A {
+  /**
+   * Three.
+   */
+  int c = 1;
+  /** Four
+   * five */
+  int d = 1;
+  /** Six */ int e = 1;
+  /**
+    Seven
+      eight
+   */
+  int g = 1;
+  /**
+   * Nine /// ten
+   **/
+  int h = 1;
+  /**
+   */
+  int i = 1;
+  /***
+   * j
+   ***/
+  int j = 1;
+}
+enum E {
+  /** a */
+  a, /** b */ b,
+}
+=>
+/// One.
+int a = 1;
+/// Two.
+///
+/// - x
+int b = 1;
+class A {
+  /// Three.
+  int c = 1;
+  /// Four
+  /// five
+  int d = 1;
+  /** Six */ int e = 1;
+  /// Seven
+  /// eight
+  int g = 1;
+  /// Nine /// ten
+  int h = 1;
+<SPACE><SPACE>
+  int i = 1;
+  /// *
+  /// j
+  int j = 1;
+}
+enum E {
+  /// a
+  a, /** b */ b,
+}
+=== type_init_formals | lib/type_init_formals.dart
+class A {
+  int x; List<int>? l;
+  A(int this.x);
+  A.b({required int this.x, List<int>? this.l});
+  A.c(num this.x);
+  A.e(int /* why */ this.x);
+}
+class B extends A { B(int super.x); }
+=>
+class A {
+  int x; List<int>? l;
+  A(this.x);
+  A.b({required this.x, this.l});
+  A.c(num this.x);
+  A.e(int /* why */ this.x);
+}
+class B extends A { B(super.x); }
+=== unnecessary_brace_in_string_interps | lib/unnecessary_brace_in_string_interps.dart
+String f(int a, List<int> b) =>
+    '${a} ${a}b ${a}_ ${a}. ${b.length} ${ a } ${b[0]} ${a}${a} ${a}é';
+class A { String t() => '${this} ${this}x'; }
+String g(int $a, int a_) => "${$a} ${a_}-" '''${a_}
+''';
+=>
+String f(int a, List<int> b) =>
+    '$a ${a}b ${a}_ $a. ${b.length} ${ a } ${b[0]} $a$a $aé';
+class A { String t() => '$this ${this}x'; }
+String g(int $a, int a_) => "${$a} $a_-" '''$a_
+''';
+=== unnecessary_const | lib/unnecessary_const.dart
+class A { const A([Object? x]); const A.n(); }
+const a = const A();
+const b = const [const A(), const {}];
+@A(const A())
+void f() {
+  const c = const A(const A(const []));
+  print(const A(const A()));
+  print(const <int>[]);
+  const /* why */ d = const /* why */ A();
+  switch (1) { case const (1 + 2): }
+}
+class B { static const x = const A.n(); final y; const B([this.y = const A()]); }
+=>
+class A { const A([Object? x]); const A.n(); }
+const a = A();
+const b = [A(), {}];
+@A(A())
+void f() {
+  const c = A(A([]));
+  print(const A(A()));
+  print(const <int>[]);
+  const /* why */ d = const /* why */ A();
+  switch (1) { case const (1 + 2): }
+}
+class B { static const x = A.n(); final y; const B([this.y = const A()]); }
+=== unnecessary_constructor_name | lib/unnecessary_constructor_name.dart
+class A { A.new(); A.b(); }
+class B extends A { B.new() : super.new(); B.c() : this.new(); }
+var a = A.new();
+var b = A.new;
+var c = new A.new();
+class C<T> { const C.new(); factory C.d() = C.new; }
+var d = C<int>.new();
+var e = const C<int>.new ();
+=>
+class A { A(); A.b(); }
+class B extends A { B() : super.new(); B.c() : this.new(); }
+var a = A();
+var b = A.new;
+var c = new A();
+class C<T> { const C(); factory C.d() = C.new; }
+var d = C<int>();
+var e = const C<int>();
+=== unnecessary_late | lib/unnecessary_late.dart
+late int a = 1;
+late final b = 1, c = 2;
+late int d;
+class A { static late int x = 1; late int y = 1; static late final z = 1; }
+late /* why */ int e = 1;
+=>
+int a = 1;
+final b = 1, c = 2;
+late int d;
+class A { static int x = 1; late int y = 1; static final z = 1; }
+late /* why */ int e = 1;
+=== unnecessary_library_name | lib/unnecessary_library_name.dart
+/// Doc.
+library a.b.c;
+=>
+/// Doc.
+library;
+=== unnecessary_new | lib/unnecessary_new.dart
+class A { A(); A.b(); const A.c([Object? x]); }
+var a = new A();
+var b = new A.b();
+f() {
+  new A();
+  return[new A(), new   A(), new
+    A()];
+}
+g() => new /* why */ A();
+var c = new List<int>.from([new A()].map((e) => 1));
+=>
+class A { A(); A.b(); const A.c([Object? x]); }
+var a = A();
+var b = A.b();
+f() {
+  A();
+  return[A(), A(), A()];
+}
+g() => new /* why */ A();
+var c = List<int>.from([A()].map((e) => 1));
+=== unnecessary_null_in_if_null_operators | lib/unnecessary_null_in_if_null_operators.dart
+int? a, b;
+var c = a ?? null;
+var d = null ?? a;
+var e = a ?? null ?? b;
+var f = null ?? null;
+var g = null ?? null ?? a;
+var h = a ?? b ?? null;
+var i = (a ?? null) ?? b;
+var j = a ?? (null ?? b);
+var k = a ?? /* why */ null;
+var l = null ?? null ?? null;
+=>
+int? a, b;
+var c = a ?? null;
+var d = a;
+var e = a ?? b;
+var f = null;
+var g = a;
+var h = a ?? b ?? null;
+var i = (a ?? null) ?? b;
+var j = a ?? (b);
+var k = a ?? /* why */ null;
+var l = null;
+=== unnecessary_string_escapes | lib/unnecessary_string_escapes.dart
+var a = 'a\b \d \" \' \$ \\ \n é\d';
+var b = "\' \" \d";
+var c = '''\' \" \'''';
+var d = """\' \" \"""";
+var x = 1;
+var e = '$x\d ${x}\d $x\-';
+var f = '\d$x\d\e';
+var g = '\u0041 \x41 \é \{';
+=>
+var a = 'a\b d " \' \$ \\ \n éd';
+var b = "' \" d";
+var c = '''' " \'''';
+var d = """' " \"""";
+var x = 1;
+var e = '${x}d ${x}d ${x}-';
+var f = 'd${x}de';
+var g = '\u0041 \x41 é {';
+=== unnecessary_this | lib/unnecessary_this.dart
+class A {
+  int x = 1;
+  A? n;
+  A(this.x);
+  A.b() : this.x = 1;
+  A.c() : this(1);
+  int m() => this.x + this.m();
+  void s(int x) { this.x = x; }
+  void t() { this.x = 2; this.n?.m(); '${this.x}'; '${this.m()}'; this . x = 1; this/* why */.x = 1; this?.x; this..x = 1; }
+  void u() { var y = this.x; { var x = 1; print(this.x + x + y); } }
+  void v() { return this.t(); }
+}
+extension E on A { int w() => this.x + this.w(); }
+=>
+class A {
+  int x = 1;
+  A? n;
+  A(this.x);
+  A.b() : x = 1;
+  A.c() : this(1);
+  int m() => x + m();
+  void s(int x) { this.x = x; }
+  void t() { x = 2; n?.m(); '${x}'; '${m()}';  x = 1; this/* why */.x = 1; this?.x; this..x = 1; }
+  void u() { var y = x; { var x = 1; print(this.x + x + y); } }
+  void v() { return t(); }
+}
+extension E on A { int w() => this.x + w(); }
+=== unnecessary_underscores | lib/unnecessary_underscores.dart
+void f(void Function(int, int) g, void Function(int, int, int) h) {
+  f((_, __) {}, (_, __, ___) {});
+  f((_, __) => print(__), (_, __, ___) {});
+  f((__, ___) {}, (a, __, _b) {});
+  var __ = 1;
+  void k(int _, int __) {}
+  k(1, 2);
+}
+void m(int _, int __) {}
+class A {
+  void n(int __) {}
+  static void o(int __) {}
+  A(int __);
+}
+void p() {
+  var (__, ___) = (1, 2);
+  try {} catch (_, __) {}
+  for (var __ in []) {}
+  for (var __ = 0;;) {}
+  switch (1) { case var __: }
+}
+=>
+void f(void Function(int, int) g, void Function(int, int, int) h) {
+  f((_, _) {}, (_, _, _) {});
+  f((_, __) => print(__), (_, _, _) {});
+  f((_, _) {}, (a, _, _b) {});
+  var _ = 1;
+  void k(int _, int _) {}
+  k(1, 2);
+}
+void m(int _, int _) {}
+class A {
+  void n(int __) {}
+  static void o(int _) {}
+  A(int __);
+}
+void p() {
+  var (__, ___) = (1, 2);
+  try {} catch (_, __) {}
+  for (var __ in []) {}
+  for (var _ = 0;;) {}
+  switch (1) { case var __: }
+}
+=== use_function_type_syntax_for_parameters | lib/use_function_type_syntax_for_parameters.dart
+void a(int f(int x)) {}
+void b(f(int x), {required void g(), void h()?}) {}
+void c(@deprecated int f(int x)) {}
+void d(T f<T>(T x)) {}
+void e(f(x)) {}
+void e3(void f(int g(int x))) {}
+class A {
+  int Function(int) f;
+  A(int this.f(int x));
+  A.b(this.f(int x));
+  void m(covariant int f(int x)) {}
+  A.c({int this.f(int x) = g});
+}
+class B extends A { B(int super.f(int x)); }
+int g(int x) => x;
+void h(int f(/* why */ int x)) {}
+void i(int f(int x, {int? y})) {}
+=>
+void a(int Function(int x) f) {}
+void b(Function(int x) f, {required void Function() g, void Function()? h}) {}
+void c(@deprecated int f(int x)) {}
+void d(T Function<T>(T x) f) {}
+void e(f(x)) {}
+void e3(void Function(int Function(int x) g) f) {}
+class A {
+  int Function(int) f;
+  A(int Function(int x) this.f);
+  A.b(Function(int x) this.f);
+  void m(covariant int Function(int x) f) {}
+  A.c({int this.f(int x) = g});
+}
+class B extends A { B(int Function(int x) super.f); }
+int g(int x) => x;
+void h(int Function(/* why */ int x) f) {}
+void i(int Function(int x, {int? y}) f) {}
+=== use_null_aware_elements | lib/use_null_aware_elements.dart
+class A { final int? p = 1; int? q; }
+List<int> f(int? x, A a, List<int>? l) => [
+  if (x != null) x,
+  if (null != x) x,
+  if (x != null) x!,
+  if (x case var y?) y,
+  if (x case final y?) y,
+  if (a.q case var y?) y,
+  if (a.q case var y?) y + 1,
+  if (l != null) ...l,
+  if (x != null) /* why */ x,
+  if (x != null) x else 1,
+  if (x != null && x > 1) x,
+  if (l?.length case var y?) y,
+];
+Map<Object, Object> g(int? x, int? z) => {
+  if (x != null) 'a': x,
+  if (x != null) x: 'a',
+  if (x != null) x: x,
+  if (x != null) 'a$x': x,
+  if (x != null) f(1, A(), null): x,
+  if (x case var y?) 'a': y,
+  if (x case var y?) y: 'b',
+  if (x case var y?) y: y,
+  if (z != null) z: 1, if (x != null) A: x,
+};
+Set<int> h(int? x) => {if (x != null) x, if (x != null) x};
+=>
+class A { final int? p = 1; int? q; }
+List<int> f(int? x, A a, List<int>? l) => [
+  ?x,
+  ?x,
+  if (x != null) x!,
+  ?x,
+  ?x,
+  ?a.q,
+  if (a.q case var y?) y + 1,
+  ...?l,
+  if (x != null) /* why */ x,
+  if (x != null) x else 1,
+  if (x != null && x > 1) x,
+  ?l?.length,
+];
+Map<Object, Object> g(int? x, int? z) => {
+  'a': ?x,
+  ?x: 'a',
+  if (x != null) x: x,
+  if (x != null) 'a$x': x,
+  if (x != null) f(1, A(), null): x,
+  'a': ?x,
+  ?x: 'b',
+  if (x case var y?) y: y,
+  ?z: 1, A: ?x,
+};
+Set<int> h(int? x) => {?x, ?x};
+=== use_rethrow_when_possible | lib/use_rethrow_when_possible.dart
+void f() {
+  try {} catch (e) { throw e; }
+  try {} catch (e) { print(e); throw e; }
+  try {} on Exception catch (e, s) { print(s); throw e; }
+  try {} catch (e) { if (1 == 1) throw e; }
+  try {} catch (e) { e = 1; throw e; }
+  try {} catch (e) { g() { throw e; } g(); }
+  try {} catch (e) { [1].forEach((_) => throw e); }
+  try {} catch (e) { try {} catch (f) { throw e; } }
+  try {} catch (e) { throw /* why */ e; }
+  try {} catch (e) { throw (e); }
+  try {} catch (e) { var x = throw e; }
+}
+=>
+void f() {
+  try {} catch (e) { rethrow; }
+  try {} catch (e) { print(e); rethrow; }
+  try {} on Exception catch (e, s) { print(s); rethrow; }
+  try {} catch (e) { if (1 == 1) rethrow; }
+  try {} catch (e) { e = 1; throw e; }
+  try {} catch (e) { g() { throw e; } g(); }
+  try {} catch (e) { [1].forEach((_) => throw e); }
+  try {} catch (e) { try {} catch (f) { throw e; } }
+  try {} catch (e) { throw /* why */ e; }
+  try {} catch (e) { rethrow; }
+  try {} catch (e) { var x = throw e; }
+}
+=== avoid_relative_lib_imports | test/avoid_relative_lib_imports.dart
+import '../lib/src/one.dart';
+import "../lib/src/one.dart" as p show one;
+import '../lib/src/missing.dart';
+export '../lib/src/one.dart';
+=>
+import 'package:t/src/one.dart';
+import 'package:t/src/one.dart' as p show one;
+import '../lib/src/missing.dart';
+export '../lib/src/one.dart';
+=== no_leading_underscores_for_local_identifiers | lib/shorthand_pattern.dart
+class Box {
+  Box(this._size, this.size);
+  final int _size;
+  final int size;
+}
+void main() {
+  int _size;
+  Box(:_size) = Box(1, 2);
+  print(_size);
+  int _other;
+  (_other,) = (1,);
+  print(_other);
+}
+=>
+class Box {
+  Box(this._size, this.size);
+  final int _size;
+  final int size;
+}
+void main() {
+  int _size;
+  Box(:_size) = Box(1, 2);
+  print(_size);
+  int other;
+  (other,) = (1,);
+  print(other);
+}
+=== non_constant_identifier_names | lib/shorthand_pattern.dart
+void f(({int foo_bar}) record) {
+  int foo_bar;
+  (:foo_bar) = record;
+  print(foo_bar);
+}
+=>
+void f(({int foo_bar}) record) {
+  int foo_bar;
+  (:foo_bar) = record;
+  print(foo_bar);
+}
+=== use_null_aware_elements | lib/typed_pattern.dart
+List<Object?> f(Object? o) => [if (o case int z?) z];
+List<int> g(Object? o) => [if (o case List<int> l?) ...l];
+Map<int, int> h(Object? o) => {if (o case int z?) 1: z};
+List<Object?> i(Object? o) => [if (o case final z?) z];
+=>
+List<Object?> f(Object? o) => [if (o case int z?) z];
+List<int> g(Object? o) => [if (o case List<int> l?) ...l];
+Map<int, int> h(Object? o) => {if (o case int z?) 1: z};
+List<Object?> i(Object? o) => [?o];
+=== avoid_single_cascade_in_expression_statements | lib/null_aware_target.dart
+extension on Object? {
+  void log() => print(this);
+}
+class A {
+  A? b;
+  A? c() => this;
+  List<A>? l;
+}
+class B {}
+void f(A? a, A x, dynamic d) {
+  a?.b..log();
+  a?.c()..log();
+  a?.l![0]..log();
+  d?[1]..log();
+  d?.x.y..log();
+  (a?.b)..log();
+  a?.b?..log();
+  x.l?..log();
+  int..toString();
+  B..toString();
+  A..toString();
+}
+=>
+extension on Object? {
+  void log() => print(this);
+}
+class A {
+  A? b;
+  A? c() => this;
+  List<A>? l;
+}
+class B {}
+void f(A? a, A x, dynamic d) {
+  a?.b..log();
+  a?.c()..log();
+  a?.l![0]..log();
+  d?[1]..log();
+  d?.x.y..log();
+  (a?.b).log();
+  a?.b?.log();
+  x.l?.log();
+  int..toString();
+  B..toString();
+  A..toString();
+}
+=== prefer_adjacent_string_concatenation | lib/empty_strings.dart
+var a = r''+'b';
+var b = ''+'b'+""+r"c";
+var c = r""+"b";
+var d = 'a'+'b';
+=>
+var a = r'' 'b';
+var b = '' 'b'"" r"c";
+var c = r"" "b";
+var d = 'a''b';
+=== prefer_if_null_operators | lib/inferred.dart
+class A {
+  int? x;
+  List<int?> typed() => [x != null ? x : 0];
+  int? get known => x != null ? x : 0;
+  void f() {
+    var l = [x != null ? x : 0];
+    l.add(null);
+    var m = (x != null ? x : 0);
+    m = null;
+    var n = {'a': x != null ? x : 0};
+    n['b'] = null;
+    var o = List.filled(1, x != null ? x : 0);
+    o[0] = null;
+    var p = () => x != null ? x : 0;
+    var q = (x != null ? x : 0, 1);
+    g() => x != null ? x : 0;
+    for (var i = x == null ? 0 : x; i != null;) {}
+    for (var i in [x != null ? x : 0]) {}
+    [x != null ? x : 0].add(null);
+    int? r = x != null ? x : 0;
+    List<int?> s = [x != null ? x : 0];
+    m = x != null ? x : 0;
+    print(x != null ? x : 0);
+    print([l, m, n, o, p, q, r, s, '${x != null ? x : 0}']);
+  }
+}
+=>
+class A {
+  int? x;
+  List<int?> typed() => [(x ?? 0)];
+  int? get known => x ?? 0;
+  void f() {
+    var l = [x != null ? x : 0];
+    l.add(null);
+    var m = (x != null ? x : 0);
+    m = null;
+    var n = {'a': x != null ? x : 0};
+    n['b'] = null;
+    var o = List.filled(1, x != null ? x : 0);
+    o[0] = null;
+    var p = () => x != null ? x : 0;
+    var q = (x != null ? x : 0, 1);
+    g() => x != null ? x : 0;
+    for (var i = x == null ? 0 : x; i != null;) {}
+    for (var i in [x != null ? x : 0]) {}
+    [x != null ? x : 0].add(null);
+    int? r = x ?? 0;
+    List<int?> s = [(x ?? 0)];
+    m = x ?? 0;
+    print(x ?? 0);
+    print([l, m, n, o, p, q, r, s, '${x ?? 0}']);
+  }
+}
+=== non_constant_identifier_names | lib/documented.dart
+/// Prints [foo_bar], `[foo_bar]` and [foo_bar.sign], \[foo_bar\] and
+/// [foo_bar](http://a.b).
+///
+/// ```
+/// [foo_bar]
+/// ```
+///
+///     [foo_bar]
+void f(int foo_bar) => print(foo_bar);
+class A {
+  /**
+   * Prints [foo_bar].
+   */
+  void f(int foo_bar) {
+    print(foo_bar);
+  }
+  /// Prints [foo_bar] and [a_b].
+  int foo_bar = 1;
+}
+=>
+/// Prints [fooBar], `[foo_bar]` and [fooBar.sign], \[foo_bar\] and
+/// [foo_bar](http://a.b).
+///
+/// ```
+/// [foo_bar]
+/// ```
+///
+///     [foo_bar]
+void f(int fooBar) => print(fooBar);
+class A {
+  /**
+   * Prints [fooBar].
+   */
+  void f(int fooBar) {
+    print(fooBar);
+  }
+  /// Prints [foo_bar] and [a_b].
+  int foo_bar = 1;
+}
+=== no_leading_underscores_for_local_identifiers | lib/documented.dart
+/// Prints [_a] and [_b].
+void f(int _a, int b) => print(_a);
+=>
+/// Prints [a] and [_b].
+void f(int a, int b) => print(a);
+=== prefer_inlined_adds | lib/chain.dart
+var a = <int>[]..add(1)..add(2)..addAll([3, 4])..add(5);
+var b = <int>[0]
+  ..add(1)
+  ..add(2)
+  ..sort()
+  ..add(3);
+var c = <int>[]
+  ..add(1)
+  ..add(2) // why
+  ..add(/* why */ 3)
+  ..add(4);
+var d = <int>[]
+  ..add(1)
+  // ignore: prefer_inlined_adds
+  ..add(2);
+var e = <int>[]..add(1)..addAll(a);
+=>
+var a = <int>[1, 2, 3, 4, 5];
+var b = <int>[0, 1, 2]
+<SPACE><SPACE>
+<SPACE><SPACE>
+  ..sort()
+  ..add(3);
+var c = <int>[]
+  ..add(1)
+  ..add(2) // why
+  ..add(/* why */ 3)
+  ..add(4);
+var d = <int>[]
+  ..add(1)
+  // ignore: prefer_inlined_adds
+  ..add(2);
+var e = <int>[1]..addAll(a);
+=== empty_constructor_bodies | lib/ignored.dart
+class A {
+  A()
+  {}
+  // ignore: non_constant_identifier_names
+  int foo_bar = 1;
+  A.b() // why
+  {}
+  A.c() {}
+  A.d()
+      : foo_bar = 2
+  {
+  }
+}
+=>
+class A {
+  A();
+  // ignore: non_constant_identifier_names
+  int foo_bar = 1;
+  A.b() // why
+  ;
+  A.c();
+  A.d()
+      : foo_bar = 2;
+}
+=== slash_for_doc_comments | lib/stars.dart
+/**
+**b** bold
+*/
+int a = 1;
+/**
+ * /* x */
+ */
+int b = 1;
+/**
+*b* is slanted
+*/
+int c = 1;
+/**
+ * * one
+ * **b** bold
+ *two
+ */
+int d = 1;
+/** a */ /* b */
+int e = 1;
+/**
+Some code:
+
+    f();
+*/
+int f = 1;
+=>
+/**
+**b** bold
+*/
+int a = 1;
+/// /* x */
+int b = 1;
+/**
+*b* is slanted
+*/
+int c = 1;
+/// * one
+/// **b** bold
+///two
+int d = 1;
+/** a */ /* b */
+int e = 1;
+/**
+Some code:
+
+    f();
+*/
+int f = 1;
+=== curly_braces_in_flow_control_structures | lib/ignored.dart
+void f(bool a, List<int> l) {
+  if (a) // ignore: avoid_print
+    print(1);
+  if (a)
+    // ignore: avoid_print
+    print(1);
+  for (var i in l) print(i); // ignore: avoid_print
+  while (a)
+    print(1); // ignore: avoid_print
+}
+=>
+void f(bool a, List<int> l) {
+  if (a) // ignore: avoid_print
+    print(1);
+  if (a) {
+    // ignore: avoid_print
+    print(1);
+  }
+  for (var i in l) print(i); // ignore: avoid_print
+  while (a) {
+    print(1); // ignore: avoid_print
+  }
+}
+=== no_leading_underscores_for_local_identifiers | lib/loops.dart
+class N {
+  final List<N> kids = [];
+  List<int> _items = [7];
+  void f(List<int> _items) {
+    for (final _items in _items) print(_items);
+  }
+}
+void g(int _x) {
+  for (final _x in [_x]) print(_x);
+}
+void h(N _node) {
+  for (final _node in _node.kids) print(_node);
+}
+void i(int _x) => print([for (final _x in [_x]) _x]);
+void j((int, int) _x) {
+  for (final (a, _x) in [_x]) print(a + _x);
+}
+void k(Stream<int> _x) async {
+  await for (final _x in _x) print(_x);
+}
+=>
+class N {
+  final List<N> kids = [];
+  List<int> _items = [7];
+  void f(List<int> items) {
+    for (final _items in items) print(_items);
+  }
+}
+void g(int x) {
+  for (final _x in [x]) print(_x);
+}
+void h(N node) {
+  for (final _node in node.kids) print(_node);
+}
+void i(int x) => print([for (final _x in [x]) _x]);
+void j((int, int) x) {
+  for (final (a, x) in [x]) print(a + x);
+}
+void k(Stream<int> x) async {
+  await for (final _x in x) print(_x);
+}
+=== non_constant_identifier_names | lib/loops.dart
+void f() {
+  final foo_bar = 3;
+  for (var foo_bar in [foo_bar]) print(foo_bar);
+}
+=>
+void f() {
+  final fooBar = 3;
+  for (var foo_bar in [fooBar]) print(foo_bar);
+}
+=== no_leading_underscores_for_library_prefixes | lib/loops.dart
+import 'dart:math' as _m;
+import 'dart:async' as _part;
+import 'part.dart';
+
+void f() {
+  for (var _m in [_m.max(1, 2)]) print(_m);
+  for (final part in [part]) print(_part.Timer.run);
+}
+=>
+import 'dart:math' as m;
+import 'dart:async' as _part;
+import 'part.dart';
+
+void f() {
+  for (var _m in [m.max(1, 2)]) print(_m);
+  for (final part in [part]) print(_part.Timer.run);
+}
+=== prefer_initializing_formals | lib/loops.dart
+class A {
+  List<int>? a;
+  int n = 0;
+  A(List<int> a) : a = a {
+    for (final a in a) n += a;
+  }
+}
+=>
+class A {
+  List<int>? a;
+  int n = 0;
+  A(List<int> a) : a = a {
+    for (final a in a) n += a;
+  }
+}
+=== unnecessary_underscores | lib/loops.dart
+void f() {
+  [1].forEach((__) {
+    for (final __ in [__]) print(__);
+  });
+}
+=>
+void f() {
+  [1].forEach((__) {
+    for (final __ in [__]) print(__);
+  });
+}
+=== combinators_ordering | lib/combinators_ordering.dart
+import 'dart:async' show Timer, Future hide Zone;
+export 'dart:math' hide sqrt, pi, max;
+import 'dart:io' show /* a */ stdin, File;
+import 'dart:core' show String, Object, int;
+Timer? t;
+Future<File>? f;
+var i = stdin;
+=>
+import 'dart:async' show Future, Timer hide Zone;
+export 'dart:math' hide max, pi, sqrt;
+import 'dart:io' show /* a */ stdin, File;
+import 'dart:core' show Object, String, int;
+Timer? t;
+Future<File>? f;
+var i = stdin;
+=== unnecessary_breaks | lib/unnecessary_breaks.dart
+int f(int x) {
+  switch (x) {
+    case 1:
+      print(1);
+      break;
+    case 2:
+      break;
+    case 3: print(3); break;
+    case 4:
+      print(4);
+      // why
+      break; // because
+    case 5:
+      print(5);
+      break; case 6:
+      print(6);
+    case 7:
+      print(7);
+
+      break;
+
+    default:
+      print(8);
+      break;
+  }
+  a:
+  switch (x) {
+    case 1:
+      print(1);
+      break a;
+  }
+  return x;
+}
+=>
+int f(int x) {
+  switch (x) {
+    case 1:
+      print(1);
+    case 2:
+      break;
+    case 3: print(3);
+    case 4:
+      print(4);
+      // why
+      break; // because
+    case 5:
+      print(5);
+      case 6:
+      print(6);
+    case 7:
+      print(7);
+
+
+    default:
+      print(8);
+  }
+  a:
+  switch (x) {
+    case 1:
+      print(1);
+      break a;
+  }
+  return x;
+}
+=== unnecessary_raw_strings | lib/unnecessary_raw_strings.dart
+var a = r'a' r"b";
+var b = ''r'c';
+var c = r'''
+d''';
+var d = [r'a', r'$', r'\'];
+var e = ''r'''e''';
+=>
+var a = 'a' "b";
+var b = ''r'c';
+var c = '''
+d''';
+var d = ['a', r'$', r'\'];
+var e = ''r'''e''';
+=== unnecessary_library_directive | lib/unnecessary_library_directive.dart
+// Copyright
+library foo; // why
+
+import 'dart:io';
+
+File? f;
+=>
+// Copyright
+library foo; // why
+
+import 'dart:io';
+
+File? f;
+=== unnecessary_library_directive | lib/named_library_directive.dart
+library foo.bar;
+
+import 'dart:io';
+
+File? f;
+=>
+
+import 'dart:io';
+
+File? f;
+=== leading_newlines_in_multiline_strings | lib/leading_newlines.dart
+const a = '''a
+b''';
+const b = """a
+b""";
+const c = r'''a
+b''';
+const d = '''<SPACE><SPACE><SPACE>
+b''';
+const e = '''$a
+b''';
+const f = '''  a
+  b''';
+const g = '''
+b''';
+const h = '''\<SPACE>
+b''';
+=>
+const a = '''
+a
+b''';
+const b = """
+a
+b""";
+const c = r'''
+a
+b''';
+const d = '''<SPACE><SPACE><SPACE>
+b''';
+const e = '''$a
+b''';
+const f = '''
+  a
+  b''';
+const g = '''
+b''';
+const h = '''\<SPACE>
+b''';
+=== require_trailing_commas | lib/require_trailing_commas.dart
+// @dart=3.6
+void f(int a,
+    int b) {}
+void g({int? a,
+    int? b}) {}
+void h(int a, [int? b,
+    int? c]) {}
+void main() {
+  f(1,
+      2);
+  f(1,
+      2 // why
+      );
+  g(a: 1,
+      b: [
+        1, 2,
+        3
+      ].length);
+  print([1,
+    2]);
+  print({1: 2,
+    2: 3});
+  assert(true,
+      'a');
+}
+=>
+// @dart=3.6
+void f(int a,
+    int b,) {}
+void g({int? a,
+    int? b,}) {}
+void h(int a, [int? b,
+    int? c,]) {}
+void main() {
+  f(1,
+      2,);
+  f(1,
+      2, // why
+      );
+  g(a: 1,
+      b: [
+        1, 2,
+        3,
+      ].length,);
+  print([1,
+    2,]);
+  print({1: 2,
+    2: 3,});
+  assert(true,
+      'a',);
+}
+=== avoid_final_parameters | lib/avoid_final_parameters.dart
+// @dart=3.12
+void f(final int a, final b, {final String? c, required final List<int> d}) {}
+class A {
+  A(final this.x, final int y);
+  final int x;
+  void g([final int /* b */ x = 1, final /* c */ int z = 2]) {}
+}
+var g = (final x) => x;
+=>
+// @dart=3.12
+void f(int a, b, {String? c, required List<int> d}) {}
+class A {
+  A(final this.x, int y);
+  final int x;
+  void g([int /* b */ x = 1, final /* c */ int z = 2]) {}
+}
+var g = (x) => x;
+=== avoid_escaping_inner_quotes | lib/avoid_escaping_inner_quotes.dart
+var a = 'it\'s';
+var b = "say \"a\"";
+var c = 'it\'s $a and ${a.length} \'${[1]['b'.length]}\'';
+var d = 'a\\\'b\n';
+var e = '' 'it\'s';
+var f = '''it\'s''';
+var g = 'it\'s "a"';
+var h = '''a'''''"b\"";
+=>
+var a = "it's";
+var b = 'say "a"';
+var c = "it's $a and ${a.length} '${[1]['b'.length]}'";
+var d = "a\\'b\n";
+var e = '' "it's";
+var f = '''it\'s''';
+var g = 'it\'s "a"';
+var h = '''a'''''"b\"";
+=== use_raw_strings | lib/use_raw_strings.dart
+var a = '\\d';
+var b = "a\$b\\";
+var c = '\\d\n';
+var d = '''\$a
+b''';
+var e = '''a\\
+b''';
+var f = '''  \\
+b''';
+var g = 'a''\\';
+String h() => '\\w' '\'';
+String i() {
+  return'\\';
+}
+=>
+var a = r'\d';
+var b = r"a$b\";
+var c = '\\d\n';
+var d = '''\$a
+b''';
+var e = r'''a\
+b''';
+var f = '''  \\
+b''';
+var g = 'a'r'\';
+String h() => r'\w' '\'';
+String i() {
+  return'\\';
+}
+=== prefer_single_quotes | lib/prefer_single_quotes.dart
+import "dart:io";
+var a = "a";
+var b = "it's";
+var c = "say \"a\" \\\"";
+var d = r"a\d";
+var e = """a"b""";
+var f = """
+\"\"\"a
+""";
+var g = "$a \"${a.length}\" ${File}";
+var h = "$a${b.replaceAll("b", 'c')}";
+var i = ""'a';
+var j = '' "a" "b";
+var k = "";
+var l = """""";
+var m = "\"";
+var n = "${a}\"$b";
+var o = {"a": "b"};
+var p = 'a${"b"}';
+var q = "a""b";
+=>
+import 'dart:io';
+var a = 'a';
+var b = "it's";
+var c = 'say "a" \\"';
+var d = r'a\d';
+var e = '''a"b''';
+var f = '''
+"""a
+''';
+var g = '$a "${a.length}" ${File}';
+var h = "$a${b.replaceAll("b", 'c')}";
+var i = ""'a';
+var j = '' 'a' 'b';
+var k = '';
+var l = '''''';
+var m = '"';
+var n = '${a}"$b';
+var o = {'a': 'b'};
+var p = 'a${"b"}';
+var q = "a""b";
+=== prefer_final_locals | lib/prefer_final_locals.dart
+int h(Object? o, List<(int, int)> pairs, Map<String, int> m) {
+  var a = 1;
+  int b = 2;
+  late int c = 3;
+  late var d = 4;
+  var e = 5, f = 6;
+  dynamic g = null;
+  int Function(int x) i = (x) => x;
+  @deprecated
+  int j = 7;
+  /* a */ List<int> k = [1];
+  var changed = 1;
+  changed++;
+  for (var l = 0; changed < 3;) {
+    changed = l;
+  }
+  var (p, q) = pairs.first;
+  var (r, s) = pairs.last;
+  s = 1;
+  if (o case int t) print(t);
+  if (o case (var u, int v)) print([u, v]);
+  if (o case [var w, ...]) {
+    w = 2;
+    print(w);
+  }
+  switch (o) {
+    case (int x, y: final y):
+      print([x, y]);
+    case String(:var length) when length > 2:
+      print(length);
+    case int z || (int z,):
+      print(z);
+  }
+  for (var (aa, bb) in pairs) {
+    print([aa, bb]);
+  }
+  for (var MapEntry(:key, :value) in m.entries) {
+    value = 2;
+    print([key, value]);
+  }
+  final n = switch (o) {
+    int i => i,
+    [var first] => first,
+    _ => 1,
+  };
+  print([a, b, c, d, e, f, g, i, j, k, p, q, r, s, n]);
+  return a;
+}
+=>
+int h(Object? o, List<(int, int)> pairs, Map<String, int> m) {
+  final a = 1;
+  final int b = 2;
+  late final int c = 3;
+  late final d = 4;
+  var e = 5, f = 6;
+  final dynamic g = null;
+  final int Function(int x) i = (x) => x;
+  @deprecated
+  final int j = 7;
+  /* a */ final List<int> k = [1];
+  var changed = 1;
+  changed++;
+  for (final l = 0; changed < 3;) {
+    changed = l;
+  }
+  final (p, q) = pairs.first;
+  var (r, s) = pairs.last;
+  s = 1;
+  if (o case final int t) print(t);
+  if (o case (final u, final int v)) print([u, v]);
+  if (o case [var w, ...]) {
+    w = 2;
+    print(w);
+  }
+  switch (o) {
+    case (final int x, y: final y):
+      print([x, y]);
+    case String(:final length) when length > 2:
+      print(length);
+    case int z || (int z,):
+      print(z);
+  }
+  for (final (aa, bb) in pairs) {
+    print([aa, bb]);
+  }
+  for (var MapEntry(:key, :value) in m.entries) {
+    value = 2;
+    print([key, value]);
+  }
+  final n = switch (o) {
+    int i => i,
+    [var first] => first,
+    _ => 1,
+  };
+  print([a, b, c, d, e, f, g, i, j, k, p, q, r, s, n]);
+  return a;
+}
+=== prefer_final_in_for_each | lib/prefer_final_in_for_each.dart
+void f(List<int> xs, List<(int, int)> pairs, Stream<int> s) async {
+  for (var x in xs) print(x);
+  for (int x in xs) print(x);
+  for (@deprecated int x in xs) print(x);
+  for (var x in xs) x++;
+  for (final x in xs) print(x);
+  await for (var x in s) print(x);
+  for (var (a, b) in pairs) print([a, b]);
+  for (var (a, b) in pairs) print([a++, b]);
+  print([for (var x in xs) x, for (var (a, b) in pairs) a + b]);
+  int y;
+  for (y in xs) print(y);
+}
+=>
+void f(List<int> xs, List<(int, int)> pairs, Stream<int> s) async {
+  for (final x in xs) print(x);
+  for (final int x in xs) print(x);
+  for (@deprecated final int x in xs) print(x);
+  for (var x in xs) x++;
+  for (final x in xs) print(x);
+  await for (final x in s) print(x);
+  for (final (a, b) in pairs) print([a, b]);
+  for (var (a, b) in pairs) print([a++, b]);
+  print([for (final x in xs) x, for (final (a, b) in pairs) a + b]);
+  int y;
+  for (y in xs) print(y);
+}
+=== prefer_const_declarations | lib/prefer_const_declarations.dart
+final a = 1;
+final b = const [1], c = const {2};
+final d = a;
+final double e = -1;
+final f = const Duration(seconds: 1);
+final g = const Duration(seconds: 1), h = DateTime.now();
+final /* why */ i = 'a' 'b';
+final j = const /* why */ <int>[];
+final k = #a;
+final l = 2 * 3;
+final m = 'a$a';
+final n = (const [1]);
+late final o = 1;
+final p = String;
+class A {
+  final int x = 1;
+  static final int y = 1;
+  static final A z = const A(1);
+  const A(int x);
+  void f() {
+    final a = 1, b = null;
+    final c = this;
+    final List<int> d = const [];
+    switch (a) {
+      case 1:
+        final e = 1;
+        print([a, b, c, d, e]);
+    }
+  }
+}
+=>
+const a = 1;
+const b = [1], c = {2};
+const d = a;
+const double e = -1;
+const f = Duration(seconds: 1);
+final g = const Duration(seconds: 1), h = DateTime.now();
+const /* why */ i = 'a' 'b';
+final j = const /* why */ <int>[];
+const k = #a;
+final l = 2 * 3;
+final m = 'a$a';
+final n = (const [1]);
+late final o = 1;
+const p = String;
+class A {
+  final int x = 1;
+  static const int y = 1;
+  static const A z = A(1);
+  const A(int x);
+  void f() {
+    const a = 1, b = null;
+    final c = this;
+    const List<int> d = [];
+    switch (a) {
+      case 1:
+        const e = 1;
+        print([a, b, c, d, e]);
+    }
+  }
+}
+=== unnecessary_parenthesis | lib/unnecessary_parenthesis.dart
+int? n;
+class A {
+  int? x;
+  A? y;
+  A(int a) : x = (a);
+}
+bool g(bool a, [bool? b]) => (a);
+Object f(int a, int b, int c, List<int>? l, A? q) async {
+  print((a));
+  print(((a)));
+  print((a + b) * c);
+  var d = (a + b);
+  var e = -(-a);
+  var h = - (-a);
+  bool i = !(!(a == b));
+  g((a < b), c > (d));
+  g((a < b));
+  g(a > b, (a < b));
+  var j = [(a < b), c > (d)];
+  if ((a < b)) return(a);
+  while ((a /* why */ < b)) {}
+  assert((a == b));
+  switch ((a)) {}
+  print((l?.length).toString());
+  print((q?.y)?.x);
+  print((q?.x) ?? 1);
+  var k = (l?.length)! + 1;
+  var m = a == b ? (a) : (b);
+  await (q);
+  (print)(1);
+  (a) + 1;
+  final o = () => (a);
+  final p = {'a': (a), (b): 1};
+  String r = "${(a)} ${(a + 1)}";
+  var s = (a) is int;
+  var t = (a)is int;
+  var u = (l!)[0];
+  var v = (await f(1, 2, 3, null, null)).hashCode;
+  var w = (a) as num;
+  var x = (<int>[1]);
+  ({'a': 1}).length;
+  var y = (a, (b));
+  var z = ((a), b: (b));
+  print([d, e, h, i, j, k, m, o, p, r, s, t, u, v, w, x, y, z]);
+  return (d);
+}
+=>
+int? n;
+class A {
+  int? x;
+  A? y;
+  A(int a) : x = a;
+}
+bool g(bool a, [bool? b]) => a;
+Object f(int a, int b, int c, List<int>? l, A? q) async {
+  print(a);
+  print(a);
+  print((a + b) * c);
+  var d = a + b;
+  var e = -(-a);
+  var h = - -a;
+  bool i = !!(a == b);
+  g((a < b), c > d);
+  g(a < b);
+  g(a > b, (a < b));
+  var j = [(a < b), c > d];
+  if (a < b) return a;
+  while (a /* why */ < b) {}
+  assert((a == b));
+  switch (a) {}
+  print((l?.length).toString());
+  print((q?.y)?.x);
+  print(q?.x ?? 1);
+  var k = (l?.length)! + 1;
+  var m = a == b ? a : b;
+  await q;
+  print(1);
+  a + 1;
+  final o = () => a;
+  final p = {'a': a, b: 1};
+  String r = "${a} ${a + 1}";
+  var s = a is int;
+  var t = (a)is int;
+  var u = (l!)[0];
+  var v = (await f(1, 2, 3, null, null)).hashCode;
+  var w = a as num;
+  var x = (<int>[1]);
+  ({'a': 1}).length;
+  var y = (a, b);
+  var z = (a, b: b);
+  print([d, e, h, i, j, k, m, o, p, r, s, t, u, v, w, x, y, z]);
+  return d;
+}
+=== sort_constructors_first | lib/sort_constructors_first.dart
+class A {
+  int x = 1;
+
+  A();
+  int y = 2;
+  /// Named.
+  // Another.
+  A.named();
+
+  int z = 3; // three
+
+  @deprecated
+  A.other() {
+    print(1);
+  } // other
+
+  void f() {}
+}
+class B { int x = 1; B(); }
+class C { // why
+  int x = 1;
+  C();
+}
+class D {
+  D.a();
+
+  int x = 1;
+
+  // Constructors
+
+  D();
+}
+class E {
+  int x = 1;
+  // ignore: unused_element
+  E._();
+  E();
+}
+class F {
+
+  final int x = 1;
+  const F();
+}
+enum G {
+  a, b;
+
+  static int c = 1;
+
+  const G();
+}
+enum H {
+  a, b;
+  static int c = 1;
+  const H();
+}
+class I {
+  int x = 1;
+  factory I.a() => I();
+  I();
+  I.b();
+}
+=>
+class A {
+  A();
+
+  /// Named.
+  // Another.
+  A.named();
+  @deprecated
+  A.other() {
+    print(1);
+  } // other
+
+  int x = 1;
+  int y = 2;
+
+  int z = 3; // three
+
+  void f() {}
+}
+class B { int x = 1; B(); }
+class C { // why
+  C();
+  int x = 1;
+}
+class D {
+  D.a();
+
+  int x = 1;
+
+  // Constructors
+
+  D();
+}
+class E {
+  int x = 1;
+  // ignore: unused_element
+  E._();
+  E();
+}
+class F {
+  const F();
+
+  final int x = 1;
+}
+enum G {
+  a, b;
+
+  const G();
+
+  static int c = 1;
+}
+enum H {
+  a, b;
+  const H();
+  static int c = 1;
+}
+class I {
+  factory I.a() => I();
+  I();
+  I.b();
+  int x = 1;
+}
+=== sort_unnamed_constructors_first | lib/sort_unnamed_constructors_first.dart
+class A {
+  A.a();
+  A();
+}
+class B {
+  int x = 1;
+
+  B.a();
+
+  /// Unnamed.
+  B(); // b
+
+  B.b();
+}
+class C {
+
+  C._();
+
+  factory C() => C._();
+}
+class D {
+  D.a();
+  D.new();
+}
+enum E {
+  a, b;
+
+  const E.a();
+  const E();
+}
+=>
+class A {
+  A();
+  A.a();
+}
+class B {
+  int x = 1;
+
+  /// Unnamed.
+  B(); // b
+
+  B.a();
+
+  B.b();
+}
+class C {
+  factory C() => C._();
+
+  C._();
+}
+class D {
+  D.new();
+  D.a();
+}
+enum E {
+  a, b;
+  const E();
+
+  const E.a();
+}
+=== always_put_required_named_parameters_first | lib/always_put_required_named_parameters_first.dart
+void f(int p, {int? a, required int b, int c = 1, required void Function(int, {int? x}) d}) {}
+class A {
+  final int? a;
+  final int b;
+  A({
+    this.a,
+    @deprecated required this.b,
+  });
+  A.c({this.a, /* b */ required this.b});
+  void f({int? a, required int b, required int c}) {}
+}
+class B extends A {
+  B({super.a, required super.b});
+}
+=>
+void f(int p, {required int b, required void Function(int, {int? x}) d, int? a, int c = 1}) {}
+class A {
+  final int? a;
+  final int b;
+  A({
+    @deprecated required this.b,
+    this.a,
+  });
+  A.c({this.a, /* b */ required this.b});
+  void f({required int b, required int c, int? a}) {}
+}
+class B extends A {
+  B({required super.b, super.a});
+}
+=== avoid_multiple_declarations_per_line | lib/avoid_multiple_declarations_per_line.dart
+int? a, b;
+final c = 1, d = 'x';
+/// Both.
+int e = 1, f = 2;
+@deprecated
+int g = 1, h = 2;
+class A {
+  static const int i = 1, j = i;
+  late final List<int> k,
+      l;
+  int? m, /* why */ n;
+  void z() {
+    var i = 1, j = 2;
+    for (var k = 1, l = 2; k < l;) {}
+    int Function(int) o = (a) => a, p = o;
+    // why
+    int? q, r;
+    switch (i) {
+      case 1:
+        int s = 1, t = 2;
+        print([i, j, o, p, q, r, s, t]);
+    }
+  }
+}
+=>
+int? a;
+int? b;
+final c = 1;
+final d = 'x';
+/// Both.
+int e = 1, f = 2;
+@deprecated
+int g = 1, h = 2;
+class A {
+  static const int i = 1;
+  static const int j = i;
+  late final List<int> k;
+  late final List<int> l;
+  int? m, /* why */ n;
+  void z() {
+    var i = 1;
+    var j = 2;
+    for (var k = 1, l = 2; k < l;) {}
+    int Function(int) o = (a) => a;
+    int Function(int) p = o;
+    // why
+    int? q, r;
+    switch (i) {
+      case 1:
+        int s = 1;
+        int t = 2;
+        print([i, j, o, p, q, r, s, t]);
+    }
+  }
+}
+=== unnecessary_type_name_in_constructor | lib/unnecessary_type_name_in_constructor.dart
+// @dart=3.13
+class A {
+  A();
+  A.a();
+  const A.b();
+  factory A.c() => A();
+  factory A.d() = A;
+}
+class B {
+  const B.new();
+}
+class C {
+  factory C() => C.a();
+  C.a();
+}
+class D {
+  factory /* why */ D() => D.a();
+  D.a();
+  external D.b();
+}
+=>
+// @dart=3.13
+class A {
+  new();
+  new a();
+  const new b();
+  factory c() => A();
+  factory d() = A;
+}
+class B {
+  const new();
+}
+class C {
+  factory() => C.a();
+  new a();
+}
+class D {
+  factory /* why */ D() => D.a();
+  new a();
+  external new b();
+}
+=== unnecessary_const_in_enum_constructor | lib/unnecessary_const_in_enum_constructor.dart
+// @dart=3.13
+enum A {
+  a;
+  const A();
+}
+enum const B(int x) { a(1) }
+=>
+// @dart=3.13
+enum A {
+  a;
+  A();
+}
+enum B(int x) { a(1) }
+=== unnecessary_primary_constructor_body | lib/unnecessary_primary_constructor_body.dart
+// @dart=3.13
+class A(int x) {
+  this;
+}
+class B(int x) {
+  final int y = 1;
+  this {}
+  int? z;
+}
+class C(int x) {
+  this { /* why */ }
+}
+class D(int x) {
+  this; // why
+}
+=>
+// @dart=3.13
+class A(int x) {
+}
+class B(int x) {
+  final int y = 1;
+  int? z;
+}
+class C(int x) {
+  this { /* why */ }
+}
+class D(int x) {
+  this; // why
+}
+=== empty_container_bodies | lib/empty_container_bodies.dart
+// @dart=3.13
+class A {}
+mixin M {
+}
+extension E on A {}
+extension type T(int x) {}
+class B extends A /* why */ {}
+class C { /* why */ }
+class D // why
+{}
+=>
+// @dart=3.13
+class A;
+mixin M;
+extension E on A;
+extension type T(int x);
+class B extends A /* why */ ;
+class C { /* why */ }
+class D // why
+;
+=== directives_ordering | lib/directives_ordering.dart
+// Copyright
+
+import 'b.dart';
+import 'package:b/b.dart' show B;
+import 'dart:math';
+import 'dart:io'
+    if (dart.library.js) 'a.dart';
+export 'dart:convert';
+import 'package:b/a.dart' as a;
+import 'package:a/z.dart';
+import '../a.dart';
+
+export 'a.dart';
+
+part 'c.dart';
+=>
+// Copyright
+
+import 'dart:io'
+    if (dart.library.js) 'a.dart';
+import 'dart:math';
+
+import 'package:a/z.dart';
+import 'package:b/a.dart' as a;
+import 'package:b/b.dart' show B;
+
+import '../a.dart';
+import 'b.dart';
+
+export 'dart:convert';
+
+export 'a.dart';
+
+part 'c.dart';
+=== directives_ordering | lib/one_section.dart
+library a;
+import 'dart:math';
+import 'dart:io';
+import 'dart:async';
+
+void main() {}
+=>
+library a;
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+
+void main() {}
+=== directives_ordering | lib/with_comments.dart
+import 'dart:math'; // math
+import 'dart:io';
+=>
+import 'dart:math'; // math
+import 'dart:io';
+=== directives_ordering | lib/last_comment.dart
+import 'dart:math';
+import 'dart:io'; // io
+=>
+import 'dart:math';
+import 'dart:io'; // io
+=== directives_ordering | lib/first_comment.dart
+// math
+import 'dart:math';
+import 'dart:io';
+=>
+// math
+import 'dart:math';
+import 'dart:io';
+=== directives_ordering | lib/with_metadata.dart
+@deprecated
+import 'dart:math';
+import 'dart:io';
+=>
+@deprecated
+import 'dart:math';
+import 'dart:io';
+=== directives_ordering | lib/package_imports.dart
+import 'dart:math';
+import 'dart:io';
+import 'package:a_b/a.dart';
+import 'package:a/b.dart';
+import 'package:a.b/b.dart';
+import 'package:a/B.dart';
+=>
+import 'dart:io';
+import 'dart:math';
+
+import 'package:a/B.dart';
+import 'package:a/b.dart';
+import 'package:a.b/b.dart';
+import 'package:a_b/a.dart';
+=== always_use_package_imports | lib/src/always_use_package_imports.dart
+import '../part.dart';
+import "../part.dart" if (dart.library.io) '../part.dart' show B;
+import 'missing.dart';
+import 'package:t/part.dart';
+export '../part.dart';
+=>
+import 'package:t/part.dart';
+import 'package:t/part.dart' if (dart.library.io) '../part.dart' show B;
+import 'missing.dart';
+import 'package:t/part.dart';
+export '../part.dart';
+=== avoid_multiple_declarations_per_line | lib/ignored_declarations.dart
+int? a, b; // ignore: public_member_api_docs
+int? c, d; // both
+void f() {
+  if (a == null) int e, f;
+}
+=>
+int? a, b; // ignore: public_member_api_docs
+int? c, d; // both
+void f() {
+  if (a == null) int e, f;
+}
+=== prefer_if_null_operators | lib/numbers.dart
+class P {
+  double? price;
+  int? count;
+  num? size;
+  String get label => 'Total ${price == null ? 0 : price}';
+  String get other => 'Total ${count == null ? 0 : count} ${price == null ? 0.5 : price}';
+  String get third => '${size == null ? -1 : size} ${this.count == null ? 1 + 2 : this.count}';
+  double get value => price == null ? 0 : price!;
+  num get result => price == null ? 0 : price;
+}
+void f(List<int>? l, Map<String, int>? m, var u, double? d, String? s, dynamic v) {
+  print((l == null ? [] : l).runtimeType);
+  print(l == null ? <int>[] : l);
+  print(m == null ? {} : m);
+  print(m == null ? <String, int>{} : m);
+  print(u == null ? 0 : u);
+  print(d == null ? (u == null ? 1 : 2) : d);
+  print(s == null ? '' : s);
+  print(s == null ? g() : s);
+  List<int> a = l == null ? [] : l;
+  double b = d == null ? 0 : d;
+  Object c = d == null ? 0 : d;
+  num e = 0;
+  e = d == null ? 0 : d;
+  v = d == null ? 0 : d;
+  print([a, b, c, e, v]);
+}
+String g() => '';
+=>
+class P {
+  double? price;
+  int? count;
+  num? size;
+  String get label => 'Total ${price == null ? 0 : price}';
+  String get other => 'Total ${count ?? 0} ${price ?? 0.5}';
+  String get third => '${size ?? -1} ${this.count ?? 1 + 2}';
+  double get value => price == null ? 0 : price!;
+  num get result => price ?? 0;
+}
+void f(List<int>? l, Map<String, int>? m, var u, double? d, String? s, dynamic v) {
+  print((l == null ? [] : l).runtimeType);
+  print(l ?? <int>[]);
+  print(m == null ? {} : m);
+  print(m ?? <String, int>{});
+  print(u == null ? 0 : u);
+  print(d == null ? (u == null ? 1 : 2) : d);
+  print(s ?? '');
+  print(s == null ? g() : s);
+  List<int> a = l ?? [];
+  double b = d ?? 0;
+  Object c = d == null ? 0 : d;
+  num e = 0;
+  e = d ?? 0;
+  v = d == null ? 0 : d;
+  print([a, b, c, e, v]);
+}
+String g() => '';
+=== prefer_if_null_operators | lib/getters.dart
+int calls = 0;
+int? get next => calls++ == 0 ? 5 : null;
+int? top;
+abstract class B {
+  int? inherited;
+}
+class A extends B {
+  int? field;
+  static int? shared;
+  int? get getter => next;
+  A? other;
+  final int? _own = 1;
+  void f(A a, List<int?> l, Map<String, int?> m) {
+    print(next == null ? 0 : next);
+    print(top == null ? 0 : top);
+    print(inherited == null ? 0 : inherited);
+    print(field == null ? 0 : field);
+    print(this.field == null ? 0 : this.field);
+    print(shared == null ? 0 : shared);
+    print(getter == null ? 0 : getter);
+    print(a.field == null ? 0 : a.field);
+    print(a.other?.field == null ? 0 : a.other?.field);
+    print(l[0] == null ? 0 : l[0]);
+    print(m['a'] == null ? 0 : m['a']);
+    print(_own == null ? 0 : _own);
+  }
+}
+=>
+int calls = 0;
+int? get next => calls++ == 0 ? 5 : null;
+int? top;
+abstract class B {
+  int? inherited;
+}
+class A extends B {
+  int? field;
+  static int? shared;
+  int? get getter => next;
+  A? other;
+  final int? _own = 1;
+  void f(A a, List<int?> l, Map<String, int?> m) {
+    print(next == null ? 0 : next);
+    print(top ?? 0);
+    print(inherited == null ? 0 : inherited);
+    print(field ?? 0);
+    print(this.field ?? 0);
+    print(shared ?? 0);
+    print(getter == null ? 0 : getter);
+    print(a.field == null ? 0 : a.field);
+    print(a.other?.field == null ? 0 : a.other?.field);
+    print(l[0] == null ? 0 : l[0]);
+    print(m['a'] == null ? 0 : m['a']);
+    print(_own ?? 0);
+  }
+}
+=== prefer_if_null_operators | lib/collections.dart
+class S<T> {
+  T v;
+  S(this.v);
+}
+class A {
+  String? name;
+  Map<String, dynamic> toJson() => {'name': name == null ? '' : name};
+  Object toObject() => {'name': name == null ? '' : name};
+  Map<String, dynamic> nested() => {'a': {'name': name == null ? '' : name}};
+  void f(List<A> all, dynamic d) {
+    final m = {'n': name == null ? '' : name};
+    m['n'] = null;
+    d = {'n': name == null ? '' : name};
+    d['n'] = null;
+    d = S(name == null ? '' : name);
+    Object o = [name == null ? '' : name];
+    final l = all.map((e) => name == null ? '' : name).toList();
+    l.add(null);
+    var s = S(name == null ? '' : name);
+    s.v = null;
+    S<String?> t = S(name == null ? '' : name);
+    print([o, t]);
+  }
+}
+=>
+class S<T> {
+  T v;
+  S(this.v);
+}
+class A {
+  String? name;
+  Map<String, dynamic> toJson() => {'name': name ?? ''};
+  Object toObject() => {'name': name == null ? '' : name};
+  Map<String, dynamic> nested() => {'a': {'name': name == null ? '' : name}};
+  void f(List<A> all, dynamic d) {
+    final m = {'n': name == null ? '' : name};
+    m['n'] = null;
+    d = {'n': name == null ? '' : name};
+    d['n'] = null;
+    d = S(name == null ? '' : name);
+    Object o = [name == null ? '' : name];
+    final l = all.map((e) => name == null ? '' : name).toList();
+    l.add(null);
+    var s = S(name == null ? '' : name);
+    s.v = null;
+    S<String?> t = S(name ?? '');
+    print([o, t]);
+  }
+}
+=== unnecessary_null_in_if_null_operators | lib/inferred.dart
+void f(int? x) {
+  int? y = 2;
+  var q = [y ?? null];
+  q.add(null);
+  var r = y ?? null;
+  r = null;
+  int? s = x ?? null;
+  print(x ?? null);
+  print([q, r, s]);
+}
+=>
+void f(int? x) {
+  int? y = 2;
+  var q = [y ?? null];
+  q.add(null);
+  var r = y ?? null;
+  r = null;
+  int? s = x;
+  print(x);
+  print([q, r, s]);
+}
+=== prefer_conditional_assignment | lib/getters.dart
+class A {
+  int? w;
+  A? next;
+  static int? shared;
+  Map<String, int?> m = {};
+  A get cur => A();
+  void f(A a, List<int?> l, int i, List<List<int?>> ll) {
+    if (cur.w == null) cur.w = 1;
+    if (a.w == null) a.w = 1;
+    if (a.next?.w == null) a.next?.w = 1;
+    if (a.next!.w == null) a.next!.w = 1;
+    if (this.w == null) this.w = 1;
+    if (w == null) w = 1;
+    if (A.shared == null) A.shared = 1;
+    if (l[i] == null) l[i] = 1;
+    if (ll[0][i] == null) ll[0][i] = 1;
+    if (m['a'] == null) m['a'] = 1;
+    if (this.m['b'] == null) this.m['b'] = 1;
+    if (a.m['a'] == null) a.m['a'] = 1;
+    if (cur == null) print(1);
+  }
+}
+=>
+class A {
+  int? w;
+  A? next;
+  static int? shared;
+  Map<String, int?> m = {};
+  A get cur => A();
+  void f(A a, List<int?> l, int i, List<List<int?>> ll) {
+    if (cur.w == null) cur.w = 1;
+    a.w ??= 1;
+    if (a.next?.w == null) a.next?.w = 1;
+    if (a.next!.w == null) a.next!.w = 1;
+    if (this.w == null) this.w = 1;
+    w ??= 1;
+    A.shared ??= 1;
+    if (l[i] == null) l[i] = 1;
+    if (ll[0][i] == null) ll[0][i] = 1;
+    if (m['a'] == null) m['a'] = 1;
+    if (this.m['b'] == null) this.m['b'] = 1;
+    if (a.m['a'] == null) a.m['a'] = 1;
+    if (cur == null) print(1);
+  }
+}
+=== use_null_aware_elements | lib/getters.dart
+int? get next => 1;
+int? top;
+class A {
+  int? field;
+  final int? _own = 1;
+  List<int> f(int? x, int? y) {
+    print([if (next != null) next!]);
+    var a = [if (x != null) x];
+    var b = [if (field != null) field];
+    b.add(null);
+    var c = [if (field != null) field!];
+    var d = [if (_own != null) _own];
+    List<int?> e = [if (field != null) field];
+    var g = {if (top case var t?) t, if (next case final n?) n};
+    print([a, b, c, d, e, g]);
+    return [if (y != null) y, if (top != null) top!];
+  }
+}
+=>
+int? get next => 1;
+int? top;
+class A {
+  int? field;
+  final int? _own = 1;
+  List<int> f(int? x, int? y) {
+    print([if (next != null) next!]);
+    var a = [?x];
+    var b = [if (field != null) field];
+    b.add(null);
+    var c = [?field];
+    var d = [if (_own != null) _own];
+    List<int?> e = [if (field != null) field];
+    var g = {?top, ?next};
+    print([a, b, c, d, e, g]);
+    return [?y, ?top];
+  }
+}
+=== prefer_inlined_adds | lib/typed_lists.dart
+var a = <num>[]..addAll(<double>[1, 2]);
+var b = <Object>[]..addAll(<Set<int>>[{}]);
+var c = <Object>[1]..addAll(<List<num>>[[]]);
+var d = <double>[]..addAll(<double>[1, 2])..add(3);
+var e = <num>[]..add(1)..addAll(<double>[2])..addAll([3]);
+var f = <num>[]..addAll(<double>[]);
+=>
+var a = <num>[...<double>[1, 2]];
+var b = <Object>[...<Set<int>>[{}]];
+var c = <Object>[1, ...<List<num>>[[]]];
+var d = <double>[1, 2, 3];
+var e = <num>[1, ...<double>[2], 3];
+var f = <num>[]..addAll(<double>[]);
+=== avoid_single_cascade_in_expression_statements | lib/skipped.dart
+extension on List<int>? {
+  void log() => print(this);
+}
+class L {
+  List<int> items = [];
+}
+class A {}
+void f(L? l, dynamic d, int i, List<int> m) {
+  l?.items..log();
+  d?.items..add(1);
+  d?[0]..add(1);
+  A..toString();
+  int..toString();
+  i++..toString();
+  l!..items.add(1);
+  l.items..add(1);
+  (l)..items.add(1);
+  m..log();
+  m[0]..toString();
+}
+=>
+extension on List<int>? {
+  void log() => print(this);
+}
+class L {
+  List<int> items = [];
+}
+class A {}
+void f(L? l, dynamic d, int i, List<int> m) {
+  l?.items..log();
+  d?.items..add(1);
+  d?[0]..add(1);
+  A..toString();
+  int..toString();
+  i++..toString();
+  l!..items.add(1);
+  l.items.add(1);
+  (l)..items.add(1);
+  m.log();
+  m[0].toString();
+}
+=== prefer_initializing_formals | lib/effects.dart
+class B {
+  B() {
+    log();
+  }
+  void log() {}
+}
+class A extends B {
+  int? x;
+  A(int x) {
+    this.x = x;
+  }
+  @override
+  void log() => print('x=$x');
+}
+class C {
+  int? x;
+  C(int x) {
+    this.x = x;
+  }
+}
+class D extends C {
+  D(super.x);
+  @override
+  set x(int? x) => print('set $x');
+}
+class _E {
+  int? x;
+  _E(int? x) {
+    this.x = x;
+  }
+}
+class _F {
+  int? x;
+  _F(int? x) {
+    this.x = x;
+  }
+}
+class _G extends _F {
+  _G(super.x);
+}
+final class H {
+  int? x;
+  H(int? x) {
+    this.x = x;
+  }
+}
+mixin M {}
+class _I with M {
+  int? x;
+  _I(int? x) {
+    this.x = x;
+  }
+}
+=>
+class B {
+  B() {
+    log();
+  }
+  void log() {}
+}
+class A extends B {
+  int? x;
+  A(int x) {
+    this.x = x;
+  }
+  @override
+  void log() => print('x=$x');
+}
+class C {
+  int? x;
+  C(int x) {
+    this.x = x;
+  }
+}
+class D extends C {
+  D(super.x);
+  @override
+  set x(int? x) => print('set $x');
+}
+class _E {
+  int? x;
+  _E(this.x);
+}
+class _F {
+  int? x;
+  _F(int? x) {
+    this.x = x;
+  }
+}
+class _G extends _F {
+  _G(super.x);
+}
+final class H {
+  int? x;
+  H(this.x);
+}
+mixin M {}
+class _I with M {
+  int? x;
+  _I(int? x) {
+    this.x = x;
+  }
+}
+=== prefer_adjacent_string_concatenation | lib/touching.dart
+var a = r''+'a';
+var b = ''''''+'a';
+var c = 'a'+'b'+"c";
+var d = '''a'''+'b'+'c';
+var e = 'a' + /* why */ 'b' + 'c';
+var f = 'a' + 'b' + /* why */ 'c' + 'd';
+var g = 'a' + 'b' + g2 + 'c' + 'd';
+var h = 'a' + ('b' + 'c') + 'd';
+var i = 'a' +
+    // ignore: prefer_adjacent_string_concatenation
+    'b' + 'c' +
+    'd';
+String g2 = '';
+=>
+var a = r'' 'a';
+var b = '''''' 'a';
+var c = 'a''b'"c";
+var d = '''a''' 'b''c';
+var e = 'a' + /* why */ 'b' + 'c';
+var f = 'a' 'b' + /* why */ 'c' + 'd';
+var g = 'a' 'b' + g2 + 'c' + 'd';
+var h = 'a' + ('b' 'c') + 'd';
+var i = 'a' +
+    // ignore: prefer_adjacent_string_concatenation
+    'b' + 'c' +
+    'd';
+String g2 = '';
+=== unnecessary_underscores | lib/late.dart
+int g() => 1;
+void f() {
+  late var __ = g();
+  var ___ = g();
+  print(2);
+}
+=>
+int g() => 1;
+void f() {
+  late var __ = g();
+  var _ = g();
+  print(2);
+}
+=== prefer_spread_collections | lib/unknown_lists.dart
+void f(dynamic d, List<int> l, u, List<int>? n, bool b) {
+  print(<int>[]..addAll(d));
+  print(<int>[]..addAll(l));
+  print(<int>[]..addAll(u));
+  print(<int>[]..addAll(b ? d : []));
+  print(<int>[]..addAll(d ?? []));
+  print(<int>[]..addAll(n ?? []));
+}
+=>
+void f(dynamic d, List<int> l, u, List<int>? n, bool b) {
+  print(<int>[]..addAll(d));
+  print(<int>[...l]);
+  print(<int>[]..addAll(u));
+  print(<int>[]..addAll(b ? d : []));
+  print(<int>[]..addAll(d ?? []));
+  print(<int>[...?n]);
+}
+=== use_null_aware_elements | lib/locals.dart
+List<int> f(List<int?> xs, (int?, int?) r, Object? o) {
+  final a = <int>[for (final int? x in xs) if (x != null) x];
+  final b = <int>[for (final x in xs) if (x != null) x];
+  final (c, d) = r;
+  int? e = xs.first, g = 2;
+  if (o case (int? h, final int? i)) {
+    a.addAll([if (h != null) h, if (i != null) i]);
+  }
+  for (final int? j in xs) {
+    a.addAll([if (j != null) j]);
+  }
+  for (int? k = 0; k != null;) {
+    a.addAll([if (k != null) k]);
+  }
+  void l([int? m = 1]) => a.addAll([if (m != null) m]);
+  l(1);
+  return [...a, ...b, if (c != null) c, if (d != null) d, if (e != null) e, if (g != null) g];
+}
+=>
+List<int> f(List<int?> xs, (int?, int?) r, Object? o) {
+  final a = <int>[for (final int? x in xs) ?x];
+  final b = <int>[for (final x in xs) ?x];
+  final (c, d) = r;
+  int? e = xs.first, g = 2;
+  if (o case (int? h, final int? i)) {
+    a.addAll([?h, ?i]);
+  }
+  for (final int? j in xs) {
+    a.addAll([?j]);
+  }
+  for (int? k = 0; k != null;) {
+    a.addAll([?k]);
+  }
+  void l([int? m = 1]) => a.addAll([?m]);
+  l(1);
+  return [...a, ...b, ?c, ?d, ?e, ?g];
+}
+=== prefer_if_null_operators | lib/locals.dart
+void f(List<int?> xs, List<double?> ds, String? s) {
+  for (final int? x in xs) print(x == null ? 1 : x);
+  for (final x in xs) print(x == null ? 1 : x);
+  for (var d in ds) print(d == null ? 0 : d);
+  for (String? s in [s]) print([for (final int? s in xs) s == null ? 2 : s, s]);
+  final n = xs.first;
+  print(n == null ? 'a' : n);
+  try {} catch (e) {
+    print(e == null ? 'a' : e);
+  }
+}
+=>
+void f(List<int?> xs, List<double?> ds, String? s) {
+  for (final int? x in xs) print(x ?? 1);
+  for (final x in xs) print(x == null ? 1 : x);
+  for (var d in ds) print(d == null ? 0 : d);
+  for (String? s in [s]) print([for (final int? s in xs) s == null ? 2 : s, s]);
+  final n = xs.first;
+  print(n ?? 'a');
+  try {} catch (e) {
+    print(e == null ? 'a' : e);
+  }
+}
+=== prefer_final_locals | lib/promoted.dart
+import 'dart:async';
+
+typedef N = int?;
+T f<T>((int, int) l, T? t, int? y, int g()) {
+  int? a = 1;
+  int? b = null;
+  num c = 1;
+  N d = 1;
+  T e = t!;
+  int Function()? h = g;
+  FutureOr<int?> i = 1;
+  FutureOr<int> j = 1;
+  late int? k = 1;
+  var m = y;
+  var (int? n, _) = l;
+  var (num o, _) = l;
+  if (l case (int? p, num q)) print([p.isEven, q]);
+  for (var (int? r, s) in [l]) print([r.isEven, s]);
+  print([a.isEven, b, c, d.isEven, h(), i, j, k.isEven, m, n.isEven, o]);
+  return e;
+}
+=>
+import 'dart:async';
+
+typedef N = int?;
+T f<T>((int, int) l, T? t, int? y, int g()) {
+  int? a = 1;
+  final int? b = null;
+  final num c = 1;
+  N d = 1;
+  T e = t!;
+  int Function()? h = g;
+  FutureOr<int?> i = 1;
+  final FutureOr<int> j = 1;
+  late int? k = 1;
+  final m = y;
+  var (int? n, _) = l;
+  final (num o, _) = l;
+  if (l case (int? p, final num q)) print([p.isEven, q]);
+  for (var (int? r, s) in [l]) print([r.isEven, s]);
+  print([a.isEven, b, c, d.isEven, h(), i, j, k.isEven, m, n.isEven, o]);
+  return e;
+}
+=== prefer_final_in_for_each | lib/promoted.dart
+void f(List<int> xs, List<(int, int)> pairs) {
+  for (int? a in xs) print(a?.isEven);
+  for (num b in xs) print(b);
+  for (var (int? c, d) in pairs) print([c.isEven, d]);
+  for (var (num e, g) in pairs) print([e, g]);
+}
+=>
+void f(List<int> xs, List<(int, int)> pairs) {
+  for (final int? a in xs) print(a?.isEven);
+  for (final num b in xs) print(b);
+  for (var (int? c, d) in pairs) print([c.isEven, d]);
+  for (final (num e, g) in pairs) print([e, g]);
+}
+=== unnecessary_this | lib/shadow.dart
+class A {
+  int? x;
+  int y = 1;
+  int f(Object? o) {
+    if (x case final x?) return this.x! + x;
+    if (o case int y) print(this.y);
+    if (o case int y) {
+      print(this.y + y);
+    }
+    if (o case int y) this.y = 2;
+    if (o case int z) return this.y + z;
+    if (o case int z) this.g();
+    print([if (o case int y) this.y, if (o case int z) this.y + z]);
+    return this.y;
+  }
+
+  void g() {}
+}
+=>
+class A {
+  int? x;
+  int y = 1;
+  int f(Object? o) {
+    if (x case final x?) return this.x! + x;
+    if (o case int y) print(this.y);
+    if (o case int y) {
+      print(this.y + y);
+    }
+    if (o case int y) this.y = 2;
+    if (o case int z) return y + z;
+    if (o case int z) g();
+    print([if (o case int y) this.y, if (o case int z) y + z]);
+    return y;
+  }
+
+  void g() {}
+}
+=== curly_braces_in_flow_control_structures | lib/a.dart
+void f(bool a, bool b, Function foo) {
+  // ignore: avoid_print
+  for (final x in [1]) print(x);
+  // ignore: undefined_function
+  if (a) foo(1); else print(2);
+  while (b) print(1); // ignore: undefined_identifier
+  // ignore: undefined_identifier
+  while (b)
+    print(1);
+  if (a)
+    // ignore: avoid_print
+    print(1);
+  // ignore_for_file: avoid_print
+  for (final x in [1]) print(x);
+}
+=>
+void f(bool a, bool b, Function foo) {
+  // ignore: avoid_print
+  for (final x in [1]) print(x);
+  // ignore: undefined_function
+  if (a) foo(1); else print(2);
+  while (b) print(1); // ignore: undefined_identifier
+  // ignore: undefined_identifier
+  while (b) {
+    print(1);
+  }
+  if (a) {
+    // ignore: avoid_print
+    print(1);
+  }
+  // ignore_for_file: avoid_print
+  for (final x in [1]) {
+    print(x);
+  }
+}
+=== avoid_multiple_declarations_per_line | lib/a.dart
+void f() {
+  int a = 1, b = 2;
+  int c = 1, d = 2; // ignore: unused_local_variable
+  f();
+  int e = 1,
+      g = 2; // ignore: unused_local_variable
+}
+=>
+void f() {
+  int a = 1;
+  int b = 2;
+  int c = 1, d = 2; // ignore: unused_local_variable
+  f();
+  int e = 1,
+      g = 2; // ignore: unused_local_variable
+}
+=== prefer_conditional_assignment | lib/a.dart
+int? x;
+int y() => 1;
+void f() {
+  if (x == null) {
+    x = y(); // ignore: undefined_function
+  }
+  // ignore: undefined_identifier
+  if (x == null) {
+    x = y();
+  }
+  // ignore: undefined_identifier
+  if (x == null) x = y();
+}
+=>
+int? x;
+int y() => 1;
+void f() {
+  if (x == null) {
+    x = y(); // ignore: undefined_function
+  }
+  // ignore: undefined_identifier
+  if (x == null) {
+    x = y();
+  }
+  // ignore: undefined_identifier
+  x ??= y();
+}
+=== always_put_required_named_parameters_first | lib/a.dart
+// ignore: private_named_parameters
+void f({int? a,
+    required int b}) {}
+// ignore: private_named_parameters
+void g({int? a, required int b}) {}
+=>
+// ignore: private_named_parameters
+void f({int? a,
+    required int b}) {}
+// ignore: private_named_parameters
+void g({required int b, int? a}) {}
+=== combinators_ordering | lib/a.dart
+// ignore: undefined_shown_name
+import 'src/one.dart' show two,
+    one;
+=>
+// ignore: undefined_shown_name
+import 'src/one.dart' show two,
+    one;
+=== unnecessary_breaks | lib/a.dart
+void f(int a) {
+  switch (a) {
+    case 1:
+      print(1);
+      // ignore: dead_code
+      break;
+    case 2:
+      print(2); // ignore: avoid_print
+      break;
+  }
+}
+=>
+void f(int a) {
+  switch (a) {
+    case 1:
+      print(1);
+      // ignore: dead_code
+      break;
+    case 2:
+      print(2); // ignore: avoid_print
+  }
+}
+=== avoid_single_cascade_in_expression_statements | lib/a.dart
+void f(List<int> a) {
+  // ignore: undefined_identifier
+  a
+    ..add(1);
+  a
+    ..add(1); // ignore: undefined_method
+  a
+    ..add(1);
+}
+=>
+void f(List<int> a) {
+  // ignore: undefined_identifier
+  a
+    .add(1);
+  a
+    .add(1); // ignore: undefined_method
+  a
+    .add(1);
+}
+=== prefer_inlined_adds | lib/a.dart
+// ignore: undefined_identifier
+final a = <int>[b]
+  ..add(c);
+final d = <int>[1]
+  ..add(e); // ignore: undefined_identifier
+final f = <int>[1]
+  ..add(2);
+=>
+// ignore: undefined_identifier
+final a = <int>[b]
+  ..add(c);
+final d = <int>[1]
+  ..add(e); // ignore: undefined_identifier
+final f = <int>[1, 2]
+  ;
+=== prefer_adjacent_string_concatenation | lib/a.dart
+// ignore: undefined_identifier
+final a = 'a' +
+    'b';
+final b = 'a' +
+    'b'; // ignore: undefined_identifier
+=>
+// ignore: undefined_identifier
+final a = 'a' +
+    'b';
+final b = 'a' +
+    'b'; // ignore: undefined_identifier
+=== prefer_initializing_formals | lib/a.dart
+class A {
+  A(int a)
+    : a = a; // ignore: undefined_identifier
+  int a;
+}
+
+final class B {
+  // ignore: undefined_class
+  B(int a) {
+    this.a = a;
+  }
+  late int a;
+}
+=>
+class A {
+  A(int a)
+    : a = a; // ignore: undefined_identifier
+  int a;
+}
+
+final class B {
+  // ignore: undefined_class
+  B(int a) {
+    this.a = a;
+  }
+  late int a;
+}
+=== leading_newlines_in_multiline_strings | lib/a.dart
+// ignore: undefined_identifier
+var a = '''$b
+c''';
+=>
+// ignore: undefined_identifier
+var a = '''$b
+c''';
+=== no_leading_underscores_for_library_prefixes | lib/a.dart
+/// Library [_mm.Random].
+library;
+
+/// Import [_mm.pi].
+import 'dart:math' as _mm;
+
+/// See [_mm.Random], [_mm], [_mm.Random.nextInt], [new _mm.Random] and `[_mm.x]`.
+/// A link [_mm.Random](https://a.b) and [_mm.Random][a] and [ _mm.Random ].
+/// ```
+/// [_mm.Random]
+/// ```
+class A {
+  /// Field [_mm.pi].
+  var a = _mm.pi;
+
+  /**
+   * Block [_mm.pi].
+   */
+  void f(int _mm) {}
+
+  /// Of [_mm.pi] and [_mm].
+  void g(int _mm) {
+    /// Local [_mm.pi].
+    int x = 1;
+    print(x);
+
+    /// Local function [_mm.pi].
+    void h() {}
+    h();
+  }
+}
+
+class B {
+  /// Member [_mm] and [_mm.pi].
+  int _mm = 1;
+
+  /// Other [_mm] and [_mm.pi].
+  int c = 1;
+}
+
+enum E {
+  /// Value [_mm.pi].
+  a,
+}
+
+/// Dangling [_mm.pi].
+
+// Plain [_mm.pi].
+void k(
+  /// Parameter [_mm.pi].
+  int p,
+) {}
+/// End [_mm.pi].
+=>
+/// Library [mm.Random].
+library;
+
+/// Import [mm.pi].
+import 'dart:math' as mm;
+
+/// See [mm.Random], [mm], [mm.Random.nextInt], [new _mm.Random] and `[_mm.x]`.
+/// A link [_mm.Random](https://a.b) and [_mm.Random][a] and [ mm.Random ].
+/// ```
+/// [_mm.Random]
+/// ```
+class A {
+  /// Field [mm.pi].
+  var a = mm.pi;
+
+  /**
+   * Block [_mm.pi].
+   */
+  void f(int _mm) {}
+
+  /// Of [_mm.pi] and [_mm].
+  void g(int _mm) {
+    /// Local [_mm.pi].
+    int x = 1;
+    print(x);
+
+    /// Local function [_mm.pi].
+    void h() {}
+    h();
+  }
+}
+
+class B {
+  /// Member [_mm] and [_mm.pi].
+  int _mm = 1;
+
+  /// Other [_mm] and [_mm.pi].
+  int c = 1;
+}
+
+enum E {
+  /// Value [mm.pi].
+  a,
+}
+
+/// Dangling [mm.pi].
+
+// Plain [_mm.pi].
+void k(
+  /// Parameter [mm.pi].
+  int p,
+) {}
+/// End [_mm.pi].
+=== avoid_multiple_declarations_per_line, prefer_const_declarations | lib/a.dart
+final a = const [1], b = const [2];
+final c = 1, d = const A(2);
+class A {
+  final int x;
+  const A(this.x);
+  static final A u = const A(3), v = const A(3);
+}
+void f() {
+  final p = const {1}, q = const {2};
+  late int r = 1, s = 2;
+  print([p, q, r, s]);
+}
+=>
+const a = [1];
+const b = [2];
+const c = 1;
+const d = A(2);
+class A {
+  final int x;
+  const A(this.x);
+  static const A u = A(3);
+  static const A v = A(3);
+}
+void f() {
+  const p = {1};
+  const q = {2};
+  late int r = 1;
+  late int s = 2;
+  print([p, q, r, s]);
+}
+=== avoid_multiple_declarations_per_line, unnecessary_late | lib/a.dart
+late final a = [1], b = [2];
+=>
+final a = [1];
+final b = [2];
+=== prefer_final_locals | lib/a.dart
+class A {
+  final int x;
+  A(this.x);
+}
+class B {
+  final int x;
+  B(this.x);
+}
+int f(Object o) {
+  switch (o) {
+    case A(:var x):
+    case B(:var x):
+      return x;
+    case (int a, String _):
+    case (int a, int _):
+      return a;
+    case [int b, _]:
+    case {1: int b}:
+    case (int c, _, _):
+      return 1;
+    case [int d]:
+      return d;
+    case (int d, _, _, _):
+      return d;
+    case (int e, _, _, _, _):
+    default:
+      return 0;
+  }
+}
+=>
+class A {
+  final int x;
+  A(this.x);
+}
+class B {
+  final int x;
+  B(this.x);
+}
+int f(Object o) {
+  switch (o) {
+    case A(:var x):
+    case B(:var x):
+      return x;
+    case (int a, String _):
+    case (int a, int _):
+      return a;
+    case [int b, _]:
+    case {1: int b}:
+    case (final int c, _, _):
+      return 1;
+    case [final int d]:
+      return d;
+    case (final int d, _, _, _):
+      return d;
+    case (final int e, _, _, _, _):
+    default:
+      return 0;
+  }
+}
+=== unnecessary_parenthesis | lib/a.dart
+void f(Object? a, [Object? b, Object? c]) {}
+void g(int i, int n, int lo, List<int> l) {
+  f(i < (n), n > (lo + 1));
+  f(i < n, (n) > (lo + 1));
+  f(i < n, (lo), n > (lo + 1));
+  f(i < (n), n);
+  f(i < (n) + 1, n > (lo + 1));
+  f(i < l[(0)], n > (lo + 1));
+  print([i < (n), n >> (lo + 1)]);
+  print({i < (n), n > (lo + 1)});
+  print((i < (n), n > (lo + 1)));
+  print({1: i < (n), 2: n > (lo + 1)});
+  final x = i < (n), y = n > (lo + 1);
+  print([x, y]);
+  if (i < (n)) print(1);
+  f((<int>{}.union({n})).union({}), {1});
+  f(i < (<int>[n].first), n > (lo + 1));
+}
+=>
+void f(Object? a, [Object? b, Object? c]) {}
+void g(int i, int n, int lo, List<int> l) {
+  f(i < (n), n > (lo + 1));
+  f(i < n, (n) > (lo + 1));
+  f(i < n, (lo), n > (lo + 1));
+  f(i < n, n);
+  f(i < n + 1, n > (lo + 1));
+  f(i < l[0], n > (lo + 1));
+  print([i < (n), n >> (lo + 1)]);
+  print({i < (n), n > (lo + 1)});
+  print((i < (n), n > (lo + 1)));
+  print({1: i < n, 2: n > (lo + 1)});
+  final x = i < n, y = n > (lo + 1);
+  print([x, y]);
+  if (i < n) print(1);
+  f(<int>{}.union({n}).union({}), {1});
+  f(i < (<int>[n].first), n > (lo + 1));
+}
+=== unnecessary_parenthesis | lib/b.dart
+class V {
+  final int v;
+  V(this.v);
+  V operator ~() => V(-v);
+  V operator -() => V(-v);
+  int operator [](int i) => v;
+  int call() => v;
+  V get next => this;
+  dynamic get foo => () => 1;
+}
+extension on int? {
+  int operator -() => 1;
+}
+void f(V v, int? a, dynamic d, List<int> l, int Function() h) {
+  print((~v)[0]);
+  print((-v)[0]);
+  print((-v).next);
+  print((-v)());
+  print((-a)!);
+  print((-1)!.abs());
+  print((#x).hashCode);
+  print((#x).toString());
+  print((d.foo)());
+  print((v.foo)());
+  print((v.next)[0]);
+  print((v.next).next);
+  print((l[0]).isEven);
+  print((h)());
+  print((h()).isEven);
+  print((l.first).toString());
+  print(('a').length);
+  print((a)!);
+  print((1).isEven);
+  print((throw 1).x);
+  print((V).hashCode);
+  print((v)..next);
+}
+=>
+class V {
+  final int v;
+  V(this.v);
+  V operator ~() => V(-v);
+  V operator -() => V(-v);
+  int operator [](int i) => v;
+  int call() => v;
+  V get next => this;
+  dynamic get foo => () => 1;
+}
+extension on int? {
+  int operator -() => 1;
+}
+void f(V v, int? a, dynamic d, List<int> l, int Function() h) {
+  print((~v)[0]);
+  print((-v)[0]);
+  print((-v).next);
+  print((-v)());
+  print((-a)!);
+  print((-1)!.abs());
+  print((#x).hashCode);
+  print((#x).toString());
+  print((d.foo)());
+  print((v.foo)());
+  print(v.next[0]);
+  print(v.next.next);
+  print(l[0].isEven);
+  print(h());
+  print(h().isEven);
+  print(l.first.toString());
+  print(('a').length);
+  print((a)!);
+  print((1).isEven);
+  print((throw 1).x);
+  print((V).hashCode);
+  print(v..next);
+}
+=== unnecessary_this | lib/generic.dart
+void f(Object? a, [Object? b]) {}
+class A {
+  int b = 1, c = 1;
+  void g(int a, int d) {
+    f(a < this.b, this.c > (d));
+    f(a < this.b, c);
+    f(this.b > (d));
+  }
+}
+=>
+void f(Object? a, [Object? b]) {}
+class A {
+  int b = 1, c = 1;
+  void g(int a, int d) {
+    f(a < this.b, this.c > (d));
+    f(a < b, c);
+    f(b > (d));
+  }
+}
+=== unnecessary_brace_in_string_interps | lib/a.dart
+String f(int x) => '${ x }|${x }|${ x}|${x}|';
+String g(int x) => '''${x
+  }|${x}''';
+=>
+String f(int x) => '${ x }|${x }|${ x}|$x|';
+String g(int x) => '''${x
+  }|$x''';
+=== use_null_aware_elements | lib/a.dart
+const top = 'a';
+String get getter => 'b';
+final lazy = 'c';
+enum E { one, two }
+class K {
+  static const k = 1;
+  static int get g => 2;
+  static late int l;
+}
+class A {
+  late String id;
+  final String done = 'd';
+  static const own = 'o';
+  String get name => 'n';
+  Map<Object, int> f(int? a, String key) {
+    late String slow;
+    final local = 'l';
+    return {
+      if (a != null) id: a,
+      if (a != null) name: a,
+      if (a != null) done: a,
+      if (a != null) lazy: a,
+      if (a != null) getter: a,
+      if (a != null) slow: a,
+      if (a != null) K.g: a,
+      if (a != null) K.l: a,
+      if (a != null) own: a,
+      if (a != null) top: a,
+      if (a != null) key: a,
+      if (a != null) local: a,
+      if (a != null) K.k: a,
+      if (a != null) E.one: a,
+      if (a != null) 'x': a,
+    };
+  }
+}
+=>
+const top = 'a';
+String get getter => 'b';
+final lazy = 'c';
+enum E { one, two }
+class K {
+  static const k = 1;
+  static int get g => 2;
+  static late int l;
+}
+class A {
+  late String id;
+  final String done = 'd';
+  static const own = 'o';
+  String get name => 'n';
+  Map<Object, int> f(int? a, String key) {
+    late String slow;
+    final local = 'l';
+    return {
+      if (a != null) id: a,
+      if (a != null) name: a,
+      if (a != null) done: a,
+      if (a != null) lazy: a,
+      if (a != null) getter: a,
+      if (a != null) slow: a,
+      if (a != null) K.g: a,
+      if (a != null) K.l: a,
+      own: ?a,
+      top: ?a,
+      key: ?a,
+      local: ?a,
+      K.k: ?a,
+      E.one: ?a,
+      'x': ?a,
+    };
+  }
+}
+=== sort_constructors_first | lib/pairs.dart
+class A {
+  // dart format off
+  static const t = [1,  2];
+  // dart format on
+  A();
+}
+class B {
+  // coverage:ignore-start
+  int a = 1;
+  // coverage:ignore-end
+  B();
+}
+class C {
+  int a = 1;
+  //#region constructors
+  C();
+  //#endregion
+}
+class D {
+  // region fields
+  int a = 1;
+  D();
+  // endregion
+}
+class E {
+  int a = 1;
+  // Starts with nothing.
+  E();
+}
+=>
+class A {
+  // dart format off
+  static const t = [1,  2];
+  // dart format on
+  A();
+}
+class B {
+  // coverage:ignore-start
+  int a = 1;
+  // coverage:ignore-end
+  B();
+}
+class C {
+  int a = 1;
+  //#region constructors
+  C();
+  //#endregion
+}
+class D {
+  // region fields
+  int a = 1;
+  D();
+  // endregion
+}
+class E {
+  // Starts with nothing.
+  E();
+  int a = 1;
+}
+=== sort_unnamed_constructors_first | lib/pairs.dart
+class A {
+  // coverage:ignore-start
+  A.a();
+  // coverage:ignore-end
+  A();
+}
+=>
+class A {
+  // coverage:ignore-start
+  A.a();
+  // coverage:ignore-end
+  A();
+}
+=== slash_for_doc_comments, sort_constructors_first | lib/a.dart
+class A {
+  int x = 0; /** Makes an A
+   * from [x]. */
+  A(this.x);
+}
+class B {
+  int x = 0; /// Makes a B
+  B(this.x);
+}
+class C {
+  int x = 0; // The x.
+  C(this.x); /// The y.
+  int y = 0;
+}
+class D {
+  int x = 0; /** The next. */
+  int y = 0; // The y.
+  D(this.x); // The D.
+}
+=>
+class A {
+  int x = 0; /** Makes an A
+   * from [x]. */
+  A(this.x);
+}
+class B {
+  int x = 0; /// Makes a B
+  B(this.x);
+}
+class C {
+  int x = 0; // The x.
+  C(this.x); /// The y.
+  int y = 0;
+}
+class D {
+  D(this.x); // The D.
+  int x = 0; /// The next.
+  int y = 0; // The y.
+}
+=== avoid_multiple_declarations_per_line | lib/comments.dart
+void f() {
+  double w = 1, h = 2; // in pixels
+  double x = 1, y = 2;
+  // in pixels
+  double z = 1, u = 2; /* why */
+}
+=>
+void f() {
+  double w = 1, h = 2; // in pixels
+  double x = 1, y = 2;
+  // in pixels
+  double z = 1, u = 2; /* why */
+}
+=== unnecessary_primary_constructor_body | lib/comments.dart
+// @dart=3.13
+class A(int x) {
+  // Nothing to construct.
+  this;
+  int y = 1;
+}
+class B(int x) {
+  int y = 1; // The y.
+  this;
+}
+class C(int x) {
+  // About this class.
+
+  this;
+}
+class D(int x) {
+  this; // Nothing.
+}
+=>
+// @dart=3.13
+class A(int x) {
+  // Nothing to construct.
+  this;
+  int y = 1;
+}
+class B(int x) {
+  int y = 1; // The y.
+}
+class C(int x) {
+  // About this class.
+
+}
+class D(int x) {
+  this; // Nothing.
+}
+=== unnecessary_breaks | lib/comments.dart
+void f(int a) {
+  switch (a) {
+    case 1:
+      print(1); // One.
+      break;
+    case 2:
+      print(2);
+      // Done.
+      break;
+    case 3:
+      print(3);
+      break; // Done.
+    case 4:
+      print(4); break; // Four.
+  }
+}
+=>
+void f(int a) {
+  switch (a) {
+    case 1:
+      print(1); // One.
+    case 2:
+      print(2);
+      // Done.
+      break;
+    case 3:
+      print(3);
+      break; // Done.
+    case 4:
+      print(4); // Four.
+  }
+}
+=== always_put_required_named_parameters_first | lib/comments.dart
+void f({/* first */ int? a, required int b}) {}
+void g({int? a, required int b /* last */}) {}
+void h({int? a, required int b}) {}
+=>
+void f({/* first */ int? a, required int b}) {}
+void g({int? a, required int b /* last */}) {}
+void h({required int b, int? a}) {}
+=== combinators_ordering | lib/comments.dart
+import 'dart:math' show /* why */ sin, cos;
+import 'dart:io' show stdin, File;
+void f(File a) => print([a, stdin, sin, cos]);
+=>
+import 'dart:math' show /* why */ sin, cos;
+import 'dart:io' show File, stdin;
+void f(File a) => print([a, stdin, sin, cos]);
+=== avoid_init_to_null, prefer_const_declarations, prefer_final_locals, unnecessary_parenthesis | lib/a.dart
+const dynamic top = 5;
+const copy = top;
+const int number = 5;
+const other = 5;
+int function() => 1;
+final List a = top;
+final int b = number;
+final int c = other;
+final int d = copy;
+final int Function() e = function;
+final f = top;
+void main() {
+  var z = (null);
+  print(z);
+  dynamic d = 5;
+  List y = (d);
+  print(y);
+  for (var i = (null); ; ) {
+    print(i);
+    break;
+  }
+}
+=>
+const dynamic top = 5;
+const copy = top;
+const int number = 5;
+const other = 5;
+int function() => 1;
+final List a = top;
+const int b = number;
+const int c = other;
+final int d = copy;
+const int Function() e = function;
+const f = top;
+void main() {
+  const z = null;
+  print(z);
+  const dynamic d = 5;
+  final List y = d;
+  print(y);
+  for (final i = null; ; ) {
+    print(i);
+    break;
+  }
+}
+=== prefer_initializing_formals | lib/comments.dart
+class A {
+  A(int w, int h)
+      // Width in pixels.
+      : w = w,
+        h = h * 2;
+  A.b(int w, int h)
+      : w = w * 2,
+        h = h; // in inches
+  A.c(int w, int h)
+      : w = w, // in inches
+        h = h * 2;
+  A.d(int w, int h)
+      : w = w /* px */,
+        h = h * 2;
+  int w;
+  int h;
+}
+final class B {
+  B(int b, int c) {
+    // Width in pixels.
+    this.b = b;
+    this.c = c + 1;
+  }
+  B.b(int b, int c) {
+    this.b = b;
+    this.c = c; // sets c
+  }
+  late int b;
+  late int c;
+}
+=>
+class A {
+  A(int w, int h)
+      // Width in pixels.
+      : w = w,
+        h = h * 2;
+  A.b(int w, int h)
+      : w = w * 2,
+        h = h; // in inches
+  A.c(int w, int h)
+      : w = w, // in inches
+        h = h * 2;
+  A.d(int w, int h)
+      : w = w /* px */,
+        h = h * 2;
+  int w;
+  int h;
+}
+final class B {
+  B(int b, int c) {
+    // Width in pixels.
+    this.b = b;
+    this.c = c + 1;
+  }
+  B.b(this.b, int c) {
+    this.c = c; // sets c
+  }
+  late int b;
+  late int c;
+}
+=== sort_constructors_first | lib/marks.dart
+class A {
+  int x = 1;
+  // #docregion ctor
+  A(this.x);
+  // #enddocregion ctor
+}
+class B {
+  // coverage:ignore-start generated fields
+  int x = 1;
+  // coverage:ignore-end generated fields
+  B(this.x);
+}
+class C {
+  // GENERATED BEGIN fields
+  int x = 1;
+  // GENERATED END fields
+  C(this.x);
+}
+class D {
+  int x = 1;
+  // The end of the range is X.
+  D(this.x);
+}
+=>
+class A {
+  int x = 1;
+  // #docregion ctor
+  A(this.x);
+  // #enddocregion ctor
+}
+class B {
+  // coverage:ignore-start generated fields
+  int x = 1;
+  // coverage:ignore-end generated fields
+  B(this.x);
+}
+class C {
+  // GENERATED BEGIN fields
+  int x = 1;
+  // GENERATED END fields
+  C(this.x);
+}
+class D {
+  // The end of the range is X.
+  D(this.x);
+  int x = 1;
+}
+=== unnecessary_parenthesis | lib/prefix.dart
+import 'a.dart' as a;
+class B {
+  int c = 1;
+}
+void f(B b) {
+  print((a.lower).toString());
+  print((b.c).toString());
+  ({}[0]);
+  ({}[0]).hashCode;
+  print(({})[0]);
+  ([][0]);
+}
+=>
+import 'a.dart' as a;
+class B {
+  int c = 1;
+}
+void f(B b) {
+  print((a.lower).toString());
+  print(b.c.toString());
+  ({}[0]);
+  ({}[0]).hashCode;
+  print({}[0]);
+  [][0];
+}

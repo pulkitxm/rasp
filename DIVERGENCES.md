@@ -607,6 +607,56 @@ A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript
 
 The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written when it holds one expression and no semicolon at its end.
 
+## PHP: a file mago would break is left as it is
+
+mago 1.66.3 can print PHP that no longer parses. With the source below, where `<?php` is indented with a tab, it moves the heredoc and mixes tabs with spaces in front of the closing `EOF`:
+
+```php
+<?php
+function a() {
+?>
+<p>
+	<?php
+	$b = <<<EOF
+one
+EOF;
+}
+```
+
+`mago fmt` writes a file that PHP rejects with "Invalid indentation - tabs and spaces cannot be mixed". rasp parses mago's output again, reports the file as failed and does not change it.
+
+It also compares the code before and after: names, values, strings, operators, their order and how they nest, and the words of the comments. Only what a formatter may change can differ, such as white space, redundant parentheses, trailing commas, the order of `use` lines, or quotes around the same text. When anything else differs, rasp reports the file as failed and does not change it.
+
+## PHP: Windows line endings inside a string are not changed
+
+mago 1.66.3 writes Unix line endings, also inside a heredoc or a double-quoted string with a variable, where the line ending is part of the value. A file with Windows line endings and such a string of several lines would then print other bytes. rasp names the file, asks to convert it to Unix line endings first, and does not change it. Files with Windows line endings that have no such string are formatted as mago formats them.
+
+## PHP: no comma after the last argument of `exit` and `die` before PHP 8.4
+
+When the argument of `exit()` or `die()` does not fit on a line, mago 1.66.3 adds a comma after it. PHP accepts that comma since 8.4, where `exit` became a function; before that, the file no longer parses:
+
+```php
+// mago fmt
+die(
+    'a long message'
+        . $reason,
+);
+```
+
+rasp leaves the comma out when the project's PHP version is older than 8.4.
+
+## PHP: code that mago reads in another order than PHP is left as it is
+
+mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanceof $c` becomes `$a instanceof ($b instanceof $c)`, which PHP refuses at run time, and `(1.5)->a()` loses the parentheses that PHP needs. rasp reports such a file as failed and does not change it.
+
+## PHP: only the formatter's part of a mago config is checked
+
+mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.
+
+## PHP: a file mago cannot finish is left as it is
+
+mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is, formats the rest and exits with 2.
+
 ## PHP: the project's oldest PHP version decides the syntax
 
 mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
@@ -628,11 +678,11 @@ $a = (new Foo())->bar();
 
 The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
 
-When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
 
 ## HTML: pages with FreeMarker or Velocity code stay as written
 
-FreeMarker and Velocity are the template languages of many Java projects, often in files that end in `.html`. Prettier 3.10.3 reads their code as text, joins the lines and removes repeated spaces, also inside strings. In Velocity, `##` starts a comment that ends with the line, so a directive that moves behind it does not run any more. Prettier rejects most pages with FreeMarker blocks. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is, and names a page it leaves in a warning. A directive counts at the start of a line. Elsewhere it counts when its argument starts with a `$`, or with a quote and no letter stands before the `#`, or when the page also holds a `##` or an `#end`. It does not count inside a comment, unless that is a conditional comment, inside `{{ }}`, or in the text of `<pre>`, `<textarea>` and any `<script>` that is not `text/html`.
+FreeMarker and Velocity are the template languages of many Java projects, often in files that end in `.html`. Prettier 3.10.3 reads their code as text, joins the lines and removes repeated spaces, also inside strings. In Velocity, `##` starts a comment that ends with the line, so a directive that moves behind it does not run any more. Prettier rejects most pages with FreeMarker blocks. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is, and names a page it leaves in a warning. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it. A directive counts at the start of a line. Elsewhere it counts when its argument starts with a `$`, or with a quote and no letter stands before the `#`, or when the page also holds a `##` or an `#end`. It does not count inside a comment, unless that is a conditional comment, inside `{{ }}`, or in the text of `<pre>`, `<textarea>` and any `<script>` that is not `text/html`.
 
 With the source:
 
@@ -1303,7 +1353,7 @@ In HTML files, rasp keeps the content of an element as written when its `style` 
 
 ## HTML: pages with server code stay as written
 
-Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
+Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it. Comments and scripts with a template type, such as `text/template`, do not count.
 
 With the source:
 
@@ -1329,7 +1379,7 @@ Prettier prints the following, and rasp prints the source:
 
 ## HTML: pages of October CMS and Winter CMS stay as written
 
-A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`.
+A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it.
 
 With the source:
 
@@ -2770,6 +2820,33 @@ Berlin
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
 
+## Dart: a fresh clone keeps the style of its packages
+
+`dart format` 3.14 reads the language version of a package from `.dart_tool/package_config.json`. Without that file, as in a fresh clone, it uses the newest style, and `dart pub get` then changes the style of the same files. rasp takes the version from the SDK constraint in `pubspec.yaml`, which is the version `dart pub get` writes into that file. rasp does the same when the file is damaged or does not list the package, and names a damaged file. If `pubspec.yaml` has no SDK constraint either, rasp reports the damaged file and leaves the Dart files as they are.
+
+When a `package:` include in `analysis_options.yaml` cannot be resolved, `dart format` drops the whole file, so `page_width: 120` has no effect until `dart pub get` has run. rasp keeps the settings in the file and names the missing include once. For the well-known lint packages in `crates/rasp-dart/PARITY.md` it knows the settings without `dart pub get`. The formatter settings of other missing packages apply only after it.
+
+When `analysis_options.yaml` is not valid YAML, `dart format` stops with an exception. rasp names the file and leaves the Dart files as they are.
+
+## Dart: the output does not change in a second run
+
+`dart format` 3.14 changes some of its own output when it runs again. rasp repeats the formatting until nothing changes and writes that result.
+
+## Dart: a comment in a record type does not swallow the next field
+
+In packages with a language version of 3.6 or earlier, `dart format` 3.14 moves code into a comment. With the source:
+
+```dart
+(int value, // comment
+String label) x;
+```
+
+it writes `String label) x;` behind `// comment`, and the code is gone. rasp leaves such a file as it is and reports it.
+
+## Dart: code that takes too long or too much memory stays as written
+
+`dart format` 3.14 can run for minutes on very deeply nested code. rasp stops at the time limit from `[limits]`, or when the search for the best line breaks holds more than 256 MB of memory, leaves the file as it is and reports it. A single call with more than about 5,000 arguments in a package with a language version of 3.6 or earlier can reach that limit too.
+
 ## Markdown links: a link from the root of a site is not an error
 
 `[Guide](/guide/)` in the page of a documentation site starts at the root of
@@ -3116,3 +3193,22 @@ if (
 ```
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+
+## C and C++: a file that clang-format never stops changing is left as written
+
+A list of macro calls can make clang-format 23.1.8 indent its lines one step
+further on every run. `src/pcre2_match.c` of PCRE2 10.46 is such a file: it
+still changes after 20 runs.
+
+clang-format writes a different file every time. rasp repeats the formatting up
+to 128 times, and when the text still changes it leaves the file as written, so a
+second `rasp fmt` changes nothing. It names the file and the run exits with 2,
+with `--check` too.
+
+## Svelte: a script or a style that does not parse fails `rasp fmt --check`
+
+prettier-plugin-svelte 4.2.0 prints the syntax error of a `<script>` or a
+`<style>`, keeps its code, and `prettier --check` passes once the rest of the
+component is formatted. rasp also keeps the code, but `rasp fmt --check` fails
+and names the file, as it does for every file it could not check. List the file
+in `.prettierignore` to skip it.

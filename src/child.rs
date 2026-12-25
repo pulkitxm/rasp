@@ -6,7 +6,7 @@ use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -96,6 +96,30 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
     })
 }
 
+fn drain_timed<R: Read + Send + 'static>(
+    pipe: Option<R>,
+    heard: Arc<Mutex<Instant>>,
+) -> JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut buffer = vec![0; 1 << 16];
+        let Some(mut pipe) = pipe else {
+            return bytes;
+        };
+        loop {
+            match pipe.read(&mut buffer) {
+                Ok(0) => return bytes,
+                Ok(read) => {
+                    bytes.extend(buffer.iter().take(read));
+                    *heard.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+                }
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return bytes,
+            }
+        }
+    })
+}
+
 fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String> {
     let started = Instant::now();
     loop {
@@ -116,6 +140,7 @@ fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String
 pub(crate) struct Limits {
     pub(crate) time: Option<Duration>,
     pub(crate) memory: Option<u64>,
+    since_output: bool,
 }
 
 static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
@@ -182,6 +207,79 @@ static STOPS_WHOLE_PROJECTS: OnceLock<()> = OnceLock::new();
 static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 static SLOTS: AtomicU64 = AtomicU64::new(0);
+
+static IN_PROCESS: Gate = Gate::new();
+
+struct Gate {
+    held: Mutex<u64>,
+    released: Condvar,
+}
+
+impl Gate {
+    const fn new() -> Self {
+        Self {
+            held: Mutex::new(0),
+            released: Condvar::new(),
+        }
+    }
+
+    fn held(&self) -> u64 {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn hold(&self, bytes: u64, budget: Option<u64>, others: impl Fn() -> u64) -> Held<'_> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        while *held > 0
+            && budget
+                .is_some_and(|budget| held.saturating_add(bytes).saturating_add(others()) > budget)
+        {
+            held = self
+                .released
+                .wait_timeout(held, ADMIT_EVERY)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        *held = held.saturating_add(bytes);
+        drop(held);
+        Held { gate: self, bytes }
+    }
+}
+
+pub(crate) struct Held<'a> {
+    gate: &'a Gate,
+    bytes: u64,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut held = self
+            .gate
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *held = held.saturating_sub(self.bytes);
+        drop(held);
+        self.gate.released.notify_all();
+    }
+}
+
+pub(crate) fn hold_memory(bytes: u64) -> Held<'static> {
+    IN_PROCESS.hold(bytes, budget(), children_memory)
+}
+
+#[cfg(test)]
+pub(crate) fn held_memory() -> u64 {
+    IN_PROCESS.held()
+}
+
+fn children_memory() -> u64 {
+    RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .map(|running| running.rss.max(LEAST))
+        .fold(0, u64::saturating_add)
+}
 
 const MIB: u64 = 1024 * 1024;
 
@@ -263,7 +361,19 @@ impl Limits {
             time: (configured.timeout > 0)
                 .then(|| Duration::from_secs(configured.timeout).saturating_mul(files)),
             memory: (configured.memory > 0).then_some(configured.memory),
+            since_output: false,
         }
+    }
+
+    pub(crate) fn since_output() -> Self {
+        Self {
+            since_output: true,
+            ..Self::per_file(1)
+        }
+    }
+
+    pub(crate) fn memory_bytes(self) -> Option<u64> {
+        self.memory.map(|mib| mib.saturating_mul(MIB))
     }
 
     pub(crate) fn per_batch(files: usize) -> Self {
@@ -274,7 +384,7 @@ impl Limits {
             .map(|(alone, all)| all.min(alone + all / 64));
         Self {
             time: shared,
-            memory: all.memory,
+            ..all
         }
     }
 
@@ -290,6 +400,16 @@ impl Limits {
         Stopped {
             tool: tool_name(program),
             reason: Reason::Time(self.time.unwrap_or_default()),
+            stdout: Vec::new(),
+        }
+        .into()
+    }
+
+    pub(crate) fn overspent(self, program: &Path) -> anyhow::Error {
+        Stopped {
+            tool: tool_name(program),
+            reason: Reason::Cpu(self.time.unwrap_or_default()),
+            stdout: Vec::new(),
         }
         .into()
     }
@@ -305,11 +425,13 @@ fn tool_name(program: &Path) -> String {
 pub(crate) struct Stopped {
     tool: String,
     reason: Reason,
+    stdout: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy)]
 enum Reason {
     Time(Duration),
+    Cpu(Duration),
     Memory(u64),
 }
 
@@ -323,11 +445,31 @@ impl Stopped {
         Some(Self {
             tool: tool.to_owned(),
             reason,
+            stdout: Vec::new(),
         })
     }
 
+    pub(crate) fn after(tool: &str, limit: Duration) -> Self {
+        Self {
+            tool: tool.to_owned(),
+            reason: Reason::Time(limit),
+            stdout: Vec::new(),
+        }
+    }
+
     pub(crate) const fn ran_out_of_time(&self) -> bool {
-        matches!(self.reason, Reason::Time(_))
+        matches!(self.reason, Reason::Time(_) | Reason::Cpu(_))
+    }
+
+    pub(crate) fn of(self, tool: &str) -> Self {
+        Self {
+            tool: tool.to_owned(),
+            ..self
+        }
+    }
+
+    pub(crate) fn take_stdout(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.stdout)
     }
 }
 
@@ -335,6 +477,12 @@ impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.reason {
             Reason::Time(limit) => write!(f, "{} timed out after {}s", self.tool, limit.as_secs()),
+            Reason::Cpu(limit) => write!(
+                f,
+                "{} used more than {}s of processor time",
+                self.tool,
+                limit.as_secs()
+            ),
             Reason::Memory(limit) => {
                 write!(f, "{} used more than {limit} MiB of memory", self.tool)
             }
@@ -391,12 +539,29 @@ fn run_within(
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
         let timer = crate::timings::Timer::start();
-        let run = attempt(command, stdin, confined, limits, slot, &tool)?;
+        let Attempted {
+            ended,
+            stdout,
+            stderr,
+        } = attempt(command, stdin, confined, limits, slot, &tool)?;
         timer.tool(&tool, command);
-        match run {
-            Ok(output) => return Ok(output),
+        match ended {
+            Ok(status) => {
+                return Ok(Output {
+                    status,
+                    stdout,
+                    stderr,
+                });
+            }
             Err(End::Crowded(rss)) => needed = needed.max(rss),
-            Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
+            Err(End::Stopped(reason)) => {
+                return Err(Stopped {
+                    tool,
+                    reason,
+                    stdout,
+                }
+                .into());
+            }
         }
     }
 }
@@ -473,7 +638,16 @@ pub(crate) fn converse<T: Send>(
             answered.store(true, Ordering::Release);
             talked
         });
-        let waited = supervise(&mut child, limits, slot, &tool, Some(&answered));
+        let waited = supervise(
+            &mut child,
+            limits,
+            slot,
+            &tool,
+            Watch {
+                answered: Some(&answered),
+                heard: None,
+            },
+        );
         child.kill();
         (waited, talking.join().ok().flatten())
     });
@@ -489,7 +663,12 @@ pub(crate) fn converse<T: Send>(
     };
     match (talked, waited?) {
         (Some(Ok(answer)), _) => Ok(answer),
-        (_, Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),
+        (_, Err(End::Stopped(reason))) => Err(Stopped {
+            tool,
+            reason,
+            stdout: Vec::new(),
+        }
+        .into()),
         (Some(Err(error)), _) => match String::from_utf8_lossy(&stderr).trim() {
             "" => Err(error),
             said => Err(anyhow::anyhow!("{error:#}: {said}")),
@@ -530,15 +709,25 @@ fn attempt(
     limits: Limits,
     slot: u64,
     tool: &str,
-) -> std::io::Result<Result<Output, End>> {
+) -> std::io::Result<Attempted> {
     let mut child = start(command, confined, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
         thread::spawn(move || pipe.write_all(text.as_bytes()))
     });
-    let stdout = drain(child.take_stdout());
+    let heard = limits
+        .since_output
+        .then(|| Arc::new(Mutex::new(Instant::now())));
+    let stdout = match &heard {
+        Some(heard) => drain_timed(child.take_stdout(), Arc::clone(heard)),
+        None => drain(child.take_stdout()),
+    };
     let stderr = drain(child.take_stderr());
-    let waited = supervise(&mut child, limits, slot, tool, None);
+    let watch = Watch {
+        answered: None,
+        heard: heard.as_deref(),
+    };
+    let waited = supervise(&mut child, limits, slot, tool, watch);
     if !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
@@ -548,11 +737,17 @@ fn attempt(
     }
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
-    Ok(waited?.map(|status| Output {
-        status,
+    Ok(Attempted {
+        ended: waited?,
         stdout,
         stderr,
-    }))
+    })
+}
+
+struct Attempted {
+    ended: Result<ExitStatus, End>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
 }
 
 enum End {
@@ -566,32 +761,57 @@ fn pause(running: Duration) -> Duration {
         .clamp(Duration::from_micros(500), Duration::from_millis(10))
 }
 
+#[derive(Clone, Copy)]
+struct Watch<'a> {
+    answered: Option<&'a AtomicBool>,
+    heard: Option<&'a Mutex<Instant>>,
+}
+
+impl Watch<'_> {
+    fn since(self, started: Instant) -> Instant {
+        self.heard.map_or(started, |heard| {
+            *heard.lock().unwrap_or_else(PoisonError::into_inner)
+        })
+    }
+}
+
 fn supervise(
     child: &mut ProcessTree,
     limits: Limits,
     slot: u64,
     tool: &str,
-    answered: Option<&AtomicBool>,
+    watch: Watch<'_>,
 ) -> std::io::Result<Result<ExitStatus, End>> {
     let started = Instant::now();
     let mut silent = None;
     let watched = limits.memory.is_some() || budget().is_some();
     let mut measured = started;
+    let mut turn = limits
+        .time
+        .map(|limit| Turn::new(limit, watch.since(started)));
+    let mut spent = Busy::default();
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
         }
-        if answered.is_some_and(|answered| answered.load(Ordering::Acquire))
+        if watch
+            .answered
+            .is_some_and(|answered| answered.load(Ordering::Acquire))
             && silent.get_or_insert_with(Instant::now).elapsed() >= GRACE
         {
             child.kill();
         }
-        if let Some(limit) = limits.time.filter(|limit| started.elapsed() >= *limit) {
-            return Ok(Err(End::Stopped(Reason::Time(limit))));
-        }
-        if watched && measured.elapsed() >= MEMORY_EVERY {
+        if (watched || turn.is_some()) && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
-            let rss = group_memory(child.id());
+            let Usage { look, rss, times } = group_usage(child.id());
+            let busy = spent.add(times);
+            let since = watch.since(started);
+            if let Some(reason) = turn
+                .as_mut()
+                .and_then(|turn| turn.ran_out(since, look, busy))
+            {
+                return Ok(Err(End::Stopped(reason)));
+            }
             record(slot, tool, rss);
             if let Some(limit) = limits
                 .memory
@@ -607,10 +827,114 @@ fn supervise(
     }
 }
 
-fn memory_only() -> sysinfo::ProcessRefreshKind {
+const BUSY_PART: u32 = 100;
+
+const HUNG_AFTER: u32 = 30;
+
+#[derive(Default)]
+struct Busy {
+    seen: BTreeMap<u32, Duration>,
+    total: Duration,
+}
+
+impl Busy {
+    fn add(&mut self, running: Vec<(u32, Duration)>) -> Duration {
+        for (pid, time) in running {
+            let before = self.seen.insert(pid, time).unwrap_or_default();
+            self.total = self.total.saturating_add(time.saturating_sub(before));
+        }
+        self.total
+    }
+}
+
+struct Clock {
+    limit: Duration,
+    mark: (Duration, Duration),
+}
+
+impl Clock {
+    const fn new(limit: Duration) -> Self {
+        Self {
+            limit,
+            mark: (Duration::ZERO, Duration::ZERO),
+        }
+    }
+
+    fn overspent(&self, busy: Duration) -> Option<Reason> {
+        (busy >= self.limit).then_some(Reason::Cpu(self.limit))
+    }
+
+    fn ran_out(&mut self, wall: Duration, busy: Duration) -> Option<Reason> {
+        if let Some(reason) = self.overspent(busy) {
+            return Some(reason);
+        }
+        if wall < self.limit {
+            return None;
+        }
+        let longest = self.limit.saturating_mul(HUNG_AFTER);
+        if wall >= longest {
+            return Some(Reason::Time(longest));
+        }
+        let (since, before) = self.mark;
+        if busy.saturating_sub(before) >= self.limit / BUSY_PART {
+            self.mark = (wall, busy);
+            return None;
+        }
+        (wall.saturating_sub(since) >= self.limit).then_some(Reason::Time(self.limit))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    at: Instant,
+    listed_at: Instant,
+}
+
+struct Turn {
+    since: Instant,
+    before: Duration,
+    listed_at: Option<Instant>,
+    clock: Clock,
+}
+
+impl Turn {
+    const fn new(limit: Duration, since: Instant) -> Self {
+        Self {
+            since,
+            before: Duration::ZERO,
+            listed_at: None,
+            clock: Clock::new(limit),
+        }
+    }
+
+    fn ran_out(&mut self, since: Instant, look: Look, busy: Duration) -> Option<Reason> {
+        let wall = look.at.checked_duration_since(since)?;
+        let new_list = self.listed_at.replace(look.listed_at) != Some(look.listed_at);
+        if since != self.since {
+            self.since = since;
+            self.before = busy;
+            self.clock = Clock::new(self.clock.limit);
+        }
+        let busy = busy.saturating_sub(self.before);
+        if new_list {
+            self.clock.ran_out(wall, busy)
+        } else {
+            self.clock.overspent(busy)
+        }
+    }
+}
+
+struct Usage {
+    look: Look,
+    rss: u64,
+    times: Vec<(u32, Duration)>,
+}
+
+fn memory_and_time() -> sysinfo::ProcessRefreshKind {
     sysinfo::ProcessRefreshKind::nothing()
         .without_tasks()
         .with_memory()
+        .with_cpu()
 }
 
 #[cfg(target_os = "linux")]
@@ -626,7 +950,7 @@ fn process_ids() -> Vec<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn group_memory(leader: u32) -> u64 {
+fn group_usage(leader: u32) -> Usage {
     static LISTED: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
     let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
     let fresh = listed
@@ -639,46 +963,69 @@ fn group_memory(leader: u32) -> u64 {
         .filter(|pid| in_group(**pid, leader))
         .map(|pid| sysinfo::Pid::from_u32(*pid))
         .collect();
+    let listed_at = fresh.0;
     *listed = Some(fresh);
     drop(listed);
     let mut system = sysinfo::System::new();
+    let at = Instant::now();
     _ = system.refresh_processes_specifics(
         sysinfo::ProcessesToUpdate::Some(&members),
         true,
-        memory_only(),
+        memory_and_time(),
     );
-    members
-        .iter()
-        .filter_map(|pid| system.process(*pid))
-        .map(sysinfo::Process::memory)
-        .fold(0, u64::saturating_add)
+    let (rss, times) = total(members.iter().filter_map(|pid| system.process(*pid)));
+    let look = Look { at, listed_at };
+    Usage { look, rss, times }
+}
+
+fn total<'a>(processes: impl Iterator<Item = &'a sysinfo::Process>) -> (u64, Vec<(u32, Duration)>) {
+    processes.fold((0, Vec::new()), |(memory, mut times), process| {
+        times.push((
+            process.pid().as_u32(),
+            Duration::from_millis(process.accumulated_cpu_time()),
+        ));
+        (memory.saturating_add(process.memory()), times)
+    })
 }
 
 #[cfg(not(target_os = "linux"))]
-fn group_memory(leader: u32) -> u64 {
+fn group_usage(leader: u32) -> Usage {
     struct Sample {
         system: sysinfo::System,
+        listed_at: Instant,
         stale_at: Instant,
     }
     static SAMPLE: Mutex<Option<Sample>> = Mutex::new(None);
     let mut slot = SAMPLE.lock().unwrap_or_else(PoisonError::into_inner);
+    let started = Instant::now();
     let sample = slot.get_or_insert_with(|| Sample {
         system: sysinfo::System::new(),
-        stale_at: Instant::now(),
+        listed_at: started,
+        stale_at: started,
     });
-    let started = Instant::now();
     if started >= sample.stale_at {
         _ = sample.system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::All,
             true,
-            memory_only(),
+            memory_and_time(),
         );
         let spent = started.elapsed();
+        sample.listed_at = started;
         sample.stale_at = started + MEMORY_EVERY.max(spent.saturating_mul(SCAN_SHARE));
     }
-    let total = group_total(&sample.system, leader);
+    let members = group_members(&sample.system, leader);
+    let look = Look {
+        at: Instant::now(),
+        listed_at: sample.listed_at,
+    };
+    _ = sample.system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&members),
+        true,
+        memory_and_time(),
+    );
+    let (rss, times) = total(members.iter().filter_map(|pid| sample.system.process(*pid)));
     drop(slot);
-    total
+    Usage { look, rss, times }
 }
 
 #[cfg(unix)]
@@ -691,17 +1038,19 @@ fn in_group(pid: u32, leader: u32) -> bool {
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
-fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+fn group_members(system: &sysinfo::System, leader: u32) -> Vec<sysinfo::Pid> {
+    let first = sysinfo::Pid::from_u32(leader);
     system
         .processes()
-        .iter()
-        .filter(|(pid, _)| in_group(pid.as_u32(), leader))
-        .map(|(_, process)| process.memory())
-        .fold(0, u64::saturating_add)
+        .keys()
+        .filter(|pid| **pid != first && in_group(pid.as_u32(), leader))
+        .copied()
+        .chain([first])
+        .collect()
 }
 
 #[cfg(windows)]
-fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+fn group_members(system: &sysinfo::System, leader: u32) -> Vec<sysinfo::Pid> {
     let mut family = BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
     loop {
         let known = family.len();
@@ -716,11 +1065,7 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
             break;
         }
     }
-    family
-        .iter()
-        .filter_map(|pid| system.process(*pid))
-        .map(sysinfo::Process::memory)
-        .fold(0, u64::saturating_add)
+    family.into_iter().collect()
 }
 
 fn budget() -> Option<u64> {
@@ -767,6 +1112,7 @@ fn admit(tool: &str, filter: bool, needed: u64) -> u64 {
 }
 
 fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
+    let held = IN_PROCESS.held();
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
     let fitting = {
         let peaks = PEAKS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -774,7 +1120,7 @@ fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
             .values()
             .map(|running| (running.tool.as_str(), running.rss))
             .collect();
-        fits(&live, &peaks, tool, needed, budget())
+        fits(&live, &peaks, tool, needed, held, budget())
     };
     if fitting {
         drop(running.insert(
@@ -805,12 +1151,13 @@ fn fits(
     peaks: &BTreeMap<String, u64>,
     tool: &str,
     needed: u64,
+    held: u64,
     budget: Option<u64>,
 ) -> bool {
     let Some(budget) = budget else {
         return true;
     };
-    if live.is_empty() {
+    if live.is_empty() && held == 0 {
         return true;
     }
     let estimate = |tool: &str| {
@@ -820,7 +1167,7 @@ fn fits(
     let reserved = live
         .iter()
         .map(|(tool, rss)| (*rss).max(estimate(tool)))
-        .fold(0_u64, u64::saturating_add);
+        .fold(held, u64::saturating_add);
     reserved.saturating_add(estimate(tool).max(needed)) <= budget
 }
 
@@ -1061,9 +1408,115 @@ pub(crate) fn watch_signals() {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
-    use super::{LEAST_JAVA, MIB, fits, half_available, pause};
+    use super::{Busy, Clock, LEAST_JAVA, Look, MIB, Reason, Turn, fits, half_available, pause};
+
+    fn stopped(looks: &[(u64, u64)]) -> Vec<&'static str> {
+        let mut clock = Clock::new(Duration::from_secs(100));
+        looks
+            .iter()
+            .map(|&(wall, busy)| {
+                match clock.ran_out(Duration::from_secs(wall), Duration::from_secs(busy)) {
+                    None => "runs",
+                    Some(Reason::Cpu(_)) => "used its processor time",
+                    Some(Reason::Time(_)) => "stands still",
+                    Some(Reason::Memory(_)) => "too large",
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_child_that_waits_for_a_busy_machine_is_not_stopped() {
+        assert_eq!(
+            stopped(&[
+                (99, 20),
+                (100, 30),
+                (200, 40),
+                (900, 50),
+                (901, 99),
+                (902, 100)
+            ]),
+            [
+                "runs",
+                "runs",
+                "runs",
+                "runs",
+                "runs",
+                "used its processor time"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_child_on_several_cores_is_stopped_at_the_same_processor_time() {
+        assert_eq!(
+            stopped(&[(30, 99), (31, 100)]),
+            ["runs", "used its processor time"]
+        );
+    }
+
+    #[test]
+    fn a_child_that_only_ticks_is_stopped_in_the_end() {
+        assert_eq!(
+            stopped(&[(100, 1), (200, 2), (2999, 30), (3000, 31)]),
+            ["runs", "runs", "runs", "stands still"]
+        );
+    }
+
+    #[test]
+    fn a_child_stands_still_only_when_the_list_of_its_processes_is_new() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut turn = Turn::new(Duration::from_secs(3), start);
+        let mut look = |since, at, listed_at, busy| {
+            let (at, listed_at) = (after(at), after(listed_at));
+            turn.ran_out(
+                after(since),
+                Look { at, listed_at },
+                Duration::from_secs(busy),
+            )
+        };
+        assert!(look(0, 1, 1, 0).is_none());
+        assert!(look(0, 4, 1, 0).is_none());
+        assert!(look(0, 5, 5, 2).is_none());
+        assert!(look(7, 6, 6, 2).is_none());
+        assert!(look(7, 7, 6, 4).is_none());
+        assert!(look(7, 9, 6, 6).is_none());
+        assert!(matches!(
+            look(7, 10, 6, 7),
+            Some(Reason::Cpu(limit)) if limit == Duration::from_secs(3)
+        ));
+        assert!(look(11, 11, 11, 7).is_none());
+        assert!(look(11, 14, 11, 7).is_none());
+        assert!(matches!(
+            look(11, 14, 14, 7),
+            Some(Reason::Time(limit)) if limit == Duration::from_secs(3)
+        ));
+    }
+
+    #[test]
+    fn the_time_of_processes_that_ended_still_counts() {
+        let mut spent = Busy::default();
+        let seconds = Duration::from_secs;
+        assert_eq!(spent.add(vec![(1, seconds(3))]), seconds(3));
+        assert_eq!(
+            spent.add(vec![(1, seconds(3)), (2, seconds(4))]),
+            seconds(7)
+        );
+        assert_eq!(spent.add(vec![(3, seconds(5))]), seconds(12));
+        assert_eq!(spent.add(Vec::new()), seconds(12));
+    }
+
+    #[test]
+    fn a_child_that_stands_still_is_stopped() {
+        assert_eq!(stopped(&[(100, 0)]), ["stands still"]);
+        assert_eq!(
+            stopped(&[(100, 40), (199, 40), (200, 40)]),
+            ["runs", "runs", "stands still"]
+        );
+    }
 
     #[test]
     fn a_quick_child_is_noticed_as_soon_as_it_ends() {
@@ -1083,11 +1536,12 @@ mod tests {
     fn a_child_starts_only_while_the_running_ones_and_it_fit_the_budget() {
         let mut peaks = BTreeMap::new();
         let budget = Some(2048 * MIB);
-        assert!(fits(&[], &peaks, "clang-tidy", 0, Some(MIB)));
+        assert!(fits(&[], &peaks, "clang-tidy", 0, 0, Some(MIB)));
         assert!(fits(
             &[("clang-tidy", 50 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             budget
         ));
@@ -1095,6 +1549,7 @@ mod tests {
             &[("clang-tidy", 50 * MIB), ("clang-tidy", 50 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             budget
         ));
@@ -1107,12 +1562,14 @@ mod tests {
             &peaks,
             "clang-tidy",
             0,
+            0,
             budget
         ));
         assert!(!fits(
             &[("clang-tidy", 1200 * MIB), ("clang-tidy", 300 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             budget
         ));
@@ -1122,13 +1579,15 @@ mod tests {
             &peaks,
             "clang-tidy",
             0,
+            0,
             budget
         ));
-        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", 0, budget));
+        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", 0, 0, budget));
         assert!(fits(
             &[("clang-tidy", 4096 * MIB), ("clang-tidy", 4096 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             None
         ));
@@ -1146,9 +1605,9 @@ mod tests {
         let peaks = BTreeMap::new();
         let budget = Some(4096 * MIB);
         let live = [("clang-format", 2048 * MIB)];
-        assert!(fits(&live, &peaks, "clang-format", 0, budget));
-        assert!(!fits(&live, &peaks, "clang-format", 2100 * MIB, budget));
-        assert!(fits(&[], &peaks, "clang-format", 9000 * MIB, budget));
+        assert!(fits(&live, &peaks, "clang-format", 0, 0, budget));
+        assert!(!fits(&live, &peaks, "clang-format", 2100 * MIB, 0, budget));
+        assert!(fits(&[], &peaks, "clang-format", 9000 * MIB, 0, budget));
     }
 
     #[test]
@@ -1156,8 +1615,53 @@ mod tests {
         let peaks = BTreeMap::from([("java".to_owned(), 40 * MIB)]);
         let budget = Some(3 * LEAST_JAVA);
         let running = [("java", 0), ("java", 40 * MIB), ("java", 0)];
-        assert!(fits(&running[..2], &peaks, "java", 0, budget));
-        assert!(!fits(&running, &peaks, "java", 0, budget));
-        assert!(fits(&[], &peaks, "java", 0, Some(MIB)));
+        assert!(fits(&running[..2], &peaks, "java", 0, 0, budget));
+        assert!(!fits(&running, &peaks, "java", 0, 0, budget));
+        assert!(fits(&[], &peaks, "java", 0, 0, Some(MIB)));
+        assert!(!fits(&[], &peaks, "java", 0, MIB, Some(MIB)));
+        assert!(!fits(
+            &running[..1],
+            &peaks,
+            "java",
+            0,
+            2 * LEAST_JAVA,
+            budget
+        ));
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use super::Gate;
+
+    #[test]
+    fn a_second_large_file_waits_until_the_budget_has_room() {
+        let gate = Gate::new();
+        let entered = AtomicBool::new(false);
+        let first = gate.hold(60, Some(100), || 0);
+        std::thread::scope(|scope| {
+            let second = scope.spawn(|| {
+                let _held = gate.hold(60, Some(100), || 0);
+                entered.store(true, Ordering::SeqCst);
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            assert!(!entered.load(Ordering::SeqCst));
+            drop(first);
+            second.join().unwrap();
+        });
+        assert!(entered.load(Ordering::SeqCst));
+        assert_eq!(gate.held(), 0);
+    }
+
+    #[test]
+    fn a_file_larger_than_the_budget_runs_alone() {
+        let gate = Gate::new();
+        let held = gate.hold(500, Some(100), || 90);
+        assert_eq!(gate.held(), 500);
+        drop(held);
+        assert_eq!(gate.held(), 0);
     }
 }

@@ -182,6 +182,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ariadne"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8454c8a44ce2cb9cc7e7fae67fc6128465b343b92c6631e94beca3c8d1524ea5"
+dependencies = [
+ "unicode-width",
+ "yansi",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -776,6 +786,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake3"
+version = "1.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6"
+dependencies = [
+ "arrayvec",
+ "cc",
+ "cfg-if",
+ "constant_time_eq",
+ "cpufeatures",
+]
+
+[[package]]
+name = "blink-alloc"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e669f146bb8b2327006ed94c69cf78c8ec81c100192564654230a40b4f091d82"
+dependencies = [
+ "allocator-api2",
+ "parking_lot 0.12.5",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1110,6 +1143,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "codespan-reporting"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
+dependencies = [
+ "serde",
+ "termcolor",
+ "unicode-width",
 ]
 
 [[package]]
@@ -3004,6 +3048,143 @@ dependencies = [
 ]
 
 [[package]]
+name = "mago-allocator"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b093604aeabc301eb816f49c9b7232e9c428807ff4751067a5d33c9d039ff740"
+dependencies = [
+ "allocator-api2",
+ "blink-alloc",
+ "hashbrown 0.17.2",
+]
+
+[[package]]
+name = "mago-database"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de82ad9cc3c81b83ce9a2304f6a19b94d6b1a87b45e9b2f72cf3efe8001be9ff"
+dependencies = [
+ "foldhash 0.2.0",
+ "glob",
+ "globset",
+ "ignore",
+ "memchr",
+ "notify",
+ "rayon",
+ "tracing",
+ "walkdir",
+]
+
+[[package]]
+name = "mago-formatter"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d923f051b9eb74b21e08dbf2e6a1ec44f6d7555d8fa4f7f4dec6025d2fa523d"
+dependencies = [
+ "foldhash 0.2.0",
+ "mago-allocator",
+ "mago-database",
+ "mago-formatter-core",
+ "mago-php-version",
+ "mago-span",
+ "mago-syntax",
+ "memchr",
+ "schemars",
+ "serde",
+]
+
+[[package]]
+name = "mago-formatter-core"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50477fd18def5949ac502959836b2e3c76e4930d17be4b06dabbb838d995ef3e"
+dependencies = [
+ "mago-allocator",
+ "memchr",
+ "schemars",
+ "serde",
+ "unicode-width",
+]
+
+[[package]]
+name = "mago-php-version"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04bfaf4732baa7cab18c944a29486a661797bb3bd6c0ef9905f8e5d0f885fdbe"
+dependencies = [
+ "schemars",
+ "serde",
+]
+
+[[package]]
+name = "mago-reporting"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3be2ae1d301def9317173f19545ef105b3522f8b7d5bb32c5504cf1211c02399"
+dependencies = [
+ "ariadne",
+ "blake3",
+ "codespan-reporting",
+ "foldhash 0.2.0",
+ "itoa",
+ "mago-database",
+ "mago-span",
+ "mago-text-edit",
+ "memchr",
+ "rayon",
+ "regex",
+ "schemars",
+ "strum 0.28.0",
+ "termcolor",
+ "tracing",
+]
+
+[[package]]
+name = "mago-span"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ebd7d22a6dae65fb07956c11e0f2dc37734d248204d25b4384a9e09f6a64bfb"
+dependencies = [
+ "mago-database",
+]
+
+[[package]]
+name = "mago-syntax"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3582f8ee32015096a6fa93d1ebba009e1d5122fea8ffdfff3998b5505a57682f"
+dependencies = [
+ "mago-allocator",
+ "mago-database",
+ "mago-php-version",
+ "mago-reporting",
+ "mago-span",
+ "mago-syntax-core",
+ "memchr",
+ "ordered-float",
+ "paste",
+ "strum 0.28.0",
+]
+
+[[package]]
+name = "mago-syntax-core"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d5f248a0788b946fd801093faf027f86a3c0174c74c3a3271b88f2b9f314b2c"
+dependencies = [
+ "mago-allocator",
+ "mago-database",
+ "mago-span",
+ "memchr",
+]
+
+[[package]]
+name = "mago-text-edit"
+version = "1.66.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "078e5fa040951a0bce40baa3aeff89eaccedacd956ff08d903c4844764ba61c5"
+
+[[package]]
 name = "markdown"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3367,6 +3548,16 @@ name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+[[package]]
+name = "ordered-float"
+version = "5.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab"
+dependencies = [
+ "num-traits",
+ "rand 0.8.8",
+]
 
 [[package]]
 name = "ordermap"
@@ -4500,6 +4691,7 @@ dependencies = [
  "biome_json_formatter",
  "biome_json_parser",
  "biome_languages",
+ "blake3",
  "bpaf",
  "camino",
  "clap",
@@ -4529,6 +4721,13 @@ dependencies = [
  "lscolors",
  "lsp-server",
  "lsp-types",
+ "mago-allocator",
+ "mago-database",
+ "mago-formatter",
+ "mago-php-version",
+ "mago-span",
+ "mago-syntax",
+ "mago-syntax-core",
  "markdown",
  "memchr",
  "mimalloc",
@@ -4551,6 +4750,7 @@ dependencies = [
  "proptest",
  "quick-xml",
  "rasp-cfamily",
+ "rasp-dart",
  "rasp-go",
  "rasp-grep",
  "rasp-infra",
@@ -4617,6 +4817,19 @@ dependencies = [
  "win32job",
  "winapi-util",
  "zip",
+]
+
+[[package]]
+name = "rasp-dart"
+version = "0.1.6"
+dependencies = [
+ "dunce",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "tempfile",
+ "url",
 ]
 
 [[package]]

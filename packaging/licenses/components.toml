@@ -19,6 +19,24 @@ paths = ["crates/rasp-go"]
 files = ["crates/rasp-go/LICENSE-BSD-3-Clause", "crates/rasp-go/PATENTS"]
 
 [[component]]
+name = "dart_style"
+url = "https://github.com/dart-lang/dart_style"
+version = "3.1.14"
+commit = "5a9534fad9ff2faba89596a70323d2b1f1bcf163"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-dart"]
+files = [
+  "crates/rasp-dart/LICENSE-dart",
+  "crates/rasp-dart/tests/cases/LICENSE",
+]
+
+[[component]]
+name = "Rule lists of published Dart lint packages"
+url = "https://pub.dev"
+license = "BSD-3-Clause AND MIT AND Apache-2.0"
+files = ["crates/rasp-dart/LICENSE-lint-sets"]
+
+[[component]]
 name = "protocompile"
 url = "https://github.com/bufbuild/protocompile"
 version = "v0.14.2-0.20261126171244-e0dc630fbef2"
@@ -320,6 +338,26 @@ files = [
   "packaging/licenses/spelling-data.txt",
   "packaging/licenses/CC-BY-SA-3.0.txt",
 ]
+
+[[component]]
+name = "mago"
+url = "https://github.com/carthage-software/mago"
+version = "1.66.3"
+commit = "022001f1602c17c78972b5346422b4772cda8638"
+license = "MIT"
+stands_for = [
+  "mago-allocator",
+  "mago-database",
+  "mago-formatter",
+  "mago-formatter-core",
+  "mago-php-version",
+  "mago-reporting",
+  "mago-span",
+  "mago-syntax",
+  "mago-syntax-core",
+  "mago-text-edit",
+]
+files = ["packaging/licenses/mago.txt"]
 
 [[component]]
 name = "misspell spelling data"

@@ -7,7 +7,8 @@ use std::sync::{Mutex, PoisonError};
 use crate::engine::Problem;
 
 const MIB: u64 = 1024 * 1024;
-const MAX_MIB: u64 = 10;
+pub(crate) const MAX_MIB: u64 = 10;
+const OVER_THE_LIMIT: &str = "is over the 10 MiB limit";
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static ANY: AtomicBool = AtomicBool::new(false);
@@ -362,12 +363,13 @@ pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
 pub(crate) fn too_large(path: &Path, len: u64) -> bool {
     let large = len > MAX_BYTES;
     if large {
-        report(
-            path,
-            &format!("{} MiB is over the {MAX_MIB} MiB limit", len.div_ceil(MIB)),
-        );
+        report(path, &format!("{} MiB {OVER_THE_LIMIT}", len.div_ceil(MIB)));
     }
     large
+}
+
+pub(crate) fn is_over_the_limit(reason: &str) -> bool {
+    reason.ends_with(OVER_THE_LIMIT)
 }
 
 fn reason(error: &ignore::Error) -> String {

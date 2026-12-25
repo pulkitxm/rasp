@@ -28,7 +28,7 @@ use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
 use crate::skipped::Skipped;
 use crate::spell;
-use crate::strict;
+use crate::strict::{self, Gate};
 use crate::style::{Style, plural, thousands};
 use crate::survey::{Follow, Languages, Survey, Surveys, Trail};
 use crate::tools;
@@ -850,7 +850,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         _ => scope.config.check.strict,
     };
     let strict = strict::requested(args.strict, configured);
-    let unchecked = strict::conclude(&outcome.skipped, strict, args.quiet)?;
+    let unchecked = strict::conclude(&outcome.skipped, Gate::of(strict, false), args.quiet)?;
     if unchecked || !outcome.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
@@ -970,7 +970,8 @@ impl Setup {
 
     fn refuses(&self, skipped: &[Skipped]) -> Result<bool> {
         let strict = strict::requested(self.extras.strict, self.config.lint.strict);
-        strict::conclude(skipped, strict, self.flag("-q") || self.flag("--quiet"))
+        let gate = Gate::of(strict, false);
+        strict::conclude(skipped, gate, self.flag("-q") || self.flag("--quiet"))
     }
 
     fn forgiven(&self, code: u8) -> u8 {
@@ -2052,7 +2053,7 @@ impl External {
             if named {
                 writeln!(err, "rasp: {said}")?;
             } else {
-                writeln!(err, "rasp: {}: {said}", linter.tool())?;
+                writeln!(err, "rasp: {}: {said}", linter.runner())?;
             }
         }
         if !self.failures.is_empty() {
@@ -2869,7 +2870,8 @@ fn web_code(
 
 fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Result<bool> {
     let strict = strict::requested(flags.strict, prepared.config.fmt.strict);
-    strict::conclude(&report.skipped, strict, flags.level() < LogLevel::Error)
+    let gate = Gate::of(strict, flags.dry());
+    strict::conclude(&report.skipped, gate, flags.level() < LogLevel::Error)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3075,7 +3077,7 @@ fn format_stdin(
     strict: bool,
 ) -> Result<u8> {
     let level = flags.level();
-    let strict = strict::requested(flags.strict, strict);
+    let gate = Gate::of(strict::requested(flags.strict, strict), flags.dry());
     let quiet = level < LogLevel::Error;
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
@@ -3089,11 +3091,10 @@ fn format_stdin(
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;
         }
-        if ignored || engine::skip_by_name(&rel) {
+        if ignored || engine::skip_by_name(&rel) || fmt::left_out(root, &rel, resolver) {
             return Ok(0);
         }
-        let is_unchecked = flags.dry();
-        let (needed, label) = if is_unchecked {
+        let (needed, label) = if flags.dry() {
             (LogLevel::Error, "error")
         } else {
             (LogLevel::Warn, "warning")
@@ -3105,8 +3106,8 @@ fn format_stdin(
                 fmt::left_unformatted(&path.display().to_string(), reason)
             )?;
         }
-        let fails = strict::conclude(&[Skipped::new(&rel, reason)], strict, quiet)?;
-        return Ok(if fails || is_unchecked { 2 } else { 0 });
+        let fails = strict::conclude(&[Skipped::new(&rel, reason)], gate, quiet)?;
+        return Ok(if fails { 2 } else { 0 });
     }
     let text = String::from_utf8(bytes)?;
     let mut skipped = crate::skipped::reported(root);
@@ -3179,7 +3180,7 @@ fn format_stdin(
         out.write_all(formatted.as_bytes())?;
     }
     drop(out);
-    if strict::conclude(&skipped, strict, quiet)? {
+    if strict::conclude(&skipped, gate, quiet)? {
         return Ok(2);
     }
     Ok(u8::from(flags.dry() && differs))

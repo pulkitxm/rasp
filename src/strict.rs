@@ -19,7 +19,24 @@ fn environment() -> bool {
         .is_ok_and(|value| !matches!(value.trim(), "" | "0" | "false" | "no" | "off"))
 }
 
-pub(crate) fn conclude(skipped: &[Skipped], strict: bool, quiet: bool) -> Result<bool> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gate {
+    Open,
+    Check,
+    Strict,
+}
+
+impl Gate {
+    pub(crate) const fn of(strict: bool, checks: bool) -> Self {
+        match (strict, checks) {
+            (true, _) => Self::Strict,
+            (false, true) => Self::Check,
+            (false, false) => Self::Open,
+        }
+    }
+}
+
+pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<bool> {
     if skipped.is_empty() {
         return Ok(false);
     }
@@ -32,12 +49,17 @@ pub(crate) fn conclude(skipped: &[Skipped], strict: bool, quiet: bool) -> Result
         .filter(|file| !file.by_design)
         .cloned()
         .collect();
-    let fails = strict && !unexpected.is_empty();
+    let fails = gate != Gate::Open && !unexpected.is_empty();
     if fails && !quiet {
         let mut err = std::io::stderr().lock();
         writeln!(
             err,
-            "rasp: strict mode: {} not checked: {}",
+            "rasp: {}{} not checked: {}",
+            if gate == Gate::Strict {
+                "strict mode: "
+            } else {
+                ""
+            },
             count_were(unexpected.len()),
             crate::skipped::by_reason(&unexpected)
         )?;
@@ -108,9 +130,10 @@ mod tests {
             Skipped::new("Cargo.lock", "lock file"),
             Skipped::by_design("a.js", "is listed in an ignore file"),
         ];
-        assert!(!conclude(&design, true, true).unwrap_or(true));
+        assert!(!conclude(&design, Gate::Strict, true).unwrap_or(true));
         let other = [Skipped::new("a.sql", "is not SQL that sqruff can parse")];
-        assert!(conclude(&other, true, true).unwrap_or(false));
-        assert!(!conclude(&other, false, true).unwrap_or(true));
+        assert!(conclude(&other, Gate::Strict, true).unwrap_or(false));
+        assert!(conclude(&other, Gate::Check, true).unwrap_or(false));
+        assert!(!conclude(&other, Gate::Open, true).unwrap_or(true));
     }
 }

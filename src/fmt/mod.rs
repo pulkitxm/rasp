@@ -40,6 +40,7 @@ mod yaml_quotes;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -752,7 +753,7 @@ impl FileOutcome {
 
 pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
     let Ok(text) = std::str::from_utf8(bytes) else {
-        return Some("could not be read as UTF-8 text");
+        return NOT_TEXT.first().copied();
     };
     let kind = Kind::detect(rel)?;
     if engine::is_binary(bytes) {
@@ -852,7 +853,7 @@ pub(crate) fn format_file(
             },
         };
         let settled = stable::settle(text, &printer.format)
-            .map(|settled| left_for_template(kind, text, &settings.options, settled))?;
+            .map(|settled| left_for_template(kind, text, &settings.options, settled, kept.get()))?;
         match kept.get() {
             Kept::Part => {
                 resolver.keep(UNPARSED);
@@ -928,7 +929,7 @@ fn settle_external(
         Err(settled) => return Ok(settled),
     };
     let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);
-    match caches.lookup_text(tool, rel, text) {
+    match caches.lookup_text(tool, path, rel, text) {
         external_cache::Cached::Known(settled) => Ok(settled),
         external_cache::Cached::Miss(pending) => {
             let settled = stable::resume(text, first, format)?;
@@ -936,6 +937,80 @@ fn settle_external(
             Ok(settled)
         }
     }
+}
+
+const NOT_TEXT: [&str; 3] = [
+    "could not be read as UTF-8 text",
+    "contains a NUL byte",
+    "names another encoding than UTF-8",
+];
+
+fn is_unread(reason: &str) -> bool {
+    NOT_TEXT.contains(&reason) || crate::skipped::is_over_the_limit(reason)
+}
+
+fn is_video(rel: &str, bytes: &[u8]) -> bool {
+    let synced = |starts: [usize; 3]| starts.iter().all(|&at| bytes.get(at) == Some(&0x47));
+    matches!(extension(rel).as_str(), "ts" | "mts")
+        && (synced([0, 188, 376]) || synced([4, 196, 388]))
+}
+
+fn head(path: &Path) -> Vec<u8> {
+    let mut head = Vec::new();
+    let _read = std::fs::File::open(path).and_then(|file| file.take(4096).read_to_end(&mut head));
+    head
+}
+
+const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
+    use crate::tools::Formatter;
+    const BROKEN: &str = ")))    (((\n";
+    let untidy = match tool {
+        Formatter::Shfmt => "echo    probe\n",
+        Formatter::Gofmt => "package    probe\n",
+        Formatter::SwiftFormat | Formatter::Ktlint => "val    probe    =    1\n",
+        Formatter::Dart | Formatter::GoogleJavaFormat => "class    Probe    {}\n",
+        Formatter::Terraform => "probe    =    1\n",
+        Formatter::Rustfmt => "fn    probe()    {}\n",
+        Formatter::ClangFormat => "int    probe    ;\n",
+        Formatter::Buf => "syntax    =    \"proto3\"    ;\n",
+        #[cfg(feature = "php")]
+        Formatter::Mago => {
+            return Some(["<?php\n$probe    =    1    ;\n", "<?php\n)))    (((\n"]);
+        }
+        Formatter::Rubocop => return None,
+        #[cfg(feature = "sql")]
+        Formatter::Sqruff => return None,
+    };
+    Some([untidy, BROKEN])
+}
+
+pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
+    let path = root.join(rel);
+    let Some(kind) = Kind::detect(rel).filter(|kind| kind.native()) else {
+        return true;
+    };
+    let head = head(&path);
+    if engine::skip_by_name(rel)
+        || is_video(rel, &head)
+        || is_xml(&path, &String::from_utf8_lossy(&head))
+    {
+        return true;
+    }
+    let Kind::External(tool) = kind else {
+        return resolver
+            .resolve(&path, kind.group())
+            .is_ok_and(|settings| settings.skip);
+    };
+    if tool == crate::tools::Formatter::Rubocop {
+        return crate::tools::ruby_leaves_out(&path);
+    }
+    let config = resolver.external();
+    probes(tool).is_some_and(|probes| {
+        probes.into_iter().all(|probe| {
+            crate::tools::format(tool, &path, probe, config)
+                .is_ok_and(|formatted| formatted == probe)
+        })
+    })
 }
 
 pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
@@ -962,6 +1037,11 @@ impl Report {
     }
 }
 
+fn is_small_enough(path: &Path) -> bool {
+    crate::python::is_python(path)
+        || !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     selected: Vec<PathBuf>,
@@ -985,11 +1065,7 @@ pub(crate) fn run(
             }
             !ignored
         })
-        .filter(|path| {
-            crate::python::is_python(path)
-                || !std::fs::metadata(path)
-                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
-        })
+        .filter(|path| is_small_enough(path))
         .collect();
     let scoped = crate::tools::in_scope(request.root, selected, true, None)?;
     let mut files = Vec::with_capacity(scoped.len());
@@ -1020,6 +1096,7 @@ pub(crate) fn run(
     let (files, batched) = split_batched(files);
     fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
+    let (php, files) = split_php(files);
     let results = result_cache(request.root, view);
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
@@ -1045,6 +1122,20 @@ pub(crate) fn run(
                     }
                     uncached(resolver, view, path, rel, *kind)
                 })
+                .chain(
+                    php_batches(&php)
+                        .into_par_iter()
+                        .with_max_len(1)
+                        .flat_map_iter(|batch| {
+                            progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
+                            match batch.first() {
+                                Some((_, _, Kind::External(tool))) => {
+                                    format_batch(*tool, batch, view, &caches, resolver.external())
+                                }
+                                _ => Vec::new(),
+                            }
+                        }),
+                )
                 .collect()
         });
         let batched: Outcomes = handles
@@ -1067,6 +1158,11 @@ pub(crate) fn run(
     report.skipped = skipped;
     report.failed = unhandled;
     report.gather(request.root, outcomes.into_iter().chain(batched_outcomes));
+    report
+        .skipped
+        .par_iter_mut()
+        .filter(|file| !file.by_design && is_unread(&file.reason))
+        .for_each(|file| file.by_design = left_out(request.root, &file.path, resolver));
     report.close(request.root, mode.saves);
     report.duration = started.elapsed();
     Ok(report)
@@ -1348,7 +1444,7 @@ fn native(
         },
     };
     let settled = stable::settle(text, &printer.format)
-        .map(|settled| left_for_template(kind, text, options, settled));
+        .map(|settled| left_for_template(kind, text, options, settled, kept.get()));
     match settled {
         Ok(Settled::Clean) if kept.get() == Kept::Page => {
             FileOutcome::Skipped(Skipped::new(rel, TEMPLATE))
@@ -1370,7 +1466,16 @@ fn native(
     }
 }
 
-fn left_for_template(kind: Kind, text: &str, options: &Options, settled: Settled) -> Settled {
+fn left_for_template(
+    kind: Kind,
+    text: &str,
+    options: &Options,
+    settled: Settled,
+    kept: Kept,
+) -> Settled {
+    if kept == Kept::Page && matches!(settled, Settled::Becomes { .. }) {
+        return Settled::Left(TEMPLATE.to_owned());
+    }
     if matches!(settled, Settled::Clean) && leaves_template(kind, text, options) {
         return Settled::Left("is completed by ERB".to_owned());
     }
@@ -1515,6 +1620,38 @@ fn result_cache(root: &Path, mode: &Mode) -> Option<crate::cache::ResultCache> {
 }
 
 type Files = Vec<(PathBuf, String, Kind)>;
+
+const PHP_BATCH_BYTES: u64 = 1024 * 1024;
+
+fn split_php(files: Files) -> (Files, Files) {
+    #[cfg(feature = "php")]
+    return files
+        .into_iter()
+        .partition(|(_, _, kind)| *kind == Kind::External(crate::tools::Formatter::Mago));
+    #[cfg(not(feature = "php"))]
+    (Vec::new(), files)
+}
+
+fn php_batches(files: &[(PathBuf, String, Kind)]) -> Vec<&[(PathBuf, String, Kind)]> {
+    let most = files.len().div_ceil(worker_threads() * 4).clamp(4, 64);
+    let mut batches = Vec::new();
+    let mut rest = files;
+    while !rest.is_empty() {
+        let mut bytes = 0;
+        let fits = rest
+            .iter()
+            .take(most)
+            .take_while(|(path, ..)| {
+                bytes += std::fs::metadata(path).map_or(0, |meta| meta.len());
+                bytes <= PHP_BATCH_BYTES
+            })
+            .count();
+        let (batch, later) = rest.split_at(fits.max(1));
+        batches.push(batch);
+        rest = later;
+    }
+    batches
+}
 
 fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
     let mut rest = files;

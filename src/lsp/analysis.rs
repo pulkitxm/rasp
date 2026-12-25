@@ -11,7 +11,7 @@ use super::pool::{Ended, Output};
 use super::text::{Breaks, Encoding, MARK, Places, Text};
 use super::worker::{Kind, State, Trailer};
 use crate::diagnostic::{Diagnostic, Fix, Severity};
-use crate::engine::ToolFailure;
+use crate::engine::{Problem, ToolFailure};
 
 pub(super) const UNCHECKED: &str = "rasp/unchecked";
 
@@ -175,19 +175,29 @@ impl Analysis {
                 ));
             }
         };
+        let is_missing = |failure: &&ToolFailure| {
+            matches!(failure.problem, Problem::NotInstalled | Problem::Missing)
+        };
+        let missing: Vec<String> = document
+            .failed
+            .iter()
+            .filter(is_missing)
+            .map(|failure| failure.message.clone())
+            .collect();
         let mut reasons: Vec<String> = document
             .failed
             .iter()
+            .filter(|failure| !is_missing(failure))
             .map(|failure| failure.message.clone())
             .collect();
         if let Some(refused) = trailer.refused {
             if !refused.is_empty() {
                 reasons.push(refused);
             }
-            if reasons.is_empty() {
+            if reasons.is_empty() && missing.is_empty() {
                 reasons.extend(said(stderr, "rasp: "));
             }
-            if reasons.is_empty() {
+            if reasons.is_empty() && missing.is_empty() {
                 reasons.push(stderr.trim().to_owned());
             }
         }
@@ -196,6 +206,7 @@ impl Analysis {
         let mut found: Vec<Found> = reasons
             .into_iter()
             .map(|reason| (reason, true))
+            .chain(missing.into_iter().map(|reason| (reason, false)))
             .chain(
                 trailer
                     .unchecked

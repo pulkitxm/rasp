@@ -133,9 +133,9 @@ const overview: string[][] = [
   ],
   [
     "Dart",
-    "dart format",
+    "built-in, as dart format 3.14",
     "dart analyze",
-    "your SDK",
+    "compiled in, linting with your SDK",
     "`analysis_options.yaml`",
     "`dart/unused_import`",
   ],
@@ -175,7 +175,7 @@ const overview: string[][] = [
     "PHP",
     "mago 1.66.3",
     "mago 1.66.3",
-    "managed",
+    "formatter compiled in, linter managed",
     "`mago.toml`",
     "`mago/strict-types`",
   ],
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, typos and ports of prettier-plugin-svelte and gofmt. Nothing is installed and nothing runs as a separate process.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, the Dart formatter, mago's formatter, typos and ports of prettier-plugin-svelte and gofmt. Nothing is installed, and no other program runs. PHP is formatted in a second copy of rasp.",
           ],
           [
             "Managed",
@@ -386,7 +386,8 @@ const sections: Section[] = [
   {
     title: "Dart and Flutter",
     blocks: [
-      "With the Dart SDK on `PATH`, or `RASP_DART`, `rasp fmt` formats `.dart` files as `dart format` does. `rasp lint` runs `dart analyze` in every package (a folder with `pubspec.yaml`) that holds a linted file, honors `analysis_options.yaml`, and reports findings as `dart/<code>`, also those in `pubspec.yaml` and `analysis_options.yaml`. When `analysis_options.yaml` includes the rules of a package and `dart pub get` has not run, rasp checks without those rules and one warning says so. `rasp lint --fix` applies the fixes of `dart fix` to the linted files and never changes `pubspec.yaml`. A package with dependencies needs `dart pub get` or `flutter pub get` first, and rasp says so when it is missing. Without the SDK, both name it as missing and exit `2`.",
+      "`rasp fmt` formats `.dart` files as `dart format` from Dart 3.14 does, without a Dart SDK. It reads the language version of each package from `.dart_tool/package_config.json`. Before `dart pub get` or `flutter pub get` has written that file, it takes the lowest version the SDK constraint in `pubspec.yaml` allows. `page_width` and `trailing_commas` come from `analysis_options.yaml`, and a `// dart format width=100` comment above the code sets the width of one file. As in Dart, `// dart format off` and `// dart format on` work from language version 3.7 on and are ordinary comments in older packages. When an `include` in `analysis_options.yaml` cannot be found, as in a fresh clone, rasp keeps the settings of the file itself and names the include once.",
+      "`rasp lint` uses the Dart SDK on `PATH`, or `RASP_DART`. It runs `dart analyze` in every package (a folder with `pubspec.yaml`) that holds a linted file, honors `analysis_options.yaml`, and reports findings as `dart/<code>`, also those in `pubspec.yaml` and `analysis_options.yaml`. When `analysis_options.yaml` includes the rules of a package and `dart pub get` has not run, rasp checks without those rules and one warning says so. `rasp lint --fix` applies the fixes of `dart fix` to the linted files and never changes `pubspec.yaml`. A package with dependencies needs `dart pub get` or `flutter pub get` first, and rasp says so when it is missing. Without an SDK, rasp checks the rules that need only the syntax of a file itself, with the same names, lines and columns, names it as missing and exits `2`, because the other rules did not run. `--fix` then fixes 60 of them, which are [in this list](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-dart/PARITY.md#fixes), and the other ones are only reported.",
     ],
   },
   {
@@ -438,7 +439,7 @@ const sections: Section[] = [
       "`rasp fmt` formats `.proto` files itself, with the output of `buf format` 1.76.0 and without buf. A file with a syntax error is left as it is and reported with its line and column, also where `buf format` would delete code from it, and a file that `buf format` changes again on a second run gets the settled result at once. `rasp lint` checks the module that holds each file with the rules of `buf lint` 1.76.0, built into rasp, honoring `buf.yaml`, with findings named `buf/<rule>`. rasp never downloads modules from the Buf registry: names from a dependency that is not in the workspace are treated as unknown, and rasp says so in a warning. A file that does not compile hides no findings of the files beside it: only the files that import it are not checked, and rasp names them. Links are followed once, and folders that `.gitignore` leaves out are read only for imports. For plugins and policies in `buf.yaml` rasp runs the buf in `RASP_BUF` or on `PATH`. Without buf the run fails with exit `2`, unless `skip_plugins = true` under `[lint.protobuf]` accepts that they do not run.",
       "Formatting and linting of Terraform and Protocol Buffers files stop at `[limits] timeout`, and rasp names the file that took too long.",
       "Without a `buf.yaml`, the module is the folder that the package and the imports of the file start from, such as `src/main/proto` in a Maven or Gradle project. An import that is not in that folder, because the build takes it from a dependency, gives a warning instead of errors.",
-      "`.php` files go through mago 1.66.3. `rasp fmt` matches `mago fmt`, `rasp lint` reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual.",
+      "`.php` files go through mago 1.66.3. `rasp fmt` matches `mago fmt` and is compiled into rasp, so it needs no download. `rasp lint` runs the managed mago binary and reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual; `rasp fmt` does not check its `[linter]`, `[analyzer]`, `[guard]`, `[twig]` and `extension-hosts` settings, and it formats the files named `.php` whatever `extensions` in `[source]` says.",
       "With RuboCop installed, on `PATH` or as `RASP_RUBOCOP`, `rasp fmt` applies RuboCop's layout corrections only, `rasp lint` reports offenses as `rubocop/<Department>/<Cop>`, and `rasp lint --fix` runs RuboCop's safe autocorrect. `.rubocop.yml` applies unchanged. `rasp fmt` runs RuboCop for a file in the nearest folder above it that has a RuboCop config, and `rasp lint` in the nearest one that has a config and a `Gemfile`, or else in the project root, so that an `Exclude` of a shared or plugin config counts from there, as it does when you run `rubocop` in that folder. The search stops at the folder holding `.git` and before your home folder. A file with no config above it is formatted from its own folder. Without RuboCop, both name it as missing and exit `2`.",
     ],
   },
@@ -472,10 +473,10 @@ const sections: Section[] = [
   <h1>Languages</h1>
   <p class="lead">
     rasp formats and lints more than twenty languages from one binary. Web
-    languages, Python and SQL run on engines compiled into rasp. Other languages
-    run through their official tool at a pinned version, so{" "}
-    <code>rasp fmt</code> and <code>rasp lint</code> give the same result as
-    that tool, reported in rasp's own output.
+    languages, Python and SQL run on engines compiled into rasp, and so does the
+    PHP formatter. Other languages run through their official tool at a pinned
+    version, so <code>rasp fmt</code> and <code>rasp lint</code> give the same
+    result as that tool, reported in rasp's own output.
   </p>
   <h2 id="overview">Overview</h2>
   <div class="engines">

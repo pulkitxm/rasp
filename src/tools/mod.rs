@@ -6,7 +6,6 @@ pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
 pub(crate) mod dart;
-mod dart_copies;
 mod dart_fix;
 mod docker;
 pub(crate) mod golang;
@@ -24,6 +23,10 @@ mod mirror;
 pub(crate) mod missing;
 mod needed;
 pub(crate) mod php;
+#[cfg(feature = "php")]
+pub(crate) mod php_format;
+#[cfg(feature = "php")]
+mod php_meaning;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod relative;
@@ -86,6 +89,7 @@ pub(crate) enum Formatter {
     ClangFormat,
     GoogleJavaFormat,
     Buf,
+    #[cfg(feature = "php")]
     Mago,
     Rubocop,
     #[cfg(feature = "sql")]
@@ -188,6 +192,13 @@ impl Linter {
 
     fn main_family(self, config: &Config) -> &'static str {
         self.families(config).first().copied().unwrap_or_default()
+    }
+
+    pub(crate) fn runner(self) -> &'static str {
+        match self {
+            Self::Dart if !dart::available() => "rasp",
+            _ => self.tool(),
+        }
     }
 }
 
@@ -357,6 +368,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if proto::is_proto(name) {
         return Some(Formatter::Buf);
     }
+    #[cfg(feature = "php")]
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
@@ -366,7 +378,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if rust::is_rust(name) && rust::can_format() {
         return Some(Formatter::Rustfmt);
     }
-    if dart::is_dart(name) && dart::available() {
+    if dart::is_dart(name) {
         return Some(Formatter::Dart);
     }
     if kotlin::is_kotlin(name) && kotlin::available() {
@@ -379,6 +391,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
+    let text = text.trim_start_matches('\u{feff}');
     if formatted.trim().is_empty() && !text.trim().is_empty() {
         bail!("the formatter printed nothing, so the file was left as it is");
     }
@@ -412,9 +425,6 @@ pub(crate) fn format(
     text: &str,
     config: &FmtConfig,
 ) -> Result<String> {
-    if formatter == Formatter::Mago && text.is_empty() {
-        return Ok(String::new());
-    }
     if docker::is_image(path, text) {
         return Ok(text.to_owned());
     }
@@ -429,7 +439,8 @@ pub(crate) fn format(
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(text),
-        Formatter::Mago => php::format(path, text),
+        #[cfg(feature = "php")]
+        Formatter::Mago => php_format::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
@@ -504,13 +515,11 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 8] = [
+pub(crate) const BATCHED: [Formatter; 6] = [
     Formatter::Shfmt,
-    Formatter::Mago,
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
-    Formatter::Dart,
     Formatter::Rustfmt,
     Formatter::SwiftFormat,
 ];
@@ -528,11 +537,11 @@ pub(crate) fn format_all(
     };
     let output = match formatter {
         Formatter::Shfmt => shell::format_all(files, &config.shell),
-        Formatter::Mago => unsettled(php::format_all(files)?),
+        #[cfg(feature = "php")]
+        Formatter::Mago => unsettled(php_format::format_all(files)?),
         Formatter::Ktlint => unsettled(kotlin::format_all(files)?),
         Formatter::GoogleJavaFormat => unsettled(java::format_all(files, &config.java)?),
         Formatter::Rubocop => ruby::format_all(files),
-        Formatter::Dart => unsettled(dart::format_all(files)),
         Formatter::Rustfmt => unsettled(rust_format::format_all(files)),
         Formatter::SwiftFormat => unsettled(swift::format_all(files)?),
         _ => files
@@ -661,6 +670,10 @@ pub(crate) fn in_scope(
     } else {
         Ok(files)
     }
+}
+
+pub(crate) fn ruby_leaves_out(path: &Path) -> bool {
+    ruby::leaves_out(path)
 }
 
 #[cfg(not(feature = "sql"))]
@@ -911,7 +924,7 @@ fn collect(
                 linter,
                 anyhow::anyhow!(
                     "{} panicked: {}",
-                    linter.tool(),
+                    linter.runner(),
                     panic_message(panic.as_ref())
                 ),
             )),
@@ -983,7 +996,10 @@ fn take_unusable(root: &Path, linter: Linter, files: &mut Vec<PathBuf>) -> Vec<S
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rust::take_notes().into_iter().chain(infra::take_notes())
+    rust::take_notes()
+        .into_iter()
+        .chain(dart::take_notes())
+        .chain(infra::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -1173,7 +1189,7 @@ fn run_linter(
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => return kotlin::lint(root, files),
-        Linter::Dart => dart::lint(root, files),
+        Linter::Dart => return dart::lint(root, files),
         Linter::Clippy => return rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => return php::lint(root, files),
@@ -1226,7 +1242,6 @@ fn linter_tools(
 pub(crate) const fn formatter_tool(formatter: Formatter) -> Option<&'static managed::Tool> {
     match formatter {
         Formatter::Shfmt => Some(&shell::SHFMT),
-        Formatter::Mago => Some(&php::MAGO),
         _ => None,
     }
 }
@@ -1351,7 +1366,7 @@ fn add_unfixed(unfixed: Vec<EngineFailure>, failures: &mut Vec<EngineFailure>) {
             error
         } else {
             anyhow::Error::new(FixFailure {
-                tool: linter.tool(),
+                tool: linter.runner(),
                 reason: format!("{error:#}"),
             })
         };
@@ -1468,13 +1483,14 @@ pub(crate) fn lint(
     outcome.duration = started.elapsed();
     outcome.failed = failures
         .iter()
-        .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
+        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
         .collect();
     if outcome.skipped.iter().any(Skipped::waits) {
         crate::skipped::tell_that_it_waits();
     }
     warnings.extend(unchecked);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
+    warnings.extend(dart::take_notes());
     warnings.extend(jobs_warning);
     warnings.extend(infra::take_notes());
     Ok((outcome, failures, warnings))
@@ -1554,7 +1570,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ),
     ("swift", "swift-format from your Swift toolchain"),
     ("kotlin", "your Java to run ktlint"),
-    ("dart", "dart format and dart analyze from your Dart SDK"),
+    ("dart", "dart analyze from your Dart SDK"),
     ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),
@@ -1723,7 +1739,7 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
             writeln!(out, "{name}: turned off in your config")?;
             continue;
         }
-        let is_program_off = *name == "go" && is_off(config, &plan, None, linter);
+        let is_program_off = matches!(*name, "dart" | "go") && is_off(config, &plan, None, linter);
         match missing::for_ecosystem(name).filter(|_| !is_program_off) {
             Some(needed) => writeln!(
                 out,

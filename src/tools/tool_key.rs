@@ -188,16 +188,26 @@ impl Key {
                 if reject(&candidate, &bytes) {
                     return None;
                 }
-                self.parts.push(format!(
-                    "{}={:x}",
-                    candidate.display(),
-                    XxHash3_128::oneshot(&bytes)
-                ));
+                let digest = manifest_value(&candidate, &bytes).map_or_else(
+                    || XxHash3_128::oneshot(&bytes),
+                    |value| XxHash3_128::oneshot(value.as_bytes()),
+                );
+                self.parts
+                    .push(format!("{}={digest:x}", candidate.display()));
             }
         }
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))
     }
+}
+
+fn manifest_value(path: &Path, bytes: &[u8]) -> Option<String> {
+    if path.file_name()? != "Cargo.toml" {
+        return None;
+    }
+    toml::from_str::<toml::Table>(std::str::from_utf8(bytes).ok()?)
+        .ok()
+        .map(|manifest| format!("{manifest:?}"))
 }
 
 pub(crate) fn stamp(path: &Path) -> Option<String> {

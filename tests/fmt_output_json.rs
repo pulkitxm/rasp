@@ -170,23 +170,20 @@ fn dunce_root(path: &Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn check_json_warns_about_a_skipped_file_on_stderr() {
+fn check_json_fails_for_a_file_it_could_not_read() {
     let dir = project(&[("app.ts", "const a = {b:1,\n  c:2}\n")]);
     std::fs::write(dir.path().join("latin.ts"), b"const a = '\xe9'\n").unwrap();
-    let warning = "warning: latin.ts could not be read as UTF-8 text, so it was left unformatted";
-    for (format, quiet, shown) in [
-        ("json", false, 1),
-        ("json-lines", false, 1),
-        ("json", true, 0),
-    ] {
+    let failure =
+        "error: latin.ts: the file could not be read as UTF-8 text, so it was not checked";
+    for (format, quiet) in [("json", false), ("json-lines", false), ("json", true)] {
         let mut args = vec!["--check", "--output-format", format];
         if quiet {
             args.push("--quiet");
         }
         let output = fmt(dir.path(), &args);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{stderr}");
-        assert_eq!(stderr.matches(warning).count(), shown, "{format}: {stderr}");
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert_eq!(stderr.matches(failure).count(), 1, "{format}: {stderr}");
         let stdout = String::from_utf8_lossy(&output.stdout);
         let (problems, skipped): (Vec<Value>, Vec<Value>) = if format == "json" {
             let whole: Value = serde_json::from_str(&stdout).unwrap();

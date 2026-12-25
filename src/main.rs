@@ -3,6 +3,7 @@
         feature = "python",
         feature = "js",
         feature = "markup",
+        feature = "php",
         feature = "spell",
         feature = "sql"
     )),
@@ -90,8 +91,19 @@ fn main() -> ExitCode {
     }
     footer::start();
     let mut args = std::env::args_os();
-    if args.nth(1).is_some_and(|command| command == "grep") {
+    let command = args.nth(1);
+    if command.as_ref().is_some_and(|command| command == "grep") {
         return cli::grep(args.collect());
+    }
+    #[cfg(feature = "php")]
+    if command.is_some_and(|command| command == tools::php_format::CHILD) {
+        return match tools::php_format::serve() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));
+                ExitCode::from(2)
+            }
+        };
     }
     if cfg!(windows) {
         enter_real_folder();

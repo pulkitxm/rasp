@@ -236,6 +236,13 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
 }
 
+pub(crate) fn leaves_out(path: &Path) -> bool {
+    matches!(
+        answers(&[(path, "")], true).as_slice(),
+        [Answer::LeftOut(true)]
+    )
+}
+
 const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
 
 fn syntax_error(error: &str) -> anyhow::Error {
@@ -440,6 +447,8 @@ enum Answer {
     Settled(String),
     TimedOut(bool),
     Broken(String),
+    Overspent(bool),
+    LeftOut(bool),
     Refused { config: PathBuf, reason: String },
 }
 
@@ -452,8 +461,11 @@ fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
             results.par_extend(rest.par_iter().map(|(path, text)| format(path, text)));
             break;
         }
-        let died =
-            answers.len() < rest.len() && !matches!(answers.last(), Some(Answer::TimedOut(_)));
+        let died = answers.len() < rest.len()
+            && !matches!(
+                answers.last(),
+                Some(Answer::TimedOut(_) | Answer::Overspent(_))
+            );
         results.par_extend(
             answers
                 .into_par_iter()
@@ -465,8 +477,9 @@ fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
                         settled: true,
                         passes: 1,
                     }),
-                    Answer::Text(None) => format(path, text),
-                    Answer::TimedOut(_) => Err(timed_out()),
+                    Answer::Text(None) | Answer::LeftOut(_) => format(path, text),
+                    Answer::TimedOut(_) => Err(stopped(crate::child::Limits::timed_out)),
+                    Answer::Overspent(_) => Err(stopped(crate::child::Limits::overspent)),
                     Answer::Broken(error) => Err(syntax_error(&error)),
                     Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
                 }),
@@ -478,9 +491,9 @@ fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
     results
 }
 
-fn timed_out() -> anyhow::Error {
+fn stopped(reason: fn(crate::child::Limits, &Path) -> anyhow::Error) -> anyhow::Error {
     let program = rubocop().map_or_else(|| Path::new("rubocop"), PathBuf::as_path);
-    crate::child::Limits::per_file(1).timed_out(program)
+    reason(crate::child::Limits::per_file(1), program)
 }
 
 fn refusal(config: PathBuf, reason: String) -> ConfigError {
@@ -523,9 +536,13 @@ fn failure(root: &Path, output: &Output) -> String {
 }
 
 fn together(files: &[Source<'_>]) -> Vec<Answer> {
+    answers(files, false)
+}
+
+fn answers(files: &[Source<'_>], only_asks: bool) -> Vec<Answer> {
     let answers = || {
         let dir = tempfile::tempdir().ok()?;
-        ask(files, dir.path())?;
+        ask(files, only_asks, dir.path())?;
         std::fs::read_to_string(dir.path().join("answers")).ok()
     };
     answers()
@@ -535,7 +552,7 @@ fn together(files: &[Source<'_>]) -> Vec<Answer> {
         .collect()
 }
 
-fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
+fn ask(files: &[Source<'_>], only_asks: bool, dir: &Path) -> Option<()> {
     let (first, _) = files.first()?;
     let sources: Vec<(&str, &str, &str, String)> = files
         .iter()
@@ -545,7 +562,8 @@ fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
         })
         .collect::<Option<_>>()?;
     let seconds = crate::child::Limits::per_file(1).seconds();
-    let request = serde_json::json!({ "seconds": seconds, "files": sources }).to_string();
+    let request =
+        serde_json::json!({ "seconds": seconds, "files": sources, "asks": only_asks }).to_string();
     let driver = dir.join("batch.rb");
     std::fs::write(&driver, DRIVER).ok()?;
     let args = [
