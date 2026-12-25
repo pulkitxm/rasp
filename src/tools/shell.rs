@@ -292,7 +292,8 @@ fn format_together(
                     },
                     |place| {
                         let told = format!("{}:{place}", path.display());
-                        Err(anyhow!("{}", super::message::message(&told)))
+                        let error = anyhow!("{}", super::message::message(&told));
+                        Err(with_bash_advice(path, text, options, true, error))
                     },
                 )
             });
@@ -350,15 +351,24 @@ fn with_a_first_line_for_bash(text: &str) -> Option<String> {
 }
 
 fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
-    let result = shfmt(path, text, options, apply_ignore);
-    if let Err(error) = &result
-        && is_syntax_error(path, error)
+    shfmt(path, text, options, apply_ignore)
+        .map_err(|error| with_bash_advice(path, text, options, apply_ignore, error))
+}
+
+fn with_bash_advice(
+    path: &Path,
+    text: &str,
+    options: &ShellFormat,
+    apply_ignore: bool,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    if is_syntax_error(path, &error)
         && let Some(bash) = with_a_first_line_for_bash(text)
         && shfmt(path, &bash, options, apply_ignore).is_ok()
     {
-        bail!("{error}; {BASH_ADVICE}");
+        return anyhow!("{error}; {BASH_ADVICE}");
     }
-    result
+    error
 }
 
 fn shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {

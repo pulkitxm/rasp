@@ -557,3 +557,38 @@ fn a_bash_script_that_asks_for_sh_fails_and_says_what_to_change() {
         assert!(!shown.contains("start the script with"), "{shown}");
     }
 }
+
+#[test]
+fn every_bash_script_that_asks_for_sh_in_one_run_says_what_to_change() {
+    if official("RASP_PARITY_SHFMT", "shfmt").is_none() {
+        return;
+    }
+    let dir = project();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("my scripts")).unwrap();
+    let posix = "#!/bin/sh\n\n[[ -n $A ]] && echo   \u{e9}\n";
+    let broken = "#!/bin/sh\nif true; then\n";
+    for (rel, text) in [
+        ("one.sh", posix),
+        ("my scripts/two.sh", posix),
+        ("broken.sh", broken),
+        ("good.sh", "#!/bin/sh\necho   a\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let output = rasp(root, &["fmt", "."]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        shown
+            .matches("start the script with #!/usr/bin/env bash")
+            .count(),
+        2,
+        "{shown}"
+    );
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("one.sh"), posix);
+    assert_eq!(read("my scripts/two.sh"), posix);
+    assert_eq!(read("broken.sh"), broken);
+    assert_eq!(read("good.sh"), "#!/bin/sh\necho a\n");
+}
