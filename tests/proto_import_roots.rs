@@ -1111,3 +1111,27 @@ fn an_unknown_import_behind_another_file_is_named() {
         assert!(notes.iter().any(|note| note == expected), "{notes:?}");
     }
 }
+
+#[test]
+fn a_wrong_import_of_an_ignored_file_fails_the_file_that_needs_it() {
+    let (_dir, root) = project(&[
+        (".gitignore", "gen/\n"),
+        (
+            "proto/a/v1/a.proto",
+            &part("a.v1", &["gen/v1/h.proto"], "message A { gen.v1.H h = 1; }"),
+        ),
+        (
+            "proto/gen/v1/h.proto",
+            &part("gen.v1", &["v1/x.proto"], "message H { Nope n = 1; }"),
+        ),
+        ("other/xx/v1/x.proto", &proto("xx.v1", "message X {}")),
+    ]);
+    for target in [".", "proto/a/v1/a.proto"] {
+        let (code, _, failed) = lint(&root, &[target]);
+        assert_eq!(code, Some(2), "{target}");
+        assert!(
+            matches!(&failed[..], [failed] if failed.contains("proto/a/v1/a.proto") && failed.contains("cannot find `Nope`")),
+            "{failed:?}"
+        );
+    }
+}

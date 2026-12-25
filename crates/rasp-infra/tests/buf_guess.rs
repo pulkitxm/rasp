@@ -707,3 +707,22 @@ fn chains_of_files_with_options_are_checked_in_reasonable_time() {
     assert_eq!(report.unresolved.len(), count + 1);
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
+
+#[test]
+fn an_extension_of_an_unknown_message_with_another_name_is_a_mismatch() {
+    let config = "version: v2\ndeps:\n  - buf.build/some/where\n";
+    let option = "import \"google/protobuf/descriptor.proto\";\nimport \"far/date.proto\";\nmessage Rule { optional int32 a = 1; extensions 100 to 200; }\nextend google.protobuf.MessageOptions { optional Rule rule = 50001; }\nextend far.Date { optional string e = 100; }";
+    let user = "import \"a/v1/o.proto\";\nmessage A { option (rule) = {[a.v1.e]: \"v\"}; }";
+    let files = [
+        ("buf.yaml", config.to_owned()),
+        ("a/v1/a.proto", proto("a.v1", user)),
+        ("a/v1/o.proto", proto("a.v1", option)),
+    ];
+    let memory: Memory = files
+        .iter()
+        .map(|(path, text)| (*path, text.as_str()))
+        .collect();
+    let expected = ["a/v1/a.proto:4 mismatched types"];
+    assert_eq!(errors(&lint(&memory, ".").unwrap()), expected);
+    assert_eq!(errors(&guessed_texts(&files[1..], ".", true)), expected);
+}

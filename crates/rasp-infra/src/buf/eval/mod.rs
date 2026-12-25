@@ -13,7 +13,7 @@ pub(super) use facts::{Aim, Facts, Life};
 
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind};
 use super::option::{OptionUse, Place};
-use super::unit::{Edition, Unit};
+use super::unit::{Edition, Unit, canonical};
 use super::verify::is_set;
 use crate::limit;
 use crate::proto::tree::{Expr, PathComponent};
@@ -226,6 +226,22 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             self.unknown.insert(member.unit);
         }
         is_unknown
+    }
+
+    fn may_extend(&self, member: Symbol, ty: Symbol) -> bool {
+        let unit = self.program.units.get(member.unit);
+        let extend = unit.and_then(|unit| {
+            let extend = unit.members.get(member.at)?.extend?;
+            Some(canonical(
+                unit.tokens(),
+                unit.extends.get(extend)?.def.name?,
+            ))
+        });
+        extend.is_some_and(|name| {
+            let name = name.trim_start_matches('.');
+            let before = self.program.full_name(ty).strip_suffix(name);
+            before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
+        })
     }
 
     fn root(&mut self, place: Place) -> Option<Symbol> {

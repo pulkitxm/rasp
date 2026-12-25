@@ -2,7 +2,7 @@
 Finds the imports that rasp guessed and that can be the reason of an error.
 */
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque, hash_map};
 
 use super::compile::{Clashes, Error, import_key, import_line};
 use super::eval::Evaluated;
@@ -77,13 +77,14 @@ impl<'b, 'a> Blame<'b, 'a> {
         }
     }
 
-    fn seen_by(&self, at: usize) -> BTreeSet<usize> {
-        let owned = |at: usize| self.owned.get(&at).into_iter().flatten().copied();
-        let mut found: BTreeSet<usize> = owned(at).collect();
-        for next in self.needs.get(at).into_iter().flatten() {
+    fn seen_by(&self, units: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let owned = |at: &usize| self.owned.get(at).into_iter().flatten().copied();
+        let mut found: BTreeSet<usize> = units.iter().flat_map(owned).collect();
+        let needs = units.iter().filter_map(|at| self.needs.get(*at));
+        for next in needs.flatten().collect::<BTreeSet<_>>() {
             let (mut through, _) = self.program.public_imports(*next);
             through.insert(*next);
-            found.extend(through.into_iter().flat_map(owned).filter(|loan| {
+            found.extend(through.iter().flat_map(owned).filter(|loan| {
                 let loan = self.loans.get(*loan);
                 loan.is_some_and(|(_, loan)| loan.is_public)
             }));
@@ -96,25 +97,19 @@ impl<'b, 'a> Blame<'b, 'a> {
         for at in holding(&self.users, units) {
             found.extend(self.into.get(&at).into_iter().flatten());
         }
-        for at in units {
-            found.extend(self.seen_by(*at));
-        }
+        found.extend(self.seen_by(units));
         found
     }
 
     pub(super) fn doubtful(&self, links: &[Option<Linked<'_>>]) -> BTreeSet<usize> {
-        let mut found = BTreeSet::new();
         if self.loans.is_empty() {
-            return found;
+            return BTreeSet::new();
         }
-        for (at, linked) in links.iter().enumerate() {
-            if linked
-                .as_ref()
-                .is_some_and(|linked| linked.has_unknown_name)
-            {
-                found.extend(self.seen_by(at));
-            }
-        }
+        let doubting = links.iter().enumerate().filter(|(_, linked)| {
+            let linked = linked.as_ref();
+            linked.is_some_and(|linked| linked.has_unknown_name)
+        });
+        let mut found = self.seen_by(&doubting.map(|(at, _)| at).collect());
         found.retain(|index| {
             let loan = self.loans.get(*index);
             loan.is_some_and(|(owner, loan)| {
@@ -195,6 +190,34 @@ pub(super) struct Unknowns<'u, 'a> {
 }
 
 impl Unknowns<'_, '_> {
+    fn misfits<'o>(&self, open: &'o Open) -> HashMap<usize, &'o Unresolved> {
+        let mut found: HashMap<usize, &Unresolved> = HashMap::new();
+        let mut waiting = VecDeque::new();
+        for (at, (open, parsed)) in open.iter().zip(self.parsed).enumerate() {
+            let mut open = open.iter().map(|(_, open)| open);
+            let is_ignored = parsed.slot.is_hidden && !parsed.slot.is_borrowed;
+            if is_ignored
+                && let Some(open) = open.find(|open| matches!(open.reason, Reason::Misfit { .. }))
+            {
+                found.insert(at, open);
+                waiting.push_back((at, open));
+            }
+        }
+        if found.is_empty() {
+            return found;
+        }
+        let users = users(self.needs);
+        while let Some((at, open)) = waiting.pop_front() {
+            for user in users.get(at).into_iter().flatten() {
+                if let hash_map::Entry::Vacant(place) = found.entry(*user) {
+                    place.insert(open);
+                    waiting.push_back((*user, open));
+                }
+            }
+        }
+        found
+    }
+
     fn unknown_public<'o>(&self, open: &'o Open, start: usize) -> Option<&'o Unresolved> {
         let [holder, index] = self.program.public_imports(start).1?;
         let mut found = open.get(holder)?.iter();
@@ -241,6 +264,7 @@ impl Unknowns<'_, '_> {
             return output;
         }
         let hiding = self.hiding(&open);
+        let misfits = self.misfits(&open);
         let mut public: HashMap<usize, Option<&Unresolved>> = HashMap::new();
         let units = self.program.units.iter().zip(&self.program.targets);
         let units = units.zip(self.parsed).enumerate();
@@ -265,7 +289,8 @@ impl Unknowns<'_, '_> {
                     .or_insert_with(|| self.unknown_public(&open, *target));
                 let in_options = in_options.iter().filter(|(at, _)| at == target);
                 let in_options = in_options.map(|(_, behind)| *behind);
-                for behind in public.iter().copied().chain(in_options) {
+                let behind = public.or_else(|| misfits.get(target).copied());
+                for behind in behind.into_iter().chain(in_options) {
                     output.push(Unresolved {
                         path: parsed.slot.external.clone(),
                         line: import_line(unit, import),
