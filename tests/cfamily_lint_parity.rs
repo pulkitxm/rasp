@@ -1244,21 +1244,13 @@ fn a_cpp_reading_that_stops_is_reported_and_tried_again() {
 }
 
 #[cfg(unix)]
-#[test]
-fn a_second_reading_that_stops_leaves_the_header_unchecked() {
-    let Some(tidy) = official() else {
-        return;
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("project");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("main.cpp"), "int main() { return 0; }\n").unwrap();
-    let flag = dir.path().join("stop");
-    let wrapper = dir.path().join("clang-tidy");
+fn crashing_on(dir: &Path, tidy: &Path, cases: &str) -> (PathBuf, PathBuf) {
+    let flag = dir.join("stop");
+    let wrapper = dir.join("clang-tidy");
     std::fs::write(
         &wrapper,
         format!(
-            "#!/bin/sh\nif [ -f '{}' ]; then\n  case \"$*\" in\n    *cpp.h*c++-header*) stop=1 ;;\n    *c++-header*) ;;\n    *c.h*) stop=1 ;;\n  esac\n  if [ -n \"$stop\" ]; then\n    '{}' \"$@\" > /dev/null\n    echo 'Stack dump:' >&2\n    exit 9\n  fi\nfi\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nif [ -f '{}' ]; then\n  case \"$*\" in\n{cases}  esac\n  if [ -n \"$stop\" ]; then\n    '{}' \"$@\" > /dev/null\n    echo 'Stack dump:' >&2\n    exit 9\n  fi\nfi\nexec '{}' \"$@\"\n",
             flag.display(),
             tidy.display(),
             tidy.display()
@@ -1270,35 +1262,156 @@ fn a_second_reading_that_stops_leaves_the_header_unchecked() {
         std::os::unix::fs::PermissionsExt::from_mode(0o755),
     )
     .unwrap();
-    for (rel, text) in [
-        ("cpp.h", "constexpr int size = 1;\n"),
+    (wrapper, flag)
+}
+
+#[cfg(unix)]
+fn is_unchecked_while_it_stops(root: &Path, wrapper: &Path, flag: &Path, rel: &str, errors: usize) {
+    std::fs::write(flag, "").unwrap();
+    for _ in 0..2 {
+        let stopped = lint_json(root, wrapper, true);
+        assert_eq!(stopped["summary"]["complete"], false, "{stopped}");
+        let failed = stopped["failed"].as_array().unwrap();
+        assert!(
+            failed
+                .iter()
+                .any(|item| item["message"].as_str().unwrap().contains(rel)),
+            "{rel}: {stopped}"
+        );
+    }
+    std::fs::remove_file(flag).unwrap();
+    let value = lint_json(root, wrapper, true);
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(compile_errors(&value).len(), errors, "{value}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_reading_that_stops_leaves_the_header_unchecked() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("main.cpp"), "int main() { return 0; }\n").unwrap();
+    let (wrapper, flag) = crashing_on(
+        dir.path(),
+        &tidy,
+        "    *cpp.h*c++-header*) stop=1 ;;\n    *c++-header*) ;;\n    *c.h*) stop=1 ;;\n",
+    );
+    for (rel, text, errors) in [
+        ("cpp.h", "constexpr int size = 1;\n", 0),
         (
             "c.h",
             "#include <stdlib.h>\nextern \"C\" int start(int argc);\nMissing broken(void);\n",
+            1,
         ),
     ] {
         std::fs::write(root.join(rel), text).unwrap();
-        std::fs::write(&flag, "").unwrap();
-        for _ in 0..2 {
-            let stopped = lint_json(&root, &wrapper, true);
-            assert_eq!(stopped["summary"]["complete"], false, "{stopped}");
-            let failed = stopped["failed"].as_array().unwrap();
-            assert_eq!(failed.len(), 1, "{stopped}");
-            assert!(
-                failed[0]["message"].as_str().unwrap().contains(rel),
-                "{stopped}"
-            );
-        }
-        std::fs::remove_file(&flag).unwrap();
-        let value = lint_json(&root, &wrapper, true);
-        assert_eq!(value["summary"]["complete"], true, "{value}");
-        assert_eq!(
-            compile_errors(&value).len(),
-            usize::from(rel == "c.h"),
-            "{value}"
-        );
+        is_unchecked_while_it_stops(&root, &wrapper, &flag, rel, errors);
         std::fs::remove_file(root.join(rel)).unwrap();
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_header_is_unchecked_while_the_source_that_includes_it_stops() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    for (rel, text) in [
+        ("part.h", "#ifndef READY\n#error need READY\n#endif\n"),
+        ("user.c", "#define READY\n#include \"part.h\"\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let (wrapper, flag) = crashing_on(dir.path(), &tidy, "    *user.c*) stop=1 ;;\n");
+    is_unchecked_while_it_stops(&root, &wrapper, &flag, "part.h", 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_header_beside_a_database_is_unchecked_while_its_cpp_reading_stops() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    for (rel, text) in [
+        ("size.h", "constexpr int size = 1;\n"),
+        ("size.c", "int size_of(void) { return 1; }\n"),
+        ("main.cpp", "int main() { return 0; }\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let commands: Vec<serde_json::Value> = [("size.c", "clang"), ("main.cpp", "clang++")]
+        .into_iter()
+        .map(|(rel, compiler)| {
+            serde_json::json!({
+                "directory": root.to_string_lossy(),
+                "file": rel,
+                "arguments": [compiler, "-c", rel],
+            })
+        })
+        .collect();
+    std::fs::write(
+        root.join("compile_commands.json"),
+        serde_json::to_string(&commands).unwrap(),
+    )
+    .unwrap();
+    let (wrapper, flag) = crashing_on(dir.path(), &tidy, "    *size.h*c++-header*) stop=1 ;;\n");
+    is_unchecked_while_it_stops(&root, &wrapper, &flag, "size.h", 0);
+}
+
+#[test]
+fn a_header_that_cpp_includes_keeps_an_error_that_only_cpp_has() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "table.h",
+            "#pragma once\n#ifdef USE_STL\n#include <vector>\n#endif\nstatic const unsigned char table[] = {300, 1};\n",
+        ),
+        ("main.cpp", "int main() { return 0; }\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let narrowing = ("table.h", 5, "clang-tidy/clang-diagnostic-c++11-narrowing");
+    let is_reported = || {
+        [true, true, false].map(|cached| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+            _ = command.args(["lint", "--output-format", "json"]);
+            if !cached {
+                _ = command.arg("--no-cache");
+            }
+            let output = command
+                .arg("table.h")
+                .current_dir(&root)
+                .env("RASP_CLANG_TIDY", &tidy)
+                .env("RASP_CACHE_DIR", root.join(".rasp-test-cache"))
+                .env_remove("RASP_NO_CACHE")
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            found_lines(&value).contains(&narrowing)
+        })
+    };
+    assert_eq!(is_reported(), [false; 3]);
+    std::fs::write(
+        root.join("main.cpp"),
+        "#include \"table.h\"\nint main() { return table[0]; }\n",
+    )
+    .unwrap();
+    assert_eq!(is_reported(), [true; 3]);
 }
 
 #[test]

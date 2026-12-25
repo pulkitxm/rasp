@@ -929,7 +929,10 @@ impl Tidy<'_> {
         run.cpp = run.cpp.or(alone.cpp);
         run.includers = run.includers.or_else(|| alone.includers.take());
         let consulted = alone.consulted();
-        Ok(run.after(consulted))
+        let stopped = alone
+            .failure
+            .filter(|_| run.failure.is_none() && (alone.partial || alone.error.is_none()));
+        Ok(run.after(consulted).left_open(stopped.as_deref()))
     }
 
     fn has_the_same_includes(&self, rel: &str, cached: &Cached) -> bool {
@@ -994,7 +997,15 @@ impl Tidy<'_> {
                 return self.read_in_a_source(own, rel, flags).map(Run::or_first);
             }
         }
-        let may_be_c = first_as_cpp && own.errors_only_in_cpp() > 0 && is_all_seen_by_c(&path);
+        let includers = (first_as_cpp && own.errors_only_in_cpp() > 0)
+            .then(|| self.includers.of(self.root, rel));
+        let is_free_of_cpp = |all: &Vec<String>| {
+            all.iter()
+                .filter_map(|source| Path::new(source).extension())
+                .all(|ext| ext == "c" || ext == "h")
+        };
+        let may_be_c = includers.as_ref().is_some_and(is_free_of_cpp) && is_all_seen_by_c(&path);
+        own.includers = own.includers.or_else(|| includers.clone());
         if own.compile_error().is_none() && !may_be_c || own.refusal.is_some() {
             return Ok(own.or_first());
         }
@@ -1015,6 +1026,7 @@ impl Tidy<'_> {
             }
             own = own.after(run.consulted());
             own.cpp = cpp;
+            own.includers = includers;
             if own.reads().is_ok() {
                 return Ok(own.left_open(stopped.as_deref()));
             }
@@ -1107,6 +1119,7 @@ impl Tidy<'_> {
             own.includers = Some(sources.clone());
         }
         let mut tried = None;
+        let mut stopped = None;
         let mut failures = 0;
         for source in &sources {
             let whole = self.whole(source, rel, flags)?;
@@ -1135,6 +1148,7 @@ impl Tidy<'_> {
                     _ = tried.get_or_insert_with(|| (source, "it is left out there".to_owned()));
                 }
                 Err(reason) => {
+                    stopped = stopped.or_else(|| whole.stopped());
                     if failures == 0 {
                         tried = Some((source, reason.to_owned()));
                     }
@@ -1153,9 +1167,9 @@ impl Tidy<'_> {
             return Ok(own);
         }
         if !part {
-            return Ok(own);
+            return Ok(own.left_open(stopped.as_deref()));
         }
-        own.settled = flags == Flags::Alone;
+        own.settled = flags == Flags::Alone && stopped.is_none();
         own.found.clear();
         own.failure = Some(match tried {
             Some((source, reason)) => {
