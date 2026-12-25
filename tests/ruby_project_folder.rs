@@ -32,7 +32,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("a project");
+    let root = dunce::canonicalize(dir.path()).unwrap().join("a project");
     std::fs::create_dir_all(root.join(".git")).unwrap();
     for (rel, text) in files {
         write(&root, rel, text);

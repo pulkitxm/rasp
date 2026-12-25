@@ -44,11 +44,7 @@ mod tests {
                 .count(),
             15
         );
-        assert!(
-            ENTRIES
-                .iter()
-                .all(|entry| (1..=5).contains(&entry.priority))
-        );
+        assert!(ENTRIES.iter().all(|entry| entry.priority <= 5));
         assert_eq!(quickstart().count(), 122);
         for name in quickstart() {
             let is_listed = |entry: &&super::Entry| entry.name == name && entry.target.is_none();

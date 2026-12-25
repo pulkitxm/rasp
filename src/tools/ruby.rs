@@ -555,7 +555,8 @@ fn ask(files: &[Source<'_>], scratch: &Path) -> Option<()> {
             _ = path.to_str()?;
             let dir = folder(path);
             let whole = std::path::absolute(dir).ok()?;
-            Some((name_in(dir, path), *text, whole.to_str()?.to_owned()))
+            let whole = dunce::simplified(&whole).to_str()?.to_owned();
+            Some((name_in(dir, path), *text, whole))
         })
         .collect::<Option<_>>()?;
     let seconds = crate::child::Limits::per_file(1).seconds();
@@ -664,7 +665,7 @@ fn command(scratch: &Path, mode: Mode, args: &[String], dir: &Path) -> Result<Co
         .arg("--require")
         .arg(&script)
         .args(args)
-        .current_dir(dir);
+        .current_dir(dunce::simplified(dir));
     Ok(command)
 }
 
@@ -1070,8 +1071,10 @@ mod tests {
             let written = |is_guarded: bool| {
                 let dir = tempfile::tempdir().unwrap();
                 let scratch = tempfile::tempdir().unwrap();
-                write(dir.path(), "a.rb", ugly);
                 write(dir.path(), ".rubocop", options);
+                for name in ["a.rb", "--require", "--force-exclusion"] {
+                    write(dir.path(), name, ugly);
+                }
                 let args = ["--force-exclusion".to_owned(), "a.rb".to_owned()];
                 let mut command = command(scratch.path(), Mode::Fix, &args, dir.path()).unwrap();
                 if !is_guarded {

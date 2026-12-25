@@ -217,7 +217,7 @@ impl Declared {
 }
 
 fn property(name: &str, value: &Path) -> String {
-    format!("-D{name}={}", value.display())
+    format!("-D{name}={}", dunce::simplified(value).display())
 }
 
 fn with_suppressions(config: &str, suppressions: &Path) -> Option<String> {

@@ -534,7 +534,7 @@ fn checkstyle_rules(
     root: &Path,
     prepared: &Prepared,
 ) -> Result<(checkstyle::project::Config, Vec<Found>), Vec<String>> {
-    let folder = prepared.source.parent().unwrap_or(root);
+    let folder = dunce::simplified(prepared.source.parent().unwrap_or(root));
     let bytes = std::fs::read(&prepared.config).unwrap_or_default();
     let text = checkstyle_compat::decoded(&bytes);
     let value = |name: &str| {
@@ -1092,7 +1092,10 @@ fn run_checkstyle(
         .parent()
         .filter(|_| !is_set && rules.source.is_file())
     {
-        args.push(format!("-Dconfig_loc={}", folder.display()));
+        args.push(format!(
+            "-Dconfig_loc={}",
+            dunce::simplified(folder).display()
+        ));
     }
     args.extend([
         "-jar".to_owned(),
