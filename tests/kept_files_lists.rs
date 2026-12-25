@@ -519,7 +519,8 @@ fn a_name_near_the_digest_of_another_file_does_not_protect_a_file() {
     );
     let numbered = list.replace("config:", "path1:");
     let tool = list.replace("name: jq", "name: blake3");
-    for list in [list, encoded, numbered, tool] {
+    let key = list.replace("tools:", "blake3: 1.5\ntools:");
+    for list in [list, encoded, numbered, tool, key] {
         let dir = repository(&[
             ("a.json", TEXT.as_bytes()),
             ("tool-checksums.yml", list.as_bytes()),
@@ -633,6 +634,31 @@ fn a_list_over_several_lines_names_a_file_in_any_way() {
             "a.json",
             "checksums.yml",
             format!("- path: a.json\n  ripemd160: {}\n", &other[..40]),
+        ),
+        (
+            "my file.json",
+            "checksums.txt",
+            format!("SHA2-256(my file.json)= {hex}\n"),
+        ),
+        (
+            "app/(main)/a.json",
+            "checksums.txt",
+            format!("SHA2-256(app/(main)/a.json)= {hex}\n"),
+        ),
+        (
+            "my file.json",
+            "checksums.txt",
+            format!("sha256:{hex}  my file.json\n"),
+        ),
+        (
+            "my file.json",
+            "checksums.txt",
+            format!("my file.json sha256:{hex}\n"),
+        ),
+        (
+            "my file.json",
+            "checksums.md",
+            format!("| `my file.json` | `{hex}` |\n"),
         ),
     ] {
         let dir = repository(&[(file, TEXT.as_bytes()), (name, list.as_bytes())]);

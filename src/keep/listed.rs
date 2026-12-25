@@ -380,7 +380,7 @@ static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 static FOREIGN: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        "(?:^|[^0-9a-z])(?:blake[23]?[bs]?|b[23](?:sum)?|sha3|ripemd|rmd|whirlpool|streebog|sm3)(?:[-_]?[0-9]+)?[\"']?[ \t]*[:=>]|(?:^|[^0-9a-z])h1:[0-9a-z+/]{43}=|(?:blake|b[23]sum|sha3-|sha3_)[0-9a-z_-]*[-:=(> \t]+[\"']?[0-9a-f]{40}",
+        "(?:^|[^0-9a-z])(?:blake[23]?[bs]?|b[23](?:sum)?|sha3|ripemd|rmd|whirlpool|streebog|sm3)(?:[-_]?[0-9]+)?[\"']?[ \t]*[:=>][ \t]*[\"']?[0-9a-f]{40}|(?:^|[^0-9a-z])h1:[0-9a-z+/]{43}=|(?:blake|b[23]sum|sha3-|sha3_)[0-9a-z_-]*[-:=(> \t]+[\"']?[0-9a-f]{40}",
     )
     .ok()
 });
@@ -758,7 +758,7 @@ fn names_nearby(text: &str) -> HashSet<String> {
     }
     let brackets = |c: char| matches!(c, '<' | '>' | '[' | ']' | '{' | '}');
     let parts = |c: char| parts_names(c) || brackets(c);
-    let is_quote = |c: char| matches!(c, '"' | '\'');
+    let is_quote = |c: char| matches!(c, '"' | '\'' | '`');
     let quotes = |c: char| is_quote(c) || matches!(c, '<' | '>');
     let mut found = HashSet::new();
     let lines = text.lines().map(str::trim);
@@ -774,12 +774,28 @@ fn names_nearby(text: &str) -> HashSet<String> {
         let sides = sides.map(|side| side.trim().trim_matches(is_quote));
         let fields = line.split([',', ';', '|', '\t']);
         let fields = fields.map(|field| field.trim().trim_matches(is_quote));
+        let in_brackets = line
+            .split_once('(')
+            .and_then(|(_, rest)| rest.rsplit_once(')'))
+            .map(|(name, _)| name);
+        let is_digest = |word: &&str| {
+            let digest = word.rsplit([':', '=']).next().unwrap_or(word);
+            digest.len() >= 32 && is_hex(digest)
+        };
+        let digest = line.split_whitespace().find(is_digest);
+        let beside = digest
+            .and_then(|digest| line.split_once(digest))
+            .into_iter()
+            .flat_map(around)
+            .map(str::trim);
         let names = line
             .split(parts)
             .chain(line.split(quotes))
             .chain(line.split('"'))
             .chain(sides)
-            .chain(fields);
+            .chain(fields)
+            .chain(in_brackets)
+            .chain(beside);
         for name in names.filter(|name| !name.is_empty()) {
             if name.contains('\\') {
                 _ = found.insert(name.replace("\\\\", "/").replace('\\', "/"));
