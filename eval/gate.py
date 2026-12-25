@@ -199,12 +199,7 @@ def judge(results, known, planned):
                 expected.append(
                     {**row, **{key: entry[key] for key in WHY if key in entry}}
                 )
-    unfinished = {
-        (row["repo"], row["command"])
-        for row in [*new, *expected]
-        if row["class"] in ("gate error", "no result")
-        or row.get("detail") == UNREADABLE
-    }
+    stopped = unfinished(new), unfinished([*new, *expected])
     gone = [entry for index, entry in enumerate(known) if index not in used]
     for index, failures in used.items():
         if files := read_again(known[index], failures):
@@ -213,25 +208,34 @@ def judge(results, known, planned):
         "repos": len(planned),
         "new": new,
         "known": expected,
-        "gone": [entry for entry in gone if concerns(entry, planned, unfinished)],
+        "gone": [entry for entry in gone if concerns(entry, planned, *stopped)],
         "fewer": [
             {**entry, "found": most[index]}
             for index, entry in enumerate(known)
             if index in used
             and most[index] < entry.get("count", 0)
-            and concerns(entry, planned, unfinished)
+            and concerns(entry, planned, *stopped)
         ],
     }
 
 
-def concerns(entry, planned, unfinished):
+def unfinished(rows):
+    return {
+        (row["repo"], row["command"])
+        for row in rows
+        if row["class"] in ("gate error", "no result")
+        or row.get("detail") == UNREADABLE
+    }
+
+
+def concerns(entry, planned, stopped, ever_stopped):
     commands = ("gate", entry["command"])
-    stopped = {name for name, command in unfinished if command in commands}
     repos = entry.get("repos", [entry.get("repo")])
     if repos == [None]:
-        return not stopped
+        return not any(command in commands for _, command in stopped)
     swept = set(repos) & set(planned)
-    return bool(swept) and not swept & stopped
+    missing = {name for name, command in ever_stopped if command in commands}
+    return bool(swept) and not swept & missing
 
 
 def place(entry):

@@ -736,6 +736,13 @@ fn an_encryption_field_without_a_key_is_no_secret() {
             ),
         ),
         (
+            "certificate.js",
+            format!(
+                "const H = '{start}';\nconst F = '{end}';\nconst I = '{field}';\nconst C = 'MIIDdzCCAl+gAwIBAgIE{}';\n",
+                short_key()
+            ),
+        ),
+        (
             "sum.py",
             format!("# {start}\n# {end}\n# {field}\nself.sum = \"{sum}=\"\n"),
         ),

@@ -82,7 +82,7 @@ static PUBLIC_TEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"|\b(?i:sha512)[-:][A-Za-z0-9+/]{86}(?:==)?(?:[^A-Za-z0-9+/=]|$)",
         "|;base64,[A-Za-z0-9+/=]+",
         "|\\b(?:MIIBIjAN|MIIBojAN|MIICIjAN|MIGfMA0G|MFkwEwYH|MHYwEAYH|MIGbMBAG|MCowBQYD",
-        "|AAAA(?:[BC]3Nz|E2Vj|[GI]nNr))",
+        "|MII[A-Za-z][A-Za-z0-9+/][DTjz]CC[A-D][A-Za-z0-9+/]{2}gAwIBAgI|AAAA(?:[BC]3Nz|E2Vj|[GI]nNr))",
         r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|\r?\n[ \t]*[A-Za-z0-9+/]{16}|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
     ))
     .ok()

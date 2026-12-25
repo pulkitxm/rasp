@@ -91,6 +91,10 @@ fn a_script_that_writes_c_code_is_checked() {
             "#define the folder\nroot=/tmp\nls $root/*.$NAME".to_owned(),
         ),
         (
+            "argument.sh",
+            "try_compile \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n".to_owned(),
+        ),
+        (
             "attached.sh",
             "cat >a.c<<EOF\n#include <stdio.h>\nint a;\nint b;\nint c;\nEOF\ncc a.c -o $NAME\n"
                 .to_owned(),

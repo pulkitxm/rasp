@@ -912,7 +912,9 @@ project. It takes the first reading that succeeds, in this order:
    dialects are left out when a setting or a name shows the dialect. rasp takes the
    first that can read the whole file. When there is no sign at all, this step comes
    before the second. `sparksql` comes before `clickhouse`, which reads
-   most queries of Spark and for which rasp leaves out `CP03` and `CP05`.
+   most queries of Spark and for which rasp leaves out `CP03` and `CP05`. A query of
+   ClickHouse that both can read gets the findings of these rules too, as with 0.1.6,
+   until `dialect` names `clickhouse`.
 
 For a file in the migrations folder of Prisma, the `out` folder of Drizzle or
 directly in a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting and its close
@@ -1065,7 +1067,8 @@ run there, and the warning lists them. AL02, AL09, CV03 and ST08 read one column
 time, so rasp still reports them, without a fix, for each column that holds no such
 part. When a template part before the column can hold the `FROM` of the select, as in
 `SELECT a {{ from }}, t b`, the column may be a table, and rasp leaves it alone. A
-part right behind an operator, as in `SELECT a + {{ b }}, c d`, is read as a value. The
+part right behind an operator, as in `SELECT a + {{ b }}, c d`, is read as a value,
+so a table behind it is taken for a column when the part also holds `FROM`. The
 warning also names a client command that holds
 SQL, as `EXEC` of SQL*Plus does. Template blocks such as `{% if a %}` add no
 indent of their own: LT02 asks for the SQL inside them to start where it would

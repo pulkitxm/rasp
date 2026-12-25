@@ -42,9 +42,8 @@ static HERE_DOCUMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 static OPEN_QUOTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?:^(?:(?:declare|export|local|readonly|typeset)\s+(?:-\w+\s+)*)?[A-Za-z_]\w*\+?=[$(]*",
-        r"|(?:^|[;&|(]\s*)(?:echo|printf)\s",
-        r#"(?:(?:[^"']|"[^"]*"|'[^']*')*[\s=$])?)(?:"[^"]*|'[^']*)$"#,
+        r#"^(?:[^"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')*(?:"(?:[^"\\]|\\.)*\\?|"#,
+        r"(?:^|[\s=$(\[{,;&|])'[^']*)$",
     ))
     .ok()
 });
@@ -101,7 +100,7 @@ pub(super) fn is_shader(text: &str) -> bool {
             line.contains("<<<")
                 || line.contains("<<") && !is_statement(line)
                 || line.ends_with(['\'', '"']) && comment_start(line).is_none()
-                || matches(&OPEN_QUOTE, line)
+                || leaves_a_quote_open(line)
         });
     if is_quoted || has_here_document(text) {
         return false;
@@ -117,6 +116,11 @@ pub(super) fn is_shader(text: &str) -> bool {
     let scripts = others.iter().filter(|line| is_script(line)).count();
     scripts <= statements.len()
         && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
+}
+
+fn leaves_a_quote_open(line: &str) -> bool {
+    let code = line.get(..comment_start(line).unwrap_or(line.len()));
+    code.is_some_and(|code| matches(&OPEN_QUOTE, code))
 }
 
 fn has_here_document(text: &str) -> bool {
@@ -242,6 +246,8 @@ mod tests {
             "#define A 1\nsampler2D s_tex;\n",
             "#include \"a.sh\"\nshared uint counts[4];\n",
             "#define A 1\nin vec3 a_position;\n",
+            "uniform vec4 u_a; // the sun's \"color\n#define A 1\nuniform vec4 u_b;\n",
+            "uniform vec4 u_a; /* don't\n * change the light's size */\n#define A 1\nuniform vec4 u_b;\n",
             "#define A 1\ninvariant gl_Position;\n",
             "#define A 1\ncbuffer Frame\n{\n",
             "#define A 1\nTexture2D<float4> t;\n",
@@ -340,6 +346,11 @@ mod tests {
             "printf '%s\\n' 'int x;\n#define A 1\nint a;\nint b;\nint c;\n'\n",
             "SRC+=\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "SRC=$'int x;\n#define A 1\nint a;\nint b;\nint c;\n'\n",
+            "try_compile \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "try_compile 'int x;\n#define A 1\nint a;\nint b;\nint c;\n'\n",
+            "try_compile \"a \\\"b\\\" c;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "A=1 SRC=\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "local x; SRC=\"int x; // Probe\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "SRC=$(echo \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\")\n",
             "true || echo \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "cc -x c - <<<\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",

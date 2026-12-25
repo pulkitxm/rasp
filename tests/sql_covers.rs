@@ -285,6 +285,7 @@ fn a_column_with_a_template_value_is_not_judged_by_what_stands_in_its_place() {
             !output.contains(&["sqruff/", rule].concat()),
             "{text}{output}"
         );
+        assert!(!output.contains("could not be parsed"), "{text}{output}");
     }
 }
 
