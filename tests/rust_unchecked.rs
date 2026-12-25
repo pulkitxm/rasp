@@ -84,10 +84,6 @@ impl Project {
             stderr,
         }
     }
-
-    fn read(&self, rel: &str) -> String {
-        std::fs::read_to_string(self.root().join(rel)).unwrap()
-    }
 }
 
 impl Report {
@@ -1023,4 +1019,62 @@ fn a_test_module_whose_test_build_never_started_is_named() {
     assert_eq!(report.skipped, [format!("a/src/checks.rs: {NOT_REACHED}")]);
     assert_eq!(report.unchecked(), ["a"], "{:?}", report.failed);
     assert_eq!(report.code, Some(2));
+}
+
+#[test]
+fn an_error_without_a_place_is_told_although_the_test_build_is_fine() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/main.rs", "#![no_std]\n#![no_main]\n"),
+    ]);
+    let report = project.lint(&[]);
+    let [failure] = report.failed.as_slice() else {
+        panic!("{:?}", report.failed);
+    };
+    assert!(failure.contains("panic_handler"), "{failure}");
+    assert_eq!(report.code, Some(2));
+}
+
+#[test]
+fn a_feature_that_no_build_here_asks_for_is_not_waited_for() {
+    let asks = "l = { path = \"../l\", features = [\"x\"] }\n";
+    for (table, script, unchecked, waiting_files) in [
+        ("build-dependencies", "", 0, 0),
+        ("target.'cfg(target_os = \"none\")'.dependencies", "", 0, 0),
+        ("build-dependencies", "fn main() {}\n", 1, 2),
+    ] {
+        let mut files = vec![
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"l\", \"broken\"]\n".to_owned(),
+            ),
+            ("a/Cargo.toml", package("a", &format!("[{table}]\n{asks}"))),
+            ("a/src/lib.rs", String::new()),
+            (
+                "l/Cargo.toml",
+                package(
+                    "l",
+                    "[features]\nx = [\"dep:broken\"]\n[dependencies]\nbroken = { path = \"../broken\", optional = true }\n",
+                ),
+            ),
+            (
+                "l/src/lib.rs",
+                "#[cfg(feature = \"x\")]\npub mod x;\n".to_owned(),
+            ),
+            ("l/src/x.rs", String::new()),
+            ("broken/Cargo.toml", package("broken", "")),
+            ("broken/src/lib.rs", BROKEN.to_owned()),
+        ];
+        if !script.is_empty() {
+            files.push(("a/build.rs", script.to_owned()));
+        }
+        let report = Project::of(&files).lint_paths(&["l"], &[]);
+        let waiting = report
+            .skipped
+            .iter()
+            .filter(|file| file.contains("clippy stopped at an error before"))
+            .count();
+        assert_eq!(waiting, waiting_files, "{table}: {:?}", report.skipped);
+        assert_eq!(report.unchecked().len(), unchecked, "{:?}", report.failed);
+    }
 }
