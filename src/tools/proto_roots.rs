@@ -92,7 +92,7 @@ pub(super) struct Group {
     borrowing: BTreeSet<String>,
     names: Names,
     files: BTreeMap<PathBuf, String>,
-    declared: HashMap<String, PathBuf>,
+    declared: BTreeMap<String, PathBuf>,
 }
 
 impl Group {

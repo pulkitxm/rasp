@@ -621,6 +621,18 @@ pub(super) fn is_left_out(roots: &HashSet<PathBuf>, file: &Path) -> bool {
         && outermost().is_some_and(|package| is_hidden_in(package, file))
 }
 
+fn options_above(root: &Path, files: &[PathBuf]) -> BTreeSet<String> {
+    let folders: BTreeSet<&Path> = files
+        .iter()
+        .flat_map(|file| file.ancestors().skip(1))
+        .filter(|dir| dir.starts_with(root))
+        .collect();
+    folders
+        .into_iter()
+        .map(|dir| crate::engine::relative(root, &dir.join(OPTIONS)))
+        .collect()
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
         return Ok(Linted::default());
@@ -681,15 +693,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .map(|run| run.iter().filter_map(|path| plain.remove(path)).collect())
         .chain(with_plugins.into_iter().map(|target| vec![target]))
         .collect();
-    let folders: BTreeSet<&Path> = files
-        .iter()
-        .flat_map(|file| file.ancestors().skip(1))
-        .filter(|dir| dir.starts_with(root))
-        .collect();
-    let options: BTreeSet<String> = folders
-        .into_iter()
-        .map(|dir| crate::engine::relative(root, &dir.join(OPTIONS)))
-        .collect();
+    let options = options_above(root, &files);
     let analyze = |run: &[Target]| {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
         args.extend(run.iter().map(|target| target.path.display().to_string()));
@@ -725,7 +729,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .filter(|line| seen.insert(*line))
         .filter_map(|line| Some((line.starts_with("ERROR|"), finding(root, line)?)))
         .filter(|(is_error, item)| {
-            wanted.contains(&item.path) || *is_error && options.contains(&item.path)
+            wanted.contains(&item.path)
+                || options.contains(&item.path) && (*is_error || is_uninstalled(root, item))
         })
         .map(|(_, item)| item)
         .collect();
@@ -744,6 +749,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
+fn is_uninstalled(root: &Path, item: &Found) -> bool {
+    item.rule == "dart/include_file_not_found"
+        && item.message.contains("'package:")
+        && !has_packages(&root.join(&item.path))
+}
+
 pub(super) fn uninstalled_rules(
     root: &Path,
     found: &mut Vec<Found>,
@@ -751,9 +762,7 @@ pub(super) fn uninstalled_rules(
 ) -> Option<String> {
     let mut files = BTreeSet::new();
     found.retain(|item| {
-        let uninstalled = item.rule == "dart/include_file_not_found"
-            && item.message.contains("'package:")
-            && !has_packages(&root.join(&item.path));
+        let uninstalled = is_uninstalled(root, item);
         if uninstalled && is_on(&item.path) {
             _ = files.insert(item.path.clone());
         }

@@ -649,7 +649,13 @@ struct Run {
     partial: bool,
     stopped: bool,
     settled: bool,
-    without_cuda: bool,
+    cuda: Cuda,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cuda {
+    Found,
+    Missing,
 }
 
 impl Run {
@@ -669,7 +675,7 @@ impl Run {
             partial: false,
             stopped: false,
             settled: false,
-            without_cuda: false,
+            cuda: Cuda::Found,
         }
     }
 
@@ -1045,7 +1051,7 @@ impl Tidy<'_> {
                 }
             }
         }
-        if own.without_cuda {
+        if own.cuda == Cuda::Missing {
             own.drop_errors();
             own.failure = Some(WITHOUT_CUDA.to_owned());
             own.error = None;
@@ -1393,7 +1399,11 @@ impl Tidy<'_> {
             partial: failure.is_some() && !found.is_empty(),
             stopped: false,
             settled: false,
-            without_cuda: learned.no_cuda,
+            cuda: if learned.no_cuda {
+                Cuda::Missing
+            } else {
+                Cuda::Found
+            },
             failure,
             found,
         }
