@@ -546,6 +546,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                         {
                             return write!(f, soft_line_indent_or_space(&right));
                         }
+                    } else if f.options().operator_position.is_end()
+                        && closes_type_arguments(binary_like_expression, f)
+                    {
+                        write!(f, [space(), binary_like_expression.operator(), space()]);
                     } else {
                         format_operator_and_break(
                             binary_like_expression.operator(),
@@ -684,6 +688,92 @@ fn format_operator_and_break(
             ]
         );
     }
+}
+
+/// Whether TypeScript would read the `>` of `binary` as the end of type arguments, were it the last one on its line:
+/// ```ts
+/// f(
+///   a < b,
+///   c >
+///     d,
+/// );
+/// ```
+/// is `f(a<b, c>` and an unexpected `d`. A `<` in an earlier item of the same list opens them.
+fn closes_type_arguments(binary: BinaryLikeExpression<'_, '_>, f: &JsFormatter<'_, '_>) -> bool {
+    let BinaryLikeExpression::BinaryExpression(binary) = binary else {
+        return false;
+    };
+    // TypeScript reads `> +` and `> -` as operators
+    let right = f.source_text().text_for(&binary.right).as_bytes();
+    if binary.operator != BinaryOperator::GreaterThan
+        || !f.context().source_type().is_typescript()
+        || matches!(right, [sign @ (b'+' | b'-'), next, ..] if sign != next)
+        // No type, and the innermost expression of a chain is the only one to walk up
+        || matches!(
+            binary.left,
+            Expression::BinaryExpression(_) | Expression::LogicalExpression(_)
+        )
+    {
+        return false;
+    }
+
+    // The item of the list that starts with `binary`
+    let start = binary.span.start;
+    let Some(list) = binary.parent().ancestors().find(|node| {
+        node.span().start != start
+            || matches!(node, AstNodes::SequenceExpression(_) | AstNodes::ArrayExpression(_))
+    }) else {
+        return false;
+    };
+    match list {
+        AstNodes::SequenceExpression(sequence) => {
+            opens_type_arguments(&sequence.expressions, start, Some)
+        }
+        AstNodes::ArrayExpression(array) => {
+            opens_type_arguments(&array.elements, start, ArrayExpressionElement::as_expression)
+        }
+        AstNodes::CallExpression(call) => {
+            opens_type_arguments(&call.arguments, start, Argument::as_expression)
+        }
+        AstNodes::NewExpression(new) => {
+            opens_type_arguments(&new.arguments, start, Argument::as_expression)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the closest comparison in the items in front of the one at `start` ends in `a < b`.
+fn opens_type_arguments<'t, 'a: 't, T: GetSpan>(
+    items: &'t [T],
+    start: u32,
+    as_expression: impl Fn(&'t T) -> Option<&'t Expression<'a>>,
+) -> bool {
+    let index = items.partition_point(|item| item.span().start < start);
+    for item in items[..index].iter().rev() {
+        let Some(mut expression) = as_expression(item) else {
+            return false;
+        };
+        let mut is_operand = false;
+        loop {
+            expression = match expression {
+                Expression::BinaryExpression(binary)
+                    if binary.operator == BinaryOperator::LessThan =>
+                {
+                    return true;
+                }
+                Expression::BinaryExpression(binary) => &binary.right,
+                Expression::LogicalExpression(logical) => &logical.right,
+                Expression::ConditionalExpression(conditional) => &conditional.alternate,
+                Expression::AssignmentExpression(assignment) => &assignment.right,
+                _ => break,
+            };
+            is_operand = true;
+        }
+        if is_operand {
+            return false;
+        }
+    }
+    false
 }
 
 /// There are cases where the parent decides to inline the element; in
