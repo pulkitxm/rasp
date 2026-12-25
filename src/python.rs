@@ -301,30 +301,20 @@ fn ruff_sections(python: &toml::Table) -> toml::Table {
     table
 }
 
-const NO_CACHE: &str = "--no-cache";
+const NO_CACHE: &str = "no-cache";
 
 fn matches(
     mode: Mode,
     user_args: &[OsString],
     overrides: &[String],
 ) -> Result<clap::ArgMatches, clap::Error> {
-    let (flags, configs): (Vec<_>, Vec<_>) = overrides.iter().partition(|value| *value == NO_CACHE);
-    let parse = |flags: &[&String]| {
-        let mut command_line: Vec<OsString> = vec!["rasp".into(), mode.subcommand().into()];
-        command_line.extend(flags.iter().map(OsString::from));
-        for value in &configs {
-            command_line.push("--config".into());
-            command_line.push(value.into());
-        }
-        command_line.extend(user_args.iter().cloned());
-        command(mode).try_get_matches_from(command_line)
-    };
-    if !flags.is_empty()
-        && let Ok(uncached) = parse(&flags)
-    {
-        return Ok(uncached);
+    let mut command_line: Vec<OsString> = vec!["rasp".into(), mode.subcommand().into()];
+    for value in overrides.iter().filter(|value| *value != NO_CACHE) {
+        command_line.push("--config".into());
+        command_line.push(value.into());
     }
-    parse(&[])
+    command_line.extend(user_args.iter().cloned());
+    command(mode).try_get_matches_from(command_line)
 }
 
 static CHECK_COMMAND: std::sync::LazyLock<clap::Command> =
@@ -798,7 +788,10 @@ pub(crate) fn parse(
     overrides: &[String],
 ) -> Result<Invocation, clap::Error> {
     let matches = matches(mode, user_args, overrides)?;
-    let args = Args::from_arg_matches(&matches)?;
+    let mut args = Args::from_arg_matches(&matches)?;
+    if overrides.iter().any(|value| value == NO_CACHE) {
+        args = args.without_cache();
+    }
     let sub = matches
         .subcommand_matches(mode.subcommand())
         .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;

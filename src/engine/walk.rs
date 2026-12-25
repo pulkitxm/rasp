@@ -328,7 +328,7 @@ impl Inside<'_> {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    crate::skipped::read_error(dir, &error);
+                    crate::skipped::unless_removed(dir, &error);
                     continue;
                 }
             };
@@ -346,7 +346,7 @@ impl Inside<'_> {
                     hidden: self.walk.rules.hidden && is_hidden(&entry),
                     name,
                 }),
-                Err(error) => crate::skipped::read_error(&entry.path(), &error),
+                Err(error) => crate::skipped::unless_removed(&entry.path(), &error),
             }
         }
         names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));

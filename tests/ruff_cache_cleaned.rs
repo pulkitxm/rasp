@@ -111,6 +111,21 @@ fn a_cache_that_cannot_be_written_loses_no_finding() {
 }
 
 #[test]
+fn a_cache_folder_named_by_the_user_is_used_without_that_of_rasp() {
+    let project = tempfile::tempdir().unwrap();
+    let cache = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    std::fs::write(project.path().join("bad.py"), "import os\n").unwrap();
+    for (folder, args) in [("lint", &["lint"][..]), ("fmt", &["fmt", "--check"])] {
+        let own = ["--cache-dir", folder, "bad.py"];
+        let output = rasp(project.path(), cache.path(), &[args, &own].concat());
+        let lints = i32::from(folder == "lint");
+        assert_eq!(output.status.code(), Some(lints), "{output:?}");
+        assert!(project.path().join(folder).is_dir(), "{output:?}");
+    }
+}
+
+#[test]
 fn a_cache_that_is_no_folder_is_done_without() {
     let project = tempfile::tempdir().unwrap();
     let cache = tempfile::NamedTempFile::new().unwrap();

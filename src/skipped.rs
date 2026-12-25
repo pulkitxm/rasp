@@ -46,6 +46,12 @@ pub(crate) fn was_removed(path: &Path, error: &std::io::Error) -> bool {
     missing(error) && path.symlink_metadata().is_err_and(|error| missing(&error))
 }
 
+pub(crate) fn unless_removed(path: &Path, error: &std::io::Error) {
+    if !was_removed(path, error) {
+        report(path, error);
+    }
+}
+
 pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
     if error.kind() != std::io::ErrorKind::NotFound {
         report(path, error);
@@ -111,26 +117,21 @@ mod tests {
         REPORTED.lock().unwrap().contains(path)
     }
 
-    fn walked_without_the_sibling(at_once: bool) -> (Vec<ignore::Error>, PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
-        let folders = ["one", "two"].map(|name| dir.path().join(name));
+    fn walk_that_removes_what_comes_next(dir: &Path, at_once: bool) -> Vec<ignore::Error> {
+        let folders = ["one", "two"].map(|name| dir.join(name));
         for folder in &folders {
             std::fs::create_dir_all(folder).unwrap();
         }
-        let removed = Mutex::new(PathBuf::new());
         let errors = Mutex::new(Vec::new());
         let visit = |entry: Result<ignore::DirEntry, ignore::Error>| match entry {
             Err(error) => errors.lock().unwrap().push(error),
-            Ok(entry) => {
-                for folder in &folders {
-                    if entry.depth() == 1 && entry.path() != folder {
-                        std::fs::remove_dir(folder).unwrap();
-                        removed.lock().unwrap().clone_from(folder);
-                    }
-                }
-            }
+            Ok(entry) if entry.depth() == 1 => folders
+                .iter()
+                .filter(|folder| *folder != entry.path())
+                .for_each(|folder| std::fs::remove_dir(folder).unwrap()),
+            Ok(_) => {}
         };
-        let mut walk = ignore::WalkBuilder::new(dir.path());
+        let mut walk = ignore::WalkBuilder::new(dir);
         _ = walk.threads(1).sort_by_file_name(Ord::cmp);
         if at_once {
             walk.build_parallel().run(|| {
@@ -142,16 +143,19 @@ mod tests {
         } else {
             walk.build().for_each(visit);
         }
-        (errors.into_inner().unwrap(), removed.into_inner().unwrap())
+        errors.into_inner().unwrap()
     }
 
     #[test]
     fn a_folder_removed_during_a_walk_is_passed_over() {
         for at_once in [false, true] {
-            let (errors, removed) = walked_without_the_sibling(at_once);
+            let dir = tempfile::tempdir().unwrap();
+            let errors = walk_that_removes_what_comes_next(dir.path(), at_once);
             assert_eq!(errors.len(), 1, "{errors:?}");
             errors.iter().for_each(walk_error);
-            assert!(!is_reported(&removed), "{errors:?}");
+            for folder in ["one", "two"] {
+                assert!(!is_reported(&dir.path().join(folder)), "{errors:?}");
+            }
         }
     }
 

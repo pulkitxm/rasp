@@ -116,6 +116,18 @@ pub struct Args {
     pub(crate) global_options: GlobalConfigArgs,
 }
 
+impl Args {
+    #[must_use]
+    pub fn without_cache(mut self) -> Self {
+        match &mut self.command {
+            Command::Check(check) => check.no_cache |= check.cache_dir.is_none(),
+            Command::Format(format) => format.no_cache |= format.cache_dir.is_none(),
+            _ => (),
+        }
+        self
+    }
+}
+
 #[expect(clippy::large_enum_variant)]
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
