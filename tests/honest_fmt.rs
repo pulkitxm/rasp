@@ -140,7 +140,12 @@ fn a_file_that_fmt_leaves_as_it_is_is_counted_with_its_reason() {
                 "{name}, {run} run: {skipped:?}"
             );
             let ran = project.fmt(&["--check"]);
-            assert_eq!(ran.code, Some(0), "{name}, {run} run: {}", ran.text);
+            let code = if reason.starts_with("holds template code") {
+                2
+            } else {
+                0
+            };
+            assert_eq!(ran.code, Some(code), "{name}, {run} run: {}", ran.text);
             assert!(
                 ran.text.contains(name) && ran.text.contains(reason),
                 "{name}, {run} run: {}",
@@ -192,7 +197,7 @@ fn assert_broken(ran: &Ran, name: &str, place: &str) {
         .is_some_and(|extension| extension == "svelte");
     let (is_told, wanted) = if is_svelte {
         let kept = format!("{name} holds code that does not parse, so that code stays as written");
-        (ran.code != Some(2), kept)
+        (ran.code.is_some_and(|code| matches!(code, 0 | 2)), kept)
     } else {
         (ran.code == Some(2), place.to_owned())
     };

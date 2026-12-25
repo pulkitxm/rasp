@@ -504,9 +504,7 @@ fn check_with(
     }
     let clean = diagnostics.inner.is_empty() && diagnostics.recalled.is_empty();
     if let Some(findings) = hooks.findings {
-        if config_arguments.log_level > LogLevel::Silent
-            && printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS)
-        {
+        if printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS) {
             let mut found = findings::collect(&diagnostics, preview);
             found.append(&mut diagnostics.recalled);
             *findings = Some(found);

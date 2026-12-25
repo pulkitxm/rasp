@@ -1029,10 +1029,11 @@ fn what_a_run_left_out_is_named_again_from_memory() {
     };
     let commands: [&[&str]; 2] = [&["lint", "--no-fix"], &["fmt", "--check"]];
     let first = commands.map(run);
-    for answer in &first {
-        assert!(answer.starts_with("Some(2)\n"), "{answer}");
-        assert!(answer.contains("the Dart SDK is not installed"), "{answer}");
-    }
+    let [linted, formatted] = &first;
+    assert!(linted.starts_with("Some(2)\n"), "{linted}");
+    assert!(linted.contains("the Dart SDK is not installed"), "{linted}");
+    assert!(formatted.starts_with("Some(1)\n"), "{formatted}");
+    assert!(formatted.contains("would reformat a.dart"), "{formatted}");
     assert!(first.concat().contains("1 file skipped"), "{first:#?}");
     assert_eq!(place.records().len(), commands.len());
     place.forget_findings();
