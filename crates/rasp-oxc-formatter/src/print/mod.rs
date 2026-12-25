@@ -692,6 +692,21 @@ fn suppressed_left_side<'a, 'b>(
         .find(|left| f.comments().is_span_suppressed(left.span()))
 }
 
+/// Whether `write_called_function` prints the node, with the comments inside its parentheses.
+fn is_called_function(left: &ExpressionLeftSide<'_, '_>) -> bool {
+    matches!(
+        left,
+        ExpressionLeftSide::Expression(expression)
+            if matches!(
+                expression.as_ref(),
+                Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_)
+            ) && matches!(
+                expression.parent(),
+                AstNodes::CallExpression(_) | AstNodes::TaggedTemplateExpression(_)
+            )
+    )
+}
+
 /// Whether the statement starts with a suppressed node that prints with a `(` in front of it,
 /// or whose source text starts with a token that continues the line above.
 fn starts_with_suppressed_hazard<'a>(
@@ -724,8 +739,11 @@ fn write_leading_comments_with_asi_guard<'a>(
         && expression_statement_needs_semicolon(stmt, f, verbatim);
     if needs_semicolon
         && !verbatim
-        && let Some(start) = suppressed_left_side(stmt, f).map(|left| left.span().start)
+        && let Some(left) = suppressed_left_side(stmt, f)
+        && f.comments().is_suppressed(left.span().start)
+        && !is_called_function(&left)
     {
+        let start = left.span().start;
         // The comments in the dropped parentheses go before the `;` too:
         // behind it, they would trail the statement above
         let comments = f.context().comments().comments_before(start);

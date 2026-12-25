@@ -167,6 +167,27 @@ fn an_ignored_expression_with_parentheses_is_no_call_of_the_line_above() {
 }
 
 #[test]
+fn an_ignored_start_of_a_statement_leaves_the_rest_to_the_formatter() {
+    for (source, formatted) in [
+        (
+            "x\n;[ a,b] // prettier-ignore\n  .forEach((x) => { y( ) })\n",
+            "x\n;[ a,b] // prettier-ignore\n  .forEach((x) => {\n    y()\n  })\n",
+        ),
+        (
+            "x\n;(\n  // prettier-ignore\n  function () { return  1 }\n)(  b )\n",
+            "x\n;(\n  // prettier-ignore\n  function () { return  1 }\n)(b)\n",
+        ),
+        (
+            "x\n;(\n  // prettier-ignore\n  ()  => a\n)(  b )\n",
+            "x\n;(\n  // prettier-ignore\n  ()  => a\n)(b)\n",
+        ),
+    ] {
+        assert_eq!(format_without_semicolons("a.js", source), formatted);
+        assert_eq!(format_without_semicolons("a.js", formatted), formatted);
+    }
+}
+
+#[test]
 fn an_ignored_variable_named_let_in_a_loop_head_declares_nothing() {
     for text in [
         "let  [a]",

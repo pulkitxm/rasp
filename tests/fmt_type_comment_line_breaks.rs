@@ -117,15 +117,15 @@ fn a_comment_behind_a_suppressed_arrow_body_is_printed_once() {
     assert_formats(&[
         (
             include_str!("fixtures/fuzz/comment-behind-ignored-arrow-body.ts"),
-            "const f = () =>\n  // prettier-ignore\n  ({a,b} // c\n  );\n",
+            "const f = () =>\n  // prettier-ignore\n  ({a,b}); // c\n",
         ),
         (
             "const f = () => (\n// prettier-ignore\n{a,b} /* c */ // d\n); // e\n",
-            "const f = () =>\n  // prettier-ignore\n  ({a,b} /* c */ // d\n  ); // e\n",
+            "const f = () =>\n  // prettier-ignore\n  ({a,b}); /* c */ // d\n// e\n",
         ),
         (
             "class A { p = () => (\n// prettier-ignore\n{a,b} // c\n); // d\n}\n",
-            "class A {\n  p = () =>\n    // prettier-ignore\n    ({a,b} // c\n    ); // d\n}\n",
+            "class A {\n  p = () =>\n    // prettier-ignore\n    ({a,b}); // c\n  // d\n}\n",
         ),
     ]);
 }
