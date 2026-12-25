@@ -1127,8 +1127,15 @@ pub(crate) struct Cleaned {
 }
 
 fn is_there(path: &Path) -> Result<bool> {
-    match path.try_exists() {
-        Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => Ok(false),
+    match removal::read_patiently(path, || path.try_exists()) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
         found => found.with_context(|| format!("cannot read {}", path.display())),
     }
 }
