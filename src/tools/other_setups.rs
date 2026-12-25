@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -378,29 +377,14 @@ fn may_set_up_scripts(dir: &Path) -> bool {
     })
 }
 
-#[derive(Default)]
-struct ScriptFolders(RefCell<HashMap<PathBuf, bool>>);
-
-impl ScriptFolders {
-    fn config(&self, dir: &Path, find: fn(&Path) -> Option<PathBuf>) -> Option<PathBuf> {
-        let known = self.0.borrow().get(dir).copied();
-        let may_hold = known.unwrap_or_else(|| {
-            let may_hold = may_set_up_scripts(dir);
-            _ = self.0.borrow_mut().insert(dir.to_path_buf(), may_hold);
-            may_hold
-        });
-        may_hold.then(|| find(dir)).flatten()
-    }
-}
-
 struct Nearest<'a> {
     root: &'a Path,
-    config: &'a dyn Fn(&Path) -> Option<PathBuf>,
+    config: fn(&Path) -> Option<PathBuf>,
     known: HashMap<PathBuf, Option<PathBuf>>,
 }
 
 impl<'a> Nearest<'a> {
-    fn new(root: &'a Path, config: &'a dyn Fn(&Path) -> Option<PathBuf>) -> Self {
+    fn new(root: &'a Path, config: fn(&Path) -> Option<PathBuf>) -> Self {
         Self {
             root,
             config,
@@ -475,7 +459,7 @@ pub(crate) fn stylelint_left_unread(root: &Path, targets: &[PathBuf]) -> Option<
         let extension = target.extension().and_then(|ext| ext.to_str());
         target.is_dir() || extension.is_some_and(|ext| STYLES.contains(&ext))
     };
-    let mut stylelint = Nearest::new(root, &|dir| config_in(dir, STYLELINT, "stylelint"));
+    let mut stylelint = Nearest::new(root, |dir| config_in(dir, STYLELINT, "stylelint"));
     let config = folders(targets.iter().filter(|target| holds_styles(target)))
         .iter()
         .find_map(|(folder, _)| stylelint.above(folder))?;
@@ -492,19 +476,26 @@ fn biome_config(dir: &Path) -> Option<PathBuf> {
 
 fn script_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf> {
     let folders = folders(targets);
+    let mut seen = HashSet::new();
+    let may_find_one = folders.iter().any(|(folder, is_target)| {
+        *is_target
+            || folder
+                .ancestors()
+                .take_while(|dir| dir.starts_with(root) && seen.insert(*dir))
+                .any(may_set_up_scripts)
+    });
+    if !may_find_one {
+        return BTreeSet::new();
+    }
     if folders
         .iter()
         .any(|(folder, is_target)| *is_target && oxlint_config(folder).is_some())
     {
         return BTreeSet::new();
     }
-    let scripts = ScriptFolders::default();
-    let oxlint_config = |dir: &Path| scripts.config(dir, oxlint_config);
-    let eslint_config = |dir: &Path| scripts.config(dir, eslint_config);
-    let biome_config = |dir: &Path| scripts.config(dir, biome_config);
-    let mut oxlint = Nearest::new(root, &oxlint_config);
-    let mut eslint = Nearest::new(root, &eslint_config);
-    let mut biome = Nearest::new(root, &biome_config);
+    let mut oxlint = Nearest::new(root, oxlint_config);
+    let mut eslint = Nearest::new(root, eslint_config);
+    let mut biome = Nearest::new(root, biome_config);
     let mut found = BTreeSet::new();
     for (folder, is_target) in folders {
         if oxlint.above(&folder).is_some() {
