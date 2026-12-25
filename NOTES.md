@@ -34,15 +34,16 @@ Found on the way and not changed:
 - `rasp fmt` changes nothing in a Ruby file that has Windows line endings below `__END__` and needs a correction, because RuboCop would rewrite that data. It does not remove the empty lines or comments above an encoding comment that Ruby does not read there.
 - A regular expression with a class that starts with `]` keeps its whitespace, because Ruby takes a `#` in it for a comment.
 - `main` got its own report of the crates that clippy could not check while this work was open. This branch keeps that report, with one entry per crate, and adds to it: cargo and rustup never download without `--online`, the advice to run `cargo fetch` or `rustup`, the names of the crates when cargo refuses a whole workspace, the warnings for files that no target reads, and members behind a link.
-- `rasp lint --fix` keeps a clippy fix when every target that holds the file was checked in the run after it, the test build included. It does not wait for other targets of the crate, such as `tests/`, because a denied lint that has no fix would then block every other fix of the crate.
+- `rasp lint --fix` keeps a clippy fix when every target that holds the file was checked in the run after it, the test build included. It does not wait for other targets of the crate, such as `tests/`, because a denied lint that has no fix would then block every other fix of the crate. A crate that only its own denied lints stopped counts as checked.
 - A target is known by its package and its first file, because two packages can share that file.
 - When a crate has a compile error that rasp shows, the targets that waited for it are not named one by one. The run fails with that error either way.
-- The count of instructions for `spell` in ci.yml can move by up to 4% when nothing about `spell` changed. The typos library looks up characters in a constant string, and the cost of that depends on the address the linker gives the string.
 
 Known limits:
 
 - When clippy did not finish a target, rasp follows `mod`, `#[path]` and `include!` in its files to tell what it holds. A path that a macro builds is not followed.
 - When a fix lets cargo reach a crate with a compile error of its own, and no fix is in that crate, rasp takes back all fixes of that round, because it cannot tell which one is to blame.
 - A Rust file that rustc opens without compiling it is not named: one that starts with `#![cfg(windows)]`, or one that is only the text of `include_str!`.
+- A lint that a crate denies and that is only found in a file outside the project, such as code that a build script writes, is not reported. The files of the project in that crate were checked.
+- When another crate of the workspace fails, a benchmark with `bench = false` is named as unchecked, because cargo does not tell rasp about that setting.
 - The JSON report does not hold these warnings; they are on the standard error only.
 - With `--remap-path-prefix` in the rustflags, clippy names its files by paths that rasp does not know, and their findings are lost. This is older than this work.

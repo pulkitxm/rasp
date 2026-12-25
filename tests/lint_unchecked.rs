@@ -2337,6 +2337,63 @@ fn a_few_named_rust_files_are_not_told_as_their_whole_folder() {
 }
 
 #[test]
+fn an_error_that_two_crates_share_is_reported_for_both() {
+    let project = Project::new(&[
+        (
+            ".cargo/config.toml",
+            "[build]\ntarget = \"riscv64gc-unknown-hermit\"\n",
+        ),
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        ("a/src/lib.rs", ""),
+        ("b/Cargo.toml", &package("b", "")),
+        ("b/src/lib.rs", ""),
+    ]);
+    for path in ["a", "b"] {
+        let report = project.lint_paths(&[path], &[]);
+        assert_eq!(report.rules, [format!("{path}/src/lib.rs:1 rustc/E0463")]);
+        assert_eq!(report.code, Some(1));
+    }
+}
+
+#[test]
+fn a_relative_build_folder_is_found_from_a_member() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        (
+            "a/src/lib.rs",
+            &format!(
+                "macro_rules! m {{\n    ($n:ident) => {{\n        mod $n;\n    }};\n}}\nm!(hidden);\n\n{EQUAL}"
+            ),
+        ),
+        ("a/src/hidden.rs", ""),
+    ]);
+    let report = project.lint(&[("CARGO_TARGET_DIR", Path::new("built"))]);
+    assert_eq!(report.findings, 1, "{:?}", report.rules);
+    assert!(!report.stderr.contains("hidden.rs"), "{}", report.stderr);
+}
+
+#[test]
+fn a_rust_file_beside_a_workspace_without_members_is_outside_every_crate() {
+    let project = Project::new(&[
+        ("Cargo.toml", "[workspace]\nmembers = []\n"),
+        ("script.rs", "fn main() {}\n"),
+    ]);
+    let report = project.lint(&[]);
+    let wanted = "outside every crate, so clippy did not check it: script.rs";
+    assert!(report.stderr.contains(wanted), "{}", report.stderr);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(0));
+}
+
+#[test]
 fn loose_rust_files_beside_a_vendored_one_are_named_one_by_one() {
     let project = Project::new(&[
         ("more/a.rs", ""),
