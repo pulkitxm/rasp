@@ -74,10 +74,30 @@ pub(crate) fn no_more() -> impl FnOnce() -> MutexGuard<'static, BTreeMap<PathBuf
     move || {
         let started = Instant::now();
         for (path, trial) in trials.iter() {
-            while is_held(&undo(path, trial)) && started.elapsed() < PATIENCE_AT_THE_END {
+            let mut undone = undo(path, trial);
+            while is_held(&undone) && started.elapsed() < PATIENCE_AT_THE_END {
                 std::thread::sleep(BETWEEN_TRIES);
+                undone = undo(path, trial);
+            }
+            if let Err(error) = undone {
+                tell(path, &error);
             }
         }
         trials
+    }
+}
+
+#[cfg(unix)]
+fn tell(path: &Path, error: &io::Error) {
+    use std::io::Write as _;
+    use std::os::fd::AsFd as _;
+
+    let text = format!(
+        "rasp: {} has a fix that clippy did not confirm, and {}: {error}\n",
+        path.display(),
+        crate::tools::NOT_TAKEN_OUT
+    );
+    if let Ok(unlocked) = io::stderr().as_fd().try_clone_to_owned() {
+        drop(std::fs::File::from(unlocked).write_all(text.as_bytes()));
     }
 }

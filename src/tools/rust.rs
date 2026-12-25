@@ -19,7 +19,8 @@ use crate::engine::Unsaved;
 use crate::skipped::Skipped;
 use crate::write::trials;
 use compiled::{
-    AS_TEXT, Compiled, NO_HARNESS, NO_TARGET, NO_TESTS, NOT_COMPILED, NOT_REACHED, Stop, resolved,
+    AS_TEXT, Compiled, NO_HARNESS, NO_TARGET, NO_TESTS, NOT_COMPILED, NOT_REACHED, NOT_STARTED,
+    Stop, resolved,
 };
 use harness::Lacking;
 use trouble::Trouble;
@@ -1171,6 +1172,15 @@ fn stale_lockfile(root: &Path, lock: &Path) -> Found {
         message: "Cargo.lock is out of date with Cargo.toml, so rasp did not lint this workspace; run `cargo update --workspace` here and commit the lockfile".to_owned(),
         fixes: Vec::new(),
     }
+}
+
+pub(super) fn stops_the_build(rule: &str) -> bool {
+    rule.strip_prefix("rustc/")
+        .is_some_and(|code| code == "rustc" || compile_error(code))
+}
+
+pub(super) fn waits_for_the_build(reason: &str) -> bool {
+    [NOT_COMPILED, NOT_REACHED, NO_TESTS, NOT_STARTED].contains(&reason)
 }
 
 fn compile_error(code: &str) -> bool {

@@ -375,7 +375,7 @@ impl Work {
         let started = Instant::now();
         let fixed = self.fix_later()?;
         if !self.fixing.is_empty() {
-            drop(send.send(Message::Fixed));
+            drop(send.send(Message::Fixed(fixed)));
         }
         let files = match homes::files(&self.root, &self.starts, &self.config) {
             Ok(files) => files,
@@ -395,7 +395,6 @@ impl Work {
         } else {
             self.dependents(&files)?
         };
-        outcome.failed.extend(fixed);
         outcome.took = started.elapsed();
         Some(outcome)
     }

@@ -81,6 +81,14 @@ use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
 use crate::skipped::Skipped;
 
+pub(crate) fn stops_the_build(rule: &str) -> bool {
+    rule == golang::COMPILE || rust::stops_the_build(rule)
+}
+
+pub(crate) fn waits_for_the_build(reason: &str) -> bool {
+    golang::waits_for_the_build(reason) || rust::waits_for_the_build(reason)
+}
+
 #[derive(
     Debug,
     Clone,

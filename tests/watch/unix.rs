@@ -160,6 +160,28 @@ fn a_check_that_has_not_finished_is_not_a_success() {
 }
 
 #[test]
+fn a_fix_that_could_not_be_taken_out_is_named() {
+    let source = |number| format!("pub fn one() -> i32 {{\n    return {number};\n}}\n");
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", &source(1)),
+    ]);
+    let tool = fake(
+        &project,
+        "cargo",
+        "if [ \"$1\" = clippy ] && ! grep -q return src/lib.rs && [ ! -e \"$0.ran\" ]; then\n: > \"$0.ran\"\necho '// mine' >> src/lib.rs\nsleep 1\nexit 1\nfi\nexec cargo \"$@\"",
+    );
+    let mut watch = project.watch_with(&["--fix", "--only", "lint"], &[("RASP_CARGO", &tool)]);
+    drop(watch.whole_project());
+    project.write("src/lib.rs", &source(2));
+    watch.until_said("its fix could not be taken out");
+    assert!(project.read("src/lib.rs").ends_with("// mine\n"));
+}
+
+#[test]
 fn a_change_during_a_run_is_not_missed() {
     let project = Project::new(&[("a.sh", "echo 1\n"), ("b.js", "let b;\n")]);
     let started = project.outside().join("started");
