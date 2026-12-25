@@ -1,0 +1,11 @@
+[
+{"config": "only_rules:\n  - no_grouping_extension\n", "examples": [
+{"path": "1.swift", "source": "protocol Food {}\nextension Food {}", "findings": []},
+{"path": "2.swift", "source": "class Apples {}\nextension Oranges {}", "findings": []},
+{"path": "3.swift", "source": "class Box<T> {}\nextension Box where T: Vegetable {}", "findings": []},
+{"path": "4.swift", "source": "enum Fruit {}\nextension Fruit {}", "findings": ["2:1 warning: Extensions shouldn't be used to group code within the same source file"]},
+{"path": "5.swift", "source": "extension Tea: Error {}\nstruct Tea {}", "findings": ["1:1 warning: Extensions shouldn't be used to group code within the same source file"]},
+{"path": "6.swift", "source": "class Ham { class Spam {}}\nextension Ham.Spam {}", "findings": ["2:1 warning: Extensions shouldn't be used to group code within the same source file"]},
+{"path": "7.swift", "source": "extension External { struct Gotcha {}}\nextension External.Gotcha {}", "findings": ["2:1 warning: Extensions shouldn't be used to group code within the same source file"]}
+]}
+]

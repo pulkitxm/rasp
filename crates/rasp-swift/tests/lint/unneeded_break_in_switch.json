@@ -1,0 +1,14 @@
+[
+{"config": "only_rules:\n  - unneeded_break_in_switch\n", "examples": [
+{"path": "1.swift", "source": "switch foo {\ncase .bar:\n    break\n}", "findings": []},
+{"path": "2.swift", "source": "switch foo {\ndefault:\n    break\n}", "findings": []},
+{"path": "3.swift", "source": "switch foo {\ncase .bar:\n    for i in [0, 1, 2] { break }\n}", "findings": []},
+{"path": "4.swift", "source": "switch foo {\ncase .bar:\n    if true { break }\n}", "findings": []},
+{"path": "5.swift", "source": "switch foo {\ncase .bar:\n    something()\n}", "findings": []},
+{"path": "6.swift", "source": "let items = [Int]()\nfor item in items {\n    if bar() {\n        do {\n            try foo()\n        } catch {\n            bar()\n            break\n        }\n    }\n}", "findings": []},
+{"path": "7.swift", "source": "switch foo {\ncase .bar:\n    something()\n    break\n}", "findings": ["4:5 warning: Avoid using unneeded break statements"], "fixed": "switch foo {\ncase .bar:\n    something()\n}"},
+{"path": "8.swift", "source": "switch foo {\ncase .bar:\n    something()\n    break // comment\n}", "findings": ["4:5 warning: Avoid using unneeded break statements"], "fixed": "switch foo {\ncase .bar:\n    something()\n     // comment\n}"},
+{"path": "9.swift", "source": "switch foo {\ndefault:\n    something()\n    break\n}", "findings": ["4:5 warning: Avoid using unneeded break statements"], "fixed": "switch foo {\ndefault:\n    something()\n}"},
+{"path": "10.swift", "source": "switch foo {\ncase .foo, .foo2 where condition:\n    something()\n    break\n}", "findings": ["4:5 warning: Avoid using unneeded break statements"], "fixed": "switch foo {\ncase .foo, .foo2 where condition:\n    something()\n}"}
+]}
+]

@@ -47,7 +47,7 @@ fn a_file_rustfmt_would_drop_a_comment_from_is_left_as_it_was() {
         assert_eq!(text, *source, "{printed}");
         assert_eq!(output.status.code(), Some(2), "{printed}");
         assert!(
-            printed.contains("a.rs  rustfmt drops a comment from this file"),
+            printed.contains("a.rs  formatting would change the meaning of the code at"),
             "{printed}"
         );
     }

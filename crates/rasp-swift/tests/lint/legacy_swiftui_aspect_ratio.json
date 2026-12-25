@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - legacy_swiftui_aspect_ratio\n", "examples": [
+{"path": "1.swift", "source": "view.aspectRatio(ratio, contentMode: .fit)", "findings": []},
+{"path": "2.swift", "source": "view.aspectRatio(ratio, contentMode: .fill)", "findings": []},
+{"path": "3.swift", "source": "view.aspectRatio(contentMode: contentMode)", "findings": []},
+{"path": "4.swift", "source": "view.aspectRatio(contentMode: shouldFit ? .fit : .fill)", "findings": []},
+{"path": "5.swift", "source": "view.aspectRatio(contentMode: CustomMode.fit)", "findings": []},
+{"path": "6.swift", "source": "view.scaledToFit()", "findings": []},
+{"path": "7.swift", "source": "view.scaledToFill()", "findings": []},
+{"path": "8.swift", "source": "view.aspectRatio(contentMode: .fit)", "findings": ["1:6 warning: Prefer `scaledToFit()` or `scaledToFill()` over `aspectRatio(contentMode:)` with a constant content mode"], "fixed": "view.scaledToFit()"},
+{"path": "9.swift", "source": "view.aspectRatio(contentMode: .fill)", "findings": ["1:6 warning: Prefer `scaledToFit()` or `scaledToFill()` over `aspectRatio(contentMode:)` with a constant content mode"], "fixed": "view.scaledToFill()"},
+{"path": "10.swift", "source": "view.aspectRatio(contentMode: ContentMode.fit)", "findings": ["1:6 warning: Prefer `scaledToFit()` or `scaledToFill()` over `aspectRatio(contentMode:)` with a constant content mode"], "fixed": "view.scaledToFit()"},
+{"path": "11.swift", "source": "view.aspectRatio(contentMode: ContentMode.fill)", "findings": ["1:6 warning: Prefer `scaledToFit()` or `scaledToFill()` over `aspectRatio(contentMode:)` with a constant content mode"], "fixed": "view.scaledToFill()"},
+{"path": "12.swift", "source": "aspectRatio(contentMode: .fit)", "findings": ["1:1 warning: Prefer `scaledToFit()` or `scaledToFill()` over `aspectRatio(contentMode:)` with a constant content mode"], "fixed": "scaledToFit()"},
+{"path": "13.swift", "source": "aspectRatio(contentMode: .fill)", "findings": ["1:1 warning: Prefer `scaledToFit()` or `scaledToFill()` over `aspectRatio(contentMode:)` with a constant content mode"], "fixed": "scaledToFill()"}
+]}
+]
