@@ -897,6 +897,13 @@ pub(crate) fn flattened(mut groups: Vec<Group>) -> Vec<PathBuf> {
     files
 }
 
+pub(crate) fn looked_at(engine: &str, groups: &[Group]) -> usize {
+    groups
+        .iter()
+        .map(|group| rasp_crash::looked_at(engine, &group.files))
+        .sum()
+}
+
 pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> Diagnostic {
     if home.base != root {
         diagnostic.path = home.shown(root, &diagnostic.path);
@@ -1089,10 +1096,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         notes: Vec::new(),
         failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
         diagnostics,
-        files_checked: groups
-            .iter()
-            .map(|group| rasp_crash::looked_at(ENGINE, &group.files))
-            .sum(),
+        files_checked: looked_at(ENGINE, &groups),
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
         duration: started.elapsed(),

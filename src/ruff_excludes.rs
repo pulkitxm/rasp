@@ -360,7 +360,7 @@ mod tests {
         }
         let nested = "[files]\nexclude = [\"b.py\"]\n";
         std::fs::write(root.join("sub/rasp.toml"), nested).unwrap();
-        let whole = excluded(&root, &Config::default(), &[], true).unwrap();
+        let whole = excluded(&root, &Config::default(), std::slice::from_ref(&root), true).unwrap();
         let tree = Tree::new(&root, None).unwrap();
         let request = Request {
             root: &root,
