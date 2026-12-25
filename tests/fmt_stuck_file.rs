@@ -22,13 +22,14 @@ done
 
 struct Run {
     code: Option<i32>,
+    limit: u64,
     texts: Vec<String>,
     report: String,
     log: String,
 }
 
-fn fmt(files: &[(&str, &str)]) -> (u64, Run) {
-    time_limit::enough(
+fn fmt(files: &[(&str, &str)]) -> Run {
+    let (_, run) = time_limit::enough(
         4,
         |limit| fmt_within(limit, files),
         |run, _| {
@@ -37,7 +38,8 @@ fn fmt(files: &[(&str, &str)]) -> (u64, Run) {
                 .zip(&run.texts)
                 .any(|((rel, _), text)| !rel.starts_with("Slow.") && text != "formatted\n")
         },
-    )
+    );
+    run
 }
 
 fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
@@ -68,25 +70,26 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
         .output()
         .unwrap();
     Run {
+        limit,
         texts: files
             .iter()
             .map(|(rel, _)| std::fs::read_to_string(dir.path().join(rel)).unwrap())
             .collect(),
-        code: output.status.code(),
         report: String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
+        code: output.status.code(),
         log: std::fs::read_to_string(log).unwrap(),
     }
 }
 
 #[test]
 fn a_file_that_the_formatter_never_finishes_fails_alone() {
-    for ext in ["kt", "java"] {
+    for ext in ["kt", "java", "dart"] {
         let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
             .iter()
             .map(|name| format!("{name}.{ext}"))
             .collect();
         let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "x\n")).collect();
-        let (limit, run) = fmt(&files);
+        let run = fmt(&files);
         assert_eq!(
             run.texts,
             [
@@ -101,7 +104,8 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
         );
         assert!(
             run.report.contains(&format!(
-                "failed Slow.{ext}  formatter timed out after {limit}s"
+                "failed Slow.{ext}  formatter timed out after {}s",
+                run.limit
             )),
             "{ext}: {}",
             run.report
@@ -121,7 +125,7 @@ fn a_large_file_is_formatted_in_a_run_of_its_own() {
     for ext in ["kt", "java"] {
         let (small, large) = (format!("A.{ext}"), format!("Large.{ext}"));
         let text = "x\n".repeat(100_000);
-        let (_, run) = fmt(&[(&small, "x\n"), (&large, &text)]);
+        let run = fmt(&[(&small, "x\n"), (&large, &text)]);
         assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.report);
         assert_eq!(run.code, Some(0), "{}", run.report);
         let alone = |line: &str| line.ends_with(&large) && !line.contains(&format!(" {small} "));

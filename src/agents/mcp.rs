@@ -12,7 +12,7 @@ use crate::engine::{self, Request};
 use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
 
-pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. `spell`, `deadcode` and `audit` (Lighthouse on every page of a built site, with `audit_fix` to repair the source) are for when you need them, `explain` is for any rule id.";
+pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. `spell`, `deadcode` and `audit` (Lighthouse on every page of a built site) are for when you need them, `explain` is for any rule id.";
 pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get";
 
 const MOST_ITEMS: usize = 50;
@@ -108,14 +108,7 @@ fn every_tool() -> Vec<Value> {
     let Value::Array(mut listed) = tools() else {
         return Vec::new();
     };
-    drop(
-        listed.splice(
-            1..1,
-            commands::tools()
-                .into_iter()
-                .chain([audit::tool(), audit::fix_tool()]),
-        ),
-    );
+    drop(listed.splice(1..1, commands::tools().into_iter().chain([audit::tool()])));
     listed
 }
 
@@ -143,10 +136,9 @@ fn tools() -> Value {
                     "warnings": { "type": "integer" },
                     "files_checked": { "type": "integer" },
                     "failed": failed_schema("What could not be read; these files were not checked"),
-                    "skipped": skipped_schema(),
-                    "left_out": failed_schema(LEFT_OUT)
+                    "skipped": skipped_schema()
                 },
-                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed", "skipped", "left_out"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed", "skipped"]
             },
             "annotations": read_only()
         },
@@ -175,11 +167,9 @@ fn tools() -> Value {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
-                    "failed": failed_schema("What could not be read; these files were not fixed"),
-                    "skipped": skipped_schema(),
-                    "left_out": failed_schema(LEFT_OUT)
+                    "failed": failed_schema("What could not be read; these files were not fixed")
                 },
-                "required": ["dry_run", "files", "omitted", "failed", "skipped", "left_out"]
+                "required": ["dry_run", "files", "omitted", "failed"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -324,7 +314,6 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "format" => commands::format(&args, cancelled),
         "deadcode" => commands::deadcode(&args, cancelled),
         "audit" => audit::audit(&args, cancelled),
-        "audit_fix" => audit::fix(&args, cancelled),
         "explain" => tool_explain(&args),
         "rules" => Ok(json!({ "rules": CATALOG.iter().map(rule_json).collect::<Vec<_>>() })),
         "context" => tool_context(),
@@ -333,7 +322,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "i18n_apply" => tool_i18n_apply(&args, cancelled),
         other => {
             return Err(format!(
-                "unknown tool `{other}`; available: check, lint, format, spell, deadcode, audit, audit_fix, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
+                "unknown tool `{other}`; available: check, lint, format, spell, deadcode, audit, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
             ));
         }
     };
@@ -470,8 +459,11 @@ fn tool_check(args: &Value) -> ToolResult {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| fail(&anyhow!(e)))?;
     let (diagnostics, omitted) = limited(found);
-    let skipped = as_json(&outcome.skipped);
-    let left_out = left_out(&root);
+    let skipped = outcome
+        .skipped
+        .iter()
+        .map(|file| json!({ "path": file.path, "reason": file.reason }))
+        .collect();
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
@@ -479,23 +471,8 @@ fn tool_check(args: &Value) -> ToolResult {
         "warnings": outcome.count(Severity::Warn),
         "files_checked": outcome.files_checked,
         "failed": super::unchecked(&outcome),
-        "skipped": limited(skipped).0,
-        "left_out": left_out
+        "skipped": limited(skipped).0
     }))
-}
-
-pub(super) const LEFT_OUT: &str = "Folders that were left out by default, some of them only in part; name one in `paths` to include it";
-
-fn left_out(root: &Path) -> Vec<Value> {
-    let (folders, _) = crate::left_out::wholly_and_partly(root);
-    limited(folders.into_iter().map(Value::String).collect()).0
-}
-
-fn as_json(skipped: &[crate::skipped::Skipped]) -> Vec<Value> {
-    skipped
-        .iter()
-        .map(|file| json!({ "path": file.path, "reason": file.reason }))
-        .collect()
 }
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
@@ -538,15 +515,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     }
     let (changed, omitted) = limited(changed);
     let failed = crate::skipped::unread_so_far();
-    let skipped = as_json(&crate::skipped::reported(&root));
-    Ok(json!({
-        "dry_run": dry_run,
-        "files": changed,
-        "omitted": omitted,
-        "failed": failed,
-        "skipped": limited(skipped).0,
-        "left_out": left_out(&root)
-    }))
+    Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted, "failed": failed }))
 }
 
 fn tool_explain(args: &Value) -> ToolResult {
@@ -903,7 +872,7 @@ mod tests {
     fn every_tool_has_schemas_and_annotations() {
         let value = reply(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
         let tools = value["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 14, "tool count");
+        assert_eq!(tools.len(), 13, "tool count");
         for tool in tools {
             assert!(tool["inputSchema"].is_object(), "{tool}");
             assert!(tool["outputSchema"].is_object(), "{tool}");

@@ -74,19 +74,14 @@ impl Project {
 const UNREADABLE_TEXT: &[u8] = b"const a = '\xe9';\n";
 
 #[test]
-fn a_skipped_file_gets_no_green_tick_and_fails_a_format_check_or_a_strict_run() {
+fn a_skipped_file_gets_no_green_tick_and_fails_only_a_strict_run() {
     let project = Project::new(&[("latin.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
-    for (command, code) in [(&["fmt", "--check"][..], 2), (&["fmt"], 0), (&["check"], 0)] {
+    for command in [&["fmt", "--check"][..], &["check"]] {
         let lenient = project.rasp(command);
-        assert_eq!(lenient.code, Some(code), "{command:?} {}", lenient.both());
+        assert_eq!(lenient.code, Some(0), "{command:?} {}", lenient.both());
         assert!(!lenient.stdout.contains('\u{2713}'), "{}", lenient.both());
         assert!(lenient.stdout.contains('\u{2298}'), "{}", lenient.both());
         assert!(lenient.stdout.contains("skipped"), "{}", lenient.both());
-        assert!(
-            !lenient.stderr.contains("strict mode"),
-            "{}",
-            lenient.both()
-        );
         let flag = [command, &["--strict"]].concat();
         let flagged = project.rasp(&flag);
         assert_eq!(flagged.code, Some(2), "{flag:?} {}", flagged.both());
@@ -100,7 +95,7 @@ fn a_skipped_file_gets_no_green_tick_and_fails_a_format_check_or_a_strict_run() 
         let env = Project::ran(project.command(command).env("RASP_STRICT", "1"));
         assert_eq!(env.code, Some(2), "{command:?} {}", env.both());
         let off = Project::ran(project.command(command).env("RASP_STRICT", "0"));
-        assert_eq!(off.code, Some(code), "{command:?} {}", off.both());
+        assert_eq!(off.code, Some(0), "{command:?} {}", off.both());
     }
 }
 
@@ -203,7 +198,7 @@ fn every_command_reads_strict_from_its_own_table() {
     let mut big = b"<<<<<<< a\n".to_vec();
     big.resize(2 * 1024 * 1024, b' ');
     for (table, command) in [
-        ("fmt", &["fmt"][..]),
+        ("fmt", &["fmt", "--check"][..]),
         ("check", &["check"]),
         ("lint", &["lint"]),
     ] {
@@ -325,7 +320,7 @@ fn github_actions_gets_one_warning_for_each_reason() {
             .command(&["fmt", "--check"])
             .env("GITHUB_ACTIONS", "true"),
     );
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
     let warnings: Vec<&str> = ran
         .stderr
         .lines()
@@ -374,7 +369,7 @@ fn a_pipeline_that_passed_without_strict_runs_again_with_it() {
         ("latin.ts", UNREADABLE_TEXT),
         (
             "rasp.toml",
-            b"[tasks.look]\nrun = \"rasp fmt\"\ninputs = [\"*.ts\"]\n",
+            b"[tasks.look]\nrun = \"rasp fmt --check\"\ninputs = [\"*.ts\"]\n",
         ),
     ]);
     let folder = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));

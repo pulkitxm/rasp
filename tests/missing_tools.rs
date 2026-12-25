@@ -565,6 +565,7 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
 
 const FORMATTERS: &[(&str, &str, &str, &str)] = &[
     ("a.sh", "#!/bin/sh\necho  1\n", "shfmt", "shfmt"),
+    ("a.php", "<?php\n$a=1;\n", "mago", "mago"),
     (
         "A.java",
         "class  A{}\n",
@@ -573,6 +574,7 @@ const FORMATTERS: &[(&str, &str, &str, &str)] = &[
     ),
     ("a.rb", "x=1\n", "RuboCop", "rubocop"),
     ("a b/a.kt", "val a=1\r\n", "Java", "ktlint"),
+    ("a.dart", "var a=1;", "the Dart SDK", "dart"),
     ("a.rs", "fn  a(){}\n", "rustfmt", "rustfmt"),
     ("a.swift", "let  a=1\n", "swift-format", "swift-format"),
 ];
@@ -750,6 +752,11 @@ fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
             "gen/b.rb",
         ),
         ("README.txt", "a\n", "tmp/a.rb"),
+        (
+            "analysis_options.yaml",
+            "analyzer:\n  exclude: [lib/gen/**]\n",
+            "lib/gen/a.dart",
+        ),
         (
             "t/{{name}}/Cargo.toml",
             "[package]\nname = \"{{name}}\"\n",
@@ -1211,9 +1218,9 @@ fn a_module_whose_go_files_git_ignores_still_needs_go() {
 fn a_file_that_is_no_text_is_named_as_such() {
     let project = Bare::new(&[]);
     std::fs::write(project.root.join("a.dart"), b"var a = '\xe9';\n").unwrap();
-    for (args, code) in [(&["fmt", "--check"][..], 2), (&["fmt"], 0), (&["lint"], 0)] {
+    for args in [&["fmt", "--check"][..], &["lint"]] {
         let ran = project.rasp(args);
-        assert_eq!(ran.code, Some(code), "{args:?}: {}", ran.both());
+        assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.both());
         assert!(ran.stdout.contains("kipped"), "{args:?}: {}", ran.both());
         assert!(!ran.both().contains("Dart SDK"), "{}", ran.both());
     }
@@ -1486,10 +1493,10 @@ fn a_file_the_formatter_could_not_read_is_named_for_what_it_holds() {
         ("good.json", "{}\n"),
     ]);
     std::fs::write(project.root.join("latin.dart"), b"\xff\xfex = 1\n").unwrap();
-    for (args, code) in [(&["fmt", "--check"][..], 2), (&["fmt"], 0)] {
+    for args in [&["fmt", "--check"][..], &["fmt"]] {
         let ran = project.rasp(args);
         let both = ran.both();
-        assert_eq!(ran.code, Some(code), "{args:?}: {both}");
+        assert_eq!(ran.code, Some(0), "{args:?}: {both}");
         assert!(!both.contains("is not installed"), "{args:?}: {both}");
         assert!(both.contains("bin.rs contains a NUL byte"), "{both}");
         assert!(both.contains("latin.dart could not be read"), "{both}");

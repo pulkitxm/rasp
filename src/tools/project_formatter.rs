@@ -243,10 +243,7 @@ pub(super) fn formatted_by(tool: &str, config: &Path, file: &Path, how: &str) ->
                 .map(|project| crate::engine::relative(project, config))
         })
         .unwrap_or_else(|| crate::slash::path(config));
-    LeftAlone::new(format!(
-        "{}{tool}, which {config} sets up ({how})",
-        crate::skipped::OWNED
-    ))
+    LeftAlone::new(format!("belongs to {tool}, which {config} sets up ({how})"))
 }
 
 fn folder(path: &Path) -> Option<PathBuf> {

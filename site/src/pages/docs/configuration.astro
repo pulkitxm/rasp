@@ -223,15 +223,6 @@ todo-comments = "error"`}</code></pre>
       </tr>
       <tr>
         <td>
-          <a href="#daemon">
-            <code>[daemon]</code>
-          </a>
-        </td>
-        <td>table</td>
-        <td>Whether rasp may keep answers warm in a background process.</td>
-      </tr>
-      <tr>
-        <td>
           <a href="#rules">
             <code>[rules]</code>
           </a>
@@ -362,16 +353,8 @@ todo-comments = "error"`}</code></pre>
     </dt>
     <dd>
       A list of globs, relative to the folder of this config, for files to skip.
-      A name without a slash, such as <code>data</code> or <code>data/</code>,
-      counts at any depth, and <code>/data</code> or <code>/*.js</code> only in
-      that folder. After such a slash a star stays in one folder:{" "}
-      <code>/lib/*.js</code> leaves <code>lib/deep/a.js</code> alone, and{" "}
-      <code>lib/*.js</code> matches it. A folder takes everything below it
-      along. A file or folder that you name on the command line and that is left
-      out here is counted as skipped, with this reason. There are two
-      exceptions: <code>rasp lint</code> uses these globs only for Python, and
-      checks a file that you name, and <code>rasp fmt</code> formats a Python
-      file that you name, unless you pass <code>--force-exclude</code>.
+      ruff skips them too when <code>rasp fmt</code> and <code>rasp lint</code>{" "}
+      run it on Python.
     </dd>
     <dt>
       <code>vendored</code>
@@ -434,9 +417,10 @@ todo-comments = "error"`}</code></pre>
 exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code></pre>
   <Alert>
     <p>
-      A slash at the end means a folder: <code>"legacy/"</code> skips everything
-      in the folders with that name, and leaves a file named <code>legacy</code>{" "}
-      alone. <code>"legacy"</code> skips both.
+      A bare name such as <code>"legacy"</code> matches files named{" "}
+      <code>legacy</code>, not the contents of a folder with that name. Write{" "}
+      <code>"**/legacy/**"</code> or a <code>.raspignore</code> line{" "}
+      <code>legacy/</code> to skip a folder.
     </p>
   </Alert>
   <p>
@@ -461,20 +445,14 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     processes. A pathological input can make one of them run for hours or grow
     without bound, so each one is watched and stopped when it passes a limit.{" "}
     <code>rasp fmt</code> then reports the file as failed, for example{" "}
-    <code>failed a.kt ktlint used more than 120s of processor time</code>,
-    formats the others and exits <code>2</code>. The built-in C formatter keeps
-    to <code>timeout</code> and <code>memory</code> for each file. In{" "}
-    <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
-    run is incomplete, and a linter that checks a batch runs parts of the batch
-    again until the file is found, so the other files are still checked. A
-    Dockerfile that crashes hadolint is listed the same way. sqruff is compiled
-    in, but it also runs in a process of its own, with the same{" "}
-    <code>timeout</code> and <code>memory</code> for each file. A SQL file that
-    passes a limit or crashes sqruff is named, stays as it was and makes{" "}
-    <code>rasp fmt</code> and <code>rasp lint</code> end with exit code{" "}
-    <code>2</code>. This process does not count towards{" "}
-    <code>total_memory</code>. When rasp itself is interrupted or terminated, it
-    stops these processes and their children first. Only <code>go vet</code> and{" "}
+    <code>failed a.kt ktlint timed out after 120s</code>, formats the others and
+    exits <code>2</code>. The built-in C formatter keeps to <code>timeout</code>{" "}
+    and <code>memory</code> for each file. In <code>rasp lint</code>, the file
+    is listed under <code>failed</code>, so the run is incomplete, and a linter
+    that checks a batch runs parts of the batch again until the file is found,
+    so the other files are still checked. A Dockerfile that crashes hadolint is
+    listed the same way. When rasp itself is interrupted or terminated, it stops
+    these processes and their children first. Only <code>go vet</code> and{" "}
     <code>cargo clippy</code> run without these limits, because they build whole
     projects.
   </p>
@@ -492,15 +470,11 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       <code>timeout</code>
     </dt>
     <dd>
-      Seconds of processor time a tool may use on a file. rasp counts the time
-      of the tool and of the processes it starts, not the time on the clock, so
-      a busy machine does not change the result. A tool that only waits is
-      stopped too: when it has used less than a hundredth of the limit over that
-      many seconds, and in any case after thirty times the limit. A tool that
-      checks a batch of files gets that much time for each file in the batch.
-      The Java and Kotlin tools, shellcheck, rustfmt and shfmt share the time of
-      a batch instead: one <code>timeout</code> and a 64th of it for each file.
-      Default <code>120</code>; <code>0</code> turns the limit off.
+      Seconds a tool may run per file. A tool that checks a batch of files gets
+      that many seconds for each file in the batch. The Java and Kotlin tools,
+      shellcheck, rustfmt, <code>dart format</code>, shfmt and mago share the
+      time of a batch instead: one <code>timeout</code> and a 64th of it for
+      each file. Default <code>120</code>; <code>0</code> turns the limit off.
     </dd>
     <dt>
       <code>memory</code>
@@ -508,10 +482,7 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     <dd>
       MiB of resident memory one tool process and the processes it starts, such
       as the shellcheck runs of actionlint, may use together. Default{" "}
-      <code>4096</code>; <code>0</code> turns the limit off. The Dart formatter
-      and the Dart rules run inside rasp, so for them the limit is per file:
-      rasp estimates the memory from the file before it starts and leaves a file
-      that needs more unchanged, names it and exits with an error.
+      <code>4096</code>; <code>0</code> turns the limit off.
     </dd>
     <dt>
       <code>total_memory</code>
@@ -524,33 +495,13 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       Java process. When running formatters outgrow the budget together, the
       newest one is stopped and its file is formatted later. Default half of the
       machine's memory, or of the container's memory limit when that is lower;
-      <code>0</code> turns the budget off. Dart files that rasp formats itself
-      count against the same budget, so fewer of them run at once when it is
-      small.
+      <code>0</code> turns the budget off.
     </dd>
   </dl>
   <pre><code>{`[limits]
 timeout = 300
 memory = 8192
 total_memory = 6144`}</code></pre>
-
-  <h2 id="daemon">daemon</h2>
-  <p>
-    On a large project rasp starts a background process that keeps the last
-    answer of <code>rasp check</code> in memory, so the next run is nearly
-    instant. <a href="/docs/commands/daemon/">rasp daemon</a> explains it.
-  </p>
-  <dl>
-    <dt>
-      <code>enabled</code>
-    </dt>
-    <dd>
-      Whether rasp may start and use the daemon in this project. Default{" "}
-      <code>true</code>.
-    </dd>
-  </dl>
-  <pre><code>{`[daemon]
-enabled = false`}</code></pre>
 
   <h2 id="rules">rules</h2>
   <p>

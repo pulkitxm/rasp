@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
@@ -6,18 +6,20 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
+use rayon::prelude::*;
 use serde::Deserialize;
 use twox_hash::XxHash3_128;
 
 use super::lint_cache::Linted;
 use super::missing::Absent;
 use super::tool_key::Key;
-use super::{Behind, FileFailure, Fixed, Found};
-use crate::child::Limits;
+use super::{FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::engine::Unsaved;
 use crate::skipped::Skipped;
-use compiled::{AS_TEXT, Compiled, NO_HARNESS, NO_TARGET, NO_TESTS, NOT_REACHED, Stop};
+use compiled::{
+    AS_TEXT, Compiled, NO_HARNESS, NO_TARGET, NO_TESTS, NOT_COMPILED, NOT_REACHED, Stop, resolved,
+};
 use harness::Lacking;
 use trouble::Trouble;
 
@@ -54,10 +56,10 @@ static RESOLVED: LazyLock<Mutex<HashMap<Option<PathBuf>, Resolved>>> =
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
 
 pub(crate) fn can_format() -> bool {
-    static FOUND: OnceLock<bool> = OnceLock::new();
-    *FOUND.get_or_init(|| {
+    static CAN: LazyLock<bool> = LazyLock::new(|| {
         program("RASP_RUSTFMT", "rustfmt").is_some() || program("RASP_RUSTUP", "rustup").is_some()
-    })
+    });
+    *CAN
 }
 
 pub(crate) fn take_notes() -> Vec<String> {
@@ -130,12 +132,12 @@ fn scope(dir: &Path) -> Option<PathBuf> {
 }
 
 fn rustup(rustup: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = Command::new(rustup);
-    _ = command
+    let output = Command::new(rustup)
         .args(args)
         .current_dir(dir)
-        .env("RUSTUP_AUTO_INSTALL", "0");
-    let output = crate::child::output(&mut command, None, Limits::per_file(1))
+        .env("RUSTUP_AUTO_INSTALL", "0")
+        .stdin(Stdio::null())
+        .output()
         .map_err(|error| error.to_string())?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
@@ -252,7 +254,7 @@ pub(super) fn edition(path: &Path) -> Option<String> {
 pub(super) const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
 
 fn piped(mut command: Command, stdin: &str) -> Result<Output> {
-    crate::child::output(&mut command, Some(stdin), Limits::per_file(1))
+    crate::child::output(&mut command, Some(stdin), crate::child::Limits::per_file(1))
 }
 
 pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
@@ -275,7 +277,12 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
 }
 
 pub(super) fn config_of(path: &Path) -> Option<PathBuf> {
-    nearest_config(&std::path::absolute(path).ok()?)
+    std::path::absolute(path)
+        .ok()?
+        .ancestors()
+        .skip(1)
+        .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
+        .find(|config| config.is_file())
 }
 
 fn settings_of(path: &Path) -> Option<(PathBuf, toml::Table)> {
@@ -313,7 +320,7 @@ pub(super) fn ignored_by_config(path: &Path) -> bool {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if ignored_by_config(path) {
-        return crate::fmt::LeftAlone::because(crate::skipped::RUSTFMT_IGNORE);
+        return Ok(text.to_owned());
     }
     let dir = file_dir(path);
     let rustfmt = match resolve(&dir) {
@@ -365,18 +372,18 @@ pub(super) fn finished(
     Ok(formatted)
 }
 
-fn nearest_config(path: &Path) -> Option<PathBuf> {
+fn nearest_config(path: &Path, usable: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     path.ancestors()
         .skip(1)
         .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
-        .find(|config| config.is_file())
+        .find(|config| usable(config))
 }
 
 type LineEndings = HashMap<(PathBuf, Option<PathBuf>), Arc<OnceLock<bool>>>;
 
 fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
     static KEEPS: LazyLock<Mutex<LineEndings>> = LazyLock::new(Mutex::default);
-    let config = nearest_config(&dir.join("lib.rs"));
+    let config = nearest_config(&dir.join("lib.rs"), Path::is_file);
     let known = Arc::clone(
         KEEPS
             .lock()
@@ -417,7 +424,8 @@ fn keep_going(cargo: &Path, command: &Command) -> Result<Output> {
         if keep_going {
             _ = again.arg("--keep-going");
         }
-        crate::child::whole_project(&mut again)
+        again
+            .output()
             .with_context(|| format!("cannot run {}", cargo.display()))
     };
     let output = run(true)?;
@@ -432,7 +440,8 @@ struct Workspace {
     root: PathBuf,
     #[serde(rename = "target_directory")]
     target: PathBuf,
-    build_directory: Option<PathBuf>,
+    #[serde(rename = "build_directory")]
+    build: Option<PathBuf>,
     packages: Vec<Package>,
 }
 
@@ -463,7 +472,9 @@ struct Dependency {
 
 #[derive(Deserialize)]
 struct Target {
+    #[serde(default)]
     kind: Vec<String>,
+    #[serde(default)]
     name: String,
     src_path: PathBuf,
     #[serde(default)]
@@ -555,14 +566,11 @@ fn conditions(text: &str) -> Vec<&str> {
 impl Package {
     fn builds(&self, target: &Target) -> bool {
         let tested = target.test || !target.is(&["test"]);
-        tested && self.enables(target)
-    }
-
-    fn enables(&self, target: &Target) -> bool {
-        target
-            .required_features
-            .iter()
-            .all(|feature| self.enabled.contains(feature))
+        tested
+            && target
+                .required_features
+                .iter()
+                .all(|feature| self.enabled.contains(feature))
     }
 }
 
@@ -580,20 +588,6 @@ impl Target {
     }
 }
 
-#[derive(Debug)]
-struct Refused {
-    said: String,
-    reason: String,
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.reason)
-    }
-}
-
-impl std::error::Error for Refused {}
-
 fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
     let manifest = std::path::absolute(manifest)?;
     let mut found = metadata_from(cargo, &manifest)?;
@@ -609,34 +603,28 @@ fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         .take_while(|dir| dir.starts_with(&root) && *dir != root)
         .any(configured);
     if below_root {
-        let from_root = metadata_from(cargo, &root.join("Cargo.toml"))?;
-        found.target = from_root.target;
-        found.build_directory = from_root.build_directory;
+        found.target = metadata_from(cargo, &root.join("Cargo.toml"))?.target;
     }
     Ok(found)
 }
 
 fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
-    let mut command = Command::new(cargo);
-    _ = command
+    let output = Command::new(cargo)
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .arg("--manifest-path")
         .arg(manifest)
-        .env("CARGO_TERM_COLOR", "never")
-        .current_dir(manifest.parent().unwrap_or(manifest));
-    let output = crate::child::output(&mut command, None, Limits::per_file(1))
-        .map_err(|error| crate::child::blame(error, "cargo", cargo))?;
+        .current_dir(manifest.parent().unwrap_or(manifest))
+        .output()
+        .with_context(|| format!("cannot run {}", cargo.display()))?;
     if !output.status.success() {
-        return Err(anyhow::Error::new(Refused {
-            said: String::from_utf8_lossy(&output.stderr).into_owned(),
-            reason: super::reason(&output),
-        }));
+        bail!("{}", super::reason(&output));
     }
     let mut found: Workspace =
         serde_json::from_slice(&output.stdout).context("cargo metadata printed invalid JSON")?;
     for target in found.packages.iter_mut().flat_map(|p| &mut p.targets) {
         target.src_path = canonical(&target.src_path);
     }
+    harness::with_benches(&mut found.packages);
     let conditions = found
         .packages
         .iter()
@@ -651,7 +639,6 @@ fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         .then(|| Platform::here(&found.root))
         .flatten();
     enable_features(&mut found.packages, platform.as_ref());
-    harness::add_benches(&mut found.packages);
     Ok(found)
 }
 
@@ -773,16 +760,11 @@ struct Event {
     package_id: String,
     #[serde(default)]
     manifest_path: PathBuf,
-    target: Option<Built>,
+    target: Option<Target>,
     profile: Option<Profile>,
     message: Option<Message>,
     #[serde(default)]
     filenames: Vec<PathBuf>,
-}
-
-#[derive(Deserialize)]
-struct Built {
-    src_path: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -797,41 +779,23 @@ struct Suggested {
 
 struct CrateError {
     target: PathBuf,
-    manifest: PathBuf,
     path: String,
-    place: Option<(usize, usize)>,
-    rule: String,
     text: String,
     stops: bool,
-}
-
-impl CrateError {
-    fn reason(&self) -> String {
-        let (path, text) = (&self.path, &self.text);
-        self.place.map_or_else(
-            || format!("{path} has an error that stops it: {text}"),
-            |(line, column)| format!("{path}:{line}:{column} has an error that stops it: {text}"),
-        )
-    }
-}
-
-struct Offer {
-    package: String,
-    suggestion: rustfix::Suggestion,
-    tests_may_need: Option<PathBuf>,
 }
 
 #[derive(Default)]
 struct Run {
     found: Vec<Found>,
-    offered: Vec<Offer>,
+    suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
     errors: Vec<CrateError>,
     built: BTreeSet<(PathBuf, bool)>,
     artifacts: Vec<(PathBuf, PathBuf)>,
-    compiled: Compiled,
-    trouble: Option<Trouble>,
     failure: Option<Output>,
+    trouble: Option<Trouble>,
+    ending: Option<String>,
+    compiled: Compiled,
 }
 
 impl Run {
@@ -847,23 +811,21 @@ impl Run {
         if own.peek().is_some() {
             return !own.any(|error| error.stops);
         }
-        let built = |test: bool| {
-            self.built.contains(&(target.src_path.clone(), test))
-                || (test && self.compiled.is_excused(&target.src_path))
-        };
+        self.is_built(target)
+    }
+
+    fn is_built(&self, target: &Target) -> bool {
+        let built = |test: bool| self.built.contains(&(target.src_path.clone(), test));
+        let is_excused = self.compiled.is_excused(&target.src_path);
         if target.is(&["test", "bench", "example"]) {
-            built(true) || built(false)
+            built(true) || built(false) || (is_excused && !target.is(&["example"]))
         } else {
-            built(false) && (!target.test || built(true))
+            built(false) && (!target.test || built(true) || is_excused)
         }
     }
 
     fn expected(&self, package: &Package, target: &Target) -> bool {
         package.builds(target) || self.errors_in(&[target]).next().is_some()
-    }
-
-    fn is_stale(&self) -> bool {
-        self.found.iter().any(|item| item.rule == "cargo/lockfile")
     }
 
     fn unfinished<'a>(&self, package: &'a Package) -> Vec<&'a Target> {
@@ -886,130 +848,179 @@ impl Run {
             .collect()
     }
 
-    fn has_started(&self) -> bool {
-        !self.built.is_empty() || !self.errors.is_empty()
+    fn record_error(&mut self, target: &Path, path: &str, message: &Message) {
+        if message.level != "error" || message.text.starts_with("aborting due to") {
+            return;
+        }
+        let text = message.primary().map_or_else(
+            || message.text.clone(),
+            |span| format!("{path}:{}: {}", span.line_start, message.text),
+        );
+        self.errors.push(CrateError {
+            target: canonical(target),
+            path: path.to_owned(),
+            text,
+            stops: message.stops_the_crate(),
+        });
     }
 
-    fn read(&mut self, root: &Path, workspace: &Path, output: &Output, lacking: Option<&Lacking>) {
-        let mut seen = BTreeSet::new();
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let Ok(event) = serde_json::from_str::<Event>(line) else {
-                continue;
-            };
-            if event.reason == "compiler-artifact" {
-                self.compiled.add(workspace, line);
-                if let (Some(target), Some(profile)) = (event.target, event.profile) {
-                    let source = canonical(&target.src_path);
-                    let artifact = event.filenames.into_iter().next();
-                    self.artifacts
-                        .extend(artifact.map(|artifact| (source.clone(), artifact)));
-                    _ = self.built.insert((source, profile.test));
+    fn settle(
+        &mut self,
+        (output, untested, mut lacking): (Output, Option<Output>, Lacking),
+        workspace: &Workspace,
+        (folders, started): (&[PathBuf], SystemTime),
+        online: bool,
+    ) {
+        let has_error = !self.errors.is_empty();
+        let outputs = std::iter::once(&output).chain(&untested);
+        self.trouble = outputs
+            .clone()
+            .find_map(|output| trouble::before(output, online));
+        self.ending = if untested.is_some() {
+            outputs
+                .clone()
+                .find_map(|output| trouble::ending(output, true))
+        } else {
+            trouble::ending(&output, has_error)
+        };
+        let is_clean_without_tests = untested
+            .as_ref()
+            .is_some_and(|output| output.status.success());
+        let is_clean =
+            is_clean_without_tests && !has_error && self.trouble.is_none() && self.ending.is_none();
+        if is_clean {
+            lacking.excuse_every_test();
+        }
+        if !output.status.success() {
+            self.compiled.refuse(&workspace.packages, lacking);
+            self.compiled.add_stopped_tests(
+                &workspace.packages,
+                &String::from_utf8_lossy(&output.stderr),
+            );
+            if self.compiled.needs_proof() {
+                self.compiled.prove(&workspace.root, folders, started);
+            }
+            self.failure = (!is_clean).then(|| {
+                untested
+                    .filter(|output| !output.status.success())
+                    .unwrap_or(output)
+            });
+        }
+        self.compiled.set_text_apart(package_of, || {
+            workspace
+                .packages
+                .iter()
+                .flat_map(|package| &package.targets)
+                .map(|target| target.src_path.clone())
+                .collect()
+        });
+    }
+
+    fn reason(
+        &self,
+        output: &Output,
+        (workspace, package): (&Workspace, &Package),
+        unfinished: &[&Target],
+    ) -> String {
+        let all: Vec<&Target> = package.targets.iter().collect();
+        self.errors_in(unfinished)
+            .chain(self.errors_in(&all))
+            .next()
+            .map(|error| error.text.clone())
+            .or_else(|| {
+                let (used, error) = self.error_below(workspace, package)?;
+                Some(format!("could not compile `{}`: {}", used.name, error.text))
+            })
+            .unwrap_or_else(|| stopped_by(output, package))
+    }
+
+    fn error_below<'a>(
+        &'a self,
+        workspace: &'a Workspace,
+        package: &'a Package,
+    ) -> Option<(&'a Package, &'a CrateError)> {
+        let mut seen = BTreeSet::from([&package.id]);
+        let mut open = VecDeque::from([package]);
+        while let Some(user) = open.pop_front() {
+            for used in &workspace.packages {
+                let is_used = user.dependencies.iter().any(|dep| dep.name == used.name);
+                if !is_used || !seen.insert(&used.id) {
+                    continue;
                 }
-            } else if event.reason == "compiler-message"
-                && !lacking.is_some_and(|lacking| lacking.supersedes(&event))
-                && let Some(message) = event.message
-                && matches!(message.level.as_str(), "error" | "warning")
-            {
-                let from = From {
-                    line,
-                    package: event.package_id,
-                    manifest: event.manifest_path,
-                    target: event.target.map(|target| canonical(&target.src_path)),
+                let is_built_first = |error: &&CrateError| {
+                    used.targets
+                        .iter()
+                        .filter(|target| target.is_library() || target.is(&["custom-build"]))
+                        .any(|target| target.src_path == error.target)
                 };
-                self.hear(root, workspace, from, message, &mut seen);
+                if let Some(error) = self.errors.iter().find(is_built_first) {
+                    return Some((used, error));
+                }
+                open.push_back(used);
             }
         }
+        None
     }
 
-    fn hear(
-        &mut self,
-        root: &Path,
-        workspace: &Path,
-        from: From<'_>,
-        mut message: Message,
-        seen: &mut BTreeSet<String>,
-    ) {
-        message.point_where_it_is_shown();
-        let path = message.primary().map_or_else(
-            || crate::engine::relative(root, &from.manifest),
-            |span| told_path(root, workspace, &span.file_name),
-        );
-        if message.level == "error" && !message.is_a_summary() {
-            self.record_error(&from, &path, &message);
+    fn crashed_in<'a>(
+        &self,
+        workspace: &'a Workspace,
+        sources: &[PathBuf],
+    ) -> Option<(&'a Package, String)> {
+        let ending = self.ending.clone()?;
+        if trouble::is_of_a_build_script(&ending) {
+            return None;
         }
-        let told = message.rendered.as_deref().unwrap_or(from.line);
-        let told = message.primary().map_or_else(
-            || told.to_owned(),
-            |span| told.replace(&span.file_name, &path),
-        );
-        if seen.insert(told) {
-            self.record(from, path, &message);
-        }
-    }
-
-    fn record_error(&mut self, from: &From<'_>, path: &str, message: &Message) {
-        let (primary, stops) = (message.primary(), message.stops_the_crate());
-        if primary.is_none() && !stops {
-            return;
-        }
-        self.compiled
-            .stop_at(from.line, if stops { Stop::Error } else { Stop::Lint });
-        if stops {
-            _ = self.broken.insert((from.package.clone(), path.to_owned()));
-        }
-        if let Some(target) = &from.target {
-            self.errors.push(CrateError {
-                target: target.clone(),
-                manifest: from.manifest.clone(),
-                path: path.to_owned(),
-                place: primary.map(|span| (span.line_start, span.column_start)),
-                rule: message.rule(),
-                text: message.text.clone(),
-                stops,
-            });
-        }
-    }
-
-    fn record(&mut self, from: From<'_>, path: String, message: &Message) {
-        let Some(span) = message.primary() else {
-            return;
-        };
-        if let Ok(Suggested { message: told }) = serde_json::from_str(from.line)
-            && let Some(suggestion) = rustfix::collect_suggestions(
-                &told,
-                &HashSet::<String>::new(),
-                rustfix::Filter::MachineApplicableOnly,
-            )
-        {
-            self.offered.push(Offer {
-                package: from.package,
-                suggestion,
-                tests_may_need: from.target.filter(|_| message.code().starts_with("unused")),
-            });
-        }
-        self.found.push(Found {
-            rule: message.rule(),
-            severity: if message.level == "error" {
-                Severity::Error
-            } else {
-                Severity::Warn
-            },
-            path,
-            line: span.line_start,
-            column: span.column_start,
-            end_line: span.line_end,
-            end_column: span.column_end,
-            message: message.text.clone(),
-            fixes: Vec::new(),
-        });
+        let manifests: BTreeSet<PathBuf> = sources
+            .iter()
+            .filter_map(|file| Some(canonical(&manifest_of(file)?)))
+            .collect();
+        let is_left =
+            |package: &Package, target: &Target| package.builds(target) && !self.is_built(target);
+        let package = workspace.packages.iter().find(|package| {
+            manifests.contains(&canonical(&package.manifest_path))
+                && package
+                    .targets
+                    .iter()
+                    .any(|target| is_left(package, target))
+        })?;
+        Some((package, ending))
     }
 }
 
-struct From<'a> {
-    line: &'a str,
-    package: String,
-    manifest: PathBuf,
-    target: Option<PathBuf>,
+fn stopped_by(output: &Output, package: &Package) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut errors: Vec<(&str, String)> = Vec::new();
+    let progress = |line: &str| {
+        line.starts_with(' ')
+            && line.trim_start().split_once(' ').is_some_and(|(verb, _)| {
+                matches!(verb, "Checking" | "Compiling" | "Finished" | "Blocking")
+            })
+    };
+    for line in stderr
+        .lines()
+        .filter(|line| !line.starts_with("warning: ") && !progress(line))
+    {
+        if let Some(first) = line.strip_prefix("error: ") {
+            errors.push((first, first.to_owned()));
+        } else if let Some((_, whole)) = errors.last_mut() {
+            whole.push('\n');
+            whole.push_str(line);
+        }
+    }
+    let about = |name: &str| {
+        let names = [format!("`{name}`"), format!("`{name} v")];
+        errors
+            .iter()
+            .find(|(first, _)| names.iter().any(|name| first.contains(name)))
+    };
+    about(&package.name)
+        .or_else(|| package.dependencies.iter().find_map(|dep| about(&dep.name)))
+        .or_else(|| errors.first())
+        .map_or_else(
+            || super::reason(output),
+            |(_, whole)| trouble::build_script(whole).unwrap_or_else(|| whole.trim().to_owned()),
+        )
 }
 
 #[derive(Deserialize)]
@@ -1030,16 +1041,6 @@ struct Note {
 }
 
 impl Message {
-    fn is_a_summary(&self) -> bool {
-        self.text.starts_with("aborting due to ")
-    }
-
-    fn rule(&self) -> String {
-        let code = self.code();
-        code.strip_prefix("clippy::")
-            .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"))
-    }
-
     fn code(&self) -> &str {
         self.code.as_ref().map_or("rustc", |code| &code.code)
     }
@@ -1176,24 +1177,128 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn may_write_lock(workspace: &Path) -> Result<()> {
-    if crate::child::stops_whole_projects() {
-        bail!(
-            "{} has no Cargo.lock, and clippy would write one: run `cargo generate-lockfile` once",
-            workspace.display()
-        );
+fn suggestion(line: &str) -> Option<rustfix::Suggestion> {
+    let Suggested { message } = serde_json::from_str(line).ok()?;
+    rustfix::collect_suggestions(
+        &message,
+        &HashSet::<String>::new(),
+        rustfix::Filter::MachineApplicableOnly,
+    )
+}
+
+struct Reader<'a> {
+    root: &'a Path,
+    workspace: &'a Path,
+    lacking: &'a Lacking,
+    run: &'a mut Run,
+    seen: BTreeSet<String>,
+    offered: Vec<Offer>,
+}
+
+struct Offer {
+    package: String,
+    suggestion: rustfix::Suggestion,
+    tests_may_need: Option<PathBuf>,
+}
+
+impl Reader<'_> {
+    fn take(&mut self, line: &str, may_be_superseded: bool) {
+        let Ok(event) = serde_json::from_str::<Event>(line) else {
+            return;
+        };
+        if event.reason == "compiler-artifact" {
+            self.run.compiled.add(self.workspace, line);
+            if let (Some(target), Some(profile)) = (event.target, event.profile) {
+                let source = canonical(&target.src_path);
+                let artifact = event.filenames.into_iter().next();
+                self.run
+                    .artifacts
+                    .extend(artifact.map(|artifact| (source.clone(), artifact)));
+                _ = self.run.built.insert((source, profile.test));
+            }
+            return;
+        }
+        if event.reason != "compiler-message"
+            || (may_be_superseded && self.lacking.supersedes(&event))
+        {
+            return;
+        }
+        let Event {
+            package_id: package,
+            manifest_path,
+            target,
+            message: Some(mut message),
+            ..
+        } = event
+        else {
+            return;
+        };
+        if !matches!(message.level.as_str(), "error" | "warning")
+            || message.text.starts_with("aborting due to")
+        {
+            return;
+        }
+        message.point_where_it_is_shown();
+        let path = message.primary().map_or_else(String::new, |span| {
+            told_path(self.root, self.workspace, &span.file_name)
+        });
+        let is_broken = message.stops_the_crate();
+        if message.level == "error" && (is_broken || message.primary().is_some()) {
+            self.run
+                .compiled
+                .stop_at(line, if is_broken { Stop::Error } else { Stop::Lint });
+        }
+        if let Some(target) = &target {
+            self.run.record_error(&target.src_path, &path, &message);
+        }
+        let Some(span) = message.primary() else {
+            if is_broken {
+                let path = crate::engine::relative(self.root, &manifest_path);
+                _ = self.run.broken.insert((package, path));
+            }
+            return;
+        };
+        let told = message.rendered.as_deref().unwrap_or(line);
+        if !self.seen.insert(told.replace(&span.file_name, &path)) {
+            return;
+        }
+        if is_broken {
+            _ = self.run.broken.insert((package.clone(), path.clone()));
+        }
+        let code = message.code();
+        if let Some(suggestion) = suggestion(line) {
+            self.offered.push(Offer {
+                package,
+                suggestion,
+                tests_may_need: target
+                    .filter(|_| code.starts_with("unused"))
+                    .map(|target| resolved(&target.src_path)),
+            });
+        }
+        self.run.found.push(Found {
+            rule: code
+                .strip_prefix("clippy::")
+                .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}")),
+            severity: if message.level == "error" {
+                Severity::Error
+            } else {
+                Severity::Warn
+            },
+            path,
+            line: span.line_start,
+            column: span.column_start,
+            end_line: span.line_end,
+            end_column: span.column_end,
+            message: message.text.clone(),
+            fixes: Vec::new(),
+        });
     }
-    Ok(())
 }
 
 fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Result<Run> {
     let lock = workspace.root.join("Cargo.lock");
     let had_lock = lock.is_file();
-    let is_kept = !ignored(root, &lock);
-    if !had_lock && is_kept {
-        may_write_lock(&workspace.root)?;
-    }
-    let locked = had_lock && is_kept;
+    let locked = had_lock && !ignored(root, &lock);
     let target = private_target(root, &workspace.root, &workspace.target);
     let command = |selection: &[&str]| {
         let mut command = Command::new(cargo);
@@ -1217,79 +1322,66 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         command
     };
     let started = SystemTime::now() - Duration::from_secs(1);
-    let packages = &workspace.packages;
     let output = keep_going(cargo, &command(&["--workspace", "--all-targets"]))?;
-    let has_failed = !output.status.success();
-    let mut lacking = if has_failed {
-        Lacking::of(&String::from_utf8_lossy(&output.stdout), packages)
-    } else {
+    let lacking = if output.status.success() {
         Lacking::default()
+    } else {
+        Lacking::of(
+            &String::from_utf8_lossy(&output.stdout),
+            &workspace.packages,
+        )
     };
     let untested = (!lacking.is_empty())
-        .then(|| keep_going(cargo, &command(&harness::selection(packages))))
+        .then(|| keep_going(cargo, &command(&harness::selection(&workspace.packages))))
         .transpose()?;
-    if !had_lock && lock.is_file() && is_kept {
+    if !had_lock && lock.is_file() && !ignored(root, &lock) {
         drop(std::fs::remove_file(&lock));
     }
-    let said = String::from_utf8_lossy(&output.stderr);
-    if locked && has_failed && lockfile_refused(&said) {
+    if locked
+        && !output.status.success()
+        && lockfile_refused(&String::from_utf8_lossy(&output.stderr))
+    {
         return Ok(Run {
             found: vec![stale_lockfile(root, &lock)],
             ..Run::default()
         });
     }
     let mut run = Run::default();
-    run.read(
+    let mut reader = Reader {
         root,
-        &workspace.root,
-        &output,
-        untested.as_ref().map(|_| &lacking),
-    );
+        workspace: &workspace.root,
+        lacking: &lacking,
+        run: &mut run,
+        seen: BTreeSet::new(),
+        offered: Vec::new(),
+    };
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        reader.take(line, untested.is_some());
+    }
     if let Some(output) = &untested {
-        run.read(root, &workspace.root, output, None);
-    }
-    let has_error = !run.errors.is_empty();
-    run.trouble = trouble::of(&output, has_error || untested.is_some(), online).or_else(|| {
-        let output = untested.as_ref()?;
-        trouble::of(output, has_error, online)
-    });
-    let is_clean_without_tests = !has_error
-        && run.trouble.is_none()
-        && untested
-            .as_ref()
-            .is_some_and(|output| output.status.success());
-    if is_clean_without_tests {
-        lacking.excuse_every_test();
-    }
-    if has_failed {
-        run.compiled.refuse(packages, lacking);
-        run.compiled.add_stopped_tests(packages, &said);
-        if run.compiled.needs_proof() {
-            let folder = workspace
-                .build_directory
-                .as_ref()
-                .unwrap_or(&workspace.target);
-            let folders: Vec<PathBuf> = std::iter::once(folder.clone()).chain(target).collect();
-            run.compiled.prove(&workspace.root, &folders, started);
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            reader.take(line, false);
         }
     }
-    let compiled = &run.compiled;
-    run.offered.retain(|offer| {
-        let target = offer.tests_may_need.as_ref();
-        !target.is_some_and(|target| compiled.misses_the_tests_of(target))
-    });
-    run.compiled.set_text_apart(package_of, || {
-        packages
-            .iter()
-            .flat_map(|package| &package.targets)
-            .map(|target| target.src_path.clone())
-            .collect()
-    });
-    if has_failed && !is_clean_without_tests {
-        run.failure = untested
-            .filter(|output| !output.status.success())
-            .or(Some(output));
-    }
+    let offered = reader.offered;
+    let folder = workspace.build.as_ref().unwrap_or(&workspace.target);
+    let folders: Vec<PathBuf> = std::iter::once(folder.clone()).chain(target).collect();
+    run.settle(
+        (output, untested, lacking),
+        workspace,
+        (&folders, started),
+        online,
+    );
+    run.suggestions = offered
+        .into_iter()
+        .filter(|offer| {
+            !offer
+                .tests_may_need
+                .as_ref()
+                .is_some_and(|target| run.compiled.misses_the_tests_of(target))
+        })
+        .map(|offer| (offer.package, offer.suggestion))
+        .collect();
     Ok(run)
 }
 
@@ -1303,7 +1395,26 @@ pub(crate) fn available() -> bool {
 
 const FIX_PASSES: usize = 4;
 
-type Edits = BTreeMap<String, String>;
+struct Edit {
+    package: String,
+    before: String,
+    after: String,
+}
+
+impl Edit {
+    fn take_back(self, file: &Path) -> std::io::Result<()> {
+        let is_back = std::fs::read(file).map_or_else(
+            |error| error.kind() == std::io::ErrorKind::NotFound,
+            |now| now == self.before.as_bytes(),
+        );
+        if is_back {
+            return Ok(());
+        }
+        crate::write::update(file, self.after, self.before)
+    }
+}
+
+type Edits = BTreeMap<String, Edit>;
 type Digests = HashMap<String, u128>;
 type Left = BTreeMap<String, std::io::Error>;
 
@@ -1318,30 +1429,13 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
         return result;
     };
-    let mut by_manifest: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    for file in files {
-        if let Some(manifest) = manifest_of(&canonical(file)) {
-            let of_package = by_manifest.entry(canonical(&manifest)).or_default();
-            of_package.push(file.clone());
-        }
-    }
+    let mut by_manifest = by_manifest(files);
     let mut checked = Vec::new();
     for workspace in workspaces(&cargo, files).0 {
-        let own: Vec<PathBuf> = workspace
-            .packages
-            .iter()
-            .map(|package| package.manifest_path.clone())
-            .chain([workspace.root.join("Cargo.toml")])
-            .filter_map(|manifest| by_manifest.remove(&canonical(&manifest)))
-            .flatten()
-            .collect();
+        let own = files_of(&workspace, &mut by_manifest);
         let offered = (!own.is_empty())
-            .then(|| check(&cargo, root, &workspace, &own, online))
-            .transpose()
-            .unwrap_or_else(|error| {
-                result.fail(error);
-                None
-            });
+            .then(|| check(&cargo, root, &workspace, &own, online).ok())
+            .flatten();
         checked.push((workspace, own, offered));
     }
     let shared = held_by_several(&checked);
@@ -1370,6 +1464,31 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     result
 }
 
+fn by_manifest(files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    let mut by_manifest: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    for file in files {
+        if let Some(manifest) = manifest_of(&canonical(file)).or_else(|| manifest_of(file)) {
+            let of_package = by_manifest.entry(canonical(&manifest)).or_default();
+            of_package.push(file.clone());
+        }
+    }
+    by_manifest
+}
+
+fn files_of(
+    workspace: &Workspace,
+    by_manifest: &mut BTreeMap<PathBuf, Vec<PathBuf>>,
+) -> Vec<PathBuf> {
+    workspace
+        .packages
+        .iter()
+        .map(|package| package.manifest_path.clone())
+        .chain([workspace.root.join("Cargo.toml")])
+        .filter_map(|manifest| by_manifest.remove(&canonical(&manifest)))
+        .flatten()
+        .collect()
+}
+
 type Checked = (Digests, Run);
 
 fn check(
@@ -1380,9 +1499,10 @@ fn check(
     online: bool,
 ) -> Result<Checked> {
     let before = own
-        .iter()
+        .par_iter()
         .filter_map(|file| {
-            let digest = XxHash3_128::oneshot(&rasp_write::read(file).ok()?);
+            let bytes = std::fs::read(file).ok()?;
+            let digest = XxHash3_128::oneshot(&bytes);
             Some((crate::engine::relative(root, file), digest))
         })
         .collect();
@@ -1430,21 +1550,19 @@ fn fix_workspace(
             if edits.is_empty() {
                 return Ok(());
             }
-            let (read, run) = match check() {
+            let (read, mut run) = match check() {
                 Ok(checked) => checked,
                 Err(error) => {
-                    undo(root, edits.into_keys(), left);
+                    undo(root, edits, left);
                     return Err(error);
                 }
             };
-            if let Some(output) = &run.failure
-                && !run.has_started()
-            {
-                undo(root, edits.into_keys(), left);
+            if let Some(trouble) = run.trouble.take() {
+                undo(root, edits, left);
                 bail!(
                     "cargo clippy failed in {}: {}",
                     workspace.root.display(),
-                    super::reason_from(output, "error")
+                    trouble.reason()
                 );
             }
             let new = (&run.broken - &known.0, &run.unchecked(workspace) - &known.1);
@@ -1460,13 +1578,10 @@ fn fix_workspace(
             (taken_back, edits) = edits
                 .into_iter()
                 .partition(|(path, _)| guilty.contains(path));
-            undo(root, Edits::into_keys(taken_back), left);
+            undo(root, taken_back, left);
             wanted.retain(|path| !guilty.contains(path));
         };
         known = (offered.broken.clone(), offered.unchecked(workspace));
-        for path in edits.keys() {
-            crate::write::keep(&root.join(path));
-        }
         fixed.extend(edits.into_keys());
     }
     Ok(())
@@ -1484,12 +1599,11 @@ fn unverified(root: &Path, workspace: &Workspace, run: &Run, edits: &Edits) -> V
         .collect()
 }
 
-fn undo(root: &Path, edits: impl Iterator<Item = String>, left: &mut Left) {
-    for path in edits {
-        if let Err(error) = crate::write::take_back(&root.join(&path)) {
+fn undo(root: &Path, edits: Edits, left: &mut Left) {
+    for (path, edit) in edits {
+        if let Err(error) = edit.take_back(&root.join(&path)) {
             let error = std::io::Error::other(format!(
-                "clippy did not confirm that the crate still compiles, and {}: {error}",
-                crate::write::NOT_TAKEN_BACK
+                "clippy did not confirm that the crate still compiles, and its fix could not be taken out: {error}"
             ));
             drop(left.insert(path, error));
         }
@@ -1502,7 +1616,7 @@ fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> Vec<String> {
     let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
         edits
             .iter()
-            .filter(|(path, package)| guilty(package, path))
+            .filter(|(path, edit)| guilty(&edit.package, path))
             .map(|(path, _)| path.clone())
             .collect()
     };
@@ -1526,12 +1640,7 @@ fn apply(
     fixes: Run,
 ) -> Applied {
     let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
-    for Offer {
-        package,
-        suggestion,
-        ..
-    } in fixes.offered
-    {
+    for (package, suggestion) in fixes.suggestions {
         if fixes.broken.iter().any(|(at, _)| *at == package) {
             continue;
         }
@@ -1567,15 +1676,18 @@ fn apply(
                 drop(code.apply(suggestion));
             }
             let after = code.finish().map_err(std::io::Error::other)?;
-            let is_changed = after != before;
-            if is_changed {
-                crate::write::try_out(&file, &before, &after)?;
+            if after != before {
+                crate::write::update(&file, &before, &after)?;
             }
-            Ok(is_changed)
+            Ok(Edit {
+                package,
+                before,
+                after,
+            })
         });
         match saved {
-            Ok(false) => {}
-            Ok(true) => drop(applied.done.insert(path, package)),
+            Ok(edit) if edit.before == edit.after => {}
+            Ok(edit) => drop(applied.done.insert(path, edit)),
             Err(error) => drop(applied.left.insert(path, error)),
         }
     }
@@ -1587,82 +1699,55 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
         bail!("cargo is not installed");
     };
-    let mut packages: BTreeMap<PathBuf, Vec<&PathBuf>> = BTreeMap::new();
-    let mut known: HashMap<&Path, Option<PathBuf>> = HashMap::new();
-    let mut outside = Vec::new();
-    for file in files {
-        let Some(folder) = file.parent() else {
-            continue;
-        };
-        let manifest = known
-            .entry(folder)
-            .or_insert_with(|| manifest_of(file).map(|manifest| canonical(&manifest)));
-        match manifest {
-            Some(manifest) => packages.entry(manifest.clone()).or_default().push(file),
-            None => outside.push(file),
-        }
-    }
+    let mut left = by_manifest(files);
     let (workspaces, broken) = workspaces(&cargo, files);
-    let mut told: Vec<(String, PathBuf)> = Vec::new();
+    let mut told = HashSet::new();
     for (manifest, error) in broken {
-        let sources = packages.remove(&canonical(&manifest)).unwrap_or_default();
-        let path = crate::engine::relative(root, &manifest);
-        let folder = manifest.parent().map_or_default(Path::to_path_buf);
-        let reason = format!("{error:#}");
-        let said = error
-            .downcast_ref::<Refused>()
-            .map_or(&reason, |refused| &refused.said);
-        let trouble = trouble::of_manifest(said, &reason, manifest, online);
-        if let Trouble::Failed(reason) = trouble {
-            linted.unlinted.extend(paths(root, &sources));
-            let is_told = told
-                .iter()
-                .any(|(said, above)| *said == reason && folder.starts_with(above));
-            if !is_told {
-                told.push((reason.clone(), folder));
-                linted.failed.push(clippy_failure(path, reason));
-            }
-        } else {
-            settle(root, trouble, &path, &sources, &mut linted);
-        }
-    }
-    for workspace in workspaces {
-        let sources: Vec<&PathBuf> = workspace
-            .packages
-            .iter()
-            .map(|package| package.manifest_path.clone())
-            .chain([workspace.root.join("Cargo.toml")])
-            .filter_map(|manifest| packages.remove(&canonical(&manifest)))
-            .flatten()
-            .collect();
-        if !sources.is_empty() {
-            lint_workspace(
-                &cargo,
-                root,
-                &workspace,
-                (&sources, &mut outside),
-                online,
-                &mut linted,
+        let sources = left.remove(&canonical(&manifest)).unwrap_or_default();
+        let trouble = trouble::of_manifest(&format!("{error:#}"), online)
+            .of_one(manifest.clone(), || is_a_template(&manifest));
+        if let Trouble::Failed(reason) = &trouble {
+            linted.unlinted.extend(
+                sources
+                    .iter()
+                    .map(|file| crate::engine::relative(root, file)),
             );
+            if reason.contains("Cargo.toml") && !told.insert(reason.clone()) {
+                continue;
+            }
         }
+        let manifest = crate::engine::relative(root, &manifest);
+        settle(root, trouble, &manifest, &sources, &mut linted);
     }
-    for path in packages.values().flat_map(|files| paths(root, files)) {
-        linted.skipped.push(Skipped::new(&path, trouble::UNLISTED));
+    let held: Vec<(Workspace, Vec<PathBuf>)> = workspaces
+        .into_iter()
+        .map(|workspace| {
+            let sources = files_of(&workspace, &mut left);
+            (workspace, sources)
+        })
+        .collect();
+    let mut lint = Lint {
+        cargo: &cargo,
+        root,
+        online,
+        wanted: files
+            .iter()
+            .map(|file| crate::engine::relative(root, file))
+            .collect(),
+        files,
+        outside: files
+            .iter()
+            .filter(|file| manifest_of(&canonical(file)).is_none() && manifest_of(file).is_none())
+            .chain(left.values().flatten())
+            .cloned()
+            .collect(),
+        read: HashSet::new(),
+        linted,
+    };
+    for (workspace, sources) in held {
+        lint.workspace(&workspace, &sources);
     }
-    linted.skipped.extend(outside_a_package(root, &outside));
-    let mut seen = BTreeSet::new();
-    linted.found.retain(|item| {
-        let place = (item.path.clone(), item.line, item.column);
-        seen.insert((place, item.rule.clone(), item.message.clone()))
-    });
-    Ok(linted)
-}
-
-fn paths(root: &Path, files: &[&PathBuf]) -> Vec<String> {
-    files
-        .iter()
-        .map(|file| crate::engine::relative(root, file))
-        .collect()
+    Ok(lint.finish())
 }
 
 pub(super) fn in_package(file: &Path) -> bool {
@@ -1670,18 +1755,20 @@ pub(super) fn in_package(file: &Path) -> bool {
 }
 
 pub(super) fn in_template(file: &Path) -> bool {
+    manifest_of(file).is_some_and(|manifest| is_a_template(&manifest))
+}
+
+fn is_a_template(manifest: &Path) -> bool {
     let is_template = |text: &str| text.contains("{{");
-    manifest_of(file)
-        .and_then(|manifest| crate::engine::read_text(manifest).ok())
-        .is_some_and(|text| {
-            toml::from_str::<toml::Table>(&text).map_or_else(
-                |error| is_template(&error.to_string()),
-                |table| {
-                    let name = table.get("package").and_then(|package| package.get("name"));
-                    name.and_then(toml::Value::as_str).is_some_and(is_template)
-                },
-            )
-        })
+    crate::engine::read_text(manifest).is_ok_and(|text| {
+        toml::from_str::<toml::Table>(&text).map_or_else(
+            |error| is_template(&error.to_string()),
+            |table| {
+                let name = table.get("package").and_then(|package| package.get("name"));
+                name.and_then(toml::Value::as_str).is_some_and(is_template)
+            },
+        )
+    })
 }
 
 pub(super) fn in_a_template(root: &Path, files: &[PathBuf]) -> impl Iterator<Item = Skipped> {
@@ -1702,15 +1789,9 @@ pub(super) fn outside_a_package(
     })
 }
 
-fn settle(
-    root: &Path,
-    trouble: Trouble,
-    manifest: &str,
-    sources: &[&PathBuf],
-    linted: &mut Linted,
-) {
+fn settle(root: &Path, trouble: Trouble, manifest: &str, sources: &[PathBuf], linted: &mut Linted) {
     if let Some((program, what, install)) = trouble.missing(manifest) {
-        let files = sources.iter().map(|file| (*file).clone()).collect();
+        let files = sources.to_vec();
         linted
             .absent
             .push(Absent::part_of_rust(program, what, install, files));
@@ -1721,391 +1802,216 @@ fn settle(
     }
     if let Some(why) = trouble.waiting_for() {
         linted.skipped.extend(
-            paths(root, sources)
+            sources
                 .iter()
-                .map(|path| Skipped::new(path, why)),
+                .map(|file| Skipped::new(&crate::engine::relative(root, file), why)),
         );
-        return;
     }
-    linted
-        .failed
-        .push(clippy_failure(manifest.to_owned(), trouble.reason()));
-}
-
-fn settle_paths(root: &Path, files: &[&PathBuf], wanted: &BTreeSet<String>, run: &mut Run) {
-    let found = run.found.iter_mut().map(|item| &mut item.path);
-    let errors = run.errors.iter_mut().map(|error| &mut error.path);
-    let mut unknown: Vec<&mut String> = found
-        .chain(errors)
-        .filter(|path| !wanted.contains(*path))
-        .collect();
-    if unknown.is_empty() {
-        return;
-    }
-    let real_root = canonical(root);
-    let links: HashMap<String, String> = files
-        .iter()
-        .map(|file| {
-            let real = crate::engine::relative(&real_root, &canonical(file));
-            (real, crate::engine::relative(root, file))
-        })
-        .collect();
-    for path in &mut unknown {
-        if let Some(link) = links.get(*path) {
-            link.clone_into(path);
-        }
+    if let Trouble::Failed(reason) = trouble {
+        linted.failed.push(FileFailure {
+            tool: "clippy",
+            path: manifest.to_owned(),
+            reason,
+        });
     }
 }
 
-const fn clippy_failure(path: String, reason: String) -> FileFailure {
-    FileFailure {
-        tool: "clippy",
-        path,
-        reason,
-    }
-}
-
-const NOT_NAMED: &str = "cargo clippy stopped before it reached every file and named no error";
-
-fn lint_workspace(
-    cargo: &Path,
-    root: &Path,
-    workspace: &Workspace,
-    (sources, outside): (&[&PathBuf], &mut Vec<&PathBuf>),
+struct Lint<'a> {
+    cargo: &'a Path,
+    root: &'a Path,
     online: bool,
-    linted: &mut Linted,
-) {
-    let manifest = crate::engine::relative(root, &workspace.root.join("Cargo.toml"));
-    let mut run = match clippy(cargo, root, workspace, online) {
-        Ok(run) => run,
-        Err(error) => {
-            linted
-                .failed
-                .push(clippy_failure(manifest, format!("{error:#}")));
-            linted.unlinted.extend(paths(root, sources));
-            return;
+    wanted: BTreeSet<String>,
+    files: &'a [PathBuf],
+    outside: Vec<PathBuf>,
+    read: HashSet<String>,
+    linted: Linted,
+}
+
+impl Lint<'_> {
+    fn finish(self) -> Linted {
+        let Self {
+            root,
+            outside,
+            read,
+            mut linted,
+            ..
+        } = self;
+        linted.skipped.extend(outside_a_package(root, &outside));
+        linted.skipped.retain(|file| !read.contains(&file.path));
+        let mut seen = BTreeSet::new();
+        linted.found.retain(|item| {
+            let place = (item.path.clone(), item.line, item.column);
+            seen.insert((place, item.rule.clone(), item.message.clone()))
+        });
+        linted
+    }
+
+    fn relative(&self, file: &Path) -> String {
+        crate::engine::relative(self.root, file)
+    }
+
+    fn fail(&mut self, path: String, reason: String) {
+        self.linted.failed.push(FileFailure {
+            tool: "clippy",
+            path,
+            reason,
+        });
+    }
+
+    fn workspace(&mut self, workspace: &Workspace, sources: &[PathBuf]) {
+        let manifest = self.relative(&workspace.root.join("Cargo.toml"));
+        let run = match clippy(self.cargo, self.root, workspace, self.online) {
+            Ok(run) => run,
+            Err(error) => {
+                let unlinted: Vec<String> =
+                    sources.iter().map(|file| self.relative(file)).collect();
+                self.linted.unlinted.extend(unlinted);
+                return self.fail(manifest, format!("{error:#}"));
+            }
+        };
+        let is_stale = run.found.iter().any(|item| item.rule == "cargo/lockfile");
+        let holders = Holders::of(workspace, &run);
+        let why_not = |file: &Path| {
+            if is_stale {
+                return Some(NOT_REACHED);
+            }
+            let why = run.compiled.why_not(file)?;
+            let is_open = run.trouble.is_none() && [NOT_REACHED, NOT_COMPILED].contains(&why);
+            let is_loose = is_open && holders.unchecked(file).is_empty();
+            Some(if is_loose { NO_TARGET } else { why })
+        };
+        let left = not_reached(self.root, sources, &run.found, why_not);
+        let failure = run.failure.as_ref().filter(|_| run.trouble.is_none());
+        let affected = failure.map_or_else(Vec::new, |output| {
+            let asked = sources
+                .iter()
+                .filter_map(|file| {
+                    Some(match why_not(file)? {
+                        NOT_REACHED | NOT_COMPILED => holders.unchecked(file),
+                        NO_TESTS => holders.missed(file),
+                        _ => return None,
+                    })
+                })
+                .flatten()
+                .map(|target| &target.src_path)
+                .collect();
+            unchecked(workspace, &run, output, &asked, &self.wanted)
+        });
+        if let Some(file) = sources.iter().find(|file| run.compiled.is_untested(file)) {
+            super::note(format!(
+                "clippy did not lint the test code of {}, because the test harness of Rust cannot be built for its target",
+                self.relative(file)
+            ));
         }
-    };
-    let asked: Vec<&PathBuf> = sources.iter().chain(&*outside).copied().collect();
-    let wanted: BTreeSet<String> = paths(root, &asked).into_iter().collect();
-    settle_paths(root, &asked, &wanted, &mut run);
-    let trouble = run.trouble.take().map(|trouble| {
-        let manifests = sources.iter().filter_map(|file| manifest_of(file));
-        trouble.of_every(manifests)
-    });
-    let left = if trouble
-        .as_ref()
-        .is_some_and(|trouble| trouble.waiting_for().is_some())
-    {
-        Vec::new()
-    } else {
-        not_reached(root, workspace, sources, &run)
-    };
-    let mut failures = BTreeMap::new();
-    match trouble {
-        Some(Trouble::Crashed(reason)) => {
-            let path = crashed_package(workspace, &run)
-                .map(|package| crate::engine::relative(root, &package.manifest_path));
-            drop(failures.insert(path.unwrap_or(manifest), reason));
-            blame(
-                root,
-                workspace,
-                &run,
-                (sources, &wanted, &left),
-                &mut failures,
-                linted,
+        for file in self.files {
+            if run.compiled.has(file) && run.compiled.why_not(file).is_none() {
+                _ = self.read.insert(crate::engine::relative(self.root, file));
+            }
+        }
+        let is_named = |path: &str| run.found.iter().any(|item| item.path == path);
+        let root = self.root;
+        self.outside.retain(|file| {
+            !run.compiled.has(file) && !is_named(&crate::engine::relative(root, file))
+        });
+        let is_told = run
+            .found
+            .iter()
+            .any(|item| item.severity == Severity::Error && self.wanted.contains(&item.path));
+        let is_unexplained = affected.is_empty()
+            && !is_told
+            && left
+                .iter()
+                .any(|file| ![NO_TARGET, NO_HARNESS, AS_TEXT].contains(&&*file.reason));
+        if affected.is_empty()
+            && !is_unexplained
+            && run.trouble.is_none()
+            && let Some((package, reason)) = run.crashed_in(workspace, sources)
+        {
+            let manifest = self.relative(&package.manifest_path);
+            self.fail(manifest, reason);
+        }
+        for (manifest, reason) in affected {
+            let manifest = self.relative(&manifest);
+            self.fail(manifest, reason);
+        }
+        self.linted.found.extend(
+            run.found
+                .into_iter()
+                .filter(|item| item.rule == "cargo/lockfile" || self.wanted.contains(&item.path)),
+        );
+        let trouble = run
+            .trouble
+            .map(|trouble| trouble.of_every(sources.iter().filter_map(|file| manifest_of(file))));
+        if trouble
+            .as_ref()
+            .is_none_or(|trouble| trouble.waiting_for().is_none())
+        {
+            self.linted.skipped.extend(left);
+        }
+        if let Some(trouble) = trouble {
+            settle(self.root, trouble, &manifest, sources, &mut self.linted);
+        } else if is_unexplained {
+            self.fail(
+                manifest,
+                run.ending.unwrap_or_else(|| {
+                    "cargo clippy stopped before it reached every file and named no error"
+                        .to_owned()
+                }),
             );
         }
-        Some(trouble) => settle(root, trouble, &manifest, sources, linted),
-        None => blame(
-            root,
-            workspace,
-            &run,
-            (sources, &wanted, &left),
-            &mut failures,
-            linted,
-        ),
     }
-    tell_the_rest(root, &run, sources, &wanted, &failures);
-    linted.failed.extend(
-        failures
-            .into_iter()
-            .map(|(path, reason)| clippy_failure(path, reason)),
-    );
-    linted
-        .skipped
-        .extend(left.into_iter().map(|left| left.file));
-    outside.retain(|file| {
-        let path = crate::engine::relative(root, file);
-        !run.compiled.has(file) && !run.found.iter().any(|item| item.path == path)
-    });
-    linted.found.extend(
-        run.found
-            .into_iter()
-            .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
-    );
 }
 
-struct Unread<'a> {
-    source: &'a Path,
-    file: Skipped,
-    why: &'static str,
-}
-
-fn not_reached<'a>(
+fn not_reached(
     root: &Path,
-    workspace: &Workspace,
-    sources: &[&'a PathBuf],
-    run: &Run,
-) -> Vec<Unread<'a>> {
-    let is_stale = run.is_stale();
-    let mut holders = None;
-    let mut left = Vec::new();
-    for source in sources {
-        let mut why = if is_stale {
-            NOT_REACHED
-        } else if let Some(why) = run.compiled.why_not(source) {
-            why
-        } else {
-            continue;
-        };
-        let path = crate::engine::relative(root, source);
-        let is_told = |item: &Found| {
-            item.path == path && (item.severity == Severity::Error || why != NO_TESTS)
-        };
-        if run.found.iter().any(is_told) {
-            continue;
-        }
-        if why == NOT_REACHED
-            && !is_stale
-            && !holders
-                .get_or_insert_with(|| Holders::of(workspace, run))
-                .may_miss(source, run)
-        {
-            why = NO_TARGET;
-        }
-        left.push(Unread {
-            source,
-            file: Skipped::new(&path, why),
-            why,
-        });
-    }
-    left
-}
-
-fn blame(
-    root: &Path,
-    workspace: &Workspace,
-    run: &Run,
-    (sources, wanted, left): (&[&PathBuf], &BTreeSet<String>, &[Unread<'_>]),
-    failures: &mut BTreeMap<String, String>,
-    linted: &mut Linted,
-) {
-    let own: BTreeSet<PathBuf> = sources
+    sources: &[PathBuf],
+    found: &[Found],
+    why_not: impl Fn(&Path) -> Option<&'static str>,
+) -> Vec<Skipped> {
+    sources
         .iter()
-        .filter_map(|file| manifest_of(file))
-        .map(|manifest| canonical(&manifest))
-        .collect();
-    let is_own =
-        |error: &CrateError| error.place.is_none() && own.contains(&canonical(&error.manifest));
-    for error in run.errors.iter().filter(|error| is_own(error)) {
-        _ = failures
-            .entry(error.path.clone())
-            .or_insert_with(|| error.text.clone());
-    }
-    if run.is_stale() {
-        return;
-    }
-    let missed = |left: &&Unread<'_>| ![NO_TARGET, NO_HARNESS, AS_TEXT].contains(&left.why);
-    let mut missed = left.iter().filter(missed).peekable();
-    if missed.peek().is_none() {
-        return;
-    }
-    let holders = Holders::of(workspace, run);
-    let sections = run.failure.as_ref().map_or_else(Vec::new, |output| {
-        trouble::sections(&String::from_utf8_lossy(&output.stderr))
-    });
-    for left in missed {
-        let targets = holders.missed(left.source);
-        let package = holders.package(left.source).or_else(|| {
-            let holds = |package: &&Package| {
-                let mut of_package = package.targets.iter();
-                of_package.any(|of_package| {
-                    targets
-                        .iter()
-                        .any(|target| std::ptr::eq(*target, of_package))
-                })
-            };
-            workspace.packages.iter().find(holds)
-        });
-        let manifest = package.map_or_else(
-            || workspace.root.join("Cargo.toml"),
-            |package| package.manifest_path.clone(),
-        );
-        let path = crate::engine::relative(root, &manifest);
-        match cause(workspace, run, &sections, package, &targets) {
-            Cause::Said(reason) => _ = failures.entry(path).or_insert(reason),
-            Cause::Errors(errors) => {
-                let told: Vec<&CrateError> = errors
-                    .iter()
-                    .copied()
-                    .filter(|error| wanted.contains(&error.path) || is_own(error))
-                    .collect();
-                if let Some(error) = told.first() {
-                    linted.behind.push(Behind {
-                        failure: clippy_failure(path, error.reason()),
-                        rules: told
-                            .iter()
-                            .map(|error| (error.rule.clone(), error.path.clone()))
-                            .collect(),
-                    });
-                } else if let Some(error) = errors.first() {
-                    _ = failures.entry(path).or_insert_with(|| error.reason());
-                }
-            }
-        }
-    }
-    linted
-        .behind
-        .retain(|behind| !failures.contains_key(&behind.failure.path));
-}
-
-enum Cause<'a> {
-    Errors(Vec<&'a CrateError>),
-    Said(String),
-}
-
-fn needed_by<'a>(workspace: &'a Workspace, package: Option<&'a Package>) -> Vec<&'a str> {
-    let mut names: Vec<&str> = package
-        .map(|package| package.name.as_str())
-        .into_iter()
-        .collect();
-    let mut at = 0;
-    while let Some(name) = names.get(at).copied() {
-        at += 1;
-        let of_name = workspace.packages.iter().filter(|other| other.name == name);
-        for dependency in of_name.flat_map(|package| &package.dependencies) {
-            if !names.contains(&dependency.name.as_str()) {
-                names.push(&dependency.name);
-            }
-        }
-    }
-    names
-}
-
-fn errors_of<'a>(run: &'a Run, targets: &[&Target]) -> Vec<&'a CrateError> {
-    run.errors
-        .iter()
-        .filter(|error| targets.iter().any(|target| target.src_path == error.target))
+        .filter_map(|file| Some((crate::engine::relative(root, file), why_not(file)?)))
+        .filter(|(path, why)| {
+            !found.iter().any(|item| {
+                item.path == *path && (item.severity == Severity::Error || *why != NO_TESTS)
+            })
+        })
+        .map(|(path, why)| Skipped::new(&path, why))
         .collect()
 }
 
-fn cause<'a>(
+fn unchecked(
     workspace: &Workspace,
-    run: &'a Run,
-    sections: &[String],
-    package: Option<&Package>,
-    targets: &[&Target],
-) -> Cause<'a> {
-    let names = needed_by(workspace, package);
-    let of = |is_wanted: &dyn Fn(&Package, &Target) -> bool| -> Vec<&'a CrateError> {
-        let wanted: Vec<&Target> = workspace
-            .packages
-            .iter()
-            .flat_map(|package| package.targets.iter().map(move |target| (package, target)))
-            .filter(|(package, target)| is_wanted(package, target))
-            .map(|(_, target)| target)
-            .collect();
-        errors_of(run, &wanted)
-    };
-    let is_own = |other: &Package| package.is_some_and(|package| package.id == other.id);
-    let comes_first = |target: &Target| target.is_library() || target.is(&["custom-build"]);
-    let from_outside = || -> Vec<&'a CrateError> {
-        let is_member = |error: &&CrateError| {
-            let mut members = workspace.packages.iter();
-            members.any(|package| package.manifest_path == error.manifest)
-        };
-        let errors = run.errors.iter();
-        errors.filter(|error| !is_member(error)).collect()
-    };
-    let known: [&dyn Fn() -> Vec<&'a CrateError>; 4] = [
-        &|| errors_of(run, targets),
-        &|| of(&|other, target| is_own(other) && comes_first(target)),
-        &|| of(&|other, target| names.contains(&&*other.name) && comes_first(target)),
-        &from_outside,
-    ];
-    if let Some(errors) = known
-        .iter()
-        .map(|errors| errors())
-        .find(|errors| !errors.is_empty())
-    {
-        return Cause::Errors(errors);
-    }
-    let about = trouble::first_about(sections, names.iter().copied());
-    if let Some(section) = about.filter(|section| trouble::is_no_lint(section)) {
-        return Cause::Said(trouble::told(section));
-    }
-    let of_package = of(&|other, _| is_own(other));
-    if !of_package.is_empty() {
-        return Cause::Errors(of_package);
-    }
-    if !run.errors.is_empty() {
-        return Cause::Errors(run.errors.iter().collect());
-    }
-    Cause::Said(
-        about
-            .or_else(|| sections.first())
-            .map_or_else(|| NOT_NAMED.to_owned(), |section| trouble::told(section)),
-    )
-}
-
-fn crashed_package<'a>(workspace: &'a Workspace, run: &Run) -> Option<&'a Package> {
-    let output = run.failure.as_ref()?;
-    let sections = trouble::sections(&String::from_utf8_lossy(&output.stderr));
-    let crashed: Vec<String> = sections
-        .into_iter()
-        .filter(|section| trouble::is_no_lint(section))
-        .collect();
-    workspace.packages.iter().find(|package| {
-        trouble::first_about(&crashed, std::iter::once(package.name.as_str())).is_some()
-    })
-}
-
-fn tell_the_rest(
-    root: &Path,
     run: &Run,
-    sources: &[&PathBuf],
+    output: &Output,
+    asked: &BTreeSet<&PathBuf>,
     wanted: &BTreeSet<String>,
-    failures: &BTreeMap<String, String>,
-) {
-    let mut told = BTreeSet::new();
-    for error in run.errors.iter().filter(|error| error.place.is_none()) {
-        let is_named = failures.values().any(|said| said.contains(&error.text));
-        if !is_named && told.insert((&error.path, &error.text)) {
-            super::note(format!(
-                "clippy also stopped at {}, a package outside this run: {}",
-                error.path, error.text
-            ));
-        }
-    }
-    if let Some(file) = sources.iter().find(|file| run.compiled.is_untested(file)) {
-        super::note(format!(
-            "clippy did not lint the test code of {}, because the test harness of Rust cannot be built for its target",
-            crate::engine::relative(root, file)
-        ));
-    }
-    let outside = run.errors.iter().find_map(|error| {
-        let place = error.place.filter(|_| !wanted.contains(&error.path))?;
-        Some((error, place))
-    });
-    if failures.is_empty()
-        && let Some((error, (line, column))) = outside
-    {
-        super::note(format!(
-            "clippy also stopped at {}:{line}:{column}, a file outside this run: {}",
-            error.path, error.text
-        ));
-    }
+) -> Vec<(PathBuf, String)> {
+    workspace
+        .packages
+        .iter()
+        .filter_map(|package| {
+            let all: Vec<&Target> = package.targets.iter().collect();
+            let shown = |targets: &[&Target]| {
+                run.errors_in(targets)
+                    .any(|error| error.stops && wanted.contains(&error.path))
+            };
+            let missed: Vec<&Target> = run
+                .unfinished(package)
+                .into_iter()
+                .filter(|target| asked.contains(&target.src_path))
+                .filter(|target| {
+                    let own = [*target];
+                    let stopped = run.errors_in(&own).any(|error| error.stops);
+                    !shown(if stopped { &own } else { &all })
+                })
+                .collect();
+            (!missed.is_empty()).then(|| {
+                let reason = run.reason(output, (workspace, package), &missed);
+                (package.manifest_path.clone(), reason)
+            })
+        })
+        .collect()
 }
 
 struct Holders<'a> {
@@ -2176,22 +2082,11 @@ impl<'a> Holders<'a> {
             .collect()
     }
 
-    fn package(&self, file: &Path) -> Option<&'a Package> {
-        let manifest = canonical(&manifest_of(file)?);
-        self.members.get(&manifest).copied()
-    }
-
-    fn may_miss(&self, file: &Path, run: &Run) -> bool {
-        let source = canonical(file);
-        let is_disabled = |package: &Package| {
-            let mut of_file = package
-                .targets
-                .iter()
-                .filter(|target| target.src_path == source)
-                .peekable();
-            of_file.peek().is_some() && of_file.all(|target| !run.expected(package, target))
-        };
-        !self.missed(file).is_empty() || self.package(file).is_some_and(|own| !is_disabled(own))
+    fn unchecked(&self, file: &Path) -> Vec<&'a Target> {
+        if self.checked.contains(&canonical(file)) {
+            return Vec::new();
+        }
+        self.missed(file)
     }
 }
 

@@ -24,7 +24,9 @@ impl Module<'_> {
 
     fn run_with(&self, settings: &[(&str, &str)], args: &[&str]) -> Result<Output> {
         let run = || {
-            crate::child::whole_project(self.command(args).envs(settings.iter().copied()))
+            self.command(args)
+                .envs(settings.iter().copied())
+                .output()
                 .with_context(|| self.lost())
         };
         let output = run()?;

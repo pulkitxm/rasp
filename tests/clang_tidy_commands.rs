@@ -40,7 +40,8 @@ fn places(linted: &Linted) -> Vec<(&str, u64)> {
 }
 
 fn clean(linted: &Linted) {
-    assert!(linted.unread().is_empty(), "{:?}", linted.unread());
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    assert!(linted.skipped.is_empty(), "{:?}", linted.skipped);
     assert!(linted.errors().is_empty(), "{:?}", linted.found);
 }
 

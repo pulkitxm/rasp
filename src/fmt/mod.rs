@@ -1,10 +1,7 @@
-mod aligned;
 #[cfg(feature = "js")]
 mod astro;
 #[cfg(feature = "js")]
 mod biome;
-#[cfg(any(feature = "js", feature = "markup"))]
-mod block;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
@@ -13,7 +10,6 @@ mod erb;
 mod external_cache;
 #[cfg(feature = "js")]
 mod liquid_code;
-#[cfg(feature = "js")]
 mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;
@@ -34,7 +30,7 @@ mod settings_last;
 #[cfg(feature = "js")]
 mod shortcodes;
 mod sort_order;
-pub(crate) mod stable;
+mod stable;
 #[cfg(feature = "js")]
 mod static_config;
 #[cfg(feature = "js")]
@@ -44,7 +40,6 @@ mod yaml_quotes;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -287,10 +282,10 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
     })
 }
 
-pub(crate) const STACK_SIZE: usize = 64 << 20;
+const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
-pub(crate) fn worker_threads() -> usize {
+fn worker_threads() -> usize {
     std::env::var("RAYON_NUM_THREADS")
         .ok()
         .and_then(|threads| threads.parse::<usize>().ok())
@@ -424,20 +419,14 @@ fn format_or_leave(
 ) -> Result<String> {
     #[cfg(not(any(feature = "js", feature = "markup")))]
     let _ = kept;
-    if text.is_empty() {
-        return format_kind(path, kind, text, options, kept);
-    }
     if options.require_pragma == Some(true)
         && !ignores_require_pragma(kind)
         && !has_pragma(kind, text)
     {
-        return LeftAlone::because(crate::skipped::NO_PRAGMA);
+        return Ok(text.to_owned());
     }
-    if is_xml(path, text) {
-        return LeftAlone::because(crate::skipped::XML);
-    }
-    if is_machine_description(path, text) {
-        return LeftAlone::because(crate::skipped::MACHINE_DESCRIPTION);
+    if is_xml(path, text) || is_machine_description(path, text) {
+        return Ok(text.to_owned());
     }
     if depth_syntax(kind, path).is_some_and(|syntax| depth::is_too_deep(text, syntax)) {
         bail!(
@@ -445,18 +434,6 @@ fn format_or_leave(
             depth::MAX_NESTING
         );
     }
-    format_kind(path, kind, text, options, kept)
-}
-
-fn format_kind(
-    path: &Path,
-    kind: Kind,
-    text: &str,
-    options: &Options,
-    kept: &Cell<Kept>,
-) -> Result<String> {
-    #[cfg(not(any(feature = "js", feature = "markup")))]
-    let _ = kept;
     match kind {
         #[cfg(feature = "python")]
         Kind::Python => python::format(path, text, options),
@@ -614,10 +591,6 @@ impl LeftAlone {
         Self(reason.into())
     }
 
-    pub(crate) fn because<T>(reason: &str) -> Result<T> {
-        Err(Self::new(reason).into())
-    }
-
     fn settled(error: anyhow::Error) -> Result<Settled> {
         error
             .downcast::<Self>()
@@ -681,7 +654,6 @@ impl Report {
     fn gather(
         &mut self,
         root: &Path,
-        resolver: &Resolver,
         outcomes: impl Iterator<Item = (FileOutcome, Option<(String, String)>)>,
     ) {
         let mut broken = BTreeSet::new();
@@ -689,17 +661,11 @@ impl Report {
             self.sources.extend(trace);
             self.add(root, outcome, &mut broken);
         }
-        self.skipped
-            .extend(crate::skipped::reported(root).into_iter().filter(|file| {
-                file.reason != crate::skipped::EXCLUDED_FILE
-                    || !crate::left_out::was_read(&root.join(&file.path))
-            }));
+        self.skipped.extend(crate::skipped::reported(root));
         self.failed.extend(
             crate::skipped::take_unread()
                 .into_iter()
-                .filter(|(path, _)| {
-                    !broken.contains(path) && !resolver.is_listed(path, path.is_dir())
-                })
+                .filter(|(path, _)| !broken.contains(path))
                 .map(|(path, reason)| Failed {
                     path: engine::relative(root, &path),
                     message: format!(
@@ -710,7 +676,10 @@ impl Report {
                     unread: true,
                 }),
         );
+        self.changed.sort_by(|a, b| a.path.cmp(&b.path));
+        self.failed.sort_by(|a, b| a.path.cmp(&b.path));
         self.skipped.sort();
+        self.sources.sort();
     }
 }
 
@@ -763,7 +732,7 @@ impl FileOutcome {
     }
 
     fn unread(path: &Path, rel: &str) -> Self {
-        match rasp_write::read(path) {
+        match std::fs::read(path) {
             Ok(bytes) => Self::Skipped(Skipped::new(
                 rel,
                 not_text(rel, &bytes)
@@ -783,7 +752,7 @@ impl FileOutcome {
 
 pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
     let Ok(text) = std::str::from_utf8(bytes) else {
-        return NOT_TEXT.first().copied();
+        return Some("could not be read as UTF-8 text");
     };
     let kind = Kind::detect(rel)?;
     if engine::is_binary(bytes) {
@@ -879,12 +848,10 @@ pub(crate) fn format_file(
         let kept = Cell::default();
         let printer = Printer {
             yaml: yaml_in(kind),
-            format: |text: &str| {
-                format_with_blocks(path, kind, text, &settings.options, &resolver.blocks, &kept)
-            },
+            format: |text: &str| format_or_leave(path, kind, text, &settings.options, &kept),
         };
         let settled = stable::settle(text, &printer.format)
-            .map(|settled| left_for_template(kind, text, &settings.options, settled, kept.get()))?;
+            .map(|settled| left_for_template(kind, text, &settings.options, settled))?;
         match kept.get() {
             Kept::Part => {
                 resolver.keep(UNPARSED);
@@ -913,7 +880,7 @@ fn chosen_lines(
         return Ok(formatted.to_owned());
     };
     let part = formatted_part(text, formatted, span, printer)?;
-    if crate::tools::keeps_code(path, text, formatted, &part)? {
+    if crate::tools::keeps_code(path, text, formatted, &part) {
         Ok(part)
     } else {
         Err(Left("needs more than the chosen lines to be formatted".to_owned()).into())
@@ -954,9 +921,6 @@ fn settle_external(
     text: &str,
     home: &Arc<crate::config::Home>,
 ) -> Result<Settled> {
-    if tool.is_sqruff() {
-        return crate::tools::settle(path, text);
-    }
     let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
     let first = match stable::first(text, format)? {
         Ok(first) => first,
@@ -974,85 +938,6 @@ fn settle_external(
     }
 }
 
-const NOT_TEXT: [&str; 3] = [
-    "could not be read as UTF-8 text",
-    "contains a NUL byte",
-    "names another encoding than UTF-8",
-];
-
-fn is_unread(reason: &str) -> bool {
-    NOT_TEXT.contains(&reason) || crate::skipped::is_over_the_limit(reason)
-}
-
-fn is_video(rel: &str, bytes: &[u8]) -> bool {
-    let synced = |starts: [usize; 3]| starts.iter().all(|&at| bytes.get(at) == Some(&0x47));
-    matches!(extension(rel).as_str(), "ts" | "mts")
-        && (synced([0, 188, 376]) || synced([4, 196, 388]))
-}
-
-fn head(path: &Path) -> Vec<u8> {
-    let mut head = Vec::new();
-    let _read = std::fs::File::open(path).and_then(|file| file.take(4096).read_to_end(&mut head));
-    head
-}
-
-const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
-    use crate::tools::Formatter;
-    const BROKEN: &str = ")))    (((\n";
-    let untidy = match tool {
-        Formatter::Shfmt => "echo    probe\n",
-        Formatter::Gofmt => "package    probe\n",
-        Formatter::SwiftFormat | Formatter::Ktlint => "val    probe    =    1\n",
-        Formatter::Dart | Formatter::GoogleJavaFormat => "class    Probe    {}\n",
-        Formatter::Terraform => "probe    =    1\n",
-        Formatter::Rustfmt => "fn    probe()    {}\n",
-        Formatter::ClangFormat => "int    probe    ;\n",
-        Formatter::Buf => "syntax    =    \"proto3\"    ;\n",
-        #[cfg(feature = "php")]
-        Formatter::Mago => {
-            return Some(["<?php\n$probe    =    1    ;\n", "<?php\n)))    (((\n"]);
-        }
-        Formatter::Rubocop => return None,
-        #[cfg(feature = "sql")]
-        Formatter::Sqruff => return None,
-    };
-    Some([untidy, BROKEN])
-}
-
-pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
-    let path = root.join(rel);
-    let Some(kind) = Kind::detect(rel) else {
-        return crate::tools::missing::formatter(&path, None).is_none();
-    };
-    let head = head(&path);
-    if engine::skip_by_name(rel)
-        || is_video(rel, &head)
-        || is_xml(&path, &String::from_utf8_lossy(&head))
-    {
-        return true;
-    }
-    if !kind.native() {
-        return true;
-    }
-    let Kind::External(tool) = kind else {
-        return resolver
-            .resolve(&path, kind.group())
-            .is_ok_and(|settings| settings.skip);
-    };
-    if tool == crate::tools::Formatter::Rubocop {
-        return crate::tools::ruby_leaves_out(&path);
-    }
-    let Ok(home) = resolver.home(&path) else {
-        return false;
-    };
-    probes(tool).is_some_and(|probes| {
-        probes.into_iter().all(|probe| {
-            crate::tools::format(tool, &path, probe, &home.config.fmt)
-                .is_ok_and(|formatted| formatted == probe)
-        })
-    })
-}
-
 pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
     let rel = engine::relative(root, path);
     Kind::detect(&rel).is_some()
@@ -1060,22 +945,7 @@ pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
         || crate::tools::missing::formatter(path, None).is_some()
 }
 
-pub(crate) fn has_formatter(path: &Path, rel: &str) -> bool {
-    Kind::detect(rel).is_some_and(Kind::native)
-        || crate::tools::missing::formatter(path, None).is_some()
-}
-
 impl Report {
-    fn excuse(&mut self, root: &Path, resolver: &Resolver) -> Result<()> {
-        on_large_stacks(|| {
-            self.skipped
-                .par_iter_mut()
-                .filter(|file| !file.by_design && is_unread(&file.reason))
-                .filter(|file| left_out(root, &file.path, resolver))
-                .for_each(|file| (file.by_design, file.said) = (true, true));
-        })
-    }
-
     fn close(&mut self, root: &Path, saves: Option<crate::write::Writers>) {
         let unsaved = saves.map_or_else(Vec::new, crate::write::Writers::finish);
         let failed: Vec<Failed> = unsaved
@@ -1092,25 +962,26 @@ impl Report {
     }
 }
 
-fn is_small_enough(path: &Path) -> bool {
-    crate::python::is_python(path)
-        || !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+pub(crate) fn select(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<PathBuf>> {
+    let groups = engine::select_groups(request)?;
+    if let [only] = groups.as_slice() {
+        resolver.share(Arc::clone(&only.home));
+    }
+    Ok(engine::flattened(groups))
 }
 
-fn to_format(
+pub(crate) fn run(
     request: &Request<'_>,
-    groups: Vec<crate::config::Group>,
+    selected: Vec<PathBuf>,
     resolver: &Resolver,
-    named: &HashSet<&PathBuf>,
-    skipped: &mut Vec<Skipped>,
-) -> Vec<PathBuf> {
-    let targets = if request.paths.is_empty() {
-        vec![request.root.to_path_buf()]
-    } else {
-        request.paths.clone()
-    };
-    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
-    engine::flattened(groups)
+    mode: Mode,
+    progress: &(dyn Fn(usize) + Sync),
+) -> Result<Report> {
+    let started = Instant::now();
+    let view = &mode;
+    let named: HashSet<&PathBuf> = request.paths.iter().collect();
+    let mut skipped = Vec::new();
+    let selected: Vec<PathBuf> = selected
         .into_iter()
         .filter(|path| {
             let ignored = resolver.ignored(path);
@@ -1123,22 +994,11 @@ fn to_format(
             !ignored
         })
         .filter(|path| {
-            if crate::python::is_python(path) {
-                crate::left_out::python_file(&starts, path);
-            }
-            is_small_enough(path)
+            crate::python::is_python(path)
+                || !std::fs::metadata(path)
+                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
-        .collect()
-}
-
-fn sorted_out(
-    request: &Request<'_>,
-    resolver: &Resolver,
-    selected: Vec<PathBuf>,
-    unknown: Unknown,
-    skipped: &mut Vec<Skipped>,
-) -> Result<(Files, Vec<Failed>)> {
-    let named: HashSet<&PathBuf> = request.paths.iter().collect();
+        .collect();
     let scoped = crate::tools::in_scope(request.root, selected, true, None)?;
     let mut files = Vec::with_capacity(scoped.len());
     let mut unhandled = Vec::new();
@@ -1156,43 +1016,24 @@ fn sorted_out(
                 let Some(found) = unformattable(named.contains(&path), &path, &rel) else {
                     continue;
                 };
-                match found.settle(&path, rel, resolver, unknown) {
+                match found.settle(&path, rel, resolver, mode.unknown) {
                     Ok(file) => skipped.extend(file),
                     Err(failed) => unhandled.push(failed),
                 }
             }
         }
     }
-    Ok((files, unhandled))
-}
-
-pub(crate) fn run(
-    request: &Request<'_>,
-    groups: Vec<crate::config::Group>,
-    resolver: &Resolver,
-    mode: Mode,
-    progress: &(dyn Fn(usize) + Sync),
-) -> Result<Report> {
-    let started = Instant::now();
-    let view = &mode;
-    let named: HashSet<&PathBuf> = request.paths.iter().collect();
-    let mut skipped = Vec::new();
-    if let [only] = groups.as_slice() {
-        resolver.share(Arc::clone(&only.home));
-    }
-    let selected = to_format(request, groups, resolver, &named, &mut skipped);
-    let (files, unhandled) = sorted_out(request, resolver, selected, mode.unknown, &mut skipped)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
     fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
-    let (php, files) = split_php(files);
-    let (sql, files) = split_sql(files);
     let results = result_cache(request.root, view);
-    on_large_stacks(|| ())?;
     let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
-        count_file(&done, progress);
+        let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+        if count.is_multiple_of(64) {
+            progress(count);
+        }
         if let Kind::External(formatter) = kind {
             return external_with(&caches, *formatter, path, rel, resolver, view)
                 .map(|outcome| (outcome, None));
@@ -1209,16 +1050,6 @@ pub(crate) fn run(
             .filter(move |(_, file)| settings_last::is_last(view, file) == last)
             .filter_map(|(index, file)| Some((index, format_one(file)?)))
     };
-    let php_pass = || {
-        php_batches(&php)
-            .into_par_iter()
-            .with_max_len(1)
-            .flat_map_iter(|batch| {
-                progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
-                format_php(batch, view, &caches, resolver)
-            })
-            .map(|outcome| (usize::MAX, outcome))
-    };
     settings_last::read_before_writing(resolver, view, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
@@ -1227,26 +1058,14 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver))
             })
             .collect();
-        let format_the_sql = || {
-            format_sql(&sql, view, &caches, resolver, &|| {
-                count_file(&done, progress);
-            })
-        };
-        let thread = std::thread::Builder::new();
-        let sql_thread = (!sql.is_empty())
-            .then(|| thread.spawn_scoped(scope, format_the_sql).ok())
-            .flatten();
-        let without_a_thread = sql_thread.is_none().then(format_the_sql);
-        let outcomes = on_large_stacks(|| pass(false).chain(php_pass()).collect::<Vec<_>>());
+        let outcomes = on_large_stacks(|| pass(false).collect::<Vec<_>>());
         let batched: Outcomes = handles
             .into_iter()
-            .chain(sql_thread)
             .flat_map(|handle| {
                 handle
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
-            .chain(without_a_thread.into_iter().flatten())
             .collect();
         (outcomes, batched)
     });
@@ -1265,13 +1084,11 @@ pub(crate) fn run(
     report.failed = unhandled;
     report.gather(
         request.root,
-        resolver,
         outcomes
             .into_iter()
             .map(|(_, outcome)| outcome)
             .chain(batched_outcomes),
     );
-    report.excuse(request.root, resolver)?;
     report.close(request.root, mode.saves);
     report.duration = started.elapsed();
     Ok(report)
@@ -1550,12 +1367,10 @@ fn native(
     let kept = Cell::default();
     let printer = Printer {
         yaml: yaml_in(kind),
-        format: |text: &str| {
-            format_with_blocks(path, kind, text, options, &mode.python_blocks, &kept)
-        },
+        format: |text: &str| format_with_blocks(path, kind, text, options, mode, &kept),
     };
     let settled = stable::settle(text, &printer.format)
-        .map(|settled| left_for_template(kind, text, options, settled, kept.get()));
+        .map(|settled| left_for_template(kind, text, options, settled));
     match settled {
         Ok(Settled::Clean) if kept.get() == Kept::Page => {
             FileOutcome::Skipped(Skipped::new(rel, TEMPLATE))
@@ -1577,16 +1392,7 @@ fn native(
     }
 }
 
-fn left_for_template(
-    kind: Kind,
-    text: &str,
-    options: &Options,
-    settled: Settled,
-    kept: Kept,
-) -> Settled {
-    if kept == Kept::Page && matches!(settled, Settled::Becomes { .. }) {
-        return Settled::Left(TEMPLATE.to_owned());
-    }
+fn left_for_template(kind: Kind, text: &str, options: &Options, settled: Settled) -> Settled {
     if matches!(settled, Settled::Clean) && leaves_template(kind, text, options) {
         return Settled::Left("is completed by ERB".to_owned());
     }
@@ -1611,14 +1417,15 @@ fn format_with_blocks(
     kind: Kind,
     text: &str,
     options: &Options,
-    blocks: &crate::python::Blocks,
+    mode: &Mode,
     kept: &Cell<Kept>,
 ) -> Result<String> {
     let formatted = format_or_leave(path, kind, text, options, kept)?;
     if !matches!(kind.group(), Group::Markdown) {
         return Ok(formatted);
     }
-    Ok(blocks
+    Ok(mode
+        .python_blocks
         .format(path, &formatted, verbatim_lines)?
         .unwrap_or(formatted))
 }
@@ -1733,11 +1540,7 @@ fn external(
     let Some(text) = source(tool, path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| FileOutcome::unread(path, rel));
     };
-    let settled = if tool.is_sqruff() {
-        crate::tools::settle(path, &text)
-    } else {
-        stable::settle(&text, &printer.format).or_else(LeftAlone::settled)
-    };
+    let settled = stable::settle(&text, &printer.format).or_else(LeftAlone::settled);
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, path, pending, &settled);
@@ -1754,90 +1557,6 @@ fn result_cache(root: &Path, mode: &Mode) -> Option<crate::cache::ResultCache> {
 }
 
 type Files = Vec<(PathBuf, String, Kind)>;
-
-const PHP_BATCH_BYTES: u64 = 1024 * 1024;
-
-fn split_php(files: Files) -> (Files, Files) {
-    #[cfg(feature = "php")]
-    return files
-        .into_iter()
-        .partition(|(_, _, kind)| *kind == Kind::External(crate::tools::Formatter::Mago));
-    #[cfg(not(feature = "php"))]
-    (Vec::new(), files)
-}
-
-fn php_batches(files: &[(PathBuf, String, Kind)]) -> Vec<&[(PathBuf, String, Kind)]> {
-    let most = files.len().div_ceil(worker_threads() * 4).clamp(4, 64);
-    let mut batches = Vec::new();
-    let mut rest = files;
-    while !rest.is_empty() {
-        let mut bytes = 0;
-        let fits = rest
-            .iter()
-            .take(most)
-            .take_while(|(path, ..)| {
-                bytes += std::fs::metadata(path).map_or(0, |meta| meta.len());
-                bytes <= PHP_BATCH_BYTES
-            })
-            .count();
-        let (batch, later) = rest.split_at(fits.max(1));
-        batches.push(batch);
-        rest = later;
-    }
-    batches
-}
-
-fn format_php(
-    batch: &[(PathBuf, String, Kind)],
-    mode: &Mode,
-    caches: &external_cache::Caches,
-    resolver: &Resolver,
-) -> Outcomes {
-    match batch.first() {
-        Some((_, _, Kind::External(tool))) => format_batch(*tool, batch, mode, caches, resolver),
-        _ => Vec::new(),
-    }
-}
-
-type SqlFile = (PathBuf, String, crate::tools::Formatter);
-
-fn split_sql(files: Files) -> (Vec<SqlFile>, Files) {
-    let mut sql = Vec::new();
-    let mut rest = Vec::with_capacity(files.len());
-    for (path, rel, kind) in files {
-        match kind {
-            Kind::External(tool) if tool.is_sqruff() => sql.push((path, rel, tool)),
-            _ => rest.push((path, rel, kind)),
-        }
-    }
-    (sql, rest)
-}
-
-fn count_file(done: &AtomicUsize, progress: &(dyn Fn(usize) + Sync)) {
-    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-    if count.is_multiple_of(64) {
-        progress(count);
-    }
-}
-
-fn format_sql(
-    files: &[SqlFile],
-    mode: &Mode,
-    caches: &external_cache::Caches,
-    resolver: &Resolver,
-    count: &(dyn Fn() + Sync),
-) -> Outcomes {
-    let outcomes = crate::tools::largest_first(
-        files,
-        |(path, ..)| path,
-        |(path, rel, tool)| {
-            count();
-            external_with(caches, *tool, path, rel, resolver, mode)
-        },
-    );
-    let outcomes = outcomes.into_iter().flatten();
-    outcomes.map(|outcome| (outcome, None)).collect()
-}
 
 fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
     let mut rest = files;

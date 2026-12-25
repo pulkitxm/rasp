@@ -50,10 +50,7 @@
       "$ref": "#/$defs/LintConfig"
     },
     "sql": {
-      "$ref": "#/$defs/SqlConfig",
-      "default": {
-        "dialect": null
-      }
+      "$ref": "#/$defs/SqlConfig"
     },
     "hooks": {
       "type": "object",
@@ -128,9 +125,6 @@
     },
     "limits": {
       "$ref": "#/$defs/Limits"
-    },
-    "daemon": {
-      "$ref": "#/$defs/Daemon"
     },
     "check": {
       "$ref": "#/$defs/Gate"
@@ -2889,18 +2883,6 @@
             "null"
           ]
         },
-        "build": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "built": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "budgets": {
           "$ref": "#/$defs/Budgets"
         },
@@ -3293,16 +3275,6 @@
           "format": "uint64",
           "minimum": 0,
           "default": null
-        }
-      }
-    },
-    "Daemon": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": true
         }
       }
     },

@@ -225,7 +225,7 @@ fn a_script_that_sources_a_library_past_the_limit_is_linted_with_it_but_without_
     assert_eq!(rules(&report).len(), 102, "{report}");
     let failed = report["failed"].as_array().unwrap();
     assert_eq!(failed.len(), 102, "{report}");
-    let because = "it sources lib/heavy.sh, and shellcheck timed out after";
+    let because = "it reads lib/heavy.sh, and shellcheck timed out after";
     for message in failed.iter().map(|item| item["message"].as_str().unwrap()) {
         let own = message.contains("could not lint lib/");
         assert!(own || message.contains(because), "{message}");

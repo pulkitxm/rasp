@@ -76,19 +76,21 @@ fn rasp_findings(root: &Path, java: &Path, prefix: &str) -> BTreeSet<Key> {
 }
 
 fn findings(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
+    let names_a_file = || {
+        serde_json::from_slice(&output.stdout).is_ok_and(|report: serde_json::Value| {
+            report["failed"].as_array().is_some_and(|failed| {
+                !failed.is_empty()
+                    && failed.iter().all(|failure| {
+                        let message = failure["message"].as_str().unwrap_or_default();
+                        message.contains(" could not lint ")
+                    })
+            })
+        })
+    };
+    let code = output.status.code();
     assert!(
-        output.status.code().is_some_and(|code| code < 2),
+        code.is_some_and(|code| code < 2) || (code == Some(2) && names_a_file()),
         "rasp lint failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    reported(output, prefix)
-}
-
-fn incomplete(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
-    assert_eq!(
-        output.status.code(),
-        Some(2),
-        "{}",
         String::from_utf8_lossy(&output.stderr)
     );
     reported(output, prefix)
@@ -624,7 +626,7 @@ fn a_broken_java_file_is_named_whatever_the_encoding_of_the_console() {
         text.contains(&format!("checkstyle could not lint {named}: ")),
         "{text}"
     );
-    assert!(!incomplete(&output, "checkstyle/").is_empty(), "{text}");
+    assert!(!findings(&output, "checkstyle/").is_empty(), "{text}");
 }
 
 fn checker(inside: &str) -> String {
@@ -699,7 +701,7 @@ fn the_broken_file_is_named_and_not_one_whose_name_holds_the_words_of_the_error(
     assert_eq!(failed.len(), 1, "{report}");
     let message = failed[0]["message"].as_str().unwrap();
     assert!(message.starts_with("checkstyle could not lint A.java: "));
-    let found = incomplete(&output, "checkstyle/");
+    let found = findings(&output, "checkstyle/");
     for path in ["M.java", "processing A.java", "z.java"] {
         assert!(found.iter().any(|key| key.0 == path), "{path}: {found:?}");
     }
@@ -728,7 +730,7 @@ fn a_checkstyle_basedir_does_not_change_the_paths_of_findings() {
         write(&root, &[("checkstyle.xml", &config(basedir))]);
         let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        (incomplete(&output, "checkstyle/"), report["failed"].clone())
+        (findings(&output, "checkstyle/"), report["failed"].clone())
     });
     assert!(plain.0.iter().any(|key| key.0 == "Top.java"), "{plain:?}");
     assert_eq!(plain.1.as_array().unwrap().len(), 1, "{plain:?}");
@@ -921,7 +923,7 @@ fn a_java_file_with_a_byte_order_mark_is_named_because_checkstyle_refuses_it() {
         message.starts_with("checkstyle could not lint Mark.java: "),
         "{message}"
     );
-    let found = incomplete(&run, "checkstyle/");
+    let found = findings(&run, "checkstyle/");
     assert!(found.iter().any(|key| key.0 == "Plain.java"), "{found:?}");
 }
 
@@ -962,7 +964,7 @@ fn a_config_that_goes_on_after_a_broken_file_still_names_it() {
         );
         let run = rasp(&root, &java, &["lint", "--output-format", "json", "a b"]);
         let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
-        let found: Vec<(String, String)> = incomplete(&run, "checkstyle/")
+        let found: Vec<(String, String)> = findings(&run, "checkstyle/")
             .into_iter()
             .map(|(path, _, _, rule)| (path, rule))
             .collect();
@@ -1188,7 +1190,7 @@ fn java_files_with_odd_names_are_linted() {
             ],
         );
         let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
-        let found = incomplete(&output, rule);
+        let found = findings(&output, rule);
         for path in odd {
             let times = found.iter().filter(|found| found.0 == path).count();
             assert_eq!(times, 1, "{engine} {path}: {found:?}");

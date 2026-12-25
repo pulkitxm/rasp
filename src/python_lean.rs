@@ -23,13 +23,7 @@ pub(crate) struct Invocation {
     pub(crate) stdin_name: Option<PathBuf>,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
-    pub(crate) only_shows: bool,
     pub(crate) one_config: bool,
-}
-
-pub(crate) struct Formattable {
-    pub(crate) files: Vec<PathBuf>,
-    pub(crate) too_deep: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -43,10 +37,6 @@ impl Blocks {
         _: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
     ) -> Result<Option<String>> {
         Ok(None)
-    }
-
-    pub(crate) const fn problem(&self, _: &str) -> Option<&str> {
-        None
     }
 
     pub(crate) fn key(&self, _: &Path) -> String {
@@ -73,10 +63,6 @@ impl Blocks {
     }
 }
 
-pub(crate) const fn blocks_for(_: &Path, _: &[OsString], _: &[String]) -> Blocks {
-    Blocks
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct Reach {
     pub(crate) ignores_like_git: bool,
@@ -92,6 +78,14 @@ pub(crate) struct Linted {
     pub(crate) code: u8,
     pub(crate) found: Option<crate::engine::Found>,
     pub(crate) reach: Option<Reach>,
+}
+
+impl Linted {
+    pub(crate) fn add(&mut self, more: Self) {
+        self.code = self.code.max(more.code);
+        self.found = self.found.take().or(more.found);
+        self.reach = self.reach.take().or(more.reach);
+    }
 }
 
 pub(crate) const fn repeatable_warnings() -> Option<Vec<String>> {
@@ -135,7 +129,7 @@ impl PythonFiles<'_> {
         Reach::default()
     }
 
-    pub(crate) const fn sources(&self) -> Vec<PathBuf> {
+    pub(crate) const fn files(&self) -> Vec<PathBuf> {
         Vec::new()
     }
 
@@ -172,7 +166,7 @@ pub(crate) const fn settings(_: &Config) -> Vec<String> {
     Vec::new()
 }
 
-pub(crate) const fn forces_excludes(_: &Invocation) -> bool {
+pub(crate) const fn forces_excludes(_: &[OsString]) -> bool {
     false
 }
 
@@ -217,7 +211,6 @@ pub(crate) fn parse(
         stdin_name,
         range: None,
         standalone: false,
-        only_shows: false,
         one_config: false,
     })
 }
@@ -254,14 +247,6 @@ pub(crate) fn lint(_: Invocation, _: &Path) -> Result<Linted> {
     Ok(Linted::default())
 }
 
-pub(crate) const fn places_read() -> [Vec<PathBuf>; 2] {
-    [Vec::new(), Vec::new()]
-}
-
-pub(crate) const fn linted_files() -> usize {
-    0
-}
-
 pub(crate) fn run_here(_: Invocation) -> Result<u8> {
     Ok(0)
 }
@@ -280,7 +265,6 @@ impl Invocation {
             stdin_name: self.stdin_name.clone(),
             range: self.range.clone(),
             standalone: self.standalone,
-            only_shows: self.only_shows,
             one_config: self.one_config,
         })
     }
@@ -303,10 +287,6 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
         stable: 1,
         all: 1,
     })
-}
-
-pub(crate) fn is_left_out(_: Mode, _: &Path, _: &Path, _: impl FnOnce() -> bool) -> bool {
-    false
 }
 
 pub(crate) const fn is_named(_: &Path, _: Mode) -> bool {

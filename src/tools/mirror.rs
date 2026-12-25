@@ -82,6 +82,10 @@ impl Mirror {
         write(&self.dir.path().join(mirrored(file)), &std::fs::read(file)?)
     }
 
+    pub(crate) fn place(&self, path: &Path) -> Result<PathBuf> {
+        Ok(self.root().join(mirrored(&std::path::absolute(path)?)))
+    }
+
     pub(crate) fn editorconfigs(&self, files: &[(&Path, &str)]) -> Result<()> {
         let folders = folders_above(files)?;
         let mut top = b"root = true\n".to_vec();

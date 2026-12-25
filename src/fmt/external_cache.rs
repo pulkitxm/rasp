@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -73,10 +72,10 @@ impl Caches {
     }
 
     pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Cached {
-        let Some((results, key)) = self.get(tool, path).zip(entry(tool, path, rel)) else {
+        let Some(results) = self.get(tool, path) else {
             return Cached::Miss(None);
         };
-        cached(results.lookup_covering(path, &key, &Settled::covers))
+        cached(results.lookup_covering(path, rel, &Settled::covers))
     }
 
     pub(super) fn lookup_text(
@@ -86,10 +85,9 @@ impl Caches {
         rel: &str,
         text: &str,
     ) -> Cached {
-        let Some((results, key)) = self.get(tool, path).zip(entry(tool, path, rel)) else {
-            return Cached::Miss(None);
-        };
-        cached(results.lookup_text(&key, text, &Settled::covers))
+        self.get(tool, path).map_or(Cached::Miss(None), |results| {
+            cached(results.lookup_text(rel, text, &Settled::covers))
+        })
     }
 
     pub(super) fn store(
@@ -103,14 +101,6 @@ impl Caches {
             results.store(pending, settled);
         }
     }
-}
-
-fn entry<'a>(tool: Formatter, path: &Path, rel: &'a str) -> Option<Cow<'a, str>> {
-    if tool != Formatter::Dart {
-        return Some(Cow::Borrowed(rel));
-    }
-    let settings = tools::dart::format_identity(path)?;
-    Some(Cow::Owned(format!("{rel}\n{settings:032x}")))
 }
 
 fn cached(found: Lookup<(Settled, u128)>) -> Cached {
@@ -162,10 +152,14 @@ fn namespace(
             key.ancestors(files, &[".clang-format-ignore"])?;
             key.follow_folders(&CONFIGS, rasp_cfamily::config::folders_inherited_by)?;
         }
-        #[cfg(feature = "php")]
         Formatter::Mago => {
-            tools::php_format::format_identity(&mut key, files)?;
+            key.tool(&tools::php::MAGO)?;
+            key.ancestors(files, &tools::php::CONFIG_NAMES)?;
             key.ancestors(files, &["composer.json"])?;
+            key.file(root.join("mago.toml"));
+            key.file(root.join("composer.json"));
+            key.files(tools::php::user_configs());
+            key.env(&["MAGO_"]);
         }
         Formatter::Ktlint => {
             key.tool(&tools::kotlin::KTLINT)?;
@@ -183,6 +177,20 @@ fn namespace(
         }
         Formatter::GoogleJavaFormat => {
             tools::java::format_identity(&mut key, files, &config.java)?;
+        }
+        Formatter::Dart => {
+            tools::dart::format_identity(&mut key)?;
+            key.ancestors(
+                files,
+                &[
+                    "analysis_options.yaml",
+                    "pubspec.yaml",
+                    "pubspec.lock",
+                    ".dart_tool/package_config.json",
+                ],
+            )?;
+            key.follow_yaml(&["include"])?;
+            key.env(&["DART_", "FLUTTER_", "PUB_"]);
         }
         Formatter::Rustfmt => {
             tools::rust::format_identity(&mut key, files)?;
@@ -227,9 +235,10 @@ fn namespace(
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
         }
-        Formatter::Dart => return Some(crate::cache::namespace(&name(formatter), &[])),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
     }
-    key.finish(&name(formatter), |_, _| false)
+    key.finish(&name(formatter), |path, text| {
+        formatter == Formatter::Mago && tools::php::has_a_base(path, text)
+    })
 }

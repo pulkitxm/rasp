@@ -56,6 +56,7 @@ const SWIFT_FORMAT: Program = Program {
 pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
     let needed = match linter {
         Linter::Ktlint | Linter::Java => &JAVA,
+        Linter::Dart => &DART,
         Linter::Rubocop => &RUBOCOP,
         Linter::Clippy => &CARGO,
         _ => return None,
@@ -121,6 +122,8 @@ pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> 
         (Formatter::Rubocop, &RUBOCOP)
     } else if rust::is_rust(name) {
         (Formatter::Rustfmt, &RUSTFMT)
+    } else if dart::is_dart(name) {
+        (Formatter::Dart, &DART)
     } else if kotlin::is_kotlin(name) {
         (Formatter::Ktlint, &JAVA)
     } else if swift::is_swift(name) {
@@ -198,14 +201,6 @@ impl Absent {
             done: "only ran the checks that need no types on",
             skipped_as: "only partly linted without Go".to_owned(),
             ..Self::new(&GO, files)
-        }
-    }
-
-    pub(super) fn dart(files: Vec<PathBuf>) -> Self {
-        Self {
-            done: "only ran the rules that need no types on",
-            skipped_as: "only partly linted without the Dart SDK".to_owned(),
-            ..Self::new(&DART, files)
         }
     }
 

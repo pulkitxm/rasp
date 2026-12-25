@@ -167,7 +167,7 @@ fn scripts_beside_a_heavy_one_are_linted_with_the_scripts_they_read_and_only_onc
             "reads maybe.sh",
             "#!/bin/sh\n# shellcheck source=lib.sh\n[ -n \"$1\" ] && {\n  . \"$1\"\n}\necho \"$shared\"\n",
         ),
-        ("tar.sh", "#!/bin/sh\ntar -c . heavy.sh $1\n"),
+        ("tar.sh", "#!/bin/sh\ntar -c heavy.sh $1\n"),
         ("unknown.sh", "#!/bin/sh\necho \"$nothing\"\n"),
     ] {
         std::fs::write(root.join(rel), text).unwrap();
@@ -244,8 +244,7 @@ exec "{}" "$@"
         "{failed:?}"
     );
     assert!(
-        failed[1]
-            .contains("could not lint reads heavy.sh: it sources heavy.sh, and shellcheck used"),
+        failed[1].contains("could not lint reads heavy.sh: it reads heavy.sh, and shellcheck used"),
         "{failed:?}"
     );
     assert_eq!(first, 9);
@@ -269,7 +268,7 @@ echo '{"comments":[]}'
 "#;
     std::fs::write(&shellcheck, script).unwrap();
     std::fs::set_permissions(&shellcheck, std::fs::Permissions::from_mode(0o755)).unwrap();
-    for scripts in [256, 257] {
+    for (scripts, starts) in [(256, 260), (257, 11)] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -301,7 +300,8 @@ echo '{"comments":[]}'
         assert_eq!(found.len(), 1, "{scripts}: {found:?}");
         assert_eq!(output.status.code(), Some(2));
         let started = std::fs::read_to_string(&runs).unwrap();
-        assert!(started.lines().count() <= 64, "{scripts}");
+        let started = started.lines().count();
+        assert!(started <= starts, "{scripts}: {started}");
     }
 }
 

@@ -49,7 +49,7 @@ pub(crate) fn index_asked_for(dir: &Path) -> Option<PathBuf> {
     repository_of(dir).and_then(index_file)
 }
 
-pub(crate) fn index_file(top: &Path) -> Option<PathBuf> {
+fn index_file(top: &Path) -> Option<PathBuf> {
     let git = top.join(".git");
     if git.is_dir() {
         return Some(git.join("index"));
@@ -59,14 +59,8 @@ pub(crate) fn index_file(top: &Path) -> Option<PathBuf> {
     Some(top.join(target).join("index"))
 }
 
-static LAST: Mutex<Option<Known>> = Mutex::new(None);
-
-#[cfg(unix)]
-pub(crate) fn forget() {
-    *LAST.lock().unwrap_or_else(PoisonError::into_inner) = None;
-}
-
 fn tracked_paths(path: &Path) -> Option<Paths> {
+    static LAST: Mutex<Option<Known>> = Mutex::new(None);
     let file = std::fs::metadata(path).ok()?;
     let changed = (file.modified().ok()?, file.len());
     let last = LAST.lock().unwrap_or_else(PoisonError::into_inner).clone();

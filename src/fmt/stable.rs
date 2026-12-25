@@ -1,7 +1,6 @@
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
-use super::LeftAlone;
 use crate::tools::batches::Formatted;
 
 pub(crate) const MAX_PASSES: usize = 16;
@@ -132,7 +131,7 @@ pub(crate) fn first(
         Ok(first) => Ok(Ok(first)),
         Err(error) => match error.downcast::<Left>() {
             Ok(Left(reason)) => Ok(Err(Settled::Left(reason))),
-            Err(error) => LeftAlone::settled(error).map(Err),
+            Err(error) => Err(error),
         },
     }
 }

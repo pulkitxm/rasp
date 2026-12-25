@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::Scan;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::left_out::State;
 use crate::output::Others;
 use crate::python;
 use crate::ruff_capture::Captured;
@@ -24,21 +23,20 @@ pub(crate) struct Linted {
     pub(crate) code: u8,
     found: Vec<Finding>,
     pub(crate) external: Vec<PathBuf>,
-    pub(crate) beside_python: usize,
-    pub(crate) python_checked: usize,
+    pub(crate) checked: usize,
+    pub(crate) python_files: usize,
     pub(crate) script_files: usize,
     pub(crate) scripts: bool,
     pub(crate) said: Vec<String>,
-    pub(crate) left_out: State,
 }
 
 impl Linted {
     pub(crate) fn new(
-        (code, found): (u8, &[Diagnostic]),
+        code: u8,
+        found: &[Diagnostic],
         scan: &Scan,
         scripts: bool,
         said: Vec<String>,
-        python_checked: usize,
     ) -> Option<Self> {
         let plain = |found: &Diagnostic| {
             (found.severity == Severity::Error && found.source.is_none()).then(|| Finding {
@@ -54,12 +52,11 @@ impl Linted {
             code,
             found: found.iter().map(plain).collect::<Option<_>>()?,
             external: scan.external.clone(),
-            beside_python: scan.beside_python,
-            python_checked,
+            checked: scan.checked,
+            python_files: scan.python,
             script_files: scan.scripts,
             scripts,
             said,
-            left_out: State::now(),
         })
     }
 
@@ -90,7 +87,5 @@ pub(crate) struct Formatted {
     pub(crate) captured: Option<Captured>,
     pub(crate) others: Option<Others>,
     pub(crate) selected: Vec<PathBuf>,
-    pub(crate) passed_by: Vec<PathBuf>,
     pub(crate) blocks: python::BlockKeys,
-    pub(crate) left_out: State,
 }

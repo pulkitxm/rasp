@@ -80,8 +80,8 @@ fn a_part_of_a_file_is_linted_through_the_file_that_includes_it() {
     )
     .unwrap();
     let linted = lint(&root, &["parts/part.h++"], Some(&cache));
-    assert_eq!(linted.code, Some(2), "{:?}", linted.failed);
-    assert_eq!(linted.failed.len(), 1, "a changed includer was not seen");
+    assert_eq!(linted.code, Some(0), "{:?}", linted.failed);
+    assert_eq!(linted.skipped.len(), 1, "a changed includer was not seen");
 }
 
 #[test]
@@ -136,57 +136,43 @@ fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
         .replace("#include", "#if 0\n#include")
         .replace("int whole", "#endif\nint whole");
     for (whole, reason) in [
+        (None, "and no source file here includes it"),
         (
-            WHOLE.replace("#define LIMIT 9\n", ""),
+            Some(WHOLE.replace("#define LIMIT 9\n", "")),
             "or in src/whole.c (parts/part.h++:2: use of undeclared identifier 'LIMIT')",
         ),
         (
-            left_out.replace("return part(1)", "return 1"),
+            Some(left_out.replace("return part(1)", "return 1")),
             "or in src/whole.c (it is left out there)",
         ),
         (
-            "#include <parts/middle.h++>\n".to_owned(),
+            Some("#include <parts/middle.h++>\n".to_owned()),
             "or in src/whole.c (parts/part.h++:1: unknown type name 'HIDDEN')",
         ),
     ] {
         let (_dir, root) = project(&[
             ("parts/part.h++", PART.as_bytes()),
             ("parts/middle.h++", MIDDLE.as_bytes()),
-            ("src/whole.c", whole.as_bytes()),
         ]);
-        assert_eq!(lint(&root, &["."], None).code, Some(2));
+        if let Some(whole) = whole {
+            std::fs::create_dir_all(root.join("src")).unwrap();
+            std::fs::write(root.join("src/whole.c"), whole).unwrap();
+        }
         let linted = lint(&root, &["parts/part.h++"], None);
-        assert_eq!(linted.code, Some(2), "{:?}", linted.failed);
+        assert_eq!(linted.code, Some(0), "{:?}", linted.failed);
         assert!(linted.found.is_empty(), "{:?}", linted.found);
-        let [message] = &linted.failed[..] else {
-            panic!("{:?}", linted.failed)
+        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+        let [(path, message)] = &linted.skipped[..] else {
+            panic!("{:?}", linted.skipped)
         };
+        assert_eq!(path, "parts/part.h++");
         assert!(
-            message.starts_with("clang-tidy could not lint parts/part.h++: it does not compile on its own (parts/part.h++:1: unknown type name 'HIDDEN')"),
+            message.starts_with(
+                "does not compile on its own (parts/part.h++:1: unknown type name 'HIDDEN')"
+            ),
             "{message}"
         );
         assert!(message.ends_with(reason), "{message}");
-    }
-}
-
-#[test]
-fn a_part_that_no_source_includes_waits_for_one() {
-    let (_dir, root) = project(&[
-        ("parts/part.h++", PART.as_bytes()),
-        ("parts/middle.h++", MIDDLE.as_bytes()),
-    ]);
-    for args in [".", "parts/part.h++"] {
-        let linted = lint(&root, &[args], None);
-        assert_eq!(linted.code, Some(0), "{:?}", linted.unread());
-        assert!(linted.found.is_empty(), "{:?}", linted.found);
-        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
-        assert!(
-            linted.unread().contains(
-                &"parts/part.h++: does not compile without the file that includes it, and no source file here does (parts/part.h++:1: unknown type name 'HIDDEN')"
-            ),
-            "{:?}",
-            linted.unread()
-        );
     }
 }
 
@@ -460,5 +446,5 @@ fn a_part_behind_a_linked_folder_is_not_taken_for_its_namesake() {
     std::os::unix::fs::symlink("deep/real", root.join("link")).unwrap();
     let linted = lint(&root, &["part.h++"], None);
     assert_eq!(linted.found, [], "{:?}", linted.failed);
-    assert_eq!(linted.failed.len(), 1, "{:?}", linted.failed);
+    assert_eq!(linted.skipped.len(), 1, "{:?}", linted.skipped);
 }
