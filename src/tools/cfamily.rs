@@ -706,7 +706,7 @@ impl Run {
     fn errors(&self) -> usize {
         self.found
             .iter()
-            .filter(|item| item.rule == COMPILE_ERROR)
+            .filter(|item| item.rule == COMPILE_ERROR || item.rule == REGISTER)
             .count()
     }
 
@@ -1030,10 +1030,10 @@ impl Tidy<'_> {
             }
         } else if alone && !part {
             let (mut languages, likely) = other_languages(&path);
-            if !likely && !languages.is_empty() {
+            if !languages.is_empty() {
                 let cpp = self.includers.cpp(self.root, rel);
                 own.cpp = Some(cpp);
-                if cpp == Cpp::Never {
+                if matches!(cpp, Cpp::Never | Cpp::WhenLikely) && !likely {
                     languages = &[];
                 }
             }
@@ -1054,7 +1054,8 @@ impl Tidy<'_> {
                 if !clean
                     && !run.refused
                     && run.compile_error().is_some()
-                    && cpp != Some(Cpp::WhenClean)
+                    && (!matches!(cpp, Some(Cpp::Never | Cpp::WhenClean))
+                        || *language == "objective-c-header")
                     && !run.is_worse(&own, likely)
                 {
                     own = run.after(own.consulted());
@@ -1572,6 +1573,8 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-once-outside-header",
     "-Wno-pragma-system-header-outside-header",
 ];
+
+const REGISTER: &str = "clang-tidy/clang-diagnostic-register";
 
 fn is_doubtful(rule: &str) -> bool {
     matches!(

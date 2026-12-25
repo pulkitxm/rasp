@@ -736,6 +736,13 @@ fn an_encryption_field_without_a_key_is_no_secret() {
             ),
         ),
         (
+            "certificate.js",
+            format!(
+                "const H = '{start}';\nconst F = '{end}';\nconst I = '{field}';\nconst C = 'MIIDdzCCAl+gAwIBAgIE{}';\n",
+                short_key()
+            ),
+        ),
+        (
             "sum.py",
             format!("# {start}\n# {end}\n# {field}\nself.sum = \"{sum}=\"\n"),
         ),
@@ -1315,6 +1322,23 @@ fn a_key_that_spells_out_its_curve_is_found() {
     .unwrap();
     let report = check(dir.path(), "compact");
     assert!(report.contains("a.js:1:14:"), "{report}");
+}
+
+#[test]
+fn a_key_joined_to_a_certificate_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let filler = "run(one, two);\n".repeat(40);
+    let random = short_key();
+    std::fs::write(
+        dir.path().join("a.js"),
+        format!(
+            "const start = '{}';\n{filler}use('MIIDdzCCAl+gAwIBAgIE{random}MC4CAQAwBQYDK2VwBCIEI{random}');\n{filler}const end = '-----END PRIVATE KEY-----';\n",
+            header("")
+        ),
+    )
+    .unwrap();
+    let report = check(dir.path(), "compact");
+    assert!(report.contains("a.js:1:"), "{report}");
 }
 
 #[test]
