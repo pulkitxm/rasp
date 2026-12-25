@@ -799,6 +799,11 @@ pub(crate) fn run(args: &ImportArgs) -> Result<ExitCode> {
     import(&root, &args.from, args.dry_run)
 }
 
+pub(crate) fn has_a_file(root: &Path) -> Result<bool> {
+    let allow = merge::Target::read(root, &[])?.allow();
+    Ok(!search(&Root::new(root, &allow), &[])?.files.is_empty())
+}
+
 pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
     let allow = merge::Target::read(root, &[])?.allow();
     let root = &Root::new(root, &allow);

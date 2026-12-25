@@ -136,6 +136,12 @@ enum Command {
         reusable: bool,
         #[arg(long, requires = "ci", help = "Replace an existing workflow file")]
         force: bool,
+        #[arg(
+            long,
+            conflicts_with_all = ["undo", "ci"],
+            help = "Run the project's CI on this machine: import the CI it has into rasp.toml and install git hooks that run it before a commit and a push"
+        )]
+        local_ci: bool,
     },
     #[command(
         about = "Search file contents with a regex, with full ripgrep parity",
@@ -293,9 +299,18 @@ pub(crate) fn run() -> Result<ExitCode> {
             pipeline,
             reusable,
             force,
+            local_ci,
         }) => {
             let cwd = std::env::current_dir()?;
             let root = git_toplevel(&cwd).unwrap_or(cwd);
+            let hooks_code = if local_ci {
+                crate::ci::set_up(&root)?
+            } else {
+                ExitCode::SUCCESS
+            };
+            if local_ci && agents.is_none() {
+                return Ok(hooks_code);
+            }
             if agents.is_none() && ci.is_none() {
                 return tools::init(&root);
             }
@@ -304,6 +319,9 @@ pub(crate) fn run() -> Result<ExitCode> {
             } else {
                 ExitCode::SUCCESS
             };
+            if hooks_code != ExitCode::SUCCESS {
+                return Ok(hooks_code);
+            }
             ci.map_or_else(
                 || Ok(agents_code),
                 |provider| pipeline::init::run(&root, provider, &pipeline, reusable, force),

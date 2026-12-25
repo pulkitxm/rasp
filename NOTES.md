@@ -58,6 +58,18 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - With Makefile, justfile, Taskfile or package.json targets and no `ci` target, a test waits for `build`: tests often read what the build writes, and git ignores that folder, so an old one would pass broken code.
 - A `configure` that Autoconf generated is taken without following it. `make` without a Makefile is taken when a configure script or its templates are there, and left out together with a configure script that is refused.
 
+## Hooks (`rasp hooks install --local-ci`)
+
+- The hooks are ordinary `[hooks]` tables in `rasp.toml`, so a person can read and change them. Uninstall removes only commands that are exactly what the install wrote; one with a setting or a comment of the user stays and is named.
+- pre-push compares with the commit the remote has. When that commit is unknown here, is no ancestor of the pushed one (a force push), or the push brings a new root, the whole pipeline runs. A new branch is compared only with the tip of a branch of the same remote: commits below a tip were pushed, but nobody checked them.
+- Whatever the package graph cannot answer runs the whole pipeline, although `--affected` alone would not: a file outside every package or outside the workspace, a changed manifest (a new name or a deleted package cuts the edges that would lead to its users), a submodule, a Go workspace and Nx (their edges come from imports), and a project without packages. Markdown is the exception.
+- Known limit: a package that reads the files of another one without declaring it is not run for a change there.
+- Two packages with one name, say a crate and an npm package, are kept apart: the second one goes by its path. Before, one of them was dropped from every workspace task.
+- An entry whose project is gone (no `rasp.toml` in its folder, on disk or in the git index) makes the push fail and says where to install again; the install of a project that has no hooks yet takes it out and names it. An install or uninstall in another project keeps it, since the project may only have moved, and nothing would check it then. A project outside a sparse checkout is still there, so its hook is only skipped.
+- git has one hooks folder for each repository, so the hooks of a project in a subfolder go into the `rasp.toml` at the top, with `root` set to the subfolder, and run with its settings. A hooks folder outside the repository is refused without `--force`, because other projects may use it.
+- A command counts as cover only when it runs the whole check: `rasp ci --job unit`, `rasp lint docs` or a command with `glob`, `skip` or another `root` does not.
+- Pushed commits that are not checked out are named and not checked: rasp runs on the work tree and never checks out anything.
+
 ## Coding agents (`rasp init --agents`)
 
 - The section is found by its two comments. Undo compares the words between them, so a formatter may rewrap it, and an edited section is kept and named.

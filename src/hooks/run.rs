@@ -85,6 +85,7 @@ struct Context<'a> {
     hook: &'a str,
     args: &'a [String],
     stdin: Option<Vec<u8>>,
+    pushes_nothing: bool,
     all_files: bool,
 }
 
@@ -495,6 +496,16 @@ fn plan(
             return Ok(Plan::Skip("only deletes remote branches".to_owned()));
         }
         if let Some(root) = &filter.root
+            && command.run == crate::ci::PUSH_CHECK
+            && crate::ci::hooks::is_gone(ctx.top, root)
+        {
+            bail!(
+                "there is no project in {root} to run `{}` for; {}",
+                command.run,
+                crate::ci::hooks::ONCE_MOVED
+            );
+        }
+        if let Some(root) = &filter.root
             && !ctx.top.join(root).is_dir()
         {
             return Ok(Plan::Skip(format!("there is no folder {root}")));
@@ -618,6 +629,14 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Proces
         .args(ctx.args)
         .current_dir(&prepared.dir)
         .env("RASP_HOOK", ctx.hook);
+    if ctx.pushes_nothing {
+        _ = command.env(PUSHES_NOTHING, "1");
+    }
+    if ctx.hook == "pre-push"
+        && let Some(remote) = ctx.args.first()
+    {
+        _ = command.env(PUSH_REMOTE, remote);
+    }
     if let Some(path) = path_with_rasp() {
         _ = command.env("PATH", path);
     }
@@ -847,6 +866,8 @@ fn restage_files(top: &Path, candidates: &[String], dirty: &BTreeSet<String>) ->
 }
 
 const FIRST_BYTE: Duration = Duration::from_secs(30);
+pub(crate) const PUSH_REMOTE: &str = "RASP_PUSH_REMOTE";
+pub(crate) const PUSHES_NOTHING: &str = "RASP_PUSHES_NOTHING";
 const BY_HAND: Duration = Duration::from_millis(500);
 
 #[derive(Debug)]
@@ -865,9 +886,9 @@ impl Piped {
     }
 }
 
-fn read_stdin(hook: &str, args: &[String]) -> Option<Vec<u8>> {
+fn read_stdin(hook: &str, args: &[String]) -> (Option<Vec<u8>>, bool) {
     if !STDIN_HOOKS.contains(&hook) {
-        return None;
+        return (None, false);
     }
     let by_git = !args.is_empty();
     let patience = if by_git { FIRST_BYTE } else { BY_HAND };
@@ -880,8 +901,12 @@ fn read_stdin(hook: &str, args: &[String]) -> Option<Vec<u8>> {
         ));
     }
     match input {
-        Piped::Terminal => None,
-        input => Some(input.data()),
+        Piped::Terminal => (None, false),
+        Piped::Silent => (Some(Vec::new()), false),
+        Piped::Data(data) => {
+            let is_nothing = by_git && data.is_empty() && hook == "pre-push";
+            (Some(data), is_nothing)
+        }
     }
 }
 
@@ -923,12 +948,13 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     let Some(hook) = loaded.config.hooks.get(&options.hook) else {
         return Ok(ExitCode::SUCCESS);
     };
-    let stdin = read_stdin(&options.hook, &options.args);
+    let (stdin, pushes_nothing) = read_stdin(&options.hook, &options.args);
     let ctx = Context {
         top: &top,
         hook: &options.hook,
         args: &options.args,
         stdin,
+        pushes_nothing,
         all_files: options.all_files,
     };
     let leftover = unstaged::dir(&top)?;

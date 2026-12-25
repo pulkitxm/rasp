@@ -1,4 +1,8 @@
-mod import;
+pub(crate) mod hooks;
+pub(crate) use self::hooks::PUSH_CHECK;
+pub(crate) mod import;
+mod push;
+mod settings;
 
 use std::fs::{File, TryLockError};
 use std::io::Write as _;
@@ -24,6 +28,12 @@ pub(crate) struct CiArgs {
         help = "Run only this task, or every task imported from the hosted CI job of this name; repeatable"
     )]
     jobs: Vec<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["jobs", "affected", "reports"],
+        help = "Check what a push would send: the ci pipeline for what changed since the remote has it, and the release pipeline for a tag. Reads the refs git gives a pre-push hook, or compares with the upstream branch"
+    )]
+    push: bool,
     #[command(flatten)]
     selection: SelectionOptions,
     #[command(flatten)]
@@ -63,8 +73,54 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
     args.options.outside_git_hook = true;
     match &args.command {
         Some(CiCommand::Import(args)) => import::run(args),
-        None => local(&args),
+        None => {
+            let (loaded, _turn) = in_turn(&args)?;
+            if args.push {
+                return before_push(&loaded, &mut args);
+            }
+            hint(&loaded)?;
+            local(&loaded, DEFAULT_PIPELINE, &args)
+        }
     }
+}
+
+pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
+    drop(crate::hooks::toplevel(root)?);
+    let mut code = ExitCode::SUCCESS;
+    if import::has_a_file(root)? {
+        if let Err(error) = import::import(root, &[], false) {
+            writeln!(std::io::stderr(), "rasp: {error:#}")?;
+            code = ExitCode::from(1);
+        }
+    } else {
+        writeln!(
+            std::io::stdout().lock(),
+            "found no CI to import, so `rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
+        )?;
+    }
+    let installed = crate::hooks::install_local_ci(root, false)?;
+    Ok(if code == ExitCode::SUCCESS {
+        installed
+    } else {
+        code
+    })
+}
+
+fn before_push(loaded: &Loaded, args: &mut CiArgs) -> Result<ExitCode> {
+    for wanted in push::wanted(loaded)? {
+        args.selection.affected = wanted.base;
+        let code = local(loaded, wanted.target, args)?;
+        if code != ExitCode::SUCCESS {
+            if std::env::var_os("RASP_HOOK").is_some() {
+                writeln!(
+                    std::io::stdout().lock(),
+                    "the push is stopped; to push anyway, set RASP_SKIP_HOOKS=pre-push"
+                )?;
+            }
+            return Ok(code);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
@@ -110,23 +166,32 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
     Ok(names)
 }
 
-fn local(args: &CiArgs) -> Result<ExitCode> {
-    let (loaded, _turn) = in_turn(args)?;
-    let only = chosen(&loaded, &args.jobs)?;
-    hint(&loaded)?;
+fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
+    let only = chosen(loaded, &args.jobs)?;
     let graph = pipeline::build(
-        &loaded,
-        DEFAULT_PIPELINE,
+        loaded,
+        target,
         &only,
         &args.selection,
         args.options.stops_early(),
     )?;
+    if let Some(base) = args
+        .selection
+        .affected
+        .as_deref()
+        .filter(|_| graph.nodes.is_empty())
+    {
+        writeln!(
+            pipeline::stdout(),
+            "no package with a task in {target} changed since {base}, so nothing runs; `rasp ci` runs everything"
+        )?;
+    }
     let detail = if args.verbose {
         Detail::Everything
     } else {
         Detail::Failures
     };
-    let done = pipeline::execute("rasp ci", &graph, &loaded, &args.options, detail)?;
+    let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())

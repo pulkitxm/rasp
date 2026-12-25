@@ -1,33 +1,21 @@
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value};
 
 use super::{Imported, Origin};
-use crate::config::{Config, FILE_NAMES};
+use crate::ci::settings::{Change, File, comment_lines, leave_at_end, table};
+use crate::config::Config;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Shell, Task};
 use crate::pipeline::validate;
 
-const BOM: &str = "\u{feff}";
-const END: &str = "[rasp-ci-import-end-of-file]\n";
-
 #[derive(Debug)]
 pub(super) struct Target {
-    root: PathBuf,
-    name: &'static str,
-    before: String,
+    file: File,
     config: Config,
     owned: BTreeSet<String>,
     taken: BTreeSet<String>,
-}
-
-#[derive(Debug)]
-pub(super) struct Change {
-    root: PathBuf,
-    name: &'static str,
-    before: String,
-    after: String,
 }
 
 impl Target {
@@ -36,24 +24,16 @@ impl Target {
     }
 
     pub(super) fn read(root: &Path, origins: &[Origin]) -> Result<Self> {
-        let name = FILE_NAMES
-            .into_iter()
-            .find(|name| root.join(name).is_file())
-            .unwrap_or("rasp.toml");
-        let path = root.join(name);
-        let before = if path.is_file() {
-            std::fs::read_to_string(&path).with_context(|| format!("cannot read {name}"))?
-        } else {
-            String::new()
-        };
-        let config = Config::parse(before.trim_start_matches(BOM), &path)?;
+        let file = File::read(root)?;
+        let config = file.config()?;
         if config
             .tasks
             .get(DEFAULT_PIPELINE)
             .is_some_and(|task| task.source.is_none())
         {
             bail!(
-                "{name} has a task named `{DEFAULT_PIPELINE}`, the name of the pipeline to import into; rename the task first"
+                "{} has a task named `{DEFAULT_PIPELINE}`, the name of the pipeline to import into; rename the task first",
+                file.name
             );
         }
         let owned: BTreeSet<String> = config
@@ -75,9 +55,7 @@ impl Target {
             .chain(std::iter::once(DEFAULT_PIPELINE.to_owned()))
             .collect();
         Ok(Self {
-            root: root.to_path_buf(),
-            name,
-            before,
+            file,
             config,
             owned,
             taken,
@@ -151,94 +129,49 @@ impl Target {
     }
 
     pub(super) fn with(&self, imported: &Imported) -> Result<Change> {
-        let has_bom = self.before.starts_with(BOM);
-        let has_crlf = self.before.contains("\r\n");
-        let text = self.before.trim_start_matches(BOM).replace("\r\n", "\n");
-        let mut document: DocumentMut = if text.trim_end().is_empty() {
-            DocumentMut::new()
-        } else {
-            format!("{}\n{END}", text.trim_end())
-                .parse()
-                .with_context(|| format!("invalid {}", self.name))?
-        };
         let kept = self.still_used(imported);
-        let mut comments = String::new();
-        let tasks = table(&mut document, "tasks", self.name)?;
-        for name in self.owned.iter().filter(|name| !kept.contains(*name)) {
-            if !imported.tasks.iter().any(|(new, _)| new == name)
-                && let Some(old) = tasks.remove(name)
-            {
-                comments.push_str(&comments_of(&old));
+        let change = self.file.edited(|document| {
+            let mut comments = String::new();
+            let tasks = table(document, "tasks", self.file.name)?;
+            for name in self.owned.iter().filter(|name| !kept.contains(*name)) {
+                if !imported.tasks.iter().any(|(new, _)| new == name)
+                    && let Some(old) = tasks.remove(name)
+                {
+                    comments.push_str(&comments_of(&old));
+                }
             }
-        }
-        for (name, task) in &imported.tasks {
-            if self.config.tasks.get(name) == Some(task) {
-                continue;
+            for (name, task) in &imported.tasks {
+                if self.config.tasks.get(name) == Some(task) {
+                    continue;
+                }
+                let mut written = written(task)?;
+                if let Some(old) = tasks.get(name).and_then(Item::as_table) {
+                    keep_comments(old, &mut written);
+                }
+                drop(tasks.insert(name, Item::Table(written)));
             }
-            let mut written = written(task)?;
-            if let Some(old) = tasks.get(name).and_then(Item::as_table) {
-                keep_comments(old, &mut written);
-            }
-            drop(tasks.insert(name, Item::Table(written)));
-        }
-        self.pipeline(&mut document, imported)?;
-        if !comments.is_empty()
-            && let Some(end) = document
-                .get_mut(END.trim_matches(['[', ']', '\n']))
-                .and_then(Item::as_table_mut)
-        {
-            let before = end
-                .decor()
-                .prefix()
-                .and_then(|prefix| prefix.as_str())
-                .unwrap_or_default()
-                .to_owned();
-            end.decor_mut().set_prefix(format!("{before}\n{comments}"));
-        }
-        let mut after = document.to_string().replace(END, "");
-        if !after.ends_with('\n') {
-            after.push('\n');
-        }
-        let after = if text.is_empty() {
-            after.trim_start_matches('\n').to_owned()
-        } else {
-            after
-        };
-        let after = crate::agents::setup::keep_formatted(&self.root, self.name, &text, after);
-        let after = if has_crlf {
-            after.replace('\n', "\r\n")
-        } else {
-            after
-        };
-        let after = if has_bom {
-            format!("{BOM}{after}")
-        } else {
-            after
-        };
-        let config = Config::parse(after.trim_start_matches(BOM), &self.root.join(self.name))
-            .context("the imported tasks do not make a valid rasp.toml; nothing was written")?;
+            self.pipeline(document, imported)?;
+            leave_at_end(document, &comments);
+            Ok(())
+        })?;
+        let config = change.config()?;
         if let Err(why) = validate(&config)
             && validate(&self.config).is_ok()
         {
             bail!(
                 "rasp could not run the {} this import makes ({why:#}); nothing was written",
-                self.name
+                self.file.name
             );
         }
         for (name, task) in &imported.tasks {
             if config.tasks.get(name) != Some(task) {
                 bail!(
                     "the task {name} does not survive a round trip through {}; nothing was written",
-                    self.name
+                    self.file.name
                 );
             }
         }
-        Ok(Change {
-            root: self.root.clone(),
-            name: self.name,
-            before: self.before.clone(),
-            after,
-        })
+        Ok(change)
     }
 
     fn pipeline(&self, document: &mut DocumentMut, imported: &Imported) -> Result<()> {
@@ -253,7 +186,7 @@ impl Target {
                 names.push(name.clone());
             }
         }
-        let pipelines = table(document, "pipelines", self.name)?;
+        let pipelines = table(document, "pipelines", self.file.name)?;
         if names.is_empty() {
             drop(pipelines.remove(DEFAULT_PIPELINE));
             return Ok(());
@@ -273,7 +206,7 @@ impl Target {
             .with_context(|| {
                 format!(
                     "pipelines.{DEFAULT_PIPELINE} in {} is not a table",
-                    self.name
+                    self.file.name
                 )
             })?;
         if old.is_none_or(|old| old.tasks != names) {
@@ -350,15 +283,6 @@ fn after_comments(comments: &str, text: &str) -> String {
     format!("{comments}{line}{text}")
 }
 
-fn comment_lines(text: Option<&toml_edit::RawString>) -> String {
-    text.and_then(|text| text.as_str())
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with('#'))
-        .fold(String::new(), |all, line| all + line + "\n")
-}
-
 fn comments_of(item: &Item) -> String {
     let Some(table) = item.as_table() else {
         return String::new();
@@ -406,27 +330,6 @@ fn keep_comments(old: &Table, written: &mut Table) {
             .to_owned();
         written.decor_mut().set_prefix(format!("{before}{lost}"));
     }
-}
-
-fn table<'a>(document: &'a mut DocumentMut, key: &str, file: &str) -> Result<&'a mut Table> {
-    let item = document.entry(key).or_insert_with(|| {
-        let mut table = Table::new();
-        table.set_implicit(true);
-        Item::Table(table)
-    });
-    if let Some(inline) = item.as_inline_table() {
-        let comment = comment_lines(inline.decor().suffix());
-        let mut table = inline.clone().into_table();
-        if !comment.is_empty() {
-            table
-                .decor_mut()
-                .set_suffix(format!(" {}", comment.trim_end()));
-            table.set_implicit(false);
-        }
-        *item = Item::Table(table);
-    }
-    item.as_table_mut()
-        .with_context(|| format!("{key} in {file} is not a table"))
 }
 
 fn script(text: &str) -> Result<Item> {
@@ -497,30 +400,4 @@ fn written(task: &Task) -> Result<Table> {
         put("run", script(run)?);
     }
     Ok(table)
-}
-
-impl Change {
-    pub(super) const fn shown(&self) -> &'static str {
-        self.name
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.before == self.after
-    }
-
-    pub(super) fn diff(&self) -> String {
-        crate::fmt::unified_diff(self.name, &self.before, &self.after)
-    }
-
-    pub(super) fn write(&self) -> Result<()> {
-        if self.is_empty() {
-            return Ok(());
-        }
-        let path = self.root.join(self.name);
-        if std::fs::metadata(&path).is_ok_and(|file| file.permissions().readonly()) {
-            bail!("{} is read-only; nothing was written", self.name);
-        }
-        crate::write::replace(&path, &self.after)
-            .with_context(|| format!("cannot write {}", self.name))
-    }
 }
