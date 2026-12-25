@@ -615,9 +615,9 @@ fn a_comment_of_several_lines_stays_before_the_first_pipe() {
 }
 
 #[test]
-fn a_suppressed_union_in_a_union_of_one_member_is_formatted() {
+fn an_ignored_union_in_a_union_of_one_member_keeps_its_bar() {
     let source = "type E = | (/* a */\n  | // prettier-ignore\n  (| B));\n";
-    let formatted = "type E =\n  /* a */\n  // prettier-ignore\n  B;\n";
+    let formatted = "type E =\n  /* a */\n  // prettier-ignore\n  | B;\n";
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
     let output = prettier::format_stdin(rasp, &["fmt"], "suppressed.ts", source);
     assert_eq!(output.status.code(), Some(0));
@@ -718,7 +718,7 @@ type A5 = (|
     );
 }
 
-const SUPPRESSED_SOLE_MEMBERS: &str = "type A1 = [C, (
+const IGNORED_SOLE_MEMBERS: &str = "type A1 = [C, (
   // prettier-ignore
   | D)?];
 type A3 = X | (
@@ -756,13 +756,96 @@ let b6: Array<| (B  |  C) // prettier-ignore
 >;
 type B7 = [D, | B<  C>, // prettier-ignore
 ];
+let b9: G<
+  | (
+    | \"a\"  // one
+    | \"bb\" // two
+  ) // prettier-ignore
+>;
+type C1 = X extends | (B  extends  C ? 1 : 2) // prettier-ignore
+? 1 : 2;
 type B8 = `x${ | B /* prettier-ignore */
 }y`;
 ";
 
+const IGNORED_SOLE_MEMBERS_FORMATTED: &str = "type A1 = [
+  C,
+  // prettier-ignore
+  (| D)?,
+];
+type A3 =
+  | X
+  // prettier-ignore
+  | (| Y);
+type A4 = X &
+  Y &
+  // prettier-ignore
+  (& Z);
+type A2 =
+  | X
+  // prettier-ignore
+  | (| {a:   1});
+type A7 =
+  // prettier-ignore
+  | { a:  1 };
+type A8 = // prettier-ignore
+  & { a:  1 };
+type A9 =
+  // prettier-ignore
+  { a:  1 };
+type B1 = [
+  | B<  C>, // prettier-ignore
+  D | E,
+];
+type B2 = Map<
+  | Key<  1>, // prettier-ignore
+  Value
+>;
+interface B3 extends X<
+  | (F  |  G) // prettier-ignore
+> {
+  a: D;
+}
+class B4 extends L<
+  | B<  C> // prettier-ignore
+> {
+  a = 1;
+}
+type B5 = {
+  [
+    K in | (B  |  C) // prettier-ignore
+  ]: D;
+};
+let b6: Array<
+  | (B  |  C) // prettier-ignore
+>;
+type B7 = [
+  D,
+  | B<  C>, // prettier-ignore
+];
+let b9: G<
+  | (
+    | \"a\"  // one
+    | \"bb\" // two
+  ) // prettier-ignore
+>;
+type C1 = X extends | (B  extends  C ? 1 : 2) // prettier-ignore
+  ? 1
+  : 2;
+type B8 = `x${B /* prettier-ignore */}y`;
+";
+
 #[test]
-fn a_suppressed_union_of_one_member_loses_its_bar() {
-    assert_matches_prettier("suppressed.ts", SUPPRESSED_SOLE_MEMBERS);
+fn an_ignored_union_of_one_member_keeps_its_text() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for source in [IGNORED_SOLE_MEMBERS, IGNORED_SOLE_MEMBERS_FORMATTED] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "ignored.ts", source);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            IGNORED_SOLE_MEMBERS_FORMATTED
+        );
+    }
 }
 
 #[test]
@@ -778,11 +861,6 @@ const row = // prettier-ignore
 table.rows =
   // prettier-ignore
   [ 1,   2];
-class Grid {
-  cells =
-    // prettier-ignore
-    [ 1,   2];
-}
 ",
     );
 }

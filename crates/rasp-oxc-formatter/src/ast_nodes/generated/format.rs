@@ -12,8 +12,11 @@ use crate::{
         JsFormatContext, JsFormatter, JsFormatterExt as _,
         trivia::{format_leading_comments, format_trailing_comments},
     },
-    parentheses::NeedsParentheses,
-    print::{FormatWrite, semicolon::write_suppressed_statement, write_suppressed_types},
+    parentheses::{
+        NeedsParentheses, suppressed_intersection_needs_parentheses,
+        suppressed_union_needs_parentheses,
+    },
+    print::{FormatWrite, semicolon::write_suppressed_statement},
     utils::{
         called_function::write_called_function,
         suppressed::{FormatSuppressedNode, write_suppressed_expression},
@@ -6116,16 +6119,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSConditionalType<'
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let is_suppressed = f.comments().is_span_suppressed(self.span());
-        if is_suppressed && self.types.len() == 1 {
-            write_suppressed_types(&self.types(), self.span.end, f);
-            self.format_trailing_comments(f);
-            return;
-        }
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_union_needs_parentheses(self, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -6167,16 +6165,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSIntersectionType<
             return;
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
-        if is_suppressed && self.types.len() == 1 {
-            write_suppressed_types(&self.types(), self.span.end, f);
-            self.format_trailing_comments(f);
-            return;
-        }
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_intersection_needs_parentheses(self, f),
                 f,
             );
             self.format_trailing_comments(f);

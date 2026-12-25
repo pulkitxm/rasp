@@ -45,9 +45,7 @@ pub use embedded::{
     FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
     object_prints_double_brace, printed_root_wrapper, root_wrapper, split_host_suffix,
 };
-pub use intersection_type::{
-    sole_member, union_operand, write_suppressed_type, write_suppressed_types,
-};
+pub use intersection_type::{sole_member, union_operand};
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
@@ -88,7 +86,7 @@ use crate::{
         format_node_without_trailing_comments::{
             FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
             format_content_without_comments_after, is_suppressed_across_lines,
-            write_type_behind_keyword, write_type_behind_line_comments,
+            write_type_behind_line_comments,
         },
         is_keyword_property_key,
         object::{
@@ -2264,7 +2262,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypePredicate<'a>> {
             keeps_comments_in_parentheses: false,
         };
         write!(f, asserts);
-        write_type_behind_keyword(&parameter_name, "is", &type_annotation, f);
+        if let Some(run_start) = parameter_name.line_comment_run_start(f) {
+            write_type_behind_line_comments(
+                &parameter_name,
+                run_start,
+                &" is",
+                &type_annotation,
+                f,
+            );
+        } else {
+            write!(f, [parameter_name, " is ", type_annotation]);
+        }
     }
 }
 

@@ -14,9 +14,12 @@ use crate::{
             is_jsdoc_comment,
         },
     },
-    parentheses::{NeedsParentheses, effective_parent},
-    print::{FormatWrite, sole_member, union_operand, write_suppressed_type},
-    utils::typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
+    parentheses::{NeedsParentheses, effective_parent, suppressed_type_needs_parentheses},
+    print::{FormatWrite, sole_member, union_operand},
+    utils::{
+        suppressed::write_suppressed_expression,
+        typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
+    },
     write,
 };
 
@@ -809,7 +812,12 @@ fn format_union_types<'a>(
         if suppressed_node_span == element_span
             || f.comments().has_trailing_suppression_comment(element_span.end)
         {
-            write_suppressed_type(&element, f);
+            write_suppressed_expression(
+                element_span,
+                element_span.start,
+                suppressed_type_needs_parentheses(&element, f),
+                f,
+            );
         } else if should_hug {
             write!(f, [element]);
         } else {

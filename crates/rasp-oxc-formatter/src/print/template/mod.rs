@@ -125,11 +125,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TemplateElement<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTemplateLiteralType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        if !self.types.is_empty() {
-            write!(f, [line_suffix_boundary()]);
-        }
         let template = TemplateLike::TSTemplateLiteralType(self);
-        write!(f, template);
+        write!(f, [line_suffix_boundary(), template]);
     }
 }
 
@@ -401,10 +398,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                 FormatTrailingComments::Comments(trailing_comments).fmt(f);
             }
             TemplateExpression::TSType(t) => {
-                FormatNodeWithoutTrailingComments(t).fmt(f);
-                let trailing_comments =
+                t.fmt(f);
+                let unclaimed =
                     f.context().comments().comments_before_character(t.span().end, b'}');
-                FormatTrailingComments::Comments(trailing_comments).fmt(f);
+                FormatTrailingComments::Comments(unclaimed).fmt(f);
             }
         });
 

@@ -842,6 +842,7 @@ impl<'a> Comments<'a> {
     /// - and still targets the right-hand side
     ///
     /// `AssignmentLike` marks the node it targets after printing the operator's comment run,
+    /// or before it prints the comments on the lines above the right-hand side,
     /// and the node's own `fmt` then takes the suppressed path.
     /// `FormatNodeWithoutTrailingComments` does the same for a comment behind the node, which its caller prints.
     /// The mark is never cleared: an ancestor with the same start has done its own check before,

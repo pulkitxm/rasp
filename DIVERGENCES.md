@@ -2964,7 +2964,7 @@ type Last<T> =
     : never;
 ```
 
-Prettier 3.10.3 needs two runs and then prints one comment, `// the second line // the first line`. rasp keeps both comments in their order. Behind `is` and `[` it also indents the type below them.
+Prettier 3.10.3 prints one comment, `// the second line // the first line`, and its second run moves that behind the type. rasp keeps both comments in their order. Behind `is` and `[` it also indents the type below them.
 
 ## CSS, SCSS and Less: a comment before the first path of an @import breaks the line
 
@@ -3129,3 +3129,27 @@ if (
 ```
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+
+## TypeScript: an ignored union of one member keeps its `|`
+
+```ts
+let size: Size<
+  | (
+    | "a"  // one
+    | "bb" // two
+  ) // prettier-ignore
+>;
+```
+
+rasp keeps the ignored type as it is, also in the next run. Prettier 3.10.3 removes the first `|` and the parentheses, so the text below an ignore comment changes. The same holds for an intersection of one member with its `&`.
+
+## TypeScript: a comment on its own line behind a type in a template literal type stays in its braces
+
+```ts
+type Key =
+  `${Name
+  // the name of the key
+  }-${Id}`;
+```
+
+Prettier 3.10.3 moves the comment into the braces of the next type, in front of `Id`. rasp keeps it behind `Name`.

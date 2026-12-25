@@ -1,5 +1,6 @@
+use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use super::NeedsParentheses;
 use crate::{
@@ -194,6 +195,64 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSIntersectionType<'_>> {
             AstNodes::TSUnionType(union) => union.types.len() > 1,
             AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,
             parent => operator_type_or_higher_needs_parens(self.span(), parent),
+        }
+    }
+}
+
+/// Whether a suppressed type needs parentheses.
+/// A union of one member keeps its `|` when it prints verbatim, so it is not transparent there:
+/// `X | (| Y)` and `(| keyof A)[]` keep the parentheses that they have in the source.
+pub fn suppressed_type_needs_parentheses(
+    ty: &AstNode<'_, '_, TSType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    match ty.as_kind() {
+        AstNodeKind::TSUnionType(union) => suppressed_union_needs_parentheses(&union, f),
+        AstNodeKind::TSIntersectionType(intersection) => {
+            suppressed_intersection_needs_parentheses(&intersection, f)
+        }
+        _ => ty.needs_parentheses(f),
+    }
+}
+
+/// See [`suppressed_type_needs_parentheses`].
+pub fn suppressed_union_needs_parentheses(
+    union: &AstNode<'_, '_, TSUnionType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    if union.types.len() != 1 {
+        return union.needs_parentheses(f);
+    }
+    matches!(effective_parent(union.parent()), AstNodes::TSUnionType(_))
+        || sole_member_needs_parentheses(&union.types(), union.span, union.parent(), f)
+}
+
+/// See [`suppressed_type_needs_parentheses`].
+pub fn suppressed_intersection_needs_parentheses(
+    intersection: &AstNode<'_, '_, TSIntersectionType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    if intersection.types.len() != 1 {
+        return intersection.needs_parentheses(f);
+    }
+    let types = intersection.types();
+    sole_member_needs_parentheses(&types, intersection.span, intersection.parent(), f)
+}
+
+fn sole_member_needs_parentheses(
+    types: &AstNode<'_, '_, ArenaVec<'_, TSType<'_>>>,
+    span: Span,
+    parent: &AstNodes<'_, '_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    match effective_parent(parent) {
+        AstNodes::TSIntersectionType(_) => true,
+        AstNodes::TSRestType(_) => false,
+        parent => {
+            operator_type_or_higher_needs_parens(span, parent)
+                || types.iter().any(|member| {
+                    member.span().end == span.end && suppressed_type_needs_parentheses(&member, f)
+                })
         }
     }
 }

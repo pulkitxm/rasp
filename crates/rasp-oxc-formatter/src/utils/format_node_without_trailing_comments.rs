@@ -108,22 +108,6 @@ where
     }
 }
 
-pub fn write_type_behind_keyword<'a, T>(
-    left: &FormatBeforeSameLineToken<'_, T>,
-    keyword: &'static str,
-    right: &impl Format<'a, JsFormatContext<'a>>,
-    f: &mut JsFormatter<'_, 'a>,
-) where
-    T: Format<'a, JsFormatContext<'a>>,
-{
-    if let Some(run_start) = left.line_comment_run_start(f) {
-        let keyword = format_with(|f| write!(f, [space(), keyword]));
-        write_type_behind_line_comments(left, run_start, &keyword, right, f);
-    } else {
-        write!(f, [left, space(), keyword, space(), right]);
-    }
-}
-
 pub fn write_type_behind_line_comments<'a, T>(
     left: &FormatBeforeSameLineToken<'_, T>,
     run_start: u32,

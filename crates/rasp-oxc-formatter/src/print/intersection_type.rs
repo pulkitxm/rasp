@@ -3,7 +3,7 @@ use oxc_ast::ast::*;
 use oxc_span::GetSpan;
 
 use crate::{
-    ast_nodes::{AstNode, AstNodeKind},
+    ast_nodes::AstNode,
     format_args,
     formatter::{
         prelude::*,
@@ -12,7 +12,6 @@ use crate::{
     parentheses::NeedsParentheses,
     print::FormatWrite,
     utils::{
-        suppressed::write_suppressed_expression,
         typecast::{CommentHoist, outer_leading_comments_len},
         typescript::is_object_like_type,
     },
@@ -113,34 +112,6 @@ pub fn sole_member<'b, 'a>(mut ty: &'b TSType<'a>) -> &'b TSType<'a> {
             _ => return ty,
         };
     }
-}
-
-pub fn write_suppressed_type<'a>(ty: &AstNode<'_, 'a, TSType<'a>>, f: &mut JsFormatter<'_, 'a>) {
-    let span = ty.span();
-    match ty.as_kind() {
-        AstNodeKind::TSUnionType(union) if union.types.len() == 1 => {
-            write_suppressed_types(&union.types(), span.end, f);
-        }
-        AstNodeKind::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
-            write_suppressed_types(&intersection.types(), span.end, f);
-        }
-        _ => {
-            let needs_parentheses = ty.needs_parentheses(f);
-            write_suppressed_expression(span, span.start, needs_parentheses, f);
-        }
-    }
-}
-
-pub fn write_suppressed_types<'a>(
-    types: &AstNode<'_, 'a, ArenaVec<'a, TSType<'a>>>,
-    end: u32,
-    f: &mut JsFormatter<'_, 'a>,
-) {
-    for ty in types {
-        write_suppressed_type(&ty, f);
-    }
-    let comments = f.context().comments().comments_before(end);
-    write!(f, [FormatTrailingComments::Comments(comments)]);
 }
 
 fn write_line_ending_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
