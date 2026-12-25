@@ -102,3 +102,5 @@ jobs:
           cache: ${{ inputs.cache }}
           app-client-id: ${{ inputs.app-client-id }}
           app-private-key: ${{ secrets.app-private-key }}
+        env:
+          RASP_STRICT: ${{ inputs.strict }}

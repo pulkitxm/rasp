@@ -19,6 +19,7 @@ use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -28,6 +29,7 @@ use self::config::FailOn;
 use self::merge::Effective;
 use self::pack::Category;
 use self::report::{BaseReport, Finding, Gate, PackRef, Report, Summary};
+use crate::config::Home;
 use crate::diagnostic::Severity;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -396,15 +398,21 @@ impl Excluded<'_> {
     fn drop_from(&self, root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
         let mut kept = Vec::with_capacity(files.len());
         for file in std::mem::take(files) {
-            let seen = file
-                .strip_prefix(root)
-                .map_or_else(|_| file.clone(), |rel| self.root.join(rel));
-            if !self.holds(&seen)? {
+            let (seen, home) = self.home_of(root, &file)?;
+            if !home.excludes(&seen) {
                 kept.push(file);
             }
         }
         *files = kept;
         Ok(())
+    }
+
+    fn home_of(&self, root: &Path, file: &Path) -> Result<(PathBuf, Arc<Home>)> {
+        let seen = file
+            .strip_prefix(root)
+            .map_or_else(|_| file.to_path_buf(), |rel| self.root.join(rel));
+        let home = self.tree.home(seen.parent().unwrap_or(self.root))?;
+        Ok((seen, home))
     }
 }
 

@@ -58,6 +58,20 @@ pub(crate) fn warn_unchecked(outcome: &Outcome) {
     }
 }
 
+pub(crate) fn unchecked(outcome: &Outcome) -> Vec<String> {
+    outcome
+        .failed
+        .iter()
+        .map(|failure| failure.message.clone())
+        .collect()
+}
+
+pub(crate) fn warn_unchecked(outcome: &Outcome) {
+    for message in unchecked(outcome) {
+        drop(writeln!(std::io::stderr().lock(), "warning: {message}"));
+    }
+}
+
 pub(crate) fn errors(outcome: &Outcome) -> Vec<&Diagnostic> {
     outcome
         .diagnostics
