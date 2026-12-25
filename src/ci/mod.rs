@@ -90,14 +90,17 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
         Some(CiCommand::Verify(args)) => record::verify(args),
         Some(CiCommand::Post(args)) => record::send(args),
         None => {
-            let (loaded, _turn) = in_turn(&args)?;
+            let (mut loaded, _turn) = in_turn(&args)?;
+            let records = record::is_wanted(&loaded, args.record);
+            if records {
+                loaded.be_strict();
+            }
             if args.push {
                 return before_push(&loaded, &mut args);
             }
             if args.jobs.is_empty() {
                 hint(&loaded)?;
             }
-            let records = record::is_wanted(&loaded, args.record);
             local(&loaded, DEFAULT_PIPELINE, &args, records)
         }
     }

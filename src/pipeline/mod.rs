@@ -140,6 +140,13 @@ pub(crate) struct Loaded {
     pub(crate) root: PathBuf,
     pub(crate) config: crate::config::Config,
     config_text: String,
+    is_strict: bool,
+}
+
+impl Loaded {
+    pub(crate) fn be_strict(&mut self) {
+        self.is_strict = std::env::var_os(crate::strict::VARIABLE).is_none();
+    }
 }
 
 pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
@@ -157,6 +164,7 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         root,
         config: loaded.config,
         config_text,
+        is_strict: false,
     })
 }
 
@@ -296,6 +304,7 @@ fn node_key(
             .filter(|_| node.follows_affected())
             .into_iter()
             .cloned()
+            .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .collect(),
     })?))
 }
@@ -976,10 +985,10 @@ impl Scheduler<'_> {
             waits: false,
             skipped: false,
             duration: Duration::ZERO,
-            left_something_running: false,
+            background: exec::Background::Quiet,
         });
         let before = self.keys.get(message.index).cloned().flatten();
-        let is_done = finished.success && !finished.left_something_running;
+        let is_done = finished.success && finished.background == exec::Background::Quiet;
         let after = if is_done && before.is_some() {
             self.own_key(message.index).ok().flatten()
         } else {
@@ -1231,6 +1240,7 @@ pub(crate) fn execute(
             .as_ref()
             .map(|scope| format!("{}={}", scope.flag, scope.base)),
         running,
+        is_strict: loaded.is_strict,
         forget_git: options.outside_git_hook && crate::hooks::git::finds_the_same(&loaded.root),
     };
     let mut scheduler = Scheduler {

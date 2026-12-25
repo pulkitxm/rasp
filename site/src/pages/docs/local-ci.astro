@@ -378,6 +378,11 @@ export GITHUB_TOKEN=...`}</code></pre>
       forgets when you delete that folder.
     </li>
     <li>
+      A run that records is strict, as the action is: a file that rasp was
+      expected to check and did not makes it fail. Set{" "}
+      <code>RASP_STRICT=false</code> to record such a run anyway.
+    </li>
+    <li>
       The files (the git tree), the pipeline and the rasp version must match.{" "}
       <code>trust-local: same-os</code> also wants the same system and
       processor. A merge commit with other files is run as usual.

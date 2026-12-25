@@ -206,6 +206,7 @@ impl Shop {
             "GITHUB_WORKSPACE",
             "RASP_CACHE_DIR",
             "RASP_SKIP_HOOKS",
+            "RASP_STRICT",
         ] {
             _ = command.env_remove(name);
         }
@@ -339,6 +340,21 @@ fn only_a_whole_run_of_a_clean_commit_is_recorded() {
     assert!(shop.states().is_empty(), "{:?}", shop.states());
     drop(shop.records(&["ci"]));
     assert_eq!(shop.states(), ["success"], "the key alone is enough");
+}
+
+#[test]
+fn a_file_that_was_not_checked_is_no_pass_to_record() {
+    let shop = Shop::new("[pipelines.ci]\ntasks = [\"fmt\"]\n");
+    std::fs::write(shop.root().join("menu.md"), b"caf\xe9\n").unwrap();
+    shop.commit("a file that is not UTF-8");
+    drop(shop.records(&["ci"]));
+    let strict = shop.rasp(&["ci", "--record"], &[]);
+    assert_eq!(strict.status.code(), Some(1), "{}", shown(&strict));
+    assert!(shown(&strict).contains("menu.md"), "{}", shown(&strict));
+    assert!(!shop.states().contains(&"success".to_owned()));
+    let allowed = shop.rasp(&["ci", "--record"], &[("RASP_STRICT", "false")]);
+    assert!(allowed.status.success(), "{}", shown(&allowed));
+    assert_eq!(shop.states().last().unwrap(), "success");
 }
 
 #[test]

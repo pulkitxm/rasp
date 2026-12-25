@@ -19,6 +19,12 @@ use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Problem, ToolFailure};
 use crate::skipped::Skipped;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Background {
+    Quiet,
+    StillRunning,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Finished {
     pub(crate) success: bool,
@@ -29,7 +35,7 @@ pub(crate) struct Finished {
     pub(crate) waits: bool,
     pub(crate) skipped: bool,
     pub(crate) duration: Duration,
-    pub(crate) left_something_running: bool,
+    pub(crate) background: Background,
 }
 
 pub(crate) const RUNNING: &str = "RASP_RUNNING";
@@ -39,6 +45,7 @@ pub(crate) struct Context<'a> {
     pub(crate) root: &'a Path,
     pub(crate) affected: Option<String>,
     pub(crate) running: String,
+    pub(crate) is_strict: bool,
     pub(crate) forget_git: bool,
 }
 
@@ -182,6 +189,9 @@ fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
         .env("RASP_TASK_ID", &node.id)
         .env("RASP_ROOT", ctx.root)
         .env(RUNNING, &ctx.running);
+    if ctx.is_strict {
+        _ = command.env(crate::strict::VARIABLE, "1");
+    }
     if ctx.forget_git {
         for name in crate::hooks::git::LOCAL_VARIABLES {
             _ = command.env_remove(name);
@@ -251,14 +261,16 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         waits: waits_file.path(),
         skipped: skipped_file.path(),
     };
-    let mut left_something_running = false;
+    let mut background = Background::Quiet;
     let step = match (&node.spec.run, node.spec.step) {
         (Some(script), _) => {
             let mut command = shell(node.spec.shell.unwrap_or(Shell::Sh))?;
             _ = command.arg(script);
             base_env(&mut command, node, ctx);
             let captured = capture(command, notes, node.spec.source.is_some())?;
-            left_something_running = captured.is_still_open;
+            if captured.is_still_open {
+                background = Background::StillRunning;
+            }
             StepResult::plain(captured.code, captured.output)
         }
         (None, Some(step)) => builtin(step, node, ctx, notes)?,
@@ -285,7 +297,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         waits,
         skipped,
         duration: started.elapsed(),
-        left_something_running,
+        background,
     })
 }
 
