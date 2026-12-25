@@ -5,11 +5,12 @@ use std::str::FromStr as _;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Result, anyhow};
+use serde::{Deserialize, Serialize};
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
+use super::project::{Configs, Project as Configured};
 use crate::config::{Config, Tree};
-use crate::tools::SqlConfig;
 
 mod misread;
 mod names;
@@ -49,7 +50,7 @@ const MANIFESTS: &[&str] = &[
     "dbt_project.yml",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Sign {
     Proof,
     Driver,
@@ -57,11 +58,27 @@ pub(super) enum Sign {
     Parser,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Choice {
+    #[serde(
+        serialize_with = "super::project::write_name",
+        deserialize_with = "super::project::read_name"
+    )]
     pub(super) dialect: DialectKind,
     pub(super) sign: Sign,
     why: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct Learned {
+    chosen: Option<Choice>,
+    tried: Option<Choice>,
+}
+
+impl Learned {
+    pub(super) const fn is_nothing(&self) -> bool {
+        self.chosen.is_none() && self.tried.is_none()
+    }
 }
 
 #[derive(Debug)]
@@ -105,16 +122,16 @@ fn run() -> MutexGuard<'static, Run> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn configure(root: &Path, only: Option<&SqlConfig>) {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let tree = only.map_or_else(
-        || Tree::new(&root, None),
-        |sql| {
+pub(super) fn read_configs_of(project: &Configured) {
+    let root = project.root();
+    let tree = match &project.configs {
+        Configs::OfEachFolder => Tree::new(&root, None),
+        Configs::Only { dialect } => {
             let mut config = Config::default();
-            config.sql.clone_from(sql);
+            config.sql.dialect.clone_from(dialect);
             Tree::single(&root, config)
-        },
-    );
+        }
+    };
     *run() = Run {
         tree: tree.ok().map(Arc::new),
         ..Run::default()
@@ -195,6 +212,25 @@ pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: O
         _ => because("it reads the most of them"),
     };
     drop(run().tried.insert(file.to_path_buf(), choice));
+}
+
+pub(super) fn learned(file: &Path) -> Learned {
+    let run = run();
+    Learned {
+        chosen: run.chosen.get(file).cloned(),
+        tried: run.tried.get(file).cloned(),
+    }
+}
+
+pub(super) fn learn(file: &Path, learned: Learned) {
+    forget(file);
+    let mut run = run();
+    if let Some(choice) = learned.chosen {
+        drop(run.chosen.insert(file.to_path_buf(), choice));
+    }
+    if let Some(choice) = learned.tried {
+        drop(run.tried.insert(file.to_path_buf(), choice));
+    }
 }
 
 pub(super) fn remembered(file: &Path) -> Option<DialectKind> {

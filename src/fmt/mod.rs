@@ -1,5 +1,6 @@
 #[cfg(feature = "js")]
 mod astro;
+mod beside;
 #[cfg(feature = "js")]
 mod biome;
 pub(crate) mod depth;
@@ -30,7 +31,7 @@ mod settings_last;
 #[cfg(feature = "js")]
 mod shortcodes;
 mod sort_order;
-mod stable;
+pub(crate) mod stable;
 #[cfg(feature = "js")]
 mod static_config;
 #[cfg(feature = "js")]
@@ -282,10 +283,10 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
     })
 }
 
-const STACK_SIZE: usize = 64 << 20;
+pub(crate) const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
-fn worker_threads() -> usize {
+pub(crate) fn worker_threads() -> usize {
     std::env::var("RAYON_NUM_THREADS")
         .ok()
         .and_then(|threads| threads.parse::<usize>().ok())
@@ -889,7 +890,7 @@ fn chosen_lines(
         return Ok(formatted.to_owned());
     };
     let part = formatted_part(text, formatted, span, printer)?;
-    if crate::tools::keeps_code(path, text, formatted, &part) {
+    if crate::tools::keeps_code(path, text, formatted, &part)? {
         Ok(part)
     } else {
         Err(Left("needs more than the chosen lines to be formatted".to_owned()).into())
@@ -930,6 +931,9 @@ fn settle_external(
     text: &str,
     home: &Arc<crate::config::Home>,
 ) -> Result<Settled> {
+    if tool.is_sqruff() {
+        return crate::tools::settle(tool, path, text, &home.config.fmt);
+    }
     let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
     let first = match stable::first(text, format)? {
         Ok(first) => first,
@@ -1060,12 +1064,12 @@ pub(crate) fn run(
     let (files, batched) = split_batched(files);
     fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
+    let (sql, files) = split_sql(files);
     let results = result_cache(request.root, view);
+    on_large_stacks(|| ())?;
+    let count = || count_file(&done, progress);
     let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
-        let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-        if count.is_multiple_of(64) {
-            progress(count);
-        }
+        count();
         if let Kind::External(formatter) = kind {
             return external_with(&caches, *formatter, path, rel, resolver, view)
                 .map(|outcome| (outcome, None));
@@ -1090,6 +1094,8 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver))
             })
             .collect();
+        let format_the_sql = || format_sql(&sql, view, &caches, resolver, &count);
+        let sql = beside::Beside::start(scope, sql.is_empty(), format_the_sql);
         let outcomes = on_large_stacks(|| pass(false).collect::<Vec<_>>());
         let batched: Outcomes = handles
             .into_iter()
@@ -1098,6 +1104,7 @@ pub(crate) fn run(
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
+            .chain(sql.finish())
             .collect();
         (outcomes, batched)
     });
@@ -1596,7 +1603,7 @@ fn external(
             FileOutcome::unread(path, rel)
         });
     };
-    let settled = stable::settle(&text, &printer.format).or_else(LeftAlone::settled);
+    let settled = crate::tools::settle(tool, path, &text, config).or_else(LeftAlone::settled);
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, path, pending, &settled);
@@ -1613,6 +1620,46 @@ fn result_cache(root: &Path, mode: &Mode) -> Option<crate::cache::ResultCache> {
 }
 
 type Files = Vec<(PathBuf, String, Kind)>;
+
+type SqlFile = (PathBuf, String, crate::tools::Formatter);
+
+fn split_sql(files: Files) -> (Vec<SqlFile>, Files) {
+    let mut sql = Vec::new();
+    let mut rest = Vec::with_capacity(files.len());
+    for (path, rel, kind) in files {
+        match kind {
+            Kind::External(tool) if tool.is_sqruff() => sql.push((path, rel, tool)),
+            _ => rest.push((path, rel, kind)),
+        }
+    }
+    (sql, rest)
+}
+
+fn count_file(done: &AtomicUsize, progress: &(dyn Fn(usize) + Sync)) {
+    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+    if count.is_multiple_of(64) {
+        progress(count);
+    }
+}
+
+fn format_sql(
+    files: &[SqlFile],
+    mode: &Mode,
+    caches: &external_cache::Caches,
+    resolver: &Resolver,
+    count: &(dyn Fn() + Sync),
+) -> Outcomes {
+    let outcomes = crate::tools::largest_first(
+        files,
+        |(path, ..)| path,
+        |(path, rel, tool)| {
+            count();
+            external_with(caches, *tool, path, rel, resolver, mode)
+        },
+    );
+    let outcomes = outcomes.into_iter().flatten();
+    outcomes.map(|outcome| (outcome, None)).collect()
+}
 
 fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
     let mut rest = files;

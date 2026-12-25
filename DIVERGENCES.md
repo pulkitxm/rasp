@@ -835,6 +835,28 @@ In Oracle, rasp reports a missing blank line after `WITH` and never adds it.
 SQL*Plus ends a statement at a blank line unless `SQLBLANKLINES` is on, so the
 query would run without its `WITH`.
 
+## A crash of sqruff costs one file
+
+sqruff 0.44.0 ends with a panic on some settings, for example on this one in
+`pyproject.toml`:
+
+```toml
+[tool.sqlfluff.core]
+large_file_skip_byte_limit = 3000000000
+```
+
+sqruff then stops, and no other file is checked. rasp runs sqruff in a process
+of its own, shared by all SQL files of a run. When that process ends early, rasp
+checks each file that was open in it again, in a process for that file alone. So
+only the file that is the cause is named with the reason and stays as it was, and
+all other files are formatted, linted and fixed. `rasp fmt`, `rasp fmt --check`,
+`rasp lint` and `rasp lint --fix` end with exit code 2, also with `--exit-zero`,
+which is only about findings. The same holds for a file
+that takes longer or needs more memory than `[limits]` allows. A config that
+makes sqruff panic costs the files of its folder and of the folders below it.
+When no such process can start, for example because of a limit on processes, the
+SQL files are named with that reason and the run ends with exit code 2.
+
 ## LT06 leaves Oracle functions alone
 
 In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,
@@ -1109,10 +1131,10 @@ excuse for a changed column `day` on the same line. A `GO` line, the prefix of a
 string such as `N'a'` and `:new` or `:old` in a trigger mean the same in any
 case, so their case is not compared. With `rasp fmt --range` a
 word may change its case only where formatting the whole file changes it. `rasp
-fmt --check` also ends with exit code 2 for a file that could not be parsed or
-checked. sqruff also turns all line breaks of a file with Windows line endings
-into `\n`, those inside strings too; rasp changes only the parts that a rule
-fixed.
+fmt --check`, `rasp lint` and `rasp lint --fix` also end with exit code 2 for a
+file that could not be parsed or checked. sqruff also turns all line breaks of a
+file with Windows line endings into `\n`, those inside strings too; rasp changes
+only the parts that a rule fixed.
 
 ## SQL: comments and hints stay where they are
 

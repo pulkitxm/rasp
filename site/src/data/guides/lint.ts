@@ -166,7 +166,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend; rasp names the line and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes.",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend, or when sqruff cannot parse it, crashes on it or runs past `[limits]`; rasp names the file with the reason and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes.",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {
@@ -290,7 +290,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[rules]`",
-              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. A tool that is `"off"` as a whole does not run. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
+              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. A tool that is `"off"` as a whole does not run, so a file for which `sqruff` is off is not checked and cannot fail the run. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
             ],
           ],
         },
@@ -323,7 +323,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, a tool that ran and failed, for example `cargo clippy` when a build script fails, a workflow or Dockerfile with a script that shellcheck could not check, or a file that was left unchecked, or checked without a part of the rules, because a tool passed a [limit](/docs/configuration/#limits). rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. rasp also exits `2` when Java, the Dart SDK, RuboCop, `go` or `cargo` is missing, when the toolchain has no clippy, and when the project needs a Go or Rust version that you do not have. It names the program and how to install it, and counts the files as not checked. A linter that is turned off as a whole under `[rules]` is not run and may be missing. Go modules or crates that are not downloaded yet only skip those files: rasp warns, counts them and leaves the exit code to the other files.",
+                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, a SQL file that sqruff could not check, because it could not parse the file, crashed on it or ran past `[limits]`, a tool that ran and failed, for example `cargo clippy` when a build script fails, a workflow or Dockerfile with a script that shellcheck could not check, or a file that was left unchecked, or checked without a part of the rules, because a tool passed a [limit](/docs/configuration/#limits). rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. rasp also exits `2` when Java, the Dart SDK, RuboCop, `go` or `cargo` is missing, when the toolchain has no clippy, and when the project needs a Go or Rust version that you do not have. It names the program and how to install it, and counts the files as not checked. A linter that is turned off as a whole under `[rules]` is not run and may be missing. Go modules or crates that are not downloaded yet only skip those files: rasp warns, counts them and leaves the exit code to the other files.",
               ],
             ],
           },

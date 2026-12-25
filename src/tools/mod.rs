@@ -47,9 +47,12 @@ mod shell_sources;
 mod shell_stage;
 #[cfg(feature = "sql")]
 mod sql;
+#[cfg(feature = "sql")]
+pub(crate) use sql::{HELPER as SQL_HELPER, end_helpers as end_sql_helpers, serve as serve_sql};
 mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
+mod threads;
 mod tidy_commands;
 mod tidy_sources;
 pub(crate) mod tool_key;
@@ -64,6 +67,7 @@ pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
+pub(crate) use self::threads::largest_first;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
@@ -80,6 +84,7 @@ use self::batches::{Formatted, Results};
 use crate::config::{Config, FmtConfig, Home, Tree};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::fmt::stable::{self, Settled};
 use crate::skipped::Skipped;
 
 #[derive(
@@ -130,6 +135,18 @@ pub(crate) enum Linter {
     Tflint,
     #[cfg(feature = "sql")]
     Sqruff,
+}
+
+impl Formatter {
+    #[cfg(feature = "sql")]
+    pub(crate) fn is_sqruff(self) -> bool {
+        self == Self::Sqruff
+    }
+
+    #[cfg(not(feature = "sql"))]
+    pub(crate) const fn is_sqruff(self) -> bool {
+        false
+    }
 }
 
 impl Linter {
@@ -459,20 +476,33 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
     false
 }
 
-pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> bool {
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> Result<bool> {
     let name = path.to_string_lossy();
     if rust::is_rust(&name) {
-        return rustfmt::keeps_code(path, before, after).unwrap_or(false);
+        return Ok(rustfmt::keeps_code(path, before, after).unwrap_or(false));
     }
     #[cfg(feature = "sql")]
     if sql::is_sql(&name) {
-        return sql::keeps_code(path, before, formatted, after).unwrap_or(false);
+        return sql::keeps_code(path, before, formatted, after);
     }
     #[cfg(not(feature = "sql"))]
     {
         _ = formatted;
     }
-    true
+    Ok(true)
+}
+
+pub(crate) fn settle(
+    formatter: Formatter,
+    path: &Path,
+    text: &str,
+    config: &FmtConfig,
+) -> Result<Settled> {
+    #[cfg(feature = "sql")]
+    if formatter.is_sqruff() {
+        return sql::settle(path, text);
+    }
+    stable::settle(text, |text| format(formatter, path, text, config))
 }
 
 pub(crate) fn format(
@@ -743,6 +773,31 @@ pub(crate) fn in_scope(
     } else {
         Ok(files)
     }
+}
+
+#[cfg(feature = "sql")]
+fn in_scope_of_sqruff(levels: &Levels<'_>, files: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut on = Vec::with_capacity(files.len());
+    let mut off = Vec::new();
+    for file in files {
+        if linter(file) == Some(Linter::Sqruff) && levels.is_off(Linter::Sqruff, file)? {
+            off.push(file.clone());
+        } else {
+            on.push(file.clone());
+        }
+    }
+    let mut files = in_scope(levels.root, on, false, None)?;
+    files.append(&mut off);
+    Ok(files)
+}
+
+#[cfg(not(feature = "sql"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature is the one of the build with SQL"
+)]
+fn in_scope_of_sqruff(_: &Levels<'_>, files: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    Ok(files.to_vec())
 }
 
 #[cfg(not(feature = "sql"))]
@@ -1384,7 +1439,7 @@ fn run_linter(
         }
         Linter::Java => return java::lint(root, files, &config.lint.java),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => return sql::lint(root, files),
+        Linter::Sqruff => return Ok(sql::lint(root, files)),
     }?;
     Ok(found.into())
 }
@@ -1570,6 +1625,14 @@ impl Levels<'_> {
         Ok((rule, level.unwrap_or(own)))
     }
 
+    #[cfg(feature = "sql")]
+    fn is_off(&self, linter: Linter, path: &Path) -> Result<bool> {
+        let home = self.home_of(path)?;
+        let plan = self.plan(&home)?;
+        let switch = plan.switch(linter.families(&home.config));
+        Ok(switch.is_some_and(|switch| switch.is_off(&home.rel(path))))
+    }
+
     fn uninstalled(&self, path: &str) -> Result<dart::Uninstalled> {
         let (path, home) = self.home(path)?;
         if configured(&home.config, UNINSTALLED) {
@@ -1643,12 +1706,12 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec(), false, None)?;
     let levels = Levels {
         root,
         tree,
         plans: Mutex::new(HashMap::new()),
     };
+    let files = &in_scope_of_sqruff(&levels, files)?;
     let lintable = Lintable::new(&levels, files)?;
     let by_linter = if fix {
         lintable.by_linter()
