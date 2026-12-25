@@ -5,6 +5,7 @@ Choices made while fixing what the fuzz run found:
 - Where Prettier 3.10.3 needs two runs to settle, rasp prints the result of the second run at once, unless that result loses the order of the comments or changes the type. Those cases are in DIVERGENCES.md.
 - The Formatters job runs on pull requests for the languages that these crates format, ten minutes each. The jobs for C, Python and SQL stay on the schedule.
 - The fuzz test fails when rasp cannot read the JavaScript or TypeScript that it would write. For CSS, Svelte and Astro this is no failure: their parsers accept some broken files once, and leaving such a file as it is is right.
+- The fuzz test also fails when a comment is printed twice. This takes the place of a check in debug builds that compared two views of the comments before a union. Those views choose the layout only, and they may differ when an operator has printed a comment already.
 - Main holds rules for comments between a method name and its parameters. They are not part of this change.
 
 Known limits:
@@ -23,3 +24,4 @@ Known limits:
 - `for ((let).a;;)` without an ignore comment loses its parentheses, as in Prettier. JavaScript reads the result, TypeScript does not.
 - Some words that are names in TypeScript only by context, such as `l: (namespace as A)`, are refused and stay as written.
 - TypeScript goes on behind some errors while it reads type arguments. rasp does not follow all of that inside of brackets and function bodies: `f((a < b), [c() > (d || e)])` and `f((a < b), () => { g(c > (d || e)); })` lose the parentheses of `a < b`, as in Prettier, and TypeScript rejects the result. The same goes for some comparisons of comparisons, such as `a < (b, c) < (d() > (e || g))`. Main does this too, and in more cases.
+- In `A & (/* a */ /** @type {X} */ B | C)`, rasp prints `/* a */` in front of the `&` and Prettier prints it inside the parentheses. Main prints it in front of the `&` too.

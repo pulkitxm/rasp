@@ -1,0 +1,26 @@
+[
+{"config": "only_rules:\n  - void_return\n", "examples": [
+{"path": "1.swift", "source": "let abc: () -> Void = {}", "findings": []},
+{"path": "2.swift", "source": "let abc: () -> (VoidVoid) = {}", "findings": []},
+{"path": "3.swift", "source": "func foo(completion: () -> Void)", "findings": []},
+{"path": "4.swift", "source": "let foo: (ConfigurationTests) -> () throws -> Void", "findings": []},
+{"path": "5.swift", "source": "let foo: (ConfigurationTests) ->   () throws -> Void", "findings": []},
+{"path": "6.swift", "source": "let foo: (ConfigurationTests) ->() throws -> Void", "findings": []},
+{"path": "7.swift", "source": "let foo: (ConfigurationTests) -> () -> Void", "findings": []},
+{"path": "8.swift", "source": "let foo: () -> () async -> Void", "findings": []},
+{"path": "9.swift", "source": "let foo: () -> () async throws -> Void", "findings": []},
+{"path": "10.swift", "source": "let foo: () -> () async -> Void", "findings": []},
+{"path": "11.swift", "source": "func foo() -> () async throws -> Void {}", "findings": []},
+{"path": "12.swift", "source": "func foo() async throws -> () async -> Void { return {} }", "findings": []},
+{"path": "13.swift", "source": "func foo() -> () async -> Int { 1 }", "findings": []},
+{"path": "14.swift", "source": "let abc: () -> () = {}", "findings": ["1:16 warning: Prefer `-> Void` over `-> ()`"], "fixed": "let abc: () -> Void = {}"},
+{"path": "15.swift", "source": "let abc: () -> (Void) = {}", "findings": ["1:16 warning: Prefer `-> Void` over `-> ()`"], "fixed": "let abc: () -> Void = {}"},
+{"path": "16.swift", "source": "let abc: () -> (   Void ) = {}", "findings": ["1:16 warning: Prefer `-> Void` over `-> ()`"], "fixed": "let abc: () -> Void = {}"},
+{"path": "17.swift", "source": "func foo(completion: () -> ())", "findings": ["1:28 warning: Prefer `-> Void` over `-> ()`"], "fixed": "func foo(completion: () -> Void)"},
+{"path": "18.swift", "source": "func foo(completion: () -> (   ))", "findings": ["1:28 warning: Prefer `-> Void` over `-> ()`"], "fixed": "func foo(completion: () -> Void)"},
+{"path": "19.swift", "source": "func foo(completion: () -> (Void))", "findings": ["1:28 warning: Prefer `-> Void` over `-> ()`"], "fixed": "func foo(completion: () -> Void)"},
+{"path": "20.swift", "source": "let foo: (ConfigurationTests) -> () throws -> ()", "findings": ["1:47 warning: Prefer `-> Void` over `-> ()`"], "fixed": "let foo: (ConfigurationTests) -> () throws -> Void"},
+{"path": "21.swift", "source": "func foo() async -> ()", "findings": ["1:21 warning: Prefer `-> Void` over `-> ()`"], "fixed": "func foo() async -> Void"},
+{"path": "22.swift", "source": "func foo() async throws -> ()", "findings": ["1:28 warning: Prefer `-> Void` over `-> ()`"], "fixed": "func foo() async throws -> Void"}
+]}
+]

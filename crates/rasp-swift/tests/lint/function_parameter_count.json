@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - function_parameter_count\n", "examples": [
+{"path": "1.swift", "source": "init(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {}", "findings": []},
+{"path": "2.swift", "source": "init (a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {}", "findings": []},
+{"path": "3.swift", "source": "`init`(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {}", "findings": []},
+{"path": "4.swift", "source": "init?(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {}", "findings": []},
+{"path": "5.swift", "source": "init?<T>(a: T, b: Int, c: Int, d: Int, e: Int, f: Int) {}", "findings": []},
+{"path": "6.swift", "source": "init?<T: String>(a: T, b: Int, c: Int, d: Int, e: Int, f: Int) {}", "findings": []},
+{"path": "7.swift", "source": "func f2(p1: Int, p2: Int) { }", "findings": []},
+{"path": "8.swift", "source": "func f(a: Int, b: Int, c: Int, d: Int, x: Int = 42) {}", "findings": []},
+{"path": "10.swift", "source": "override func f(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {}", "findings": []},
+{"path": "11.swift", "source": "func f(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {}", "findings": ["1:1 warning: Function should have 5 parameters or less: it currently has 6"]},
+{"path": "12.swift", "source": "func initialValue(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {}", "findings": ["1:1 warning: Function should have 5 parameters or less: it currently has 6"]},
+{"path": "13.swift", "source": "private func f(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int = 2, g: Int) {}", "findings": ["1:9 warning: Function should have 5 parameters or less: it currently has 6"]},
+{"path": "14.swift", "source": "struct Foo {\n    init(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {}\n    func bar(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {}}", "findings": ["3:5 warning: Function should have 5 parameters or less: it currently has 6"]}
+]}
+]

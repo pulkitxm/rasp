@@ -1,5 +1,5 @@
 {
-  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
+  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 WITH Swift-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
   "acknowledgements": [
     {
       "name": "VarCon",
@@ -20,6 +20,27 @@
       "version": "v0.45.1-0.20260917185718-3dd9077b8066",
       "commit": "3dd9077b80666d72d24db9295befc8f90d971975",
       "license": "BSD-3-Clause"
+    },
+    {
+      "name": "actionlint",
+      "url": "https://github.com/rhysd/actionlint",
+      "version": "1.7.12",
+      "commit": "914e7df21a07ef503a81201c76d2b11c789d3fca",
+      "license": "MIT"
+    },
+    {
+      "name": "go-yaml",
+      "url": "https://github.com/yaml/go-yaml",
+      "version": "v4.0.0-rc.3",
+      "commit": "e99d6a6e928a797feb752a3f839e0a7e45a46ddc",
+      "license": "MIT AND Apache-2.0"
+    },
+    {
+      "name": "robfig/cron",
+      "url": "https://github.com/robfig/cron",
+      "version": "v3.0.1",
+      "commit": "ccba498c397bb90a9c84945bbb0f7af2d72b6309",
+      "license": "MIT"
     },
     {
       "name": "protocompile",
@@ -100,6 +121,34 @@
       "url": "https://github.com/llvm/llvm-project/tree/llvmorg-23.1.8/llvm/lib/Support",
       "version": "llvmorg-23.1.8",
       "license": "BSD-3-Clause AND Spencer-94"
+    },
+    {
+      "name": "rustfmt and the lexer, parser and syntax tree of rustc",
+      "url": "https://github.com/rust-lang/rust",
+      "version": "1.100.1",
+      "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+      "license": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "swift-format and swift-syntax",
+      "url": "https://github.com/swiftlang/swift-format",
+      "version": "swift-6.4.4-RELEASE",
+      "commit": "8b3b1365e8691e233146bda57e5100eb50eb53ea",
+      "license": "Apache-2.0 WITH Swift-exception"
+    },
+    {
+      "name": "SwiftLint",
+      "url": "https://github.com/realm/SwiftLint",
+      "version": "0.65.1",
+      "commit": "6aba03e3d8302b33f106e0f922210f35ca4b52cf",
+      "license": "MIT"
+    },
+    {
+      "name": "swift-filename-matcher",
+      "url": "https://github.com/ileitch/swift-filename-matcher",
+      "version": "2.0.1",
+      "commit": "eef5ac0b6b3cdc64b3039b037bed2def8a1edaeb",
+      "license": "MIT"
     },
     {
       "name": "oxc",
@@ -2430,6 +2479,11 @@
       "url": "https://github.com/rust-lang/rustc-hash"
     },
     {
+      "name": "rustc-literal-escaper",
+      "license": "Apache-2.0 OR MIT",
+      "url": "https://github.com/rust-lang/literal-escaper"
+    },
+    {
       "name": "rustfix",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/rust-lang/cargo"
@@ -3043,6 +3097,11 @@
       "name": "unicode-normalization",
       "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
       "url": "https://github.com/unicode-rs/unicode-normalization"
+    },
+    {
+      "name": "unicode-properties",
+      "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+      "url": "https://github.com/unicode-rs/unicode-properties"
     },
     {
       "name": "unicode-segmentation",

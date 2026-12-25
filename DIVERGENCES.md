@@ -255,6 +255,122 @@ a {
 
 rasp prints the source. Real at-rules such as `@Media` still get small letters.
 
+## Swift: case patterns keep their labels
+
+Two cases of an enum may have the same name and differ only in their labels. swift-format 6.4.4 has the rule `NoLabelsInCasePatterns`, which removes a label that repeats the name of its variable. Without the label the pattern matches the first case of that name. The Swift compiler accepts the result with a warning, and the program takes the wrong branch.
+
+With the source:
+
+```swift
+enum Shape {
+  case box(x: Int)
+  case box(y: Int)
+}
+
+func name(_ shape: Shape) -> String {
+  switch shape {
+  case .box(x: let x): return "x \(x)"
+  case .box(y: let y): return "y \(y)"
+  }
+}
+```
+
+swift-format prints `case .box(let x)` and `case .box(let y)`, and `name(.box(y: 1))` then returns `x 1` instead of `y 1`. For `case let .box(x: x)` it writes `case .box(x: let x)` on the first run and loses the label on the second.
+
+rasp keeps every label, so one run is enough and the program stays the same.
+
+## Swift: a long range stays one expression
+
+When a range such as `(a)...(b)` does not fit on its line, swift-format 6.4.4 can break the line before the operator. An operator with a space before it and none after it is a prefix operator, so the second line becomes a statement of its own. The Swift compiler accepts that with a warning, and the variable holds only the first value.
+
+With the source, at a line length of 40:
+
+```swift
+let range = (first.lowerBound + offset)...(first.upperBound + offset)
+```
+
+swift-format prints the following, where `range` is an `Int` and not a `ClosedRange<Int>`:
+
+```swift
+let range =
+  (first.lowerBound + offset)
+  ...(first.upperBound + offset)
+```
+
+rasp breaks the line inside the parentheses, or lets it be too long.
+
+## Swift: attributes inside `#if` keep their lines
+
+swift-format 6.4.4 joins the line after `#endif` to it when the condition holds attributes, and joins the whole condition to one line before an `import`. The compiler rejects both.
+
+With the source:
+
+```swift
+#if compiler(>=6.3)
+  @inline(always)
+#endif
+@inlinable
+func run() {}
+```
+
+swift-format prints `#endif@inlinable` when `respectsExistingLineBreaks` is off. rasp keeps the line break, as later versions of swift-format do.
+
+## Swift: files that do not parse
+
+SwiftLint 0.65.1 lints a file that is not valid Swift: it guesses the tree and reports what it finds in the guess. rasp reports one error, `swiftlint/syntax_error`, with the place where the code stops being Swift, and no other finding for that file. The compiler rejects such a file too, so the findings of a guess do not help.
+
+Code that only this compiler does not read is no error. The compiler skips a branch such as `#if compiler(>=7)` without reading it, so rasp leaves it out when it does not parse, and reports nothing about the lines of that branch. Rules whose findings depend on code that the branch may hold, such as `unused_parameter`, report nothing in that file, and rasp names them. SwiftLint reports what it finds in its guess of the branch. `rasp lint --fix` and `rasp fmt` leave such a file as it is.
+
+## Swift: a named file that `.swiftlint.yml` leaves out
+
+`swiftlint lint Pods/a.swift` lints the file even when `excluded` holds `Pods`, unless `--force-exclude` is given. rasp always works as with `--force-exclude`, and applies `included` to named files as well, because Git hooks name every staged file and must not change vendored or generated code. When that leaves out every Swift file of a run, rasp says so.
+
+## Swift: a `.swiftlint.yml` below the root
+
+People run SwiftLint in the folder that holds their `.swiftlint.yml`, and rasp runs at the root of the repository. When the root has no `.swiftlint.yml`, rasp treats the topmost folder that has one as SwiftLint does when it runs there: `included`, `excluded`, `parent_config`, `child_config`, `baseline`, `warning_threshold`, `strict` and `lenient` apply to that folder. SwiftLint started at the root ignores these settings of the file, and so lints folders such as `ios/Pods` that the file leaves out.
+
+Two patterns differ as well. `included: ["Sources/.*"]` lints the whole project in SwiftLint, because `.*` also matches `..`; in rasp it names the hidden entries of `Sources`. A remote `parent_config` or `child_config` is an error in rasp, because `rasp lint` does not download configurations.
+
+## Swift: `OmitExplicitReturns` keeps a `return` that a result builder could read
+
+swift-format, with the rule `OmitExplicitReturns` turned on, removes every `return` that is the only statement of its body. An explicit `return` also switches a result builder off, so removing it can change what the program prints: with `func g(@B _ c: () -> Int)`, `g { return 3 }` passes 3 and `g { 3 }` passes what the builder makes of 3. rasp therefore keeps the `return` in closures, in declarations with attributes and in members of a type or extension that adopts something.
+
+## Swift: a `.swiftlint.yml` that cannot be read
+
+When a configuration contradicts itself (`only_rules` next to `disabled_rules` or `opt_in_rules`, one rule under two names, a cycle of files), rasp does what SwiftLint does: it says so and lints with the default configuration. `rasp lint --fix` changes no Swift file then and exits with code 2, because the default configuration knows nothing of `excluded`. A contradiction in a nested file stops SwiftLint with a crash; rasp lints the other folders, names the file and reports the run as incomplete.
+
+When a file cannot be read at all, SwiftLint uses the default configuration too, or crashes: invalid YAML, a remote file that cannot be loaded, `strict` together with `lenient`. rasp then lints no Swift file below the folder of that configuration, says why and reports the run as incomplete, because the default configuration would also report the folders and rules that the file turns off. The exit code is 2 whenever a Swift file was not linted or not fixed, also when a folder was named on the command line, and the summary says `incomplete`. A file with a syntax error is the one exception: it is reported as an error finding in that file, so the exit code is 1.
+
+SwiftLint drops a whole list, such as `excluded`, without a word when one of its entries is empty. rasp ignores only that entry and says so. SwiftLint also drops a custom rule that it cannot read, with a warning; rasp runs the other rules and reports the run as incomplete.
+
+## Swift: projects with `.swiftformat`
+
+`.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project as they are unless it also has a `.swift-format`, names each of them and exits with code 2, so that `rasp fmt --check` never passes a file that nobody checked. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
+
+## Swift: where swift-format changes code or loses comments
+
+swift-format 6.4.4 also deletes or moves some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.
+
+With the source:
+
+```swift
+func save() {
+  return;
+  close()
+}
+```
+
+swift-format prints the following, where `close()` is now the value that `return` takes, so it runs:
+
+```swift
+func save() {
+  return
+  close()
+}
+```
+
+rasp prints the source as it is.
+
 ## Markdown: MkDocs pages keep what their renderer reads
 
 MkDocs and Zensical render pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
@@ -2801,6 +2917,67 @@ links that work. rasp leaves these links out until `root_dir` is set in
 `links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known` in
 `tests/links_parity.rs`.
 
+## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
+
+actionlint 1.7.12 gives these steps to pyflakes when it is installed and skips them otherwise, so its findings depend on the machine. rasp checks them with the Pyflakes rules that `rasp lint` uses for `.py` files. The finding names the rule and the place in the script:
+
+```text
+.github/workflows/ci.yml:7:9: error [actionlint/pyflakes] this Python script has a problem: F401:1:8: `os` imported but unused
+```
+
+pyflakes has no rule names and other messages, and a few of its messages have no counterpart in ruff. Where the script holds `${{ }}` expressions, which are only known when the workflow runs, rasp reports no syntax errors, and nothing about a name, a text or a value that an expression is part of. When an expression is part of a name in the code, a name that the script defines or imports, or a whole statement, rasp cannot know which names the script defines and uses, so it reports no unused, undefined or repeated names for that script. `# noqa` comments work as in `.py` files. A script longer than 64 KiB or nested more than 1,000 levels deep is named as not checked, and the run fails with exit code 2. A rasp that is built without its `python` feature names every such step that way.
+
+## GitHub Actions: the jobs are checked in the order of the file
+
+actionlint reads the jobs from a Go map, whose order changes from run to run. A broken local action is reported only where it is used first, so its line changes too. rasp takes the jobs in the order of the file.
+
+## GitHub Actions: a workflow that expands without end is reported
+
+YAML anchors can make a small file stand for millions of values. actionlint then runs until the memory is full. rasp stops when the work for one file is far above what its size explains, keeps the findings it has, names the file and fails with exit code 2. No rule setting hides this, and none hides that a workflow is not YAML. YAML nested more than 200 levels deep, expressions nested more than 100 levels deep and JSON text for `fromJSON()` nested more than 200 levels deep are reported and fail the run the same way.
+
+## Dockerfile: a file that stops hadolint is checked
+
+hadolint 2.16.1 ends with an internal error on some valid files, for example `FROM b${A}${B}` below a named stage, and then reports nothing for any file of the run. rasp checks these files.
+
+## Dockerfile: the messages are written for rasp
+
+The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands take too much work to read, for example 30 `$(` inside each other, makes `rasp lint` fail with exit code 2 and name the file, because its commands were not checked. When the scripts of one file, each with an `export` line for every variable of its stage, come to more than 8 MiB, or tens of thousands of stages build on each other, the `RUN` that crosses this limit and every later one are not checked, which fails the run the same way. No rule setting or ignore comment hides this, or that a file cannot be parsed. A script that uses an unknown variable in a stage with more than 500 variables gets no SC2153, the suggestion of a similar name, because shellcheck needs gigabytes for such a list.
+
+## Dockerfile: the value of an option is not taken for a package
+
+```dockerfile
+RUN pip install --no-cache-dir --timeout 100 flask==3.1.0
+RUN dnf install -y --color never bash-5.2.37 && dnf clean all
+```
+
+hadolint 2.16.1 does not know that these options take a value, so it takes `100` and `never` for packages without a version and reports DL3013 and DL3041. rasp takes the options with a value from the help texts of pip 9.0.3 to 26.3.1 and dnf 4.14.0 and 4.24.0, and reports nothing. It also knows the names that pip accepts and leaves out of its help, such as `--default-timeout`. It does not know shortened names such as `--time`. For pip this changes `--all-releases`, `--build-constraint`, `--cache-dir`, `--cert`, `--client-cert`, `--config-settings`, `--download`, `--exists-action`, `--global-option`, `--group`, `--install-option`, `--keyring-provider`, `--log`, `--only-final`, `--refresh-package`, `--report`, `--requirements-from-script`, `--resume-retries`, `--retries`, `--timeout`, `--uploaded-prior-to`, `--use-deprecated`, `--use-feature`, `-C` and `-d`. For dnf it changes `--advisory`, `--bz`, `--color`, `--cve`, `--disableexcludes`, `--excludepkgs`, `--releasever-major`, `--releasever-minor`, `--rpmverbosity`, `--sec-severity` and their other spellings.
+
+When a value is joined to its letter, as in `dnf install -y -d1 bash` or `apt-get install -y -tstable curl`, hadolint takes the package behind it for the value and reports nothing. rasp reports the package without a version. hadolint also reads the letters of such a value as options, so `pip install -t/usr/local/lib flask` has a `-c` for it and `apt-get install -tbullseye curl=1` a `-y`. rasp does not, for apt-get, dnf, gem, microdnf, pip, tar, useradd, wget, yum and zypper. The letters `-C`, `-D`, `-R` and `-r` of zypper mean something else behind the command, so rasp reads what is joined to them like hadolint.
+
+## Dockerfile: `--` ends the options
+
+`pip install -- flask==3.1.0` installs one package with a version. hadolint 2.16.1 takes the `--` for a package without one, and rasp does not. The same is true for the other package managers, except that hadolint reports nothing for `gem install -- a:1` and `composer require -- a/b:1.0`, and neither does rasp.
+
+## Dockerfile: `ADD` unpacks some archives and not others
+
+The Dockerfile reference says that `ADD` unpacks tar archives that are plain or compressed with gzip, bzip2, xz or zstd. hadolint 2.16.1 also recommends `ADD` with DL3010 for `.Z`, `.lz`, `.lzma`, `.tZ`, `.tlz` and `.tpz`, where it would leave the archive packed, and reports DL3020 for an `ADD` of `.zst` and `.tzst`. rasp reports neither.
+
+## Dockerfile: `$all_proxy` is known
+
+`ALL_PROXY` and `all_proxy` are predefined like the other proxy variables, so rasp does not report SC2154 for them.
+
+## Dockerfile: `npm install github:user/repo#v1` is pinned
+
+npm takes the part behind `#` as the commit, tag or branch. hadolint 2.16.1 accepts `git+https://github.com/user/repo#v1` and reports DL3016 for `user/repo#v1` and for the same with `github:`, `gitlab:`, `bitbucket:` or `gist:` in front. rasp accepts all of them. Like hadolint, rasp also accepts `git@github.com:user/repo.git`, although it names no version.
+
+## Dockerfile: more heredoc scripts are checked
+
+hadolint 2.16.1 gives a `RUN` heredoc to shellcheck when it has no `#!` line or names one of a few interpreters, such as `#!/bin/bash`. rasp also checks a script whose `#!` line is only the path of ash, bash, dash, ksh or sh in any folder, such as `#!/bin/ash`, `#!/bin/dash` or `#!/usr/bin/bash`.
+
+## `RASP_ACTIONLINT` and `RASP_HADOLINT` have no effect
+
+These variables named the programs that rasp ran before it had these rules itself. When one of them is set and the project has files it was for, `rasp lint` says once that the variable has no effect.
+
 ## Markdown: the line that opens a code block keeps its backslashes and entities
 
 Tools such as test runners and documentation generators read the text behind the opening fence themselves. Prettier 3.10.3 removes the backslash before a punctuation character there and replaces entities.
@@ -2866,6 +3043,126 @@ Sass 2 rejects `$a +#{$b}`, because it could be a sum or a list of two values. P
 ## SCSS: the parentheses after a negated `@supports` condition stay together
 
 Sass accepts no line break between the two closing parentheses of `(not (...))`. Prettier 3.10.3 breaks a long condition there, and the file no longer compiles. rasp breaks only inside the inner parentheses.
+
+## Rust: files that rustfmt would damage are left alone
+
+rustfmt 1.11.0 deletes some code and comments that it does not print. rasp compares the tokens and the comments before and after, and leaves the file as it was when one is missing. It names the place, so you can move the comment or put `#[rustfmt::skip]` on the item. When the code is in a macro definition, only that definition stays as it was written, apart from its indent and the spaces at the end of code lines. The rest of the file is formatted, and rasp does not name the macro. For example, rustfmt turns this:
+
+```rust
+unsafe mod inner;
+trait T {
+    #![allow(dead_code)]
+}
+```
+
+into this:
+
+```rust
+mod inner;
+trait T {}
+```
+
+`crates/rasp-rustfmt/PARITY.md` lists every kind of damage that was found.
+
+## Rust: a module that may define macros keeps its place
+
+rustfmt 1.11.0 sorts neighbouring `mod` and `extern crate` lines, but not those with `#[macro_use]`, because the modules below one can use its macros. It does not look into `cfg_attr`, so it turns this:
+
+```rust
+#[cfg_attr(test, macro_use)]
+mod macros;
+mod a;
+```
+
+into this, where `a` no longer sees the macros:
+
+```rust
+mod a;
+#[cfg_attr(test, macro_use)]
+mod macros;
+```
+
+rasp keeps the order.
+
+## Rust: one run is enough
+
+For a few files, a second run of rustfmt changes its own output. rasp formats such a file until nothing changes, so it prints what rustfmt prints after its last run.
+
+## Rust: a macro gets the tokens that were written
+
+rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, changes `1.0` to `1.` or back with the nightly option `float_literal_trailing_zero`, writes `a.0.1` as `a.0 .1` before style edition 2024, removes a `|` in front of the first pattern of a match arm, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, drops an empty `<>` and a `+` at the end of bounds, writes `;` after `break` or `return` at the end of a block, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
+
+`stringify!`, `concat!`, `concat_bytes!`, `quote!`, `quote_spanned!`, `parse_quote!` and `parse_quote_spanned!` do look at them, so their arguments keep every token, also a trailing comma. `stringify!(a+b)` gives `"a+b"` and `stringify!(a + b)` gives `"a + b"`, so inside `stringify!` the spaces between tokens stay too, where rustfmt writes the second. The pattern of a `macro_rules!` arm also keeps every token, because `($a:expr, $b:expr,)` and `($a:expr, $b:expr)` accept different calls.
+
+## Rust: a comment stays with its import
+
+rustfmt 1.11.0 sorts `use`, `mod` and `extern crate` lines with the comments behind them, but it does not see a comment behind the last line. It turns this:
+
+```rust
+use std::fs;
+use std::env; // only for HOME
+```
+
+into this:
+
+```rust
+use std::env;
+use std::fs; // only for HOME
+```
+
+rasp moves the comment with its line. Elsewhere, when a comment behind a word would end up behind another word, rasp leaves the file or the macro as it was written.
+
+## Rust: a range never moves code out of the file
+
+`rasp fmt --range` keeps the changes that touch the chosen lines. Sorting `mod a;` above `mod z;` changes two places, so a range that covers one of them would delete a line or write it twice. rasp formats more lines around the range until the result holds all the code, up to the whole file, and it compares the tokens before it writes. If they still differ, it leaves the file as it was. With `--check` that is an error, because the lines were not checked.
+
+## Rust: an import that may be a function stays beside its module
+
+This needs a nightly toolchain and `imports_granularity = "One"` or `"Crate"`. rustfmt 1.11.0 can join `use m::{x, Z};` and `use m::x::Y;` to `use m::{x::{self, Y}, Z};`. When `m` has a function or a macro `x` next to the module `x`, `self` imports the module only and the code no longer compiles, or calls another `x`. `use alloc::{vec, vec::Vec};` in a `no_std` crate loses `vec!` like that.
+
+rasp writes `use m::{x, x::Y, Z};`, a form that rustfmt also writes for other orders of the same imports, when the file has a call `x(..)`, `x::<T>(..)` or `x!(..)` or names `x` in an attribute, and for every import with a visibility, because other files may use the function. It looks at names and not at scopes, so this can happen for a module that has no such function. rasp does not see a function that is only passed on, as in `map(x)`, a constant, or a use in another file of a private import.
+
+## Rust: a block doc comment keeps its stars
+
+rustfmt 1.11.0 moves the stars of a block doc comment below each other:
+
+```rust
+/**
+  * one
+    * nested
+*/
+fn f() {}
+```
+
+rustdoc removes stars only when the same indent stands before all of them. So this list turns into a paragraph once the stars are aligned. rustfmt also removes two spaces at the end of a line in such a comment, which are a line break in Markdown. It writes tabs in front of code as spaces too, also inside a string of a doctest. rasp keeps a block doc comment as it was written when the text that rustdoc reads would change. The other docs of the same item count too, that is `///`, `#[doc = "..."]` and `//!`: a line with only spaces after `/**` separates the comment from the docs above, and rustfmt removes it. A `doc` inside `#[cfg_attr(...)]` is not looked at. In the body of a `macro_rules!`, a doc comment that would change keeps the whole macro as it was written, apart from its indent and the spaces at the end of code lines. With `hard_tabs = true` and a `tab_spaces` other than 4, that includes indented lines, because Markdown counts a tab as 4 columns.
+
+## Rust: a comment keeps its meaning under nightly options
+
+`wrap_comments`, `normalize_comments` and `format_code_in_doc_comments` need a nightly toolchain. With them, rustfmt 1.11.0 can join a heading with the paragraph above it, split the address of a link, or move the second half of a long line of indented code out of the code. It turns this:
+
+```rust
+/// Some words that are long enough to wrap them.
+/// # Heading
+fn f() {}
+```
+
+into this with `wrap_comments = true` and `comment_width = 40`:
+
+```rust
+/// Some words that are long enough to
+/// wrap them. # Heading
+fn f() {}
+```
+
+rasp keeps such a comment as it was written, or makes only the changes that need no option, and formats the rest of the file.
+
+## Rust: the value of a loop stays unused
+
+rustfmt 1.11.0 removes the `;` after every loop. Two runs turn `|| { loop { break 1 }; }` into `|| loop { break 1; }`, which returns 1 instead of nothing. rasp keeps the `;` when the loop contains a `break` with a value, or a macro call that could hide one.
+
+## Rust: a file that opts out is left untouched
+
+With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. It also formats a file with `#![rustfmt::skip]` when a module with `#[cfg_attr(.., path = "..")]` leads to it. rasp leaves the file untouched in both cases.
 
 ## JavaScript: a line comment behind the `(` of a named function stays there
 
