@@ -72,6 +72,14 @@ impl Invocation {
     }
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the signature of the oxlint-enabled function"
+)]
+pub(crate) const fn start_default_threads() -> Result<()> {
+    Ok(())
+}
+
 pub(crate) const fn skip_vendored() {}
 
 pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {

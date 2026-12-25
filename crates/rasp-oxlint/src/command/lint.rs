@@ -117,6 +117,13 @@ impl LintCommand {
         Self::init_rayon_thread_pool(self.misc_options.threads)
     }
 
+    /// # Errors
+    ///
+    /// Returns why the system did not start the threads.
+    pub fn start_default_threads() -> Result<(), String> {
+        Self::init_rayon_thread_pool(None)
+    }
+
     /// Initialize Rayon global thread pool with specified number of threads.
     ///
     /// If `--threads` option is not used, or `--threads 0` is given,

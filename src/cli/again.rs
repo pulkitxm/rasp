@@ -43,10 +43,8 @@ fn memory_of(opened: &Opened, command: memory::Command, args: &[OsString]) -> Op
 pub(super) fn lint(raw: &[OsString], whole: bool) -> Result<ControlFlow<ExitCode, Setup>> {
     let opened = open(raw.to_vec())?;
     let memory = memory_of(&opened, memory::Command::Lint, raw).filter(|_| whole);
-    if memory.is_some()
-        && let Ok(script) = oxlint::parse(&script_args(&opened.extras.rest))
-    {
-        script.start_threads()?;
+    if memory.is_some() {
+        start_threads(&opened.extras.rest)?;
     }
     if let Some(answer) = memory.as_ref().and_then(Memory::recall) {
         return repeat_lint(&opened.known()?, answer).map(ControlFlow::Break);
@@ -102,6 +100,14 @@ pub(super) fn say(said: &[String]) -> Result<()> {
         }
         Ok(())
     })
+}
+
+fn start_threads(rest: &[OsString]) -> Result<()> {
+    let is_count = |arg: &OsString| arg.to_string_lossy().starts_with("--threads");
+    if !rest.iter().any(is_count) {
+        return oxlint::start_default_threads();
+    }
+    oxlint::parse(&script_args(rest)).map_or(Ok(()), |script| script.start_threads())
 }
 
 fn script_args(rest: &[OsString]) -> Vec<OsString> {

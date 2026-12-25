@@ -63,6 +63,10 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
     )
 }
 
+pub(crate) fn start_default_threads() -> Result<()> {
+    LintCommand::start_default_threads().map_err(|error| crate::fmt::no_large_stacks(&error))
+}
+
 impl Invocation {
     pub(crate) fn paths(&self) -> &[PathBuf] {
         &self.command.paths
