@@ -99,6 +99,13 @@ impl Invocation {
         self.command.paths = paths;
     }
 
+    pub(crate) fn inside(mut self, root: &Path) -> Self {
+        for path in &mut self.command.paths {
+            *path = crate::canonical::inside(root, std::mem::take(path));
+        }
+        self
+    }
+
     pub(crate) fn as_json(&self, args: &[OsString]) -> Result<Self> {
         let mut json = parse(args).map_err(|rejected| {
             anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0)

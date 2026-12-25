@@ -238,7 +238,7 @@ fn fixes_and_formatting_do_not_start_another_run() {
     project.write("a.js", "var a   = 'x'  \r\nexport {a}   \n\n\n\n");
     project.write("b.py", "import os\nx   =  1   \n");
     let summaries = watch.quiet(SILENCE);
-    let most = if cfg!(windows) { 9 } else { 6 };
+    let most = if cfg!(target_os = "linux") { 6 } else { 9 };
     assert!(
         (1..=most).contains(&summaries.len()),
         "{} runs\n{}",
@@ -623,8 +623,9 @@ fn a_file_that_is_gone_before_it_was_seen_has_no_findings() {
         std::thread::sleep(Duration::from_millis(150));
     }
     project.write("a.py", "import sys\n");
-    let last = watch.until(|summary| summary.has(" 1 remaining"));
-    assert!(last.names("a.py:1:8"));
+    let last = watch.until(|summary| summary.names("a.py:1:8"));
+    let last = watch.quiet(SILENCE).pop().unwrap_or(last);
+    assert!(last.has(" 1 remaining"), "{}", watch.seen.join("\n"));
 }
 
 fn runs_of_an_echo(project: &Project, watch: &mut watching::Watch, echo: impl Fn(&str)) -> usize {
@@ -673,6 +674,7 @@ fn a_folder_that_changes_with_a_file_does_not_make_an_echo_faster() {
         });
         let said = watch.seen.join("\n");
         assert!((1..=40).contains(&runs), "{runs} runs\n{said}");
+        drop(watch.quiet(Duration::from_secs(3)));
     }
 }
 

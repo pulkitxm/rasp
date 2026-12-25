@@ -2036,7 +2036,7 @@ fn type_aware_rules_read_and_fix_the_unsaved_text() {
         1,
         &json!({
             "kind": 0,
-            "file_path": path,
+            "file_path": path.canonicalize().unwrap(),
             "rule": "await-thenable",
             "range": range,
             "message": { "id": "await", "description": "Unexpected await" },

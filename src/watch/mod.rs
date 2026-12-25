@@ -852,7 +852,13 @@ impl<'a> Session<'a> {
             self.findings.keep_units(units, &mut difference);
         }
         let first = job.whole == Some(Whole::First);
-        if nothing && !first && difference.is_empty() {
+        let is_awaited = self.args.runs(Engine::Lint) || self.args.runs(Engine::Deadcode);
+        let says_nothing = if is_awaited {
+            nothing && difference.is_empty()
+        } else {
+            difference.changes_nothing()
+        };
+        if says_nothing && !first {
             return Ok(());
         }
         if first {
