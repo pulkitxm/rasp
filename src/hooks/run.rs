@@ -564,14 +564,12 @@ fn plan(
         .root
         .as_ref()
         .map_or_else(|| ctx.top.to_path_buf(), |root| ctx.top.join(root));
+    let selected = used_files.then(|| (crate::skipped::IGNORE_UNKNOWN.to_owned(), "1".to_owned()));
+    let set = command.env.iter().map(|(k, v)| (k.clone(), v.clone()));
     Ok(Plan::Run(Prepared {
         script,
         dir,
-        env: command
-            .env
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
+        env: selected.into_iter().chain(set).collect(),
         restage,
     }))
 }
@@ -639,6 +637,7 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Proces
         ProcessTree::foreground(&mut command)
     };
     let mut child = started.with_context(|| format!("cannot start {}", shell().display()))?;
+    crate::process_tree::spare_the_started();
     if let (Some(data), Some(mut pipe)) = (ctx.stdin.clone(), child.take_stdin()) {
         drop(std::thread::spawn(move || drop(pipe.write_all(&data))));
     }
@@ -966,18 +965,33 @@ fn run_commands(
     } else {
         restage_files(ctx.top, &restage, &dirty)
     };
-    let apart = aside.map_or_else(|| Ok(Vec::new()), Unstaged::put_back)?;
-    if !failed && !apart.is_empty() {
+    let back = aside.map_or_else(unstaged::Back::default, Unstaged::put_back);
+    if let Some(told) = back.others_told() {
+        writeln!(
+            std::io::stderr(),
+            "{} the hooks or you changed lines on or right next to your unstaged edits; {told}",
+            if failed {
+                style.yellow("warning:")
+            } else {
+                style.red("error:")
+            }
+        )?;
+    }
+    if !failed && !back.apart.is_empty() {
         writeln!(
             std::io::stderr(),
             "{} a hook changed lines on or right next to your unstaged edits; {} is as you left it and only the staged version has the changes of the hook, commit again to use it",
             style.red("error:"),
-            apart.join(", ")
+            back.apart.join(", ")
         )?;
     }
+    if let Some(told) = back.failed_told() {
+        writeln!(std::io::stderr(), "{} {told}", style.red("error:"))?;
+    }
+    let is_back = back.apart.is_empty() && back.others.is_empty() && back.failed.is_empty();
     let (outcomes, restaged) = (outcomes?, restaged?);
     report(&outcomes, restaged, started.elapsed(), style)?;
-    Ok(if failed || !apart.is_empty() || problems > 0 {
+    Ok(if failed || !is_back || problems > 0 {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

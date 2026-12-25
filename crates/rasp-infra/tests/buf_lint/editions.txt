@@ -1,0 +1,16 @@
+-- buf.yaml --
+version: v2
+lint:
+  use: [MINIMAL, FIELD_NOT_REQUIRED, ENUM_FIRST_VALUE_ZERO]
+-- a/v1/a.proto --
+edition = "2023";
+package a.v1;
+option features.enum_type = CLOSED;
+enum E { ONE = 1; }
+message M {
+  int32 a = 1 [features.field_presence = LEGACY_REQUIRED];
+  M m = 2 [features.message_encoding = DELIMITED];
+}
+-- want --
+a/v1/a.proto:4:16-4:17: ENUM_FIRST_VALUE_ZERO: First enum value "ONE" should have a numeric value of 0
+a/v1/a.proto:6:9-6:10: FIELD_NOT_REQUIRED: Field named "a" should not be required.

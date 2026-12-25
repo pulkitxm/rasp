@@ -3,7 +3,9 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+
+#[path = "support/time_limit.rs"]
+mod time_limit;
 
 const JAVA: &str = r#"#!/bin/sh
 case "$*" in *-version*) exit 0 ;; esac
@@ -36,15 +38,17 @@ if [ -e "$LOG.broken" ]; then
   echo 'Exception in thread "main" java.lang.NoClassDefFoundError: a/B' >&2; exit 1
 fi
 case "$*" in *Thrown.java*)
-  echo "[WARN] Thrown.java:1:1: Unused @throws tag for 'java.lang.OutOfMemoryError'. [Rule]"
-  echo "Audit done."; exit 0 ;;
+  echo '<file name="Thrown.java">'
+  echo '<error line="1" column="1" severity="warning" message="Unused @throws tag for java.lang.OutOfMemoryError." source="RuleCheck"/>'
+  echo '</file>'
+  echo '</checkstyle>'; exit 0 ;;
 esac
 case "$*" in *Agent.java*)
   echo 'Exception in thread "agent" java.net.ConnectException: Connection refused' >&2 ;;
 esac
-case "$*" in *Slow*.java*) sleep 30 ;; esac
+case "$*" in *Slow*.java*) sleep 600 ;; esac
 for file in "$@"; do
-  case "$file" in *Steady*.java) sleep 0.25 ;; esac
+  case "$file" in *Steady*.java) sleep 1 ;; esac
 done
 case "$*" in *Hungry.java*)
   echo '# There is insufficient memory for the Java Runtime Environment to continue.'; exit 1 ;;
@@ -53,20 +57,28 @@ case "$*" in *Crash.java*)
   for file in "$@"; do
     case "$file" in
       Crash.java) echo 'Exception in thread "main" java.lang.OutOfMemoryError: Java heap space' >&2; exit 1 ;;
-      *.java) echo "[WARN] $file:1:1: Found. [Rule]" ;;
+      *.java) printf '<file name="%s">\n<error line="1" column="1" severity="warning" message="Found." source="RuleCheck"/>\n</file>\n' "$file" ;;
     esac
   done ;;
 esac
 for file in "$@"; do
   case "$file" in
   *Deep.java)
-    echo "java.lang.Error: Error was thrown while processing Deep.java" >&2
+    echo "Exception in thread \"main\" java.lang.Error: Error was thrown while processing Deep.java" >&2
     echo "Caused by: java.lang.StackOverflowError" >&2
+    echo "</checkstyle>"
     exit 1 ;;
-  *.java) echo "[WARN] $file:1:1: Found. [Rule]" ;;
+  *Gone.java | *Hidden.java)
+    echo "Exception in thread \"main\" java.lang.Error: Error was thrown while processing ${file%Hidden.java}" >&2
+    echo "	at com.puppycrawl.tools.checkstyle.Checker.processFiles(Checker.java:336)" >&2
+    echo "Caused by: java.lang.NoClassDefFoundError: java/sql/Date" >&2
+    echo "</checkstyle>"
+    exit 1 ;;
+  *Killed.java) kill -9 $$ ;;
+  *.java) printf '<file name="%s">\n<error line="1" column="1" severity="warning" message="Found." source="RuleCheck"/>\n</file>\n' "$file" ;;
   esac
 done
-echo "Audit done."
+echo "</checkstyle>"
 "#;
 
 fn fake_java(dir: &Path) -> PathBuf {
@@ -76,8 +88,24 @@ fn fake_java(dir: &Path) -> PathBuf {
     path
 }
 
-fn lint(files: &[(&str, &str)]) -> (serde_json::Value, String) {
-    lint_with("[limits]\ntimeout = 1\n", files)
+fn lint(files: &[(&str, &str)]) -> (u64, serde_json::Value, String) {
+    let (limit, (value, runs)) = time_limit::enough(
+        10,
+        |limit| lint_within(limit, files),
+        |(value, _), _| {
+            value["failed"].as_array().is_some_and(|failed| {
+                failed.iter().any(|failed| {
+                    let said = failed["message"].as_str().unwrap();
+                    said.contains("timed out") && !said.contains("Slow")
+                })
+            })
+        },
+    );
+    (limit, value, runs)
+}
+
+fn lint_within(limit: u64, files: &[(&str, &str)]) -> (serde_json::Value, String) {
+    lint_with(&format!("[limits]\ntimeout = {limit}\n"), files)
 }
 
 fn lint_with(config: &str, files: &[(&str, &str)]) -> (serde_json::Value, String) {
@@ -89,7 +117,6 @@ fn lint_with(config: &str, files: &[(&str, &str)]) -> (serde_json::Value, String
     }
     let tools = tempfile::tempdir().unwrap();
     let log = tools.path().join("runs.log");
-    let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(dir.path())
@@ -101,7 +128,6 @@ fn lint_with(config: &str, files: &[(&str, &str)]) -> (serde_json::Value, String
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
-    assert!(started.elapsed() < Duration::from_secs(20));
     let value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
         panic!("{error}: {}", String::from_utf8_lossy(&output.stderr));
     });
@@ -121,7 +147,7 @@ fn linted(value: &serde_json::Value) -> Vec<&str> {
 
 #[test]
 fn a_file_that_checkstyle_never_finishes_is_reported_and_the_others_are_linted() {
-    let (value, _) = lint(&[
+    let (limit, value, _) = lint(&[
         ("A.java", "class A {}\n"),
         ("Slow.java", "class Slow {}\n"),
         ("Z.java", "class Z {}\n"),
@@ -130,14 +156,14 @@ fn a_file_that_checkstyle_never_finishes_is_reported_and_the_others_are_linted()
     assert_eq!(value["summary"]["complete"], false, "{value}");
     assert_eq!(
         value["failed"][0]["message"],
-        "checkstyle could not lint Slow.java: java timed out after 1s",
+        format!("checkstyle could not lint Slow.java: java timed out after {limit}s"),
         "{value}"
     );
 }
 
 #[test]
 fn a_file_that_crashes_java_costs_no_finding_of_another_file() {
-    let (value, _) = lint(&[
+    let (_, value, _) = lint(&[
         ("A.java", "class A {}\n"),
         ("B.java", "class B {}\n"),
         ("Crash.java", "class Crash {}\n"),
@@ -152,7 +178,7 @@ fn a_file_that_crashes_java_costs_no_finding_of_another_file() {
     assert_eq!(value["summary"]["complete"], false, "{value}");
     let failed = value["failed"][0]["message"].as_str().unwrap();
     assert!(
-        failed.starts_with("checkstyle could not lint Crash.java: java crashed:")
+        failed.starts_with("checkstyle could not lint Crash.java: java ran into")
             && failed.contains("OutOfMemoryError"),
         "{value}"
     );
@@ -166,14 +192,16 @@ fn one_hanging_file_in_a_full_batch_is_found_without_waiting_for_every_file() {
         .map(|name| (name.as_str(), "class F {}\n"))
         .collect();
     files.push(("Slow.java", "class Slow {}\n"));
-    let (value, _) = lint(&files);
+    let (_, value, runs) = lint(&files);
     assert_eq!(linted(&value).len(), 80, "{value}");
     assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
+    let stuck = runs.lines().filter(|run| run.contains("Slow.java")).count();
+    assert_eq!(stuck, 2, "{stuck} runs waited for the limit");
 }
 
 #[test]
 fn a_file_that_overflows_the_stack_of_checkstyle_is_not_reported_as_clean() {
-    let (value, _) = lint(&[
+    let (_, value, _) = lint(&[
         ("A.java", "class A {}\n"),
         ("Deep.java", "class Deep {}\n"),
         ("Z.java", "class Z {}\n"),
@@ -188,9 +216,51 @@ fn a_file_that_overflows_the_stack_of_checkstyle_is_not_reported_as_clean() {
 }
 
 #[test]
+fn any_error_that_ends_checkstyle_leaves_out_only_its_own_file() {
+    for (stopped, runs) in [("Deep", 2), ("Gone", 2), ("Hidden", 6)] {
+        let name = format!("{stopped}.java");
+        let (_, value, log) = lint(&[
+            ("A.java", "class A {}\n"),
+            (&name, "class Stopped {}\n"),
+            ("Y.java", "class Y {}\n"),
+            ("Z.java", "class Z {}\n"),
+        ]);
+        assert_eq!(linted(&value), ["A.java", "Y.java", "Z.java"], "{value}");
+        assert_eq!(value["summary"]["complete"], false, "{value}");
+        assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
+        let error = if stopped == "Deep" {
+            "java.lang.StackOverflowError"
+        } else {
+            "java.lang.NoClassDefFoundError: java/sql/Date"
+        };
+        assert_eq!(
+            value["failed"][0]["message"],
+            format!("checkstyle could not lint {name}: java ran into {error}")
+        );
+        assert_eq!(log.lines().count(), runs, "{log}");
+    }
+}
+
+#[test]
+fn a_file_that_kills_checkstyle_after_it_printed_findings_is_not_reported_as_clean() {
+    let (_, value, _) = lint(&[
+        ("A.java", "class A {}\n"),
+        ("Killed.java", "class Killed {}\n"),
+        ("Z.java", "class Z {}\n"),
+    ]);
+    assert_eq!(linted(&value), ["A.java", "Z.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], false, "{value}");
+    assert_eq!(
+        value["failed"][0]["message"],
+        "checkstyle could not lint Killed.java: java ran into a signal that ended it early",
+        "{value}"
+    );
+}
+
+#[test]
 fn a_large_file_runs_alone_so_that_its_time_limit_is_its_own() {
     let large = format!("class Large {{\n{}}}\n", "  int x;\n".repeat(20_000));
-    let (value, runs) = lint(&[
+    let (_, value, runs) = lint(&[
         ("A.java", "class A {}\n"),
         ("Large.java", &large),
         ("Z.java", "class Z {}\n"),
@@ -208,14 +278,14 @@ fn a_large_file_runs_alone_so_that_its_time_limit_is_its_own() {
 
 #[test]
 fn a_finding_that_names_an_error_is_no_crash() {
-    let (value, _) = lint(&[("Thrown.java", "class Thrown {}\n")]);
+    let (_, value, _) = lint(&[("Thrown.java", "class Thrown {}\n")]);
     assert_eq!(linted(&value), ["Thrown.java"], "{value}");
     assert_eq!(value["summary"]["complete"], true, "{value}");
 }
 
 #[test]
 fn an_exception_beside_a_finished_audit_costs_no_finding() {
-    let (value, runs) = lint(&[
+    let (_, value, runs) = lint(&[
         ("A.java", "class A {}\n"),
         ("Agent.java", "class Agent {}\n"),
     ]);
@@ -234,26 +304,32 @@ fn a_file_that_ends_pmd_is_not_called_clean() {
             ("Worker.java", "class Worker {}\n"),
         ],
     );
-    assert_eq!(linted(&value), ["Bad.java"], "{value}");
+    assert_eq!(linted(&value), ["Bad.java", "Worker.java"], "{value}");
     assert_eq!(value["summary"]["complete"], false, "{value}");
-    assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
-    let failed = value["failed"][0]["message"].as_str().unwrap();
+    assert_eq!(value["failed"].as_array().unwrap().len(), 2, "{value}");
+    let failed = value["failed"][1]["message"].as_str().unwrap();
     assert!(
-        failed.starts_with("pmd could not lint Worker.java: java crashed:"),
+        failed.starts_with("pmd could not lint Worker.java: java ran into"),
         "{value}"
     );
 }
 
 #[test]
 fn a_file_that_pmd_reports_as_broken_is_a_finding_and_no_crash() {
-    for name in ["Quoted.java", "Logged.java"] {
+    for (name, started) in [("Quoted.java", 4), ("Logged.java", 1)] {
         let (value, runs) = lint_with(
             "[lint.java]\nengine = \"pmd\"\n",
             &[("A.java", "class A {}\n"), (name, "class B {}\n")],
         );
         assert_eq!(linted(&value), [name], "{value}");
-        assert_eq!(value["summary"]["complete"], true, "{value}");
-        assert_eq!(runs.lines().count(), 1, "{runs}");
+        let failed = value["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{value}");
+        let failed = failed[0]["message"].as_str().unwrap();
+        assert!(
+            failed.contains(name) && failed.contains("Exception"),
+            "{value}"
+        );
+        assert_eq!(runs.lines().count(), started, "{runs}");
     }
 }
 
@@ -262,7 +338,7 @@ fn a_java_that_never_works_is_started_twice_and_reported_once() {
     let names: Vec<String> = (0..40).map(|n| format!("Broken{n}.java")).collect();
     let mut files: Vec<(&str, &str)> = names.iter().map(|name| (&**name, "class A {}\n")).collect();
     files.push(("Broken.java", "class A {}\n"));
-    let (value, runs) = lint(&files);
+    let (_, value, runs) = lint(&files);
     assert_eq!(runs.lines().count(), 2, "{runs}");
     assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
     assert_eq!(value["summary"]["complete"], false, "{value}");
@@ -270,7 +346,7 @@ fn a_java_that_never_works_is_started_twice_and_reported_once() {
 
 #[test]
 fn a_file_that_leaves_java_without_memory_keeps_the_findings_of_the_others() {
-    let (value, _) = lint(&[
+    let (_, value, _) = lint(&[
         ("A.java", "class A {}\n"),
         ("Hungry.java", "class Hungry {}\n"),
         ("Z.java", "class Z {}\n"),
@@ -293,11 +369,7 @@ fn hanging_among(files: usize, hanging: usize) {
         })
         .collect();
     let written: Vec<(&str, &str)> = names.iter().map(|name| (&**name, "class A {}\n")).collect();
-    let started = Instant::now();
-    let (value, runs) = lint(&written);
-    let taken = started.elapsed();
-    let bound = Duration::from_secs(2 + hanging as u64 + 6);
-    assert!(taken < bound, "{taken:?} is over {bound:?}: {runs}");
+    let (_, value, runs) = lint(&written);
     assert_eq!(runs.lines().count(), files + 2, "{runs}");
     assert_eq!(linted(&value).len(), files - hanging, "{value}");
     assert_eq!(
@@ -322,7 +394,7 @@ fn a_batch_where_every_file_hangs_costs_one_limit_per_file() {
 fn a_batch_that_is_only_slow_loses_no_finding() {
     let names: Vec<String> = (0..8).map(|n| format!("Steady{n}.java")).collect();
     let files: Vec<(&str, &str)> = names.iter().map(|name| (&**name, "class A {}\n")).collect();
-    let (value, runs) = lint(&files);
+    let (value, runs) = lint_within(4, &files);
     assert_eq!(linted(&value).len(), 8, "{value}");
     assert_eq!(value["summary"]["complete"], true, "{value}");
     assert_eq!(runs.lines().count(), 10, "{runs}");

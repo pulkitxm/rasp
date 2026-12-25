@@ -143,16 +143,26 @@ pub(crate) struct Report {
 
 impl Report {
     pub(crate) fn partial_note(&self) -> Option<String> {
-        let missing: Vec<&str> = self
-            .engines
-            .iter()
-            .filter(|engine| engine.status == Status::Unavailable)
-            .map(|engine| engine.name)
-            .collect();
-        (!missing.is_empty()).then(|| {
+        let named = |status: Status| -> Vec<&str> {
+            self.engines
+                .iter()
+                .filter(|engine| engine.status == status)
+                .map(|engine| engine.name)
+                .collect()
+        };
+        let reasons: Vec<String> = [
+            (Status::Unavailable, "unavailable on this platform"),
+            (Status::Failed, "did not run"),
+        ]
+        .into_iter()
+        .map(|(status, why)| (named(status).join(" and "), why))
+        .filter(|(names, _)| !names.is_empty())
+        .map(|(names, why)| format!("{names} {why}"))
+        .collect();
+        (!reasons.is_empty()).then(|| {
             format!(
-                "partial score: {} unavailable on this platform, so its files were not checked",
-                missing.join(" and ")
+                "partial score: {}, so its files were not checked",
+                reasons.join(" and ")
             )
         })
     }

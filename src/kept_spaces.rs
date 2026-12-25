@@ -702,13 +702,17 @@ fn is_one_of(name: &str, known: &[&str]) -> bool {
     known.iter().any(|known| name.eq_ignore_ascii_case(known))
 }
 
-fn is_recorded_folder(path: &str) -> bool {
+fn names_a_recorded_folder(path: &str) -> bool {
     path.split('/').any(|folder| is_one_of(folder, RECORDED))
+}
+
+pub(crate) fn is_recorded_folder(path: &Path) -> bool {
+    names_a_recorded_folder(&crate::slash::path(path))
 }
 
 pub(crate) fn is_recorded(path: &str) -> bool {
     let (folders, name) = path.rsplit_once('/').unwrap_or(("", path));
-    is_recorded_folder(folders)
+    names_a_recorded_folder(folders)
         || name
             .split('.')
             .skip(1)
@@ -719,7 +723,7 @@ pub(crate) fn is_inside_a_recorded_folder(root: &Path) -> bool {
     root.ancestors()
         .find(|above| above.join(".git").exists())
         .and_then(|top| root.strip_prefix(top).ok())
-        .is_some_and(|inside| is_recorded_folder(&inside.to_string_lossy().replace('\\', "/")))
+        .is_some_and(is_recorded_folder)
 }
 
 pub(crate) const fn reads_crlf_as_lf(lang: Lang) -> bool {

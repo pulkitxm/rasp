@@ -6,7 +6,7 @@ use std::process::{ChildStdin, ChildStdout, Command};
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
-use super::dart::{dart, in_scope, package, runs};
+use super::dart::{dart, in_scope, is_dart, package, runs};
 use super::{Corrected, Fixed};
 
 const MOST_PASSES: usize = 4;
@@ -335,10 +335,10 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
         return fixed;
     };
     let mut packages: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    let is_source = |file: &PathBuf| file.extension().is_some_and(|ext| ext == "dart");
-    for file in in_scope(root, files).into_iter().filter(is_source) {
+    for file in in_scope(root, files) {
         let file = dunce::simplified(&file).to_path_buf();
-        if let Some(package) = package(&file).filter(|_| file.to_str().is_some()) {
+        let is_code = file.to_str().is_some_and(is_dart);
+        if let Some(package) = package(&file).filter(|_| is_code) {
             packages.entry(package).or_default().push(file);
         }
     }

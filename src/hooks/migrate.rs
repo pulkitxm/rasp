@@ -13,6 +13,7 @@ use super::config::GIT_HOOKS;
 use super::config::{Conventional, HookCommand, HookConfig, Hooks, Skip, SkipWhen};
 use super::git;
 use crate::config;
+use crate::write::Seen;
 
 #[derive(Debug)]
 enum Source {
@@ -1397,21 +1398,95 @@ pub(crate) fn render(hooks: &Hooks) -> Result<String> {
     Ok(toml::to_string(&Wrapper { hooks })?)
 }
 
-fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Result<()> {
+struct Snapshot {
+    files: Vec<(PathBuf, Seen)>,
+    folders: Vec<PathBuf>,
+}
+
+impl Snapshot {
+    fn of(sources: &[Source]) -> Self {
+        let mut taken = Self {
+            files: Vec::new(),
+            folders: Vec::new(),
+        };
+        let mut left: Vec<PathBuf> = sources
+            .iter()
+            .filter_map(|source| match source {
+                Source::Path(path) => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        while let Some(path) = left.pop() {
+            if path.is_dir() && !path.is_symlink() {
+                let entries = std::fs::read_dir(&path).into_iter().flatten().flatten();
+                left.extend(entries.map(|entry| entry.path()));
+                taken.folders.push(path);
+            } else {
+                let seen = Seen::at(&path);
+                taken.files.push((path, seen));
+            }
+        }
+        taken
+    }
+
+    fn remove(&self) -> BTreeMap<PathBuf, String> {
+        let mut left = BTreeMap::new();
+        for (path, seen) in &self.files {
+            if let Err(error) = seen.remove(path)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                drop(left.insert(path.clone(), error.to_string()));
+            }
+        }
+        for folder in self.folders.iter().rev() {
+            let Err(error) = std::fs::remove_dir(folder) else {
+                continue;
+            };
+            let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+            let mut inside: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+            if inside.is_empty() && error.kind() != std::io::ErrorKind::NotFound {
+                drop(left.insert(folder.clone(), error.to_string()));
+            }
+            inside.retain(|path| !self.folders.contains(path) && !left.contains_key(path));
+            let new = "it was created while rasp was running";
+            left.extend(inside.into_iter().map(|path| (path, new.to_owned())));
+        }
+        left
+    }
+}
+
+fn cleanup(
+    top: &Path,
+    sources: &[Source],
+    snapshot: &Snapshot,
+    out: &mut impl std::io::Write,
+) -> Result<()> {
+    let left = snapshot.remove();
+    let unset = forget(top, sources, out);
+    if left.is_empty() {
+        return unset;
+    }
+    let left: Vec<String> = left
+        .iter()
+        .map(|(path, why)| format!("{} ({why})", shown(top, path)))
+        .collect();
+    let told = format!(
+        "the hooks are imported, but these old files are still there: {}; compare them with the new hooks and remove them yourself",
+        left.join(", ")
+    );
+    match unset {
+        Ok(()) => bail!(told),
+        Err(error) => Err(error.context(told)),
+    }
+}
+
+fn forget(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Result<()> {
     let mut package_keys = Vec::new();
     let mut prepare = false;
     for source in sources {
         match source {
-            Source::Path(path) if path.is_dir() => {
-                std::fs::remove_dir_all(path)?;
-                writeln!(out, "removed {}", shown(top, path))?;
-            }
-            Source::Path(path) => {
-                if path.exists() {
-                    std::fs::remove_file(path)?;
-                    writeln!(out, "removed {}", shown(top, path))?;
-                }
-            }
+            Source::Path(path) if path.symlink_metadata().is_ok() => {}
+            Source::Path(path) => writeln!(out, "removed {}", shown(top, path))?,
             Source::PackageKey(key) => package_keys.push(*key),
             Source::PrepareScript => prepare = true,
             Source::HooksPath => {
@@ -1424,9 +1499,10 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
         return Ok(());
     }
     let path = top.join("package.json");
-    let Some(mut package) = package_json(top)? else {
+    let Some(read) = read(&path)? else {
         return Ok(());
     };
+    let mut package: Json = serde_json::from_str(&read).context("invalid package.json")?;
     if let Some(map) = package.as_object_mut() {
         for key in package_keys {
             if map.remove(key).is_some() {
@@ -1442,8 +1518,7 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
     }
     let mut text = serde_json::to_string_pretty(&package)?;
     text.push('\n');
-    crate::write::replace(&path, text)?;
-    Ok(())
+    crate::write::amend(&path, Some(&read), &text).context("cannot write package.json")
 }
 
 fn shown(top: &Path, path: &Path) -> String {
@@ -1455,6 +1530,11 @@ fn shown(top: &Path, path: &Path) -> String {
 
 pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = git::toplevel(&std::env::current_dir()?)?;
+    let snapshot = Snapshot::of(&if remove_sources {
+        collect(&top)?.sources
+    } else {
+        Vec::new()
+    });
     let migration = collect(&top)?;
     let mut out = std::io::stdout().lock();
     if migration.hooks.is_empty() {
@@ -1490,7 +1570,8 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if dry_run {
         out.write_all(rendered.as_bytes())?;
     } else {
-        let existing = read(&target)?.unwrap_or_default();
+        let read = read(&target)?;
+        let existing = read.clone().unwrap_or_default();
         let parsed = config::Config::parse(&existing, &target)?;
         if !parsed.hooks.is_empty() {
             bail!(
@@ -1506,7 +1587,8 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             text.push('\n');
         }
         text.push_str(&rendered);
-        crate::write::replace(&target, text)?;
+        crate::write::amend(&target, read.as_deref(), &text)
+            .with_context(|| format!("cannot write {}", shown(&top, &target)))?;
         writeln!(
             out,
             "imported {} into {}",
@@ -1532,7 +1614,7 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     out.write_all(notes.as_bytes())?;
     if remove_sources {
-        cleanup(&top, &migration.sources, &mut out)?;
+        cleanup(&top, &migration.sources, &snapshot, &mut out)?;
     } else {
         writeln!(
             out,

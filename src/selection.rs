@@ -132,7 +132,7 @@ pub(crate) fn can_reach(root: &Path, path: &Path) -> bool {
                 .take_while(|folder| folder.read_dir().is_err())
                 .last();
             if path.starts_with(root) {
-                crate::skipped::report(closed.unwrap_or(path), &error);
+                crate::skipped::unread(closed.unwrap_or(path), &error);
             }
             false
         }

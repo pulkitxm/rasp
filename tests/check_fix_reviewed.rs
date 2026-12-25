@@ -761,6 +761,25 @@ fn custom_rules_and_runs_from_inside_leave_recorded_folders_alone() {
 }
 
 #[test]
+fn a_recorded_folder_with_a_config_of_its_own_is_left_alone_outside_git() {
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("testdata/app");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(dir.path().join("rasp.toml"), "").unwrap();
+    std::fs::write(nested.join("rasp.toml"), "").unwrap();
+    std::fs::write(nested.join("b.py"), "foo = 1  \n").unwrap();
+    std::fs::write(dir.path().join("a.py"), "foo = 1  \n").unwrap();
+    let out = check_fix(dir.path());
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+    assert_eq!(read(&nested.join("b.py")), "foo = 1  \n", "{out}");
+    assert_eq!(read(&dir.path().join("a.py")), "foo = 1\n", "{out}");
+    assert!(
+        out.contains("testdata/app/b.py:1:8: warning [trailing-whitespace]"),
+        "{out}"
+    );
+}
+
+#[test]
 fn hostile_repeats_take_linear_time() {
     let numbers: Vec<String> = (0..90_000).map(|n| n.to_string()).collect();
     let fences = format!("```{}\n", numbers.join("\n```"));

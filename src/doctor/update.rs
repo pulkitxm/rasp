@@ -39,17 +39,19 @@ pub(crate) struct ListArgs {
 pub(super) struct Project {
     pub(super) root: PathBuf,
     pub(super) config: crate::config::Config,
+    pub(super) explicit: Option<PathBuf>,
     pub(super) specs: Vec<super::config::PackEntry>,
 }
 
 pub(super) fn project(config: Option<&Path>) -> Result<Project> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let specs = super::specs(&[], &loaded.config.doctor);
     Ok(Project {
         root,
         config: loaded.config,
+        explicit: config.map(Path::to_path_buf),
         specs,
     })
 }
@@ -139,7 +141,10 @@ fn score(project: &Project, packs: &[Loaded]) -> Result<u8> {
         &project.root,
         &paths,
         &super::effective(&project.root, packs, &project.config),
-        &project.config,
+        &super::Excluded {
+            root: &project.root,
+            tree: &crate::config::Tree::new(&project.root, project.explicit.as_deref())?,
+        },
     )?
     .scored
     .score)
