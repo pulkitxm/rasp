@@ -728,7 +728,9 @@ impl HiArgs {
             .hidden(!self.hidden)
             .parents(!self.no_ignore_parent)
             .ignore(!self.no_ignore_dot)
-            .git_global(!self.no_ignore_vcs && !self.no_ignore_global)
+            .git_global(
+                !self.no_ignore_vcs && !self.no_ignore_global && crate::may_have_global_excludes(),
+            )
             .git_ignore(!self.no_ignore_vcs)
             .git_exclude(!self.no_ignore_vcs && !self.no_ignore_exclude)
             .require_git(!self.no_require_git)
@@ -1043,6 +1045,9 @@ impl BinaryDetection {
 }
 
 fn types(low: &LowArgs) -> anyhow::Result<ignore::types::Types> {
+    if low.type_changes.is_empty() && low.mode != Mode::Types {
+        return Ok(ignore::types::Types::empty());
+    }
     let mut builder = ignore::types::TypesBuilder::new();
     builder.add_defaults();
     for tychange in low.type_changes.iter() {

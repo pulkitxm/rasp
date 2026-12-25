@@ -28,6 +28,8 @@ use crate::style::{Style, plural, thousands};
 use crate::tools;
 use crate::workspaces;
 
+mod alone;
+
 #[derive(Debug, Parser)]
 #[command(
     name = "rasp",
@@ -267,6 +269,9 @@ pub(crate) struct CheckArgs {
 }
 
 pub(crate) fn run() -> Result<ExitCode> {
+    if let Some(done) = alone::run() {
+        return done;
+    }
     let cli = Cli::parse();
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
