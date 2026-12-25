@@ -25,6 +25,10 @@ module Shape
       node.type == :regexp && node.extended? && !space_counts?(node)
     end
 
+    def squish?(node)
+      node.type == :send && %i[squish squish!].include?(node.children[1]) && %i[str dstr].include?(node.receiver&.type)
+    end
+
     private
 
     def space_counts?(node)
@@ -77,10 +81,6 @@ module Shape
       children.size == 1 && %i[str dstr].include?(children.first.type)
     end
 
-    def squish?(node)
-      node.type == :send && %i[squish squish!].include?(node.children[1]) && %i[str dstr].include?(node.receiver&.type)
-    end
-
     def squished(text)
       parts = joined(text).map { |part| part.is_a?(String) ? part.gsub(/\s+/, ' ') : part }
       parts[0] = parts[0].lstrip if parts[0].is_a?(String)
@@ -92,31 +92,53 @@ end
 
 module Dedent
   CONTINUED = /(?<!\\)(?:\\\\)*\\\z/
+  WRITTEN_OUT = /\A\#\{'([ \t]*)'\}\z/
 
   class << self
     def told(ast)
-      heredocs = ast ? ast.each_node(:str, :dstr, :xstr) : []
-      heredocs.map { |node| skew(node) }.compact
+      heredocs = ast ? ast.each_node(:str, :dstr, :xstr).select(&:heredoc?) : []
+      heredocs.reject { |node| node.parent && Shape.squish?(node.parent) }.map { |node| kept(node) }
     end
 
-    def skew(node)
-      return unless node.loc.respond_to?(:heredoc_body) && node.source.match?(/\A<<~[^']/)
-
+    def counts_blank_lines?(node)
       lines = text_lines(node)
-      indents = lines.map { |line| line[/\A[ \t]*/] }
-      return if indents.all?(&:empty?)
-
-      texts = lines.reject { |line| line.strip.empty? }
-      return indents if texts.empty? || texts.any?(CONTINUED)
-
-      old, new = widths(lines)
-      return indents if old > new && texts.any? { |text| text.lstrip.start_with?('\\') }
-
-      cuts = indents.map { |indent| cut(indent, old) - cut(indent, new) }
-      cuts unless cuts.all?(&:zero?)
+      texts = lines.reject { |line| blank?(line) }
+      without = lines.map { |line| blank?(line) ? '' : line }
+      texts.empty? || texts.any?(CONTINUED) || widths(lines) != widths(without)
     end
 
     private
+
+    def kept(node)
+      lines = text_lines(node)
+      whole = lines.map { |line| rest(line, 0) }
+      return [whole, last_line(node)[/\A[ \t]*/]] if node.source.match?(/\A<<[^~-]/)
+      return [whole, ''] if node.source.start_with?('<<-')
+
+      is_raw = node.source.start_with?("<<~'")
+      return [:continued, whole] if !is_raw && lines.any?(CONTINUED)
+
+      old, new = widths(lines)
+      limits = is_raw ? [new] : [old, new]
+      limits.map { |limit| lines.map { |line| rest(line, limit) } }.uniq + ['']
+    end
+
+    def rest(line, limit)
+      indent = line[/\A[ \t]*/]
+      text = line[indent.size..-1]
+      written = text[WRITTEN_OUT, 1]
+      left = indent[cut(indent, limit)..-1] + written.to_s
+      missing = limit - width(indent, 0)
+      text.start_with?('\\') && missing.positive? ? [left, missing] : left
+    end
+
+    def last_line(node)
+      node.source_range.source_buffer.source_line(node.loc.heredoc_end.line)
+    end
+
+    def blank?(line)
+      line.match?(/\A[ \t]*\z/)
+    end
 
     def text_lines(node)
       code = node.each_descendant(:begin).flat_map { |part| ((part.first_line + 1)..part.last_line).to_a }
@@ -130,12 +152,11 @@ module Dedent
       carried = 0
       found = lines.map do |line|
         indent = line[/\A[ \t]*/]
-        blank = line.strip.empty?
         whole = width(indent, carried)
-        carried = blank ? whole : 0
-        [whole, width(indent, 0)] unless blank
+        carried = blank?(line) ? whole : 0
+        [whole, width(indent, 0)] unless blank?(line)
       end
-      found.compact.transpose.map(&:min)
+      found.compact.transpose.map(&:min).then { |both| both.empty? ? [Float::INFINITY] * 2 : both }
     end
 
     def width(indent, start)
@@ -211,7 +232,7 @@ module KeepLiteralText
 
     def blank_text?(range, heredoc)
       return false unless range.source_line.strip.empty?
-      return !Dedent.skew(heredoc).nil? if heredoc.source.start_with?('<<~')
+      return Dedent.counts_blank_lines?(heredoc) if heredoc.source.start_with?('<<~')
 
       whitespace_is_indentation?(range, indent_level(heredoc.loc.heredoc_body.source))
     end
@@ -431,18 +452,22 @@ module KeepValidSyntax
     return false if corrector.source_buffer.source != source.raw_source.gsub("\r\n", "\n")
 
     text = corrector.rewrite
-    return true if outside_code(text) != outside_code(source.raw_source)
+    return true if encoding(text) != encoding(source.raw_source) || !text.b.end_with?(data(source))
 
     corrected = source.class.new(text, source.ruby_version, source.path)
     !corrected.valid_syntax? || (@options[:fix_layout] && Shape.whole(corrected) != Shape.whole(source))
   end
 
-  def outside_code(text)
-    bytes = text.b
-    encoding = Parser::Source::Buffer.recognize_encoding(bytes) || Encoding::UTF_8
-    [encoding, bytes[/^__END__\r?\n(.*)\z/m, 1]]
+  def encoding(text)
+    Parser::Source::Buffer.recognize_encoding(text.b) || Encoding::UTF_8
   rescue ArgumentError
-    [nil, bytes[/^__END__\r?\n(.*)\z/m, 1]]
+    nil
+  end
+
+  def data(source)
+    code = source.tokens.map { |token| token.pos.last_line }.max || 0
+    lines = source.raw_source.b.lines.drop(code)
+    lines.drop_while { |line| !line.match?(/\A__END__\r?\n?\z/) }.join
   end
 end
 

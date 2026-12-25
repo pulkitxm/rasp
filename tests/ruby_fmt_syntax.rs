@@ -217,7 +217,42 @@ fn a_class_after_a_control_character_keeps_its_text() {
     }
 }
 
-const READ_BY_RUBY: [(&str, &str, &str); 14] = [
+const READ_BY_RUBY: [(&str, &str, &str); 21] = [
+    (
+        "plain/tabs.rb",
+        "def m\n  p <<~A\n\t x\n\t\ty\n  A\nend\n",
+        "",
+    ),
+    (
+        "plain/raw_tabs.rb",
+        "def m\n  p <<~'A'\n\t x\n\t\ty\n  A\nend\n",
+        "",
+    ),
+    (
+        "plain/nested_end.rb",
+        "def m\n  puts <<~A\n      a\n      #{<<B}\nB\n  A\nend\n",
+        "",
+    ),
+    (
+        "plain/nested_text.rb",
+        "def m\n  puts <<-A\n    q\n    #{<<B}\nx\nB\n  A\nend\n",
+        "",
+    ),
+    (
+        "plain/nested_left.rb",
+        "def m\n  puts <<~A\n    #{<<~B}\n  x\n    B\n \ta\n  A\nend\n",
+        "",
+    ),
+    (
+        "plain/nested.rb",
+        "def m\n  puts <<~A\n      a\n      #{<<~B}\n        b\n      B\n  A\nend\n",
+        "def m\n  puts <<~A\n    a\n    #{<<~B}\n      b\n    B\n  A\nend\n",
+    ),
+    (
+        "plain/end_as_text.rb",
+        "puts   1, <<-A\n__END__\nA\n     puts    2\n",
+        "puts 1, <<~A\n  __END__\nA\nputs 2\n",
+    ),
     (
         "plain/deeper.rb",
         "p <<~A\n      a\n    \n    b\nA\n",
