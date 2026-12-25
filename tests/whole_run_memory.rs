@@ -600,6 +600,7 @@ const LATE: &[Late] = &[
         name: "a source folder named by the config of rasp",
         remembered: true,
         before: |place| {
+            std::fs::remove_file(place.at("work/linked.py")).unwrap();
             place.write(
                 "work/rasp.toml",
                 "root = true\n[lint.python]\nsrc = [\"../shared\"]\nlint = { extend-select = [\"I\"] }\n",
