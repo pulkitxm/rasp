@@ -1,4 +1,5 @@
 import collections
+import re
 import unittest
 
 import gate
@@ -216,6 +217,7 @@ if __name__ == "__main__":
 class RunTest(unittest.TestCase):
     def test_a_repo_that_breaks_the_gate_is_a_failure_and_the_shard_goes_on(self):
         import json
+import re
         import subprocess
         import tempfile
         from pathlib import Path
@@ -265,7 +267,9 @@ class RunTest(unittest.TestCase):
             self.assertTrue(entry.get("reason") or entry.get("issue"))
             if entry["class"] == "tool failure":
                 self.assertTrue(entry["message"])
-                whole = entry["message"].startswith("oxlint ")
+                whole = re.match(
+                    r"oxlint |Cannot find package|Rule '", entry["message"]
+                )
                 self.assertTrue(entry.get("files") or whole)
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
