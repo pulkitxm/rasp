@@ -1345,7 +1345,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     };
     oxlint::leave_out(setup.home.config.files.vendored);
     let script = oxlint::parse(&script_rest);
-    let (ruff, mut script) = match (ruff, script) {
+    let (ruff, script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let found = setup.languages(std::slice::from_ref(&setup.cwd));
             if found.scripts && !found.python {
@@ -1386,6 +1386,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         bail!("no such path {}", path.display());
     }
     tell_unlintable(&setup)?;
+    let mut script = script.map(|script| script.inside(&setup.root));
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
