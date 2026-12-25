@@ -751,9 +751,13 @@ impl Scanner<'_> {
                 rest.split(stops).next().unwrap_or("")
             },
             |mark| {
-                let line = rest.split('\n').next().unwrap_or("");
-                line.split_once(char::from(mark))
-                    .map_or("", |(word, _)| word)
+                let end = rest.find([char::from(mark), '\n']).unwrap_or(rest.len());
+                let (word, after) = rest.split_at_checked(end).unwrap_or(("", ""));
+                if after.starts_with(char::from(mark)) {
+                    word
+                } else {
+                    ""
+                }
             },
         );
         let names = |c: char| c.is_alphabetic() || matches!(c, '_' | '!' | '%' | '+');
