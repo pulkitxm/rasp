@@ -116,6 +116,43 @@ fn a_config_that_excludes_every_file_needs_no_gem() {
 }
 
 #[test]
+fn a_ruby_file_that_rubocop_excludes_does_not_count_as_checked() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let env = [("RASP_RUBOCOP", &*rubocop)];
+    let clean = "# frozen_string_literal: true\n\nputs 1\n";
+    let own = "AllCops:\n  Exclude:\n    - gen/**/*\n";
+    for (config, path) in [("", "tmp/a.rb"), (own, "gen/é [1].rb")] {
+        let project = Project::new(&[
+            (".rubocop.yml", config),
+            (path, "def a(\r\n"),
+            ("ok.rb", clean),
+        ]);
+        let folder = path.split('/').next().unwrap();
+        for asked in [path, folder, ".", "."] {
+            let args = ["--output-format", "json", asked];
+            let output = Project::command(&project.root(), &args, &env);
+            let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(
+                report["skipped"],
+                serde_json::json!([{"path": path, "reason": "left out by RuboCop", "byDesign": true}]),
+                "{asked} {report}"
+            );
+            assert_eq!(
+                report["filesChecked"],
+                usize::from(asked == "."),
+                "{report}"
+            );
+            assert_eq!(output.status.code(), Some(0), "{report}");
+        }
+        let output = Project::command(&project.root(), &[folder], &env);
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("no file was checked"), "{text}");
+    }
+}
+
+#[test]
 fn files_that_rubocop_never_got_to_are_told() {
     for config in [QUIET, "AllCops:\n  SuggestExtensions: false\n"] {
         let configs = [(".rubocop", "--fail-fast\n"), (".rubocop.yml", config)];

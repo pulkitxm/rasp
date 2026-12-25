@@ -11,7 +11,7 @@ use self::partial::{Missing, Partial, Plugins, Why, lacks_a_gem};
 use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
 use super::tool_key::Key;
-use super::{Corrected, FileFailure, Fixed, Found, Linter};
+use super::{Corrected, FileFailure, Fixed, Found, Linter, Skipped};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 use crate::style::plural;
@@ -1167,6 +1167,14 @@ impl Group {
         let unread = move |file: &&String| !is_whole && !self.inspected.read.contains(*file);
         self.files.iter().filter(unread).cloned()
     }
+
+    fn excluded(&self) -> impl Iterator<Item = Skipped> {
+        let left_out = self.files.len().saturating_sub(self.inspected.read.len());
+        let is_whole = self.inspected.unchecked == Some(0) && left_out > 0;
+        let excluded = move |file: &&String| is_whole && !self.inspected.read.contains(*file);
+        let files = self.files.iter().filter(excluded);
+        files.map(|file| Skipped::by_design(file, EXCLUDED))
+    }
 }
 
 fn names(root: &Path, files: &[&PathBuf]) -> Vec<String> {
@@ -1192,6 +1200,8 @@ fn span(root: &Path, files: &[&PathBuf]) -> String {
 }
 
 const SHOWN: usize = 20;
+
+pub(super) const EXCLUDED: &str = "left out by RuboCop";
 
 fn first_of(files: &BTreeSet<String>) -> String {
     let shown: Vec<&str> = files.iter().take(SHOWN).map(String::as_str).collect();
@@ -1272,6 +1282,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut crashes = Crashes::new();
     for group in groups {
         linted.unlinted.extend(group.unlinted());
+        linted.skipped.extend(group.excluded());
         linted.found.extend(group.inspected.found);
         for (cop, files) in group.inspected.crashes {
             crashes.entry(cop).or_default().extend(files);
