@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
 const SETTLED: Duration = Duration::from_millis(2300);
@@ -125,11 +126,54 @@ impl Place {
     }
 }
 
-fn tools_dir() -> PathBuf {
-    std::env::var_os("RASP_TOOLS_DIR").map_or_else(
-        || Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole-run-memory-tools"),
-        PathBuf::from,
-    )
+const NEEDS_EVERY_TOOL: &[(&str, &str)] = &[
+    ("rasp.toml", "root = true\n"),
+    ("page.md", "# Page\n"),
+    (
+        "src/main/java/com/acme/B.java",
+        "package com.acme;\n\nclass B {}\n",
+    ),
+    (
+        ".github/workflows/ci.yml",
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo a\n",
+    ),
+];
+
+fn tools_dir() -> &'static Path {
+    static TOOLS: OnceLock<PathBuf> = OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let tools = std::env::var_os("RASP_TOOLS_DIR").map_or_else(
+            || Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole-run-memory-tools"),
+            PathBuf::from,
+        );
+        install(&tools);
+        tools
+    })
+}
+
+fn install(tools: &Path) {
+    let project = tempfile::tempdir().unwrap();
+    for (rel, body) in NEEDS_EVERY_TOOL {
+        let path = project.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+    for args in COMMANDS {
+        let mut last = None;
+        let done = (0..3).any(|_| {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(*args)
+                .current_dir(project.path())
+                .env("RASP_NO_CACHE", "1")
+                .env("RASP_TOOLS_DIR", tools)
+                .output()
+                .unwrap();
+            let done = output.status.success();
+            last = Some(output);
+            done
+        });
+        assert!(done, "{args:?}: {last:?}");
+    }
 }
 
 fn said(output: &Output) -> String {
@@ -137,7 +181,6 @@ fn said(output: &Output) -> String {
         String::from_utf8_lossy(bytes)
             .lines()
             .filter(|line| !line.contains("debug build"))
-            .filter(|line| !line.starts_with("rasp: retrying download of "))
             .filter(|line| !line.starts_with("Linted") && !line.starts_with("Checked"))
             .map(|line| match line.rsplit_once(" files, ") {
                 Some((counts, _)) if line.contains(" errors, ") => format!("{counts} files\n"),
