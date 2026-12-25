@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use anyhow::{Result, bail};
 
 use crate::config::Config;
-use crate::engine::WalkEntry;
+use crate::engine::Walked;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -125,6 +125,8 @@ pub(crate) const fn may_list_ignored(_: &Path, _: &Config, _: &[OsString]) -> bo
     false
 }
 
+pub(crate) const fn forget_found_files() {}
+
 pub(crate) const fn sets_excludes(_: &Config) -> bool {
     false
 }
@@ -138,8 +140,8 @@ pub(crate) fn overrides(
     _: &Path,
     _: &[PathBuf],
     _: &[OsString],
-) -> Result<(Vec<String>, Vec<Unreadable>, Vec<WalkEntry>)> {
-    Ok((Vec::new(), Vec::new(), Vec::new()))
+) -> Result<(Vec<String>, Vec<Unreadable>, Option<Walked>)> {
+    Ok((Vec::new(), Vec::new(), None))
 }
 
 pub(crate) fn parse(
