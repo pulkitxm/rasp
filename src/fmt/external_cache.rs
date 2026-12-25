@@ -145,18 +145,12 @@ fn namespace(
             key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
         }
-        Formatter::Gofmt => return None,
-        Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
+        Formatter::Gofmt | Formatter::Terraform | Formatter::Buf => return None,
         Formatter::ClangFormat => {
-            key.tool(&tools::cfamily::CLANG_FORMAT)?;
-            key.ancestors(
-                files,
-                &[".clang-format", "_clang-format", ".clang-format-ignore"],
-            )?;
-        }
-        Formatter::Buf => {
-            key.tool(&tools::proto::BUF)?;
-            key.ancestors(files, &["buf.yaml", "buf.work.yaml"])?;
+            const CONFIGS: [&str; 2] = [".clang-format", "_clang-format"];
+            key.ancestors(files, &CONFIGS)?;
+            key.ancestors(files, &[".clang-format-ignore"])?;
+            key.follow_folders(&CONFIGS, rasp_cfamily::config::folders_inherited_by)?;
         }
         Formatter::Mago => {
             key.tool(&tools::php::MAGO)?;

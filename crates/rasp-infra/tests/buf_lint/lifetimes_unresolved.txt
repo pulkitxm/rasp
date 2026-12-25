@@ -1,0 +1,36 @@
+-- a.proto --
+edition = "2023";
+
+package a;
+
+import "google/protobuf/descriptor.proto";
+
+message M {
+  Nope a = 1 [deprecated = 3];
+  Nope b = 2 [feature_support.edition_removed = EDITION_2023];
+  Nope c = 3 [nope = 3];
+}
+
+extend google.protobuf.FieldOptions {
+  Nope far = 50001 [feature_support.edition_removed = EDITION_2023];
+  Nope fur = 50002 [targets = TARGET_TYPE_FILE, deprecated = 3];
+}
+
+message N {
+  string x = 1 [(far) = 1, (fur) = 2];
+}
+-- buf.yaml --
+version: v2
+lint:
+  use: [MINIMAL]
+-- want --
+a.proto:8:3-8:7: COMPILE: cannot find `Nope` in this scope
+a.proto:8:28-8:29: COMPILE: mismatched types
+a.proto:9:3-9:7: COMPILE: cannot find `Nope` in this scope
+a.proto:10:3-10:7: COMPILE: cannot find `Nope` in this scope
+a.proto:10:15-10:19: COMPILE: cannot find message field `nope` in `google.protobuf.FieldOptions`
+a.proto:14:3-14:7: COMPILE: cannot find `Nope` in this scope
+a.proto:15:3-15:7: COMPILE: cannot find `Nope` in this scope
+a.proto:15:62-15:63: COMPILE: mismatched types
+a.proto:19:25-19:26: COMPILE: mismatched types
+a.proto:19:36-19:37: COMPILE: mismatched types
