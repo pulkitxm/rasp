@@ -1,0 +1,11 @@
+[
+{"config": "only_rules:\n  - legacy_hashing\n", "examples": [
+{"path": "1.swift", "source": "struct Foo: Hashable {\n  let bar: Int = 10\n\n  func hash(into hasher: inout Hasher) {\n    hasher.combine(bar)\n  }\n}", "findings": []},
+{"path": "2.swift", "source": "class Foo: Hashable {\n  let bar: Int = 10\n\n  func hash(into hasher: inout Hasher) {\n    hasher.combine(bar)\n  }\n}", "findings": []},
+{"path": "3.swift", "source": "var hashValue: Int { return 1 }\nclass Foo: Hashable { \n }", "findings": []},
+{"path": "4.swift", "source": "class Foo: Hashable {\n  let bar: String = \"Foo\"\n\n  public var hashValue: String {\n    return bar\n  }\n}", "findings": []},
+{"path": "5.swift", "source": "class Foo: Hashable {\n  let bar: String = \"Foo\"\n\n  public var hashValue: String {\n    get { return bar }\n    set { bar = newValue }\n  }\n}", "findings": []},
+{"path": "6.swift", "source": "struct Foo: Hashable {\n    let bar: Int = 10\n\n    public var hashValue: Int {\n        return bar\n    }\n}", "findings": ["4:12 warning: Prefer using the `hash(into:)` function instead of overriding `hashValue`"]},
+{"path": "7.swift", "source": "class Foo: Hashable {\n    let bar: Int = 10\n\n    public var hashValue: Int {\n        return bar\n    }\n}", "findings": ["4:12 warning: Prefer using the `hash(into:)` function instead of overriding `hashValue`"]}
+]}
+]

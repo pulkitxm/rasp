@@ -13,6 +13,8 @@ const FILES: &[(&str, &str)] = &[
     ("vue", "<script>\ndebugger;\n</script>\n"),
     ("py", "import os\n"),
     ("sql", "SELECT a from b;\n"),
+    ("swift", "let a: Any = 1\nlet b = a as! Int\n"),
+    ("dockerfile", "FROM ubuntu\n"),
 ];
 
 fn name(stem: &[u8], ext: &str) -> OsString {

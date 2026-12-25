@@ -28,6 +28,37 @@ paths = ["crates/rasp-go"]
 files = ["crates/rasp-go/LICENSE-BSD-3-Clause", "crates/rasp-go/PATENTS"]
 
 [[component]]
+name = "actionlint"
+url = "https://github.com/rhysd/actionlint"
+version = "1.7.12"
+commit = "914e7df21a07ef503a81201c76d2b11c789d3fca"
+license = "MIT"
+paths = ["crates/rasp-ci"]
+files = ["crates/rasp-ci/LICENSE-ACTIONLINT", "crates/rasp-ci/NOTICE"]
+
+[[component]]
+name = "go-yaml"
+url = "https://github.com/yaml/go-yaml"
+version = "v4.0.0-rc.3"
+commit = "e99d6a6e928a797feb752a3f839e0a7e45a46ddc"
+license = "MIT AND Apache-2.0"
+paths = ["crates/rasp-ci"]
+files = [
+  "crates/rasp-ci/LICENSE-GO-YAML",
+  "crates/rasp-ci/LICENSE-LIBYAML",
+  "crates/rasp-ci/NOTICE-GO-YAML",
+]
+
+[[component]]
+name = "robfig/cron"
+url = "https://github.com/robfig/cron"
+version = "v3.0.1"
+commit = "ccba498c397bb90a9c84945bbb0f7af2d72b6309"
+license = "MIT"
+paths = ["crates/rasp-ci"]
+files = ["crates/rasp-ci/LICENSE-CRON"]
+
+[[component]]
 name = "protocompile"
 url = "https://github.com/bufbuild/protocompile"
 version = "v0.14.2-0.20261126171244-e0dc630fbef2"
@@ -134,6 +165,46 @@ version = "llvmorg-23.1.8"
 license = "BSD-3-Clause AND Spencer-94"
 paths = ["crates/rasp-cfamily"]
 files = ["crates/rasp-cfamily/LICENSE-REGEX"]
+
+[[component]]
+name = "rustfmt and the lexer, parser and syntax tree of rustc"
+url = "https://github.com/rust-lang/rust"
+version = "1.100.1"
+commit = "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf"
+license = "MIT OR Apache-2.0"
+paths = ["crates/rasp-rustfmt"]
+files = [
+  "crates/rasp-rustfmt/LICENSE-APACHE",
+  "crates/rasp-rustfmt/LICENSE-MIT",
+  "crates/rasp-rustfmt/NOTICE",
+]
+
+[[component]]
+name = "swift-format and swift-syntax"
+url = "https://github.com/swiftlang/swift-format"
+version = "swift-6.4.4-RELEASE"
+commit = "8b3b1365e8691e233146bda57e5100eb50eb53ea"
+license = "Apache-2.0 WITH Swift-exception"
+paths = ["crates/rasp-swift"]
+files = ["crates/rasp-swift/LICENSE-APACHE", "crates/rasp-swift/NOTICE"]
+
+[[component]]
+name = "SwiftLint"
+url = "https://github.com/realm/SwiftLint"
+version = "0.65.1"
+commit = "6aba03e3d8302b33f106e0f922210f35ca4b52cf"
+license = "MIT"
+paths = ["crates/rasp-swift"]
+files = ["crates/rasp-swift/LICENSE-MIT-SwiftLint"]
+
+[[component]]
+name = "swift-filename-matcher"
+url = "https://github.com/ileitch/swift-filename-matcher"
+version = "2.0.1"
+commit = "eef5ac0b6b3cdc64b3039b037bed2def8a1edaeb"
+license = "MIT"
+paths = ["crates/rasp-swift"]
+files = ["crates/rasp-swift/LICENSE-MIT-swift-filename-matcher"]
 
 [[component]]
 name = "oxc"

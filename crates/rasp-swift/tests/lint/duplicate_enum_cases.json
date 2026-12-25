@@ -1,0 +1,9 @@
+[
+{"config": "only_rules:\n  - duplicate_enum_cases\n", "examples": [
+{"path": "1.swift", "source": "enum PictureImport {\n    case addImage(image: UIImage)\n    case addData(data: Data)\n}", "findings": []},
+{"path": "2.swift", "source": "enum A {\n    case add(image: UIImage)\n}\nenum B {\n    case add(image: UIImage)\n}", "findings": []},
+{"path": "3.swift", "source": "enum Tag: String {\n#if CONFIG_A\n    case value = \"CONFIG_A\"\n#elseif CONFIG_B\n    case value = \"CONFIG_B\"\n#else\n    case value = \"CONFIG_DEFAULT\"\n#endif\n}", "findings": []},
+{"path": "4.swift", "source": "enum Target {\n#if os(iOS)\n  case file\n#else\n  case file(URL)\n#endif\n}", "findings": []},
+{"path": "5.swift", "source": "enum PictureImport {\n    case add(image: UIImage)\n    case addURL(url: URL)\n    case add(data: Data)\n}", "findings": ["2:10 error: Enum shouldn't contain multiple cases with the same name", "4:10 error: Enum shouldn't contain multiple cases with the same name"]}
+]}
+]

@@ -42,22 +42,33 @@ fn project() -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn actionlint_findings(actionlint: &Path, shellcheck: &Path, root: &Path) -> BTreeSet<Key> {
+fn actionlint_findings(
+    actionlint: &Path,
+    shellcheck: &Path,
+    root: &Path,
+    files: &[String],
+) -> BTreeSet<Key> {
     let output = Command::new(actionlint)
         .arg("-format={{json .}}")
+        .arg("-pyflakes=")
         .arg(format!("-shellcheck={}", shellcheck.display()))
-        .args(FILES.iter().map(|(rel, _)| *rel))
+        .args(files)
         .current_dir(root)
         .output()
         .unwrap();
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
+        panic!(
+            "actionlint printed invalid JSON ({e}): {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
     value
         .as_array()
         .unwrap()
         .iter()
         .map(|f| {
             (
-                f["filepath"].as_str().unwrap().to_owned(),
+                f["filepath"].as_str().unwrap().replace('\\', "/"),
                 f["line"].as_u64().unwrap(),
                 f["column"].as_u64().unwrap(),
                 format!("actionlint/{}", f["kind"].as_str().unwrap()),
@@ -66,11 +77,14 @@ fn actionlint_findings(actionlint: &Path, shellcheck: &Path, root: &Path) -> BTr
         .collect()
 }
 
+fn inline_files() -> Vec<String> {
+    FILES.iter().map(|(rel, _)| (*rel).to_owned()).collect()
+}
+
 fn rasp_findings(root: &Path) -> BTreeSet<Key> {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
-        .env_remove("RASP_ACTIONLINT")
         .env_remove("RASP_SHELLCHECK")
         .env_remove("GITHUB_ACTIONS")
         .output()
@@ -91,6 +105,7 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
         .as_array()
         .unwrap()
         .iter()
+        .filter(|d| d["rule"].as_str().unwrap().starts_with("actionlint/"))
         .map(|d| {
             (
                 d["path"].as_str().unwrap().to_owned(),
@@ -111,7 +126,7 @@ fn lint_matches_actionlint() {
         return;
     };
     let (_dir, root) = project();
-    let want = actionlint_findings(&actionlint, &shellcheck, &root);
+    let want = actionlint_findings(&actionlint, &shellcheck, &root, &inline_files());
     assert!(
         want.iter().any(|k| k.3 == "actionlint/shellcheck"),
         "the corpus triggers shellcheck through actionlint"
@@ -134,7 +149,7 @@ fn lint_respects_actionlint_config_and_rasp_rules() {
         "self-hosted-runner:\n  labels:\n    - ubuntu-nightly\n",
     )
     .unwrap();
-    let want = actionlint_findings(&actionlint, &shellcheck, &root);
+    let want = actionlint_findings(&actionlint, &shellcheck, &root, &inline_files());
     assert!(
         want.iter().all(|k| k.3 != "actionlint/runner-label"),
         "config applies"
@@ -154,9 +169,6 @@ fn lint_respects_actionlint_config_and_rasp_rules() {
 
 #[test]
 fn a_shared_local_action_is_reported_in_every_workflow_that_uses_it() {
-    if official("RASP_PARITY_ACTIONLINT", "actionlint").is_none() {
-        return;
-    }
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     _ = Command::new("git")
@@ -191,11 +203,114 @@ fn a_shared_local_action_is_reported_in_every_workflow_that_uses_it() {
     assert_eq!(reported, names);
 }
 
+const REFERENCE_RUNS: usize = 60;
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &target);
+        } else {
+            _ = std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+fn workflows(root: &Path) -> Vec<String> {
+    let mut files: Vec<String> = std::fs::read_dir(root.join(".github/workflows"))
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| !entry.file_type().unwrap().is_dir())
+        .map(|entry| {
+            format!(
+                ".github/workflows/{}",
+                entry.file_name().into_string().unwrap()
+            )
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn check_project(name: &str, actionlint: &Path, shellcheck: &Path) -> usize {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    copy(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/actions")
+            .join(name),
+        &root,
+    );
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let ours = rasp_findings(&root);
+    let own = |file: &String| -> BTreeSet<Key> {
+        ours.iter()
+            .filter(|key| key.0 == *file && key.3 != "actionlint/pyflakes")
+            .cloned()
+            .collect()
+    };
+    let files = workflows(&root);
+    std::thread::scope(|scope| {
+        for batch in files.chunks(files.len().div_ceil(4).max(1)) {
+            let (own, root) = (&own, &root);
+            drop(scope.spawn(move || {
+                for file in batch {
+                    let want = own(file);
+                    let same = (0..REFERENCE_RUNS).any(|_| {
+                        actionlint_findings(
+                            actionlint,
+                            shellcheck,
+                            root,
+                            std::slice::from_ref(file),
+                        ) == want
+                    });
+                    assert!(
+                        same,
+                        "{name}/{file}: rasp {want:#?}, actionlint {:#?}",
+                        actionlint_findings(
+                            actionlint,
+                            shellcheck,
+                            root,
+                            std::slice::from_ref(file)
+                        )
+                    );
+                }
+            }));
+        }
+    });
+    ours.len()
+}
+
+#[test]
+fn lint_matches_actionlint_on_its_own_test_workflows() {
+    let (Some(actionlint), Some(shellcheck)) = (
+        official("RASP_PARITY_ACTIONLINT", "actionlint"),
+        official("RASP_PARITY_SHELLCHECK", "shellcheck"),
+    ) else {
+        return;
+    };
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/actions");
+    let mut found = 0;
+    for entry in std::fs::read_dir(fixtures).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_dir() {
+            let name = entry.file_name().into_string().unwrap();
+            found += check_project(&name, &actionlint, &shellcheck);
+        }
+    }
+    assert!(found > 600, "the fixtures trigger {found} findings");
+}
+
 #[test]
 fn problems_of_a_local_action_are_reported_where_a_workflow_first_uses_it() {
-    if official("RASP_PARITY_ACTIONLINT", "actionlint").is_none()
-        || official("RASP_PARITY_SHELLCHECK", "shellcheck").is_none()
-    {
+    if official("RASP_PARITY_SHELLCHECK", "shellcheck").is_none() {
         return;
     }
     let (_dir, root) = project();

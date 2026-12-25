@@ -1,0 +1,9 @@
+[
+{"config": "only_rules:\n  - local_doc_comment\n", "examples": [
+{"path": "1.swift", "source": "func foo() {\n  // Local scope documentation should use normal comments.\n  print(\"foo\")\n}", "findings": []},
+{"path": "2.swift", "source": "/// My great property\nvar myGreatProperty: String!", "findings": []},
+{"path": "3.swift", "source": "/// Look here for more info: https://github.com.\nvar myGreatProperty: String!", "findings": []},
+{"path": "4.swift", "source": "/// Look here for more info:\n/// https://github.com.\nvar myGreatProperty: String!", "findings": []},
+{"path": "5.swift", "source": "func foo() {\n  /// Docstring inside a function declaration\n  print(\"foo\")\n}", "findings": ["2:3 warning: Prefer regular comments over doc comments in local scopes"]}
+]}
+]
