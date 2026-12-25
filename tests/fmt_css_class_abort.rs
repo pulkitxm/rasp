@@ -94,6 +94,21 @@ const FORMATTED: &[(&str, &str, &str)] = &[
     ),
     (
         "a.scss",
+        "// x:nth-child(/*\na:nth-child(+-1){b:c}",
+        "// x:nth-child(/*\na:nth-child(+-1) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.scss",
+        "// x:nth-child(/*\na:nth-child(/*/ d */ +-1){b:c}/* z */",
+        "// x:nth-child(/*\na:nth-child(/*/ d */ +-1) {\n  b: c;\n} /* z */\n",
+    ),
+    (
+        "a.css",
+        "a{b:\":nth-child(/*\"}a:nth-child(+-1){b:c}/* z */",
+        "a {\n  b: \":nth-child(/*\";\n}\na:nth-child(+-1) {\n  b: c;\n} /* z */\n",
+    ),
+    (
+        "a.scss",
         "// a:nth-child(+-1)\na{b:c}",
         "// a:nth-child(+-1)\na {\n  b: c;\n}\n",
     ),

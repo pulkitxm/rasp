@@ -106,6 +106,18 @@ fn line_comments_behind_a_keyword_or_a_bracket_stay_in_order() {
             "function f(x): asserts x /* a\n b */ is A {}\n",
         ),
         (
+            "type X = (A // c\n) extends // a\n// b\nB ? 1 : 2;\n",
+            "type X = A extends // c\n  // a\n  // b\n  B\n  ? 1\n  : 2;\n",
+        ),
+        (
+            "type Y = (A // c\n)[ // a\n// b\n\"k\"];\n",
+            "type Y = A[ // c\n  // a\n  // b\n  \"k\"\n];\n",
+        ),
+        (
+            "function f(x): asserts x // c\nis // a\n// b\nT {}\n",
+            "function f(x): asserts x is // c\n  // a\n  // b\n  T {}\n",
+        ),
+        (
             "type X = A[ // a\n// b\n'c'];\n",
             "type X = A[ // a\n  // b\n  \"c\"\n];\n",
         ),
