@@ -339,9 +339,53 @@ module SourceOnly
   end
 end
 
+module NewerRuby
+  class << self
+    attr_accessor :read_as
+
+    def newer(source)
+      versions = RuboCop::TargetRuby.supported_versions.select { |version| version > source.ruby_version }
+      known = versions.to_h { |version| [version, valid?(source, version)] }.compact
+      known.key(true) || known.keys.last
+    end
+
+    def valid?(source, version)
+      source.class.new(source.raw_source, version, source.path).valid_syntax?
+    rescue ArgumentError, LoadError
+      nil
+    end
+  end
+
+  module Version
+    def target_ruby_version
+      NewerRuby.read_as || super
+    end
+  end
+
+  module Inspect
+    private
+
+    def get_processed_source(file, *, **)
+      source = super
+      return source if source.valid_syntax? || !@options[:fix_layout] || NewerRuby.read_as
+
+      config = @config_store.for_file(file)
+      return source unless RuboCop::TargetRuby.new(config).source.name == 'default'
+
+      NewerRuby.read_as = NewerRuby.newer(source)
+      return source unless NewerRuby.read_as
+
+      @mobilized_cop_classes = nil
+      super
+    end
+  end
+end
+
 SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
+RuboCop::Runner.prepend(NewerRuby::Inspect)
+RuboCop::Config.prepend(NewerRuby::Version)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
 RuboCop::Cop::Layout::SpaceAroundBlockParameters.prepend(KeepBlockLocals::Spaces)
 RuboCop::Cop::Layout::MultilineBlockLayout.prepend(KeepBlockLocals::Lines)
@@ -393,6 +437,8 @@ module SyntaxErrors
   MARK = 'rasp-syntax-error: '.freeze
   OTHER = 'needs Ruby '.freeze
   UNREADABLE = 'unreadable: '.freeze
+  CRASHED = 'crashed: '.freeze
+  LOOPED = 'looped: '.freeze
 
   class << self
     attr_accessor :first
@@ -414,6 +460,18 @@ module SyntaxErrors
       warn "#{MARK}#{first}"
     end
 
+    def note_crash(error)
+      return if first || error.nil?
+
+      message = error.to_s.gsub(/\s+/, ' ')
+      self.first = if error.is_a?(RuboCop::Runner::InfiniteCorrectionLoop)
+                     "#{LOOPED}#{message[/.* caused by (.+)/, 1] || 'a cop'}"
+                   else
+                     "#{CRASHED}#{message[/while (\S+) cop/, 1] || 'a cop'}"
+                   end
+      warn "#{MARK}#{first}"
+    end
+
     private
 
     def version_of(source)
@@ -431,6 +489,15 @@ module SyntaxErrors
 end
 
 module NoteSyntaxErrors
+  def run(*)
+    result = super
+    SyntaxErrors.note_crash(errors.first) if @options[:fix_layout]
+    result
+  rescue RuboCop::Runner::InfiniteCorrectionLoop => e
+    SyntaxErrors.note_crash(e)
+    raise
+  end
+
   private
 
   def inspect_file(processed_source, *)
@@ -469,7 +536,9 @@ module KeepValidSyntax
     return true if encoding(text) != encoding(source.raw_source) || !text.b.end_with?(kept_data(source))
 
     corrected = source.class.new(text, source.ruby_version, source.path)
-    !corrected.valid_syntax? || changes_text?(source, corrected)
+    return true if !corrected.valid_syntax? || data(corrected).bytesize > data(source).bytesize
+
+    changes_text?(source, corrected)
   end
 
   def changes_text?(source, corrected)

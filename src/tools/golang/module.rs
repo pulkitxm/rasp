@@ -17,6 +17,13 @@ pub(super) struct Module<'a> {
     pub(super) outside_workspace: AtomicBool,
 }
 
+pub(super) fn stay_offline(command: &mut Command) {
+    _ = command
+        .env("GOPROXY", "off")
+        .env("GONOPROXY", "none")
+        .env("GOTOOLCHAIN", "local");
+}
+
 impl<'a> Module<'a> {
     pub(super) const fn new(go: &'a Path, dir: &'a Path, online: bool) -> Self {
         Self {
@@ -58,7 +65,7 @@ impl<'a> Module<'a> {
             _ = command.env("GOWORK", "off");
         }
         if !self.online {
-            _ = command.env("GOPROXY", "off").env("GOTOOLCHAIN", "local");
+            stay_offline(&mut command);
         }
         command
     }

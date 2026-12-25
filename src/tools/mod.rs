@@ -32,6 +32,7 @@ mod proto_names;
 mod proto_roots;
 pub(crate) mod relative;
 pub(crate) mod ruby;
+mod ruby_loads;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
 mod rust_modules;
@@ -1295,7 +1296,6 @@ fn run_linter(
         return links::lint(root, files, &config.lint.links, options.online, track);
     }
     match linter {
-        Linter::Lychee | Linter::Actionlint => Ok(lint_cache::Linted::default()),
         Linter::Shellcheck => shell::lint(root, files),
         Linter::Hadolint => docker::lint(root, files),
         Linter::Govet => Ok(golang::lint(root, files, options.online)),
@@ -1307,6 +1307,7 @@ fn run_linter(
         Linter::Buf => proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
+        Linter::Lychee | Linter::Actionlint => Ok(lint_cache::Linted::default()),
         Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
         Linter::Java => java::lint(root, files, &config.lint.java),
         #[cfg(feature = "sql")]

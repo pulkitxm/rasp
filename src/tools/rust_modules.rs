@@ -9,21 +9,23 @@ static PART: LazyLock<Regex> = LazyLock::new(part);
 #[expect(clippy::expect_used, reason = "the pattern is a literal")]
 fn part() -> Regex {
     Regex::new(
-        r#"//[^\n]*|\bmod\s+(?:r#)?(\w+)\s*([;{])|#\s*\[[^\]]*\bpath\s*=\s*"([^"]+)"|\binclude!\s*[(\[{]\s*"([^"]+)""#,
+        r#"//[^\n]*|\bmod\s+(?:r#)?(\w+)\s*([;{])|#\s*\[[^\]]*\bpath\s*=\s*"([^"]+)"|\binclude!\s*[(\[{]\s*(?:r#*)?"([^"]+)"|\binclude!\s*[(\[{]\s*concat!\s*[(\[{]\s*env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*,?\s*\)\s*,\s*(?:r#*)?"([^"]+)""#,
     )
     .expect("the pattern is valid")
 }
 
-pub(super) fn may_hold(start: &Path) -> BTreeSet<PathBuf> {
+pub(super) fn may_hold(start: &Path, package: &Path) -> BTreeSet<PathBuf> {
     let mut seen = BTreeSet::new();
     let mut open = vec![(start.to_path_buf(), true)];
     while let Some((file, owns_folder)) = open.pop() {
         if !file.is_file() {
             continue;
         }
-        let Ok(file) = dunce::canonicalize(file) else {
+        let folder = file.parent().map(dunce::canonicalize);
+        let (Some(Ok(folder)), Some(name)) = (folder, file.file_name()) else {
             continue;
         };
+        let file = folder.join(name);
         if !seen.insert((file.clone(), owns_folder)) {
             continue;
         }
@@ -37,6 +39,8 @@ pub(super) fn may_hold(start: &Path) -> BTreeSet<PathBuf> {
                 _ = if end == ";" { &mut files } else { &mut inline }.insert(name);
             } else if let Some(path) = get(3).or_else(|| get(4)) {
                 _ = paths.insert(path);
+            } else if let Some(path) = get(5) {
+                open.push((package.join(path.trim_start_matches('/')), true));
             }
         }
         let below = folders(&file, owns_folder, &inline);
@@ -53,7 +57,9 @@ pub(super) fn may_hold(start: &Path) -> BTreeSet<PathBuf> {
             }
         }
     }
-    seen.into_iter().map(|(file, _)| file).collect()
+    seen.into_iter()
+        .filter_map(|(file, _)| dunce::canonicalize(file).ok())
+        .collect()
 }
 
 fn folders(file: &Path, owns_folder: bool, inline: &BTreeSet<&str>) -> BTreeSet<PathBuf> {
@@ -77,10 +83,6 @@ fn folders(file: &Path, owns_folder: bool, inline: &BTreeSet<&str>) -> BTreeSet<
 pub(super) fn listed_by_rustc(artifact: &Path, root: &Path) -> Option<BTreeSet<PathBuf>> {
     let name = artifact.file_stem()?.to_str()?;
     let list = artifact.with_file_name(format!("{}.d", name.strip_prefix("lib").unwrap_or(name)));
-    Some(sources(&list, root)?.into_iter().collect())
-}
-
-pub(super) fn sources(list: &Path, root: &Path) -> Option<Vec<PathBuf>> {
     let list = std::fs::read_to_string(list).ok()?;
     Some(
         list.lines()
@@ -93,6 +95,28 @@ pub(super) fn sources(list: &Path, root: &Path) -> Option<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::may_hold;
+
+    #[cfg(unix)]
+    #[test]
+    fn modules_of_a_linked_file_are_beside_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join("src/one")).unwrap();
+        std::fs::create_dir_all(root.join("shared")).unwrap();
+        std::fs::write(root.join("shared/first.rs"), "mod one;\n").unwrap();
+        std::fs::write(root.join("shared/linked.rs"), "mod two;\n").unwrap();
+        std::fs::write(root.join("src/one/two.rs"), "").unwrap();
+        std::os::unix::fs::symlink("../shared/first.rs", root.join("src/main.rs")).unwrap();
+        std::os::unix::fs::symlink("../shared/linked.rs", root.join("src/one.rs")).unwrap();
+        let found: Vec<String> = may_hold(&root.join("src/main.rs"), &root)
+            .iter()
+            .map(|path| crate::engine::relative(&root, path))
+            .collect();
+        assert_eq!(
+            found,
+            ["shared/first.rs", "shared/linked.rs", "src/one/two.rs"]
+        );
+    }
 
     #[test]
     fn modules_are_followed_from_the_first_file() {
@@ -119,7 +143,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let found: Vec<String> = may_hold(&root.join("src/lib.rs"))
+        let found: Vec<String> = may_hold(&root.join("src/lib.rs"), &root)
             .iter()
             .map(|path| crate::engine::relative(&root, path))
             .collect();

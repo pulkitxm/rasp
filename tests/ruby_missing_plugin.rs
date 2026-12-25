@@ -296,7 +296,8 @@ fn no_option_of_a_project_makes_rasp_write_another_file() {
 }
 
 #[test]
-fn a_missing_gem_that_can_change_the_layout_leaves_every_file() {
+fn a_missing_gem_that_can_change_the_layout_leaves_every_file_and_counts_them() {
+    let count = SOURCES.len();
     for (config, gem) in [
         (
             "inherit_gem:\n  rubocop-no-such-style: rubocop.yml\n",
@@ -319,7 +320,7 @@ fn a_missing_gem_that_can_change_the_layout_leaves_every_file() {
                 "failed .rubocop.yml",
                 "did not load and can change the layout",
                 &format!("run `gem install {gem}`"),
-                "1 file could not be formatted",
+                &format!("{count} files could not be formatted"),
             ] {
                 assert!(
                     shown.text.contains(wanted),
@@ -477,7 +478,7 @@ fn a_missing_plugin_of_one_folder_changes_nothing_in_the_others() {
     let shown = project.rasp(&["fmt", "."]);
     assert_eq!(shown.code, Some(2), "{}", shown.text);
     assert!(
-        shown.text.contains("1 file could not be formatted"),
+        shown.text.contains("3 files could not be formatted"),
         "{}",
         shown.text
     );
@@ -1424,4 +1425,54 @@ fn gems_that_rubocop_rspec_brings_along_are_not_to_be_listed() {
     );
     let shown = project.rasp(&["fmt", "."]);
     assert_eq!(shown.code, Some(0), "{}", shown.text);
+}
+
+#[test]
+fn an_edit_to_code_that_a_loader_beside_the_config_finds_ends_the_cached_result() {
+    let cop = |body: &str| {
+        format!(
+            "module RuboCop\n  module Cop\n    module Layout\n      class Mine < Base\n        extend AutoCorrector\n        MSG = 'no'.freeze\n        def on_new_investigation\n          {body}\n        end\n      end\n    end\n  end\nend\n"
+        )
+    };
+    let fixes = "comment = processed_source.comments.first\n          comment && add_offense(comment) { |corrector| corrector.remove(comment) }";
+    let globs = "Dir[File.join(__dir__, 'cop', '*.rb')].each { |file| require file }\n";
+    for (place, loader) in [
+        (
+            "rubocop_ext.rb",
+            "Dir[File.join(__dir__, 'cops', '*.rb')].each { |file| require file }\n",
+        ),
+        (
+            "rubocop_ext.rb",
+            "require File.expand_path('cops/one', __dir__)\n",
+        ),
+        (
+            "rubocop_ext.rb",
+            "%w[cops/one].each { |name| require_relative name }\n",
+        ),
+        ("rubocop_ext.rb", "load 'cops/one.rb'\n"),
+        (
+            "rubocop_ext.rb",
+            "$LOAD_PATH.unshift('cops')\nrequire 'one'\n",
+        ),
+        ("rubocop/ext.rb", "require './cops/one'\n"),
+        (
+            "rubocop/ext.rb",
+            "Dir['cops/*.rb'].each { |file| require File.expand_path(file) }\n",
+        ),
+        ("rubocop/ext.rb", globs),
+    ] {
+        let config = format!("require: ./{place}\n{QUIET}");
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", &config),
+            (place, loader),
+            ("rubocop/cop/one.rb", "require_relative '../../cops/one'\n"),
+            ("cops/one.rb", &cop("nil")),
+            ("a.rb", "puts 1 # x\n"),
+        ]) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        write(&cached.project.root.join("cops/one.rb"), &cop(fixes));
+        cached.check("a.rb", 1);
+    }
 }

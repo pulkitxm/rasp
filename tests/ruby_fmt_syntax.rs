@@ -3,6 +3,7 @@ use std::process::{Command, Output, Stdio};
 
 const BROKEN: &str = "def é\n  1 +\nend end\n";
 const NEW: &str = "def f(x) = {x:}\n";
+const ENDLESS: &str = "def f(x)  =  { x: }\r\nputs  'é'";
 const QUIET: &str =
     "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  TargetRubyVersion: 2.7\n";
 
@@ -38,8 +39,11 @@ impl Project {
     }
 
     fn fmt(&self, args: &[&str]) -> Output {
+        self.rasp(&[&["fmt"], args].concat())
+    }
+
+    fn rasp(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .arg("fmt")
             .args(args)
             .current_dir(self.dir.path())
             .env("RASP_RUBOCOP", &self.rubocop)
@@ -86,14 +90,19 @@ fn a_ruby_file_that_does_not_parse_is_never_called_formatted() {
         let output = project.fmt(args);
         let told = told(&output);
         assert_eq!(output.status.code(), Some(2), "{told}");
-        for name in ["broken.rb", "my file.rb", "marked.rb"] {
+        let unread = "rubocop cannot parse it: 3:1: unexpected token kEND";
+        for (name, why) in [
+            ("broken.rb", unread),
+            ("my file.rb", unread),
+            ("marked.rb", unread),
+            ("new.rb", "is written for Ruby 3.1"),
+        ] {
             let line = told.lines().find(|line| line.contains(name));
             assert!(
-                line.is_some_and(|line| line.contains("3:1: unexpected token kEND")),
+                line.is_some_and(|line| line.contains(why)),
                 "{name}: {told}"
             );
         }
-        assert!(told.contains("a/new.rb is written for Ruby 3.1"), "{told}");
         assert!(told.contains("3 files could not be formatted"), "{told}");
         assert!(!told.contains("excluded.rb"), "{told}");
     }
@@ -391,8 +400,150 @@ fn text_from_standard_input_that_does_not_parse_fails() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2), "{}", told(&output));
     assert!(
-        told(&output).contains("a.rb: rubocop cannot parse it: 3:1: "),
+        told(&output).contains("rubocop cannot parse it: 3:1: "),
         "{}",
         told(&output)
     );
+}
+
+#[test]
+fn new_syntax_is_read_when_no_file_names_the_ruby_version() {
+    let broken = format!("def f(x) = {{x:}}\n\n{BROKEN}");
+    let assumed = QUIET.replace("  TargetRubyVersion: 2.7\n", "");
+    let files = [
+        (".rubocop.yml", &*assumed),
+        ("endless.rb", ENDLESS),
+        ("it.rb", "p([1].map { it  +  1 })\n"),
+        ("match.rb", "def g(n) = n\nz=>   [c]\n"),
+        ("old.rb", "x  =  1\n"),
+        ("broken.rb", &*broken),
+    ];
+    let Some(project) = Project::new(&files) else {
+        return;
+    };
+    for _ in 0..2 {
+        let output = project.fmt(&["."]);
+        let line = told(&output);
+        let line = line
+            .lines()
+            .find(|line| line.contains("broken.rb"))
+            .unwrap();
+        assert!(
+            line.contains("5:1: ") && !line.contains("Ruby 2.7"),
+            "{line}"
+        );
+        assert!(
+            told(&output).contains("1 file could not be formatted"),
+            "{}",
+            told(&output)
+        );
+        assert_eq!(project.read("endless.rb"), "def f(x) = { x: }\nputs 'é'\n");
+        assert_eq!(project.read("it.rb"), "p([1].map { it + 1 })\n");
+        assert_eq!(project.read("match.rb"), "def g(n) = n\nz => [c]\n");
+        assert_eq!(project.read("old.rb"), "x = 1\n");
+        assert_eq!(project.read("broken.rb"), broken);
+    }
+    let checked = project.fmt(&["--check", "endless.rb", "it.rb", "match.rb", "old.rb"]);
+    assert_eq!(checked.status.code(), Some(0), "{}", told(&checked));
+}
+
+#[test]
+fn a_layout_cop_that_crashes_is_named_and_its_file_is_never_called_formatted() {
+    let config = format!("require: ./cops/mine.rb\n{QUIET}");
+    let cop = "module RuboCop\n  module Cop\n    module Layout\n      class Mine < Base\n        def on_def(_)\n          raise 'no'\n        end\n      end\n    end\n  end\nend\n";
+    let text = "def a\n1\nend\n";
+    let files = [
+        (".rubocop.yml", &*config),
+        ("cops/mine.rb", cop),
+        ("a b/bad.rb", text),
+        ("a b/good.rb", "x  =  1\n"),
+        ("a b/broken.rb", BROKEN),
+    ];
+    let Some(project) = Project::new(&files) else {
+        return;
+    };
+    for args in [
+        &["--check", "."][..],
+        &["."],
+        &["."],
+        &["a b/bad.rb"],
+        &["--check", "a b/bad.rb"],
+    ] {
+        let output = project.fmt(args);
+        let told = told(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {told}");
+        let line = told.lines().find(|line| line.contains("bad.rb"));
+        assert!(
+            line.is_some_and(|line| line.contains("RuboCop itself failed in Layout/Mine")),
+            "{args:?}: {told}"
+        );
+        let broken = told.lines().find(|line| line.contains("broken.rb"));
+        assert!(
+            broken.is_none_or(|line| line.contains("cannot parse it")),
+            "{told}"
+        );
+    }
+    assert_eq!(project.read("a b/bad.rb"), text);
+    assert_eq!(project.read("a b/good.rb"), "x = 1\n");
+}
+
+#[test]
+fn a_space_after_the_end_mark_does_not_turn_code_into_data() {
+    let text = "# frozen_string_literal: true\n\nputs 1\n__END__ \nputs 2\n";
+    let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", text)]) else {
+        return;
+    };
+    for args in [&["lint", "--fix", "."][..], &["fmt", "."]] {
+        let output = project.rasp(args);
+        assert_eq!(project.read("a.rb"), text, "{args:?}: {}", told(&output));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_name_that_reads_like_a_pattern_is_formatted() {
+    let names = [
+        "back\\s*.rb",
+        "one[1]*.rb",
+        "{a,b}*.rb",
+        "o*.rb",
+        "d[1]*/x.rb",
+        "{z}*/x.rb",
+    ];
+    let mut files = vec![(".rubocop.yml", QUIET), ("one.rb", "x = 1\n")];
+    files.extend(names.map(|name| (name, "x  =  1\n")));
+    let Some(project) = Project::new(&files) else {
+        return;
+    };
+    let output = project.fmt(&["--check", "."]);
+    assert_eq!(output.status.code(), Some(1), "{}", told(&output));
+    let output = project.fmt(&["."]);
+    assert_eq!(output.status.code(), Some(0), "{}", told(&output));
+    for name in names {
+        assert_eq!(project.read(name), "x = 1\n", "{name}");
+    }
+}
+
+#[test]
+fn cops_that_undo_each_other_are_named_and_the_file_is_left_alone() {
+    let text = "class A\n\n  private\n\nend\n";
+    for quiet in ["", "AllCops:\n  NewCops: disable\n"] {
+        let config = format!(
+            "{quiet}Layout/EmptyLinesAroundAccessModifier:\n  EnforcedStyle: only_before\nLayout/EmptyLinesAroundClassBody:\n  EnforcedStyle: empty_lines\n"
+        );
+        let Some(project) = Project::new(&[(".rubocop.yml", &config), ("a.rb", text)]) else {
+            return;
+        };
+        let output = project.fmt(&["."]);
+        let told = told(&output);
+        assert_eq!(output.status.code(), Some(2), "{told}");
+        let line = told.lines().find(|line| line.contains("a.rb"));
+        assert!(
+            line.is_some_and(
+                |line| line.contains("never finishes correcting it, because of Layout/EmptyLines")
+            ),
+            "{told}"
+        );
+        assert_eq!(project.read("a.rb"), text);
+    }
 }

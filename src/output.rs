@@ -720,7 +720,7 @@ pub(crate) fn fmt_report(
         )?;
     }
     let changed = report.changed.len() + others.changed;
-    let failed = report.failed.len() + others.failed;
+    let failed = report.failed.len() + report.more_failed + others.failed;
     let mark = if failed > 0 || (check && changed > 0) {
         style.red("✗")
     } else {

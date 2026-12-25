@@ -87,6 +87,7 @@ format = lambda do |path, text, folder, name|
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
+  NewerRuby.read_as = nil
   arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
   directory = File.absolute_path(File.dirname(path))
   refusal, status = Dir.chdir(folder) do
