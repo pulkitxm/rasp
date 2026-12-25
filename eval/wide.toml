@@ -1,3 +1,5 @@
+
+
 [[known]]
 repo = "SunshineStream/Sunshine"
 class = "tool failure"
@@ -8923,3 +8925,4610 @@ class = "tool failure"
 command = "lint"
 tools = ["oxlint"]
 issue = 794
+
+[[known]]
+repo = "SunshineStream/Sunshine"
+class = "tool failure"
+command = "lint"
+message = "src/platform/linux/cuda.cu: CUDA is not installed"
+issue = 794
+reason = "a CUDA source needs the CUDA toolkit, which the runners do not have, and rasp names it as not checked"
+
+[[known]]
+repo = "XAMPPRocky/tokei"
+class = "tool failure"
+command = "lint"
+message = "tests/data/cuda.cu: CUDA is not installed"
+issue = 794
+reason = "a CUDA source needs the CUDA toolkit, which the runners do not have, and rasp names it as not checked"
+
+[[known]]
+repo = "3dcitydb/3dcitydb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 17
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "3dcitydb/3dcitydb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 39
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "78/xiaozhi-esp32"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 77
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "AI4Finance-Foundation/FinGPT"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 204
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "Acode-Foundation/Acode"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Acode-Foundation/Acode"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Acode-Foundation/Acode"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Acode-Foundation/Acode"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 108
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "BVLC/caffe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 8
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "BVLC/caffe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-derived-method-shadowing-base-method"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "BVLC/caffe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 7
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "BVLC/caffe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 40
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "BVLC/caffe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "BVLC/caffe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-std-namespace-modification"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "BVLC/caffe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-throwing-static-initialization"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "BVLC/caffe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 273
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Bolin97/GongBU"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 110
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "BradLarson/GPUImage"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "BrentOzarULTD/SQL-Server-First-Responder-Kit"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "BrentOzarULTD/SQL-Server-First-Responder-Kit"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "BrentOzarULTD/SQL-Server-First-Responder-Kit"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 76
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "BrentOzarULTD/SQL-Server-First-Responder-Kit"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 247
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "CMU-Perceptual-Computing-Lab/openpose"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 8
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "CMU-Perceptual-Computing-Lab/openpose"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-empty-catch"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "CMU-Perceptual-Computing-Lab/openpose"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "CMU-Perceptual-Computing-Lab/openpose"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "CMU-Perceptual-Computing-Lab/openpose"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-std-namespace-modification"
+count = 22
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "CMU-Perceptual-Computing-Lab/openpose"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 302
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Chocobozzz/PeerTube"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "CocoaLumberjack/CocoaLumberjack"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 10
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ComicSparks/pikapika"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "DataWithBaraa/sql-data-warehouse-project"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 443
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "DataWithBaraa/sql-data-warehouse-project"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 44
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 3
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL03"
+count = 18
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for an alias in a clause that ansi does not know"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 55
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CV04"
+count = 1
+issue = 886
+reason = "False finding of 0.1.6, which read the file as ansi. sqruff does not give it in the dialect"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1683
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 72
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi. The lines are inside a text over several lines, which sqruff does not measure in the dialect"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1154
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 32
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "FLEXTool/FLEX"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "FLEXTool/FLEX"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 15
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Fincept-Corporation/FinceptTerminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 116
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Fincept-Corporation/FinceptTerminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-invalid-pp-token"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Fincept-Corporation/FinceptTerminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-include-cleaner"
+count = 10
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Fincept-Corporation/FinceptTerminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-identifier-naming"
+count = 1606
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "GoogleCloudPlatform/kubernetes-engine-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 44
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "GoogleCloudPlatform/kubernetes-engine-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "GoogleCloudPlatform/microservices-demo"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 41
+issue = 794
+reason = "0.1.6 compiled files that declare the same names together; protoc 35.1 accepts the file that lost errors"
+
+[[known]]
+repo = "Hammerspoon/hammerspoon"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Hammerspoon/hammerspoon"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 7
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Hammerspoon/hammerspoon"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 32
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Hammerspoon/hammerspoon"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "HandBrake/HandBrake"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 40
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "HandBrake/HandBrake"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "HandBrake/HandBrake"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "HandBrake/HandBrake"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 20
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Instagram/IGListKit"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Instagram/IGListKit"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 11
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "JingMatrix/Vector"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "JingMatrix/Vector"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 14
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Kunzisoft/KeePassDX"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Kunzisoft/KeePassDX"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 11
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "LiveContainer/LiveContainer"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "LiveContainer/LiveContainer"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 38
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "LiveContainer/LiveContainer"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "LiveContainer/LiveContainer"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 8
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "MetrolistGroup/Metrolist"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 19
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "NetSPI/PowerUpSQL"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 2
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "NetSPI/PowerUpSQL"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "NetSPI/PowerUpSQL"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL03"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for an alias in a clause that ansi does not know"
+
+[[known]]
+repo = "NetSPI/PowerUpSQL"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "NetSPI/PowerUpSQL"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 16
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "NetSPI/PowerUpSQL"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 56
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "NetSPI/PowerUpSQL"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi. The lines are inside a text over several lines, which sqruff does not measure in the dialect"
+
+[[known]]
+repo = "NetSPI/PowerUpSQL"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 254
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "NetSPI/PowerUpSQL"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 43
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "NikolayS/postgres_dba"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "NikolayS/postgres_dba"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "NikolayS/postgres_dba"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL10"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and did not know the alias `_`"
+
+[[known]]
+repo = "NikolayS/postgres_dba"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "NikolayS/postgres_dba"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 36
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "NikolayS/postgres_dba"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "NikolayS/postgres_dba"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 62
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "NikolayS/postgres_dba"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "NixOS/hydra"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 24
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 3 files that lost an error"
+
+[[known]]
+repo = "NixOS/hydra"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "NixOS/hydra"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "NixOS/hydra"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 3219
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "OpenEmu/OpenEmu"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 64
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "OpenEmu/OpenEmu"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 18
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "OtterMind/Chat2DB"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 34
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "OtterMind/Chat2DB"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 19
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "PartialVolume/shredos.x86_64"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 15
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "PartialVolume/shredos.x86_64"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "PostgresApp/PostgresApp"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 56
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "ReactiveCocoa/ReactiveCocoa"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "SDWebImage/SDWebImage"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "SQLMesh/sqlmesh"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 151
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "SQLMesh/sqlmesh"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 2
+issue = 886
+reason = "The lines are inside a template tag over several lines, which holds no SQL, and each file is named in sqruff/unread"
+
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 217
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-redundant-declaration"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC1091"
+count = 1
+issue = 794
+reason = "ShellCheck follows a sourced file that is linted too, as `shellcheck -x` does. 0.1.6 did not pass it the files of the project"
+
+[[known]]
+repo = "SnapKit/Masonry"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "SnapKit/Masonry"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 25
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "SynoCommunity/spksrc"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "TraceMachina/nativelink"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 61
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 4 files that lost an error"
+
+[[known]]
+repo = "TykTechnologies/tyk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "Unstructured-IO/unstructured"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 38
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 166
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 10
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 598
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "Ysurac/openmptcprouter"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "abuanwar072/Flutter-Responsive-Admin-Panel-or-Dashboard"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "alibaba/canal"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "alibaba/canal"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 7
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "alibaba/flutter_boost"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "alibaba/spring-cloud-alibaba"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 101
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "ankurchavda/streamify"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 129
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "apache/apisix"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 3
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts the file that lost errors"
+
+[[known]]
+repo = "apolloconfig/apollo"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 30
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "aquametalabs/aquameta"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 337
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "aquametalabs/aquameta"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 9
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "aristocratos/btop"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "aristocratos/btop"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 10
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "aristocratos/btop"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "astronomer/astronomer-cosmos"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL10"
+count = 1
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "astronomer/astronomer-cosmos"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 2
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "astronomer/astronomer-cosmos"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 561
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "astronomer/astronomer-cosmos"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 5
+issue = 886
+reason = "The lines are inside a template tag over several lines, which holds no SQL, and each file is named in sqruff/unread"
+
+[[known]]
+repo = "astronomer/astronomer-cosmos"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 6
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 27
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 45
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 76
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL03"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for an alias in a clause that ansi does not know"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 227
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 272
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP03"
+count = 9
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for functions"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 13
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 15725
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 18
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi. The lines are inside a text over several lines, which sqruff does not measure in the dialect"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT12"
+count = 16
+issue = 886
+reason = "Still reported, on the last statement instead of the `GO` that ends it"
+
+[[known]]
+repo = "babelfish-for-postgresql/babelfish_extensions"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 13027
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "bazel-contrib/rules_foreign_cc"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 29
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bazel-contrib/rules_go"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bazel-contrib/rules_python"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 2
+issue = 794
+reason = "0.1.6 compiled files that declare the same names together; protoc 35.1 accepts both files that lost an error"
+
+[[known]]
+repo = "bazelbuild/intellij"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 8
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bazelbuild/rules_apple"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bazelbuild/rules_docker"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bazelbuild/rules_rust"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 11
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 6 files that lost an error"
+
+[[known]]
+repo = "bazelbuild/rules_rust"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 8
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bol-van/zapret"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "brianegan/flutter_architecture_samples"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 12
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bufbuild/buf"
+class = "lost finding"
+command = "lint"
+rule = "buf/ENUM_PASCAL_CASE"
+count = 16
+issue = 794
+reason = "The findings come from policies in buf.yaml, which need buf. rasp names each buf.yaml whose policies did not run"
+
+[[known]]
+repo = "bufbuild/buf"
+class = "lost finding"
+command = "lint"
+rule = "buf/FIELD_LOWER_SNAKE_CASE"
+count = 18
+issue = 794
+reason = "The findings come from policies in buf.yaml, which need buf. rasp names each buf.yaml whose policies did not run"
+
+[[known]]
+repo = "bufbuild/buf"
+class = "lost finding"
+command = "lint"
+rule = "buf/MESSAGE_PASCAL_CASE"
+count = 16
+issue = 794
+reason = "The findings come from policies in buf.yaml, which need buf. rasp names each buf.yaml whose policies did not run"
+
+[[known]]
+repo = "bufbuild/buf"
+class = "lost finding"
+command = "lint"
+rule = "buf/PACKAGE_DIRECTORY_MATCH"
+count = 5
+issue = 794
+reason = "The findings come from policies in buf.yaml, which need buf. rasp names each buf.yaml whose policies did not run"
+
+[[known]]
+repo = "bufbuild/buf"
+class = "lost finding"
+command = "lint"
+rule = "buf/PACKAGE_VERSION_SUFFIX"
+count = 5
+issue = 794
+reason = "The findings come from policies in buf.yaml, which need buf. rasp names each buf.yaml whose policies did not run"
+
+[[known]]
+repo = "buildroot/buildroot"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 15
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "buildroot/buildroot"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "calogica/dbt-expectations"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 280
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "calogica/dbt-expectations"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 14
+issue = 886
+reason = "The lines are inside a template tag over several lines, which holds no SQL, and each file is named in sqruff/unread"
+
+[[known]]
+repo = "ccgus/fmdb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "centrifugal/centrifugo"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 68
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "chipsalliance/rocket-chip"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 15
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "conductor-oss/conductor"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 8
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "conductor-oss/conductor"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "conductor-oss/conductor"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 131
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "conductor-oss/conductor"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 37
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "darlinghq/darling"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "darlinghq/darling"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 29
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "darlinghq/darling"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 99
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "darlinghq/darling"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "darlinghq/darling"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-pragma-system-header-outside-header"
+count = 18
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 6
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 58
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 16
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AM02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for DISTINCT or ALL after UNION, which AM02 does not ask in the dialect"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP01"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took names of the dialect for keywords"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 179
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP03"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for functions"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 218
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 7508
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 8
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 353
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "datacontract/datacontract-cli"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "datacontract/datacontract-cli"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 8
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "datacontract/datacontract-cli"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 75
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "datacontract/datacontract-cli"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "dataplat/dbatools"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 19
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "dbt-labs/dbt-utils"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 5
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "dbt-labs/dbt-utils"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 505
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "dbt-labs/dbt-utils"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 7
+issue = 886
+reason = "The lines are inside a template tag over several lines, which holds no SQL, and each file is named in sqruff/unread"
+
+[[known]]
+repo = "dbt-labs/dbt-utils"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT12"
+count = 1
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "dbt-labs/dbt-utils"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 17
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 940
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 27 files that lost an error"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL10"
+count = 3
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 31
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 6850
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 347
+issue = 886
+reason = "The lines are inside a template tag over several lines, which holds no SQL, and each file is named in sqruff/unread"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT12"
+count = 1
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 32
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 12
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "dbt-labs/metricflow"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 14
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "dfinke/ImportExcel"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 5
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "dfinke/ImportExcel"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 32
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "dibingfa/flash-linux0.11-talk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "digininja/DVWA"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 8
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "digital-asset/daml"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 2
+issue = 794
+reason = "0.1.6 compiled files that declare the same names together; notation.proto keeps its error of syntax, which protoc 35.1 gives too"
+
+[[known]]
+repo = "dotnet/AspNetCore.Docs"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 8
+issue = 794
+reason = "0.1.6 compiled files that declare the same names together; of the 3 files that lost an error protoc 35.1 accepts 2, and the other keeps the error for its missing import"
+
+[[known]]
+repo = "dotnet/AspNetCore.Docs"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "dotnet/docs"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "dotnet/runtime"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1393
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "dotnet/runtime"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 23
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "dotnet/runtime"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 30
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "duckdb/dbt-duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 402
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "duckdb/dbt-duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 23
+issue = 886
+reason = "The lines are inside a template tag over several lines, which holds no SQL, and each file is named in sqruff/unread"
+
+[[known]]
+repo = "elementary-data/elementary"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 802
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "elementary-data/elementary"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 49
+issue = 886
+reason = "The lines are inside a template tag over several lines, which holds no SQL, and each file is named in sqruff/unread"
+
+[[known]]
+repo = "elementary-data/elementary"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "elie222/inbox-zero"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL03"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for an alias in a clause that ansi does not know"
+
+[[known]]
+repo = "elie222/inbox-zero"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "elie222/inbox-zero"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP03"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for functions"
+
+[[known]]
+repo = "elie222/inbox-zero"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 16
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "elie222/inbox-zero"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1045
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "elie222/inbox-zero"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "envoyproxy/data-plane-api"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 8
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "erikdarlingdata/DarlingData"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1732
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "erikdarlingdata/DarlingData"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi. The lines are inside a text over several lines, which sqruff does not measure in the dialect"
+
+[[known]]
+repo = "erikdarlingdata/DarlingData"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 933
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "espanso/espanso"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 70
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "fastfetch-cli/fastfetch"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 8
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "formbricks/formbricks"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "formbricks/formbricks"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "formbricks/formbricks"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 817
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "ggreer/the_silver_searcher"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 12
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "gnachman/iTerm2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "gnachman/iTerm2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-multi-level-implicit-pointer-conversion"
+count = 1
+issue = 794
+reason = "0.1.6 read CVector.h as Objective-C; the header is read as Objective-C++ now, where clang-tidy 23.1.7 does not report it as long as the headers of Apple are missing"
+
+[[known]]
+repo = "gnachman/iTerm2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 2
+issue = 794
+reason = "0.1.6 read VT100GridTypes.h as Objective-C; the header is read as Objective-C++ now, where clang-tidy 23.1.7 does not report it as long as the headers of Apple are missing"
+
+[[known]]
+repo = "gnachman/iTerm2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "gnachman/iTerm2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 256
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "gnachman/iTerm2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 36
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "gofr-dev/gofr"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 6
+issue = 794
+reason = "0.1.6 compiled files that declare the same names together; protoc 35.1 accepts both files that lost an error"
+
+[[known]]
+repo = "golang/protobuf"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 3
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts the file that lost errors"
+
+[[known]]
+repo = "google-ai-edge/mediapipe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 6
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "google-ai-edge/mediapipe"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 496
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "google-research/google-research"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 93
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project; of the 20 files that lost an error protoc 35.1 accepts 16, 3 keep the error for their missing import, and rasp names the other, processing_options.proto, as not reached because a file that it imports has an error"
+
+[[known]]
+repo = "google-research/google-research"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 71
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "google-research/google-research"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 317
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "google/fully-homomorphic-encryption"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "googleapis/googleapis"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 2351
+issue = 794
+reason = "0.1.6 compiled files that declare the same names together; protoc 35.1 accepts all 56 files that lost an error"
+
+[[known]]
+repo = "hashcat/hashcat"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 69
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "hashicorp/terraform"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 44
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 4 files that lost an error"
+
+[[known]]
+repo = "iam-veeramalla/terraform-zero-to-hero"
+class = "lost finding"
+command = "lint"
+rule = "tflint/error"
+count = 1
+issue = 794
+reason = "The file is Markdown. 0.1.6 reported its first line of code fences three times, and rasp reports it twice"
+
+[[known]]
+repo = "ibireme/YYKit"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ibireme/YYKit"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "imaNNeo/fl_chart"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "juspay/hyperswitch"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 401
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "juspay/hyperswitch"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "juspay/hyperswitch"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 7
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "juspay/hyperswitch"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 915
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "kaldi-asr/kaldi"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "kaldi-asr/kaldi"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 213
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "kaldi-asr/kaldi"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC1091"
+count = 132
+issue = 794
+reason = "ShellCheck follows a sourced file that is linted too, as `shellcheck -x` does. 0.1.6 did not pass it the files of the project"
+
+[[known]]
+repo = "kanbn/kan"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 18
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "kestra-io/kestra"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 7
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "kestra-io/kestra"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 240
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "kestra-io/kestra"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 11
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi. The lines are inside a text over several lines, which sqruff does not measure in the dialect"
+
+[[known]]
+repo = "kestra-io/kestra"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 64
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "kostya/benchmarks"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ktorio/ktor"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 57
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ktorio/ktor"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "kuwala-io/kuwala"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 2
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "kuwala-io/kuwala"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "kuwala-io/kuwala"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 252
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "kuwala-io/kuwala"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 23
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "laravel/sail"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "laravel/sail"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "lightdash/lightdash"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "lightdash/lightdash"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "lightdash/lightdash"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1028
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "lightdash/lightdash"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 1
+issue = 886
+reason = "The lines are inside a template tag over several lines, which holds no SQL, and each file is named in sqruff/unread"
+
+[[known]]
+repo = "lightdash/lightdash"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 4
+issue = 886
+reason = "The files are templates. 0.1.6 read the tags as SQL, and rasp runs only the rules that hold beside a tag and names each file in sqruff/unread"
+
+[[known]]
+repo = "lucperkins/colossus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "lukevella/rallly"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 7
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "lukevella/rallly"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 357
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "lukevella/rallly"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 10
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "lvgl/lvgl"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "lwouis/alt-tab-macos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "lwouis/alt-tab-macos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "mage-ai/mage-ai"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "marcingminski/sqlwatch"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 783
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "marcingminski/sqlwatch"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 123
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi. The lines are inside a text over several lines, which sqruff does not measure in the dialect. Two findings counted the byte order mark as a character of the line"
+
+[[known]]
+repo = "marcingminski/sqlwatch"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 2268
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "marcuswestin/WebViewJavascriptBridge"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "meta/fresco"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 6
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "meta/fresco"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/WSL"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 14
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/WSL"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/WSL"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 189
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/WSL"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/fhir-server"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "microsoft/fhir-server"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "microsoft/fhir-server"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1198
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "microsoft/fhir-server"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 3675
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "microsoft/react-native-windows"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/react-native-windows"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/react-native-windows"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/react-native-windows"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-c23-extensions"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/react-native-windows"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 125
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/react-native-windows"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/rnx-kit"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 7
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 7
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 9
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 5832
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 173
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi. The lines are inside a text over several lines, which sqruff does not measure in the dialect"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 4348
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "microsoft/winget-cli"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/winget-cli"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 42
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/winget-cli"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "milvus-io/milvus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 426
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "milvus-io/milvus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "mlabbe/nativefiledialog"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 6
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "mobile-dev-inc/Maestro"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 409
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "mobile-dev-inc/Maestro"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 71
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "moonbitlang/moonbit-docs"
+class = "lost finding"
+command = "lint"
+rule = "rustc/E0152"
+count = 1
+issue = 794
+reason = "0.1.6 compiled the no_std crate with the test harness, which has a panic handler of its own. The crate does not compile without one more setting, and rasp names it"
+
+[[known]]
+repo = "motioneye-project/motioneyeos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 15
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "motioneye-project/motioneyeos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "mozilla-mobile/firefox-ios"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "n8n-io/n8n"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 1
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "n8n-io/n8n"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "namidaco/namida"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ndom91/briefkasten"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 24
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "nearform/temporal_tables"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 41
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "nearform/temporal_tables"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "nelvko/clashctl"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2031"
+count = 36
+issue = 794
+reason = "Most scripts read install.sh, whose data flow ShellCheck cannot follow in 4096 MiB. rasp names every such script with the rules that were left out, and gives what `shellcheck -x --extended-analysis=false` gives"
+
+[[known]]
+repo = "nelvko/clashctl"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2034"
+count = 13
+issue = 794
+reason = "Most scripts read install.sh, whose data flow ShellCheck cannot follow in 4096 MiB. rasp names every such script with the rules that were left out, and gives what `shellcheck -x --extended-analysis=false` gives"
+
+[[known]]
+repo = "nelvko/clashctl"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2154"
+count = 1
+issue = 794
+reason = "Most scripts read install.sh, whose data flow ShellCheck cannot follow in 4096 MiB. rasp names every such script with the rules that were left out, and gives what `shellcheck -x --extended-analysis=false` gives"
+
+[[known]]
+repo = "nelvko/clashctl"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2317"
+count = 2
+issue = 794
+reason = "Most scripts read install.sh, whose data flow ShellCheck cannot follow in 4096 MiB. rasp names every such script with the rules that were left out, and gives what `shellcheck -x --extended-analysis=false` gives"
+
+[[known]]
+repo = "nelvko/clashctl"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2318"
+count = 1
+issue = 794
+reason = "Most scripts read install.sh, whose data flow ShellCheck cannot follow in 4096 MiB. rasp names every such script with the rules that were left out, and gives what `shellcheck -x --extended-analysis=false` gives"
+
+[[known]]
+repo = "nelvko/clashctl"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2329"
+count = 99
+issue = 794
+reason = "Most scripts read install.sh, whose data flow ShellCheck cannot follow in 4096 MiB. rasp names every such script with the rules that were left out, and gives what `shellcheck -x --extended-analysis=false` gives"
+
+[[known]]
+repo = "netchx/netch"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 6
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "niedev/RTranslator"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "objective-see/LuLu"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 37
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "objective-see/LuLu"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 12
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "olahallengren/sql-server-maintenance-solution"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 19
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "opa334/TrollStore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "openmaptiles/openmaptiles"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "openmaptiles/openmaptiles"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "openmaptiles/openmaptiles"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 191
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "pantsbuild/pants"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 28
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 4 files that lost an error"
+
+[[known]]
+repo = "pgmq/pgmq"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP01"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took names of the dialect for keywords"
+
+[[known]]
+repo = "pgmq/pgmq"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "pgmq/pgmq"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 10
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "pgmq/pgmq"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 295
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "pgmq/pgmq"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "pgpartman/pg_partman"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "pgpartman/pg_partman"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 94
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "pgpartman/pg_partman"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 97
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "pjreddie/darknet"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 11
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "pjreddie/darknet"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "pjreddie/darknet"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 20
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "pjreddie/darknet"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 43
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 18
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 32
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 429
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 280
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 770
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi. The lines are inside a text over several lines, which sqruff does not measure in the dialect"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 8
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 273
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "postgis/postgis"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 11
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "pubkey/rxdb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "pubkey/rxdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "radareorg/radare2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 74
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "radareorg/radare2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "radareorg/radare2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 8
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "randoneeringllc/pgFirstAid"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 36
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "randoneeringllc/pgFirstAid"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 9
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "re-data/re-data"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 61
+issue = 886
+reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
+
+[[known]]
+repo = "re-data/re-data"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 1
+issue = 886
+reason = "The lines are inside a template tag over several lines, which holds no SQL, and each file is named in sqruff/unread"
+
+[[known]]
+repo = "re-data/re-data"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "realm/realm-swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-std-exception-baseclass"
+count = 2
+issue = 794
+reason = "clang-tidy 23.1.7 does not give these two once it finds the headers of the project, as long as XCTest.h of Apple is missing"
+
+[[known]]
+repo = "realm/realm-swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 77
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "redwoodjs/graphql"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 58
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "rin-nas/postgresql-patterns-library"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 1
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "rin-nas/postgresql-patterns-library"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AM02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for DISTINCT or ALL after UNION, which AM02 does not ask in the dialect"
+
+[[known]]
+repo = "rin-nas/postgresql-patterns-library"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 11
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "rin-nas/postgresql-patterns-library"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 870
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "rin-nas/postgresql-patterns-library"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "rin-nas/postgresql-patterns-library"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 29
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "rin-nas/postgresql-patterns-library"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "robertdavidgraham/masscan"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "rukamori/ArchiveTune"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "shadps4-emu/shadPS4"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 15
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "shadps4-emu/shadPS4"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 486
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "shap/shap"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "shap/shap"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 8
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "simplezhli/flutter_deer"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "sindresorhus/Gifski"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "smpetersgithub/AdvancedSQLPuzzles"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "smpetersgithub/AdvancedSQLPuzzles"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 661
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "smpetersgithub/AdvancedSQLPuzzles"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 472
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "sudar/Arduino-Makefile"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "supabase/index_advisor"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "supabase/index_advisor"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 10
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "supabase/postgres"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 16
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "supabase/postgres"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 15
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "supabase/postgres"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "supabase/postgres"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 32
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "supabase/postgres"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 218
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "supabase/postgres"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 138
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "supabase/postgres"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 44
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "tSQLt-org/tSQLt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 1
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "tSQLt-org/tSQLt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "tSQLt-org/tSQLt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL03"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for an alias in a clause that ansi does not know"
+
+[[known]]
+repo = "tSQLt-org/tSQLt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "tSQLt-org/tSQLt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "tSQLt-org/tSQLt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "tSQLt-org/tSQLt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1210
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "tSQLt-org/tSQLt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 42
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi. The lines are inside a text over several lines, which sqruff does not measure in the dialect"
+
+[[known]]
+repo = "tSQLt-org/tSQLt"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1587
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "taosdata/TDengine"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 32
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "telegramdesktop/tdesktop"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1912
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "telegramdesktop/tdesktop"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "telegramdesktop/tdesktop"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "termux/termux-packages"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 9
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "termux/termux-packages"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-builtin-requires-header"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "termux/termux-packages"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 15
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "termux/termux-packages"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 15
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "termux/termux-packages"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC1091"
+count = 173
+issue = 794
+reason = "ShellCheck follows a sourced file that is linted too, as `shellcheck -x` does. 0.1.6 did not pass it the files of the project"
+
+[[known]]
+repo = "termux/termux-packages"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2034"
+count = 430
+issue = 794
+reason = "ShellCheck follows a sourced file that is linted too, as `shellcheck -x` does. 0.1.6 did not pass it the files of the project"
+
+[[known]]
+repo = "termux/termux-packages"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2086"
+count = 5
+issue = 794
+reason = "ShellCheck follows a sourced file that is linted too, as `shellcheck -x` does. 0.1.6 did not pass it the files of the project"
+
+[[known]]
+repo = "termux/termux-packages"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2153"
+count = 1
+issue = 794
+reason = "ShellCheck follows a sourced file that is linted too, as `shellcheck -x` does. 0.1.6 did not pass it the files of the project"
+
+[[known]]
+repo = "thedaviddias/Front-End-Checklist"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "thedaviddias/Front-End-Checklist"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 9
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "theory/pgtap"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "theory/pgtap"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 2806
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "theory/pgtap"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 87
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "tibold/svg-explorer-extension"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "toly1994328/FlutterUnit"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "trickerer/Trinity-Bots"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 34
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "trickerer/Trinity-Bots"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 287
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "tuist/tuist"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 16
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "tuist/tuist"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 232
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "tuist/tuist"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "usebasejump/basejump"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 81
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "usebruno/bruno"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 21
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts both files that lost an error"
+
+[[known]]
+repo = "usebruno/bruno"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 7
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "usebruno/bruno"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 97
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "valkey-io/valkey"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "valkey-io/valkey"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 204
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "valkey-io/valkey"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 14
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "valkey-io/valkey"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 10
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "valkey-io/valkey"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-int-conversion"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "valkey-io/valkey"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 6
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vimagick/dockerfiles"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "vllm-project/vllm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vllm-project/vllm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-implicit-widening-of-multiplication-result"
+count = 7
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vllm-project/vllm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vllm-project/vllm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 6
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vllm-project/vllm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vllm-project/vllm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vllm-project/vllm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-std-namespace-modification"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vllm-project/vllm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 140
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 2
+issue = 886
+reason = "0.1.6 read the files as ansi and could not read these parts, and the dialect that rasp chooses reads them"
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 11
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 319
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "weaviate/weaviate"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 114
+issue = 794
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 8 files that lost an error"
+
+[[known]]
+repo = "wix/react-native-navigation"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 6
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "xtool-org/xtool"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "xuxueli/xxl-job"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 88
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "yiisoft/yii2"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "yiisoft/yii2"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 162
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know, or after a missing line break, see DIVERGENCES.md"
+
+[[known]]
+repo = "yiisoft/yii2"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "zml/zml"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 20
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "zopdev/opentofu-modules"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "zopdev/opentofu-modules"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 13
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "Qloapps/QloApps"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, needs more than 13 GB of memory here and is killed, so there is nothing to compare with."
+
+[[known]]
+repo = "kodecocodes/swift-algorithm-club"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 1
+reason = "SlowSort.swift holds `guard if`, which is no Swift. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/duplicate_imports"
+count = 1
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/empty_parentheses_with_trailing_closure"
+count = 1
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/force_cast"
+count = 4
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/identifier_name"
+count = 1
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/line_length"
+count = 2
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/for_where"
+count = 1
+reason = "Four samples are in Swift 1, with `do` and `while`, a `for` of C and `Int[]`. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/identifier_name"
+count = 5
+reason = "Four samples are in Swift 1, with `do` and `while`, a `for` of C and `Int[]`. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 1
+reason = "Four samples are in Swift 1, with `do` and `while`, a `for` of C and `Int[]`. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/shorthand_operator"
+count = 2
+reason = "Four samples are in Swift 1, with `do` and `while`, a `for` of C and `Int[]`. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/line_length"
+count = 1
+reason = "sample.swift in a test corpus is cut off in the middle of a class. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/nesting"
+count = 3
+reason = "sample.swift in a test corpus is cut off in the middle of a class. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "ruby/ruby"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/Syntax"
+count = 4
+reason = "test_data.rb, test_defined.rb and test_regexp.rb are not valid in Ruby 2.7, which RuboCop reads them as. Both versions report syntax errors in each file, and rasp goes on after the first one at other places"
+
+[[known]]
+repo = "ruby/ruby"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/ClosingHeredocIndentation"
+count = 1
+reason = "The string starts with <<\"\" and ends at an empty line. RuboCop asks to indent that line, and the string would then never end, see DIVERGENCES.md"

@@ -473,7 +473,8 @@ const faq = [
     </tbody>
   </table>
   <p>
-    A write in place is not one step. A rasp that is killed, or a machine that
+    A write in place is not one step. Another program that reads the file
+    meanwhile can see half of the new content. A rasp that is killed, or a machine that
     stops, in the middle of it can leave a file with half of each text. The copy
     of the old content is then still there, under a name like{" "}
     <code>.rasp-a1b2c3-copy_of_app.js.old</code>, and the next{" "}
