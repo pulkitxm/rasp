@@ -9,4 +9,3 @@ module OnlyAsked
 end
 
 RuboCop::OptionsValidator.prepend(OnlyAsked)
-

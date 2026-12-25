@@ -320,9 +320,7 @@ def check(repo, baseline, downloads=False):
             {**failure, "detail": detail(result, failure), **messages(result, failure)}
             for failure in result["failures"]
         ]
-        return (
-            unreached(notes) + failures + compare(path, baseline, run.rasp_binary())
-        )
+        return unreached(notes) + failures + compare(path, baseline, run.rasp_binary())
     finally:
         shutil.rmtree(path, ignore_errors=True)
         if downloads:
