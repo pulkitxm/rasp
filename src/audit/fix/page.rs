@@ -218,9 +218,11 @@ pub(super) fn local_target(folder: &Folder, page: &Path, reference: &str) -> Opt
     target.is_file().then_some(target)
 }
 
+type Loaded = HashMap<(PathBuf, bool), Option<Arc<Sheet>>>;
+
 #[derive(Debug, Default)]
 pub(crate) struct Sheets {
-    loaded: Mutex<HashMap<(PathBuf, bool), Option<Arc<Sheet>>>>,
+    loaded: Mutex<Loaded>,
 }
 
 const IMPORT_DEPTH: usize = 4;

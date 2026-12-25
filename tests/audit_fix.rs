@@ -1632,8 +1632,8 @@ fn a_print_style_that_sizes_the_image_needs_a_yes() {
             "<link rel=\"stylesheet\" href=\"p.css\" media=\"print\">",
             false,
         ),
-        ("<style media=\"print\">img{width:200px}</style>", false),
-        ("<style media=\"print\">nav{display:none}</style>", true),
+        ("<style media=\"print\">img{width:200px;}</style>", false),
+        ("<style media=\"print\">nav{display:none;}</style>", true),
         (
             "<link rel=\"stylesheet\" href=\"gone.css\" media=\"print\">",
             true,
@@ -1749,128 +1749,97 @@ fn copies_of_the_code_of_others_stay() {
 }
 
 #[test]
-fn tags_that_a_script_finds_by_place_need_a_yes() {
+fn links_that_a_script_finds_by_place_need_a_yes() {
     let link = "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter\">";
-    let metas = whole(link, "x").replace("<meta charset=\"utf-8\">", "");
-    for (rule, page, script, held) in [
+    for (script, held) in [
         (
-            "preconnect",
-            whole(link, "x"),
             "document.getElementsByTagName('link')[1].href = 'dark.css'",
             true,
         ),
         (
-            "preconnect",
-            whole(link, "x"),
             "const all = document.querySelectorAll('head > link'); all[1].remove()",
             true,
         ),
+        ("document.querySelector(\"link\").remove()", true),
         (
-            "preconnect",
-            whole(link, "x"),
-            "document.querySelector(\"link\").remove()",
-            true,
-        ),
-        (
-            "preconnect",
-            whole(link, "x"),
             "const [font, theme] = document.querySelectorAll('link'); theme.href = 'dark.css'",
             true,
         ),
         (
-            "preconnect",
-            whole(link, "x"),
             "document.querySelector('link[href*=\"fonts\"]').media = 'all'",
             true,
         ),
         (
-            "preconnect",
-            whole(link, "x"),
             "document.querySelector('link[rel=\"stylesheet\"]').media = 'all'",
             false,
         ),
+        ("$('head link:first').remove()", true),
         (
-            "preconnect",
-            whole(link, "x"),
-            "$('head link:first').remove()",
-            true,
-        ),
-        (
-            "preconnect",
-            whole(link, "x"),
             "document.getElementsByTagName('head')[0].children[4].remove()",
             true,
         ),
         (
-            "preconnect",
-            whole(link, "x"),
             "document.querySelectorAll('link').forEach((l, i) => { if (i === 1) l.remove() })",
             true,
         ),
         (
-            "preconnect",
-            whole(link, "x"),
             "const [first] = Array.from(document.querySelectorAll('link')); first.remove()",
             true,
         ),
         (
-            "preconnect",
-            whole(link, "x"),
             "const n = 1; document.getElementsByTagName('link')[n].href = 'dark.css'",
             true,
         ),
         (
-            "preconnect",
-            whole(link, "x"),
             "l = document.createElement('link'); s = document.getElementsByTagName('script')[0]; s.before(l)",
             false,
         ),
+        ("document.querySelector('.nav-link').click()", false),
+    ] {
+        needs_a_yes("preconnect", &whole(link, "x"), script, held);
+    }
+}
+
+#[test]
+fn meta_tags_that_a_script_finds_by_place_need_a_yes() {
+    let page = whole("", "x").replace("<meta charset=\"utf-8\">", "");
+    for (script, held) in [
         (
-            "preconnect",
-            whole(link, "x"),
-            "document.querySelector('.nav-link').click()",
-            false,
-        ),
-        (
-            "charset",
-            metas.clone(),
             "document.getElementsByTagName('meta')[0].content = 'width=320'",
             true,
         ),
         (
-            "charset",
-            metas.clone(),
             "document.head.firstElementChild.content = 'width=320'",
             true,
         ),
         (
-            "charset",
-            metas.clone(),
             "document.head.insertBefore(x, document.head.firstElementChild)",
             false,
         ),
         (
-            "charset",
-            metas,
             "for (const meta of document.getElementsByTagName('meta')) log(meta.name)",
             false,
         ),
     ] {
-        let page = page.replace("</body>", &format!("<script>{script}</script></body>"));
-        let dir = project(&[("site/index.html", &page)]);
-        track(dir.path());
-        let arguments = [
-            "site",
-            "--static-only",
-            "--fix",
-            "--dry-run",
-            "--output-format",
-            "json",
-        ];
-        let output = rasp(dir.path(), &arguments, &[]);
-        let reason = left(&output, rule);
-        assert_eq!(reason.contains("by its place"), held, "{script}: {reason}");
+        needs_a_yes("charset", &page, script, held);
     }
+}
+
+fn needs_a_yes(rule: &str, page: &str, script: &str, held: bool) {
+    let page = page.replace("</body>", &format!("<script>{script}</script></body>"));
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let arguments = [
+        "site",
+        "--static-only",
+        "--fix",
+        "--dry-run",
+        "--output-format",
+        "json",
+    ];
+    let output = rasp(dir.path(), &arguments, &[]);
+    let reason = left(&output, rule);
+    assert_eq!(reason.contains("by its place"), held, "{script}: {reason}");
 }
 
 #[test]
