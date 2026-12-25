@@ -109,7 +109,9 @@ module Dedent
         mark = node.source[/\A<<[~-]?(["'`]?)(.*)\1\z/m, 2].strip
         raw = inner_lines(node) { |text| raw?(text) }
         node.each_child_node(:begin).any? { |part| raw.include?(part.first_line) } ||
-          (code_lines(node) + inner_lines(node)).any? { |line| node.source_range.source_buffer.source_line(line).strip == mark }
+          (code_lines(node) + inner_lines(node)).any? { |line|
+            node.source_range.source_buffer.source_line(line).strip == mark
+          }
       end
     end
 
