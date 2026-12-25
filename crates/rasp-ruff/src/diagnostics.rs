@@ -619,6 +619,7 @@ pub(crate) fn lint_stdin(
         SourceType::Python(py_source_type) => py_source_type,
     };
 
+    let original = contents.clone();
     // Extract the sources from the file.
     let source_kind = match SourceKind::from_source_code(contents, source_type) {
         Ok(Some(source_kind)) => source_kind,
@@ -693,7 +694,11 @@ pub(crate) fn lint_stdin(
 
                 // Write the contents to stdout anyway.
                 if fix_mode.is_apply() {
-                    source_kind.write(&mut io::stdout().lock())?;
+                    if refused.is_some() {
+                        io::stdout().lock().write_all(original.as_bytes())?;
+                    } else {
+                        source_kind.write(&mut io::stdout().lock())?;
+                    }
                 }
 
                 let transformed = source_kind;

@@ -1,4 +1,4 @@
-use std::io::stdout;
+use std::io::{Write, stdout};
 use std::path::Path;
 
 use anyhow::Result;
@@ -121,6 +121,7 @@ fn format_source_code(
     source_code: String,
     mode: FormatMode,
 ) -> Result<FormatResult, FormatCommandError> {
+    let original = source_code.clone();
     let source_kind = match SourceKind::from_source_code(source_code, source_type) {
         Ok(Some(source_kind)) => source_kind,
         Ok(None) => return Ok(FormatResult::Unchanged),
@@ -152,7 +153,6 @@ fn format_source_code(
             }
             FormatMode::Check => {}
             FormatMode::Diff => {
-                use std::io::Write;
                 write!(
                     &mut stdout().lock(),
                     "{}",
@@ -167,9 +167,14 @@ fn format_source_code(
             // Write to stdout regardless of whether the source was formatted
             if mode.is_write() {
                 let mut writer = stdout().lock();
-                source_kind
-                    .write(&mut writer)
-                    .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), err))?;
+                if kept.is_some() {
+                    writer
+                        .write_all(original.as_bytes())
+                        .map_err(SourceError::Io)
+                } else {
+                    source_kind.write(&mut writer)
+                }
+                .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), err))?;
             }
         }
     }

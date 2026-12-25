@@ -609,6 +609,8 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     })?;
     let dry_run = bool_arg(args, "dry_run")?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
+    crate::skipped::forget();
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
         untranslated: true,

@@ -789,7 +789,7 @@ fn a_file_may_end_right_after_a_string() {
 #[test]
 fn large_files_are_read_once() {
     let many = |part: &str, times: usize| part.repeat(times);
-    _ = work::take();
+    _ = super::work::take();
     for (rel, text) in [
         ("a.xml", format!("<a>\n{}</a>\n", many("  \n", 50_000))),
         ("a.rb", many("out << foo\n", 50_000)),
@@ -816,7 +816,7 @@ fn large_files_are_read_once() {
             _ = literals.keeps_blank(&text, at);
         }
         _ = Spans::find(&text).opaque(&text, 0, 1);
-        let read = work::take();
+        let read = super::work::take();
         let start: String = text.chars().take(20).collect();
         assert!(
             read <= 20 * text.len(),

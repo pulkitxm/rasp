@@ -26,7 +26,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use regex::Regex;
 
 use crate::config::Tree;
@@ -384,6 +384,20 @@ pub(crate) fn refuse(path: &Path, bytes: &[u8]) -> Result<()> {
         ),
         None => Ok(()),
     }
+}
+
+pub(crate) fn refuse_now<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Result<()> {
+    for path in paths {
+        let path = path.as_ref();
+        match std::fs::read(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            read => refuse(
+                path,
+                &read.with_context(|| format!("cannot read {}", path.display()))?,
+            )?,
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn forgive() {
