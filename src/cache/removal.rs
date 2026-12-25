@@ -117,7 +117,8 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
 }
 
 pub(crate) fn contents(folder: &Path, kept: impl Fn(&Path) -> bool) -> anyhow::Result<bool> {
-    let entries = match std::fs::read_dir(folder) {
+    let listed = once_settled(|| std::fs::read_dir(folder)?.collect::<Result<Vec<_>>>());
+    let entries = match listed {
         Err(error)
             if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
                 || is_gone(folder)
@@ -125,9 +126,7 @@ pub(crate) fn contents(folder: &Path, kept: impl Fn(&Path) -> bool) -> anyhow::R
         {
             return Ok(false);
         }
-        entries => entries
-            .and_then(Iterator::collect::<Result<Vec<_>>>)
-            .with_context(|| format!("cannot read {}", folder.display()))?,
+        entries => entries.with_context(|| format!("cannot read {}", folder.display()))?,
     };
     let mut removed = false;
     let mut stuck = Vec::new();
@@ -225,6 +224,18 @@ fn until_gone(
     }
 }
 
+pub(crate) fn once_settled<T>(look: impl Fn() -> Result<T>) -> Result<T> {
+    for _ in ONCE..PATIENTLY {
+        match look() {
+            Err(error) if error.kind() != ErrorKind::NotFound && may_pass_soon(&error) => {
+                std::thread::sleep(PAUSE);
+            }
+            seen => return seen,
+        }
+    }
+    look()
+}
+
 fn is_gone(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == ErrorKind::NotFound)
 }
@@ -245,7 +256,34 @@ fn may_pass_soon(error: &Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ASIDE, ONCE, PATIENTLY, contents, file, finish, folder, until_gone};
+    use std::cell::Cell;
+    use std::io::{Error, ErrorKind};
+
+    use super::{ASIDE, ONCE, PATIENTLY, contents, file, finish, folder, once_settled, until_gone};
+
+    #[test]
+    fn a_look_waits_for_a_removal_that_is_under_way() {
+        let looks = |errors: usize, kind: ErrorKind| {
+            let looks = Cell::new(0);
+            let seen = once_settled(|| {
+                looks.set(looks.get() + 1);
+                if looks.get() > errors {
+                    Ok(())
+                } else {
+                    Err(Error::from(kind))
+                }
+            });
+            (looks.get(), seen.is_ok())
+        };
+        let waits = if cfg!(windows) { (4, true) } else { (1, false) };
+        assert_eq!(looks(3, ErrorKind::PermissionDenied), waits);
+        assert_eq!(looks(3, ErrorKind::DirectoryNotEmpty), (4, true));
+        assert_eq!(looks(3, ErrorKind::NotFound), (1, false));
+        assert_eq!(
+            looks(PATIENTLY, ErrorKind::DirectoryNotEmpty),
+            (PATIENTLY, false)
+        );
+    }
 
     #[test]
     fn what_others_removed_is_gone() {
