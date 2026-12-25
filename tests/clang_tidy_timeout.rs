@@ -37,6 +37,7 @@ fn lint(root: &Path, tidy: &Path, cache: &Path) -> serde_json::Value {
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
     serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
         panic!(
             "rasp lint printed invalid JSON ({error}): {}{}",

@@ -333,6 +333,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                         tool: "sqruff",
                         path,
                         reason: format!("{error:#}"),
+                        stopped: false,
                     });
                 }
                 linted
@@ -383,6 +384,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         tool: "sqruff",
         path: rel.to_owned(),
         reason: format!("it {reason}"),
+        stopped: false,
     }));
     let misfires = |rule: &str| {
         let chosen = chosen.as_ref();

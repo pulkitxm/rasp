@@ -12,13 +12,15 @@ mod options;
 mod parentheses;
 mod print;
 mod source_text;
+mod statements;
 mod utils;
 
-use oxc_allocator::Allocator;
+use oxc_allocator::{Allocator, ArenaVec};
 use oxc_ast::ast::*;
 use oxc_diagnostics::{LabeledSpan, OxcDiagnostic};
 use oxc_formatter_core::{
-    EmbeddedError, EmbeddedIr, FormatSession, Formatted, InputKind, Preformatted,
+    Document, EmbeddedError, EmbeddedIr, FormatContext as _, FormatElement, FormatOptions as _,
+    FormatSession, Formatted, InputKind, Preformatted, Printed,
 };
 use oxc_parser::{ParseOptions, ParserReturn};
 
@@ -35,6 +37,7 @@ pub use crate::embed_context::{
 pub use crate::formatter::JsFormatContext;
 pub use crate::ir_transform::options::*;
 pub use crate::options::*;
+pub use crate::statements::StatementCheck;
 #[cfg(feature = "detect_code_removal")]
 pub use detect_code_removal::detect_code_removal;
 // Types in the public API, re-exported so that callers do not need to depend on their crates
@@ -91,8 +94,26 @@ pub fn format_with_session<'a>(
     options: JsFormatOptions,
 ) -> FormatReturn<'a> {
     let (source_text, program) = parse(source);
-    let result = program.map(|program| format_program_with_session(session, program, options));
+    let result = program.and_then(|program| {
+        without_lost_comments(format_program_with_session(session, program, options))
+    });
     FormatReturn { source_text, result }
+}
+
+/// `formatted`, unless one of the comments did not print, or printed twice.
+///
+/// # Errors
+/// Names the first such comment. The caller must not use the output then.
+pub fn without_lost_comments<'a>(
+    formatted: Formatted<'a, JsFormatContext<'a>>,
+) -> Result<Formatted<'a, JsFormatContext<'a>>, OxcDiagnostic> {
+    match formatted.context().comments().first_lost() {
+        Some(comment) => {
+            Err(OxcDiagnostic::error("The file stays as it is, or it would lose the comment")
+                .with_label(comment))
+        }
+        None => Ok(formatted),
+    }
 }
 
 /// Parse `source_text` and build the IR for embedding into another formatter's document
@@ -127,8 +148,9 @@ pub fn format_to_ir<'a>(
     let allocator = session.allocator();
 
     // The code, and the host's text it ends in, if any
+    let code_text = source_text;
     let (source_text, host_suffix) = print::split_host_suffix(source_text, root)?;
-    let host_suffix = allocator.alloc_str(host_suffix);
+    let host_suffix: &str = allocator.alloc_str(host_suffix);
 
     // Fast path: a name, about half of a Vue template's values, prints as written with no parse (`FormatName`)
     if let Some(content) = print::FormatName::new(allocator, source_text, root, host_suffix) {
@@ -190,14 +212,58 @@ pub fn format_to_ir<'a>(
         oxc_formatter_core::Arguments::new(&[oxc_formatter_core::Argument::new(&content)]),
     );
 
+    if let Some(comment) = js_context.comments().comment_that_can_split_code() {
+        if js_context.host_text().is_some() {
+            // The printed markup is the host's and does not parse: the code with its mask tells the same
+            let masked = format_to_ir(
+                session,
+                code_text,
+                source_type,
+                js_context.options().clone(),
+                root,
+                // The host's children element prints its tags here, without which the copy would not parse
+                JsEmbeddedIn { jsx_markup: None, ..embedded_in },
+                None,
+            );
+            if let Err(EmbeddedError::Unformattable(error)) = masked
+                && StatementCheck::is_refusal(&error)
+            {
+                return Err(error.into());
+            }
+        } else {
+            let printed = print_copy(&ir, js_context.options(), allocator)?;
+            let printed = printed.strip_suffix(host_suffix).unwrap_or(&printed);
+            let code = format!("{prefix}{source_text}{suffix}");
+            let prefix_len = u32::try_from(prefix.len()).unwrap_or(0);
+            let comment = Span::new(
+                comment.start.saturating_sub(prefix_len),
+                comment.end.saturating_sub(prefix_len),
+            );
+            let (prefix, suffix) = print::printed_root_wrapper(root, printed);
+            StatementCheck::of_embedded(comment, &code, source_type)
+                .check(&format!("{prefix}{printed}{suffix}"))?;
+        }
+    }
     // Losing a comment is worse than leaving the code as written
-    if !js_context.comments().unprinted_comments().is_empty() {
+    if js_context.comments().first_lost().is_some() {
         return Err(OxcDiagnostic::error("Some comments in the code were not printed").into());
     }
     if js_context.host_text().is_some_and(formatter::HostText::lost) {
         return Err(OxcDiagnostic::error("The host's markup would be lost, or print masked").into());
     }
     Ok(EmbeddedIr { ir })
+}
+
+fn print_copy<'a>(
+    ir: &[FormatElement<'a>],
+    options: &JsFormatOptions,
+    allocator: &'a Allocator,
+) -> Result<String, OxcDiagnostic> {
+    let elements = ArenaVec::from_iter_in(ir.iter().cloned(), &allocator);
+    Document::new(elements, Vec::new())
+        .print(0, options.as_print_options())
+        .map(Printed::into_code)
+        .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
 
 /// Format an already-parsed program, special-purpose AST-in entry point.
