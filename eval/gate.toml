@@ -249,6 +249,14 @@ rule = "invisible-unicode"
 issue = 466
 
 [[known]]
+repo = "ComicSparks/jasmine"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+issue = 905
+reason = "False error of 0.1.6, which read a C++ header named .h as C and did not find the C++ standard library"
+
+[[known]]
 repo = "filp/whoops"
 class = "lost finding"
 command = "lint"
@@ -296,6 +304,14 @@ class = "lost finding"
 command = "spell"
 rule = "typos"
 issue = 486
+
+[[known]]
+repo = "google/snappy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+issue = 905
+reason = "False errors of 0.1.6, which read C++ headers named .h as C and did not find the C++ standard library"
 
 [[known]]
 repo = "iamkun/dayjs"
