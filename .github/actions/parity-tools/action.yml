@@ -229,6 +229,7 @@ runs:
         case "$asset" in *.zip) 7z x -y "go.$asset" > /dev/null ;; *) tar xzf "go.$asset" ;; esac
         echo "RASP_PARITY_GO=$dir/go/bin/go$exe" >> "$GITHUB_ENV"
         echo "RASP_PARITY_GOFMT=$dir/go/bin/gofmt$exe" >> "$GITHUB_ENV"
+        command -v go > /dev/null || echo "$dir/go/bin" >> "$GITHUB_PATH"
     - name: Install the Swift toolchain that SwiftLint loads SourceKit from on Windows
       if: runner.os == 'Windows'
       uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f

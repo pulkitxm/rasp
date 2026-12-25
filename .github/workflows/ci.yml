@@ -39,14 +39,13 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }})
-    needs: swift
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.event_name != 'pull_request' || needs.swift.outputs.changed == 'true') && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -255,21 +254,6 @@ jobs:
           sed 's/^/    /' "$RUNNER_TEMP/speed.txt" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
-  swift:
-    name: Find Swift changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      changed: ${{ steps.diff.outputs.changed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - id: diff
-        if: github.event_name == 'pull_request'
-        run: git diff --quiet HEAD^1 HEAD -- crates/rasp-swift src/tools/swift.rs tests/swift_parity.rs .github/actions/parity-tools || echo "changed=true" >> "$GITHUB_OUTPUT"
-
   versions:
     name: Versions match
     runs-on: ubuntu-latest
@@ -347,7 +331,7 @@ jobs:
 
   install-sh-macos:
     name: install.sh (macOS)
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
