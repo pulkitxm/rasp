@@ -1159,16 +1159,16 @@ fn a_library_with_many_errors_in_c_does_not_hide_the_errors_of_its_cpp_header() 
         return;
     };
     let dir = tempfile::tempdir().unwrap();
-    let library: String = (0..30)
+    let library: Vec<String> = (0..30)
         .map(|number| format!("class C{number} {{ public: int a; }};\n"))
         .collect();
-    let header: String = (0..22)
+    let header: Vec<String> = (0..22)
         .map(|number| format!("Missing{number} make{number}();\n"))
         .collect();
     let root = project_with_library(
         dir.path(),
-        &format!("#pragma once\n{library}"),
-        &format!("#include <library>\n{header}"),
+        &format!("#pragma once\n{}", library.concat()),
+        &format!("#include <library>\n{}", header.concat()),
     );
     let value = lint_json(&root, &tidy, false);
     let found = compile_errors(&value);
