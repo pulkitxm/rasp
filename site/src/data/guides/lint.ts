@@ -107,8 +107,8 @@ const guide: CommandGuide = {
               ["Dart", "`dart analyze`", "toolchain", "`dart/unused_import`"],
               [
                 "Ruby",
-                "RuboCop",
-                "toolchain",
+                "RuboCop 1.93.0",
+                "compiled in",
                 "`rubocop/Style/StringLiterals`",
               ],
             ],
@@ -323,7 +323,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, a tool that could not run on a file named on the command line, or a file left unchecked, or checked without a part of the rules, because a tool passed a [limit](/docs/configuration/#limits). A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code; only for buf, `dart analyze`, ShellCheck, actionlint, clang-tidy, Checkstyle and PMD the exit code is `1`. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a managed tool that could not be installed, an oxlint or RuboCop config that could not be loaded, a Ruby file that could not be checked with all of its [RuboCop setup](/docs/configuration/#ruby), a tool that could not run on a file named on the command line, or a file left unchecked, or checked without a part of the rules, because a tool passed a [limit](/docs/configuration/#limits). A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code; only for buf, `dart analyze`, ShellCheck, actionlint, clang-tidy, Checkstyle and PMD the exit code is `1`. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
               ],
             ],
           },
@@ -398,9 +398,9 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
+            "`[rules]` levels apply to the official tools, sqruff and RuboCop's cops only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
             "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
-            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
+            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
             "`dart analyze` runs per package, and a Dart file outside a folder with `pubspec.yaml` is analyzed on its own. Hidden files and folders of a package are left out, as `dart analyze` does, unless you name them. Problems in `pubspec.yaml` and `analysis_options.yaml` are reported too. An `analysis_options.yaml` that Dart cannot read is an error, because its rules do not apply. A Dart file that is not UTF-8 is named as unchecked, because Dart reports nothing for it. When one run goes past the time or memory of `[limits]`, rasp splits it into smaller runs, down to a single file, and names a file that still does not fit. After 8 runs in a row that do not fit it stops and names the packages and files that are left. A folder whose `analysis_options.yaml` turns on analyzer plugins is not split and has a run of its own, because Dart reports the findings of a plugin for only one folder per run; raise `timeout` or `memory` in `[limits]` when such a folder does not fit.",
             "A shell script whose data flow is too large for ShellCheck within `[limits]` is linted again without the data flow analysis. Its other findings are reported, and rasp names the script and the rules that were left out. When ShellCheck takes too much for a script inside a workflow, actionlint checks that workflow without it.",

@@ -223,6 +223,18 @@ todo-comments = "error"`}</code></pre>
       </tr>
       <tr>
         <td>
+          <a href="#ruby">
+            <code>[ruby]</code>
+          </a>
+        </td>
+        <td>table</td>
+        <td>
+          Whether Ruby files pass when rasp cannot follow all of their RuboCop
+          setup.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <a href="#rules">
             <code>[rules]</code>
           </a>
@@ -493,6 +505,31 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
 timeout = 300
 memory = 8192
 total_memory = 6144`}</code></pre>
+
+  <h2 id="ruby">ruby</h2>
+  <p>
+    rasp checks Ruby with the cops it has built in. Some setups need more: your
+    own cops, an extension such as rubocop-rails, a gem that{" "}
+    <code>inherit_gem</code> names and that is not installed, a{" "}
+    <code>.rubocop</code> file or <code>RUBOCOP_OPTS</code> with options such as{" "}
+    <code>--only</code>. A RuboCop on the <code>PATH</code> that fits does this
+    work. Without one, <code>rasp fmt</code> and <code>rasp lint</code> name
+    what they did not follow and where, leave those files as they are and end
+    with exit code <code>2</code>.
+  </p>
+  <dl>
+    <dt>
+      <code>allow_unfollowed_settings</code>
+    </dt>
+    <dd>
+      <code>true</code> accepts the gap: the files are checked and rewritten
+      with everything rasp can follow, a warning names the rest, and the exit
+      code does not change because of it. Files below a configuration that
+      inherits from a missing gem are left alone. Default <code>false</code>.
+    </dd>
+  </dl>
+  <pre><code>{`[ruby]
+allow_unfollowed_settings = true`}</code></pre>
 
   <h2 id="rules">rules</h2>
   <p>

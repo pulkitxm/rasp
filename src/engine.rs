@@ -529,7 +529,7 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
     is_pruned_dir(start, dir, false)
 }
 
-fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
+pub(crate) fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
     is_pruned_name(start, dir, vendored) || walk::is_virtualenv(dir)
 }
 
@@ -774,13 +774,13 @@ fn is_regular_file(file_type: std::fs::FileType) -> bool {
 }
 
 pub(crate) fn without_parents(path: &Path) -> PathBuf {
-    if !path.components().any(|part| part == Component::ParentDir) {
+    let parts: Vec<Component<'_>> = path.components().collect();
+    let Some(last) = parts.iter().rposition(|part| *part == Component::ParentDir) else {
         return path.to_path_buf();
-    }
-    if let (Some(dir), Some(name)) = (path.parent(), path.file_name())
-        && let Ok(dir) = dir.canonicalize()
-    {
-        return dir.join(name);
+    };
+    let (goes_up, below) = parts.split_at(last + 1);
+    if let Ok(dir) = goes_up.iter().collect::<PathBuf>().canonicalize() {
+        return dir.join(below.iter().collect::<PathBuf>());
     }
     let mut clean = PathBuf::new();
     for part in path.components() {

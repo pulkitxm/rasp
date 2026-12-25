@@ -93,6 +93,8 @@ const EXCLUDED_NAMES: &[&str] = &[
     "pdm.lock",
 ];
 
+const RUBY: Kind = Kind::External(crate::tools::Formatter::Rubocop);
+
 impl Kind {
     pub(crate) fn detect(rel: &str) -> Option<Self> {
         let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -630,7 +632,8 @@ pub(crate) fn format_file(
     text: &str,
     range: Option<Span>,
 ) -> Result<Option<String>> {
-    let Some(kind) = Kind::detect(rel) else {
+    let script = || crate::tools::ruby::is_script_text(path, text).then_some(RUBY);
+    let Some(kind) = Kind::detect(rel).or_else(script) else {
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
@@ -800,11 +803,22 @@ pub(crate) fn run(
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
+            let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
             Kind::detect(&rel)
+                .or_else(script)
                 .filter(|kind| kind.native())
                 .map(|kind| (path, rel, kind))
         })
         .collect();
+    if request.only.is_none() {
+        let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
+        crate::tools::ruby::note_skipped_links(
+            request.root,
+            &request.paths,
+            &checked,
+            request.tree,
+        )?;
+    }
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);

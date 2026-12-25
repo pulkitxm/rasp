@@ -125,6 +125,9 @@
     },
     "limits": {
       "$ref": "#/$defs/Limits"
+    },
+    "ruby": {
+      "$ref": "#/$defs/RubySettings"
     }
   },
   "title": "rasp.toml",
@@ -3236,6 +3239,16 @@
           "format": "uint64",
           "minimum": 0,
           "default": null
+        }
+      }
+    },
+    "RubySettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allow_unfollowed_settings": {
+          "type": "boolean",
+          "default": false
         }
       }
     }

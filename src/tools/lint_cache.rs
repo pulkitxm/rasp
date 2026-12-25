@@ -119,6 +119,7 @@ pub(crate) struct Linted {
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
     pub(crate) lost: Vec<super::FileFailure>,
+    pub(crate) refused: Vec<crate::fmt::discover::ConfigError>,
 }
 
 impl From<Vec<Found>> for Linted {

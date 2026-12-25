@@ -126,6 +126,13 @@ impl Key {
         Some(())
     }
 
+    pub(crate) fn mentions(&self, texts: &[&str]) -> bool {
+        self.candidates.iter().any(|path| {
+            std::fs::read_to_string(path)
+                .is_ok_and(|content| texts.iter().any(|text| content.contains(text)))
+        })
+    }
+
     pub(crate) fn follow_yaml(&mut self, keys: &[&str]) -> Option<()> {
         let mut queue: Vec<PathBuf> = self.candidates.iter().cloned().collect();
         while let Some(path) = queue.pop() {

@@ -52,6 +52,7 @@ const guide: CommandGuide = {
         "Client commands such as `\\connect` and template tags such as `{{ ref('a') }}` stay byte for byte in a SQL file, and the SQL around them is formatted. Such a file is formatted as a whole, up to 1 MiB.",
         "Terraform is compiled in too: `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files get the output of `terraform fmt` 1.17.3, checked on 16,355 files of 50 public repositories, without the Terraform binary. `.proto` files get the output of `buf format` 1.76.0, checked on 13,137 files of 56 public repositories, without buf.",
         "Go is compiled in too: `.go` files are formatted by a port of gofmt from Go 1.27.5 that gives the same bytes as gofmt, so no Go toolchain is needed.",
+        "Ruby is compiled in as well: Ruby files get the corrections of RuboCop's layout cops from a port of RuboCop 1.93.0, with the project's own `.rubocop.yml` or `.standard.yml`, so neither Ruby nor RuboCop is needed. When a Ruby setup needs more than rasp has built in and no RuboCop is installed, the files stay as they are, rasp names what it did not follow and `rasp fmt` ends with exit code 2; [`[ruby]`](/docs/configuration/#ruby) can accept the gap.",
         { h3: "Official tools" },
         "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig` or `rustfmt.toml`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
         {
@@ -85,12 +86,6 @@ const guide: CommandGuide = {
               ],
               ["Swift", "`.swift`", "swift-format", "toolchain"],
               ["Dart", "`.dart`", "dart format", "toolchain"],
-              [
-                "Ruby",
-                "`.rb`, `.rake`, `.gemspec`, `.jbuilder`, `Gemfile`, `Rakefile`, `Podfile` and the other names RuboCop reads, except `.spec`, `.schema` and `.arb`",
-                "RuboCop, layout cops only",
-                "toolchain",
-              ],
             ],
           },
         },
@@ -371,7 +366,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt, and the Terraform and Protocol Buffers formatters are rasp's own and are compared with the official binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go and Ruby files are formatted by ports of gofmt and RuboCop, and the Terraform and Protocol Buffers formatters are rasp's own and are compared with the official binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
         "C, C++, CUDA and Objective-C++ go through a Rust port of clang-format 23.1.8 compiled into rasp. It reads `.clang-format`, `_clang-format` and `.clang-format-ignore` and supports every predefined style and option. Its output is compared byte for byte with clang-format on files of well-known projects, listed in the [parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-cfamily/PARITY.md).",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {

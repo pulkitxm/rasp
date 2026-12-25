@@ -1,0 +1,9 @@
+AllCops:
+  DisabledByDefault: true
+  SuggestExtensions: false
+
+Lint/RedundantCopDisableDirective:
+  Enabled: true
+
+Metrics/AbcSize:
+  Enabled: true
