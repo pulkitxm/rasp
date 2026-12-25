@@ -2150,7 +2150,7 @@ mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything out
 
 ## Python: a file that ruff could not read again stays as written
 
-Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file as it is and names the star. A code block in Markdown still gets the layout of ruff.
+Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file or notebook as it is and names the star. A code block in Markdown still gets the layout of ruff.
 
 With the source:
 

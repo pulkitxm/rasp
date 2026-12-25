@@ -497,6 +497,16 @@ pub(crate) fn format_source(
                 if formatted.len() == unformatted.len() && formatted == unformatted {
                     continue;
                 }
+                if let Some(err) = broken_star(unformatted, formatted, PySourceType::Ipynb) {
+                    return Err(FormatCommandError::parse(
+                        ParseError {
+                            error: err.error,
+                            location: err.location.checked_add(*start).unwrap(),
+                        },
+                        path,
+                        source_kind,
+                    ));
+                }
 
                 // If this is the first newly-formatted cell, initialize the output.
                 let output = output

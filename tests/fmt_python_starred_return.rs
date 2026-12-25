@@ -66,3 +66,40 @@ fn a_file_that_the_layout_would_break_stays_as_written() {
         );
     }
 }
+
+#[test]
+fn a_notebook_that_the_layout_would_break_stays_as_written() {
+    let cell = |source: &str| {
+        serde_json::json!({
+            "cell_type": "code",
+            "execution_count": null,
+            "id": format!("cell-{}", source.len()),
+            "metadata": {},
+            "outputs": [],
+            "source": [source],
+        })
+    };
+    let star = format!("def f():\n    return*\"{}\"", "long ".repeat(25));
+    let text = serde_json::json!({
+        "cells": [cell("x  = 1"), cell(&star)],
+        "metadata": {"language_info": {"name": "python"}},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    })
+    .to_string();
+    let place = project(&[("star.ipynb", &text)]);
+    for _ in 0..2 {
+        let output = rasp(place.path(), &["fmt"]);
+        let said = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(said.contains("star.ipynb"), "{said}");
+        assert!(
+            said.contains("Starred expression cannot be used here"),
+            "{said}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(place.path().join("star.ipynb")).unwrap(),
+            text
+        );
+    }
+}
