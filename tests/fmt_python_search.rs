@@ -125,6 +125,25 @@ fn markdown_that_is_read_as_python_still_reports_its_errors() {
     assert!(stderr.contains("Failed to parse z.md"), "{stdout}{stderr}");
 }
 
+#[test]
+fn markdown_that_is_read_as_python_is_formatted_as_python_only() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let page = dir.path().join("z.md");
+    std::fs::write(&page, "*  a, b  = c\n").unwrap();
+    let args = ["--extension", "md:python", "z.md"];
+    let (code, stdout, stderr) = fmt(dir.path(), &["--check", args[0], args[1], args[2]]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("1 file would be reformatted"),
+        "{stdout}{stderr}"
+    );
+    for _ in 0..2 {
+        assert_eq!(fmt(dir.path(), &args).0, Some(0));
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), "*a, b = c\n");
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_folder_named_like_markdown_that_cannot_be_read_is_named() {

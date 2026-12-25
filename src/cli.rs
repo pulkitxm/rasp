@@ -3345,6 +3345,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         _ => None,
     };
+    let taken = match &found {
+        Some(Ok((_, found))) => found.markdown_named_as_python(),
+        _ => HashSet::new(),
+    };
     let ruff = if let Some(found) = found {
         let formatted = found.and_then(|(run, found)| match runs {
             Some(runs) => format_homes(
@@ -3362,6 +3366,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         let files = Files {
             selected: None,
             blocks,
+            taken,
         };
         let (code, selected) = format_web(&prepared, &flags, range, ruff.as_ref(), files)?;
         if let Some(((known, ruff), selected)) = known.zip(ruff).zip(selected) {
@@ -3374,6 +3379,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
 
 struct Files {
     selected: Option<Vec<PathBuf>>,
+    taken: HashSet<PathBuf>,
     blocks: python::Blocks,
 }
 
@@ -3714,7 +3720,8 @@ fn native_report(
     let selected = if let Some(selected) = files.selected {
         selected
     } else {
-        let selected = fmt::select(&request, &resolver)?;
+        let mut selected = fmt::select(&request, &resolver)?;
+        selected.retain(|path| !files.taken.contains(path));
         if prepared.memory.is_some() {
             *picked = Some(selected.clone());
         }

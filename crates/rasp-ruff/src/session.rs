@@ -50,12 +50,12 @@ impl Formatted {
 }
 
 pub struct DepthLimit {
-    exceeded: fn(&Path, &str) -> bool,
+    exceeded: fn(&str) -> bool,
     by: Mutex<Vec<PathBuf>>,
 }
 
 impl DepthLimit {
-    pub fn new(exceeded: fn(&Path, &str) -> bool) -> Self {
+    pub fn new(exceeded: fn(&str) -> bool) -> Self {
         Self {
             exceeded,
             by: Mutex::default(),
@@ -63,11 +63,11 @@ impl DepthLimit {
     }
 
     pub(crate) fn none() -> Self {
-        Self::new(|_, _| false)
+        Self::new(|_| false)
     }
 
     pub(crate) fn refuses(&self, path: &Path, text: &str) -> bool {
-        let refused = (self.exceeded)(path, text);
+        let refused = (self.exceeded)(text);
         if refused {
             self.by.lock().unwrap().push(path.to_path_buf());
         }

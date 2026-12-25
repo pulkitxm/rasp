@@ -135,6 +135,23 @@ fn a_script_with_such_a_name_is_reported_and_the_others_are_linted() {
 }
 
 #[test]
+fn a_terraform_file_with_such_a_name_is_linted() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let file = dir.path().join(name(b"n\xff", "tf"));
+    std::fs::write(file, "variable \"unused\" {}\n").unwrap();
+    for _ in 0..2 {
+        let lint = rasp(
+            dir.path(),
+            cache.path(),
+            &["lint", "--output-format", "concise"],
+        );
+        assert!(lint.contains("terraform_unused_declarations"), "{lint}");
+    }
+}
+
+#[test]
 fn a_file_named_on_the_command_line_is_the_only_one_linted() {
     let dir = project(b"n\xff");
     let cache = tempfile::tempdir().unwrap();

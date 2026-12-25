@@ -335,6 +335,35 @@ fn python_files_nested_too_deep_are_skipped_and_the_rest_formats() {
     assert_eq!(output.status.code(), Some(2), "{}", printed(&output));
 }
 
+#[cfg(feature = "python")]
+#[test]
+fn a_notebook_with_a_cell_that_is_too_deep_is_named_and_left_alone() {
+    let notebook = |code: &str| {
+        format!(
+            r#"{{"cells":[{{"cell_type":"code","execution_count":null,"id":"a","metadata":{{}},"outputs":[],"source":["{code}"]}}],"metadata":{{}},"nbformat":4,"nbformat_minor":5}}"#
+        )
+    };
+    let deep = notebook(&format!("x = {}", brackets(8_000)));
+    let (_dir, root) = project(&[
+        ("deep.ipynb", deep.clone()),
+        ("fine.ipynb", notebook("x=1")),
+        ("ok.py", "y=2\n".to_owned()),
+    ]);
+    for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--check"]] {
+        let output = rasp(&root, args);
+        let text = printed(&output);
+        assert_eq!(output.status.code(), Some(2), "{text}");
+        assert!(
+            text.contains(&format!("Failed to format deep.ipynb: {TOO_DEEP}")),
+            "{text}"
+        );
+    }
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("deep.ipynb"), deep);
+    assert!(read("fine.ipynb").contains("x = 1"));
+    assert_eq!(read("ok.py"), "y = 2\n");
+}
+
 #[test]
 fn cached_depth_checks_follow_edits() {
     let deep = format!("x = {}1{}\n", "[".repeat(15000), "]".repeat(15000));

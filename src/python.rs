@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{Read as _, Write};
 use std::ops::Range;
@@ -802,17 +802,12 @@ pub(crate) struct Formatted {
     pub(crate) repeatable: bool,
 }
 
-fn is_script(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext == "py" || ext == "pyi")
-}
-
 fn named_markdown(name: Option<&OsStr>) -> bool {
     name.is_some_and(|name| name.as_encoded_bytes().ends_with(b".md"))
 }
 
-fn exceeds_depth(path: &Path, text: &str) -> bool {
-    is_script(path) && depth::is_too_deep(text, depth::Syntax::Python, crate::nesting::fmt_levels())
+fn exceeds_depth(source: &str) -> bool {
+    depth::is_too_deep(source, depth::Syntax::Python, crate::nesting::fmt_levels())
 }
 
 fn set_up(args: &Args) -> Result<()> {
@@ -848,8 +843,12 @@ impl PythonFiles<'_> {
         self.files.reach()
     }
 
+    pub(crate) fn markdown_named_as_python(&self) -> HashSet<PathBuf> {
+        self.files.markdown_named_as_python()
+    }
+
     fn is_ruffs(&self) -> impl Fn(&Path) -> bool + use<> {
-        let named = self.files.markdown_named_as_python();
+        let named = self.markdown_named_as_python();
         move |path| !named_markdown(path.file_name()) || named.contains(path)
     }
 
