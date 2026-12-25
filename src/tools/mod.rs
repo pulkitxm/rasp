@@ -35,7 +35,9 @@ mod python_steps;
 #[cfg(not(feature = "python"))]
 #[path = "python_steps_lean.rs"]
 mod python_steps;
+pub(crate) mod rubocop;
 pub(crate) mod ruby;
+mod ruby_follow;
 pub(crate) mod rust;
 mod rust_modules;
 mod rust_scope;
@@ -62,6 +64,7 @@ use self::infra::note;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
 pub(crate) use self::proto::ProtobufLint;
+pub(crate) use self::ruby_follow::RubySettings;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
@@ -384,6 +387,12 @@ impl Fixed {
     pub(crate) fn note(&mut self, note: String) {
         self.notes.push(note);
     }
+
+    fn join(&mut self, other: Self) {
+        self.files += other.files;
+        self.failures.extend(other.failures);
+        self.notes.extend(other.notes);
+    }
 }
 
 impl From<Result<usize>> for Fixed {
@@ -398,7 +407,7 @@ impl From<Result<usize>> for Fixed {
 }
 
 pub(crate) fn is_encoded(tool: Formatter, text: &str) -> bool {
-    tool == Formatter::Rubocop && ruby::other_encoding(text.as_bytes()).is_some()
+    tool == Formatter::Rubocop && rubocop::other_encoding(text.as_bytes()).is_some()
 }
 
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
@@ -424,7 +433,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
-    if ruby::is_ruby(name) && ruby::available() {
+    if ruby::is_ruby(name) {
         return Some(Formatter::Rubocop);
     }
     if rust::is_rust(name) {
@@ -500,7 +509,7 @@ pub(crate) fn format(
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(text),
         Formatter::Mago => php::format(path, text),
-        Formatter::Rubocop => ruby::format(path, text),
+        Formatter::Rubocop => ruby::format(path, text, config.ruby),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
     }?;
@@ -599,7 +608,7 @@ pub(crate) fn format_all(
         Formatter::Mago => unsettled(php::format_all(files)?),
         Formatter::Ktlint => unsettled(kotlin::format_all(files)?),
         Formatter::GoogleJavaFormat => unsettled(java::format_all(files, &config.java)?),
-        Formatter::Rubocop => ruby::format_all(files),
+        Formatter::Rubocop => ruby::format_all(files, config.ruby),
         Formatter::Dart => unsettled(dart::format_all(files)),
         _ => files
             .iter()
@@ -682,7 +691,10 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if sql::is_sql(name) {
         return Some(Linter::Sqruff);
     }
-    (docker::is_dockerfile(name) && !crate::python::is_python(path)).then_some(Linter::Hadolint)
+    if docker::is_dockerfile(name) && !crate::python::is_python(path) {
+        return Some(Linter::Hadolint);
+    }
+    ruby::is_script(path).then_some(Linter::Rubocop)
 }
 
 fn named(config: &Config, key: &str) -> bool {
@@ -1008,6 +1020,21 @@ impl<'a> Lintable<'a> {
     }
 }
 
+fn inputs(
+    root: &Path,
+    (linter, settings): &Share,
+    config: &Config,
+    java_rules: Option<&checkstyle_config::Prepared>,
+) -> Option<tool_key::Key> {
+    if crate::cache::disabled() {
+        return None;
+    }
+    if *linter == Linter::Java {
+        return java_inputs::key(root, &config.lint.java, java_rules?);
+    }
+    Some(tool_key::Key::new(settings.clone()))
+}
+
 fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usize) -> Collected {
     let mut collected = Collected::default();
     let shares = selected(lintable, &mut collected);
@@ -1016,7 +1043,7 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
     let mut left_out: BTreeMap<&Share, Vec<Skipped>> = BTreeMap::new();
     let mut work = Vec::new();
     for (share, (home, files)) in &shares {
-        let (linter, settings) = share;
+        let linter = &share.0;
         let files = files.clone();
         let online =
             *linter == Linter::Lychee && (options.online || home.config.lint.links.online());
@@ -1025,15 +1052,9 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
         {
             drop(java_rules.insert(share, rules));
         }
-        let key = if options.fix || online || crate::cache::disabled() {
-            None
-        } else if *linter == Linter::Java {
-            java_rules
-                .get(share)
-                .and_then(|rules| java_inputs::key(root, &home.config.lint.java, rules))
-        } else {
-            Some(tool_key::Key::new(settings.clone()))
-        };
+        let key = (!options.fix && !online)
+            .then(|| inputs(root, share, &home.config, java_rules.get(share)))
+            .flatten();
         let mut ready = match key {
             Some(key) => lint_cache::prepare(root, *linter, files, key),
             None => lint_cache::Prepared::uncached(files),
@@ -1108,6 +1129,12 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
                         .unusable
                         .into_iter()
                         .map(|unusable| (linter, anyhow::Error::new(unusable))),
+                );
+                collected.failures.extend(
+                    linted
+                        .refused
+                        .into_iter()
+                        .map(|config| (linter, anyhow::Error::new(config))),
                 );
                 if let Some(error) = linted.unchecked {
                     collected.unchecked(linter, error, || lintable.way_out(linter, config, &files));
@@ -1186,7 +1213,10 @@ fn take_unusable(root: &Path, linter: Linter, files: &mut Vec<PathBuf>) -> Vec<S
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rustfmt::take_notes().into_iter().chain(infra::take_notes())
+    rustfmt::take_notes()
+        .into_iter()
+        .chain(ruby::take_notes())
+        .chain(infra::take_notes())
 }
 
 fn shown(root: &Path, dir: &Path) -> String {
@@ -1367,6 +1397,7 @@ fn lint_settings(
         Linter::Java => format!("{:?}", config.lint.java),
         Linter::Tflint => format!("{:?}", config.lint.terraform),
         Linter::Buf => format!("{:?}", config.lint.protobuf),
+        Linter::Rubocop => format!("{:?}", config.ruby),
         _ => String::new(),
     }
 }
@@ -1382,26 +1413,23 @@ fn run_linter(
     if linter == Linter::Lychee {
         return links::lint(root, files, &config.lint.links, options.online, track);
     }
-    let found = match linter {
-        Linter::Shellcheck => return shell::lint(root, files),
-        Linter::Hadolint => return docker::lint(root, files),
-        Linter::Govet => return Ok(golang::lint(root, files, options.online)),
-        Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
-        Linter::Swiftlint => return swift::lint(root, files),
-        Linter::Ktlint => return kotlin::lint(root, files),
-        Linter::Dart => return dart::lint(root, files),
-        Linter::Clippy => return rust::lint(root, files, options.online),
-        Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
-        Linter::Mago => return php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee | Linter::Actionlint | Linter::Java => Ok(Vec::new()),
-        Linter::ClangTidy => {
-            return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
-        }
+    match linter {
+        Linter::Shellcheck => shell::lint(root, files),
+        Linter::Hadolint => docker::lint(root, files),
+        Linter::Govet => Ok(golang::lint(root, files, options.online)),
+        Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
+        Linter::Swiftlint => swift::lint(root, files),
+        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Dart => dart::lint(root, files),
+        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Buf => proto::lint(root, files, &config.lint.protobuf),
+        Linter::Mago => php::lint(root, files),
+        Linter::Rubocop => ruby::lint(root, files, config.ruby),
+        Linter::Lychee | Linter::Actionlint | Linter::Java => Ok(Vec::new().into()),
+        Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => return sql::lint(root, files),
-    }?;
-    Ok(found.into())
+        Linter::Sqruff => sql::lint(root, files),
+    }
 }
 
 fn linter_tools(
@@ -1505,6 +1533,7 @@ fn run_fixers(
     root: &Path,
     by_linter: &BTreeMap<Linter, Vec<PathBuf>>,
     online: bool,
+    lenient_ruby: &BTreeSet<PathBuf>,
     unfixed: &mut Vec<EngineFailure>,
 ) -> (usize, Vec<String>) {
     let fixers: &[(Linter, Fixer<'_>)] = &[
@@ -1521,7 +1550,22 @@ fn run_fixers(
             dart_fix::fix(root, &code)
         }),
         (Linter::Mago, &php::fix),
-        (Linter::Rubocop, &ruby::fix),
+        (Linter::Rubocop, &|root, files| {
+            let (lenient, strict): (Vec<_>, Vec<_>) = files
+                .iter()
+                .cloned()
+                .partition(|file| lenient_ruby.contains(file));
+            let mut fixed = Fixed::default();
+            for (files, allow_unfollowed_settings) in [(strict, false), (lenient, true)] {
+                if !files.is_empty() {
+                    let settings = RubySettings {
+                        allow_unfollowed_settings,
+                    };
+                    fixed.join(ruby::fix(root, &files, settings));
+                }
+            }
+            fixed
+        }),
     ];
     let mut fixed = 0;
     let mut notes = Vec::new();
@@ -1651,6 +1695,19 @@ impl Levels<'_> {
     }
 }
 
+fn lenient_ruby(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<BTreeSet<PathBuf>> {
+    let mut lenient = BTreeSet::new();
+    for path in files {
+        if linter(path) == Some(Linter::Rubocop) {
+            let home = tree.home(path.parent().unwrap_or(root))?;
+            if home.config.ruby.allow_unfollowed_settings {
+                _ = lenient.insert(path.clone());
+            }
+        }
+    }
+    Ok(lenient)
+}
+
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -1675,8 +1732,14 @@ pub(crate) fn lint(
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
     if fix {
-        (outcome.files_fixed, warnings) =
-            run_fixers(root, &by_linter, options.online, &mut unfixed);
+        let lenient_ruby = lenient_ruby(root, tree, files)?;
+        (outcome.files_fixed, warnings) = run_fixers(
+            root,
+            &by_linter,
+            options.online,
+            &lenient_ruby,
+            &mut unfixed,
+        );
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -1750,6 +1813,7 @@ pub(crate) fn lint(
         crate::skipped::tell_that_it_waits();
     }
     warnings.extend(unchecked);
+    warnings.extend(ruby::take_notes());
     warnings.extend(cfamily::missing_headers(
         root,
         |path| levels.home(path).ok().map(|(_, home)| home),
@@ -1834,7 +1898,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "cargo clippy from your Rust toolchain"),
-    ("ruby", "your RuboCop"),
+    ("ruby", "RuboCop's cops, compiled into rasp"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
     (

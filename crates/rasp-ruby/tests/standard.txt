@@ -1,0 +1,84 @@
+@@ Standard/BlockSingleLineBraces
+items.each do |item| item / 5 end
+items.each { |item| item / 5 }
+items.each do |item|
+  item
+end
+foo items.map do |x| x end
+foo(items.map do |x| x end)
+foo a: items.map do |x| x end
+foo({a: items.map do |x| x end})
+foo.bar items.map do |x| x end.first
+foo = items.map do |x| x end
+foo + items.map do |x| x end
+foo.a = items.map do |x| x end
+super items.map do |x| x end
+foo&.bar items.map do |x| x end
+foo 1 do |x| x end
+foo(1) do |x| x end
+super 1 do |x| x end
+super do |x| x end
+foo do _1 end
+foo do it end
+foo do end
+foo do
+end
+foo do|x| x end
+foo do;x end
+-> do 1 end
+->(a) do a end
+lambda do |x| x end
+
+== offenses
+1:11 Prefer `{...}` over `do...end` for single-line blocks.
+6:14 Prefer `{...}` over `do...end` for single-line blocks.
+7:14 Prefer `{...}` over `do...end` for single-line blocks.
+8:17 Prefer `{...}` over `do...end` for single-line blocks.
+9:18 Prefer `{...}` over `do...end` for single-line blocks.
+10:18 Prefer `{...}` over `do...end` for single-line blocks.
+11:16 Prefer `{...}` over `do...end` for single-line blocks.
+12:16 Prefer `{...}` over `do...end` for single-line blocks.
+13:18 Prefer `{...}` over `do...end` for single-line blocks.
+14:16 Prefer `{...}` over `do...end` for single-line blocks.
+15:19 Prefer `{...}` over `do...end` for single-line blocks.
+16:6 Prefer `{...}` over `do...end` for single-line blocks.
+17:7 Prefer `{...}` over `do...end` for single-line blocks.
+18:8 Prefer `{...}` over `do...end` for single-line blocks.
+19:6 Prefer `{...}` over `do...end` for single-line blocks.
+21:4 Prefer `{...}` over `do...end` for single-line blocks.
+22:4 Prefer `{...}` over `do...end` for single-line blocks.
+25:4 Prefer `{...}` over `do...end` for single-line blocks.
+26:4 Prefer `{...}` over `do...end` for single-line blocks.
+27:3 Prefer `{...}` over `do...end` for single-line blocks.
+28:6 Prefer `{...}` over `do...end` for single-line blocks.
+29:7 Prefer `{...}` over `do...end` for single-line blocks.
+== corrected
+items.each { |item| item / 5 }
+items.each { |item| item / 5 }
+items.each do |item|
+  item
+end
+foo items.map do |x| x end
+foo(items.map { |x| x })
+foo a: items.map do |x| x end
+foo({a: items.map { |x| x }})
+foo.bar items.map do |x| x end.first
+foo = items.map { |x| x }
+foo + items.map { |x| x }
+foo.a = items.map { |x| x }
+super items.map do |x| x end
+foo&.bar items.map do |x| x end
+foo 1 do |x| x end
+foo(1) { |x| x }
+super 1 do |x| x end
+super { |x| x }
+foo do _1 end
+foo { it }
+foo { }
+foo do
+end
+foo { |x| x }
+foo { ;x }
+-> { 1 }
+->(a) { a }
+lambda { |x| x }

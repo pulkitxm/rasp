@@ -158,6 +158,143 @@ paths = ["crates/rasp-cfamily"]
 files = ["crates/rasp-cfamily/LICENSE-REGEX"]
 
 [[component]]
+name = "RuboCop"
+url = "https://github.com/rubocop/rubocop"
+version = "1.93.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-rubocop"]
+
+[[component]]
+name = "RuboCop AST"
+url = "https://github.com/rubocop/rubocop-ast"
+version = "1.54.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-rubocop-ast"]
+
+[[component]]
+name = "RuboCop Performance"
+url = "https://github.com/rubocop/rubocop-performance"
+version = "1.27.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-rubocop-performance"]
+
+[[component]]
+name = "RuboCop Rails"
+url = "https://github.com/rubocop/rubocop-rails"
+version = "2.38.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-rubocop-rails"]
+
+[[component]]
+name = "RuboCop RSpec"
+url = "https://github.com/rubocop/rubocop-rspec"
+version = "3.11.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-rubocop-rspec"]
+
+[[component]]
+name = "RuboCop Markdown"
+url = "https://github.com/rubocop/rubocop-md"
+version = "3.0.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-rubocop-md"]
+
+[[component]]
+name = "RuboCop Sorbet"
+url = "https://github.com/Shopify/rubocop-sorbet"
+version = "0.17.2"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-rubocop-sorbet"]
+
+[[component]]
+name = "rubocop-rails-omakase"
+url = "https://github.com/rails/rubocop-rails-omakase"
+version = "1.1.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-rubocop-rails-omakase"]
+
+[[component]]
+name = "standard"
+url = "https://github.com/standardrb/standard"
+version = "1.57.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-standard"]
+
+[[component]]
+name = "standard-custom"
+url = "https://github.com/standardrb/standard-custom"
+version = "1.0.2"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-standard-custom"]
+
+[[component]]
+name = "standard-performance"
+url = "https://github.com/standardrb/standard-performance"
+version = "1.9.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-standard-performance"]
+
+[[component]]
+name = "parser"
+url = "https://github.com/whitequark/parser"
+version = "3.3.14.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-parser"]
+
+[[component]]
+name = "Prism"
+url = "https://github.com/ruby/prism"
+version = "2.3.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-prism"]
+
+[[component]]
+name = "did_you_mean"
+url = "https://github.com/ruby/did_you_mean"
+version = "1.6.3"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-did_you_mean"]
+
+[[component]]
+name = "regexp_parser"
+url = "https://github.com/ammar/regexp_parser"
+version = "2.13.4"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-regexp_parser"]
+
+[[component]]
+name = "unicode-display_width"
+url = "https://github.com/janlelis/unicode-display_width"
+version = "3.3.0"
+license = "MIT"
+paths = ["crates/rasp-ruby"]
+files = ["crates/rasp-ruby/LICENSE-unicode-display_width"]
+
+[[component]]
+name = "lib-ruby-parser"
+url = "https://github.com/lib-ruby-parser/lib-ruby-parser"
+version = "4.0.6"
+license = "MIT"
+paths = ["crates/rasp-ruby-parser"]
+files = ["crates/rasp-ruby-parser/LICENSE"]
+stands_for = ["lib-ruby-parser-ast"]
+
+[[component]]
 name = "rustfmt and the lexer, parser and syntax tree of rustc"
 url = "https://github.com/rust-lang/rust"
 version = "1.100.1"
@@ -529,7 +666,9 @@ files = ["packaging/licenses/sqruff.txt"]
 [[component]]
 name = "typos"
 url = "https://github.com/crate-ci/typos"
+version = "v1.53.0"
 license = "MIT"
+paths = ["src/spell"]
 stands_for = [
   "dictgen",
   "typos",
