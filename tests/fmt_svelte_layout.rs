@@ -1104,6 +1104,7 @@ fn many_comments_or_tags_in_strings_do_not_slow_a_page_down() {
     let path = project.path().join("a.svelte");
     std::fs::write(&path, &page).unwrap();
     let output = work::output(
+        20,
         Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "--no-cache", "a.svelte"])
             .current_dir(project.path()),

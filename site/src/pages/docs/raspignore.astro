@@ -181,8 +181,8 @@ openapi.json`}</code></pre>
   <pre data-lang="text"><code>warning: skipped assets/bundle.js: 212 MiB is over the 10 MiB limit
 rasp: cannot read secrets: permission denied; make the folder readable, or add it to .gitignore</code></pre>
   <p>
-    Rust is stricter: a <code>.rs</code> file over the limit makes{" "}
-    <code>rasp fmt --check</code> fail, until you leave it out here.
+    <code>rasp fmt --check</code> also fails for a file over the limit that it
+    would have formatted, until you leave it out here.
   </p>
   <p>
     A file you name on the command line, as in{" "}

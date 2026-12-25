@@ -1500,11 +1500,10 @@ const NAMED_AT_ONCE: usize = 3;
 fn tell_unlintable(setup: &Setup) -> Result<()> {
     let unlintable: BTreeSet<PathBuf> = named(&setup.extras.rest, &setup.cwd)
         .into_iter()
+        .filter(|path| !python::is_python(path) && !oxlint::is_lintable(path))
         .filter(|path| path.is_file() && !engine::is_stream(path))
         .filter(|path| {
             tools::linter(path).is_none()
-                && !oxlint::is_lintable(path)
-                && !python::is_python(path)
                 && !python::is_named(path, python::Mode::Check)
                 && matches!(python_script(path), Ok(false))
         })
@@ -1633,7 +1632,7 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
             continue;
         }
         let target = cwd.join(text);
-        targets.push(if is_plain(text) {
+        targets.push(if !cfg!(windows) && engine::is_plain(Path::new(text)) {
             target
         } else {
             target.components().collect()
@@ -1643,15 +1642,6 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
         targets.push(cwd.to_path_buf());
     }
     targets
-}
-
-fn is_plain(path: &str) -> bool {
-    !cfg!(windows)
-        && path
-            .strip_prefix('/')
-            .unwrap_or(path)
-            .split('/')
-            .all(|part| !matches!(part, "" | "."))
 }
 
 fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
@@ -1704,6 +1694,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let survey = setup.survey(&targets);
     let found = survey.files_within_reach().map(Path::to_path_buf);
     let mut installed = BTreeSet::new();
+    let (mut last_parent, mut install) = (PathBuf::new(), None);
     let mut last_folder = crate::left_out::LastFolder::default();
     let mut folders = homes::Folders::below(&setup.root);
     let mut nested = python::may_list_ignored(&setup.cwd, &setup.home.config, &setup.extras.rest)
@@ -1718,14 +1709,22 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
             || folders.hold_a_config_above(&path)
             || walks && path.is_symlink();
-        if let Some(folder) = path
-            .ancestors()
-            .skip(1)
-            .take_while(|dir| !starts.contains(dir))
-            .filter(|dir| engine::is_installed(dir))
-            .last()
-        {
-            _ = installed.insert(folder.to_path_buf());
+        let parent = path.parent().unwrap_or_else(|| Path::new(""));
+        if parent.as_os_str() != last_parent.as_os_str() {
+            parent.clone_into(&mut last_parent);
+            install = if parent.ancestors().any(engine::is_installed) {
+                parent
+                    .ancestors()
+                    .take_while(|dir| !starts.contains(dir))
+                    .filter(|dir| engine::is_installed(dir))
+                    .last()
+                    .map(Path::to_path_buf)
+            } else {
+                None
+            };
+        }
+        if let Some(folder) = &install {
+            _ = installed.insert(folder.clone());
             continue;
         }
         let linted = tools::linter(&path).is_some();
