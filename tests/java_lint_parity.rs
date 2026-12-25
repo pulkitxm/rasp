@@ -1334,7 +1334,11 @@ fn findings_with_their_own_id_or_a_message_of_several_lines_are_kept() {
     let block = "\"\"\"\r\n      a\tb \u{1f600}\r\n      c\"\"\"";
     let text =
         format!("class Own {{ ; // TODO\r\n  String a = {block};\r\n  String b = {block};\r\n}}");
-    write(&root, &[("checkstyle.xml", OWN_WORDS), (rel, &text)]);
+    let config = OWN_WORDS.replace(
+        "<module name=\"TreeWalker\">",
+        &format!("<module name=\"TreeWalker\">{OFFICIAL_ONLY}"),
+    );
+    write(&root, &[("checkstyle.xml", &config), (rel, &text)]);
     let output = Command::new(&java)
         .arg("-jar")
         .arg(&jar)

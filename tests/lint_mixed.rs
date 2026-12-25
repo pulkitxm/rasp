@@ -160,7 +160,7 @@ fn java_files_are_checked_without_java() {
             && stderr.contains("Broken.java:2:7: expected a name"),
         "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
 }
 
 #[test]
