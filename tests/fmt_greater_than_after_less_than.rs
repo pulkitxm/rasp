@@ -149,6 +149,34 @@ fn a_comparison_in_front_of_a_greater_than_sign_and_a_parenthesis_keeps_its_pare
             "f((a < b), [c < d], e > (g || h));",
             "f((a < b), [c < d], e > (g || h));",
         ),
+        (
+            "import((a < b), c > (d || e));",
+            "import((a < b), c > (d || e));",
+        ),
+        (
+            "f((a < b), a<b>, d > (e || g));",
+            "f((a < b), a<b>, d > (e || g));",
+        ),
+        (
+            "x = [(a < b), c | d, e > (g || h)];",
+            "x = [(a < b), c | d, e > (g || h)];",
+        ),
+        (
+            "f((a < b), c > (d || e).g++);",
+            "f((a < b), c > (d || e).g++);",
+        ),
+        (
+            "f((a < b), c > (d as any)++);",
+            "f((a < b), c > (d as any)++);",
+        ),
+        (
+            "f((a < typeof this.b), c > (d || e));",
+            "f((a < typeof this.b), c > (d || e));",
+        ),
+        (
+            "for (x = (a < b), c > (d || e); ;) {}",
+            "for (x = (a < b), c > (d || e); ;) {}",
+        ),
     ] {
         for name in ["list.ts", "list.tsx"] {
             let formatted = format(name, source);
@@ -172,6 +200,8 @@ fn a_comparison_in_a_list_without_type_arguments_loses_its_parentheses() {
         "f((a++ < b), c > (d || e));",
         "f(c > (d || e), (a < b));",
         "f((a < b));",
+        "f((a < b[i + 1]), c > (d || e));",
+        "f((a < `${b + 1}`), c > (d || e));",
         "f([a < b], c > (d || e));",
         "f({ a: a < b, c: c > (d || e) });",
         "x = [(a < b), c(), d > (e || g)];",
@@ -187,4 +217,24 @@ fn a_shift_behind_two_less_than_signs_ends_no_line() {
     let formatted = format("chain.ts", &format!("x = a < b < c >> {other};"));
     assert!(formatted.contains(&format!("c >> {other};")), "{formatted}");
     assert_eq!(format("chain.ts", &formatted), formatted);
+}
+
+#[test]
+fn a_comparison_behind_yield_keeps_its_parentheses() {
+    let formatted = format(
+        "yield.ts",
+        "function* g() { f(yield (a < b), c > (d || e)); }",
+    );
+    assert_eq!(
+        formatted,
+        "function* g() {\n  f(yield (a < b), c > (d || e));\n}\n"
+    );
+    assert_eq!(format("yield.ts", &formatted), formatted);
+}
+
+#[test]
+fn a_long_chain_between_two_comparisons_does_not_overflow_the_stack() {
+    let chain = vec!["x"; 200_000].join(" | ");
+    let formatted = format("chain.ts", &format!("f(a < b, {chain}, c > d);"));
+    assert!(formatted.ends_with("  c > d,\n);\n"));
 }
