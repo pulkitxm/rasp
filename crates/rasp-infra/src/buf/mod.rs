@@ -141,11 +141,7 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     attempt(files, &workspace, &slots, notices, None).map(|attempt| attempt.report)
 }
 
-pub fn lint_guessing(
-    files: &impl Files,
-    input: &str,
-    guess: &Guess<'_>,
-) -> Result<Report, String> {
+pub fn lint_guessing(files: &impl Files, input: &str, guess: &Guess<'_>) -> Result<Report, String> {
     let input = path::normalize(input)?;
     let mut workspace = Workspace::find(files, &input)?;
     let notices = std::mem::take(&mut workspace.notices);
@@ -164,7 +160,13 @@ fn attempt(
     let unknown = config_notices(workspace, &mut notices, &mut plugins);
     notices.append(&mut found_notices);
     let extra = Extra::default();
-    let mut loader = Loader::new(files, workspace, slots, &extra, guess.map(|(guess, _)| guess));
+    let mut loader = Loader::new(
+        files,
+        workspace,
+        slots,
+        &extra,
+        guess.map(|(guess, _)| guess),
+    );
     loader.all(slots)?;
     let Loader {
         known,

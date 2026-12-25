@@ -14,8 +14,8 @@ use super::load::Slot;
 use super::names::scope_of;
 use super::path::{base, clean, parent};
 use super::unit::{Unit, integer_of};
-use super::workspace::is_searched;
 use super::verify::{Numbers, declared_twice, fields, is_set, verify};
+use super::workspace::is_searched;
 use crate::limit;
 use crate::proto::check;
 

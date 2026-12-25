@@ -93,12 +93,14 @@ impl Attempt {
             let Some(candidate) = self.borrowed.get(edge) else {
                 continue;
             };
-            refused.entry(edge.clone()).or_insert_with(|| Reason::Misfit {
-                candidate: candidate.clone(),
-                path: path.clone(),
-                line: range.start_line,
-                message: message.clone(),
-            });
+            refused
+                .entry(edge.clone())
+                .or_insert_with(|| Reason::Misfit {
+                    candidate: candidate.clone(),
+                    path: path.clone(),
+                    line: range.start_line,
+                    message: message.clone(),
+                });
         }
         refused.len() > before
     }
