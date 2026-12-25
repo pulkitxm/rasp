@@ -55,7 +55,14 @@ Not done, and the same on main:
 - `hostile_trees` has one test that fails when it runs as root, because root can
   read every file.
 
+- A cop that crashes in RuboCop is not named when RuboCop itself goes on, and a
+  `.rubocop.yml` that is broken for every Ruby file is a warning, as the docs say
+  for a tool that cannot run.
+
 Not done, and new:
+
+- When RuboCop stops at a broken `.rubocop.yml`, the files that it excludes are
+  named too, because it did not say which they are.
 
 - A `<pre>` or `<textarea>` that only a comment names holds the blanks after it, so
   they are reported and not removed.

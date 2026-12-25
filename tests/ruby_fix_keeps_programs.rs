@@ -399,3 +399,63 @@ fn a_file_that_rubocop_did_not_reach_is_not_shown_as_clean() {
     assert!(shown.contains("rubocop could not lint sub/a.rb"), "{shown}");
     assert!(shown.contains(".rubocop.yml"), "{shown}");
 }
+
+#[test]
+fn a_project_with_a_broken_config_does_not_hide_the_findings_of_another() {
+    let Some(rubocop) = rubocop() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for (name, config) in [
+        ("one", "Style/X: [\n"),
+        ("two", "Style:\n  Enabled: true\n"),
+    ] {
+        let project = dir.path().join(name);
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("Gemfile"), "").unwrap();
+        std::fs::write(project.join(".rubocop.yml"), config).unwrap();
+        std::fs::write(project.join("a.rb"), "x  = 1\nputs x\n").unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .current_dir(dir.path())
+        .env("RASP_RUBOCOP", &rubocop)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("BUNDLE_GEMFILE")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("Unnecessary spacing detected"), "{shown}");
+    assert!(shown.contains("rubocop could not lint one/a.rb"), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rubocop_that_fails_after_the_last_file_is_reported() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("rubocop");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\nfor a in \"$@\"; do\n  case $a in\n    --out=*) printf '{\"files\":[{\"path\":\"a.rb\",\"offenses\":[]}]}' > \"${a#--out=}\" ;;\n  esac\ndone\necho 'it broke' >&2\nexit 2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    std::fs::write(project.join("a.rb"), "puts 'a'\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .current_dir(&project)
+        .env("RASP_RUBOCOP", &fake)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("could not lint a.rb"), "{shown}");
+    assert!(shown.contains("it broke"), "{shown}");
+}

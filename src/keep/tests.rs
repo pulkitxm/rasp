@@ -227,6 +227,13 @@ const VALUES: &[(&str, &str)] = &[
     ("a.cs", "var a = @$\"\n{f(@\"y  \n\")}\";\n"),
     ("a.tf", "a = \"${b(\"}\", <<EOT\nx  \nEOT\n)}\"\n"),
     ("a.cs", "var a = $@\"{d[\"q\"]}x  \n\";\n"),
+    (
+        "a.cs",
+        "var s = \"$\"; var a = $\"{f(\"k\", @\"y  \n\")}\";\n",
+    ),
+    ("a.cs", "var a = @$\"\"\"{f(\"x\", @\"y  \n\")}\"\" \";\n"),
+    ("a.cs", "var a = $\"{f($\"{g(@\"y  \n\")}\")}\";\n"),
+    ("a.jsx", "const a = <A title=/* a*b */\"x  \ny\" />;\n"),
     ("a.svelte", "<p>{a > `x {  \n b`}</p>\n"),
     (
         "a.vue",
@@ -351,6 +358,11 @@ fn harmless() -> Vec<(&'static str, String)> {
             "var a = $\"{b[\"c\"]}\" + @\"d\";  \nvar e = $@\"{{\";\n".to_owned(),
         ),
         (
+            "a.cs",
+            "// it's $\"{\nvar a = $\"{string.Join(\", \", b.Select(c => $\"'{c}'\"))}\";  \n"
+                .to_owned(),
+        ),
+        (
             "a.swift",
             "let a = \"\"\"\n\\(b.joined(separator: \"(\"))\n\"\"\"\nlet b = 1  \n".to_owned(),
         ),
@@ -462,7 +474,7 @@ fn a_script_with_deep_code_is_read_without_a_crash() {
 #[test]
 fn many_open_marks_in_a_page_are_read_once() {
     let work = |rel: &str, mark: &str, count: usize| {
-        let text = mark.repeat(count);
+        let text = format!("a = $\"{{{}", mark.repeat(count));
         _ = super::work::take();
         drop(Literals::find(rel, &text));
         super::work::take()
@@ -486,6 +498,13 @@ fn many_open_marks_in_a_page_are_read_once() {
         "<textarea ",
         "$\"{",
         "=\"\n",
+        "\\\"",
+        "<textarea {</textarea>",
+        "=/*",
+        "=//",
+        "//=\n",
+        "$@\"{",
+        "\"\"\"",
     ] {
         for rel in [
             "a.vue", "a.html", "a.erb", "a.svelte", "a.twig", "a.tf", "a.kt", "a.js", "a.cs",

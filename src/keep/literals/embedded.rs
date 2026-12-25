@@ -185,6 +185,8 @@ fn is_code(name: &str) -> bool {
 }
 
 const LONGEST_TAG: usize = 500;
+const DEEPEST_TEXT: usize = 20;
+const MOST_COMMENTS: usize = 100;
 
 struct Marks<'a> {
     text: &'a str,
@@ -288,26 +290,65 @@ pub(super) fn attributes(text: &str) -> Vec<Range<usize>> {
 }
 
 pub(super) fn open_values(text: &str) -> Vec<Range<usize>> {
-    static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(
-            r#"=(?:\s|/\*[^*]*\*/|//[^\n]*\n)*(?:(?P<double>"[^"\n]*\n)|(?P<single>'[^'\n]*\n))"#,
-        )
-        .ok()
-    });
-    let values = OPEN.iter().flat_map(|open| open.captures_iter(text));
-    values
-        .filter_map(|value| {
-            let double = value.name("double").map(|value| (value, b'"'));
-            let (start, quote) =
-                double.or_else(|| value.name("single").map(|value| (value, b'\'')))?;
-            let rest = text.as_bytes().get(start.end()..)?;
-            let end = memchr::memchr(quote, rest).unwrap_or(rest.len());
-            Some(start.start()..start.end() + end)
-        })
-        .collect()
+    let bytes = text.as_bytes();
+    let mut lines = Next::new(bytes, b"\n");
+    let mut comments = Next::new(bytes, b"*/");
+    let mut found = Vec::new();
+    for equals in memchr::memchr_iter(b'=', bytes) {
+        let mut at = equals + 1;
+        for _ in 0..MOST_COMMENTS {
+            let rest = bytes.get(at..).unwrap_or(&[]);
+            at += rest.len() - rest.trim_ascii_start().len();
+            at = match bytes.get(at..at + 2) {
+                Some(b"/*") => comments.after(at + 2),
+                Some(b"//") => lines.after(at + 2),
+                _ => break,
+            };
+        }
+        let Some(&quote @ (b'"' | b'\'')) = bytes.get(at) else {
+            continue;
+        };
+        let rest = bytes.get(at + 1..).unwrap_or(&[]);
+        let end = memchr::memchr(quote, rest).map_or(bytes.len(), |end| at + 1 + end);
+        if lines.after(at + 1) <= end {
+            found.push(at..end);
+        }
+    }
+    found
 }
 
-pub(super) fn end_of_tag(text: &str) -> Option<usize> {
+struct Next<'a> {
+    bytes: &'a [u8],
+    mark: &'static [u8],
+    from: usize,
+    end: usize,
+}
+
+impl<'a> Next<'a> {
+    const fn new(bytes: &'a [u8], mark: &'static [u8]) -> Self {
+        Self {
+            bytes,
+            mark,
+            from: 0,
+            end: 0,
+        }
+    }
+
+    fn after(&mut self, at: usize) -> usize {
+        let is_known = self.from <= at && at + self.mark.len() <= self.end;
+        if !is_known {
+            let rest = self.bytes.get(at..).unwrap_or(&[]);
+            let found = memchr::memmem::find(rest, self.mark);
+            self.from = at;
+            self.end = found.map_or(self.bytes.len() + self.mark.len(), |found| {
+                at + found + self.mark.len()
+            });
+        }
+        self.end
+    }
+}
+
+pub(super) fn end_of_tag(text: &str, left: &mut usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut depth = 0_usize;
     let mut at = 0;
@@ -319,10 +360,13 @@ pub(super) fn end_of_tag(text: &str) -> Option<usize> {
             b'{' => depth += 1,
             b'}' => depth = depth.saturating_sub(1),
             b'"' | b'\'' => {
-                at += 1 + memchr::memchr(byte, bytes.get(at + 1..)?)?;
+                let string = 1 + memchr::memchr(byte, bytes.get(at + 1..)?)?;
+                *left = left.checked_sub(string)?;
+                at += string;
             }
             _ => {}
         }
+        *left = left.checked_sub(1)?;
         at += 1;
     }
     None
@@ -508,6 +552,7 @@ pub(super) fn opens_code(lang: Lang, ext: &str, before: &str, string: &str) -> b
 fn end_of_code(text: &str, close: u8) -> Option<usize> {
     let bytes = text.as_bytes();
     let open = if close == b')' { b'(' } else { b'{' };
+    let mut strings = Strings::default();
     let mut depth = 0_usize;
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
@@ -521,7 +566,7 @@ fn end_of_code(text: &str, close: u8) -> Option<usize> {
         } else if byte == open {
             depth += 1;
         } else if matches!(byte, b'"' | b'\'') {
-            at = end_of_string(bytes, at + 1, byte)?;
+            at = strings.end_of_short(bytes, at + 1, byte)?;
             continue;
         }
         at += 1;
@@ -529,49 +574,133 @@ fn end_of_code(text: &str, close: u8) -> Option<usize> {
     None
 }
 
-fn end_of_string(bytes: &[u8], from: usize, quote: u8) -> Option<usize> {
-    let mut at = from;
-    loop {
-        match bytes.get(at) {
-            None | Some(b'\n') => return Some(from),
-            Some(b'\\') => at += 2,
-            Some(&byte) if byte == quote => {
-                let is_long = at == from && bytes.get(at + 1) == Some(&quote);
-                return (!is_long).then_some(at + 1);
-            }
-            Some(_) => at += 1,
+#[derive(Default)]
+struct Strings {
+    open_until: [usize; 2],
+}
+
+impl Strings {
+    fn end(&mut self, bytes: &[u8], from: usize, quote: u8) -> usize {
+        let [double, single] = &mut self.open_until;
+        let open_until = if quote == b'"' { double } else { single };
+        if from <= *open_until {
+            return from;
         }
+        let mut at = from;
+        loop {
+            #[cfg(test)]
+            crate::keep::work::add(1);
+            match bytes.get(at) {
+                None | Some(b'\n') => {
+                    *open_until = at;
+                    return from;
+                }
+                Some(b'\\') if bytes.get(at + 1) != Some(&b'\n') => at += 2,
+                Some(&byte) if byte == quote => return at + 1,
+                Some(_) => at += 1,
+            }
+        }
+    }
+
+    fn end_of_short(&mut self, bytes: &[u8], from: usize, quote: u8) -> Option<usize> {
+        let is_long = bytes.get(from..from + 2) == Some(&[quote, quote]);
+        (!is_long).then(|| self.end(bytes, from, quote))
     }
 }
 
 pub(super) fn has_a_nested_text(text: &str) -> bool {
+    if !["$\"", "$@\""].iter().any(|open| text.contains(open)) {
+        return false;
+    }
     let bytes = text.as_bytes();
+    let mut strings = Strings::default();
     let mut at = 0;
-    while let Some(found) = memchr::memchr(b'$', bytes.get(at..).unwrap_or(&[])) {
-        let mark = at + found;
-        let rest = bytes.get(mark + 1..).unwrap_or(&[]);
-        let is_after_at = mark > 0 && bytes.get(mark - 1) == Some(&b'@');
-        let (from, is_verbatim) = match rest {
-            [b'"', b'"', b'"', ..] => {
-                at = mark + 1;
-                continue;
-            }
-            [b'"', ..] => (mark + 2, is_after_at),
-            [b'@', b'"', ..] => (mark + 3, true),
-            _ => {
-                at = mark + 1;
-                continue;
-            }
+    while let Some(found) = memchr::memchr3(b'"', b'\'', b'/', bytes.get(at..).unwrap_or(&[])) {
+        let start = at + found;
+        let after = bytes.get(start + 1..).unwrap_or(&[]);
+        let end_after = |mark: &[u8]| {
+            let end = memchr::memmem::find(after, mark);
+            end.map_or(bytes.len(), |end| start + 1 + end + mark.len())
         };
-        let Some(end) = end_of_interpolated(bytes, from, is_verbatim) else {
-            return true;
+        at = match (bytes.get(start), after.first()) {
+            (Some(b'/'), Some(b'/')) => end_after(b"\n"),
+            (Some(b'/'), Some(b'*')) => end_after(b"*/"),
+            (Some(b'\''), _) => strings.end(bytes, start + 1, b'\''),
+            (Some(b'"'), _) => {
+                let Some(string) = end_of_text(bytes, start, 0, &mut strings) else {
+                    return true;
+                };
+                let is_long = || memchr::memchr(b'\n', bytes.get(start..string.end).unwrap_or(&[]));
+                if string.has_a_string && is_long().is_some() {
+                    return true;
+                }
+                string.end
+            }
+            _ => start + 1,
         };
-        at = end;
     }
     false
 }
 
-fn end_of_interpolated(bytes: &[u8], from: usize, is_verbatim: bool) -> Option<usize> {
+struct Text {
+    end: usize,
+    has_a_string: bool,
+}
+
+fn end_of_text(bytes: &[u8], quote: usize, level: usize, strings: &mut Strings) -> Option<Text> {
+    let before = bytes.get(quote.saturating_sub(8)..quote).unwrap_or(&[]);
+    let marks = before.iter().rev();
+    let marks: Vec<u8> = marks
+        .take_while(|byte| matches!(byte, b'$' | b'@'))
+        .copied()
+        .collect();
+    let is_verbatim = marks.contains(&b'@');
+    let from = quote + 1;
+    let plain = |end: usize| {
+        Some(Text {
+            end,
+            has_a_string: false,
+        })
+    };
+    if !is_verbatim && bytes.get(quote..quote + 3) == Some(b"\"\"\"") {
+        let rest = bytes.get(quote..).unwrap_or(&[]);
+        let count = rest.iter().take_while(|byte| **byte == b'"').count();
+        let (mark, rest) = rest.split_at_checked(count)?;
+        let end = memchr::memmem::find(rest, mark);
+        return plain(end.map_or(bytes.len(), |end| quote + 2 * count + end));
+    }
+    if !marks.contains(&b'$') {
+        return plain(if is_verbatim {
+            end_of_verbatim(bytes, from)
+        } else {
+            strings.end(bytes, from, b'"')
+        });
+    }
+    if level > DEEPEST_TEXT {
+        return None;
+    }
+    end_of_interpolated(bytes, from, is_verbatim, level, strings)
+}
+
+fn end_of_verbatim(bytes: &[u8], from: usize) -> usize {
+    let mut at = from;
+    while let Some(found) = memchr::memchr(b'"', bytes.get(at..).unwrap_or(&[])) {
+        at += found + 1;
+        if bytes.get(at) != Some(&b'"') {
+            return at;
+        }
+        at += 1;
+    }
+    bytes.len()
+}
+
+fn end_of_interpolated(
+    bytes: &[u8],
+    from: usize,
+    is_verbatim: bool,
+    level: usize,
+    strings: &mut Strings,
+) -> Option<Text> {
     let mut depth = 0_usize;
     let mut has_a_string = false;
     let mut at = from;
@@ -580,27 +709,31 @@ fn end_of_interpolated(bytes: &[u8], from: usize, is_verbatim: bool) -> Option<u
         crate::keep::work::add(1);
         let next = bytes.get(at + 1);
         match byte {
-            b'\n' if depth == 0 && !is_verbatim => return Some(at),
+            b'\n' if depth == 0 && !is_verbatim => break,
             b'\\' if depth == 0 && !is_verbatim => at += 1,
             b'{' if depth == 0 && next == Some(&b'{') => at += 1,
             b'{' => depth += 1,
             b'}' => depth = depth.saturating_sub(1),
             b'"' if depth == 0 && is_verbatim && next == Some(&b'"') => at += 1,
             b'"' if depth == 0 => {
-                let is_cut = has_a_string && bytes.get(from..at)?.contains(&b'\n');
-                return (!is_cut).then_some(at + 1);
+                let end = at + 1;
+                return Some(Text { end, has_a_string });
             }
-            b'"' if at > 0 && matches!(bytes.get(at - 1), Some(b'@' | b'$')) => return None,
-            b'"' | b'\'' if depth > 0 => {
-                has_a_string |= byte == b'"';
-                at = end_of_string(bytes, at + 1, byte)?;
+            b'"' => {
+                has_a_string = true;
+                at = end_of_text(bytes, at, level + 1, strings)?.end;
+                continue;
+            }
+            b'\'' if depth > 0 => {
+                at = strings.end(bytes, at + 1, byte);
                 continue;
             }
             _ => {}
         }
         at += 1;
     }
-    Some(bytes.len())
+    let end = at.min(bytes.len());
+    Some(Text { end, has_a_string })
 }
 
 pub(super) fn has_a_nested_heredoc(text: &str) -> bool {
@@ -618,6 +751,7 @@ pub(super) fn has_a_nested_heredoc(text: &str) -> bool {
 
 fn opens_a_heredoc(code: &str) -> bool {
     let bytes = code.as_bytes();
+    let mut strings = Strings::default();
     let mut depth = 0_usize;
     let mut last = b' ';
     let mut at = 0;
@@ -627,7 +761,7 @@ fn opens_a_heredoc(code: &str) -> bool {
             b'}' => depth = depth.saturating_sub(1),
             b'<' if depth > 0 && bytes.get(at + 1) == Some(&b'<') => return true,
             b'"' if depth > 0 => {
-                at = end_of_string(bytes, at + 1, byte).unwrap_or(at + 1);
+                at = strings.end(bytes, at + 1, byte);
                 last = byte;
                 continue;
             }

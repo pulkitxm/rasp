@@ -655,7 +655,7 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<HashSet<(S
             let output = run_correction(&args, None, folder, limits);
             for (path, before) in chunk.iter().zip(before) {
                 if let Some(before) = before
-                    && std::fs::read(path).is_ok_and(|now| now != before)
+                    && !std::fs::read(path).is_ok_and(|now| now == before)
                 {
                     std::fs::write(path, before)?;
                 }
@@ -751,14 +751,26 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .iter()
         .flat_map(|(dir, files)| files.chunks(256).map(|chunk| (*dir, chunk)))
         .collect();
-    let found: Vec<(Vec<Found>, Vec<FileFailure>)> = chunks
+    let results: Vec<_> = chunks
         .par_iter()
         .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
-        .collect::<Result<_>>()?;
+        .collect();
+    let has_worked = results.iter().any(Result::is_ok);
     let mut linted = Linted::default();
-    for (found, unreached) in found {
-        linted.found.extend(found);
-        linted.failed.extend(unreached);
+    for ((_, chunk), result) in chunks.into_iter().zip(results) {
+        match result {
+            Ok((found, unreached)) => {
+                linted.found.extend(found);
+                linted.failed.extend(unreached);
+            }
+            Err(error) if !has_worked => return Err(error),
+            Err(error) => {
+                let reason = format!("{error:#}");
+                linted
+                    .failed
+                    .extend(chunk.iter().map(|file| not_linted(root, file, &reason)));
+            }
+        }
     }
     Ok(linted)
 }
@@ -813,19 +825,25 @@ fn lint_chunk(
     if !has_stopped {
         return Ok((found, Vec::new()));
     }
-    let reason = failure(dir, &output);
-    let unreached = chunk
+    let reason = format!("rubocop {}", failure(dir, &output));
+    let mut unreached: Vec<_> = chunk
         .iter()
-        .map(|file| crate::engine::relative(root, file))
-        .filter(|path| !reached.contains(path))
-        .map(|path| FileFailure {
-            tool: "rubocop",
-            path,
-            reason: format!("rubocop {reason}"),
-            stopped: false,
-        })
+        .map(|file| not_linted(root, file, &reason))
+        .filter(|file| !reached.contains(&file.path))
         .collect();
+    if unreached.is_empty() {
+        unreached.extend(chunk.iter().map(|file| not_linted(root, file, &reason)));
+    }
     Ok((found, unreached))
+}
+
+fn not_linted(root: &Path, file: &Path, reason: &str) -> FileFailure {
+    FileFailure {
+        tool: "rubocop",
+        path: crate::engine::relative(root, file),
+        reason: reason.to_owned(),
+        stopped: false,
+    }
 }
 
 #[cfg(test)]

@@ -941,6 +941,7 @@ const KEPT_ELEMENTS: &[(&str, &str)] = &[
 
 fn kept_elements(text: &str, can_close_itself: bool) -> Vec<Range<usize>> {
     let lower = text.to_ascii_lowercase();
+    let mut left = 2 * lower.len();
     let mut found = Vec::new();
     for (open, close) in KEPT_ELEMENTS {
         let mut from = 0;
@@ -955,7 +956,7 @@ fn kept_elements(text: &str, can_close_itself: bool) -> Vec<Range<usize>> {
             }
             if can_close_itself
                 && open.starts_with('<')
-                && let Some(end) = embedded::end_of_tag(rest)
+                && let Some(end) = embedded::end_of_tag(rest, &mut left)
                 && rest.get(..end).is_some_and(|tag| tag.ends_with('/'))
             {
                 from += end;
