@@ -309,7 +309,7 @@ impl WorkerState {
             .ignore(config.read_fdignore)
             .parents(config.read_parent_ignore && (config.read_fdignore || config.read_vcsignore))
             .git_ignore(config.read_vcsignore)
-            .git_global(config.read_vcsignore && rasp_grep::may_have_global_excludes())
+            .git_global(config.read_vcsignore)
             .git_exclude(config.read_vcsignore)
             .require_git(config.require_git_to_read_vcsignore)
             .overrides(overrides)

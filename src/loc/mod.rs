@@ -360,7 +360,7 @@ fn walk(paths: &[String], plan: &Plan) -> Result<Found> {
     }
     _ = builder
         .git_exclude(ignore_vcs)
-        .git_global(ignore_vcs && rasp_grep::may_have_global_excludes())
+        .git_global(ignore_vcs)
         .git_ignore(ignore_vcs)
         .hidden(!plan.hidden)
         .ignore(ignore_dot)

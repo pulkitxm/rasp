@@ -729,9 +729,7 @@ impl HiArgs {
             .hidden(!self.hidden)
             .parents(!self.no_ignore_parent)
             .ignore(!self.no_ignore_dot)
-            .git_global(
-                !self.no_ignore_vcs && !self.no_ignore_global && crate::may_have_global_excludes(),
-            )
+            .git_global(!self.no_ignore_vcs && !self.no_ignore_global)
             .git_ignore(!self.no_ignore_vcs)
             .git_exclude(!self.no_ignore_vcs && !self.no_ignore_exclude)
             .require_git(!self.no_require_git)
@@ -1294,5 +1292,28 @@ binary detection is enabled and matching a NUL byte is impossible.",
         )
     } else {
         msg
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LowArgs, Mode, types};
+    use crate::flags::lowargs::TypeChange;
+
+    #[test]
+    fn the_known_file_types_are_only_built_when_they_are_needed() {
+        let known = |low: &LowArgs| types(low).unwrap().definitions().len();
+        assert_eq!(known(&LowArgs::default()), 0);
+        let list = LowArgs {
+            mode: Mode::Types,
+            ..LowArgs::default()
+        };
+        assert!(known(&list) > 100);
+        let name = "rust".to_owned();
+        let named = LowArgs {
+            type_changes: vec![TypeChange::Select { name }],
+            ..LowArgs::default()
+        };
+        assert_eq!(known(&named), known(&list));
     }
 }

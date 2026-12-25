@@ -8,13 +8,10 @@ use crate::flags::{HiArgs, SearchMode};
 mod messages;
 
 mod flags;
-mod global_excludes;
 mod haystack;
 pub mod ignore;
 mod logger;
 mod search;
-
-pub use global_excludes::may_have_global_excludes;
 
 static RASP_VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 static TALLY: std::sync::OnceLock<Tally> = std::sync::OnceLock::new();

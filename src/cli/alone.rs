@@ -78,6 +78,8 @@ mod tests {
             }
         }
         assert_eq!(alone(&["loc", "-c", "wide"]), None);
+        let twice = ["loc", "-o", "json", "-o", "json"];
+        assert_eq!((alone(&twice), among_all(&twice)), (None, None));
         assert_eq!(alone(&["files", "-d", "deep"]), None);
         assert_eq!(alone(&["fmt"]), None);
     }
