@@ -242,20 +242,6 @@ rule = "sqruff/LXR"
 issue = 629
 
 [[known]]
-repo = "chinnonsantos/sql-paises-estados-cidades"
-class = "tool failure"
-command = "lint"
-tools = ["sqruff"]
-issue = 788
-
-[[known]]
-repo = "chinnonsantos/sql-paises-estados-cidades"
-class = "tool failure"
-command = "lint (second run)"
-tools = ["sqruff"]
-issue = 788
-
-[[known]]
 repo = "denysdovhan/wtfjs"
 class = "lost finding"
 command = "check"
@@ -378,20 +364,6 @@ rule = "sqruff/LXR"
 issue = 629
 
 [[known]]
-repo = "pgvector/pgvector"
-class = "tool failure"
-command = "lint"
-tools = ["sqruff"]
-issue = 788
-
-[[known]]
-repo = "pgvector/pgvector"
-class = "tool failure"
-command = "lint (second run)"
-tools = ["sqruff"]
-issue = 788
-
-[[known]]
 repo = "phpdotenv/phpdotenv"
 class = "lost finding"
 command = "lint"
@@ -441,39 +413,11 @@ rule = "links/broken"
 issue = 753
 
 [[known]]
-repo = "justjavac/wechat-miniapp-radar"
-class = "tool failure"
-command = "lint"
-tools = ["sqruff"]
-issue = 788
-
-[[known]]
-repo = "justjavac/wechat-miniapp-radar"
-class = "tool failure"
-command = "lint (second run)"
-tools = ["sqruff"]
-issue = 788
-
-[[known]]
 repo = "codicocodes/dotfyle"
 class = "lost finding"
 command = "lint"
 rule = "links/broken"
 issue = 753
-
-[[known]]
-repo = "codicocodes/dotfyle"
-class = "tool failure"
-command = "lint"
-tools = ["sqruff"]
-issue = 788
-
-[[known]]
-repo = "codicocodes/dotfyle"
-class = "tool failure"
-command = "lint (second run)"
-tools = ["sqruff"]
-issue = 788
 
 [[known]]
 repo = "midudev/preguntas-entrevista-react"

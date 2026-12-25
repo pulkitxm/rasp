@@ -916,6 +916,8 @@ fn packages_with_the_same_linter_settings_share_one_run() {
         ("api/c.sh", "#!/bin/sh\necho c\n"),
     ]);
     let (tool, log) = recorder(&repo, "shellcheck");
+    let script = std::fs::read_to_string(&tool).unwrap() + "echo '{\"comments\":[]}'\n";
+    std::fs::write(&tool, script).unwrap();
     let run = repo.rasp_with("", &["lint"], "", |command| {
         _ = command
             .env("RASP_NO_CACHE", "1")
