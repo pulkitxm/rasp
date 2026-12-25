@@ -685,9 +685,9 @@ fn name_excluded(tree: &Tree, root: &Path, paths: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug)]
 pub(crate) struct Layout<'a> {
     root: &'a Path,
+    passes_by: PassesBy<'a>,
     nested: AtomicBool,
 }
 
@@ -695,6 +695,7 @@ impl<'a> Layout<'a> {
     pub(crate) const fn of(root: &'a Path) -> Self {
         Self {
             root,
+            passes_by: &|_| false,
             nested: AtomicBool::new(false),
         }
     }
@@ -1008,20 +1009,6 @@ pub(crate) fn walk_noting(
     vendored: bool,
     layout: Option<&Layout<'_>>,
 ) -> Vec<WalkEntry> {
-    walk_past(starts, within, rules, raspignore, vendored, layout, &|_| {
-        false
-    })
-}
-
-fn walk_past(
-    starts: &[PathBuf],
-    within: &[PathBuf],
-    rules: IgnoreRules,
-    raspignore: bool,
-    vendored: bool,
-    layout: Option<&Layout<'_>>,
-    passes_by: PassesBy<'_>,
-) -> Vec<WalkEntry> {
     let scope = Scope::new(within);
     let mut found = Vec::new();
     for start in starts {
@@ -1056,7 +1043,7 @@ fn walk_past(
             chooses_files: layout.is_some(),
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
-            passes_by,
+            passes_by: &|dir| layout.is_some_and(|layout| (layout.passes_by)(dir)),
             configured: &|dir| {
                 if let Some(layout) = layout {
                     layout.configured(dir);
@@ -1201,16 +1188,11 @@ pub(crate) fn select_groups_past(
     } else {
         &request.paths
     };
-    let layout = Layout::of(request.root);
-    let entries = walk_past(
-        starts,
-        &within,
-        ALL_FILES,
-        true,
-        vendored,
-        Some(&layout),
+    let layout = Layout {
         passes_by,
-    );
+        ..Layout::of(request.root)
+    };
+    let entries = walk_noting(starts, &within, ALL_FILES, true, vendored, Some(&layout));
     grouped(request, entries, &layout)
 }
 
