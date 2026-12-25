@@ -18,6 +18,8 @@ Decisions of this lane, each made without asking:
 - A C or C++ part that does not compile, on its own or through a file that includes it, is kept in the cache with its reason. A reason that comes from a time or memory limit is not kept, so the next run tries again.
 - `wip-wide-tools` and `wip-wide-tools-clang` hold 15 commits that are not on this branch. Each was done again here in another form before, so they were not merged.
 - `ci.yml` was not dispatched for this branch: one part of the task asks for it and another forbids workflow runs, and the stricter one was followed.
+- clang-tidy now finds the headers of a project that has no compile commands, so it parses files that stopped at the first missing header before, and that takes longer. The time was accepted, since the findings of a parse that stopped were false or missing.
+- A known tool failure in `eval/wide.toml` names its files, except for the messages of oxlint about a whole configuration and the one about CUDA, which count files instead of naming them.
 
 Known and left as they are:
 
@@ -29,4 +31,5 @@ Known and left as they are:
 - An `exclude` that the root `analysis_options.yaml` takes from an included file does not apply in a nested package.
 - clang-tidy with a `Checks` line that turns on no check gives no message.
 - oxlint reports a file twice when a link to its folder is in the project.
+- Without `/usr/bin/time`, `eval/sweep.py` reads the peak memory from `wait4`. Linux carries the peak of the Python process over to the command, so after a very large report the gate calls every small command of that repository high memory.
 - `rasp lint --no-cache` turns off only the cache of ruff. `RASP_NO_CACHE=1` turns off all of them.
