@@ -42,9 +42,10 @@ fn rasp(root: &Path, rubocop: &Path, args: &[&str]) -> String {
         .output()
         .unwrap();
     format!(
-        "{}{}",
+        "{}{}\nexit {:?}",
         String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&output.stderr),
+        output.status.code()
     )
 }
 
@@ -212,7 +213,9 @@ fn a_file_that_never_ends_costs_one_time_limit() {
         },
     );
     assert!(
-        text.contains("lib/m/m.rb  rubocop") && text.contains(&format!("timed out after {limit}s")),
+        text.contains("lib/m/m.rb  rubocop")
+            && text.contains(&format!("timed out after {limit}s"))
+            && text.ends_with("exit Some(2)"),
         "{text}"
     );
     assert_eq!(read(&root, "stuck.log"), "stuck\n", "{text}");

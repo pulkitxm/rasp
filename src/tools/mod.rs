@@ -14,8 +14,8 @@ mod infra;
 mod install;
 pub(crate) mod java;
 mod java_rules;
+pub(crate) mod jvm;
 pub(crate) mod kotlin;
-mod kotlin_tokens;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
@@ -59,9 +59,10 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use rayon::prelude::*;
 use twox_hash::XxHash3_128;
 
@@ -175,6 +176,15 @@ impl FileFailure {
         })
     }
 
+    pub(crate) fn new(tool: &'static str, path: &str, error: &anyhow::Error) -> Self {
+        Self {
+            tool,
+            path: if path.is_empty() { "the project" } else { path }.to_owned(),
+            reason: format!("{error:#}"),
+            stopped: hit_a_limit(error),
+        }
+    }
+
     pub(crate) fn leaves_sql_unread(&self) -> bool {
         self.tool == "sqruff"
     }
@@ -253,6 +263,13 @@ impl std::fmt::Display for FixFailure {
 
 impl std::error::Error for FixFailure {}
 
+pub(crate) fn leaves_unchecked(error: &anyhow::Error) -> bool {
+    hit_a_limit(error)
+        || error
+            .downcast_ref::<FileFailure>()
+            .is_some_and(|failure| failure.tool == Linter::Ktlint.tool())
+}
+
 pub(crate) fn hit_a_limit(error: &anyhow::Error) -> bool {
     error.is::<crate::child::Stopped>()
         || error
@@ -315,7 +332,6 @@ fn run_tool_with(
         }
     }
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", binary.display()))
         .map_err(|error| tool.without_loader(&binary, error))
 }
 
@@ -410,7 +426,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if dart::is_dart(name) && dart::available() {
         return Some(Formatter::Dart);
     }
-    if kotlin::is_kotlin(name) && kotlin::available() {
+    if kotlin::is_kotlin(name) {
         return Some(Formatter::Ktlint);
     }
     if swift::is_swift(name) && swift::can_format() {
@@ -478,62 +494,7 @@ pub(crate) fn format(
     not_emptied(text, output)
 }
 
-fn format_chosen(
-    files: &[(&Path, &str)],
-    chosen: impl Fn(&Path) -> bool,
-    format: impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>> + Sync,
-) -> Result<Vec<Result<String>>> {
-    let mut results: Vec<Result<String>> = files
-        .iter()
-        .map(|(_, text)| Ok((*text).to_owned()))
-        .collect();
-    let members = files.iter().copied().enumerate();
-    let members = members.filter(|(_, (path, _))| chosen(path));
-    let (large, small): (Vec<_>, Vec<_>) =
-        members.partition(|(_, (_, text))| text.len() > LARGE_FILE);
-    let parts: Vec<Vec<(usize, (&Path, &str))>> = large
-        .into_iter()
-        .map(|file| vec![file])
-        .chain((!small.is_empty()).then_some(small))
-        .collect();
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = run_bounded(parts, cores, |members| {
-        let (places, sources): (Vec<usize>, Vec<(&Path, &str)>) = members.into_iter().unzip();
-        Ok(places.into_iter().zip(format_halves(&sources, &format)?))
-    });
-    for run in runs {
-        let run: Result<_> = run.map_err(|_| anyhow::anyhow!("the formatter panicked"))?;
-        for (place, result) in run? {
-            if let Some(slot) = results.get_mut(place) {
-                *slot = result;
-            }
-        }
-    }
-    Ok(results)
-}
-
-const LARGE_FILE: usize = 128 * 1024;
-
-fn format_halves(
-    files: &[(&Path, &str)],
-    format: &impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
-) -> Result<Vec<Result<String>>> {
-    let stopped = match format(files) {
-        Ok(results) => return Ok(results),
-        Err(error) => error.downcast::<crate::child::Stopped>()?,
-    };
-    if files.len() == 1 {
-        return Ok(vec![Err(stopped.into())]);
-    }
-    let mut results = Vec::with_capacity(files.len());
-    for half in files.chunks(files.len().div_ceil(2)) {
-        results.extend(format_halves(half, format)?);
-    }
-    Ok(results)
-}
-
-pub(crate) const BATCHED: [Formatter; 5] = [
-    Formatter::Ktlint,
+pub(crate) const BATCHED: [Formatter; 4] = [
     Formatter::Rubocop,
     Formatter::Dart,
     Formatter::Rustfmt,
@@ -546,7 +507,6 @@ pub(crate) fn format_all(
     config: &FmtConfig,
 ) -> Result<Vec<Result<String>>> {
     let output = match formatter {
-        Formatter::Ktlint => kotlin::format_all(files),
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
         Formatter::Rustfmt => Ok(rust_format::format_all(files)),
@@ -902,56 +862,165 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+const GIVES_UP_AFTER: usize = 8;
+
+fn lint_or_split(
+    tool: &'static str,
+    rels: &[String],
+    run: impl Fn(&[String]) -> Result<lint_cache::Linted> + Sync,
+) -> Result<lint_cache::Linted> {
+    let error = match run(rels) {
+        Err(error) if ends_one_file(&error) => error,
+        done => return done,
+    };
+    let mut linted = lint_cache::Linted::default();
+    if let [rel] = rels {
+        linted.failed.push(FileFailure::new(tool, rel, &error));
+        return Ok(linted);
+    }
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let is_any_done = AtomicBool::new(false);
+    let stops = AtomicUsize::new(0);
+    let alone = run_bounded(rels.iter().collect(), cores.div_ceil(2), |rel| {
+        if !is_any_done.load(Ordering::Relaxed) && stops.load(Ordering::Relaxed) >= GIVES_UP_AFTER {
+            return None;
+        }
+        let result = run(std::slice::from_ref(rel));
+        match &result {
+            Ok(_) => is_any_done.store(true, Ordering::Relaxed),
+            Err(error) if error.is::<crate::child::Stopped>() => {
+                _ = stops.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(_) => {}
+        }
+        Some(result)
+    });
+    for (rel, result) in rels.iter().zip(alone) {
+        match unpanicked(tool, result.map(Option::transpose)) {
+            Ok(Some(one)) => linted.append(one),
+            Ok(None) => linted.failed.push(FileFailure::new(tool, rel, &error)),
+            Err(one) => linted.failed.push(FileFailure::new(tool, rel, &one)),
+        }
+    }
+    Ok(linted)
+}
+
+fn unpanicked<T>(tool: &str, run: std::thread::Result<Result<T>>) -> Result<T> {
+    run.unwrap_or_else(|_| Err(anyhow::anyhow!("{tool} panicked")))
+}
+
+fn gather(
+    tool: &'static str,
+    runs: impl IntoIterator<Item = (String, Result<lint_cache::Linted>)>,
+) -> Result<lint_cache::Linted> {
+    let mut linted = lint_cache::Linted::default();
+    let mut errors = Vec::new();
+    let mut is_any_done = false;
+    for (path, run) in runs {
+        match run {
+            Ok(one) => {
+                is_any_done = true;
+                linted.append(one);
+            }
+            Err(error) if error.is::<managed::NotInstalled>() => return Err(error),
+            Err(error) => errors.push((path, error)),
+        }
+    }
+    let is_stopped = errors.iter().any(|(_, error)| hit_a_limit(error));
+    if !is_any_done && !is_stopped && !errors.is_empty() {
+        return Err(errors.swap_remove(0).1);
+    }
+    linted.failed.extend(
+        errors
+            .iter()
+            .map(|(path, error)| FileFailure::new(tool, path, error)),
+    );
+    Ok(linted)
+}
+
+fn first_of(paths: &[String]) -> String {
+    let first = paths.first().map_or("", String::as_str);
+    match paths.len().saturating_sub(1) {
+        0 => first.to_owned(),
+        more => format!("{first} and {more} more"),
+    }
+}
+
+fn ends_one_file(error: &anyhow::Error) -> bool {
+    error.is::<Crashed>() || error.is::<crate::child::Stopped>()
+}
+
 fn lint_batches(
     tool: &'static str,
     root: &Path,
     files: &[PathBuf],
     check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
 ) -> Result<lint_cache::Linted> {
-    let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let (reason, stopped) = match error.downcast::<Crashed>() {
-            Ok(crashed) => (crashed.0, false),
-            Err(error) => (error.downcast::<crate::child::Stopped>()?.to_string(), true),
-        };
-        Ok(FileFailure {
-            tool,
-            path: rel.clone(),
-            reason,
-            stopped,
+    gather(
+        tool,
+        batches(root, files).iter().map(|rels| {
+            let run = |rels: &[String]| check(rels).map(lint_cache::Linted::from);
+            (first_of(rels), lint_or_split(tool, rels, run))
+        }),
+    )
+}
+
+fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
+    files
+        .chunks(256)
+        .map(|chunk| {
+            chunk
+                .iter()
+                .map(|file| engine::relative(root, file))
+                .collect()
         })
+        .collect()
+}
+
+type FixRun<'a, T> = &'a dyn Fn(&[T], &mut Fixed) -> Result<()>;
+
+fn fix_or_split<T>(
+    files: &[T],
+    name: &dyn Fn(&T) -> String,
+    run: FixRun<'_, T>,
+    fixed: &mut Fixed,
+) {
+    let Err(error) = run(files, fixed) else {
+        return;
     };
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let mut linted = lint_cache::Linted::from(Vec::new());
-    for chunk in files.chunks(256) {
-        let rels: Vec<String> = chunk
-            .iter()
-            .map(|file| engine::relative(root, file))
-            .collect();
-        let error = match check(&rels) {
-            Ok(found) => {
-                linted.found.extend(found);
-                continue;
-            }
-            Err(error) => error,
-        };
-        if let [rel] = rels.as_slice() {
-            linted.failed.push(failure(rel, error)?);
-            continue;
-        }
-        if !error.is::<Crashed>() && !error.is::<crate::child::Stopped>() {
-            return Err(error);
-        }
-        let alone = run_bounded(rels.iter().collect(), cores.div_ceil(2), |rel| {
-            check(std::slice::from_ref(rel))
-        });
-        for (rel, result) in rels.iter().zip(alone) {
-            match result.map_err(|_| anyhow::anyhow!("{tool} panicked"))? {
-                Ok(found) => linted.found.extend(found),
-                Err(error) => linted.failed.push(failure(rel, error)?),
-            }
-        }
+    match files {
+        [file] if ends_one_file(&error) => fixed.fail(error.context(name(file))),
+        [_, _, ..] if ends_one_file(&error) => fix_one_at_a_time(files, name, run, fixed, error),
+        _ => fixed.fail(error),
     }
-    Ok(linted)
+}
+
+fn fix_one_at_a_time<T>(
+    files: &[T],
+    name: &dyn Fn(&T) -> String,
+    run: FixRun<'_, T>,
+    fixed: &mut Fixed,
+    batch: anyhow::Error,
+) {
+    let mut stops = 0;
+    for (index, file) in files.iter().enumerate() {
+        if index == stops && stops >= GIVES_UP_AFTER {
+            let rest: Vec<String> = files.iter().skip(index).map(name).collect();
+            fixed.fail(batch.context(first_of(&rest)));
+            return;
+        }
+        let Err(error) = run(std::slice::from_ref(file), fixed) else {
+            continue;
+        };
+        if error.is::<crate::child::Stopped>() {
+            stops += 1;
+        }
+        fixed.fail(if ends_one_file(&error) {
+            error.context(name(file))
+        } else {
+            error
+        });
+    }
 }
 
 fn lint_settings(linter: Linter, config: &Config) -> String {
@@ -977,28 +1046,25 @@ fn run_linter(
     if linter == Linter::Lychee {
         return links::lint(root, files, &config.lint.links, options.online, track);
     }
-    let found = match linter {
-        Linter::Shellcheck => return shell::lint(root, files),
-        Linter::Hadolint => return docker::lint(root, files),
-        Linter::Actionlint => return actions::lint(root, files),
-        Linter::Govet => return golang::lint(root, files, options.online),
-        Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
-        Linter::Swiftlint => return swift::lint(root, files),
-        Linter::Ktlint => kotlin::lint(root, files),
-        Linter::Dart => return dart::lint(root, files),
-        Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
-        Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
+    match linter {
+        Linter::Shellcheck => shell::lint(root, files),
+        Linter::Hadolint => docker::lint(root, files),
+        Linter::Actionlint => actions::lint(root, files),
+        Linter::Govet => golang::lint(root, files, options.online),
+        Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
+        Linter::Swiftlint => swift::lint(root, files),
+        Linter::Ktlint => Ok(kotlin::lint(root, files)),
+        Linter::Dart => dart::lint(root, files),
+        Linter::Clippy => Ok(rust::lint(root, files, options.online)),
+        Linter::Buf => proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee => Ok(Vec::new()),
-        Linter::ClangTidy => {
-            return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
-        }
-        Linter::Java => return java::lint(root, files, &config.lint.java),
+        Linter::Lychee => Ok(lint_cache::Linted::default()),
+        Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
+        Linter::Java => java::lint(root, files, &config.lint.java),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => return sql::lint(root, files),
-    }?;
-    Ok(found.into())
+        Linter::Sqruff => sql::lint(root, files),
+    }
 }
 
 fn linter_tools(
@@ -1016,11 +1082,10 @@ fn linter_tools(
         Linter::Hadolint => vec![&docker::HADOLINT],
         Linter::Actionlint => vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
         Linter::Swiftlint if !swift::in_scope(root, files).is_empty() => vec![&swift::SWIFTLINT],
-        Linter::Ktlint if kotlin::available() => vec![&kotlin::KTLINT],
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
-        Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
+        Linter::Java if jvm::available() => java::linter_tool(root, &config.lint.java)
             .into_iter()
             .collect(),
         _ => Vec::new(),
@@ -1054,7 +1119,7 @@ const JAVA: Requirement = Requirement {
     name: "Java",
     install: "install a JDK or set JAVA_HOME or RASP_JAVA",
     fallback: None,
-    available: kotlin::available,
+    available: jvm::available,
 };
 
 const DART: Requirement = Requirement {
@@ -1091,7 +1156,6 @@ fn requirement(
     config: &Config,
 ) -> Option<(&'static Requirement, &'static str)> {
     match linter {
-        Linter::Ktlint => Some((&JAVA, "Kotlin")),
         Linter::Java if java::needs_java(root, &config.lint.java) => Some((&JAVA, "Java")),
         Linter::Dart => Some((&DART, "Dart")),
         Linter::Rubocop => Some((&RUBOCOP, "Ruby")),
@@ -1224,9 +1288,7 @@ fn run_fixers(
         (Linter::Clippy, &|root, files| {
             rust::fix(root, files, online)
         }),
-        (Linter::Swiftlint, &|root, files| {
-            swift::fix(root, files).into()
-        }),
+        (Linter::Swiftlint, &swift::fix),
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &|root, files| {
             let is_code = |file: &&PathBuf| file.extension().is_some_and(|ext| ext == "dart");
@@ -1455,10 +1517,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&swift::SWIFTLINT],
     },
     Ecosystem {
-        name: "kotlin",
-        tools: &[&kotlin::KTLINT],
-    },
-    Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_TIDY],
     },
@@ -1504,7 +1562,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
         "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",
     ),
     ("swift", "swift-format from your Swift toolchain"),
-    ("kotlin", "your Java to run ktlint"),
+    ("kotlin", "the ktlint rules, compiled into rasp"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
@@ -1677,6 +1735,105 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn stopped() -> anyhow::Error {
+        crate::child::Stopped::nested_too_deeply("tool")
+    }
+
+    fn names(count: usize) -> Vec<String> {
+        (0..count).map(|index| format!("{index:03}")).collect()
+    }
+
+    fn most_runs_of_a_tool_that_always_stops() -> usize {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        1 + super::GIVES_UP_AFTER + cores.div_ceil(2)
+    }
+
+    #[test]
+    fn a_tool_that_stops_on_every_file_is_not_run_for_each_of_them() {
+        let runs = AtomicUsize::new(0);
+        let linted = super::lint_or_split("tool", &names(100), |_| {
+            _ = runs.fetch_add(1, Ordering::Relaxed);
+            Err(stopped())
+        })
+        .unwrap();
+        assert!(runs.load(Ordering::Relaxed) <= most_runs_of_a_tool_that_always_stops());
+        let named: Vec<&str> = linted
+            .failed
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        assert_eq!(named, names(100));
+        assert!(linted.failed.iter().all(|file| file.stopped));
+    }
+
+    #[test]
+    fn every_file_is_tried_when_the_tool_works_on_one() {
+        let runs = AtomicUsize::new(0);
+        let linted = super::lint_or_split("tool", &names(40), |rels| {
+            _ = runs.fetch_add(1, Ordering::Relaxed);
+            match rels {
+                [rel] if rel == "000" => Ok(super::lint_cache::Linted::default()),
+                _ => Err(stopped()),
+            }
+        })
+        .unwrap();
+        assert_eq!(runs.load(Ordering::Relaxed), 41);
+        assert_eq!(linted.failed.len(), 39);
+    }
+
+    #[test]
+    fn a_fixer_that_stops_on_every_file_is_not_run_for_each_of_them() {
+        let runs = AtomicUsize::new(0);
+        let mut fixed = super::Fixed::default();
+        let run = |_: &[String], _: &mut super::Fixed| {
+            _ = runs.fetch_add(1, Ordering::Relaxed);
+            Err(stopped())
+        };
+        super::fix_or_split(&names(100), &|name| name.clone(), &run, &mut fixed);
+        assert_eq!(runs.load(Ordering::Relaxed), 1 + super::GIVES_UP_AFTER);
+        assert_eq!(fixed.failures.len(), super::GIVES_UP_AFTER + 1);
+        let last = fixed.failures.last().unwrap();
+        assert!(super::hit_a_limit(last), "{last:#}");
+        assert!(
+            format!("{last:#}").starts_with("008 and 91 more: "),
+            "{last:#}"
+        );
+    }
+
+    #[test]
+    fn no_batch_is_run_after_a_tool_could_not_be_installed() {
+        let ran = AtomicUsize::new(0);
+        let runs = names(3).into_iter().map(|name| {
+            _ = ran.fetch_add(1, Ordering::Relaxed);
+            let missing = super::managed::NotInstalled {
+                tool: "mago",
+                version: "1",
+            };
+            (name, Err(anyhow::anyhow!("no network").context(missing)))
+        });
+        assert!(super::gather("mago", runs).is_err());
+        assert_eq!(ran.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_tool_missing_for_one_batch_fails_the_run() {
+        let missing = super::managed::NotInstalled {
+            tool: "mago",
+            version: "1",
+        };
+        let runs = [
+            ("a".to_owned(), Ok(super::lint_cache::Linted::default())),
+            (
+                "b".to_owned(),
+                Err(anyhow::anyhow!("no network").context(missing)),
+            ),
+        ];
+        let error = super::gather("mago", runs).map(|_| ()).unwrap_err();
+        assert!(error.is::<super::managed::NotInstalled>(), "{error:#}");
+    }
+
     #[test]
     fn bounded_runs_keep_order_cap_concurrency_and_keep_going_after_a_panic() {
         use std::sync::atomic::{AtomicUsize, Ordering};

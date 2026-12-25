@@ -110,3 +110,8 @@ jobs:
         run: |
           cargo build --release --locked -p rasp-cfamily --example tree
           python3 scripts/cfamily-quoted-text.py "$RUNNER_TEMP/quoted" --tree target/release/examples/tree --count 200000 --seed "$SEED"
+  kotlin:
+    name: Kotlin
+    uses: ./.github/workflows/kotlin-fuzz.yml
+    with:
+      minutes: 60

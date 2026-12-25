@@ -1974,7 +1974,7 @@ impl External {
                     || error
                         .downcast_ref::<tools::Unusable>()
                         .is_some_and(|unusable| unusable.fatal)
-                    || tools::hit_a_limit(error)
+                    || tools::leaves_unchecked(error)
                     || error.is::<tools::LostCheck>()
                     || tools::is_refused_fix(error)
                     || error

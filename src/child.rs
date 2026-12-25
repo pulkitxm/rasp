@@ -12,6 +12,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 mod listen;
+use anyhow::Context as _;
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
@@ -256,6 +257,22 @@ impl Limits {
         self.time.map(|time| time.as_secs())
     }
 
+    pub(crate) fn within(self) -> (Option<Duration>, Option<usize>) {
+        let memory = self.memory.map(|memory| memory.saturating_mul(MIB));
+        (
+            self.time,
+            memory.map(|memory| usize::try_from(memory).unwrap_or(usize::MAX)),
+        )
+    }
+
+    pub(crate) fn out_of_memory(self, tool: &str) -> anyhow::Error {
+        Stopped {
+            tool: tool.to_owned(),
+            reason: Reason::Memory(self.memory.unwrap_or_default()),
+        }
+        .into()
+    }
+
     pub(crate) fn timed_out(self, program: &Path) -> anyhow::Error {
         Stopped {
             tool: tool_name(program),
@@ -281,6 +298,7 @@ pub(crate) struct Stopped {
 enum Reason {
     Time(Duration),
     Memory(u64),
+    Depth,
 }
 
 impl Stopped {
@@ -296,6 +314,14 @@ impl Stopped {
         })
     }
 
+    pub(crate) fn nested_too_deeply(tool: &str) -> anyhow::Error {
+        Self {
+            tool: tool.to_owned(),
+            reason: Reason::Depth,
+        }
+        .into()
+    }
+
     pub(crate) const fn ran_out_of_time(&self) -> bool {
         matches!(self.reason, Reason::Time(_))
     }
@@ -308,6 +334,7 @@ impl std::fmt::Display for Stopped {
             Reason::Memory(limit) => {
                 write!(f, "{} used more than {limit} MiB of memory", self.tool)
             }
+            Reason::Depth => write!(f, "the code is nested too deeply for {}", self.tool),
         }
     }
 }
@@ -333,7 +360,9 @@ pub(crate) fn output(
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
-        match attempt(command, stdin, limits, slot, &tool)? {
+        let ended = attempt(command, stdin, limits, slot, &tool)
+            .with_context(|| format!("cannot run {}", command.get_program().display()))?;
+        match ended {
             Ok(output) => return Ok(output),
             Err(End::Crowded(rss)) => needed = needed.max(rss),
             Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),

@@ -358,6 +358,24 @@
       "url": "https://www.unicode.org/ucd/",
       "version": "16.0.0",
       "license": "Unicode-3.0"
+    },
+    {
+      "name": "ktlint",
+      "url": "https://github.com/ktlint/ktlint",
+      "version": "2.0.0",
+      "license": "MIT"
+    },
+    {
+      "name": "Kotlin compiler",
+      "url": "https://github.com/JetBrains/kotlin",
+      "version": "2.5.0",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "ec4j",
+      "url": "https://github.com/ec4j/ec4j",
+      "version": "1.2.0",
+      "license": "Apache-2.0"
     }
   ],
   "crates": [

@@ -13,7 +13,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::relative::Relative;
 use super::tool_key::Key;
-use super::{Crashed, Found, run_tool};
+use super::{Crashed, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
 
 pub(crate) static SWIFTLINT: Tool = Tool {
@@ -179,8 +179,7 @@ fn format_code(path: &Path, text: &str) -> Result<String> {
         .arg("format")
         .arg(format!("--assume-filename={}", path.display()))
         .current_dir(path.parent().unwrap_or_else(|| Path::new(".")));
-    let output = crate::child::output(&mut command, Some(text), crate::child::Limits::per_file(1))
-        .with_context(|| format!("cannot run {}", binary.display()))?;
+    let output = crate::child::output(&mut command, Some(text), crate::child::Limits::per_file(1))?;
     if !output.status.success() {
         bail!("{}", super::reason_from(&output, ": error: "));
     }
@@ -376,43 +375,36 @@ fn nothing_to_lint(output: &Output) -> bool {
         && String::from_utf8_lossy(&output.stderr).contains("No lintable files found")
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
+    let mut fixed = Fixed::default();
     for chunk in in_scope(root, files).chunks(256) {
-        let rels: Vec<String> = chunk
-            .iter()
-            .map(|file| crate::engine::relative(root, file))
-            .collect();
-        fix_files(root, &rels)?;
+        super::fix_or_split(
+            chunk,
+            &|file| crate::engine::relative(root, file),
+            &|files, _| fix_files(root, files),
+            &mut fixed,
+        );
     }
-    Ok(files
+    fixed.files = files
         .iter()
         .zip(before)
         .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+        .count();
+    fixed
 }
 
-fn fix_files(root: &Path, rels: &[String]) -> Result<()> {
+fn fix_files(root: &Path, files: &[PathBuf]) -> Result<()> {
     let mut args = vec![
         "--fix".to_owned(),
         "--quiet".to_owned(),
         "--force-exclude".to_owned(),
     ];
-    args.extend_from_slice(rels);
-    let output = run_tool(
-        &SWIFTLINT,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(rels.len()),
-    )?;
+    args.extend(files.iter().map(|file| crate::engine::relative(root, file)));
+    let limits = crate::child::Limits::per_file(files.len());
+    let output = run_tool(&SWIFTLINT, &args, None, Some(root), limits)?;
     if crashed(&output) {
-        if rels.len() > 1 {
-            let (first, second) = rels.split_at(rels.len().div_ceil(2));
-            fix_files(root, first)?;
-            fix_files(root, second)?;
-        }
-        return Ok(());
+        return Err(Crashed(crash(output)).into());
     }
     if output.status.code().is_none_or(|code| code > 2) {
         bail!("swiftlint --fix failed: {}", failure(&output.stderr));

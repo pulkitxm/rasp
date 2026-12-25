@@ -8,12 +8,19 @@ use std::process::Command;
 mod time_limit;
 
 const FORMATTER: &str = r#"#!/bin/sh
-case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
 case "$*" in *Slow.*) sleep 600 ;; esac
-for file in "$@"; do
-  case "$file" in *.kt) echo formatted > "$file" ;; esac
-done
+case "$*" in
+  *--in-place*)
+    for file in "$@"; do
+      case "$file" in *.swift) echo formatted > "$file" ;; esac
+    done
+    ;;
+  *)
+    cat > /dev/null
+    echo formatted
+    ;;
+esac
 "#;
 
 struct Run {
@@ -57,8 +64,7 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(dir.path())
-        .env("RASP_JAVA", &formatter)
-        .env("RASP_KTLINT", &formatter)
+        .env("RASP_SWIFT_FORMAT", &formatter)
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
         .env("LOG", &log)
         .output()
@@ -77,7 +83,7 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
 
 #[test]
 fn a_file_that_the_formatter_never_finishes_fails_alone() {
-    let names = ["A.kt", "B.kt", "Slow.kt", "Y.kt", "Z.kt"];
+    let names = ["A.swift", "B.swift", "Slow.swift", "Y.swift", "Z.swift"];
     let run = fmt(&names.map(|name| (name, "x\n")));
     assert_eq!(
         run.texts,
@@ -93,7 +99,7 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
     );
     assert!(
         run.report.contains(&format!(
-            "Slow.kt  formatter timed out after {}s",
+            "Slow.swift  formatter timed out after {}s",
             run.limit
         )),
         "{}",
@@ -106,14 +112,4 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
         (1..=1 + halvings).contains(&stuck),
         "{stuck} runs waited for the limit"
     );
-}
-
-#[test]
-fn a_large_file_is_formatted_in_a_run_of_its_own() {
-    let text = "x\n".repeat(100_000);
-    let run = fmt(&[("A.kt", "x\n"), ("Large.kt", &text)]);
-    assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.report);
-    assert_eq!(run.code, Some(0), "{}", run.report);
-    let alone = |line: &str| line.ends_with("Large.kt") && !line.contains(" A.kt ");
-    assert!(run.log.lines().any(alone), "{}", run.log);
 }

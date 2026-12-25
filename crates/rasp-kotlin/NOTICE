@@ -1,0 +1,13 @@
+rasp-kotlin is a Rust port of code from these projects.
+
+ktlint 2.0.0 (rule engine and standard ruleset), MIT license, see LICENSE.
+Copyright (c) 2019 Pinterest, Inc.
+Copyright (c) 2016-2019 Stanley Shyiko
+
+Kotlin compiler 2.5.0 (lexer and parser), Apache License 2.0, see LICENSE-APACHE.
+Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Changed: rewritten in Rust with its own syntax tree.
+
+ec4j core 1.2.0 (.editorconfig parser and matcher), Apache License 2.0, see LICENSE-APACHE.
+Copyright (c) 2017 Angelo Zerr and other contributors.
+Changed: rewritten in Rust, only the parts ktlint needs.

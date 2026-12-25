@@ -515,3 +515,27 @@ version = "16.0.0"
 license = "Unicode-3.0"
 paths = ["crates/rasp-java"]
 files = ["crates/rasp-java/LICENSE-UNICODE", "crates/rasp-java/NOTICE"]
+
+[[component]]
+name = "ktlint"
+url = "https://github.com/ktlint/ktlint"
+version = "2.0.0"
+license = "MIT"
+paths = ["crates/rasp-kotlin"]
+files = ["crates/rasp-kotlin/LICENSE", "crates/rasp-kotlin/NOTICE"]
+
+[[component]]
+name = "Kotlin compiler"
+url = "https://github.com/JetBrains/kotlin"
+version = "2.5.0"
+license = "Apache-2.0"
+paths = ["crates/rasp-kotlin"]
+files = ["crates/rasp-kotlin/LICENSE-APACHE", "crates/rasp-kotlin/NOTICE"]
+
+[[component]]
+name = "ec4j"
+url = "https://github.com/ec4j/ec4j"
+version = "1.2.0"
+license = "Apache-2.0"
+paths = ["crates/rasp-kotlin"]
+files = ["crates/rasp-kotlin/LICENSE-APACHE", "crates/rasp-kotlin/NOTICE"]

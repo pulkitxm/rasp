@@ -353,12 +353,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 }
                 let _working = rasp_crash::working(ENGINE, file);
                 if let Err(error) = lint_file(file, &path, &mut linted) {
-                    linted.failed.push(FileFailure {
-                        tool: ENGINE,
-                        path,
-                        reason: format!("{error:#}"),
-                        stopped: false,
-                    });
+                    linted
+                        .failed
+                        .push(FileFailure::new("sqruff", &path, &error));
                 }
                 linted
             })

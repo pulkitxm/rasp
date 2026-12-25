@@ -5,6 +5,7 @@ use anyhow::{Result, bail};
 use regex::Regex;
 use serde::Deserialize;
 
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{Corrected, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
@@ -204,19 +205,24 @@ struct Position {
     column: usize,
 }
 
-fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
-    let mut groups: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    let mut groups: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     for file in files {
-        let dir = workspace(root, file);
-        let rel = crate::engine::relative(&dir, file);
-        let rel = if rel.starts_with('-') {
-            format!("./{rel}")
-        } else {
-            rel
-        };
-        groups.entry(dir).or_default().push(rel);
+        groups
+            .entry(workspace(root, file))
+            .or_default()
+            .push(file.clone());
     }
     groups
+}
+
+fn argument(dir: &Path, file: &Path) -> String {
+    let rel = crate::engine::relative(dir, file);
+    if rel.starts_with('-') {
+        format!("./{rel}")
+    } else {
+        rel
+    }
 }
 
 #[derive(Deserialize)]
@@ -269,8 +275,8 @@ fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed = Fixed::default();
-    for (dir, paths) in grouped(root, files) {
-        if let Err(error) = fix_group(&dir, &paths, &mut fixed) {
+    for (dir, files) in grouped(root, files) {
+        if let Err(error) = fix_group(root, &dir, &files, &mut fixed) {
             fixed.fail(error);
         }
     }
@@ -279,53 +285,68 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 type Texts = BTreeMap<PathBuf, (PathBuf, Vec<u8>)>;
 
-fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
+fn fix_group(root: &Path, dir: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
     let version = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
     let rules = fixed_rules(dir, &version)?;
     if rules.is_empty() {
         return Ok(());
     }
-    for chunk in paths.chunks(256) {
-        let mut args = version.clone();
-        args.extend([
-            "lint".to_owned(),
-            "--reporting-format".to_owned(),
-            "json".to_owned(),
-            "--only".to_owned(),
-            rules.join(","),
-        ]);
-        args.extend(chunk.iter().cloned());
-        let texts: Texts = chunk
-            .iter()
-            .filter_map(|file| {
-                let path = dir.join(file);
-                let text = std::fs::read(&path).ok()?;
-                Some((std::fs::canonicalize(&path).ok()?, (path, text)))
-            })
-            .collect();
-        let limits = crate::child::Limits::per_file(chunk.len());
-        let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
-        if output.status.success() && output.stdout.trim_ascii().is_empty() {
-            continue;
-        }
-        let Ok(offered) = serde_json::from_slice(&output.stdout) else {
-            bail!("mago lint failed: {}", super::reason(&output));
-        };
-        let offers = corrected(offered, texts);
-        let broken = unparsed(&offers)?;
-        let mut sound = Vec::with_capacity(offers.len());
-        for (index, fix) in offers.into_iter().enumerate() {
-            if broken.contains(&index) {
-                let path = crate::engine::relative(dir, &fix.path);
-                fixed.fail(anyhow::anyhow!(
-                    "the fixes of mago would break {path}, so it was left alone"
-                ));
-            } else {
-                sound.push(fix);
-            }
-        }
-        fixed.save(sound);
+    for chunk in files.chunks(256) {
+        super::fix_or_split(
+            chunk,
+            &|file| crate::engine::relative(root, file),
+            &|files, fixed| fix_files(dir, &version, &rules, files, fixed),
+            fixed,
+        );
     }
+    Ok(())
+}
+
+fn fix_files(
+    dir: &Path,
+    version: &[String],
+    rules: &[String],
+    files: &[PathBuf],
+    fixed: &mut Fixed,
+) -> Result<()> {
+    let mut args = version.to_vec();
+    args.extend([
+        "lint".to_owned(),
+        "--reporting-format".to_owned(),
+        "json".to_owned(),
+        "--only".to_owned(),
+        rules.join(","),
+    ]);
+    args.extend(files.iter().map(|file| argument(dir, file)));
+    let texts: Texts = files
+        .iter()
+        .filter_map(|file| {
+            let text = std::fs::read(file).ok()?;
+            Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
+        })
+        .collect();
+    let limits = crate::child::Limits::per_file(files.len());
+    let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+    if output.status.success() && output.stdout.trim_ascii().is_empty() {
+        return Ok(());
+    }
+    let Ok(offered) = serde_json::from_slice(&output.stdout) else {
+        bail!("mago lint failed: {}", super::reason(&output));
+    };
+    let offers = corrected(offered, texts);
+    let broken = unparsed(&offers)?;
+    let mut sound = Vec::with_capacity(offers.len());
+    for (index, fix) in offers.into_iter().enumerate() {
+        if broken.contains(&index) {
+            let path = crate::engine::relative(dir, &fix.path);
+            fixed.fail(anyhow::anyhow!(
+                "the fixes of mago would break {path}, so it was left alone"
+            ));
+        } else {
+            sound.push(fix);
+        }
+    }
+    fixed.save(sound);
     Ok(())
 }
 
@@ -442,61 +463,66 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         .collect()
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let runs = grouped(root, files).into_iter().map(|(dir, files)| {
+        let linted = std::path::absolute(&dir)
+            .map_err(Into::into)
+            .and_then(|absolute| {
+                let version = version_args(&absolute, None);
+                super::lint_batches(MAGO.name, root, &files, |rels| {
+                    check(root, &dir, &version, rels)
+                })
+            });
+        (crate::engine::relative(root, &dir), linted)
+    });
+    super::gather(MAGO.name, runs)
+}
+
+fn check(root: &Path, dir: &Path, version: &[String], rels: &[String]) -> Result<Vec<Found>> {
+    let mut args = version.to_vec();
+    args.extend([
+        "lint".to_owned(),
+        "--reporting-format".to_owned(),
+        "json".to_owned(),
+    ]);
+    args.extend(rels.iter().map(|rel| argument(dir, &root.join(rel))));
+    let limits = crate::child::Limits::per_file(rels.len());
+    let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+    if output.status.success() && output.stdout.trim_ascii().is_empty() {
+        return Ok(Vec::new());
+    }
+    let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
+        bail!("mago lint failed: {}", super::reason(&output));
+    };
     let mut found = Vec::new();
-    for (dir, paths) in grouped(root, files) {
-        let version = version_args(&std::path::absolute(&dir)?, None);
-        for chunk in paths.chunks(256) {
-            let mut args = version.clone();
-            args.extend([
-                "lint".to_owned(),
-                "--reporting-format".to_owned(),
-                "json".to_owned(),
-            ]);
-            args.extend(chunk.iter().cloned());
-            let output = run_tool(
-                &MAGO,
-                &args,
-                None,
-                Some(&dir),
-                crate::child::Limits::per_file(chunk.len()),
-            )?;
-            if output.status.success() && output.stdout.trim_ascii().is_empty() {
-                continue;
-            }
-            let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
-                bail!("mago lint failed: {}", super::reason(&output));
-            };
-            for issue in report.issues {
-                if !version.is_empty() && issue.needs_newer_php() {
-                    continue;
-                }
-                let Some(annotation) = issue
-                    .annotations
-                    .iter()
-                    .find(|a| a.kind == "Primary")
-                    .or_else(|| issue.annotations.first())
-                else {
-                    continue;
-                };
-                let span = &annotation.span;
-                found.push(Found {
-                    rule: format!("mago/{}", issue.code),
-                    severity: if matches!(issue.level.as_str(), "Error" | "Warning") {
-                        Severity::Error
-                    } else {
-                        Severity::Warn
-                    },
-                    path: crate::engine::relative(root, &dir.join(&span.file_id.path)),
-                    line: span.start.line,
-                    column: span.start.column,
-                    end_line: span.end.line,
-                    end_column: span.end.column,
-                    message: issue.message,
-                    fixes: Vec::new(),
-                });
-            }
+    for issue in report.issues {
+        if !version.is_empty() && issue.needs_newer_php() {
+            continue;
         }
+        let Some(annotation) = issue
+            .annotations
+            .iter()
+            .find(|a| a.kind == "Primary")
+            .or_else(|| issue.annotations.first())
+        else {
+            continue;
+        };
+        let span = &annotation.span;
+        found.push(Found {
+            rule: format!("mago/{}", issue.code),
+            severity: if matches!(issue.level.as_str(), "Error" | "Warning") {
+                Severity::Error
+            } else {
+                Severity::Warn
+            },
+            path: crate::engine::relative(root, &dir.join(&span.file_id.path)),
+            line: span.start.line,
+            column: span.start.column,
+            end_line: span.end.line,
+            end_column: span.end.column,
+            message: issue.message,
+            fixes: Vec::new(),
+        });
     }
     Ok(found)
 }

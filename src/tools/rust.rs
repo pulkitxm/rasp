@@ -302,8 +302,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if let Some(edition) = edition(path) {
         _ = command.arg(format!("--edition={edition}"));
     }
-    let output =
-        piped(command, text).with_context(|| format!("cannot run {}", rustfmt.display()))?;
+    let output = piped(command, text)?;
     let stderr = without_nightly_options(&String::from_utf8_lossy(&output.stderr));
     if !output.status.success() {
         bail!(

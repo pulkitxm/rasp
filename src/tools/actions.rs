@@ -83,7 +83,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let runs = run_bounded(rels.iter().zip(&long).collect(), cores, |(rel, long)| {
         lint_one(root, rel, (!long).then_some(shellcheck.as_path()))
     });
-    let mut linted = Linted::from(Vec::new());
+    let found = rels.iter().zip(runs).map(|(rel, run)| {
+        let linted = super::unpanicked(ACTIONLINT.name, run)
+            .map(Linted::from)
+            .or_else(|error| without_shellcheck(root, rel, error));
+        (rel.clone(), linted)
+    });
+    let mut linted = super::gather(ACTIONLINT.name, found)?;
     for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
         linted.failed.push(FileFailure {
             tool: ACTIONLINT.name,
@@ -93,27 +99,25 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             stopped: false,
         });
     }
-    for (rel, run) in rels.iter().zip(runs) {
-        match run.map_err(|_| anyhow::anyhow!("actionlint panicked"))? {
-            Ok(found) => linted.found.extend(found),
-            Err(error) => {
-                let stopped = error.downcast::<crate::child::Stopped>()?;
-                let reason = match lint_one(root, rel, None) {
-                    Ok(found) => {
-                        linted.found.extend(found);
-                        format!("{stopped}, so the file was linted without ShellCheck")
-                    }
-                    Err(_) => stopped.to_string(),
-                };
-                linted.failed.push(FileFailure {
-                    tool: ACTIONLINT.name,
-                    path: rel.clone(),
-                    reason,
-                    stopped: true,
-                });
-            }
-        }
-    }
+    Ok(linted)
+}
+
+fn without_shellcheck(root: &Path, rel: &str, error: anyhow::Error) -> Result<Linted> {
+    let stopped = error.downcast::<crate::child::Stopped>()?;
+    let (found, reason) = match lint_one(root, rel, None) {
+        Ok(found) => (
+            found,
+            format!("{stopped}, so the file was linted without ShellCheck"),
+        ),
+        Err(_) => (Vec::new(), stopped.to_string()),
+    };
+    let mut linted = Linted::from(found);
+    linted.failed.push(FileFailure {
+        tool: ACTIONLINT.name,
+        path: rel.to_owned(),
+        reason,
+        stopped: true,
+    });
     Ok(linted)
 }
 
