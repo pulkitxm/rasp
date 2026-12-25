@@ -195,9 +195,12 @@ pub(crate) fn is_about(error: &anyhow::Error, root: &Path, files: &[PathBuf]) ->
 }
 
 fn is_untidied(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<FileFailure>()
-        .is_some_and(|failure| failure.tool == golang::TIDY)
+    untidied(error).is_some()
+}
+
+pub(crate) fn untidied(error: &anyhow::Error) -> Option<&'static str> {
+    let failure = error.downcast_ref::<FileFailure>()?;
+    (failure.tool == golang::TIDY).then_some(golang::TIDY)
 }
 
 #[derive(Debug)]

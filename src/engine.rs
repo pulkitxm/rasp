@@ -164,7 +164,7 @@ impl ToolFailure {
     pub(crate) fn new(tool: &str, error: &anyhow::Error) -> Self {
         let missing = error.downcast_ref::<crate::tools::managed::NotInstalled>();
         let file = error.downcast_ref::<crate::tools::FileFailure>();
-        let tool = file.map_or(tool, |file| file.tool);
+        let tool = crate::tools::untidied(error).unwrap_or(tool);
         Self {
             tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
             problem: if missing.is_some() {
@@ -1489,7 +1489,25 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_fixes, collect_files};
+    use super::{ToolFailure, apply_fixes, collect_files};
+    use crate::tools::FileFailure;
+
+    #[test]
+    fn a_failure_about_one_file_keeps_the_name_of_its_linter() {
+        for (linter, tool, named) in [
+            ("buf lint", "buf", "buf lint"),
+            ("dart analyze", "dart", "dart analyze"),
+            ("go vet", "go mod tidy", "go mod tidy"),
+        ] {
+            let failure = FileFailure {
+                tool,
+                path: "a".to_owned(),
+                reason: "b".to_owned(),
+                stopped: false,
+            };
+            assert_eq!(ToolFailure::new(linter, &failure.into()).tool, named);
+        }
+    }
 
     #[test]
     fn many_findings_on_one_long_line_take_little_time() {

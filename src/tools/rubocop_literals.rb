@@ -470,8 +470,8 @@ module KeepValidSyntax
   end
 
   def data(source)
-    ends = source.tokens.map { |token| token.pos.end_pos }.max
-    code = ends ? source.buffer.source[0...[ends - 1, 0].max].count("\n") + 1 : 0
+    ends = source.tokens.map { |token| [token.pos.end_pos - 1, token.pos.begin_pos].max }
+    code = ends.empty? ? 0 : source.buffer.line_for_position(ends.max)
     lines = source.raw_source.b.lines.drop(code)
     lines.drop_while { |line| !line.match?(/\A__END__\r?\n?\z/) }.join
   end
