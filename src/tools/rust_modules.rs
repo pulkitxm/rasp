@@ -21,9 +21,11 @@ pub(super) fn may_hold(start: &Path) -> BTreeSet<PathBuf> {
         if !file.is_file() {
             continue;
         }
-        let Ok(file) = dunce::canonicalize(file) else {
+        let folder = file.parent().map(dunce::canonicalize);
+        let (Some(Ok(folder)), Some(name)) = (folder, file.file_name()) else {
             continue;
         };
+        let file = folder.join(name);
         if !seen.insert((file.clone(), owns_folder)) {
             continue;
         }
@@ -53,7 +55,9 @@ pub(super) fn may_hold(start: &Path) -> BTreeSet<PathBuf> {
             }
         }
     }
-    seen.into_iter().map(|(file, _)| file).collect()
+    seen.into_iter()
+        .filter_map(|(file, _)| dunce::canonicalize(file).ok())
+        .collect()
 }
 
 fn folders(file: &Path, owns_folder: bool, inline: &BTreeSet<&str>) -> BTreeSet<PathBuf> {
@@ -89,6 +93,28 @@ pub(super) fn listed_by_rustc(artifact: &Path, root: &Path) -> Option<BTreeSet<P
 #[cfg(test)]
 mod tests {
     use super::may_hold;
+
+    #[cfg(unix)]
+    #[test]
+    fn modules_of_a_linked_file_are_beside_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join("src/one")).unwrap();
+        std::fs::create_dir_all(root.join("shared")).unwrap();
+        std::fs::write(root.join("shared/first.rs"), "mod one;\n").unwrap();
+        std::fs::write(root.join("shared/linked.rs"), "mod two;\n").unwrap();
+        std::fs::write(root.join("src/one/two.rs"), "").unwrap();
+        std::os::unix::fs::symlink("../shared/first.rs", root.join("src/main.rs")).unwrap();
+        std::os::unix::fs::symlink("../shared/linked.rs", root.join("src/one.rs")).unwrap();
+        let found: Vec<String> = may_hold(&root.join("src/main.rs"))
+            .iter()
+            .map(|path| crate::engine::relative(&root, path))
+            .collect();
+        assert_eq!(
+            found,
+            ["shared/first.rs", "shared/linked.rs", "src/one/two.rs"]
+        );
+    }
 
     #[test]
     fn modules_are_followed_from_the_first_file() {
