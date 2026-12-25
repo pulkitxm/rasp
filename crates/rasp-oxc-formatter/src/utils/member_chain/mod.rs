@@ -186,8 +186,13 @@ impl<'a, 'b> MemberChain<'a, 'b> {
         self.head.members().iter().chain(self.tail.members())
     }
 
-    /// Check if a member has comments between object and property or end-of-line comments after it
+    /// Check if a member has comments between object and property or end-of-line comments after it,
+    /// or in front of its `!`
     fn has_comment_in_member(member: &ChainMember, comments: &Comments) -> bool {
+        if let ChainMember::TSNonNullExpression(non_null) = member {
+            return comments
+                .has_comment_in_range(non_null.expression.span().end, non_null.span().end);
+        }
         member.as_non_computed_member().is_some_and(|(object, property_span, _)| {
             comments.has_comment_in_range(object.span().end, property_span.start)
                 || comments.has_end_of_line_comment_after(member.span().end)
@@ -325,6 +330,8 @@ fn compute_remaining_groups<'a, 'b>(
                 ChainMember::CallExpression { expression, .. } => {
                     !comments_kept_by_callee(expression, f).is_empty()
                 }
+                // No line break may stand in front of the `!`
+                ChainMember::TSNonNullExpression(_) => false,
                 _ => true,
             });
 

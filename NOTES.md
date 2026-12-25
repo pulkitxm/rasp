@@ -22,3 +22,4 @@ Known limits:
 - An ignore comment in front of the body of a label (`l: /* prettier-ignore */ foo( 1,2)`) or of the first item of a sequence in parentheses (`x = ((/* prettier-ignore */ a  +b), c)`) is kept, but the code behind it is formatted.
 - `for ((let).a;;)` without an ignore comment loses its parentheses, as in Prettier. JavaScript reads the result, TypeScript does not.
 - Some words that are names in TypeScript only by context, such as `l: (namespace as A)`, are refused and stay as written.
+- With a comment in front of a `!`, `a["x"] /* c */!.b.get(c).run()` and short chains such as `this.x /* c */!.get(b)` have fewer line breaks than in Prettier. The code is the same.
