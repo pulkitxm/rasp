@@ -1,0 +1,253 @@
+use std::collections::BTreeSet;
+use std::fs::Metadata;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError, RwLock};
+
+use ruff_cache::{CacheKey, CacheKeyHasher};
+use ruff_db::diagnostic::Severity;
+use ruff_linter::package::PackageRoot;
+use ruff_linter::settings::types::PreviewMode;
+use ruff_python_ast::helpers::{resolve_imported_module_path, to_module_path};
+use ruff_python_ast::statement_visitor::{StatementVisitor, walk_stmt};
+use ruff_python_ast::{ModModule, Stmt};
+use ruff_python_parser::Parsed;
+use ruff_workspace::Settings;
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
+
+use crate::diagnostics::Diagnostics;
+use crate::findings::{self, Finding};
+
+#[derive(Debug, Clone, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
+pub(crate) struct Recalled {
+    pub(crate) findings: Vec<Finding>,
+    run: u64,
+    place: Place,
+}
+
+#[derive(Debug, Clone, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
+pub(crate) struct Place {
+    modules: String,
+    hash: u64,
+}
+
+#[derive(Debug)]
+pub(crate) struct Surroundings {
+    pub(crate) settings: u64,
+    preview: PreviewMode,
+    run: u64,
+    src: Vec<PathBuf>,
+    folders: RwLock<FxHashMap<String, Vec<usize>>>,
+    sources: RwLock<FxHashMap<String, Option<usize>>>,
+    links: Mutex<BTreeSet<PathBuf>>,
+    lost_sight: AtomicBool,
+}
+
+fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl FnOnce() -> T) -> T {
+    if let Some(found) = map.read().unwrap_or_else(PoisonError::into_inner).get(name) {
+        return found.clone();
+    }
+    let found = find();
+    map.write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(name.to_owned(), found.clone());
+    found
+}
+
+impl Surroundings {
+    pub(crate) fn new(
+        settings: &Settings,
+        preview: PreviewMode,
+        directory: Option<&PathBuf>,
+    ) -> Self {
+        let mut hasher = CacheKeyHasher::new();
+        settings.cache_key(&mut hasher);
+        let mut run = FxHasher::default();
+        (preview.is_enabled(), directory).hash(&mut run);
+        Self {
+            settings: hasher.finish(),
+            preview,
+            run: run.finish(),
+            src: settings.linter.src.clone(),
+            folders: RwLock::default(),
+            sources: RwLock::default(),
+            links: Mutex::default(),
+            lost_sight: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn lose_sight(&self) {
+        self.lost_sight.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn links(&self) -> BTreeSet<PathBuf> {
+        self.links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn look(&self, path: PathBuf) -> Option<Metadata> {
+        let found = std::fs::symlink_metadata(&path).ok()?;
+        if !found.is_symlink() {
+            return Some(found);
+        }
+        let target = std::fs::metadata(&path).ok();
+        self.links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path);
+        target
+    }
+
+    fn is_source(&self, root: &Path, relative: &Path) -> bool {
+        let candidate = root.join(relative);
+        let sources = ["py", "pyi"].map(|extension| candidate.with_extension(extension));
+        self.look(candidate).is_some_and(|found| found.is_dir())
+            || sources
+                .into_iter()
+                .any(|source| self.look(source).is_some_and(|found| found.is_file()))
+    }
+
+    pub(crate) fn modules(&self) -> Option<BTreeSet<PathBuf>> {
+        if self.lost_sight.load(Ordering::Relaxed) {
+            return None;
+        }
+        let folders = self.folders.read().unwrap_or_else(PoisonError::into_inner);
+        let sources = self.sources.read().unwrap_or_else(PoisonError::into_inner);
+        let above: FxHashSet<&str> = sources
+            .keys()
+            .filter_map(|module| Some(module.rsplit_once('.')?.0))
+            .collect();
+        Some(
+            above
+                .into_iter()
+                .flat_map(|above| {
+                    let first = above.split('.').next().unwrap_or(above);
+                    let roots = folders.get(first).map_or(&[][..], Vec::as_slice);
+                    roots.iter().map(|&root| {
+                        let relative: PathBuf = above.split('.').collect();
+                        self.src[root].join(relative)
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    fn source_of(&self, module: &str) -> Option<usize> {
+        known(&self.sources, module, || {
+            let relative: PathBuf = module.split('.').collect();
+            let mut parts = relative.components();
+            let first = parts.next()?;
+            if parts.next().is_none() {
+                return self
+                    .src
+                    .iter()
+                    .position(|root| self.is_source(root, &relative));
+            }
+            let first = first.as_os_str().to_string_lossy();
+            known(&self.folders, &first, || {
+                (0..self.src.len())
+                    .filter(|&root| {
+                        self.look(self.src[root].join(&*first))
+                            .is_some_and(|found| found.is_dir())
+                    })
+                    .collect()
+            })
+            .into_iter()
+            .find(|&root| self.is_source(&self.src[root], &relative))
+        })
+    }
+
+    pub(crate) fn place(&self, package: Option<PackageRoot<'_>>, modules: String) -> Place {
+        Place {
+            hash: self.hash(package, &modules),
+            modules,
+        }
+    }
+
+    fn hash(&self, package: Option<PackageRoot<'_>>, modules: &str) -> u64 {
+        let mut hasher = FxHasher::default();
+        match package {
+            Some(PackageRoot::Root { path }) => (1, path).hash(&mut hasher),
+            Some(PackageRoot::Nested { path }) => (2, path).hash(&mut hasher),
+            None => 0.hash(&mut hasher),
+        }
+        for module in modules.lines() {
+            self.source_of(module).hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    pub(crate) fn still_holds(
+        &self,
+        package: Option<PackageRoot<'_>>,
+        recalled: &Recalled,
+    ) -> bool {
+        (recalled.findings.is_empty() || recalled.run == self.run)
+            && self.hash(package, &recalled.place.modules) == recalled.place.hash
+    }
+
+    pub(crate) fn remember(
+        &self,
+        path: &Path,
+        package: Option<PackageRoot<'_>>,
+        place: Place,
+        diagnostics: &Diagnostics,
+    ) -> Option<Recalled> {
+        let looks_above =
+            matches!(package, Some(PackageRoot::Nested { .. })) && path.ends_with("__init__.py");
+        let fatal = diagnostics
+            .inner
+            .iter()
+            .any(|diagnostic| diagnostic.severity() == Severity::Fatal);
+        (!looks_above && !fatal).then(|| Recalled {
+            findings: findings::collect(diagnostics, self.preview),
+            run: self.run,
+            place,
+        })
+    }
+}
+
+struct Imports {
+    module_path: Option<Vec<String>>,
+    names: FxHashSet<String>,
+}
+
+impl StatementVisitor<'_> for Imports {
+    fn visit_stmt(&mut self, stmt: &Stmt) {
+        match stmt {
+            Stmt::Import(import) => {
+                self.names
+                    .extend(import.names.iter().map(|alias| alias.name.to_string()));
+            }
+            Stmt::ImportFrom(import) => {
+                self.names.extend(
+                    resolve_imported_module_path(
+                        import.level,
+                        import.module.as_deref(),
+                        self.module_path.as_deref(),
+                    )
+                    .map(String::from),
+                );
+            }
+            _ => walk_stmt(self, stmt),
+        }
+    }
+}
+
+pub(crate) fn imported(
+    path: &Path,
+    package: Option<PackageRoot<'_>>,
+    parsed: &Parsed<ModModule>,
+) -> String {
+    let mut imports = Imports {
+        module_path: package.and_then(|package| to_module_path(package.path(), path)),
+        names: FxHashSet::default(),
+    };
+    imports.visit_body(parsed.suite());
+    let mut names: Vec<String> = imports.names.into_iter().collect();
+    names.sort_unstable();
+    names.join("\n")
+}

@@ -119,6 +119,56 @@ module KeepCode
   end
 end
 
+module SyntaxErrors
+  MARK = 'rasp-syntax-error: '.freeze
+  OTHER = 'needs Ruby '.freeze
+  UNREADABLE = 'unreadable: '.freeze
+
+  class << self
+    attr_accessor :first
+
+    def note(source)
+      return if first || source.valid_syntax?
+
+      error = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+      place = error&.location
+      message = (error || source.parser_error).message.gsub(/\s+/, ' ')
+      version = version_of(source)
+      self.first = if !error
+                     "#{UNREADABLE}#{message}"
+                   elsif version
+                     "#{OTHER}#{version}"
+                   else
+                     [place.line, place.column + 1, " #{message}"].join(':')
+                   end
+      warn "#{MARK}#{first}"
+    end
+
+    private
+
+    def version_of(source)
+      older, newer = RuboCop::TargetRuby.supported_versions.partition do |version|
+        version <= source.ruby_version
+      end
+      (newer + older.reverse).find do |version|
+        version != source.ruby_version &&
+          source.class.new(source.raw_source, version, source.path).valid_syntax?
+      rescue StandardError, LoadError
+        false
+      end
+    end
+  end
+end
+
+module NoteSyntaxErrors
+  private
+
+  def inspect_file(processed_source, *)
+    SyntaxErrors.note(processed_source)
+    super
+  end
+end
+
 module KeepValidSyntax
   def collate_corrections(report, **options)
     @corrections_on_their_own = false
@@ -156,3 +206,4 @@ RuboCop::Cop::Style::NilComparison.prepend(KeepAssertions)
 RuboCop::Cop::Style::NonNilCheck.prepend(KeepAssertions)
 RuboCop::Cop::Style::RedundantRegexpEscape.prepend(KeepEscapedInterpolation)
 RuboCop::Cop::Team.prepend(KeepValidSyntax)
+RuboCop::Runner.prepend(NoteSyntaxErrors)
