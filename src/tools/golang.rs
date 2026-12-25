@@ -230,9 +230,27 @@ fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vetted> {
     };
     let nothing_read = json.is_empty() && found.is_empty();
     if !output.status.success() && nothing_read {
-        let message = other
-            .first()
+        let error = other.iter().find(|line| {
+            !matches!(
+                line.as_str(),
+                r#"go: warning: "./..." matched no packages"# | "no packages to vet"
+            )
+        });
+        // An empty module is a successful no-op, but never hide compiler
+        // output or other diagnostics printed alongside the notice.
+        if output.status.code() == Some(1)
+            && !other.is_empty()
+            && error.is_none()
+            && compile.is_empty()
+        {
+            return Ok(Vetted {
+                found,
+                broken: None,
+            });
+        }
+        let message = error
             .or(unread.as_ref())
+            .or_else(|| other.first())
             .map_or_else(|| super::reason(&output), Clone::clone);
         return Err(failed(message));
     }
