@@ -1,4 +1,4 @@
-use rasp_go::{Platform, Source, vet};
+use rasp_go::{Platform, Source, is_never_built, vet};
 
 fn findings(sources: &[(&str, &str)]) -> Vec<(String, usize, String)> {
     let files: Vec<_> = sources
@@ -404,4 +404,45 @@ fn text_that_looks_like_a_package_clause_or_an_import_keeps_the_file() {
     ]
     .map(|(name, text)| Source { name, text });
     assert_eq!(vet(&no_cgo, &sources), Some(Vec::new()));
+}
+
+#[test]
+fn programs_that_share_a_folder_are_checked_with_each_other() {
+    let first = "package main\n\nfunc main() { die() }\n\nfunc die() {}\n\ntype T struct{}\n\nfunc (T) Error() string { return \"\" }\n\ntype S struct{}\n\nfunc (S) Error() string { return \"\" }\n";
+    let second = "package main\n\nfunc main() { _ = die == nil }\n\nfunc (T) Unwrap() []string { return nil }\n\ntype S struct{}\n\nfunc (S) Unwrap() []string { return nil }\n";
+    let sources = [("a.go", first), ("b.go", second)].map(|(name, text)| Source { name, text });
+    let found: Vec<_> = vet(&Platform::host(), &sources)
+        .unwrap()
+        .into_iter()
+        .map(|finding| (finding.file, finding.line, finding.analyzer))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("b.go".to_owned(), 3, "nilfunc"),
+            ("b.go".to_owned(), 5, "stdmethods")
+        ]
+    );
+}
+
+#[test]
+fn a_file_is_never_built_only_when_its_constraint_needs_ignore() {
+    for (constraint, never) in [
+        ("//go:build ignore", true),
+        ("//go:build ignore && linux", true),
+        ("//go:build !(!ignore || !linux)", true),
+        ("// +build ignore", true),
+        ("//go:build !ignore", false),
+        ("//go:build ignore || linux", false),
+        ("//go:build ignored", false),
+        ("// +build !ignore", false),
+        ("// +build ignore linux", false),
+    ] {
+        let text = format!("{constraint}\n\npackage a\n");
+        let source = Source {
+            name: "a.go",
+            text: &text,
+        };
+        assert_eq!(is_never_built(&source), never, "{constraint}");
+    }
 }
