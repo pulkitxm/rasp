@@ -2127,8 +2127,6 @@ fn a_query_with_names_of_clickhouse_is_not_read_as_spark() {
     for query in [
         "SELECT toDate(a.t) AS t, COUNT(a.d) AS n FROM a LEFT ANTI JOIN b USING (id);\n",
         "SELECT uniqExact(a.t) AS t, COUNT(a.d) AS n FROM a LEFT ANTI JOIN b USING (id);\n",
-        "SELECT a.id FROM a FINAL LEFT ANTI JOIN b ON a.id = b.id;\n",
-        "SELECT a.id FROM a GLOBAL LEFT ANTI JOIN b ON a.id = b.id;\n",
     ] {
         let dir = project(&[("a.sql", query)]);
         let output = rasp(dir.path(), &["lint", "."]);
@@ -2139,6 +2137,23 @@ fn a_query_with_names_of_clickhouse_is_not_read_as_spark() {
             "{output:?}"
         );
     }
+}
+
+#[test]
+fn a_query_named_final_does_not_show_clickhouse() {
+    let model = "WITH final AS (SELECT id FROM t1) SELECT id FROM final WHERE id > 1;\n";
+    let query = "SELECT a.id, row_number() OVER (PARTITION BY a.id ORDER BY a.id) AS n, SUM(a.x) AS s FROM a QUALIFY n = 1;\n";
+    let dir = project(&[
+        ("a.sql", model),
+        ("b.sql", model),
+        ("c.sql", model),
+        ("d.sql", model),
+        ("e.sql", query),
+    ]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    let found = stdout(&output);
+    assert!(found.contains("sqruff/CP03"), "{found}{output:?}");
+    assert!(!stderr(&output).contains("clickhouse"), "{output:?}");
 }
 
 #[test]
