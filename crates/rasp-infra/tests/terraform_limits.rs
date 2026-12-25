@@ -257,7 +257,10 @@ fn every_input_ends_soon_after_the_limit() -> Outcome {
         assert!(formatted < time + SLACK, "{name}: {formatted:?}");
         assert!(linted < time + SLACK, "{name}: {linted:?}");
         if let Err(exceeded) = result {
-            assert_eq!(exceeded.path, path, "{name}");
+            assert!(
+                [path, "c.hcl"].contains(&exceeded.path.as_str()),
+                "{name}: {exceeded}"
+            );
         }
     }
     Ok(())

@@ -1,0 +1,11 @@
+[
+{"config": "only_rules:\n  - ns_number_init_as_function_reference\n", "examples": [
+{"path": "1.swift", "source": "[0, 0.2].map(NSNumber.init(value:))", "findings": []},
+{"path": "2.swift", "source": "let value = NSNumber.init(value: 0.0)", "findings": []},
+{"path": "3.swift", "source": "[0, 0.2].map { NSNumber(value: $0) }", "findings": []},
+{"path": "4.swift", "source": "[0, 0.2].map(NSDecimalNumber.init(value:))", "findings": []},
+{"path": "5.swift", "source": "[0, 0.2].map { NSDecimalNumber(value: $0) }", "findings": []},
+{"path": "6.swift", "source": "[0, 0.2].map(NSNumber.init)", "findings": ["1:14 warning: Passing `NSNumber.init` or `NSDecimalNumber.init` as a function reference is dangerous as it can cause the wrong initializer to be used, causing crashes; use `.init(value:)` instead"]},
+{"path": "7.swift", "source": "[0, 0.2].map(NSDecimalNumber.init)", "findings": ["1:14 warning: Passing `NSNumber.init` or `NSDecimalNumber.init` as a function reference is dangerous as it can cause the wrong initializer to be used, causing crashes; use `.init(value:)` instead"]}
+]}
+]

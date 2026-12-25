@@ -1,0 +1,23 @@
+[
+{"config": "only_rules:\n  - duplicate_conditions\n", "examples": [
+{"path": "1.swift", "source": "if x < 5 {\n    foo()\n} else if y == \"s\" {\n    bar()\n}", "findings": []},
+{"path": "2.swift", "source": "if x < 5 {\n    foo()\n}\nif x < 5 {\n    bar()\n}", "findings": []},
+{"path": "3.swift", "source": "if x < 5, y == \"s\" {\n    foo()\n} else if x < 5 {\n    bar()\n}", "findings": []},
+{"path": "4.swift", "source": "switch x {\ncase \"a\":\n    foo()\n    bar()\n}", "findings": []},
+{"path": "5.swift", "source": "switch x {\ncase \"a\" where y == \"s\":\n    foo()\ncase \"a\" where y == \"t\":\n    bar()\n}", "findings": []},
+{"path": "6.swift", "source": "if let x = maybeAbc {\n    foo()\n} else if let x = maybePqr {\n    bar()\n}", "findings": []},
+{"path": "7.swift", "source": "if let x = maybeAbc, let z = x.maybeY {\n    foo()\n} else if let x = maybePqr, let z = x.maybeY {\n    bar()\n}", "findings": []},
+{"path": "8.swift", "source": "if case .p = x {\n    foo()\n} else if case .q = x {\n    bar()\n}", "findings": []},
+{"path": "9.swift", "source": "if true {\n    if true { foo() }\n}", "findings": []},
+{"path": "10.swift", "source": "if x < 5 {\n    foo()\n} else if y == \"s\" {\n    bar()\n} else if x < 5 {\n    baz()\n}", "findings": ["1:4 error: Duplicate sets of conditions in the same branch instruction should be avoided", "5:11 error: Duplicate sets of conditions in the same branch instruction should be avoided"]},
+{"path": "11.swift", "source": "if z {\n    if x < 5 {\n        foo()\n    } else if y == \"s\" {\n        bar()\n    } else if x < 5 {\n        baz()\n    }\n}", "findings": ["2:8 error: Duplicate sets of conditions in the same branch instruction should be avoided", "6:15 error: Duplicate sets of conditions in the same branch instruction should be avoided"]},
+{"path": "12.swift", "source": "if x < 5, y == \"s\" {\n    foo()\n} else if x < 10 {\n    bar()\n} else if y == \"s\", x < 5 {\n    baz()\n}", "findings": ["1:4 error: Duplicate sets of conditions in the same branch instruction should be avoided", "5:11 error: Duplicate sets of conditions in the same branch instruction should be avoided"]},
+{"path": "13.swift", "source": "switch x {\ncase \"a\", \"b\":\n    foo()\ncase \"c\", \"a\":\n    bar()\n}", "findings": ["2:6 error: Duplicate sets of conditions in the same branch instruction should be avoided", "4:11 error: Duplicate sets of conditions in the same branch instruction should be avoided"]},
+{"path": "14.swift", "source": "switch x {\ncase \"a\" where y == \"s\":\n    foo()\ncase \"a\" where y == \"s\":\n    bar()\n}", "findings": ["2:6 error: Duplicate sets of conditions in the same branch instruction should be avoided", "4:6 error: Duplicate sets of conditions in the same branch instruction should be avoided"]},
+{"path": "15.swift", "source": "if let xyz = maybeXyz {\n    foo()\n} else if let xyz = maybeXyz {\n    bar()\n}", "findings": ["1:4 error: Duplicate sets of conditions in the same branch instruction should be avoided", "3:11 error: Duplicate sets of conditions in the same branch instruction should be avoided"]},
+{"path": "16.swift", "source": "if let x = maybeAbc, let z = x.maybeY {\n    foo()\n} else if let x = maybeAbc, let z = x.maybeY {\n    bar()\n}", "findings": ["1:4 error: Duplicate sets of conditions in the same branch instruction should be avoided", "3:11 error: Duplicate sets of conditions in the same branch instruction should be avoided"]},
+{"path": "17.swift", "source": "if #available(macOS 10.15, *) {\n    foo()\n} else if #available(macOS 10.15, *) {\n    bar()\n}", "findings": ["1:4 error: Duplicate sets of conditions in the same branch instruction should be avoided", "3:11 error: Duplicate sets of conditions in the same branch instruction should be avoided"]},
+{"path": "18.swift", "source": "if case .p = x {\n    foo()\n} else if case .p = x {\n    bar()\n}", "findings": ["1:4 error: Duplicate sets of conditions in the same branch instruction should be avoided", "3:11 error: Duplicate sets of conditions in the same branch instruction should be avoided"]},
+{"path": "19.swift", "source": "if x < 5 {}\nelse if x < 5 {}\nelse if x < 5 {}", "findings": ["1:4 error: Duplicate sets of conditions in the same branch instruction should be avoided", "2:9 error: Duplicate sets of conditions in the same branch instruction should be avoided", "3:9 error: Duplicate sets of conditions in the same branch instruction should be avoided"]}
+]}
+]
