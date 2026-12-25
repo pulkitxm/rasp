@@ -302,7 +302,11 @@ fn built_in_rules_match_the_pmd_categories_a_build_names() {
     ));
     let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
     drop(files.pop());
-    let want = pmd(&official, &root, &rules.join(","), &names(&files));
+    let mut want = pmd(&official, &root, &rules.join(","), &names(&files));
+    let crash_of_pmd = ("cases/AssertNew.java", 1, 1, "pmd/processing-error");
+    want.retain(|(path, line, column, rule)| {
+        (path.as_str(), *line, *column, rule.as_str()) != crash_of_pmd
+    });
     assert!(want.len() >= 300, "{}", want.len());
     let found = rasp_findings(&root, Path::new("no-java-here"), "pmd/");
     assert_same(&found, &want);
