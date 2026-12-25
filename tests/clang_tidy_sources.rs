@@ -464,7 +464,7 @@ fn a_config_that_cannot_be_read_is_named_for_a_header_read_through_a_source() {
         let linted = lint(&root, &["."], cache);
         assert_eq!(linted.failed.len(), 1, "{:?}", linted.failed);
         assert!(
-            linted.failed[0].contains("include/a.h: include/.clang-tidy cannot be read"),
+            linted.failed[0].contains("include/a.h: include/.clang-tidy could not be read"),
             "{:?}",
             linted.failed
         );
