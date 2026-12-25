@@ -3509,6 +3509,14 @@ const ratio = () =>
 
 Prettier 3.10.3 leaves out the parentheses and prints `{}  / total` behind the arrow. The `{` then opens the body of the function, and the file no longer parses. rasp prints `({}  / total)`. The same holds for an expression that starts a statement, such as `(function () {}  ())` or `(let  [a] = 1)`, and for a called function behind `export default`.
 
+## JSX: an element in front of a `<` keeps its parentheses behind another operator
+
+```jsx
+x = (a + (<div />)) < b;
+```
+
+Prettier 3.10.3 prints `a + <div /> < b`, which reads as two elements in a row and no longer parses. rasp prints `a + (<div />) < b`. For `(<div />) < b` both keep the parentheses.
+
 ## TypeScript: `a < b, c > d` in a list does not turn into type arguments
 
 ```ts
