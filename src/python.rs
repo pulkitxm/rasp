@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::io::{Read as _, Write};
 use std::ops::Range;
@@ -1181,6 +1181,10 @@ impl Invocation {
     pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
         parse(self.mode, user_args, &self.overrides)
     }
+}
+
+pub(crate) fn forget_found_files() {
+    ruff::format_found(None);
 }
 
 pub(crate) fn run(invocation: Invocation) -> Result<u8> {

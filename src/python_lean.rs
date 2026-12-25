@@ -142,6 +142,8 @@ pub(crate) const fn may_list_ignored(_: &Path, _: &Config, _: &[OsString]) -> bo
     false
 }
 
+pub(crate) const fn forget_found_files() {}
+
 pub(crate) const fn sets_excludes(_: &Config) -> bool {
     false
 }

@@ -468,7 +468,7 @@ fn walk_from(root: &Path, paths: &[PathBuf], within: &[PathBuf], vendored: bool)
 
 #[derive(Debug)]
 pub(crate) struct Layout<'a> {
-    root: &'a Path,
+    pub(crate) root: &'a Path,
     nested: AtomicBool,
 }
 

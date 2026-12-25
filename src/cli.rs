@@ -2764,6 +2764,7 @@ fn ruff_runs(
     let Some(mut homes) = ruff_homes(&prepared.tree, &prepared.root, files, named)? else {
         return Ok(vec![invocation]);
     };
+    python::forget_found_files();
     let options = python::without_files(mode, &invocation);
     if !forced {
         typed_folders(mode, &options, &mut homes, prepared)?;

@@ -449,6 +449,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         only: None,
         fix: true,
         rule_filter: Vec::new(),
+        walked: None,
     };
     let files = engine::select_planned(&request).map_err(|e| fail(&e))?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);

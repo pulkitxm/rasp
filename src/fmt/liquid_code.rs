@@ -132,6 +132,7 @@ fn ends(text: &str) -> HashMap<&str, Vec<Range<usize>>> {
     }
     ends
 }
+
 fn placeholder(code: &str, mark: char) -> String {
     let (open, close) = if code.starts_with("{%") {
         ("{% ", " %}")

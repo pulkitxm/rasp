@@ -218,7 +218,7 @@ mod checker {
                     )
                 })
                 .collect();
-            engine::grouped(request, entries, &layout)
+            engine::grouped(request, entries, layout.is_nested())
         }
 
         fn policy(&self, path: &Path) -> Option<Resolved<'_>> {

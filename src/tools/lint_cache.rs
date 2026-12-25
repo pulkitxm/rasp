@@ -248,10 +248,16 @@ pub(crate) fn prepare(
     if !results.enabled() {
         return Prepared::uncached(files);
     }
-    look_up(root, files, results, policy.whole_run)
+    look_up(root, linter.tool(), files, results, policy.whole_run)
 }
 
-fn look_up(root: &Path, files: Vec<PathBuf>, results: ResultCache, whole_run: bool) -> Prepared {
+fn look_up(
+    root: &Path,
+    tool: &'static str,
+    files: Vec<PathBuf>,
+    results: ResultCache,
+    whole_run: bool,
+) -> Prepared {
     let mut hits = Vec::new();
     let mut failed = Vec::new();
     let mut misses = Vec::new();
@@ -274,7 +280,7 @@ fn look_up(root: &Path, files: Vec<PathBuf>, results: ResultCache, whole_run: bo
             Lookup::Hit(cached) => {
                 hits.extend(cached.found);
                 failed.extend(cached.failed.map(|reason| super::FileFailure {
-                    tool: linter.tool(),
+                    tool,
                     path: rel,
                     reason,
                     stopped: true,
@@ -403,6 +409,8 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use crate::tools::Linter;
+
     use super::local_references;
     #[cfg(feature = "sql")]
     use super::{Prepared, ResultCache, look_up};
@@ -441,7 +449,13 @@ mod tests {
     #[cfg(feature = "sql")]
     fn prepared(root: &Path) -> Prepared {
         let results = ResultCache::at(root.join("cache"), 1);
-        look_up(root, vec![root.join("a.sql")], results, false)
+        look_up(
+            root,
+            Linter::Sqruff.tool(),
+            vec![root.join("a.sql")],
+            results,
+            false,
+        )
     }
 
     #[cfg(feature = "sql")]
