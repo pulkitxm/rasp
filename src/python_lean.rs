@@ -113,6 +113,10 @@ impl PythonFiles<'_> {
         Reach::default()
     }
 
+    pub(crate) const fn sources(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
     pub(crate) fn format(self, _: &mut (dyn std::io::Write + Send)) -> Result<Formatted> {
         Ok(Formatted::default())
     }
