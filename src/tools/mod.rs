@@ -1052,7 +1052,7 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
     }
     managed::prefetch(work.iter().flat_map(|(share, home, files, _)| {
         let rules = java_rules.get(share);
-        linter_tools(share.0, root, &home.config, files, rules)
+        linter_tools(share.0, &home.config, files, rules)
     }));
     let engines: Vec<_> = work
         .iter()
@@ -1407,7 +1407,6 @@ fn run_linter(
 
 fn linter_tools(
     linter: Linter,
-    root: &Path,
     config: &Config,
     files: &[PathBuf],
     java_rules: Option<&checkstyle_config::Prepared>,
