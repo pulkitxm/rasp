@@ -1592,7 +1592,7 @@ fn an_imported_google_font_with_icons_or_a_choice_stays() {
 
 #[test]
 fn a_stylesheet_in_another_encoding_is_named() {
-    let face = "/* caf\u{e9} */@font-face{font-family:Pen;src:url(pen.woff2)}";
+    let face = "/* \u{fc} */@font-face{font-family:Pen;src:url(pen.woff2)}";
     let latin: Vec<u8> = face.chars().map(|c| c as u8).collect();
     let wide: Vec<u8> = std::iter::once(0xfeff)
         .chain(face.encode_utf16())
