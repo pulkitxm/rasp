@@ -1,0 +1,7 @@
+[
+{"config": "only_rules:\n  - block_based_kvo\n", "examples": [
+{"path": "1.swift", "source": "let observer = foo.observe(\\.value, options: [.new]) { (foo, change) in\n   print(change.newValue)\n}", "findings": []},
+{"path": "2.swift", "source": "class Foo: NSObject {\n  override func observeValue(forKeyPath keyPath: String?, of object: Any?,\n                              change: [NSKeyValueChangeKey : Any]?,\n                              context: UnsafeMutableRawPointer?) {}\n}", "findings": ["2:12 warning: Prefer the new block based KVO API with keypaths when using Swift 3.2 or later"]},
+{"path": "3.swift", "source": "class Foo: NSObject {\n  override func observeValue(forKeyPath keyPath: String?, of object: Any?,\n                              change: Dictionary<NSKeyValueChangeKey, Any>?,\n                              context: UnsafeMutableRawPointer?) {}\n}", "findings": ["2:12 warning: Prefer the new block based KVO API with keypaths when using Swift 3.2 or later"]}
+]}
+]

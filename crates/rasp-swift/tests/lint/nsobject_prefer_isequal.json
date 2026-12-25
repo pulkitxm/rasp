@@ -1,0 +1,15 @@
+[
+{"config": "only_rules:\n  - nsobject_prefer_isequal\n", "examples": [
+{"path": "1.swift", "source": "class AClass: NSObject {\n}", "findings": []},
+{"path": "2.swift", "source": "@objc class AClass: SomeNSObjectSubclass {\n}", "findings": []},
+{"path": "4.swift", "source": "class AClass: NSObject {\n    override func isEqual(_ object: Any?) -> Bool {\n        return true\n    }\n}", "findings": []},
+{"path": "5.swift", "source": "@objc class AClass: SomeNSObjectSubclass {\n    override func isEqual(_ object: Any?) -> Bool {\n        return false\n    }\n}", "findings": []},
+{"path": "6.swift", "source": "class AClass: NSObject {\n    static func == (lhs: AClass, rhs: BClass) -> Bool {\n        return true\n    }\n}", "findings": []},
+{"path": "7.swift", "source": "struct AStruct: Equatable {\n    static func == (lhs: AStruct, rhs: AStruct) -> Bool {\n        return false\n    }\n}", "findings": []},
+{"path": "8.swift", "source": "enum AnEnum: Equatable {\n    static func == (lhs: AnEnum, rhs: AnEnum) -> Bool {\n        return true\n    }\n}", "findings": []},
+{"path": "9.swift", "source": "class AClass: NSObject {\n    static func == (lhs: AClass, rhs: AClass) -> Bool {\n        return false\n    }\n}", "findings": ["2:5 warning: NSObject subclasses should implement isEqual instead of =="]},
+{"path": "10.swift", "source": "@objc class AClass: SomeOtherNSObjectSubclass {\n    static func == (lhs: AClass, rhs: AClass) -> Bool {\n        return true\n    }\n}", "findings": ["2:5 warning: NSObject subclasses should implement isEqual instead of =="]},
+{"path": "11.swift", "source": "class AClass: NSObject, Equatable {\n    static func == (lhs: AClass, rhs: AClass) -> Bool {\n        return false\n    }\n}", "findings": ["2:5 warning: NSObject subclasses should implement isEqual instead of =="]},
+{"path": "12.swift", "source": "class AClass: NSObject {\n    override func isEqual(_ object: Any?) -> Bool {\n        guard let other = object as? AClass else {\n            return false\n        }\n        return true\n    }\n\n    static func == (lhs: AClass, rhs: AClass) -> Bool {\n        return false\n    }\n}", "findings": ["9:5 warning: NSObject subclasses should implement isEqual instead of =="]}
+]}
+]

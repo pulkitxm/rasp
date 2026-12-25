@@ -10,7 +10,7 @@ const guide: CommandGuide = {
       blocks: [
         "`rasp init` always works on the root of the git repository you run it in, even from a subdirectory. Outside a git repository it uses the current directory. It has three modes, and you can combine `--agents` and `--ci` in one call.",
         { h3: "Plain init: tools for your ecosystems" },
-        "With no flags, rasp walks the project, honoring `.gitignore` and including hidden directories such as `.github`, and looks for files that need an external tool: shell scripts, Dockerfiles, GitHub Actions workflows, Go, Swift, Kotlin, Dart, Rust, Terraform, C and C++, Java, protobuf, PHP, Ruby, Markdown and SQL. For each ecosystem it either says which toolchain of yours it uses, and whether that is missing, or downloads the pinned official binary, checks it against a SHA-256 built into rasp and prints where it lives. Tools rasp would otherwise download on first use are fetched now, so the first `rasp lint` does not wait on the network.",
+        "With no flags, rasp walks the project, honoring `.gitignore` and including hidden directories such as `.github`, and looks for files that need an external tool: shell scripts, Dockerfiles, GitHub Actions workflows, Go, Kotlin, Dart, Rust, Terraform, C and C++, Java, protobuf, PHP, Ruby, Markdown and SQL. For each ecosystem it either says which toolchain of yours it uses, and whether that is missing, or downloads the pinned official binary, checks it against a SHA-256 built into rasp and prints where it lives. Tools rasp would otherwise download on first use are fetched now, so the first `rasp lint` does not wait on the network.",
         "Last, rasp runs its own checks once and prints a short summary: how many errors and warnings `rasp` finds, the rules with the most findings, errors first, and how many of them `rasp --fix` can fix. What it finds does not change the exit code.",
         "Plain init does not write any file in your project. It does not create a `rasp.toml`: rasp works without one.",
         { h3: "Agents: hooks, MCP and a skill" },
@@ -89,7 +89,7 @@ const guide: CommandGuide = {
               "Never download. A tool that is not installed yet fails with an error that names it.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT` and the other `RASP_<TOOL>` variables",
+              "`RASP_SHFMT`, `RASP_SHELLCHECK` and the other `RASP_<TOOL>` variables",
               "Use this local binary instead of the managed one. rasp also tells you to set it when a tool has no official build for your platform.",
             ],
           ],

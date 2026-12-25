@@ -242,7 +242,7 @@ fn a_workflow_is_not_clean_when_its_shellcheck_cannot_start() {
 fn a_workflow_is_checked_by_the_shellcheck_that_is_named_from_the_root() {
     let workflow =
         "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: a=1\n";
-    let fake = "#!/bin/sh\ncat >/dev/null\necho '[{\"file\":\"-\",\"line\":2,\"endLine\":2,\"column\":1,\"endColumn\":2,\"level\":\"warning\",\"code\":2034,\"message\":\"unused\"}]'\n";
+    let fake = "#!/bin/sh\nfor script; do :; done\necho \"[{\\\"file\\\":\\\"$script\\\",\\\"line\\\":1,\\\"column\\\":1,\\\"level\\\":\\\"warning\\\",\\\"code\\\":2034,\\\"message\\\":\\\"unused\\\"}]\"\n";
     let mut project = Project::new(&[
         (".github/workflows/ci.yml", workflow),
         ("bin/shellcheck", fake),

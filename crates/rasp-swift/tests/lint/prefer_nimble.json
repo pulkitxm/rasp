@@ -1,0 +1,12 @@
+[
+{"config": "only_rules:\n  - prefer_nimble\n", "examples": [
+{"path": "1.swift", "source": "expect(foo) == 1", "findings": []},
+{"path": "2.swift", "source": "expect(foo).to(equal(1))", "findings": []},
+{"path": "3.swift", "source": "XCTAssertTrue(foo)", "findings": ["1:1 warning: Prefer Nimble matchers over XCTAssert functions"]},
+{"path": "4.swift", "source": "XCTAssertEqual(foo, 2)", "findings": ["1:1 warning: Prefer Nimble matchers over XCTAssert functions"]},
+{"path": "5.swift", "source": "XCTAssertNotEqual(foo, 2)", "findings": ["1:1 warning: Prefer Nimble matchers over XCTAssert functions"]},
+{"path": "6.swift", "source": "XCTAssertNil(foo)", "findings": ["1:1 warning: Prefer Nimble matchers over XCTAssert functions"]},
+{"path": "7.swift", "source": "XCTAssert(foo)", "findings": ["1:1 warning: Prefer Nimble matchers over XCTAssert functions"]},
+{"path": "8.swift", "source": "XCTAssertGreaterThan(foo, 10)", "findings": ["1:1 warning: Prefer Nimble matchers over XCTAssert functions"]}
+]}
+]

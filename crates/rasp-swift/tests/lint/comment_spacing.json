@@ -1,0 +1,24 @@
+[
+{"config": "only_rules:\n  - comment_spacing\n", "examples": [
+{"path": "1.swift", "source": "// This is a comment", "findings": []},
+{"path": "2.swift", "source": "/// Triple slash comment", "findings": []},
+{"path": "3.swift", "source": "// Multiline double-slash\n// comment", "findings": []},
+{"path": "4.swift", "source": "/// Multiline triple-slash\n/// comment", "findings": []},
+{"path": "5.swift", "source": "/// Multiline triple-slash\n///   - This is indented", "findings": []},
+{"path": "6.swift", "source": "// - MARK: Mark comment", "findings": []},
+{"path": "7.swift", "source": "//: Swift Playground prose section", "findings": []},
+{"path": "8.swift", "source": "///////////////////////////////////////////////\n// Comment with some lines of slashes boxing it\n///////////////////////////////////////////////", "findings": []},
+{"path": "9.swift", "source": "//:#localized(key: \"SwiftPlaygroundLocalizedProse\")", "findings": []},
+{"path": "10.swift", "source": "/* Asterisk comment */", "findings": []},
+{"path": "11.swift", "source": "/*\n    Multiline asterisk comment\n*/", "findings": []},
+{"path": "12.swift", "source": "/*:\n    Multiline Swift Playground prose section\n*/", "findings": []},
+{"path": "14.swift", "source": "//Something", "findings": ["1:3 warning: Prefer at least one space after slashes for comments"], "fixed": "// Something"},
+{"path": "15.swift", "source": "//MARK", "findings": ["1:3 warning: Prefer at least one space after slashes for comments"], "fixed": "// MARK"},
+{"path": "16.swift", "source": "//👨‍👨‍👦‍👦Something", "findings": ["1:3 warning: Prefer at least one space after slashes for comments"], "fixed": "// 👨‍👨‍👦‍👦Something"},
+{"path": "17.swift", "source": "func a() {\n    //This needs refactoring\n    print(\"Something\")\n}\n//We should improve above function", "findings": ["2:7 warning: Prefer at least one space after slashes for comments", "5:3 warning: Prefer at least one space after slashes for comments"], "fixed": "func a() {\n    // This needs refactoring\n    print(\"Something\")\n}\n// We should improve above function"},
+{"path": "18.swift", "source": "///This is a comment", "findings": ["1:4 warning: Prefer at least one space after slashes for comments"], "fixed": "/// This is a comment"},
+{"path": "19.swift", "source": "/// Multiline triple-slash\n///This line is incorrect, though", "findings": ["2:4 warning: Prefer at least one space after slashes for comments"], "fixed": "/// Multiline triple-slash\n/// This line is incorrect, though"},
+{"path": "20.swift", "source": "//- MARK: Mark comment", "findings": ["1:3 warning: Prefer at least one space after slashes for comments"], "fixed": "// - MARK: Mark comment"},
+{"path": "21.swift", "source": "//:Swift Playground prose section", "findings": ["1:4 warning: Prefer at least one space after slashes for comments"], "fixed": "//: Swift Playground prose section"}
+]}
+]

@@ -35,7 +35,7 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 31] = [
+const OVERRIDES: [&str; 28] = [
     "CI",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -54,15 +54,12 @@ const OVERRIDES: [&str; 31] = [
     "RASP_MAGO",
     "RASP_PMD",
     "RASP_RUBOCOP",
-    "RASP_RUSTFMT",
     "RASP_RUSTUP",
     "RASP_SHELLCHECK",
     "RASP_SHFMT",
     "RASP_STRICT",
     "RUBOCOP_OPTS",
     "XDG_CONFIG_HOME",
-    "RASP_SWIFTLINT",
-    "RASP_SWIFT_FORMAT",
     "RASP_TERRAFORM",
     "RASP_TFLINT",
     "JAVA_HOME",
@@ -171,14 +168,6 @@ const LINTERS: &[Lints] = &[
         off: "shellcheck",
     },
     Lints {
-        files: &[("Dockerfile", "\u{feff}FROM alpine:3")],
-        unchecked: &["Dockerfile"],
-        config: "",
-        program: "hadolint",
-        problem: DOWNLOADED,
-        off: "hadolint",
-    },
-    Lints {
         files: &[(
             ".github/workflows/ci.yml",
             "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls\n",
@@ -188,17 +177,6 @@ const LINTERS: &[Lints] = &[
         program: "shellcheck",
         problem: DOWNLOADED,
         off: "actionlint",
-    },
-    Lints {
-        files: &[
-            ("a.swift", "let a = 1\n"),
-            (".swiftlint.yml", "disabled_rules: []\n"),
-        ],
-        unchecked: &["a.swift"],
-        config: "",
-        program: "swiftlint",
-        problem: DOWNLOADED,
-        off: "swiftlint",
     },
     Lints {
         files: &[("a.php", "<?php\n\n$a = 1;\n")],
@@ -367,8 +345,13 @@ fn a_linter_that_is_turned_off_may_be_missing() {
         }
         for rules in [
             format!(
-                "[rules]\n{0} = \"off\"\n\"{0}/one\" = \"error\"\n",
-                case.off
+                "[rules]\n{0} = \"off\"\n\"{0}/{1}\" = \"error\"\n",
+                case.off,
+                if case.off == "actionlint" {
+                    "shellcheck"
+                } else {
+                    "one"
+                }
             ),
             format!(
                 "[rules]\n{0} = \"off\"\n\n[[overrides]]\nfiles = [\"**\"]\nrules = {{ {0} = \"warn\" }}\n",
@@ -497,8 +480,8 @@ fn a_workflow_can_do_without_shellcheck() {
             ("rasp.toml", &format!("[rules]\n{rule} = \"off\"\n")),
         ]);
         let ran = project.rasp(&["lint"]);
+        assert_eq!(ran.code, Some(0), "{}", ran.both());
         assert!(!ran.both().contains("shellcheck"), "{}", ran.both());
-        assert!(ran.stderr.contains("actionlint"), "{}", ran.both());
     }
     let project = Bare::new(&[
         (".github/workflows/ci.yml", workflow),
@@ -537,7 +520,6 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
         ("a.kt", "val a=1\n"),
         ("a.dart", "var a=1;\n"),
         ("a.php", "<?php\n$a=1;\n"),
-        ("a.swift", "let a=1;\n"),
     ];
     let project = Bare::new(&files);
     let ran = project.rasp(&["lint", "--fix", "--output-format", "json"]);
@@ -550,11 +532,7 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
         .map(|failure| failure["tool"].as_str().unwrap().to_owned())
         .collect();
     tools.sort();
-    assert_eq!(
-        tools,
-        ["Java", "RuboCop", "mago", "swiftlint", "the Dart SDK"],
-        "{both}"
-    );
+    assert_eq!(tools, ["Java", "RuboCop", "mago", "the Dart SDK"], "{both}");
     for (path, text) in files {
         assert_eq!(
             std::fs::read_to_string(project.root.join(path)).unwrap(),
@@ -575,8 +553,6 @@ const FORMATTERS: &[(&str, &str, &str, &str)] = &[
     ("a.rb", "x=1\n", "RuboCop", "rubocop"),
     ("a b/a.kt", "val a=1\r\n", "Java", "ktlint"),
     ("a.dart", "var a=1;", "the Dart SDK", "dart"),
-    ("a.rs", "fn  a(){}\n", "rustfmt", "rustfmt"),
-    ("a.swift", "let  a=1\n", "swift-format", "swift-format"),
 ];
 
 #[test]
@@ -684,12 +660,6 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
             "let  a=1\n",
         ),
         (
-            "a.md",
-            "# a\n",
-            "a.swift",
-            "// swift-format-ignore-file\nlet  a=1\n",
-        ),
-        (
             "kotlin/build.gradle.kts",
             "plugins { id(\"com.ncorti.ktfmt.gradle\") }\n",
             "kotlin/a.kt",
@@ -701,19 +671,6 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
             "a.kt",
             "val a=1\n",
         ),
-        (
-            "rust/rustfmt.toml",
-            "ignore = [\"a.rs\"]\n",
-            "rust/a.rs",
-            "fn  a(){}\n",
-        ),
-        (
-            "rustfmt.toml",
-            "disable_all_formatting = true\n",
-            "a.rs",
-            "fn  a(){}\n",
-        ),
-        ("a.md", "# a\n", "a.rs", "#![rustfmt::skip]\nfn  a(){}\n"),
         (
             "x/.rubocop.yml",
             "AllCops:\n  Exclude:\n    - gen/**/*\n    - !ruby/regexp /old/\n",
@@ -853,27 +810,6 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
             "x=1\n",
         ),
         (
-            "fmt",
-            "a.txt",
-            "",
-            "a.rs",
-            "mod t {\n    #![rustfmt::skip]\n    fn  a(){}\n}\n",
-        ),
-        (
-            "fmt",
-            "a.txt",
-            "",
-            "a.rs",
-            "const A: &str = \"\n#![rustfmt::skip]\n\";\n",
-        ),
-        (
-            "fmt",
-            "a.txt",
-            "",
-            "a.swift",
-            "let  a=1\n// swift-format-ignore-file\n",
-        ),
-        (
             "lint",
             ".editorconfig",
             "root = true\n\n[*.kt]\nktlint = disabled\nktlint_standard_indent = enabled\n",
@@ -896,6 +832,25 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
             "{file}: {}",
             ran.both()
         );
+    }
+}
+
+#[test]
+fn a_built_in_formatter_still_formats_files_that_only_look_left_out() {
+    for (file, text) in [
+        (
+            "a.rs",
+            "mod t {\n    #![rustfmt::skip]\n    fn  a(){}\n}\nfn  b(){}\n",
+        ),
+        (
+            "a.rs",
+            "const A: &str = \"\n#![rustfmt::skip]\n\";\nfn  b(){}\n",
+        ),
+        ("a.swift", "let  a=1\n// swift-format-ignore-file\n"),
+    ] {
+        let project = Bare::new(&[(file, text)]);
+        let ran = project.rasp(&["fmt", "--check", file]);
+        assert_eq!(ran.code, Some(1), "{text}: {}", ran.both());
     }
 }
 
@@ -1048,7 +1003,8 @@ fn a_marker_is_read_from_the_text_on_stdin() {
     let plain = "fn  a(){}\n";
     let project = Bare::new(&[("marked.rs", marked), ("plain.rs", plain)]);
     let ran = project.piped(&["fmt", "--stdin-filepath", "marked.rs"], plain);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert_eq!(ran.stdout, "fn a() {}\n");
     let ran = project.piped(&["fmt", "--stdin-filepath", "plain.rs"], marked);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
     assert_eq!(ran.stdout, marked);
@@ -1183,7 +1139,7 @@ fn an_empty_rustfmt_config_ends_the_one_above_it() {
         ("g/rustfmt.toml", ""),
         ("g/a.rs", "fn  a(){}\n"),
     ]);
-    for (file, code) in [("a.rs", 0), ("g/a.rs", 2)] {
+    for (file, code) in [("a.rs", 0), ("g/a.rs", 1)] {
         let ran = project.rasp(&["fmt", "--check", file]);
         assert_eq!(ran.code, Some(code), "{file}: {}", ran.both());
     }
@@ -1304,18 +1260,8 @@ fn a_toolchain_without_clippy_makes_the_run_incomplete() {
 }
 
 #[test]
-fn doctor_says_that_swiftlint_did_not_run() {
+fn doctor_says_that_swiftlint_is_turned_off() {
     let project = Bare::new(&[("a.swift", "let a = 1\n")]);
-    let ran = project.rasp(&["doctor", "--format", "json"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert_eq!(ran.report()["partial"], true, "{}", ran.both());
-    let ran = project.rasp(&["doctor"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(
-        ran.stdout.contains("partial score: swiftlint did not run"),
-        "{}",
-        ran.both()
-    );
     project.write("rasp.toml", "[rules]\nswiftlint = \"off\"\n");
     let ran = project.rasp(&["doctor"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
@@ -1464,12 +1410,7 @@ fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
             (".github/workflows/ci.yml", "on: push\n"),
             ("rasp.toml", &format!("[rules]\n{rules}")),
         ]);
-        let output = project
-            .command(&["init"])
-            .env("RASP_ACTIONLINT", project.nothing.join("actionlint"))
-            .output()
-            .unwrap();
-        let ran = Ran::new(&output);
+        let ran = project.rasp(&["init"]);
         assert_eq!(
             ran.code,
             Some(if is_needed { 2 } else { 0 }),
@@ -1488,7 +1429,7 @@ fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
 #[test]
 fn a_file_the_formatter_could_not_read_is_named_for_what_it_holds() {
     let project = Bare::new(&[
-        ("bin.rs", "\0\u{1}"),
+        ("bin.dart", "\0\u{1}"),
         ("README.ru", "text\n"),
         ("good.json", "{}\n"),
     ]);
@@ -1498,7 +1439,7 @@ fn a_file_the_formatter_could_not_read_is_named_for_what_it_holds() {
         let both = ran.both();
         assert_eq!(ran.code, Some(0), "{args:?}: {both}");
         assert!(!both.contains("is not installed"), "{args:?}: {both}");
-        assert!(both.contains("bin.rs contains a NUL byte"), "{both}");
+        assert!(both.contains("bin.dart contains a NUL byte"), "{both}");
         assert!(both.contains("latin.dart could not be read"), "{both}");
     }
 }
