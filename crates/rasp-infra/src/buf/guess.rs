@@ -87,6 +87,14 @@ pub(super) struct Loan {
     pub(super) is_public: bool,
 }
 
+impl Loan {
+    pub(super) fn is_in_one_root(&self) -> bool {
+        let (importer, import) = &self.edge;
+        let root = self.candidate.strip_suffix(import.as_str());
+        root.is_some_and(|root| importer.starts_with(root))
+    }
+}
+
 pub(super) struct Attempt {
     pub(super) report: Report,
     pub(super) loans: Vec<Loan>,

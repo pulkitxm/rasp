@@ -118,7 +118,9 @@ impl<'b, 'a> Blame<'b, 'a> {
         found.retain(|index| {
             let loan = self.loans.get(*index);
             loan.is_some_and(|(owner, loan)| {
-                self.program.public_imports(loan.target).1.is_none() && !self.fits(*owner, loan)
+                self.program.public_imports(loan.target).1.is_none()
+                    && !loan.is_in_one_root()
+                    && !self.fits(*owner, loan)
             })
         });
         found

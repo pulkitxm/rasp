@@ -622,6 +622,10 @@ fn a_borrowed_file_that_gives_nothing_beside_an_unknown_import_is_named() {
     let reasons: Vec<&Reason> = report.unresolved.iter().map(|item| &item.reason).collect();
     let untaken = Reason::Untaken("tools/x/v1/p.proto".to_owned());
     assert_eq!(reasons, [&untaken, &Reason::Absent]);
+    let [(_, user), other] = files;
+    let beside = [("tools/a/v1/a.proto", user), other];
+    let report = guessed_texts(&beside, "tools/a", true);
+    assert_eq!(rules(&report, "IMPORT_USED").len(), 1, "{report:?}");
 }
 
 #[test]
