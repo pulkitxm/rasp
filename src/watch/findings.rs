@@ -91,6 +91,10 @@ impl Difference {
     pub(super) const fn is_empty(&self) -> bool {
         self.before.is_empty() && self.after.is_empty() && self.failures.is_empty()
     }
+
+    pub(super) fn changes_nothing(&self) -> bool {
+        self.failures.is_empty() && self.changes() == Changes::default()
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
