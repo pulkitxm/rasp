@@ -4,9 +4,11 @@ pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
+mod checkstyle_report;
 mod covering;
 pub(crate) mod dart;
 mod dart_fix;
+mod dart_runs;
 mod docker;
 pub(crate) mod golang;
 mod infra;
@@ -20,20 +22,28 @@ pub(crate) mod managed;
 mod message;
 mod mirror;
 pub(crate) mod php;
+mod pmd_level;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+mod proto_names;
+mod proto_roots;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
+mod rust_modules;
 pub(crate) mod shell;
+mod shell_sources;
 #[cfg(feature = "sql")]
 mod sql;
 mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
+mod tidy_commands;
+mod tidy_sources;
 pub(crate) mod tool_key;
 mod unchecked;
+mod workflow_uses;
 
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
@@ -45,7 +55,7 @@ pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -151,9 +161,22 @@ impl std::fmt::Display for FileFailure {
 
 impl std::error::Error for FileFailure {}
 
+const UNINSTALLED: &str = "dart/include_file_not_found";
+
 pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
-    matches!(linter, Linter::Govet | Linter::Clippy | Linter::Rubocop)
-        && !error.is::<FixFailure>()
+    matches!(
+        linter,
+        Linter::Actionlint
+            | Linter::Buf
+            | Linter::ClangTidy
+            | Linter::Clippy
+            | Linter::Dart
+            | Linter::Govet
+            | Linter::Java
+            | Linter::Rubocop
+            | Linter::Shellcheck
+    ) && !error.is::<FixFailure>()
+        && !error.is::<Unusable>()
         && !is_untidied(error)
 }
 
@@ -176,6 +199,26 @@ fn is_untidied(error: &anyhow::Error) -> bool {
         .downcast_ref::<FileFailure>()
         .is_some_and(|failure| failure.tool == golang::TIDY)
 }
+
+#[derive(Debug)]
+pub(crate) struct Unusable {
+    pub(crate) tool: &'static str,
+    pub(crate) path: String,
+    pub(crate) reason: String,
+    pub(crate) fatal: bool,
+}
+
+impl std::fmt::Display for Unusable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} could not use {}: {}",
+            self.tool, self.path, self.reason
+        )
+    }
+}
+
+impl std::error::Error for Unusable {}
 
 #[derive(Debug)]
 pub(crate) struct LostCheck(pub(crate) FileFailure);
@@ -224,7 +267,7 @@ impl std::fmt::Display for Crashed {
 
 impl std::error::Error for Crashed {}
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
     pub(crate) rule: String,
     pub(crate) severity: Severity,
@@ -260,6 +303,9 @@ fn run_tool_with(
     _ = command.args(args).envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
+        if cfg!(unix) && dir.is_absolute() {
+            _ = command.env("PWD", dir);
+        }
     }
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", binary.display()))
@@ -711,6 +757,8 @@ fn collect(
             lint_cache::prepare(root, *linter, files, settings)
         };
         found.append(&mut ready.hits);
+        let failed = ready.failed.drain(..);
+        failures.extend(failed.map(|failure| (*linter, anyhow::Error::new(failure))));
         let misses = std::mem::take(&mut ready.misses);
         if !misses.is_empty() {
             work.push((share, home, misses, ready.caching()));
@@ -741,6 +789,12 @@ fn collect(
                 );
                 failures.extend(
                     linted
+                        .unusable
+                        .into_iter()
+                        .map(|unusable| (linter, anyhow::Error::new(unusable))),
+                );
+                failures.extend(
+                    linted
                         .lost
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(LostCheck(failure)))),
@@ -766,6 +820,12 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
         .chain(infra::take_notes())
+}
+
+fn shown(root: &Path, dir: &Path) -> String {
+    Some(engine::relative(root, dir))
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "the project".to_owned())
 }
 
 fn reason(output: &Output) -> String {
@@ -903,6 +963,7 @@ fn lint_batches(
 fn lint_settings(linter: Linter, config: &Config) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
+        Linter::Shellcheck => format!("{:?}", crate::child::Limits::per_file(1)),
         Linter::ClangTidy => format!("{:?}", config.lint.cpp),
         Linter::Java => format!("{:?}", config.lint.java),
         Linter::Tflint => format!("{:?}", config.lint.terraform),
@@ -930,7 +991,7 @@ fn run_linter(
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
-        Linter::Dart => dart::lint(root, files),
+        Linter::Dart => return dart::lint(root, files),
         Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
@@ -1202,6 +1263,19 @@ impl Levels<'_> {
         Ok((rule, severity))
     }
 
+    fn uninstalled(&mut self, path: &str) -> Result<dart::Uninstalled> {
+        let (path, home) = self.home(path)?;
+        if configured(&home.config, UNINSTALLED) {
+            return Ok(dart::Uninstalled::Finding);
+        }
+        let level = self.level(UNINSTALLED, &path, &home)?;
+        Ok(if level == Severity::Off {
+            dart::Uninstalled::Hidden
+        } else {
+            dart::Uninstalled::Notice
+        })
+    }
+
     fn level(&mut self, rule: &str, path: &Path, home: &Home) -> Result<Severity> {
         let plan = if let Some(plan) = self.plans.get(home.key()) {
             Arc::clone(plan)
@@ -1279,6 +1353,11 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
+    warnings.extend(dart::uninstalled_rules(root, &mut found, |path| {
+        levels
+            .uninstalled(path)
+            .unwrap_or(dart::Uninstalled::Notice)
+    }));
     let unchecked = unchecked::take(&mut found, |tool, path| {
         levels
             .home(path)
@@ -1330,6 +1409,7 @@ pub(crate) fn lint(
     warnings.extend(cfamily::missing_headers(
         root,
         |path| levels.home(path).ok().map(|(_, home)| home),
+        files,
         &outcome.diagnostics,
     ));
     warnings.extend(jobs_warning);
@@ -1459,6 +1539,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
             });
     })
     .filter(|path| actions::is_workflow(path));
+    let named: HashSet<PathBuf> = roots.iter().cloned().collect();
     paths(roots, move |builder| {
         _ = builder.hidden(false).filter_entry(move |entry| {
             entry.file_name() != ".git"
@@ -1468,6 +1549,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                     || !engine::is_vendored(entry.path()))
         });
     })
+    .filter(move |path| !dart::is_left_out(&named, path))
     .chain(workflows)
 }
 
@@ -1587,6 +1669,10 @@ mod tests {
         let results = super::run_bounded((0..6).collect(), 2, |n: u32| {
             let now = active.fetch_add(1, Ordering::SeqCst) + 1;
             _ = peak.fetch_max(now, Ordering::SeqCst);
+            let started = std::time::Instant::now();
+            while peak.load(Ordering::SeqCst) < 2 && started.elapsed().as_secs() < 60 {
+                std::thread::yield_now();
+            }
             std::thread::sleep(std::time::Duration::from_millis(30));
             _ = active.fetch_sub(1, Ordering::SeqCst);
             _ = finished.fetch_add(1, Ordering::SeqCst);

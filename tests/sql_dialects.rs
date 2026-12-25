@@ -801,6 +801,99 @@ fn formatting_standard_input_says_nothing_about_dialects() {
 }
 
 #[test]
+fn standard_input_that_no_dialect_reads_names_the_dialect_that_was_tried() {
+    let dir = project(&[("mysql/a.sql", MYSQL)]);
+    let mut child = command(dir.path(), &["fmt", "--stdin-filepath", "mysql/a.sql"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let broken = "SELECT FROM FROM (;\n";
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), broken.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), broken);
+    let said = stderr(&output);
+    assert!(said.contains("tried mysql for 1 file"), "{said}");
+    assert!(said.contains("could not be parsed"), "{said}");
+}
+
+#[test]
+fn a_hostile_config_of_sqlc_costs_nothing_and_says_nothing() {
+    let stars = format!("sql:\n- schema: \"{}\"\n", "*".repeat(100_000));
+    let long = "x,".repeat(20_000);
+    let copies = "*a,".repeat(2_000);
+    let bomb = format!("a: &a [{long}]\nb: [{copies}]\nsql:\n- schema: db\n  engine: sqlite\n");
+    let twice = |at: i32| format!("a{at}: &a{at} [*a{0},*a{0}]\n", at - 1);
+    let nested = (1..30).map(twice).collect::<Vec<_>>().concat();
+    let nested = format!("a0: &a0 [x]\n{nested}sql:\n- schema: db\n  engine: sqlite\n");
+    for config in [stars, bomb, nested] {
+        let dir = project(&[("sqlc.yaml", &config), ("db/a.sql", MYSQL)]);
+        let started = std::time::Instant::now();
+        let output = rasp(dir.path(), &["lint", "."]);
+        let said = stderr(&output);
+        assert!(
+            said.contains("rasp chose mysql for 1 file (their syntax)"),
+            "{said}"
+        );
+        assert!(started.elapsed().as_secs() < 60, "{said}");
+    }
+}
+
+#[test]
+fn an_alias_in_a_config_is_followed() {
+    let config =
+        "engine: &engine mysql\nsql:\n- schema: db\n  engine: *engine\n  queries: 'q/*.sql'\n";
+    let dir = project(&[("sqlc.yaml", config), ("db/a.sql", MYSQL)]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(
+        said.contains("rasp chose mysql for 1 file (sqlc.yaml)"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_folder_of_sqlc_settles_only_the_files_directly_in_it() {
+    let sqlc = "version: '2'\nsql:\n- engine: postgresql\n  schema: db/migrations\n";
+    let dir = project(&[
+        ("sqlc.yaml", sqlc),
+        ("db/migrations/mysql/1.sql", MYSQL),
+        ("db/migrations/2.sql", MYSQL),
+    ]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(
+        said.contains("rasp chose mysql for 1 file (the name `mysql`)"),
+        "{said}"
+    );
+    assert!(
+        said.contains("could not lint db/migrations/2.sql"),
+        "{said}"
+    );
+    assert!(
+        !said.contains("could not lint db/migrations/mysql"),
+        "{said}"
+    );
+}
+
+#[test]
+fn many_folders_do_not_hide_a_setting_beside_the_file() {
+    let drizzle = "export default { dialect: 'mysql', out: '../db' };\n";
+    let folders: Vec<_> = (0..200).map(|at| format!("d{at}/a.txt")).collect();
+    let mut files: Vec<_> = folders.iter().map(|name| (name.as_str(), "a\n")).collect();
+    files.extend([
+        ("zz/drizzle.config.ts", drizzle),
+        ("db/a.sql", "CREATE EXTENSION x;\nSELECT a::text FROM t;\n"),
+    ]);
+    let dir = project(&files);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(said.contains("could not lint db/a.sql"), "{said}");
+    assert!(
+        said.contains("tried mysql for 1 file (zz/drizzle.config.ts)"),
+        "{said}"
+    );
+}
+
+#[test]
 fn odd_files_are_read_without_a_crash() {
     let deep = "(".repeat(300);
     for text in [
@@ -1819,6 +1912,10 @@ fn statements_of_postgres_that_sqruff_misses_are_read() {
             "ALTER OPERATOR - (NONE, b) OWNER TO c;\n",
             "SET hnsw.iterative_scan = strict_order;\nSET LOCAL hnsw.ef_search = 1;\nSHOW hnsw.ef_search;\nRESET hnsw.ef_search;\n",
             "SELECT a FROM t ORDER BY a <~> B'111', a <%> B'101';\n",
+            "ALTER OPERATOR public.<-> (a, b) SET (NEGATOR = OPERATOR(public.<>));\n",
+            "COMMENT ON OPERATOR s.= (a, b) IS 'z';\n",
+            "CREATE OPERATOR public.<~> (\n    LEFTARG = bit, RIGHTARG = bit, PROCEDURE = f,\n    COMMUTATOR = OPERATOR(public.<~>)\n);\n",
+            "ALTER OPERATOR FAMILY public.x USING btree OWNER TO postgres;\n",
             "CREATE OR REPLACE RULE r AS ON INSERT TO v DO INSTEAD NOTHING;\nDROP RULE r ON v;\n",
             "CREATE RULE r AS ON DELETE TO v WHERE a = 1 DO INSTEAD (DELETE FROM t);\n",
             "CREATE RULE r AS ON DELETE TO v DO INSTEAD (DELETE FROM t; DELETE FROM u;);\n",
@@ -1988,4 +2085,248 @@ fn the_rows_of_a_rule_are_known() {
     let said = stdout(&rasp(project(&files).path(), &["lint", "."]));
     assert_eq!(said.matches("RF01").count(), 1, "{said}");
     assert!(said.contains("b.sql"), "{said}");
+}
+
+#[test]
+fn a_chosen_dialect_reports_nothing_on_its_own_correct_names() {
+    let clickhouse = "CREATE TABLE a (id UInt64, b String) ENGINE = MergeTree ORDER BY id;\nSELECT count() AS c, max(id) AS m FROM a;\n";
+    let sqlite = "CREATE TABLE a (id INTEGER PRIMARY KEY AUTOINCREMENT, b TEXT, c TEXT);\n\nSELECT id FROM a ORDER BY coalesce(b, c);\n\nSELECT id FROM a UNION SELECT b FROM a;\n";
+    let dir = project(&[("a.sql", clickhouse), ("b.sql", sqlite)]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    let said = stderr(&output);
+    assert!(said.contains("clickhouse for 1 file"), "{said}");
+    assert!(said.contains("sqlite for 1 file"), "{said}");
+    let found = stdout(&output);
+    for rule in ["CP03", "CP05", "RF01", "AM02"] {
+        assert!(!found.contains(rule), "{found}");
+    }
+    let asked = project(&[
+        ("a.sql", clickhouse),
+        (".sqruff", "[sqruff]\nrules = CP05\n"),
+    ]);
+    let output = rasp(asked.path(), &["lint", "."]);
+    assert!(stdout(&output).contains("CP05"), "{output:?}");
+}
+
+#[test]
+fn a_wrong_table_of_a_column_in_sqlite_is_still_reported() {
+    let orders = [
+        ("x.b", 1),
+        ("lower(x.b)", 1),
+        ("coalesce(x.b, a.id)", 1),
+        ("upper(lower(x.b))", 1),
+        ("coalesce((SELECT x.b FROM c), a.id)", 1),
+        ("lower(a.id)", 0),
+    ];
+    for (order, count) in orders {
+        let text = format!("SELECT a.id FROM a ORDER BY {order};\n");
+        let config = ("rasp.toml", "[sql]\ndialect = \"sqlite\"\n");
+        let dir = project(&[("a.sql", text.as_str()), config]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        let found = stdout(&output);
+        assert_eq!(
+            found.matches("sqruff/RF01").count(),
+            count,
+            "{order}: {found}"
+        );
+    }
+}
+
+#[test]
+fn a_rule_that_is_asked_for_by_name_or_group_runs_in_a_chosen_dialect() {
+    let clickhouse = "CREATE TABLE a (id INT, b int) ENGINE = MergeTree ORDER BY id;\n";
+    let oracle = "SELECT x.b FROM t WHERE ROWNUM < 2 CONNECT BY PRIOR a = b;\n";
+    let sqlite = "CREATE TABLE a (id INTEGER PRIMARY KEY AUTOINCREMENT);\n\nSELECT id FROM a UNION SELECT id FROM a;\n";
+    for (rules, path, text, code) in [
+        ("capitalisation.types", "a.sql", clickhouse, "CP05"),
+        ("capitalisation", "a.sql", clickhouse, "CP05"),
+        ("LT01,CP05", "a.sql", clickhouse, "CP05"),
+        ("references.from", "oracle/a.sql", oracle, "RF01"),
+        ("ambiguous.union", "a.sql", sqlite, "AM02"),
+    ] {
+        let config = format!("[sqruff]\nrules = {rules}\n");
+        let dir = project(&[(path, text), (".sqruff", config.as_str())]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        assert!(stdout(&output).contains(code), "{rules}: {output:?}");
+        let dir = project(&[(path, text), (".sqruff", "[sqruff]\nrules = core\n")]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        assert!(!stdout(&output).contains(code), "{rules}: {output:?}");
+    }
+}
+
+#[test]
+fn the_types_of_clickhouse_keep_their_case_in_every_dialect_that_reads_them() {
+    let plain = "CREATE TABLE t (a INT, b String, c Date, d DateTime, e Float64, f Bool);\n";
+    let engine = "CREATE TABLE t (id INT, s String, u UUID, n int) ENGINE = Memory;\n";
+    for (path, text) in [
+        ("clickhouse/a.sql", plain),
+        ("clickhouse/b.sql", engine),
+        ("c.sql", engine),
+        ("mysql/d.sql", engine),
+    ] {
+        let dir = project(&[(path, text)]);
+        let found = stdout(&rasp(dir.path(), &["lint", "."]));
+        assert!(
+            path != "clickhouse/b.sql" || !found.contains("CP05"),
+            "{path}: {found}"
+        );
+        drop(rasp(dir.path(), &["lint", "--fix", "."]));
+        let after = std::fs::read_to_string(dir.path().join(path)).unwrap();
+        for kept in ["String", "Date,", "DateTime", "Float64", "Bool", "UUID"] {
+            assert_eq!(after.contains(kept), text.contains(kept), "{path}: {after}");
+        }
+    }
+}
+
+#[test]
+fn a_sign_alone_leaves_out_no_finding_of_sql_that_ansi_reads() {
+    let text = "CREATE TABLE t (id INT, s text);\n\nSELECT a FROM t UNION SELECT b FROM u;\n";
+    let dir = project(&[
+        ("migrations/1_add_clickhouse.sql", text),
+        ("migrations/2_from_sqlite.sql", text),
+    ]);
+    let found = stdout(&rasp(dir.path(), &["lint", "."]));
+    assert_eq!(found.matches("sqruff/AM02").count(), 2, "{found}");
+    assert_eq!(found.matches("sqruff/CP05").count(), 2, "{found}");
+}
+
+#[test]
+fn a_string_with_escaped_quotes_is_never_changed() {
+    let strings = [
+        r"SELECT 'say \'hello\' now';",
+        r"SELECT 'x \' y', 'z \' w';",
+        r"SELECT 'x \' y -- b';",
+        r"SELECT 'it \' is \n ok';",
+        r"SELECT '\'', b, '\'c';",
+        r"SELECT 'a \'b\' c' = concat('d', 'e', 'f'), 'a long string to break the line \'g\' h';",
+        r#"SELECT "say \"hello\" now";"#,
+        r"SELECT 'say \'hello\' now'\G",
+        r"SELECT 'say \'hello\' now', \N AS b;",
+        r"SELECT 'say \'hello\' now', \N;",
+        "SELECT 'say \\'hello\\' now';\n\\. f.sql",
+        "\\u db\nSELECT 'say \\'hello\\' now';",
+        "SELECT 'say \\'hello\\' now';\n\\! ls",
+        r"SELECT 'say \'hello\' now'; // it's",
+        r"SELECT 'say \'hello\' now', `a FROM t;",
+        r"SELECT 'say \'hello\' now'\;",
+        r"SELECT 'say \'hello\' now', a\1 FROM t;",
+        r"SELECT 'say \'hello\' now'; \\",
+        "SELECT 'say \\'hello\\' now';\n\\- x",
+    ];
+    let starts = [
+        "SET time_zone = '+00:00';",
+        "SET a = 1;",
+        "SELECT a::int[] AS b FROM t;",
+        "CREATE TABLE u (id serial, b text[]);",
+        "CREATE TABLE a (id INTEGER PRIMARY KEY AUTOINCREMENT);",
+        "SELECT TOP 5 a FROM t;",
+        "",
+    ];
+    let quoted: Vec<_> = strings
+        .iter()
+        .map(|string| {
+            let start = string.find(['\'', '"']).unwrap();
+            let end = string.find("\\'").or_else(|| string.find("\\\"")).unwrap();
+            string.get(start..end + 3).unwrap()
+        })
+        .collect();
+    let mut files = Vec::new();
+    for folder in ["", "mysql/", "clickhouse/", "postgres/", "snowflake/"] {
+        for (one, start) in starts.iter().enumerate() {
+            for (other, (string, kept)) in strings.iter().zip(&quoted).enumerate() {
+                let name = format!("{folder}{one}_{other}.sql");
+                files.push((name, format!("{start}\n{string}\n"), *kept));
+            }
+        }
+    }
+    let shown: Vec<_> = files
+        .iter()
+        .map(|(name, text, _)| (name.as_str(), text.as_str()))
+        .collect();
+    for command in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        let dir = project(&shown);
+        drop(rasp(dir.path(), command));
+        for (name, _, kept) in &files {
+            let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            assert!(after.contains(*kept), "{command:?} {name}: {after}");
+        }
+    }
+}
+
+#[test]
+fn a_backslash_at_the_end_of_a_string_of_postgres_is_read() {
+    let text = "SELECT a::int[] AS b FROM t WHERE c LIKE 'a\\_' ESCAPE '\\';\n\nSELECT E'it\\'s' AS d;\n\nSELECT a FROM t WHERE c LIKE 'x' ESCAPE '\\';\n";
+    read_by("postgres", &[text]);
+}
+
+#[test]
+fn a_collation_in_sqlite_is_read() {
+    read_by(
+        "sqlite",
+        &[
+            "SELECT b FROM a WHERE b = 'x' COLLATE NOCASE ORDER BY b COLLATE NOCASE;\n",
+            "SELECT b FROM a ORDER BY b COLLATE \"NOCASE\";\n",
+        ],
+    );
+    let config = ("rasp.toml", "[sql]\ndialect = \"sqlite\"\n");
+    let text = "SELECT b FROM a ORDER BY b COLLATE NOCASE;\n";
+    let dir = project(&[("a.sql", text), config]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn a_fix_of_sql_that_ansi_reads_keeps_the_query_of_another_database() {
+    let schema = PRISMA.replace("postgresql", "sqlite");
+    let files = [
+        ("prisma/schema.prisma", schema.as_str()),
+        (
+            "prisma/migrations/1/migration.sql",
+            "CREATE VIEW v AS SELECT a FROM t UNION SELECT b FROM u;\n",
+        ),
+        ("mssql/a.sql", "SELECT TOP 5 a FROM t\n"),
+        ("mysql/a.sql", "SELECT SQL_NO_CACHE a FROM t;\n"),
+        ("postgres/a.sql", "SELECT a NOTNULL FROM t;\n"),
+    ];
+    let dir = project(&files);
+    drop(rasp(dir.path(), &["lint", "--fix", "."]));
+    let words = |text: &str| {
+        let words = text.split_whitespace().map(str::to_lowercase);
+        words.collect::<Vec<_>>()
+    };
+    for (name, before) in files.iter().skip(1) {
+        let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(words(&after), words(before), "{name}");
+    }
+}
+
+#[test]
+fn a_fix_without_any_sign_is_the_one_of_ansi() {
+    let dir = project(&[("a.sql", "SELECT a b FROM t;\n")]);
+    drop(rasp(dir.path(), &["lint", "--fix", "."]));
+    let after = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    assert_eq!(after, "SELECT a AS b FROM t;\n");
+}
+
+#[test]
+fn a_merged_set_of_sqlc_keeps_its_engine() {
+    let sqlc = "version: '2'\nsql:\n- &a\n  engine: mysql\n  schema: s1\n  queries: q1\n- <<: *a\n  schema: s2\n  queries: q2\n";
+    let dir = project(&[("sqlc.yaml", sqlc), ("s2/a.sql", MYSQL)]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(
+        said.contains("rasp chose mysql for 1 file (sqlc.yaml)"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_merge_that_is_no_map_leaves_the_rest_of_sqlc() {
+    let sqlc =
+        "version: '2'\nother:\n  <<: null\nsql:\n- engine: mysql\n  schema: s\n  queries: q\n";
+    let dir = project(&[("sqlc.yaml", sqlc), ("s/a.sql", MYSQL)]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(
+        said.contains("rasp chose mysql for 1 file (sqlc.yaml)"),
+        "{said}"
+    );
 }

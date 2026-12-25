@@ -3,14 +3,16 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+
+#[path = "support/time_limit.rs"]
+mod time_limit;
 
 const SMALL: &str = r#"{"comments":[{"file":"small.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"info","code":2086,"message":"Double quote to prevent globbing and word splitting.","fix":null}]}"#;
 
 fn fake_shellcheck(dir: &Path, log: &Path) -> PathBuf {
     let path = dir.join("shellcheck");
     let script = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *big.sh*) sleep 30 ;; esac\ncase \"$*\" in *small.sh*) echo '{SMALL}' ;; *) echo '{{\"comments\":[]}}' ;; esac\nexit 1\n",
+        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *big.sh*) sleep 600 ;; esac\ncase \"$*\" in *small.sh*) echo '{SMALL}' ;; *) echo '{{\"comments\":[]}}' ;; esac\nexit 1\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
@@ -39,29 +41,56 @@ fn lint(root: &Path, shellcheck: &Path, cache: &Path) -> serde_json::Value {
     })
 }
 
-#[test]
-fn a_stopped_batch_keeps_its_other_files_and_names_the_one_at_fault() {
-    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+struct Run {
+    value: serde_json::Value,
+    alone: usize,
+}
+
+fn lint_twice(limit: u64) -> [Run; 2] {
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::create_dir_all(root.join(".git")).unwrap();
     for (rel, text) in [
-        ("rasp.toml", "[limits]\ntimeout = 1\n"),
-        ("big.sh", "#!/bin/sh\necho big\n"),
-        ("small.sh", "#!/bin/sh\necho $1\n"),
+        ("rasp.toml", format!("[limits]\ntimeout = {limit}\n")),
+        ("big.sh", "#!/bin/sh\necho big\n".to_owned()),
+        ("small.sh", "#!/bin/sh\necho $1\n".to_owned()),
     ] {
-        std::fs::write(root.join(rel), text).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(root.join(rel), text).unwrap();
     }
-    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let tools = tempfile::tempdir().unwrap();
     let log = tools.path().join("runs.log");
     let shellcheck = fake_shellcheck(tools.path(), &log);
-    let cache = tools.path().join("cache");
-    for run in 1..=2 {
-        let started = Instant::now();
-        let value = lint(root, &shellcheck, &cache);
-        assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "run {run}: {value}"
-        );
+    std::array::from_fn(|_| {
+        let value = lint(root, &shellcheck, &tools.path().join("cache"));
+        let alone = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| *line == "--format=json1 -- big.sh")
+            .count();
+        Run { value, alone }
+    })
+}
+
+fn failed(run: &Run) -> Vec<&str> {
+    run.value["failed"].as_array().map_or_default(|failed| {
+        failed
+            .iter()
+            .map(|f| f["message"].as_str().unwrap_or_default())
+            .collect()
+    })
+}
+
+#[test]
+fn a_stopped_batch_keeps_its_other_files_and_names_the_one_at_fault() {
+    let (limit, runs) = time_limit::enough(6, lint_twice, |runs, _| {
+        let [first, second] = runs;
+        runs.iter()
+            .any(|run| failed(run).iter().any(|said| said.contains("small.sh:")))
+            || first.alone == 0
+            || second.alone <= first.alone
+    });
+    for (at, run) in (1..).zip(runs) {
+        let value = &run.value;
         let found: Vec<(&str, &str)> =
             value["diagnostics"]
                 .as_array()
@@ -79,25 +108,16 @@ fn a_stopped_batch_keeps_its_other_files_and_names_the_one_at_fault() {
         assert_eq!(
             found,
             [("small.sh", "shellcheck/SC2086")],
-            "run {run}: {value}"
+            "run {at}: {value}"
         );
-        assert_eq!(value["summary"]["complete"], false, "run {run}: {value}");
-        let failed: Vec<&str> = value["failed"].as_array().map_or_default(|failed| {
-            failed
-                .iter()
-                .map(|f| f["message"].as_str().unwrap_or_default())
-                .collect()
-        });
+        assert_eq!(value["summary"]["complete"], false, "run {at}: {value}");
         assert_eq!(
-            failed,
-            ["shellcheck could not lint big.sh: shellcheck timed out after 1s"],
-            "run {run}: {value}"
+            failed(&run),
+            [format!(
+                "shellcheck could not lint big.sh: shellcheck timed out after {limit}s"
+            )],
+            "run {at}: {value}"
         );
-        let alone = std::fs::read_to_string(&log)
-            .unwrap_or_default()
-            .lines()
-            .filter(|line| *line == "--format=json1 -- big.sh")
-            .count();
-        assert_eq!(alone, run, "big.sh was not rerun alone on run {run}");
+        assert_eq!(run.alone, at, "big.sh was not rerun alone on run {at}");
     }
 }

@@ -1,15 +1,20 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
 use std::process::Output;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rayon::iter::Either;
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::checkstyle_compat::{self, LeftOut};
 use super::checkstyle_config::{self, Prepared};
+use super::checkstyle_report;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
+use super::pmd_level::{Level, Problem};
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_tool};
 
@@ -621,17 +626,10 @@ struct PmdError {
 
 #[derive(Deserialize)]
 struct PmdConfigError {
+    #[serde(default)]
+    rule: String,
     message: String,
 }
-
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
-static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"^\[(WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? (.*) \[(\w+)\]$")
-        .expect("valid checkstyle pattern")
-});
 
 const PMD_RULES: &str = "rulesets/java/quickstart.xml";
 
@@ -672,13 +670,73 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         return Ok(Linted::default());
     }
     let rules = rules(root, options)?;
-    let chunks = batches(root, files);
-    match options.engine {
+    let tool = match options.engine {
+        Engine::Checkstyle => CHECKSTYLE.name,
+        Engine::Pmd => PMD.name,
+    };
+    let (closed, open) = without_closed(root, files, tool);
+    let chunks = batches(root, &open);
+    let mut linted = match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
-        Engine::Pmd => run_chunks(PMD.name, &chunks, |sources| {
-            pmd(root, sources, &rules.config, pmd_tool(&rules)).map(Linted::from)
-        }),
+        Engine::Pmd => {
+            let pmd_tool = pmd_tool(&rules);
+            let ruleset = one_ruleset(root, rules.config);
+            run_chunks(tool, &chunks, |sources| {
+                pmd(root, sources, &ruleset, pmd_tool)
+            })
+        }
+    }?;
+    let mut config = HashSet::new();
+    linted
+        .found
+        .retain(|found| found.rule != "pmd/config" || config.insert(found.message.clone()));
+    linted.failed.extend(closed);
+    Ok(linted)
+}
+
+fn one_ruleset(root: &Path, config: String) -> String {
+    if !config.contains(',') {
+        return config;
     }
+    let near = crate::engine::relative(root, Path::new(&config));
+    if near.contains(',') {
+        config
+    } else {
+        format!("./{near}")
+    }
+}
+
+fn argument(path: &str) -> String {
+    let dot = if path.starts_with(['-', '@']) {
+        "./"
+    } else {
+        ""
+    };
+    format!("{dot}{path}")
+}
+
+fn without_closed(
+    root: &Path,
+    files: &[PathBuf],
+    tool: &'static str,
+) -> (Vec<FileFailure>, Vec<PathBuf>) {
+    files.par_iter().partition_map(|file| {
+        let path = crate::engine::relative(root, file);
+        let reason = if file.to_str().is_none() {
+            "its path is not valid UTF-8".to_owned()
+        } else {
+            match std::fs::File::open(root.join(&path)) {
+                Ok(_) => return Either::Right(file.clone()),
+                Err(error) => format!("the file cannot be opened: {error}"),
+            }
+        };
+        Either::Left(FileFailure {
+            tool,
+            path,
+            reason,
+            stopped: false,
+        })
+    })
 }
 
 fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
@@ -747,7 +805,9 @@ fn run_halves(
 }
 
 #[derive(Debug)]
-struct Crashed(&'static str);
+struct Crashed(Cow<'static, str>);
+
+const ENDED_EARLY: Crashed = Crashed(Cow::Borrowed("a signal that ended it early"));
 
 impl std::fmt::Display for Crashed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -761,7 +821,21 @@ fn crashed(stderr: &str) -> Option<Crashed> {
     ["java.lang.StackOverflowError", "java.lang.OutOfMemoryError"]
         .into_iter()
         .find(|error| stderr.contains(error))
-        .map(Crashed)
+        .map(|error| Crashed(error.into()))
+}
+
+fn uncaught(stderr: &str) -> Option<Crashed> {
+    let error = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("Exception in thread "))?;
+    let cause = stderr
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("Caused by: "));
+    let error = cause
+        .or_else(|| error.split_once("\" ").map(|(_, error)| error))
+        .unwrap_or(error);
+    Some(Crashed(error.trim_end().to_owned().into()))
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
@@ -815,7 +889,7 @@ fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<Str
     std::fs::write(&probe, "class Probe {}\n")?;
     let output = run_checkstyle(root, &[probe.to_string_lossy().into_owned()], config, rules)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    if stdout.contains("Audit done.") {
+    if checkstyle_report::read(&stdout).finished {
         return Ok(None);
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -826,8 +900,9 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
     let mut linted = Linted::default();
     let mut rest = sources;
     loop {
-        let (found, stopped) = checkstyle_until_stopped(root, rest, rules)?;
-        linted.found.extend(found);
+        let (part, stopped) = checkstyle_until_stopped(root, rest, rules)?;
+        linted.found.extend(part.found);
+        linted.failed.extend(part.failed);
         let Some(Unparsable { index, reason }) = stopped else {
             return Ok(linted);
         };
@@ -851,26 +926,32 @@ struct Unparsable {
 }
 
 fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
-    let path = stderr
+    let index = stderr
         .lines()
-        .find_map(|line| {
-            line.split_once("Exception was thrown while processing ")
-                .or_else(|| line.split_once("Error was thrown while processing "))
+        .filter(|line| {
+            line.starts_with("com.puppycrawl.tools.checkstyle.api.CheckstyleException: ")
+                || line.starts_with("Exception in thread ")
         })
-        .map(|(_, path)| path.trim().replace('\\', "/"))?;
-    let index = sources.iter().position(|source| *source == path)?;
-    let reason = stderr
-        .lines()
-        .rev()
-        .filter(|line| line.starts_with("Caused by: "))
-        .find_map(|line| line.split_once("Exception: "))
-        .map_or_else(
-            || {
-                crashed(stderr)
-                    .map_or_else(|| "it could not be parsed".to_owned(), |c| c.to_string())
-            },
-            |(_, reason)| reason.trim().to_owned(),
-        );
+        .find_map(|line| {
+            let line = line.trim_end().replace('\\', "/");
+            if let Some((_, path)) = line.split_once(" was thrown while processing ") {
+                return sources.iter().position(|source| argument(source) == path);
+            }
+            sources
+                .iter()
+                .enumerate()
+                .filter(|(_, source)| line.ends_with(&format!(" {}", argument(source))))
+                .max_by_key(|(_, source)| source.len())
+                .map(|(index, _)| index)
+        })?;
+    let reason = checkstyle_report::cause(stderr)
+        .map(str::to_owned)
+        .or_else(|| {
+            crashed(stderr)
+                .or_else(|| uncaught(stderr))
+                .map(|crash| crash.to_string())
+        })
+        .unwrap_or_else(|| "it could not be parsed".to_owned());
     Some(Unparsable { index, reason })
 }
 
@@ -887,10 +968,12 @@ fn run_checkstyle(
     args.extend([
         "-jar".to_owned(),
         CHECKSTYLE.binary()?.to_string_lossy().into_owned(),
+        "-f".to_owned(),
+        "xml".to_owned(),
         "-c".to_owned(),
         config.to_string_lossy().into_owned(),
     ]);
-    args.extend(sources.iter().cloned());
+    args.extend(sources.iter().map(|path| argument(path)));
     run_java(
         &args,
         None,
@@ -903,51 +986,322 @@ fn checkstyle_until_stopped(
     root: &Path,
     sources: &[String],
     rules: &Prepared,
-) -> Result<(Vec<Found>, Option<Unparsable>)> {
+) -> Result<(Linted, Option<Unparsable>)> {
     let output = run_checkstyle(root, sources, Path::new(&rules.config), rules)?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut found = Vec::new();
-    let mut matched = false;
-    for line in stdout.lines() {
-        let Some(caps) = CHECKSTYLE_LINE.captures(line) else {
-            continue;
-        };
-        matched = true;
-        let number = |i: usize| {
-            caps.get(i)
-                .and_then(|m| m.as_str().parse().ok())
-                .unwrap_or(1)
-        };
-        let (line, column) = (number(3), number(4));
-        let file = root.join(caps.get(2).map_or("", |m| m.as_str()));
-        found.push(Found {
-            rule: format!("checkstyle/{}", caps.get(6).map_or("", |m| m.as_str())),
-            severity: if caps.get(1).is_some_and(|m| m.as_str() == "ERROR") {
+    let report = checkstyle_report::read(&String::from_utf8_lossy(&output.stdout));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stopped = stopped_on(&stderr, sources);
+    if stopped.is_none() {
+        let died = !report.finished && output.status.code().is_none();
+        if let Some(crash) = crashed(&stderr).or_else(|| died.then_some(ENDED_EARLY)) {
+            return Err(crash.into());
+        }
+        if !report.finished || stderr.contains("CheckstyleException") {
+            bail!("checkstyle failed: {}", super::reason(&output));
+        }
+        if let Some(crash) = uncaught(&stderr) {
+            return Err(crash.into());
+        }
+    }
+    let opened = stopped
+        .as_ref()
+        .and_then(|stopped| sources.get(..stopped.index))
+        .unwrap_or(sources);
+    let paths = project_paths(root, &report.files, rules);
+    let mut linted = Linted {
+        failed: never_opened(root, opened, &paths, rules)?,
+        ..Linted::default()
+    };
+    for violation in report.violations {
+        let path = paths
+            .get(violation.file.as_str())
+            .cloned()
+            .unwrap_or_default();
+        linted.found.push(Found {
+            rule: format!("checkstyle/{}", violation.rule),
+            severity: if violation.error {
                 Severity::Error
             } else {
                 Severity::Warn
             },
-            path: crate::engine::relative(root, &file),
-            line,
-            column,
-            end_line: line,
-            end_column: column,
-            message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
+            path: path.clone(),
+            line: violation.line,
+            column: violation.column,
+            end_line: violation.line,
+            end_column: violation.column,
+            message: violation.message.clone(),
             fixes: Vec::new(),
         });
+        if violation.unfinished {
+            linted.failed.push(FileFailure {
+                tool: CHECKSTYLE.name,
+                path,
+                reason: violation.message,
+                stopped: false,
+            });
+        }
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stopped = stopped_on(&stderr, sources);
-    let finished = matched || stdout.contains("Audit done.");
-    if stopped.is_none()
-        && let Some(crash) = crashed(&stderr)
+    Ok((linted, stopped))
+}
+
+fn project_paths<'a>(
+    root: &Path,
+    reported: &'a [String],
+    rules: &Prepared,
+) -> HashMap<&'a str, String> {
+    let base = reported
+        .iter()
+        .any(|file| !Path::new(file).is_absolute())
+        .then(|| {
+            let config = std::fs::read_to_string(&rules.config).ok()?;
+            let folder = dunce::simplified(rules.source.parent()?);
+            checkstyle_compat::basedir(&config, folder, &rules.properties)
+        })
+        .flatten();
+    let base = base.as_deref().unwrap_or(root);
+    reported
+        .iter()
+        .map(|file| {
+            let path = without_dots(&base.join(file));
+            (file.as_str(), crate::engine::relative(root, &path))
+        })
+        .collect()
+}
+
+fn without_dots(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => _ = plain.pop(),
+            _ => plain.push(part),
+        }
+    }
+    plain
+}
+
+fn never_opened(
+    root: &Path,
+    sources: &[String],
+    reported: &HashMap<&str, String>,
+    rules: &Prepared,
+) -> Result<Vec<FileFailure>> {
+    let seen: HashSet<&String> = reported.values().collect();
+    let (plain, other): (Vec<&String>, Vec<&String>) = sources
+        .iter()
+        .filter(|source| !seen.contains(source))
+        .partition(|source| source.is_ascii());
+    let other: Vec<String> = other.into_iter().cloned().collect();
+    let lost = plain
+        .into_iter()
+        .filter(|source| !root.join(source).exists())
+        .cloned()
+        .chain(out_of_reach(root, other, rules)?);
+    Ok(lost
+        .map(|path| FileFailure {
+            tool: CHECKSTYLE.name,
+            path,
+            reason: "checkstyle did not open it".to_owned(),
+            stopped: false,
+        })
+        .collect())
+}
+
+const NO_CHECKS: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker"/>
+"#;
+
+fn out_of_reach(root: &Path, sources: Vec<String>, rules: &Prepared) -> Result<Vec<String>> {
+    if sources.is_empty() {
+        return Ok(sources);
+    }
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("checkstyle.xml");
+    std::fs::write(&config, NO_CHECKS)?;
+    let output = run_checkstyle(root, &sources, &config, rules)?;
+    let report = checkstyle_report::read(&String::from_utf8_lossy(&output.stdout));
+    if report.files.len() == sources.len() {
+        return Ok(Vec::new());
+    }
+    let seen: HashSet<String> = report
+        .files
+        .iter()
+        .map(|file| crate::engine::relative(root, &root.join(file)))
+        .collect();
+    Ok(sources
+        .into_iter()
+        .filter(|source| !seen.contains(source))
+        .collect())
+}
+
+fn pmd(root: &Path, sources: &[String], ruleset: &str, tool: &Tool) -> Result<Linted> {
+    let mut linted = Linted::default();
+    let mut waiting = BTreeMap::new();
+    match run_pmd(root, sources, ruleset, Level::Newest, tool) {
+        Ok(mut report) => {
+            let unusable = std::mem::take(&mut report.configuration_errors);
+            linted.found = unusable_rules(root, ruleset, unusable);
+            take(root, report, Level::Newest, &[], &mut linted, &mut waiting);
+        }
+        Err(error) => {
+            let ([path], Some(reason)) = (sources, gave_up(&error)) else {
+                return Err(error);
+            };
+            let is_limit = error.is::<crate::child::Stopped>();
+            leave_unfinished(
+                &mut linted,
+                path.clone(),
+                &Problem::stopped(reason),
+                is_limit,
+            );
+        }
+    }
+    while let Some((level, files)) = waiting.pop_last() {
+        run_again(
+            root,
+            (ruleset, tool),
+            level,
+            files,
+            &mut linted,
+            &mut waiting,
+        );
+    }
+    Ok(linted)
+}
+
+fn unusable_rules(root: &Path, ruleset: &str, errors: Vec<PmdConfigError>) -> Vec<Found> {
+    errors
+        .into_iter()
+        .map(|error| Found {
+            rule: "pmd/config".to_owned(),
+            severity: Severity::Warn,
+            path: crate::engine::relative(root, &root.join(ruleset)),
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+            message: format!("PMD cannot use the rule {}: {}", error.rule, error.message),
+            fixes: Vec::new(),
+        })
+        .collect()
+}
+
+fn run_again(
+    root: &Path,
+    (ruleset, tool): (&str, &Tool),
+    level: Level,
+    mut files: Vec<(String, Problem)>,
+    linted: &mut Linted,
+    waiting: &mut Waiting,
+) {
+    let sources: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
+    let error = match run_pmd(root, &sources, ruleset, level, tool) {
+        Ok(report) => return take(root, report, level, &files, linted, waiting),
+        Err(error) => error,
+    };
+    if files.len() > 1 {
+        let rest = files.split_off(files.len().div_ceil(2));
+        run_again(root, (ruleset, tool), level, files, linted, waiting);
+        return run_again(root, (ruleset, tool), level, rest, linted, waiting);
+    }
+    for (path, problem) in files {
+        let problem = gave_up(&error).map_or_else(|| problem.followed_by(&error), Problem::stopped);
+        leave_unfinished(linted, path, &problem, error.is::<crate::child::Stopped>());
+    }
+}
+
+fn gave_up(error: &anyhow::Error) -> Option<String> {
+    let crashed = error.downcast_ref::<Crashed>().map(ToString::to_string);
+    crashed.or_else(|| {
+        error
+            .downcast_ref::<crate::child::Stopped>()
+            .map(ToString::to_string)
+    })
+}
+
+type Waiting = BTreeMap<Level, Vec<(String, Problem)>>;
+
+fn take(
+    root: &Path,
+    report: PmdReport,
+    level: Level,
+    earlier: &[(String, Problem)],
+    linted: &mut Linted,
+    waiting: &mut Waiting,
+) {
+    linted.found.extend(violations(root, report.files));
+    for error in report.processing_errors {
+        let path = crate::engine::relative(root, &root.join(&error.filename));
+        let problem = Problem::read(&error.message, &error.filename);
+        let text = || std::fs::read(root.join(&path)).unwrap_or_default();
+        let older = level
+            .asked_for(&problem)
+            .or_else(|| level.for_old_name(&problem, &String::from_utf8_lossy(&text())));
+        if let Some(older) = older {
+            waiting.entry(older).or_default().push((path, problem));
+            continue;
+        }
+        let first = earlier
+            .iter()
+            .find(|(known, _)| *known == path)
+            .filter(|(_, first)| first.may_be_an_old_name() || problem.only_needs_newer_java())
+            .map_or(&problem, |(_, first)| first);
+        leave_unfinished(linted, path.clone(), first, false);
+    }
+}
+
+fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem, stopped: bool) {
+    let reason = problem.to_string();
+    if linted
+        .failed
+        .iter()
+        .any(|failed| failed.path == path && failed.reason == reason)
     {
-        return Err(crash.into());
+        return;
     }
-    if stopped.is_none() && (!finished || stderr.contains("CheckstyleException")) {
-        bail!("checkstyle failed: {}", super::reason(&output));
-    }
-    Ok((found, stopped))
+    linted.failed.push(FileFailure {
+        tool: PMD.name,
+        path: path.clone(),
+        reason,
+        stopped,
+    });
+    let (line, column) = problem.place.unwrap_or((1, 1));
+    linted.found.push(Found {
+        rule: "pmd/processing-error".to_owned(),
+        severity: Severity::Error,
+        path,
+        line,
+        column,
+        end_line: line,
+        end_column: column,
+        message: format!("PMD could not finish this file: {}", problem.reason),
+        fixes: Vec::new(),
+    });
+}
+
+fn violations(root: &Path, files: Vec<PmdFile>) -> Vec<Found> {
+    files
+        .into_iter()
+        .flat_map(|file| {
+            let path = crate::engine::relative(root, &root.join(&file.filename));
+            file.violations.into_iter().map(move |violation| Found {
+                rule: format!("pmd/{}", violation.rule),
+                severity: if violation.priority <= 2 {
+                    Severity::Error
+                } else {
+                    Severity::Warn
+                },
+                path: path.clone(),
+                line: violation.beginline,
+                column: violation.begincolumn,
+                end_line: violation.endline,
+                end_column: violation.endcolumn,
+                message: violation.description,
+                fixes: Vec::new(),
+            })
+        })
+        .collect()
 }
 
 fn is_java_only(ruleset: &str) -> bool {
@@ -982,7 +1336,13 @@ fn pmd_tool(rules: &Prepared) -> &'static Tool {
     }
 }
 
-fn pmd(root: &Path, sources: &[String], ruleset: &str, tool: &Tool) -> Result<Vec<Found>> {
+fn run_pmd(
+    root: &Path,
+    sources: &[String],
+    ruleset: &str,
+    level: Level,
+    tool: &Tool,
+) -> Result<PmdReport> {
     let lib = tool
         .binary()?
         .parent()
@@ -1001,71 +1361,69 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, tool: &Tool) -> Result<Ve
         "json".to_owned(),
         "-R".to_owned(),
         ruleset.to_owned(),
-        "--".to_owned(),
     ];
-    args.extend(sources.iter().cloned());
+    args.extend(level.flag());
+    args.push("--".to_owned());
+    args.extend(sources.iter().map(|path| argument(path)));
     let output = run_java(
         &args,
         None,
         root,
         crate::child::Limits::per_batch(sources.len()),
     )?;
-    let crash = crashed(&String::from_utf8_lossy(&output.stderr));
-    let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        if let Some(crash) = crash {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let crash = crashed(&stderr);
+    let Ok(mut report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
+        let died = output.status.code().is_none();
+        let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
+        if let Some(crash) = crash
+            .or_else(thrown)
+            .or_else(|| died.then_some(ENDED_EARLY))
+        {
             return Err(crash.into());
         }
         bail!("pmd failed: {}", super::reason(&output));
     };
-    if report.processing_errors.is_empty()
-        && let Some(crash) = crash
+    if (sources.len() > 1 || report.processing_errors.is_empty())
+        && let Some(crash) = crash.or_else(|| uncaught(&stderr))
     {
         return Err(crash.into());
     }
-    let mut found = Vec::new();
-    if let Some(error) = report.configuration_errors.first() {
-        bail!("pmd configuration error: {}", error.message);
-    }
-    for file in report.files {
-        let path = crate::engine::relative(root, &root.join(&file.filename));
-        for violation in file.violations {
-            found.push(Found {
-                rule: format!("pmd/{}", violation.rule),
-                severity: if violation.priority <= 2 {
-                    Severity::Error
-                } else {
-                    Severity::Warn
-                },
-                path: path.clone(),
-                line: violation.beginline,
-                column: violation.begincolumn,
-                end_line: violation.endline,
-                end_column: violation.endcolumn,
-                message: violation.description,
-                fixes: Vec::new(),
-            });
-        }
-    }
-    for error in report.processing_errors {
-        let path = crate::engine::relative(root, &root.join(&error.filename));
-        found.push(Found {
-            rule: "pmd/processing-error".to_owned(),
-            severity: Severity::Error,
-            path,
-            line: 1,
-            column: 1,
-            end_line: 1,
-            end_column: 1,
-            message: error.message.lines().next().unwrap_or_default().to_owned(),
-            fixes: Vec::new(),
+    let not_found: HashSet<String> = stderr
+        .lines()
+        .filter_map(|line| line.split_once("No such file "))
+        .map(|(_, path)| path.replace('\\', "/"))
+        .collect();
+    let gone = sources
+        .iter()
+        .filter(|source| not_found.contains(&argument(source).replace('\\', "/")))
+        .map(|source| PmdError {
+            filename: source.clone(),
+            message: "PMD did not find it".to_owned(),
         });
-    }
-    Ok(found)
+    report.processing_errors.extend(gone);
+    Ok(report)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, attribute, format_flags, reads_java};
+    use super::{JavaFormat, Path, attribute, format_flags, one_ruleset, reads_java};
+
+    #[test]
+    fn a_comma_above_the_project_does_not_split_the_ruleset() {
+        for (root, config, want) in [
+            ("/p", "/p/rules", "/p/rules"),
+            (
+                "/p",
+                "rulesets/java/quickstart.xml",
+                "rulesets/java/quickstart.xml",
+            ),
+            ("/a, b", "/a, b/rules", "./rules"),
+            ("/a, b", "/a, b/c,d.xml", "/a, b/c,d.xml"),
+        ] {
+            assert_eq!(one_ruleset(Path::new(root), config.to_owned()), want);
+        }
+    }
 
     #[test]
     fn only_a_ruleset_that_names_java_alone_uses_the_small_download() {

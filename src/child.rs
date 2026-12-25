@@ -2,13 +2,13 @@ use rasp_cfamily::budget::Spent;
 use std::collections::BTreeMap;
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{
-    Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
-};
+use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+mod listen;
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
@@ -39,33 +39,35 @@ pub(crate) struct Finished {
 }
 
 pub(crate) enum Outcome {
-    Finished(Finished),
+    Answered(Vec<u8>),
+    Ended(Finished),
     Missing,
     TimedOut,
     Failed(String),
 }
 
-pub(crate) fn run(command: &mut Command, limit: Duration) -> Outcome {
+pub(crate) fn ask(script: &str, command: impl FnOnce(&str) -> Command, limit: Duration) -> Outcome {
+    let word = format!("{:016x}", random());
+    let mark = format!("rasp-{word}");
+    let mut command = command(&script.replace("MARK", &format!("\"rasp-\" + \"{word}\"")));
     _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = match command.spawn() {
+    watch_signals();
+    let tool = tool_name(Path::new(command.get_program()));
+    let slot = admit(&tool, false, 0);
+    let mut child = match start(&mut command, slot) {
         Ok(child) => child,
         Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
         Err(error) => return Outcome::Failed(error.to_string()),
     };
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
-    match wait(&mut child, limit) {
-        Ok(Some(status)) => Outcome::Finished(Finished {
-            status,
-            stdout: stdout.join().unwrap_or_default(),
-            stderr: stderr.join().unwrap_or_default(),
-        }),
-        Ok(None) => Outcome::TimedOut,
-        Err(error) => Outcome::Failed(error),
-    }
+    let outcome = listen::to(&mut child, mark.as_bytes(), limit).unwrap_or_else(|error| {
+        child.kill();
+        Outcome::Failed(error.to_string())
+    });
+    release(slot);
+    outcome
 }
 
 pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
@@ -89,22 +91,6 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
     })
 }
 
-fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String> {
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(Some(status)),
-            Ok(None) if started.elapsed() >= limit => {
-                drop(child.kill());
-                drop(child.wait());
-                return Ok(None);
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(10)),
-            Err(error) => return Err(error.to_string()),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
     pub(crate) time: Option<Duration>,
@@ -121,6 +107,9 @@ struct Running {
 }
 
 static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
+
+#[cfg(unix)]
+static ENDING: AtomicBool = AtomicBool::new(false);
 
 static COMPANIONS: Mutex<BTreeMap<u32, PathBuf>> = Mutex::new(BTreeMap::new());
 
@@ -369,6 +358,10 @@ fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
         .get_mut(&slot)
     {
         running.pid = Some(child.id());
+        #[cfg(unix)]
+        if ENDING.load(Ordering::Acquire) {
+            kill_group(child.id());
+        }
     }
     Ok(child)
 }
@@ -617,6 +610,10 @@ fn admit(tool: &str, filter: bool, needed: u64) -> u64 {
 
 fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    #[cfg(unix)]
+    if ENDING.load(Ordering::Acquire) {
+        return false;
+    }
     let fitting = {
         let peaks = PEAKS.lock().unwrap_or_else(PoisonError::into_inner);
         let live: Vec<(&str, u64)> = running
@@ -690,12 +687,43 @@ fn release(slot: u64) {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&slot),
     );
+    #[cfg(unix)]
+    while ENDING.load(Ordering::Acquire) {
+        thread::park();
+    }
+}
+
+#[cfg(unix)]
+fn end_the_running() {
+    let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    ENDING.store(true, Ordering::Release);
+    running
+        .values()
+        .filter_map(|running| running.pid)
+        .for_each(kill_group);
+    drop(running);
+    let asked = Instant::now();
+    while asked.elapsed() < GRACE && is_starting() {
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[cfg(unix)]
+fn is_starting() -> bool {
+    RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .any(|running| running.pid.is_none())
+}
+
+fn random() -> u64 {
+    use std::hash::{BuildHasher as _, Hasher as _};
+    std::hash::RandomState::new().build_hasher().finish()
 }
 
 fn unused_folder() -> PathBuf {
-    use std::hash::{BuildHasher as _, Hasher as _};
-    let random = std::hash::RandomState::new().build_hasher().finish();
-    let name = format!("rasp-{:08x}", random >> 32_u32);
+    let name = format!("rasp-{:08x}", random() >> 32_u32);
     let usual = std::env::temp_dir();
     let short = Path::new("/tmp").join(&name);
     if cfg!(unix)
@@ -757,22 +785,60 @@ const CLEAR_EVERY: Duration = Duration::from_millis(25);
 
 const GONE_FOR: usize = 4;
 
-fn clear(folder: &Path) {
+const NAMED_WITHIN: Duration = Duration::from_secs(2);
+
+fn clear(folders: &[&Path]) {
+    static OUTLIVED: AtomicBool = AtomicBool::new(false);
     let started = Instant::now();
-    let mut gone = 0;
-    while gone < GONE_FOR && started.elapsed() < CLEAR_WITHIN {
-        if let Err(error) = std::fs::remove_dir_all(folder)
-            && error.kind() == ErrorKind::NotFound
-            && !folder.exists()
-        {
-            gone += 1;
-        } else {
-            gone = 0;
+    let mut left: Vec<(&Path, usize)> = folders.iter().map(|folder| (*folder, 0)).collect();
+    while !left.is_empty() && started.elapsed() < CLEAR_WITHIN {
+        if started.elapsed() >= NAMED_WITHIN {
+            OUTLIVED.store(true, Ordering::Release);
         }
-        if gone < GONE_FOR {
+        let ready = left.iter().any(|(_, gone)| gone + 1 == GONE_FOR);
+        let words = if ready && !OUTLIVED.load(Ordering::Acquire) {
+            words_of_processes()
+        } else {
+            Vec::new()
+        };
+        left.retain_mut(|(folder, gone)| {
+            let named = *gone + 1 == GONE_FOR && is_named(folder, &words);
+            let removed = std::fs::remove_dir_all(*folder);
+            let missing = removed.is_err_and(|error| error.kind() == ErrorKind::NotFound);
+            *gone = if missing && !folder.exists() && !named {
+                *gone + 1
+            } else {
+                0
+            };
+            *gone < GONE_FOR
+        });
+        if !left.is_empty() {
             thread::sleep(CLEAR_EVERY);
         }
     }
+}
+
+fn is_named(folder: &Path, words: &[String]) -> bool {
+    let name = folder.file_name().map(std::ffi::OsStr::to_string_lossy);
+    name.is_some_and(|name| words.iter().any(|word| word.contains(&*name)))
+}
+
+fn words_of_processes() -> Vec<String> {
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_cmd(sysinfo::UpdateKind::Always),
+    );
+    system
+        .processes()
+        .values()
+        .filter(|process| process.status() != sysinfo::ProcessStatus::Zombie)
+        .flat_map(sysinfo::Process::cmd)
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect()
 }
 
 #[derive(Debug)]
@@ -798,7 +864,7 @@ impl Companion {
         )
         .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
         #[cfg(windows)]
-        tree.keep_background_processes();
+        tree.outlive_rasp();
         drop(companions.insert(tree.id(), scratch.clone()));
         drop(companions);
         Ok(Self {
@@ -827,7 +893,7 @@ impl Companion {
             ask_to_end(self.tree.id());
             let_them_tidy(&[(self.tree.id(), &self.scratch)]);
             self.tree.kill();
-            clear(&self.scratch);
+            clear(&[&self.scratch]);
         }
         drop(companions);
     }
@@ -855,12 +921,7 @@ pub(crate) fn watch_signals() {
                 .name("rasp-signals".to_owned())
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
-                        if let Ok(running) = RUNNING.lock() {
-                            running
-                                .values()
-                                .filter_map(|running| running.pid)
-                                .for_each(kill_group);
-                        }
+                        end_the_running();
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions
@@ -869,7 +930,8 @@ pub(crate) fn watch_signals() {
                             .collect();
                         let_them_tidy(&all);
                         companions.keys().copied().for_each(kill_group);
-                        companions.values().for_each(|folder| clear(folder));
+                        let folders: Vec<&Path> = all.iter().map(|(_, folder)| *folder).collect();
+                        clear(&folders);
                         let _written = rasp_write::wait_and_block();
                         if std::process::id() == 1 {
                             signal_hook::low_level::exit(128 + signal);
@@ -881,6 +943,9 @@ pub(crate) fn watch_signals() {
         );
     });
 }
+
+#[cfg(test)]
+mod ending_tests;
 
 #[cfg(test)]
 mod tests {

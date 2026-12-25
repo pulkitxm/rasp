@@ -105,6 +105,20 @@ impl Project {
     }
 }
 
+impl Report {
+    fn unchecked(&self) -> Vec<&str> {
+        let mut crates: Vec<&str> = self
+            .failed
+            .iter()
+            .filter_map(|told| told.strip_prefix("clippy could not lint "))
+            .filter_map(|told| told.split_once("Cargo.toml: "))
+            .map(|(folder, _)| folder.trim_end_matches('/'))
+            .collect();
+        crates.sort_unstable();
+        crates
+    }
+}
+
 fn empty() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
@@ -1100,13 +1114,7 @@ fn crates_behind_one_that_does_not_build_are_named_next_to_the_findings() {
     ]);
     let report = project.lint(&[]);
     assert_eq!(report.rules, ["a/src/lib.rs:2 clippy/eq_op"]);
-    assert!(
-        report.failed.iter().any(|failure| failure
-            .starts_with("clippy could not lint Cargo.toml: ")
-            && failure.ends_with("; unchecked crates: b, c")),
-        "{:?}",
-        report.failed
-    );
+    assert_eq!(report.unchecked(), ["b", "c"], "{:?}", report.failed);
 }
 
 #[test]
@@ -1129,11 +1137,7 @@ fn a_crate_with_only_findings_leaves_nothing_unchecked() {
     files[1].1 = EQUAL.replace("v == v", "gone");
     let report = lint(&files);
     assert_eq!(report.rules, ["src/lib.rs:2 rustc/E0425"]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: app"),
-        "{:?}",
-        report.failed
-    );
+    assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
 }
 
 #[test]
@@ -1170,11 +1174,7 @@ fn a_crate_whose_error_is_not_among_the_findings_is_named() {
     ]);
     let report = unseen.lint_paths(&["src/y.rs"], &[]);
     assert!(report.rules.is_empty(), "{:?}", report.rules);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: app"),
-        "{:?}",
-        report.failed
-    );
+    assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
     assert_eq!(report.code, Some(2));
     let generated = Project::new(&[
         ("Cargo.toml", &package("app", "")),
@@ -1193,11 +1193,7 @@ fn a_crate_whose_error_is_not_among_the_findings_is_named() {
     ]);
     for project in [generated, spanless] {
         let report = project.lint(&[]);
-        assert!(
-            report.failed[0].ends_with("; unchecked crates: app"),
-            "{:?}",
-            report.failed
-        );
+        assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
         assert_eq!(report.code, Some(1));
     }
 }
@@ -1220,8 +1216,9 @@ fn a_crate_with_only_a_gated_program_is_named_when_its_build_fails() {
         ("native/src/lib.rs", ""),
     ]);
     let report = project.lint(&[]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: native, tool"),
+    assert_eq!(
+        report.unchecked(),
+        ["native", "tool"],
         "{:?}",
         report.failed
     );
@@ -1241,11 +1238,7 @@ fn a_file_is_checked_when_only_another_file_of_its_crate_has_a_finding() {
         ("tests/it.rs", ""),
     ]);
     let report = project.lint_paths(&["src/lost.rs"], &[]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: app"),
-        "{:?}",
-        report.failed
-    );
+    assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
     let report = project.lint_paths(
         &["src/a.rs", "fix"],
         &[
@@ -1288,11 +1281,7 @@ fn a_crate_whose_source_is_outside_its_folder_is_named() {
         ("native/src/lib.rs", ""),
     ]);
     let report = project.lint_paths(&["b", "shared"], &[]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: a"),
-        "{:?}",
-        report.failed
-    );
+    assert_eq!(report.unchecked(), ["a"], "{:?}", report.failed);
     let report = project.lint_paths(&["b", "inc"], &[]);
     assert!(
         report
@@ -1508,19 +1497,9 @@ fn a_file_that_no_finished_target_read_is_never_called_clean() {
         ("early/src/a.rs", "pub fn f() -> u8 {\n    \"\"\n}\n"),
         ("early/src/b.rs", ""),
     ]);
-    for (path, crates) in [
-        ("fine/shared/s.rs", "bad, early, user"),
-        ("early/src/b.rs", "early"),
-    ] {
+    for (path, crates) in [("fine/shared/s.rs", "user"), ("early/src/b.rs", "early")] {
         let report = project.lint_paths(&[path], &[]);
-        assert!(
-            report
-                .failed
-                .iter()
-                .any(|told| told.ends_with(&format!("; unchecked crates: {crates}"))),
-            "{path}: {:?}",
-            report.failed
-        );
+        assert_eq!(report.unchecked(), [crates], "{path}: {:?}", report.failed);
         assert_eq!(report.code, Some(2), "{path}");
     }
     let report = project.lint_paths(&["fine/src/lib.rs"], &[]);
@@ -1568,22 +1547,11 @@ fn tests_that_never_started_behind_a_finding_are_told() {
     ]);
     for path in ["a/src/checks.rs", "a/src/old.rs", "a/examples/e.rs"] {
         let report = project.lint_paths(&[path], &[]);
-        assert!(
-            report
-                .failed
-                .iter()
-                .any(|told| told.ends_with("; unchecked crates: a")),
-            "{path}: {:?}",
-            report.failed
-        );
+        assert_eq!(report.unchecked(), ["a"], "{path}: {:?}", report.failed);
         assert_eq!(report.code, Some(2), "{path}");
     }
     let report = project.lint(&[]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: a, b"),
-        "{:?}",
-        report.failed
-    );
+    assert_eq!(report.unchecked(), ["a", "b"], "{:?}", report.failed);
     let report = project.lint_paths(&["c/src/lib.rs"], &[]);
     assert_eq!(report.code, Some(0), "{:?}", report.failed);
 }
@@ -1601,11 +1569,7 @@ fn a_file_with_a_shown_finding_is_not_called_unchecked() {
         assert!(report.failed.is_empty(), "{path}: {:?}", report.failed);
     }
     let report = project.lint(&[]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: app"),
-        "{:?}",
-        report.failed
-    );
+    assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
 }
 
 #[test]

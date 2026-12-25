@@ -35,12 +35,17 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           sudo apt-get update -qq
           sudo apt-get install -y -qq createrepo-c apt-utils dpkg-dev >/dev/null
-      - name: Find the latest release
+      - name: Find the latest release that has its packages
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          COMPLETE: >-
+            map(select((.draft or .prerelease) | not)
+            | select(["SHA256SUMS", "rasp-x86_64.pkg.tar.zst"] - [.assets[].name] == []))
+            | first.tag_name // empty
         run: |
-          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq "$COMPLETE")"
+          test -n "$tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
       - name: Use throwaway signing keys
@@ -113,7 +118,6 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern rasp-x86_64.pkg.tar.zst --dir "$RUNNER_TEMP/local/arch"
           scripts/sign-arch.sh "$RUNNER_TEMP/local/arch"
           (cd "$RUNNER_TEMP/local" && nohup python3 -m http.server 8765 >/dev/null 2>&1 &)
-          sleep 1
           scripts/test-repos.sh http://127.0.0.1:8765 "$VERSION"
       - name: Attach the signed packages to the release
         if: github.event_name != 'pull_request' && steps.reuse.outputs.found != 'true'
