@@ -2540,6 +2540,70 @@ Prettier prints the following, where the number is part of a paragraph:
 
 rasp prints the source.
 
+## C and C++: one run gives the settled layout
+
+clang-format 23.1.8 can change its own output when it runs again, for about 1 file in 140 of large open source projects. rasp repeats the formatting until nothing changes and writes that text, which is also what clang-format prints once it settles. Where clang-format switches between two layouts for ever, rasp always takes the same one of the two. In a few files it moves the text of a comment by some spaces on every run and never stops. rasp then writes the text at which only that movement is left.
+
+## C and C++: a comment after a namespace is kept
+
+With `FixNamespaceComments`, clang-format 23.1.8 replaces any comment after the closing brace of a namespace:
+
+```text
+} // TODO: remove this once the old API is gone
+```
+
+becomes
+
+```text
+} // namespace a
+```
+
+rasp changes only a comment that says nothing but which namespace ends, such as `// namespace old`. Every other comment stays as written.
+
+## C and C++: code that clang-format would change is left alone
+
+clang-format 23.1.8 can print other code than it read. Outside CUDA files it splits the CUDA operator `<<<`:
+
+```text
+int i = a <<< b;
+```
+
+becomes
+
+```text
+int i = a < < < b;
+```
+
+With `SpaceBeforeAssignmentOperators: false` it joins the `&` qualifier of a member function with the `=` after it:
+
+```text
+A &operator=(const A &) & = delete;
+```
+
+becomes
+
+```text
+A &operator=(const A &) &= delete;
+```
+
+With `RemoveParentheses`, `QualifierAlignment`, `EnumTrailingComma` and `NumericLiteralCase` it can write code that does not compile, and it can split a file path in a macro:
+
+```text
+#define FT_TYPES_H <freetype/fttypes.h> // types
+MOCK_METHOD(int, Foo, (int), (override));
+```
+
+becomes
+
+```text
+#define FT_TYPES_H <freetype / fttypes.h> // types
+MOCK_METHOD(int, Foo, int, override);
+```
+
+rasp keeps such code as it is. The [parity report](crates/rasp-cfamily/PARITY.md) lists every case.
+
+rasp also compares the tokens, comments and includes before and after. When the code would change, it reports the file and leaves it as it is.
+
 ## Markdown: content of a list item below a template tag stays there
 
 Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none.
@@ -2633,6 +2697,72 @@ Prettier refuses the page because of the second line. rasp prints:
 </f:section>
 ```
 
+## Terraform: labels, comments and indexes that `terraform fmt` deletes stay
+
+`terraform fmt` 1.17.3 deletes a block label that holds a `%` or a `$`, a comment between two labels, and an index that is only `true`, `false` or `null`. The resource then has another address or the file no longer parses. rasp keeps all of them.
+
+With the source:
+
+```text
+resource "x" /* why */ "y" {
+  a = b[true]
+}
+```
+
+`terraform fmt` prints:
+
+```text
+resource "x" "y" {
+  a = b[]
+}
+```
+
+rasp prints the source as it is. `crates/rasp-infra/PARITY.md` lists every case.
+
+## Protocol Buffers: comments that `buf format` deletes stay
+
+`buf format` 1.76.0 deletes a comment that stands before a comma it removes. It also needs more than one run for some files, and rasp prints the text it settles on.
+
+With the source:
+
+```text
+option (x) = {
+  foo: "goo" /* kept */,
+  bar: 1
+};
+```
+
+`buf format` prints:
+
+```text
+option (x) = {
+  foo: "goo"
+  bar: 1
+};
+```
+
+rasp prints:
+
+```text
+option (x) = {
+  foo: "goo"
+  /* kept */
+  bar: 1
+};
+```
+
+## Terraform: a folder without a tflint configuration uses the one of the project
+
+`tflint --recursive` uses the `.tflint.hcl` of the project folder only for that folder, and `--config` replaces the files in all other folders. With rasp a folder uses its own `.tflint.hcl` or `.tflint.json`, and without one the file of the project folder. `config` under `[lint.terraform]` replaces all of them.
+
+## Terraform: a circle of modules is always an error
+
+tflint follows local modules that call each other until `count` or `for_each` ends the circle. `terraform init` fails on them, so rasp reports the call that closes the circle.
+
+## Protocol Buffers: a broken module does not hide the others
+
+`buf lint` stops at the first module that does not compile and prints only its errors. rasp prints them and lints the other modules of the workspace.
+
 ## Markdown: a hard line break beside a template tag stays
 
 Two spaces at the end of a line are a line break on the page. Prettier 3.10.3 reads a line that starts with a `{{ }}` or `{% %}` tag as a block of its own and drops the spaces after it and before it. Jekyll and Hugo fill in the tag before or while they read the Markdown, so the break is lost on their pages. rasp keeps it.
@@ -2646,6 +2776,16 @@ Berlin
 ```
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
+
+## Markdown links: a link from the root of a site is not an error
+
+`[Guide](/guide/)` in the page of a documentation site starts at the root of
+that site. lychee 0.24.2 cannot check it without a root folder and counts it as
+broken, so a project with a documentation site got thousands of errors for
+links that work. rasp leaves these links out until `root_dir` is set in
+`lychee.toml`, and then reports the ones whose file is missing. Test:
+`links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known` in
+`tests/links_parity.rs`.
 
 ## Markdown: the line that opens a code block keeps its backslashes and entities
 

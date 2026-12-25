@@ -756,6 +756,26 @@ const LATE: &[Late] = &[
         edit: |place| place.write("work/package.json", "{}\n"),
     },
     Late {
+        name: "a crate in a folder of an output folder",
+        remembered: false,
+        before: |place| {
+            let java = "package vendor.acme;\nclass A {}\n";
+            place.write("work/out/lib/vendor/acme/A.java", java);
+            place.write("work/out/lib/vendor/acme/bad.py", "import os\n");
+        },
+        edit: |place| place.write("work/out/lib/Cargo.toml", ""),
+    },
+    Late {
+        name: "a source file in an output folder that git tracks now",
+        remembered: true,
+        before: |place| {
+            place.write("work/build/bad.py", "import os\n");
+            place.write("work/build/a.rs", "fn main() {}\n");
+            place.write("work/package.json", "{ \"main\": \"build/x.js\" }\n");
+        },
+        edit: |place| git(place, &["add", "-f", "build/a.rs"]),
+    },
+    Late {
         name: "a config that extends with an escaped key",
         remembered: false,
         before: |place| {
