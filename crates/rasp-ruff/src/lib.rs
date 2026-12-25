@@ -397,6 +397,14 @@ fn check_with(
             }
         }
         if diagnostics::has_unread() {
+            if config_arguments.log_level == LogLevel::Quiet {
+                for (path, reason) in diagnostics::unread() {
+                    #[expect(clippy::print_stderr)]
+                    {
+                        eprintln!("error: Failed to lint {}: {reason}", path.display());
+                    }
+                }
+            }
             return Ok(ExitStatus::Error);
         }
         if diagnostics::has_refused() {

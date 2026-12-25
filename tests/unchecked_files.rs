@@ -144,7 +144,7 @@ fn source_with_a_nul_byte_fails_and_is_named() {
         &["check", "--format", "json"],
         &["spell"],
         &["spell", "--fix"],
-        &["fmt", "--check"],
+        &["fmt", "--check", "--strict"],
     ] {
         let said = heard(dir.path(), arguments, 2, "nul.js");
         assert!(!said.contains("cannot check data.bin"), "{said}");
@@ -194,24 +194,28 @@ fn a_file_over_its_budget_is_still_checked() {
 
 #[test]
 fn a_quiet_lint_names_the_python_it_could_not_check() {
-    for (bytes, code) in [(&b"x = \"\xe9\"\n"[..], 2), (b"def (:\n", 1)] {
+    for (bytes, code, named) in [
+        (&b"x = \"\xe9\"\n"[..], 2, "bad.py"),
+        (b"def (:\n", 1, "3 errors"),
+    ] {
         let dir = project(&[("bad.py", bytes)]);
-        expect(dir.path(), &["lint", "-q"], code, "bad.py");
-        expect(dir.path(), &["lint", "--fix", "-q"], code, "bad.py");
+        expect(dir.path(), &["lint", "-q"], code, named);
+        expect(dir.path(), &["lint", "--fix", "-q"], code, named);
         expect(dir.path(), &["lint", "--add-noqa", "-q"], 2, "bad.py");
     }
 }
 
 #[test]
 fn reports_for_machines_name_unchecked_files() {
-    let dir = project(&[("nul.js", b"\0let a = 1;\n")]);
+    let config = br#"{"overrides": [{"files": "a.hbs.js", "options": {"parser": "glimmer"}}]}"#;
+    let dir = project(&[(".prettierrc", config), ("a.hbs.js", b"let a = 1;\n")]);
     for format in ["json", "sarif"] {
         let output = command(dir.path(), &["fmt", "--check", "--output-format", format])
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(2), "{format}");
         let report = String::from_utf8_lossy(&output.stdout);
-        assert!(report.contains("nul.js"), "{format}: {report}");
+        assert!(report.contains("a.hbs.js"), "{format}: {report}");
     }
 }
 
@@ -244,9 +248,9 @@ fn an_agent_is_told_which_files_were_not_checked() {
     assert!(check["skipped"].to_string().contains("big.js"), "{check}");
     assert!(check["failed"].to_string().contains("nul.js"), "{check}");
     assert!(fix["failed"].to_string().contains("nul.js"), "{fix}");
-    assert!(format["failed"].to_string().contains("nul.js"), "{format}");
+    assert!(format["skipped"].to_string().contains("nul.js"), "{format}");
     assert!(
-        format["left_alone"].to_string().contains("packed.js"),
+        format["skipped"].to_string().contains("packed.js"),
         "{format}"
     );
     assert_eq!(clean["failed"], json!([]), "{clean}");
@@ -358,24 +362,20 @@ fn source_that_its_linter_silently_skips_is_named() {
         "go",
         "#!/bin/sh\necho 'a.go:1:7: illegal UTF-8 encoding' >&2\nexit 1\n",
     );
-    for (name, more, arguments) in [
-        ("a.swift", None, &["lint", "--strict"][..]),
-        (
-            "a.go",
-            Some(("go.mod", &b"module a\n\ngo 1.21\n"[..])),
-            &["lint"],
-        ),
+    for (name, more, code) in [
+        ("a.swift", None, 2),
+        ("a.go", Some(("go.mod", &b"module a\n\ngo 1.21\n"[..])), 1),
     ] {
         let mut files = vec![(name, &b"// Ren\xe9\n"[..])];
         files.extend(more);
         let dir = project(&files);
-        let output = command(dir.path(), arguments)
+        let output = command(dir.path(), &["lint", "--strict"])
             .env("RASP_SWIFTLINT", &swiftlint)
             .env("RASP_GO", &go)
             .output()
             .unwrap();
         let said = said(&output);
-        assert_eq!(output.status.code(), Some(2), "{name}: {said}");
+        assert_eq!(output.status.code(), Some(code), "{name}: {said}");
         assert!(said.contains(name), "{said}");
     }
 }
@@ -538,7 +538,7 @@ fn every_report_format_names_an_unchecked_file() {
             ("sarif", "\"executionSuccessful\": false"),
             ("junit", "errors=\"1\""),
             ("github", "::error"),
-            ("gitlab", "check incomplete"),
+            ("gitlab", " incomplete\""),
             ("json", "\"complete\": false"),
         ] {
             let output = command(dir.path(), &[command_name, "--format", format])
@@ -680,8 +680,14 @@ fn a_cog_block_with_a_checksum_is_left_alone_in_prose() {
 #[test]
 fn text_with_a_nul_byte_on_the_input_of_fmt_stays() {
     let dir = project(&[]);
-    for name in ["a.sh", "a.md"] {
+    for (name, more, code) in [
+        ("a.sh", None, 0),
+        ("a.md", None, 0),
+        ("a.sh", Some("--check"), 2),
+        ("a.md", Some("--check"), 2),
+    ] {
         let mut child = command(dir.path(), &["fmt", "--stdin-filepath", name])
+            .args(more)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -690,8 +696,9 @@ fn text_with_a_nul_byte_on_the_input_of_fmt_stays() {
         let text = b"x=1\n#\0b\n";
         child.stdin.take().unwrap().write_all(text).unwrap();
         let output = child.wait_with_output().unwrap();
-        assert_eq!(output.status.code(), Some(2), "{name}");
-        assert_eq!(output.stdout, text, "{name}");
+        assert_eq!(output.status.code(), Some(code), "{name}");
+        assert_eq!(output.stdout.is_empty(), more.is_some(), "{name}");
+        assert!(more.is_some() || output.stdout == text, "{name}");
         assert!(said(&output).contains("NUL byte"), "{name}");
     }
 }

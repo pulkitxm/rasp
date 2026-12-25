@@ -1356,8 +1356,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, None) => &[],
     };
     let missing = |path: &PathBuf| setup.cwd.join(path).symlink_metadata().is_err();
-    let nothing_given =
-        !setup.exits_zero() && !setup.extras.scoped() && given.iter().all(missing);
+    let nothing_given = !setup.exits_zero() && !setup.extras.scoped() && given.iter().all(missing);
     let left_to_oxlint = nothing_given
         || setup.flag("--no-error-on-unmatched-pattern")
         || script.as_ref().is_some_and(oxlint::Invocation::standalone);
@@ -2057,12 +2056,18 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
     Ok(2)
 }
 
+const UNREADABLE_PYTHON: &str = "ruff/E902";
+
 fn note_unread_python(setup: &Setup, found: &[Diagnostic]) {
     let is_quiet = setup.extras.rest.iter().any(|arg| is_quiet(arg));
+    let is_shown = |diagnostic: &Diagnostic| !is_quiet || diagnostic.rule != UNREADABLE_PYTHON;
     for (path, reason) in python::unread() {
         let path = path.canonicalize().unwrap_or(path);
         let rel = engine::relative(&setup.root, &path);
-        if is_quiet || found.iter().all(|diagnostic| diagnostic.path != rel) {
+        if !found
+            .iter()
+            .any(|diagnostic| diagnostic.path == rel && is_shown(diagnostic))
+        {
             crate::skipped::unchecked(&path, &reason);
         }
     }

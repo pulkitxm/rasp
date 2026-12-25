@@ -200,14 +200,13 @@ pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
 }
 
 pub(crate) fn unread_so_far() -> Vec<String> {
-    UNREAD
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
+    let unread = entries(&UNREAD).into_iter();
+    let mut found: Vec<String> = unread
         .filter(|(path, _)| is_wanted(path))
-        .map(|(path, reason)| unread_message(path, reason))
-        .chain(unchecked_so_far())
-        .collect()
+        .map(|(path, reason)| unread_message(&path, &reason))
+        .collect();
+    found.extend(unchecked_so_far());
+    found
 }
 
 pub(crate) fn all_unread() -> Vec<(PathBuf, String)> {

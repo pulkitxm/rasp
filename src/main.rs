@@ -107,7 +107,11 @@ fn main() -> ExitCode {
             footer::finish();
             with_unread(finished.code, finished.gate)
         }
-        Err(error) if closed_stdout(&error) => with_unread(write::name_unsaved(), true),
+        Err(error) if closed_stdout(&error) => {
+            let code = write::name_unsaved();
+            let has_failed = fmt::has_failed();
+            with_unread(if has_failed { ExitCode::from(2) } else { code }, true)
+        }
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));

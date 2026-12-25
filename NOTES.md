@@ -4,11 +4,15 @@ Choices made where the task left room.
 
 - A tool that runs and fails, and a file that cannot be read, end `rasp lint` with
   `2`, as they do on main.
-- main counts a file as skipped, and passes unless the run is strict, when its
-  formatter never settles, when only ERB completes the YAML, when its Prettier
-  `parser` is unknown to rasp, and when it is not UTF-8 text. Here `rasp fmt` fails
-  with `2` for these in every mode, because nobody chose to leave them out. A file
-  over 10 MiB is skipped as on main, because it is mostly a generated bundle.
+- A file that `rasp fmt` cannot format, because it is not UTF-8 text, sqruff cannot
+  parse it, or it never settles, is skipped and named as on main, and only `--strict`
+  fails a run that writes. `rasp fmt --check` fails with `2` when a formatter never
+  settles or stops, and when rasp does not know the Prettier `parser` of a file.
+  Main passes for that parser. `rasp fmt --check` also fails for text from
+  `--stdin-filepath` that is not UTF-8, because that text is the whole run. A file
+  in another encoding is a counted skip there, as on main.
+- A file over 10 MiB is skipped as on main, because it is mostly a generated
+  bundle. The `max-file-size` finding says that the other rules did not check it.
 - A source file with a NUL byte ends `rasp check` and `rasp spell` with `2`. On
   main it is counted as skipped.
 - rasp does not answer from memory after a run that left a refused file, so the

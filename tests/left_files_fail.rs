@@ -195,55 +195,62 @@ fn a_removed_export_in_a_refused_file_fails() {
 }
 
 #[test]
-fn a_file_no_formatter_can_read_fails_every_format_run() {
+fn a_file_no_formatter_can_read_fails_every_strict_format_run() {
     let config = br#"{"overrides": [{"files": "a.hbs.js", "options": {"parser": "glimmer"}}]}"#;
-    for (name, bytes, reason) in [
-        ("a.ts", &b"const a = '\xe9'\n"[..], "as UTF-8 text"),
-        ("a.ts", b"const a = '\0'\n", "contains a NUL byte"),
-        ("a.hbs.js", b"a   =  1\n", "prettier's `glimmer` parser"),
+    for (name, bytes, reason, checked) in [
+        ("a.ts", &b"const a = '\xe9'\n"[..], "as UTF-8 text", 0),
+        ("a.ts", b"const a = '\0'\n", "contains a NUL byte", 0),
+        ("a.hbs.js", b"a   =  1\n", "prettier's `glimmer` parser", 2),
     ] {
-        let dir = project(&[(name, bytes), (".prettierrc", config), ("b.json", b"{}\n")]);
-        for arguments in [
-            &["fmt"][..],
-            &["fmt", "-q"],
-            &["fmt", "--check"],
-            &["fmt", "--diff"],
-            &["fmt", "-l"],
-            &["fmt", name],
-            &["fmt", "--check", "--output-format", "json"],
-            &["fmt", "--check", "--output-format", "sarif"],
+        let dir = project(&[
+            (name, bytes),
+            (".prettierrc", config),
+            (".prettierignore", b".prettierrc\n"),
+            ("b.json", b"{}\n"),
+        ]);
+        for (arguments, code) in [
+            (&["fmt"][..], 0),
+            (&["fmt", "--check"], checked),
+            (&["fmt", "--diff"], checked),
+            (&["fmt", "-l"], checked),
+            (&["fmt", name], 0),
+            (&["fmt", "--check", "--output-format", "json"], checked),
+            (&["fmt", "--check", "--output-format", "sarif"], checked),
         ] {
-            let output = run(dir.path(), arguments, b"");
-            let said = said(&output);
-            assert_eq!(output.status.code(), Some(2), "{arguments:?} {said}");
-            assert!(said.contains(name), "{arguments:?} {said}");
-            assert!(said.contains(reason), "{arguments:?} {said}");
+            expect(dir.path(), arguments, code, name);
+            expect(dir.path(), arguments, code, reason);
+            let strict = [arguments, &["--strict"]].concat();
+            expect(dir.path(), &strict, 2, name);
+            expect(dir.path(), &strict, 2, reason);
         }
+        expect(dir.path(), &["fmt", "-q", "--strict"], 2, "");
         assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), bytes);
     }
 }
 
 #[test]
-fn text_from_an_editor_that_is_not_checked_fails() {
+fn a_check_of_text_from_an_editor_that_is_not_checked_fails() {
     let config = br#"{"overrides": [{"files": "a.hbs.js", "options": {"parser": "glimmer"}}]}"#;
     let ignored: &[u8] = b"ignored.ts\n";
     let dir = project(&[(".prettierrc", config), (".prettierignore", ignored)]);
-    for (name, bytes, code) in [
-        ("a.ts", &b"const a = '\xe9'\n"[..], 2),
-        ("a.hbs.js", b"a   =  1\n", 2),
-        ("a.py", b"a = '\xe9'\n", 2),
-        ("ignored.ts", b"const a = '\xe9'\n", 0),
-        ("a.png", b"\x89PNG\xe9", 0),
+    for (name, bytes, checked, written) in [
+        ("a.ts", &b"const a = '\xe9'\n"[..], 2, 0),
+        ("a.hbs.js", b"a   =  1\n", 2, 0),
+        ("a.py", b"a = '\xe9'\n", 2, 2),
+        ("ignored.ts", b"const a = '\xe9'\n", 0, 0),
+        ("a.png", b"\x89PNG\xe9", 0, 0),
     ] {
-        for how in [&[][..], &["--check"], &["-l"], &["-q"]] {
+        for how in [&[][..], &["--check"], &["-l"], &["--diff"], &["-q"]] {
             let arguments = [&["fmt", "--stdin-filepath", name][..], how].concat();
             let output = run(dir.path(), &arguments, bytes);
             let said = said(&output);
+            let writes = matches!(how, [] | ["-q"]);
+            let code = if writes { written } else { checked };
             assert_eq!(output.status.code(), Some(code), "{arguments:?} {said}");
-            if how.is_empty() && name != "a.py" {
+            if writes && name != "a.py" {
                 assert_eq!(output.stdout, bytes, "{name}");
             }
-            let is_named = code == 2 && (name, how) != ("a.py", &["-q"]);
+            let is_named = code == 2 && how != ["-q"];
             assert_eq!(
                 said.to_lowercase().contains("error: "),
                 is_named,
@@ -364,15 +371,20 @@ fn scripts_that_are_not_utf8_fail_even_when_findings_are_forgiven() {
 #[test]
 fn a_reader_that_stops_early_does_not_turn_a_failure_into_a_success() {
     for (name, text, arguments) in [
-        ("bad.ts", &b"const a = '\xe9'\n"[..], &["fmt"][..]),
-        ("bad.ts", b"const a = '\xe9'\n", &["fmt", "--check"]),
-        ("bad.ts", b"const a = '\xe9'\n", &["fmt", "--diff"]),
+        ("bad.hbs.js", &b"a = 1;\n"[..], &["fmt", "--check"][..]),
+        ("bad.hbs.js", b"a = 1;\n", &["fmt", "--diff"]),
+        ("bad.ts", b"const a = '\xe9'\n", &["fmt", "--strict"]),
         ("bad.ts", b"const a = '\xe9'\n", &["lint"]),
         ("bad.py", b"a = '\xe9'\n", &["fmt", "--check"]),
         ("bad.py", b"a = '\xe9'\n", &["lint"]),
         ("bad.py", b"a = '\xe9'\n", &["lint", "--fix"]),
     ] {
-        let dir = project(&[(name, text), ("a.ts", b"const a   = 1\n")]);
+        let config = br#"{"overrides": [{"files": "*.hbs.js", "options": {"parser": "glimmer"}}]}"#;
+        let dir = project(&[
+            (name, text),
+            ("a.ts", b"const a   = 1\n"),
+            (".prettierrc", config),
+        ]);
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
