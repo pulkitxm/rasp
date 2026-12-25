@@ -16,6 +16,11 @@ impl<'a, C> Formatted<'a, C> {
         Self { document: Document::empty(), context, printed: Some(code) }
     }
 
+    /// The context the document was built with.
+    pub fn context(&self) -> &C {
+        &self.context
+    }
+
     /// Returns the formatted document.
     pub fn document(&self) -> &Document<'a> {
         &self.document
