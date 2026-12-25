@@ -54,12 +54,17 @@ pub struct Blocked {
 }
 
 impl Blocked {
-    pub fn replace(&self, path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    pub fn update(
+        &self,
+        path: &Path,
+        read: impl AsRef<[u8]>,
+        contents: impl AsRef<[u8]>,
+    ) -> io::Result<()> {
         let rooms = Rooms::default();
-        if let Ok(target) = std::fs::canonicalize(path) {
+        if let Some(target) = resolve(path)? {
             rooms.avoid(parent(&target));
         }
-        put_locked(&rooms, path, None, contents.as_ref(), true)
+        put_locked(&rooms, path, Some(read.as_ref()), contents.as_ref(), false)
     }
 }
 
@@ -123,7 +128,7 @@ pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -
 
 static UNSAVED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-fn note_unsaved(path: &Path) {
+pub fn note_unsaved(path: &Path) {
     let mut unsaved = UNSAVED.lock().unwrap_or_else(PoisonError::into_inner);
     _ = unsaved.insert(path.to_path_buf());
 }

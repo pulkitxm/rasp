@@ -6,7 +6,7 @@ use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -392,10 +392,23 @@ pub(crate) fn wait_while_stopping() {
     }
 }
 
+static STARTING: RwLock<()> = RwLock::new(());
+
+fn starting() -> RwLockReadGuard<'static, ()> {
+    loop {
+        wait_while_stopping();
+        let starting = STARTING.read().unwrap_or_else(PoisonError::into_inner);
+        if !STOPPING.load(Ordering::Acquire) {
+            return starting;
+        }
+    }
+}
+
 fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
-    wait_while_stopping();
+    let starting = starting();
     let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
     started(slot, child.id());
+    drop(starting);
     Ok(child)
 }
 
@@ -935,6 +948,7 @@ pub(crate) fn watch_signals() {
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
                         STOPPING.store(true, Ordering::Release);
+                        drop(STARTING.write().unwrap_or_else(PoisonError::into_inner));
                         if let Ok(running) = RUNNING.lock() {
                             running
                                 .values()

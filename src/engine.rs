@@ -144,6 +144,10 @@ impl Unsaved {
             reason,
         }
     }
+
+    pub(crate) fn remember(&self) {
+        rasp_write::note_unsaved(&self.path);
+    }
 }
 
 impl std::fmt::Display for Unsaved {

@@ -105,10 +105,10 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
-    let ran = cli::run();
+    let ended = cli::run();
     child::wait_while_stopping();
     write::name_left_texts();
-    match ran {
+    match ended {
         Ok(code) => {
             footer::finish();
             code
