@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
@@ -5,7 +6,7 @@ use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
 use anyhow::Result;
 use rayon::prelude::*;
-use regex::Regex;
+use regex::{Captures, Regex};
 
 use super::cfamily::is_include_fragment;
 use super::tidy_commands::Folders;
@@ -166,7 +167,19 @@ static OBJECTIVE_C: LazyLock<Regex> = LazyLock::new(|| {
     compile(r"(?m)^[ \t]*(?:@(?:interface|protocol|class|import)\b|#[ \t]*import\b)")
 });
 
-static COMMENT: LazyLock<Regex> = LazyLock::new(|| compile(r"(?s)/\*.*?\*/|//[^\n]*"));
+static COMMENT_OR_STRING: LazyLock<Regex> =
+    LazyLock::new(|| compile(r#"(?s)"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|/\*.*?\*/|//[^\n]*"#));
+
+fn code_of(text: &str) -> Cow<'_, str> {
+    COMMENT_OR_STRING.replace_all(
+        text.trim_start_matches('\u{feff}'),
+        |found: &Captures<'_>| match &found[0] {
+            "\"C\"" => "\"C\"",
+            comment if comment.starts_with('/') => " ",
+            _ => "\"\"",
+        },
+    )
+}
 
 static CPP_ONLY: LazyLock<Regex> = LazyLock::new(|| {
     compile(
@@ -174,23 +187,43 @@ static CPP_ONLY: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-fn reads_as_cpp(text: &str) -> bool {
-    let code = COMMENT.replace_all(text, " ");
+static C_LINKAGE_MACRO: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"(?:_BEGIN_DECLS|BEGIN_C(?:_?DECLS)?|EXTERN_C_BEGIN)\b"));
+
+fn names_cpp(line: &str) -> bool {
+    line.contains("cplusplus") || line.contains("c_plusplus")
+}
+
+fn conditional(code: &str) -> impl Iterator<Item = (bool, &str)> {
     let mut conditions = Vec::new();
-    for line in code.lines() {
+    code.lines().filter_map(move |line| {
         let directive = line
             .trim_start()
             .strip_prefix('#')
             .map_or("", str::trim_start);
         if directive.starts_with("if") {
-            conditions.push(directive.contains("__cplusplus"));
+            conditions.push(names_cpp(directive));
+        } else if directive.starts_with("el") {
+            if let Some(branch) = conditions.last_mut() {
+                *branch = true;
+            }
         } else if directive.starts_with("endif") {
             _ = conditions.pop();
-        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
-            return true;
+        } else {
+            return Some((conditions.contains(&true), line));
         }
-    }
-    false
+        None
+    })
+}
+
+fn promises_c(code: &str) -> bool {
+    C_LINKAGE_MACRO.is_match(code)
+        || names_cpp(code)
+            && conditional(code).any(|(inside, line)| inside && line.contains("extern \"C\""))
+}
+
+fn reads_as_cpp(code: &str) -> bool {
+    conditional(code).any(|(inside, line)| !inside && CPP_ONLY.is_match(line))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -220,29 +253,49 @@ pub(super) fn starts_as_cpp(header: &Path) -> bool {
     }
     let bytes = std::fs::read(header).unwrap_or_default();
     let text = utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+    let code = code_of(&text);
     !OBJECTIVE_C.is_match(&text)
+        && !promises_c(&code)
         && match twin(header) {
             Some(Twin::C) => false,
             Some(Twin::Cpp) => true,
-            None => reads_as_cpp(&text),
+            None => reads_as_cpp(&code),
         }
 }
 
-pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sign {
+    Absent,
+    Weak,
+    Clear,
+}
+
+pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], Sign) {
     static CPP: LazyLock<Regex> = LazyLock::new(|| {
         compile(
             r"(?m)^[ \t]*(?:(?:class|namespace|template|using|public|private|protected)\b|#[ \t]*include[ \t]*<[a-z_]+>)|\bstd::",
         )
     });
+    static WORD: LazyLock<Regex> = LazyLock::new(|| {
+        compile(r"\benum\s+(?:class|struct)\b|\b(?:constexpr|explicit|noexcept|nullptr|virtual)\b")
+    });
     if header.extension().is_none_or(|ext| ext != "h") {
-        return (&[], false);
+        return (&[], Sign::Absent);
     }
     let bytes = std::fs::read(header).unwrap_or_default();
     let text = utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
     if OBJECTIVE_C.is_match(&text) {
-        (&["objective-c-header", "objective-c++-header"], true)
+        (&["objective-c-header", "objective-c++-header"], Sign::Clear)
     } else {
-        (&["c++-header"], CPP.is_match(&text))
+        let code = code_of(&text);
+        let sign = if CPP.is_match(&code) {
+            Sign::Clear
+        } else if WORD.is_match(&code) {
+            Sign::Weak
+        } else {
+            Sign::Absent
+        };
+        (&["c++-header"], sign)
     }
 }
 
@@ -482,8 +535,7 @@ fn graph(root: &Path) -> Graph {
             let (Ok(bytes), Some(folder)) = (std::fs::read(source), source.parent()) else {
                 return (source, BTreeSet::new(), Vec::new());
             };
-            let text = utf16(&bytes)
-                .map_or_else(|| String::from_utf8_lossy(&bytes), std::borrow::Cow::Owned);
+            let text = utf16(&bytes).map_or_else(|| String::from_utf8_lossy(&bytes), Cow::Owned);
             let mut headers = BTreeSet::new();
             let mut includes = Vec::new();
             for caught in INCLUDE.captures_iter(&text) {
@@ -562,4 +614,47 @@ fn graph(root: &Path) -> Graph {
         }
     }
     graph
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{code_of, promises_c, reads_as_cpp};
+
+    #[test]
+    fn headers_are_read_as_cpp_first_only_when_c_cannot_be() {
+        let first = |text: &str| {
+            let code = code_of(text);
+            !promises_c(&code) && reads_as_cpp(&code)
+        };
+        for text in [
+            "namespace demo {\n}\n",
+            "#include <vector>\nint size(void);\n",
+            "template <typename T> T twice(T v);\n",
+            "struct Point {\npublic:\n  int x;\n};\n",
+            "int size(const std::string &s);\n",
+            "\u{feff}namespace demo {}\n",
+            "#define ANY \"*/*\"\nnamespace demo {}\n",
+            "#define BEGIN_CLASS_MAP(x)\nnamespace demo {}\n",
+        ] {
+            assert!(first(text), "{text}");
+        }
+        for text in [
+            "#include <stdint.h>\nint size(void);\n",
+            "static const char *const kind = \"std::string\";\n",
+            "\u{feff}#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#define ANY \"*/*\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* a */\nint size(void);\n",
+            "#if defined(__cplusplus)\n#define API extern \"C\"\n#endif\nclass Name;\n",
+            "#if defined(c_plusplus) || defined(cplusplus)\nextern \"C\" {\n#endif\nclass Name;\n",
+            "G_BEGIN_DECLS\nclass Name;\nG_END_DECLS\n",
+            "BEGIN_C_DECLS\nclass Name;\nEND_C_DECLS\n",
+            "__BEGIN_CDECLS\nclass Name;\n__END_CDECLS\n",
+            "/*\nclass of service, see std::string\n*/\nint size(void);\n",
+            "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
+            "#ifndef A_H\n#if defined(_WIN32)\nint a;\n#elif defined(__cplusplus)\n#include <thread>\n#endif\n#endif\n",
+            "#if IMPL == IMPL_C\nint a;\n#elif IMPL == IMPL_CPP\n#include <atomic>\n#else\nnamespace a {}\n#endif\n",
+        ] {
+            assert!(!first(text), "{text}");
+        }
+    }
 }

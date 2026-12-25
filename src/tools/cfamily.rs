@@ -16,7 +16,7 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, is_a_system_header, is_header,
+    Cpp, Includers, Reach, Sign, Twin, Utf8Views, cleaned, is_a_system_header, is_header,
     other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
@@ -657,6 +657,7 @@ struct Run {
     partial: bool,
     stopped: bool,
     settled: bool,
+    refused: bool,
     cuda: Cuda,
 }
 
@@ -683,6 +684,7 @@ impl Run {
             partial: false,
             stopped: false,
             settled: false,
+            refused: false,
             cuda: Cuda::Found,
         }
     }
@@ -787,6 +789,13 @@ impl Run {
         first.cpp = self.cpp;
         first.after(self.consulted())
     }
+}
+
+fn refuses_the_language(line: &str) -> bool {
+    line.starts_with("error: invalid argument")
+        && [" not allowed with 'C", " not allowed with 'Objective-C"]
+            .iter()
+            .any(|language| line.contains(language))
 }
 
 struct Consulted {
@@ -921,6 +930,27 @@ impl Tidy<'_> {
             own.includers = Some(self.includers.of(self.root, rel));
             own.cpp = Some(self.includers.cpp(self.root, rel));
         }
+        if own.refused && alone && !part {
+            let languages: Vec<Option<&'static str>> = if first_as_cpp {
+                vec![None]
+            } else {
+                let (languages, _) = other_languages(&path);
+                languages.iter().copied().map(Some).collect()
+            };
+            for language in languages {
+                let mut run = self.reaching(Request {
+                    language,
+                    ..request
+                })?;
+                if !run.refused {
+                    run = run.after(own.consulted());
+                    run.cpp = cpp;
+                    return self.read_in_a_source(run, rel, flags).map(Run::or_first);
+                }
+                own = own.after(run.consulted());
+            }
+            return Ok(own.or_first());
+        }
         if own.compile_error().is_none() || own.refusal.is_some() {
             return Ok(own.or_first());
         }
@@ -940,8 +970,8 @@ impl Tidy<'_> {
                 return Ok(own);
             }
         } else if alone && !part {
-            let (mut languages, likely) = other_languages(&self.root.join(rel));
-            if !likely && !languages.is_empty() {
+            let (mut languages, sign) = other_languages(&path);
+            if sign == Sign::Absent && !languages.is_empty() {
                 let cpp = self.includers.cpp(self.root, rel);
                 own.cpp = Some(cpp);
                 if cpp == Cpp::Never {
@@ -960,7 +990,7 @@ impl Tidy<'_> {
                 }
                 if run.compile_error().is_some()
                     && cpp != Some(Cpp::WhenClean)
-                    && !run.is_worse(&own, likely)
+                    && !run.is_worse(&own, sign == Sign::Clear)
                 {
                     own = run.after(own.consulted());
                     own.cpp = cpp;
@@ -1407,6 +1437,10 @@ impl Tidy<'_> {
             partial: failure.is_some() && !found.is_empty(),
             stopped: false,
             settled: false,
+            refused: stdout
+                .lines()
+                .chain(stderr.lines())
+                .any(refuses_the_language),
             cuda: if learned.no_cuda {
                 Cuda::Missing
             } else {
