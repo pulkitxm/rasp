@@ -2160,11 +2160,28 @@ fn a_download_from_a_job_with_an_unknown_action_is_a_lost_build() {
 }
 
 #[test]
+fn a_called_workflow_that_lost_its_build_gives_no_files() {
+    let dir = project(".");
+    let root = dir.path();
+    let caller = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/build.yml\n  smoke:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n  passed:\n    needs: lint\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo passed\n  lint:\n    needs: changed\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fmt --check\n  changed:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: someone/paths@v1\n";
+    let called = "on: workflow_call\njobs:\n  app:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob build\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  docs:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo doc\n";
+    write(root, ".github/workflows/ci.yml", caller);
+    write(root, ".github/workflows/build.yml", called);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("smoke (not in the ci pipeline: uses what build-app makes"),
+        "{said}"
+    );
+    assert!(!said.contains("passed (not in"), "lint runs: {said}");
+}
+
+#[test]
 fn a_gitlab_job_that_takes_no_files_stays_in() {
     for (key, is_in) in [
         ("dependencies: []", true),
         ("needs: [{job: build, artifacts: false}]", true),
         ("needs: [build]", false),
+        ("dependencies: !reference [.files, dependencies]", false),
     ] {
         let dir = project(".");
         let root = dir.path();

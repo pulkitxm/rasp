@@ -606,9 +606,14 @@ fn note_needs_outside(found: &mut Found) {
     }
 }
 
+fn own_needs(job: &Job, waits: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    let named = waits.get(&job.source).into_iter().flatten();
+    job.needs.iter().chain(named).cloned().collect()
+}
+
 fn all_needs(job: &Job, waits: &BTreeMap<String, Vec<String>>) -> BTreeSet<String> {
     let mut all = BTreeSet::new();
-    let mut queue = job.needs.clone();
+    let mut queue = own_needs(job, waits);
     while let Some(need) = queue.pop() {
         if need != job.source && !all.contains(&need) {
             queue.extend(waits.get(&need).into_iter().flatten().cloned());
@@ -643,7 +648,8 @@ fn without_what_it_needs(
             named(need)
         ));
     }
-    let need = needs.iter().find(lacks)?;
+    let direct = own_needs(job, waits);
+    let need = direct.iter().find(lacks)?;
     let only_reports = job
         .steps
         .iter()

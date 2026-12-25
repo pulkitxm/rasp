@@ -71,8 +71,8 @@ pub(super) fn find(root: &Root) -> Result<Found> {
                 .collect()
         });
         let source = format!("{FILE}#{name}");
-        let has_artifacts = job
-            .get("artifacts")
+        let has_artifacts = reader
+            .inherited(&job, "artifacts")
             .is_some_and(|artifacts| artifacts.get("paths").is_some());
         if has_artifacts {
             _ = found.gives.insert(source.clone());
@@ -286,9 +286,13 @@ fn holds(condition: &str) -> Holds {
 fn takes(job: &Yaml) -> Option<Vec<String>> {
     let named = |need: &Yaml| yaml::scalar(need).or_else(|| yaml::text(need, "job"));
     let has_files = |need: &&Yaml| need.get("artifacts").and_then(Yaml::as_bool) != Some(false);
-    let listed = ["dependencies", "needs"]
+    let given = ["dependencies", "needs"]
         .iter()
-        .find_map(|key| job.get(*key).and_then(Yaml::as_sequence))?;
+        .find_map(|key| job.get(*key))?;
+    let is_plain = |value: &Yaml| !matches!(value, Yaml::Tagged(_));
+    let listed = given
+        .as_sequence()
+        .filter(|listed| is_plain(given) && listed.iter().all(is_plain))?;
     let taken = listed.iter().filter(has_files).filter_map(named);
     Some(taken.map(|need| format!("{FILE}#{need}")).collect())
 }

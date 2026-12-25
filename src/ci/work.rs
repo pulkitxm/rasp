@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use crate::hooks::git;
 use crate::pipeline;
@@ -53,8 +53,9 @@ impl<'a> Guard<'a> {
         if source.is_some() && !self.is_asked {
             self.is_asked = true;
             self.work = Work::keep(self.root);
-            if self.work.is_none() {
-                warn(out)?;
+            match &self.work {
+                Some(work) => work.name_the_unreadable(out)?,
+                None => warn(out)?,
             }
         }
         Ok(())
@@ -68,7 +69,7 @@ impl<'a> Guard<'a> {
 fn warn(out: &mut dyn Write) -> Result<()> {
     Ok(writeln!(
         out,
-        "note: rasp cannot keep copies of your files here (no git repository, or the cache folder cannot be written), so commit or save your work before imported tasks run"
+        "note: rasp cannot keep copies of your files here (git finds no repository it can read, or the cache folder cannot be written), so commit or save your work before imported tasks run"
     )?)
 }
 
@@ -86,21 +87,37 @@ fn repositories(top: &Path) -> Vec<String> {
         .cloned()
     {
         next += 1;
-        for path in git::submodules(&top.join(&folder)) {
-            found.push(format!("{folder}{path}/"));
+        let entries = listed_in(top, &folder, &["ls-files", "-z", "--stage"]);
+        for entry in entries.unwrap_or_default() {
+            let path = entry
+                .strip_prefix("160000 ")
+                .and_then(|entry| entry.split_once('\t'));
+            let inside = path.map(|(_, path)| format!("{folder}{path}/"));
+            found.extend(inside.filter(|inside| top.join(inside).join(".git").exists()));
         }
     }
     found
 }
 
+fn listed_in(top: &Path, folder: &str, args: &[&str]) -> Result<Vec<String>> {
+    if folder.is_empty() {
+        return git::paths(top, args);
+    }
+    let inside = top.join(folder);
+    if !inside.join(".git").exists() {
+        bail!("{folder} is no repository");
+    }
+    git::paths_of_a_submodule(&inside, args)
+}
+
 fn listed(top: &Path, folders: &[String], args: &[&str]) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for folder in folders {
-        if folder.is_empty() {
-            names.extend(git::paths(top, args)?);
-            continue;
-        }
-        let inside = git::paths_of_a_submodule(&top.join(folder), args)?;
+        let inside = match listed_in(top, folder, args) {
+            Ok(inside) => inside,
+            Err(error) if folder.is_empty() => return Err(error),
+            Err(_) => continue,
+        };
         names.extend(inside.iter().map(|name| format!("{folder}{name}")));
     }
     Ok(names)
@@ -113,23 +130,21 @@ fn differing(top: &Path, folders: &[String]) -> Result<BTreeSet<String>> {
         folders,
         &["diff", "--cached", "--name-only", "-z", "--no-renames"],
     )?);
-    let is_a_submodule = |name: &String| {
-        folders
-            .iter()
-            .any(|folder| folder.strip_suffix('/') == Some(name))
-    };
-    names.retain(|name| !is_a_submodule(name));
     Ok(names.into_iter().collect())
 }
 
-fn hidden_from_git(top: &Path) -> Result<Vec<String>> {
-    let listed = git::paths(top, &["ls-files", "-z", "-v"])?;
-    Ok(listed
-        .into_iter()
-        .filter(|line| line.starts_with(|tag: char| tag == 'S' || tag.is_ascii_lowercase()))
-        .filter_map(|line| Some(line.get(2..)?.to_owned()))
-        .filter(|name| top.join(name).symlink_metadata().is_ok())
-        .collect())
+fn hidden_from_git(top: &Path, folders: &[String]) -> Vec<String> {
+    let mut hidden = Vec::new();
+    for folder in folders {
+        let lines = listed_in(top, folder, &["ls-files", "-z", "-v"]).unwrap_or_default();
+        let names = lines
+            .iter()
+            .filter(|line| line.starts_with(|tag: char| tag == 'S' || tag.is_ascii_lowercase()))
+            .filter_map(|line| Some(format!("{folder}{}", line.get(2..)?)))
+            .filter(|name| top.join(name).symlink_metadata().is_ok());
+        hidden.extend(names);
+    }
+    hidden
 }
 
 fn is_same(one: &Path, other: &Path) -> bool {
@@ -167,7 +182,7 @@ impl Work {
         std::fs::create_dir_all(&cache).ok()?;
         prune(&cache);
         let is_new = |name: &String| !changed.contains(name);
-        let hidden = hidden_from_git(&top).ok()?;
+        let hidden = hidden_from_git(&top, &folders);
         let new = hidden.into_iter().chain(new).filter(is_new);
         let mut left = MOST_BYTES;
         let kept = changed
@@ -207,6 +222,23 @@ impl Work {
             kept,
             changed,
         })
+    }
+
+    fn name_the_unreadable(&self, out: &mut dyn Write) -> Result<()> {
+        let is_readable =
+            |folder: &String| listed_in(&self.top, folder, &["rev-parse", "HEAD"]).is_ok();
+        for folder in self
+            .folders
+            .iter()
+            .skip(1)
+            .filter(|name| !is_readable(name))
+        {
+            writeln!(
+                out,
+                "note: git cannot read {folder}, so rasp keeps no copies of your files there"
+            )?;
+        }
+        Ok(())
     }
 
     fn compare(self, out: &mut dyn Write) -> Result<()> {

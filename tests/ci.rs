@@ -984,10 +984,37 @@ fn work_in_a_submodule_is_kept_too() {
     ));
     drop(git(root, &["add", "-A"]));
     drop(git(root, &["commit", "-qm", "start"]));
+    let hide = ["-C", "lib", "update-index", "--skip-worktree", "tea.md"];
+    drop(git(root, &hide));
     write(root, "lib/tea.md", "hours of work\n");
     let said = exits(root, &["ci"], 0);
     assert!(said.contains("lib/tea.md (as it was before:"), "{said}");
     assert!(said.contains("lib/milk.md (it was as committed"), "{said}");
+}
+
+#[test]
+fn a_submodule_git_cannot_read_does_not_stop_the_other_copies() {
+    let dir = repo();
+    let root = dir.path();
+    let config = "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo gone > notes.md\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n";
+    write(root, "rasp.toml", config);
+    let lib = repo();
+    write(lib.path(), "tea.md", "one\n");
+    drop(git(lib.path(), &["add", "-A"]));
+    drop(git(lib.path(), &["commit", "-qm", "lib"]));
+    let from = lib.path().to_string_lossy().replace('\\', "/");
+    let allow = "protocol.file.allow=always";
+    drop(git(
+        root,
+        &["-c", allow, "submodule", "add", "-q", &from, "lib"],
+    ));
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    write(root, "lib/.git", "gitdir: ../nowhere\n");
+    write(root, "notes.md", "hours of work\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains("git cannot read lib/"), "{said}");
+    assert!(said.contains("notes.md (as it was before:"), "{said}");
 }
 
 #[test]
