@@ -211,6 +211,18 @@ todo-comments = "error"`}</code></pre>
       </tr>
       <tr>
         <td>
+          <a href="#fix">
+            <code>[fix]</code>
+          </a>
+        </td>
+        <td>table</td>
+        <td>
+          Kinds of files, such as snapshots, that fixes may change in this
+          project.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <a href="#limits">
             <code>[limits]</code>
           </a>
@@ -450,6 +462,63 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     that holds source, such as a Rust crate or a Python package, is checked.
     Vendored folders are skipped too unless <code>vendored = true</code>.
   </p>
+
+  <h2 id="fix">fix</h2>
+  <p>
+    A fix{" "}
+    <a href="/docs/commands/check/#what-a-fix-leaves-alone">
+      leaves some files alone
+    </a>
+    , because a changed blank in them can break a test, a signature or a
+    checksum. <code>include</code> lists the kinds that rasp may change in the
+    folder of the config and below it. It holds for <code>rasp fmt</code> and
+    for every <code>--fix</code>. The default is an empty list, and a config in
+    a folder further down replaces the list for its own files.
+  </p>
+  <dl>
+    <dt>
+      <code>"migrations"</code>
+    </dt>
+    <dd>SQL migrations that a tool such as Flyway compares by hash.</dd>
+    <dt>
+      <code>"snapshots"</code>
+    </dt>
+    <dd>Golden files, snapshots and recorded responses.</dd>
+    <dt>
+      <code>"fixtures"</code>
+    </dt>
+    <dd>
+      Test data in folders such as <code>fixtures</code> and{" "}
+      <code>testdata</code>. <code>rasp fmt</code> formats these without this
+      setting.
+    </dd>
+    <dt>
+      <code>"generated"</code>
+    </dt>
+    <dd>
+      Files marked as generated. <code>rasp fmt</code> formats these without
+      this setting.
+    </dd>
+    <dt>
+      <code>"licences"</code>
+    </dt>
+    <dd>
+      Licence texts. <code>rasp fmt</code> formats these without this setting.
+    </dd>
+    <dt>
+      <code>"minified"</code>
+    </dt>
+    <dd>
+      Minified JavaScript and CSS, source maps and the files tied to one, known
+      by their content.
+    </dd>
+  </dl>
+  <p>
+    There is no setting for the other kinds, such as encrypted and signed files,
+    files in a checksum list, keys and lock files.
+  </p>
+  <pre><code>{`[fix]
+include = ["snapshots", "migrations"]`}</code></pre>
 
   <h2 id="limits">limits</h2>
   <p>

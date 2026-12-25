@@ -20,6 +20,7 @@ fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {
         end_line: line,
         end_column: column,
         message: String::new(),
+        has_fix: false,
         fixes: Vec::new(),
     }
 }

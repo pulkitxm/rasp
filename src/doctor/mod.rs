@@ -265,7 +265,7 @@ fn write(
     duration: Duration,
     annotate: bool,
 ) -> Result<()> {
-    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
     match format {
         DoctorFormat::Pretty => {
             report::pretty(&mut out, report, verbose)?;
@@ -302,7 +302,7 @@ fn write(
     out.flush()?;
     if !matches!(format, DoctorFormat::Pretty) && !report.summary.gate.passed {
         writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "rasp doctor: gate failed: {}",
             report.summary.gate.reasons.join("; ")
         )?;
@@ -678,10 +678,10 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
 
 fn exit(report: &Report) -> Result<ExitCode> {
     for note in crate::tools::take_notes() {
-        writeln!(std::io::stderr(), "rasp doctor: warning: {note}")?;
+        writeln!(rasp_write::stderr().lock(), "rasp doctor: warning: {note}")?;
     }
     if report.partial {
-        let mut err = std::io::stderr().lock();
+        let mut err = rasp_write::stderr().lock();
         for engine in report.engines.iter().filter(|engine| engine.did_not_run()) {
             writeln!(
                 err,

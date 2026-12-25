@@ -82,6 +82,7 @@ fn compile_error(root: &Path, module: &Path, error: Placed) -> Found {
         end_line: error.line,
         end_column: error.column,
         message: error.message,
+        has_fix: false,
         fixes: Vec::new(),
     }
 }
@@ -97,6 +98,7 @@ fn finding(root: &Path, module: &Path, analyzer: &str, item: &serde_json::Value)
         end_line: line,
         end_column: column,
         message: item["message"].as_str().unwrap_or_default().to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     })
 }

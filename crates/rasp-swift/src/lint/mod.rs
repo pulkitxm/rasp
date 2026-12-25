@@ -213,10 +213,25 @@ fn lint_text(
 
 const MAXIMUM_PASSES: usize = 10;
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Corrected {
+    pub text: String,
+    pub rules: Vec<&'static str>,
+}
+
 pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, SyntaxError> {
+    correct(path, source, config).map(|corrected| corrected.text)
+}
+
+pub fn correct(
+    path: &Path,
+    source: &str,
+    config: &Configuration,
+) -> Result<Corrected, SyntaxError> {
     let start = with_line_feeds(source);
     let mut rules: Vec<&Rule> = config.enabled_rules().collect();
     let mut text = start.clone().into_owned();
+    let mut made = Vec::new();
     let mut passes = 0;
     loop {
         let changed = fix_once(path, &mut text, config, &rules)?;
@@ -227,13 +242,24 @@ pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, 
         if passes == MAXIMUM_PASSES {
             rules.retain(|rule| !changed.contains(&rule.id));
             text = start.clone().into_owned();
+            made.clear();
             passes = 0;
+        } else {
+            made.extend(changed);
         }
     }
+    made.sort_unstable();
+    made.dedup();
     Ok(if text == start {
-        source.to_owned()
+        Corrected {
+            text: source.to_owned(),
+            rules: Vec::new(),
+        }
     } else {
-        with_line_breaks_of(source, &text)
+        Corrected {
+            text: with_line_breaks_of(source, &text),
+            rules: made,
+        }
     })
 }
 

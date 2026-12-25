@@ -1806,6 +1806,11 @@
       "url": "https://github.com/ibraheemdev/matchit"
     },
     {
+      "name": "md-5",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/RustCrypto/hashes"
+    },
+    {
       "name": "memchr",
       "license": "Unlicense OR MIT",
       "url": "https://github.com/BurntSushi/memchr"
@@ -2779,6 +2784,11 @@
       "name": "servo_arc",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/servo/stylo"
+    },
+    {
+      "name": "sha1",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/RustCrypto/hashes"
     },
     {
       "name": "sha2",

@@ -37,6 +37,7 @@ mod diagnostics;
 mod findings;
 mod logging;
 pub mod notebook;
+pub use diagnostics::{has_unread, unread};
 mod printer;
 mod reach;
 mod recall;
@@ -168,7 +169,7 @@ pub fn set_up(args: &Args) -> Result<()> {
         let default_panic_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             writeln!(
-                io::stderr().lock(),
+                rasp_write::stderr().lock(),
                 r#"
 {}{} {} If you could open an issue at:
 
@@ -287,12 +288,12 @@ fn check_with(
             let file = File::create(path)?;
             Box::new(BufWriter::new(file))
         }
-        _ => Box::new(BufWriter::new(io::stdout())),
+        _ => Box::new(BufWriter::new(rasp_write::stdout())),
     };
     if hooks.findings.is_some() {
         colored::control::set_override(false);
     }
-    let stderr_writer = Box::new(BufWriter::new(io::stderr()));
+    let stderr_writer = Box::new(BufWriter::new(rasp_write::stderr()));
 
     let is_stdin = is_stdin(&cli.files, cli.stdin_filename.as_deref());
     let files = resolve_default_files(cli.files, is_stdin);
@@ -390,10 +391,25 @@ fn check_with(
                 SuppressionKind::Noqa => "noqa directive",
                 SuppressionKind::Ignore => "ignore comment",
             };
-            #[expect(clippy::print_stderr)]
-            {
-                eprintln!("Added {modifications} {suppression}{s}.");
+            writeln!(
+                rasp_write::stderr().lock(),
+                "Added {modifications} {suppression}{s}."
+            )?;
+        }
+        if diagnostics::has_unread() {
+            if config_arguments.log_level == LogLevel::Quiet {
+                for (path, reason) in diagnostics::unread() {
+                    writeln!(
+                        rasp_write::stderr().lock(),
+                        "error: Failed to lint {}: {reason}",
+                        path.display()
+                    )?;
+                }
             }
+            return Ok(ExitStatus::Error);
+        }
+        if diagnostics::has_refused() {
+            return Ok(ExitStatus::Failure);
         }
         return Ok(ExitStatus::Success);
     }
@@ -521,6 +537,31 @@ fn check_with(
     }
 
     let unsaved = fix_only && unsaved::name(&diagnostics);
+    let is_unreported = fix_only || cli.diff;
+    if is_unreported || cli.exit_zero {
+        for diagnostic in &diagnostics.inner {
+            let span = diagnostic.primary_span();
+            let file = span.as_ref().and_then(|span| span.as_ruff_file());
+            let name = file.map_or("-", |file| file.name());
+            if diagnostic.name() == "io-error"
+                || diagnostic.is_invalid_syntax() && diagnostics::is_unparsed(name)
+            {
+                diagnostics::mark_unread();
+                if is_unreported && config_arguments.log_level > LogLevel::Silent {
+                    writeln!(
+                        rasp_write::stderr().lock(),
+                        "error: Failed to lint {}: {}",
+                        name,
+                        diagnostic.concise_message()
+                    )?;
+                }
+            }
+        }
+    }
+    if diagnostics::has_unread() {
+        return Ok(ExitStatus::Error);
+    }
+
     if !cli.exit_zero {
         if unsaved {
             return Ok(ExitStatus::Failure);
@@ -549,9 +590,11 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             // If we're printing a diff, we always want to exit non-zero if there are
             // any fixable violations (since we've printed the diff, but not applied the
             // fixes).
-            if !diagnostics.fixed.is_empty() {
+            if !diagnostics.fixed.is_empty() || diagnostics::has_refused() {
                 return Ok(ExitStatus::Failure);
             }
+        } else if fix_only && diagnostics::has_refused() {
+            return Ok(ExitStatus::Failure);
         } else if fix_only {
             // If we're only fixing, we want to exit zero (since we've fixed all fixable
             // violations), unless we're explicitly asked to exit non-zero on fix.

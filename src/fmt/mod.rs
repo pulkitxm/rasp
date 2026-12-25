@@ -38,7 +38,7 @@ mod template;
 #[cfg(feature = "js")]
 mod yaml_quotes;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -58,9 +58,10 @@ pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 use self::oxc::verbatim_lines;
 pub(crate) use self::range::Span;
 use self::range::{Printer, Yaml, formatted_part};
-pub(crate) use self::stable::Left;
+pub(crate) use self::stable::{Left, unchecked as unchecked_text};
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
+use crate::keep::{Included, Keep};
 use crate::skipped::Skipped;
 use crate::tools::missing::Unavailable;
 
@@ -541,6 +542,7 @@ pub(crate) struct Changed {
     pub(crate) added: usize,
     pub(crate) removed: usize,
     pub(crate) diff: Option<String>,
+    pub(crate) kept: Option<&'static str>,
 }
 
 #[derive(Debug)]
@@ -636,7 +638,7 @@ impl Report {
                 self.skipped.push(skipped);
                 return self.add(root, *outcome, broken);
             }
-            FileOutcome::Clean => {}
+            FileOutcome::Clean | FileOutcome::Kept => {}
             FileOutcome::Changed(changed) => self.changed.push(changed),
             FileOutcome::Failed(failed) => self.failed.push(failed),
             FileOutcome::Config(config) => {
@@ -704,6 +706,7 @@ pub(crate) struct Mode {
 
 enum FileOutcome {
     Clean,
+    Kept,
     Ignored,
     Changed(Changed),
     Failed(Failed),
@@ -735,6 +738,9 @@ impl FileOutcome {
 
     fn unread(path: &Path, rel: &str) -> Self {
         match std::fs::read(path) {
+            Ok(bytes) if engine::is_video(&bytes) => {
+                Self::Skipped(Skipped::by_design(rel, "binary"))
+            }
             Ok(bytes) => Self::Skipped(Skipped::new(
                 rel,
                 not_text(rel, &bytes)
@@ -846,13 +852,13 @@ pub(crate) fn format_file(
         .map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
-    if settings.skip {
+    if settings.skip || Keep::skips_layout(rel, text, resolver.included(path)?).is_some() {
         return Ok(None);
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
         Err(parser) => {
-            resolver.skip(rel, &unsupported(parser));
+            resolver.leave(rel, &unsupported(parser));
             return Ok(None);
         }
     };
@@ -1001,10 +1007,10 @@ fn to_format(
         .into_iter()
         .filter(|path| {
             let ignored = resolver.ignored(path);
-            if ignored && named.contains(path) {
-                skipped.push(Skipped::by_design(
+            if ignored && named.contains(path) && !crate::python::is_python(path) {
+                skipped.push(Skipped::new(
                     &engine::relative(root, path),
-                    "is listed in an ignore file",
+                    crate::skipped::IGNORED,
                 ));
             }
             !ignored
@@ -1134,6 +1140,13 @@ pub(crate) fn run(
             .map(|(_, outcome)| outcome)
             .chain(batched_outcomes),
     );
+    let named: HashSet<String> = named
+        .iter()
+        .map(|path| engine::relative(request.root, path))
+        .collect();
+    for file in &mut report.skipped {
+        file.said |= crate::skipped::is_left_out_by_project(file) && !named.contains(&file.path);
+    }
     report.close(request.root, mode.saves);
     report.duration = started.elapsed();
     Ok(report)
@@ -1311,12 +1324,16 @@ fn uncached(
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
-        Err(parser) => {
-            let left = FileOutcome::Skipped(Skipped::new(rel, unsupported(parser)));
-            return Some((left, trace));
-        }
+        Err(parser) => return Some((kept(rel, &unsupported(parser), mode), trace)),
     };
-    let outcome = native(path, rel, kind, &text, &settings.options, mode);
+    let outcome = native(
+        (path, resolver.included(path).unwrap_or_default()),
+        rel,
+        kind,
+        &text,
+        &settings.options,
+        mode,
+    );
     Some((outcome, trace))
 }
 
@@ -1365,17 +1382,14 @@ fn cached(
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
-        Err(parser) => {
-            let left = FileOutcome::Skipped(Skipped::new(rel, unsupported(parser)));
-            return Some((left, trace));
-        }
+        Err(parser) => return Some((kept(rel, &unsupported(parser), mode), trace)),
     };
     let key = format!(
         "{rel}\n{:032x}",
         twox_hash::XxHash3_128::oneshot(
             format!(
-                "{kind:?}{:?}{}",
-                settings.options,
+                "{kind:?}{}{}",
+                described(&settings.options),
                 mode.python_blocks.key(path)
             )
             .as_bytes()
@@ -1387,7 +1401,14 @@ fn cached(
             fresh = Some(FileOutcome::unread(path, rel));
             return Some(crate::cache::Computed::skip(false));
         };
-        let outcome = native(path, rel, kind, &text, &settings.options, mode);
+        let outcome = native(
+            (path, resolver.included(path).unwrap_or_default()),
+            rel,
+            kind,
+            &text,
+            &settings.options,
+            mode,
+        );
         let is_clean = matches!(outcome, FileOutcome::Clean);
         fresh = Some(outcome);
         Some(if is_clean {
@@ -1403,14 +1424,27 @@ fn cached(
     }
 }
 
+fn described(options: &Options) -> Arc<str> {
+    thread_local! {
+        static KNOWN: RefCell<HashMap<Options, Arc<str>>> = RefCell::default();
+    }
+    KNOWN.with_borrow_mut(|known| {
+        let entry = known.entry(*options);
+        Arc::clone(entry.or_insert_with(|| format!("{options:?}").into()))
+    })
+}
+
 fn native(
-    path: &Path,
+    (path, included): (&Path, Included),
     rel: &str,
     kind: Kind,
     text: &str,
     options: &Options,
     mode: &Mode,
 ) -> FileOutcome {
+    if let Some(keep) = Keep::skips_layout(rel, text, included) {
+        return FileOutcome::Skipped(Skipped::by_design(rel, format!("is {}", keep.one())));
+    }
     let kept = Cell::default();
     let printer = Printer {
         yaml: yaml_in(kind),
@@ -1858,6 +1892,14 @@ fn finish(
 }
 
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
+    let layout = crate::keep::Change::Layout;
+    let kept = crate::keep::refused(path, text, formatted, layout);
+    if let Some(keep) = kept {
+        crate::keep::note_left(path, keep);
+        if mode.saves.is_some() {
+            return FileOutcome::Kept;
+        }
+    }
     let count = if mode.diff {
         shown_changes
     } else {
@@ -1871,7 +1913,8 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
         path: rel.to_owned(),
         added,
         removed,
-        diff: mode.diff.then(|| unified_diff(rel, text, formatted)),
+        diff: (mode.diff && kept.is_none()).then(|| unified_diff(rel, text, formatted)),
+        kept: kept.map(Keep::note),
     })
 }
 

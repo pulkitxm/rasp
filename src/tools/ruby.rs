@@ -9,7 +9,7 @@ use rasp_ruby::config::{
     Config, ConfigError as LoadError, ConfigStore, Environment, Options as ConfigOptions,
     Unsupported, Value, is_standard,
 };
-use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
+use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity, Status};
 use rasp_ruby::encoding;
 use rasp_ruby::meaning::fingerprint;
 use rasp_ruby::parse::parse;
@@ -1049,23 +1049,26 @@ fn make_executable(_: &Path) -> Result<()> {
     Ok(())
 }
 
+const SAFE_CORRECTIONS: Request<'_> = Request {
+    only: &[],
+    except: &[],
+    options: Options {
+        autocorrect: true,
+        safe: true,
+        ignore_disable_comments: false,
+        stdin: false,
+        keep_code: true,
+    },
+};
+
 fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
     let rel = crate::engine::relative(root, file);
     let path = Path::new(&rel);
     let Ok(text) = String::from_utf8(std::fs::read(file)?) else {
         bail!("left unchanged, because it is not UTF-8 text");
     };
-    let request = Request {
-        options: Options {
-            autocorrect: true,
-            safe: true,
-            keep_code: true,
-            ..Options::default()
-        },
-        ..Request::default()
-    };
     _ = take_given_up();
-    let outcome = match run(&rel, &text, config, request) {
+    let outcome = match run(&rel, &text, config, SAFE_CORRECTIONS) {
         Ok(outcome) => outcome,
         Err(Error::Syntax(_)) => return Ok(false),
         Err(error) => return Err(explain(path, &text, error)),
@@ -1089,6 +1092,10 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
     let output = with_data(&text, output.clone());
     if output == text {
         return Ok(false);
+    }
+    let content = crate::keep::Change::Content;
+    if let Some(error) = crate::engine::refusal(file, text.as_bytes(), output.as_bytes(), content) {
+        return Err(crate::engine::Unsaved::new(file, error).into());
     }
     crate::write::update(file, &text, &output)
         .map_err(|error| crate::engine::Unsaved::new(file, error))?;
@@ -1260,6 +1267,45 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], settings: RubySettings) -> Fix
     fixed
 }
 
+pub(crate) fn would_correct(
+    root: &Path,
+    files: &[PathBuf],
+    settings: RubySettings,
+) -> Result<BTreeSet<(String, String)>> {
+    let split = split(root, files, settings);
+    let installed = split.installed_files();
+    let mut corrected = if installed.is_empty() {
+        BTreeSet::new()
+    } else {
+        rubocop::would_correct(root, &installed)?
+    };
+    let built_in: Vec<_> = crate::fmt::on_large_stacks(|| {
+        split
+            .built_in
+            .par_iter()
+            .flat_map_iter(|(file, config)| corrected_by(root, file, config))
+            .collect()
+    })?;
+    corrected.extend(built_in);
+    Ok(corrected)
+}
+
+fn corrected_by(root: &Path, file: &Path, config: &Config) -> Vec<(String, String)> {
+    let rel = crate::engine::relative(root, file);
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    run(&rel, &text, config, SAFE_CORRECTIONS).map_or_else(
+        |_| Vec::new(),
+        |outcome| {
+            let made = outcome.offenses.into_iter();
+            made.filter(|offense| offense.status == Status::Corrected)
+                .map(|offense| (rel.clone(), format!("rubocop/{}", offense.cop)))
+                .collect()
+        },
+    )
+}
+
 fn found(path: &str, offense: Offense) -> Found {
     let (end_line, end_column) = if offense.last_column == 0 && offense.last_line > offense.line {
         (offense.last_line, 1)
@@ -1279,6 +1325,7 @@ fn found(path: &str, offense: Offense) -> Found {
         end_line,
         end_column,
         message: offense.message,
+        has_fix: offense.status != Status::Unsupported,
         fixes: Vec::new(),
     }
 }
@@ -1299,7 +1346,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
     let configs = Configs::new(root, false, settings);
     let mut linted = Linted::default();
     match split.run_installed(&configs, |files| rubocop::lint(root, files)) {
-        Ok(found) => linted.found = found.unwrap_or_default(),
+        Ok(installed) => linted = installed.unwrap_or_default(),
         Err(error) if split.refused.is_empty() => return Err(error),
         Err(error) => {
             let files = split.installed_files().into_iter();

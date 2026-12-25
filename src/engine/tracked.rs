@@ -9,6 +9,7 @@ type Paths = Arc<HashSet<Vec<u8>>>;
 type Known = (PathBuf, (SystemTime, u64), Paths);
 
 const TIMES_AND_OWNER: usize = 40;
+const HASHES: [usize; 2] = [20, 32];
 
 pub(super) fn is_tracked(dir: &Path) -> bool {
     known(dir).is_some_and(|(paths, rel)| paths.contains(rel.as_bytes()))
@@ -80,9 +81,9 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let file = path.with_file_name(format!("sharedindex.{}", name.concat()));
-        let base = std::fs::read(file).ok().and_then(|bytes| {
-            paths_with(&bytes, TIMES_AND_OWNER + shared.hash.len(), &shared.deleted)
-        });
+        let base = std::fs::read(file)
+            .ok()
+            .and_then(|bytes| paths_with(&bytes, shared.hash.len(), &shared.deleted));
         if let Some(base) = base {
             paths = Some(index.paths.into_iter().chain(base.paths).collect());
             break;
@@ -93,6 +94,15 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
     let read = (path.to_path_buf(), changed, Arc::clone(&paths));
     *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
     Some(paths)
+}
+
+pub(crate) fn tracked<T>(top: &Path, pick: impl Fn(&[u8]) -> Option<T>) -> Option<Vec<T>> {
+    let index = std::fs::read(index_file(top)?).ok()?;
+    HASHES.into_iter().find_map(|hash| {
+        let mut found = Vec::new();
+        let end = names(&index, hash, |_, name| found.extend(pick(name)))?;
+        (index.get(end..end + 4)? != b"link").then_some(found)
+    })
 }
 
 struct Shared {
@@ -106,9 +116,9 @@ struct Index {
 }
 
 fn output_paths(index: &[u8]) -> impl Iterator<Item = Index> {
-    [20, 32]
+    HASHES
         .into_iter()
-        .filter_map(|hash| paths_with(index, TIMES_AND_OWNER + hash, &HashSet::new()))
+        .filter_map(|hash| paths_with(index, hash, &HashSet::new()))
 }
 
 const ENTRY_LIMIT: usize = 5_000_000;
@@ -152,13 +162,24 @@ fn set_bits(bitmap: &[u8]) -> Option<HashSet<usize>> {
     Some(bits)
 }
 
-fn paths_with(index: &[u8], flags: usize, deleted: &HashSet<usize>) -> Option<Index> {
+fn paths_with(index: &[u8], hash: usize, deleted: &HashSet<usize>) -> Option<Index> {
+    let mut paths = HashSet::new();
+    let end = names(index, hash, |entry, name| {
+        if !deleted.contains(&entry) {
+            add_paths(name, &mut paths);
+        }
+    })?;
+    let shared = shared(index, hash, end);
+    Some(Index { paths, shared })
+}
+
+fn names(index: &[u8], hash: usize, mut each: impl FnMut(usize, &[u8])) -> Option<usize> {
+    let flags = TIMES_AND_OWNER + hash;
     let number = |at: usize| {
         let bytes = index.get(at..at + 4)?.try_into().ok()?;
         Some(u32::from_be_bytes(bytes))
     };
     let compressed = number(4)? == 4;
-    let mut paths = HashSet::new();
     let mut name: Vec<u8> = Vec::new();
     let mut at = 12;
     for entry in 0..usize::try_from(number(8)?).ok()? {
@@ -184,30 +205,31 @@ fn paths_with(index: &[u8], flags: usize, deleted: &HashSet<usize>) -> Option<In
         } else {
             start + (at + end - start + 1).next_multiple_of(8)
         };
-        if !deleted.contains(&entry) {
-            add_paths(&name, &mut paths);
-        }
+        each(entry, &name);
     }
-    let hash = flags - TIMES_AND_OWNER;
-    let mut shared = None;
+    Some(at)
+}
+
+fn shared(index: &[u8], hash: usize, mut at: usize) -> Option<Shared> {
+    let number = |at: usize| {
+        let bytes = index.get(at..at + 4)?.try_into().ok()?;
+        Some(u32::from_be_bytes(bytes))
+    };
     while index.len().saturating_sub(at) > hash
         && let (Some(name), Some(length)) = (index.get(at..at + 4), number(at + 4))
     {
         let start = at + 8;
         let end = start.checked_add(usize::try_from(length).ok()?)?;
         if name == b"link" {
-            let link = index.get(start..end);
-            shared = link
-                .and_then(|link| link.split_at_checked(hash))
-                .map(|(hash, bitmaps)| Shared {
-                    hash: hash.to_vec(),
-                    deleted: set_bits(bitmaps).unwrap_or_default(),
-                });
-            break;
+            let (hash, bitmaps) = index.get(start..end)?.split_at_checked(hash)?;
+            return Some(Shared {
+                hash: hash.to_vec(),
+                deleted: set_bits(bitmaps).unwrap_or_default(),
+            });
         }
         at = end;
     }
-    Some(Index { paths, shared })
+    None
 }
 
 fn dropped_bytes(bytes: &[u8]) -> Option<(usize, usize)> {
@@ -250,7 +272,7 @@ fn add_paths(name: &[u8], paths: &mut HashSet<Vec<u8>>) {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{output_paths, set_bits};
+    use super::{output_paths, set_bits, tracked};
 
     fn paths(index: &[u8]) -> HashSet<Vec<u8>> {
         output_paths(index)
@@ -328,6 +350,27 @@ mod tests {
         for end in 0..whole.len() - 8 {
             let found = paths(&whole[..end]);
             assert!(found.is_empty(), "{end}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn every_tracked_file_is_found_or_none() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        let names = ["a/b.js", "c.js", "\u{e9}/d.js"];
+        let all = |name: &[u8]| Some(String::from_utf8(name.to_vec()).unwrap());
+        let save = |bytes: &[u8]| std::fs::write(dir.path().join(".git/index"), bytes).unwrap();
+        assert_eq!(tracked(dir.path(), all), None);
+        for version in [2, 3, 4] {
+            for hash in [20, 32] {
+                let whole = index(version, hash, &names);
+                save(&[&*whole, &[0; 20]].concat());
+                assert_eq!(tracked(dir.path(), all).unwrap(), names);
+                save(&[&*whole, b"link", &[0; 20]].concat());
+                assert_eq!(tracked(dir.path(), all), None);
+                save(whole.split_at(whole.len() - 9).0);
+                assert_eq!(tracked(dir.path(), all), None);
+            }
         }
     }
 

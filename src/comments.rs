@@ -67,6 +67,8 @@ impl Lexed {
     }
 }
 
+const DEEPEST_TEMPLATE: usize = 200;
+
 const CLIKE: Syntax = Syntax {
     line: &["//"],
     block_open: "/*",
@@ -220,12 +222,30 @@ fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
         bytes: text.as_bytes(),
         syntax,
         rust,
+        starts: starts(syntax, rust),
         found: Lexed::default(),
         end: 0,
         last: None,
+        depth: 0,
     };
     lexer.code(0, false);
     lexer.found
+}
+
+fn starts(syntax: Syntax, rust: bool) -> [bool; 256] {
+    let opening = syntax.line.iter().chain([&syntax.block_open]);
+    let first = opening.filter_map(|open| open.bytes().next());
+    let mut starts = [false; 256];
+    for byte in first
+        .chain(syntax.quotes.iter().copied())
+        .chain(*b"\\`/{}\"'")
+        .chain(rust.then_some(*b"rbc").into_iter().flatten())
+    {
+        if let Some(known) = starts.get_mut(usize::from(byte)) {
+            *known = true;
+        }
+    }
+    starts
 }
 
 struct Lexer<'a> {
@@ -233,9 +253,11 @@ struct Lexer<'a> {
     bytes: &'a [u8],
     syntax: Syntax,
     rust: bool,
+    starts: [bool; 256],
     found: Lexed,
     end: usize,
     last: Option<usize>,
+    depth: usize,
 }
 
 impl Lexer<'_> {
@@ -244,6 +266,13 @@ impl Lexer<'_> {
         let mut depth = 0_usize;
         let mut i = from;
         while let Some(&byte) = bytes.get(i) {
+            if !self.starts.get(usize::from(byte)).copied().unwrap_or(true) {
+                if !byte.is_ascii_whitespace() {
+                    self.last = Some(i);
+                }
+                i += 1;
+                continue;
+            }
             if syntax.escapes_outside_strings && byte == b'\\' {
                 self.last = Some(i);
                 i += 2;
@@ -326,10 +355,12 @@ impl Lexer<'_> {
                     self.found.strings.push((segment, i + 1));
                     return i + 1;
                 }
-                b'$' if bytes.get(i + 1) == Some(&b'{') => {
+                b'$' if bytes.get(i + 1) == Some(&b'{') && self.depth < DEEPEST_TEMPLATE => {
                     self.found.strings.push((segment, i + 2));
                     self.last = Some(i + 1);
+                    self.depth += 1;
                     self.code(i + 2, true);
+                    self.depth -= 1;
                     i = self.end;
                     segment = i.saturating_sub(1);
                 }
@@ -378,7 +409,7 @@ fn is_identifier_before(bytes: &[u8], i: usize) -> bool {
 fn skip_quoted(bytes: &[u8], start: usize, quote: u8, multiline: bool) -> usize {
     let mut i = start + 1;
     while let Some(&byte) = bytes.get(i) {
-        if byte == b'\\' {
+        if byte == b'\\' && quote != b'`' {
             i += 2;
             continue;
         }

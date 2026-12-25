@@ -83,7 +83,7 @@ fn typo() -> String {
 }
 
 fn misspelled(word: &str) -> String {
-    format!("{} {word}\n", typo())
+    format!("{} {word} is what they use\n", typo())
 }
 
 fn finding(level: &str) -> String {

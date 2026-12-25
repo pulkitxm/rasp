@@ -47,20 +47,32 @@ pub(crate) fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
         .map_err(Rejected)
 }
 
+fn paths_in(args: &[&str]) -> Option<Vec<PathBuf>> {
+    lint_command()
+        .run_inner(bpaf::Args::from(args))
+        .map(|command| command.paths)
+        .ok()
+}
+
 pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
-    let parses = |args: &[&str]| {
-        lint_command()
-            .run_inner(bpaf::Args::from(args))
-            .map(|command| command.paths)
-    };
-    if parses(&[flag]).is_ok() {
+    if paths_in(&[flag]).is_some() {
         return Some(false);
     }
     let probe = "rasp-flag-probe";
-    parses(&[flag, probe]).map_or_else(
-        |_| parses(&[flag, "1"]).is_ok().then_some(true),
+    paths_in(&[flag, probe]).map_or_else(
+        || {
+            let takes = |value: &&str| paths_in(&[flag, value]).is_some();
+            ["1", "warn", "json", "timings"]
+                .iter()
+                .any(takes)
+                .then_some(true)
+        },
         |paths| Some(!paths.iter().any(|path| path == Path::new(probe))),
     )
+}
+
+pub(crate) fn is_name(text: &str) -> bool {
+    paths_in(&[text]).is_some_and(|paths| paths.iter().any(|path| path == Path::new(text)))
 }
 
 impl Invocation {
@@ -117,8 +129,8 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
         return Ok(Finished::Linted(0));
     }
     command.handle_threads();
-    let mut stdout = BufWriter::new(std::io::stdout());
-    let mut stderr = BufWriter::new(std::io::stderr());
+    let mut stdout = BufWriter::new(rasp_write::stdout());
+    let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stdout.flush()?;
@@ -190,7 +202,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     crate::child::watch_signals();
     command.handle_threads();
     let mut stdout = Vec::new();
-    let mut stderr = BufWriter::new(std::io::stderr());
+    let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stderr.flush()?;
@@ -206,6 +218,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
 
 fn runner(command: LintCommand) -> CliRunner {
     skip_files_with(crate::skipped::too_large);
+    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     CliRunner::new(command, None)
 }
 
@@ -291,5 +304,27 @@ mod tests {
             Some(("typescript/no-explicit-any".to_owned(), Some("typescript")))
         );
         assert_eq!(super::rule("no-restricted-syntax"), None);
+    }
+
+    #[test]
+    fn every_option_says_whether_it_takes_a_value() {
+        let help = super::lint_command()
+            .run_inner(bpaf::Args::from(&["--help"]))
+            .unwrap_err()
+            .unwrap_stdout();
+        let is_option = |word: &&str| word.starts_with("--");
+        let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        let options: Vec<&str> = help
+            .lines()
+            .filter(|line| line.starts_with("  "))
+            .flat_map(str::split_whitespace)
+            .filter(is_option)
+            .map(|word| word.split(|c| !is_name(c)).next().unwrap_or_default())
+            .collect();
+        assert!(options.len() > 30, "{options:?}");
+        let ends_the_run = ["--help", "--version"];
+        for option in options.iter().filter(|name| !ends_the_run.contains(name)) {
+            assert!(super::flag_takes_value(option).is_some(), "{option}");
+        }
     }
 }

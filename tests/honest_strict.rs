@@ -71,11 +71,11 @@ impl Project {
     }
 }
 
-const UNREADABLE_TEXT: &[u8] = b"const a = '\xe9';\n";
+const UNREADABLE_TEXT: &[u8] = b"const a = '\0';\n";
 
 #[test]
 fn a_skipped_file_gets_no_green_tick_and_fails_only_a_strict_run() {
-    let project = Project::new(&[("latin.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
+    let project = Project::new(&[("nul.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
     for command in [&["fmt", "--check"][..], &["check"]] {
         let lenient = project.rasp(command);
         assert_eq!(lenient.code, Some(0), "{command:?} {}", lenient.both());
@@ -181,12 +181,12 @@ fn strict_fmt_fails_for_piped_sql_over_the_limit_of_sqruff() {
 
 #[test]
 fn a_strict_run_names_the_files_that_failed_it() {
-    let project = Project::new(&[("latin.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
+    let project = Project::new(&[("nul.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
     for command in [&["fmt", "--check"][..], &["check"]] {
         let strict = project.rasp(&[command, &["--strict"]].concat());
         assert_eq!(strict.code, Some(2), "{command:?} {}", strict.both());
         assert!(
-            strict.stderr.contains("\n  latin.ts: "),
+            strict.stderr.contains("\n  nul.ts: "),
             "{command:?} {}",
             strict.both()
         );
@@ -202,7 +202,7 @@ fn every_command_reads_strict_from_its_own_table() {
         ("check", &["check"]),
         ("lint", &["lint"]),
     ] {
-        let project = Project::new(&[("latin.ts", UNREADABLE_TEXT)]);
+        let project = Project::new(&[("nul.ts", UNREADABLE_TEXT)]);
         if command == ["check"] {
             project.write("big.js", &big);
         }
@@ -296,15 +296,18 @@ fn source_that_is_not_text_is_not_left_out_as_binary() {
         .flat_map(u16::to_le_bytes)
         .collect();
     for (bytes, reason) in [
-        (utf16.as_slice(), "not UTF-8 text"),
-        (&b"const a = '\0';\n"[..], "contains a NUL byte"),
+        (utf16.as_slice(), None),
+        (&b"const a = '\0';\n"[..], Some("contains a NUL byte")),
     ] {
         let project = Project::new(&[("a.ts", bytes)]);
         let ran = project.rasp(&["check", "--format", "json"]);
         let report: Value = serde_json::from_str(&ran.stdout).unwrap();
-        assert_eq!(report["skipped"][0]["reason"], reason, "{report}");
+        let skipped = report["skipped"][0]["reason"].as_str();
+        assert_eq!(skipped, reason, "{report}");
+        assert_eq!(report["filesChecked"], usize::from(reason.is_none()));
         let ran = project.rasp(&["check", "--strict"]);
-        assert_eq!(ran.code, Some(2), "{}", ran.both());
+        let code = if reason.is_some() { 2 } else { 0 };
+        assert_eq!(ran.code, Some(code), "{}", ran.both());
     }
 }
 
@@ -366,7 +369,7 @@ fn a_broken_ignore_pattern_is_not_counted_as_a_skipped_file() {
 #[test]
 fn a_pipeline_that_passed_without_strict_runs_again_with_it() {
     let project = Project::new(&[
-        ("latin.ts", UNREADABLE_TEXT),
+        ("nul.ts", UNREADABLE_TEXT),
         (
             "rasp.toml",
             b"[tasks.look]\nrun = \"rasp fmt --check\"\ninputs = [\"*.ts\"]\n",

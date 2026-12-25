@@ -98,7 +98,7 @@ pub(crate) struct Captured {
 
 impl Captured {
     pub(crate) fn print(&self, without_summary: bool) -> Result<()> {
-        let mut out = std::io::BufWriter::with_capacity(1 << 16, std::io::stdout().lock());
+        let mut out = std::io::BufWriter::with_capacity(1 << 16, rasp_write::stdout().lock());
         for line in self.stdout.split_inclusive('\n') {
             if without_summary && summary(line.trim_end()).is_some() {
                 continue;
@@ -106,13 +106,13 @@ impl Captured {
             out.write_all(line.as_bytes())?;
         }
         out.flush()?;
-        std::io::stderr().lock().write_all(&self.summary)?;
+        rasp_write::stderr().lock().write_all(&self.summary)?;
         Ok(())
     }
 
     pub(crate) fn print_terse(&self, paths: bool, errors: bool) -> Result<()> {
-        let mut out = std::io::BufWriter::with_capacity(1 << 16, std::io::stdout().lock());
-        let mut err = std::io::stderr().lock();
+        let mut out = std::io::BufWriter::with_capacity(1 << 16, rasp_write::stdout().lock());
+        let mut err = rasp_write::stderr().lock();
         for line in self.stdout.lines() {
             if line.trim().is_empty() || summary(line).is_some() {
                 continue;
@@ -148,6 +148,22 @@ fn sets_output_format(args: &[OsString]) -> bool {
         arg.to_str()
             .is_some_and(|text| text.starts_with("--output-format"))
     })
+}
+
+pub(crate) fn use_json(args: &mut [OsString]) {
+    const REPORTS: [&str; 4] = ["sarif", "github", "junit", "gitlab"];
+    let mut follows = false;
+    for arg in args {
+        let text = arg.to_str().unwrap_or_default().to_owned();
+        if follows && REPORTS.contains(&text.as_str()) {
+            *arg = "json".into();
+        } else if let Some(value) = text.strip_prefix("--output-format=")
+            && REPORTS.contains(&value)
+        {
+            *arg = "--output-format=json".into();
+        }
+        follows = text == "--output-format";
+    }
 }
 
 pub(crate) struct Run {
