@@ -159,10 +159,30 @@ fn run(
         .map_err(|error| crate::child::blame(error, "rubocop", rubocop))
 }
 
+fn options(dir: &Path) -> String {
+    let set = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
+    let written = std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
+    format!("{set}\n{written}")
+}
+
 fn asks_for_a_server(dir: &Path) -> bool {
-    let options = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-    let options = options + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
-    options.contains("--server")
+    options(dir).contains("--server")
+}
+
+const ONLY_REPORT: &str = include_str!("rubocop_report.rb");
+
+fn asks_to_correct(dir: &Path) -> bool {
+    options(dir).split_whitespace().any(|option| {
+        let option = option.trim_start_matches(['\'', '"']);
+        option.strip_prefix("--").map_or_else(
+            || option.starts_with('-') && option.contains(['a', 'A', 'x']),
+            |name| {
+                ["a", "di", "fi", "sa"]
+                    .iter()
+                    .any(|start| name.starts_with(start))
+            },
+        )
+    })
 }
 
 pub(crate) fn options_load_more(path: &Path, text: &[u8]) -> bool {
@@ -1036,11 +1056,23 @@ impl Run {
             format!("--out={}", report.display()),
             "--force-exclusion".to_owned(),
         ];
+        let own = asks_to_correct(dir)
+            .then(crate::child::private_temp_folder)
+            .transpose()?;
+        if let Some(own) = &own {
+            let script = own.path().join("report.rb");
+            std::fs::write(&script, ONLY_REPORT)?;
+            args.extend(["--require".to_owned(), script.display().to_string()]);
+            if asks_for_a_server(dir) {
+                args.push("--no-server".to_owned());
+            }
+        }
         args.extend(files.iter().map(|p| argument(dir, p)));
         let limits = crate::child::Limits::per_file(files.len());
+        let cache = own.as_ref().map(|own| ("RUBOCOP_CACHE_ROOT", own.path()));
         let output = match partial {
             Some(partial) => partial.run(&args, dir, limits)?,
-            None => run(&args, None, dir, None, limits)?,
+            None => run(&args, None, dir, cache, limits)?,
         };
         let answer = serde_json::from_slice(&std::fs::read(&report)?).ok();
         Ok(Self { output, answer })

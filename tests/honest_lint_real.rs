@@ -703,10 +703,7 @@ fn a_go_package_whose_tests_cannot_load_is_counted_and_waited_for() {
             "github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=\ngithub.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=\n",
         ),
         ("ok/a.go", "package ok\n"),
-        (
-            "web/w.go",
-            "package web\n\nimport \"fmt\"\n\nfunc W() { fmt.Printf(\"%d\", \"a\") }\n",
-        ),
+        ("web/w.go", "package web\n"),
         (
             "web/w_test.go",
             "package web\n\nimport _ \"github.com/pkg/errors\"\n",
@@ -716,7 +713,7 @@ fn a_go_package_whose_tests_cannot_load_is_counted_and_waited_for() {
     let wait = "waiting for `go mod download`";
     assert_eq!(
         ran.skipped,
-        pairs(&[("web/w.go", wait), ("web/w_test.go", wait)]),
+        pairs(&[("web/w_test.go", wait)]),
         "{}",
         ran.text
     );

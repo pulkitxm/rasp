@@ -381,6 +381,13 @@ class RunTest(unittest.TestCase):
         self.assertIn("TimeoutExpired", broken["failures"][0]["detail"])
         self.assertEqual(fine["failures"], [])
 
+    def test_a_download_that_did_not_finish_is_a_failure(self):
+        lost = "go mod download: TimeoutExpired"
+        (failure,) = gate.unreached([lost, "cargo fetch: no such crate"])
+        self.assertEqual(failure["class"], "download failed")
+        self.assertEqual(failure["detail"], lost)
+        self.assertEqual(gate.unreached(["cargo fetch: no such crate"]), [])
+
     def test_repos_left_when_the_time_ran_out_are_failures(self):
         import json
         import tempfile

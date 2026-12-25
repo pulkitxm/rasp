@@ -165,6 +165,83 @@ fn a_missing_plugin_that_leaves_the_layout_alone_does_not_stop_fmt() {
     }
 }
 
+const OTHER_CONFIGS: [(&str, &str); 3] = [
+    (
+        "inherit_gem:\n  rubocop-no-such-style: rubocop.yml\n",
+        "rubocop-no-such-style",
+    ),
+    (
+        "plugins: rubocop-md\nLayout/LineLength:\n  Enabled: true\n",
+        "rubocop-md",
+    ),
+    ("RSpec/Focus:\n  Enabled: true\n", "rubocop-rspec"),
+];
+
+#[test]
+fn a_config_that_an_option_names_is_asked_about_missing_gems() {
+    for (config, gem) in OTHER_CONFIGS {
+        let other = format!("{config}{QUIET}");
+        let named = "--config other.yml\n";
+        for (dotfile, variables) in [
+            (named, [("RASP_NO_CACHE", "1")]),
+            ("", [("RUBOCOP_OPTS", "-c other.yml")]),
+        ] {
+            let Some(project) = Project::new(&[
+                &[
+                    (".rubocop.yml", QUIET),
+                    ("other.yml", &other),
+                    (".rubocop", dotfile),
+                ],
+                SOURCES,
+            ]) else {
+                return;
+            };
+            let shown = project.rasp_with(&["fmt", "."], &variables);
+            assert_eq!(shown.code, Some(2), "{config}{dotfile}{}", shown.text);
+            assert!(shown.text.contains(gem), "{}", shown.text);
+            assert_eq!(project.sources(), as_written(), "{config}{dotfile}");
+        }
+        let project = Project::new(&[&[
+            (".rubocop.yml", QUIET),
+            ("other.yml", &other),
+            (".rubocop", named),
+        ]])
+        .unwrap();
+        let shown = project.piped(&["fmt", "--stdin-filename", "a.rb"], UGLY);
+        assert_eq!(shown.code, Some(2), "{config}{}", shown.text);
+    }
+}
+
+#[test]
+fn an_option_that_asks_for_corrections_never_makes_lint_write() {
+    for option in [
+        "-a",
+        "-A",
+        "-x",
+        "--autocorrect",
+        "--autocorrect-all",
+        "--fix-layout",
+    ] {
+        for (dotfile, variable) in [(option, ""), ("", option)] {
+            for config in ["", "plugins: rubocop-graphql\n"] {
+                let config = format!("{config}{QUIET}");
+                let Some(project) =
+                    Project::new(&[&[(".rubocop.yml", &config), (".rubocop", dotfile)], SOURCES])
+                else {
+                    return;
+                };
+                let shown = project.rasp_with(&["lint", "."], &[("RUBOCOP_OPTS", variable)]);
+                assert_eq!(project.sources(), as_written(), "{option}{}", shown.text);
+                assert!(
+                    shown.text.contains("Layout/SpaceAroundOperators"),
+                    "{option}{}",
+                    shown.text
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_missing_gem_that_can_change_the_layout_leaves_every_file_and_counts_them() {
     let count = SOURCES.len();

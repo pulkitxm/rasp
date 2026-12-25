@@ -92,12 +92,14 @@ end
 
 module Dedent
   CONTINUED = /(?<!\\)(?:\\\\)*\\\z/
+  CODE = /\#\{[^}]*\}/
   WRITTEN_OUT = /\A\#\{'([ \t]*)'\}\z/
 
   class << self
-    def told(ast)
+    def told(ast, without_code: false)
       heredocs = ast ? ast.each_node(:str, :dstr, :xstr).select(&:heredoc?) : []
-      heredocs.reject { |node| node.parent && Shape.squish?(node.parent) }.map { |node| kept(node) }
+      heredocs = heredocs.reject { |node| node.parent && Shape.squish?(node.parent) }.map { |node| kept(node) }
+      without_code ? heredocs.map { |parts| masked(parts) } : heredocs
     end
 
     def counts_blank_lines?(node)
@@ -108,6 +110,12 @@ module Dedent
     end
 
     private
+
+    def masked(part)
+      return part.map { |inner| masked(inner) } if part.is_a?(Array)
+
+      part.is_a?(String) ? part.gsub(CODE, '#{}') : part
+    end
 
     def kept(node)
       lines = text_lines(node)
@@ -289,13 +297,22 @@ end
 
 module SourceOnly
   class << self
-    attr_accessor :target
+    attr_accessor :target, :data
+
+    def with_data(text)
+      written = data.to_s.b
+      saved = written.gsub("\r\n", "\n")
+      return text if written == saved || !text.b.end_with?(saved)
+
+      (text.b.delete_suffix(saved) + written).force_encoding(text.encoding)
+    end
   end
 
   module Run
     def run(*)
       before = $stdout
       SourceOnly.target = before
+      SourceOnly.data = nil
       $stdout = $stderr
       super
     ensure
@@ -309,6 +326,7 @@ module SourceOnly
     def maybe_print_corrected_source
       before = $stdout
       $stdout = SourceOnly.target
+      @options[:stdin] = SourceOnly.with_data(@options[:stdin]) if @options[:stdin].is_a?(String)
       super
     ensure
       $stdout = before
@@ -510,12 +528,27 @@ module KeepValidSyntax
     return false if corrector.source_buffer.source != source.raw_source.gsub("\r\n", "\n")
 
     text = corrector.rewrite
-    return true if encoding(text) != encoding(source.raw_source) || !text.b.end_with?(data(source))
+    return true if encoding(text) != encoding(source.raw_source) || !text.b.end_with?(kept_data(source))
 
     corrected = source.class.new(text, source.ruby_version, source.path)
     return true if !corrected.valid_syntax? || data(corrected).bytesize > data(source).bytesize
 
-    @options[:fix_layout] && Shape.whole(corrected) != Shape.whole(source)
+    changes_text?(source, corrected)
+  end
+
+  def changes_text?(source, corrected)
+    return Shape.whole(corrected) != Shape.whole(source) if @options[:fix_layout]
+
+    before, after = [source, corrected].map { |code| Dedent.told(code.ast, without_code: true) }
+    before.size == after.size && before != after
+  end
+
+  def kept_data(source)
+    kept = data(source)
+    return kept unless @options[:fix_layout]
+
+    SourceOnly.data ||= kept
+    kept.gsub("\r\n", "\n")
   end
 
   def encoding(text)

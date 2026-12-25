@@ -93,7 +93,8 @@ format = lambda do |path, text, folder, name|
   refusal, status = Dir.chdir(folder) do
     RuboCop::PathUtil.reset_pwd if RuboCop::PathUtil.respond_to?(:reset_pwd)
     RuboCop::ConfigFinder.project_root = nil
-    broken = refused[RuboCop::ConfigLoader.configuration_file_for(directory)]
+    config = RuboCop::ConfigLoader.configuration_file_for(directory)
+    broken = refused[config]
     if broken&.key?('reason')
       [broken, 2]
     elsif !included.call(name, force_exclusion: !broken.nil?)
@@ -103,7 +104,9 @@ format = lambda do |path, text, folder, name|
       [broken, 2]
     else
       $stdout = source
-      [nil, RuboCop::CLI.new.run(arguments)]
+      status = RuboCop::CLI.new.run(arguments)
+      missing = Partial.refusal(nil) if defined?(Partial) && status <= 1
+      [missing && { 'config' => Partial.config_path || config, 'missing' => missing }, status]
     end
   end
   source.close

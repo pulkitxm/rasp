@@ -304,16 +304,20 @@ const READ_BY_RUBY: [(&str, &str, &str); 23] = [
         "#\n\n# encoding: binary\np 'é'.length\n",
         "\n# encoding: binary\n\np 'é'.length\n",
     ),
-    ("plain/data.rb", "p  DATA.read\n__END__\na\r\nb\r\n", ""),
+    (
+        "plain/data.rb",
+        "p  DATA.read\n__END__\na\r\nb\r\n",
+        "p DATA.read\n__END__\na\r\nb\r\n",
+    ),
     (
         "plain/data_crlf.rb",
         "p DATA.read\r\n   p 1\r\n__END__\r\n  a   \r\n\tb\r\n",
-        "",
+        "p DATA.read\np 1\n__END__\r\n  a   \r\n\tb\r\n",
     ),
     (
         "plain/data_after_comment.rb",
         "p DATA.read\r\n   p 1\r\n=begin\r\nx\r\n=end\r\n__END__\r\na  \r\n",
-        "",
+        "p DATA.read\np 1\n=begin\nx\n=end\n__END__\r\na  \r\n",
     ),
     (
         "plain/option.rb",
