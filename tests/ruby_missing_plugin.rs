@@ -166,8 +166,7 @@ fn a_missing_plugin_that_leaves_the_layout_alone_does_not_stop_fmt() {
 }
 
 #[test]
-fn a_missing_gem_that_can_change_the_layout_leaves_every_file_and_counts_them() {
-    let count = SOURCES.len();
+fn a_missing_gem_that_can_change_the_layout_leaves_every_file() {
     for (config, gem) in [
         (
             "inherit_gem:\n  rubocop-no-such-style: rubocop.yml\n",

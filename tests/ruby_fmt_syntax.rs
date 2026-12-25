@@ -3,7 +3,6 @@ use std::process::{Command, Output, Stdio};
 
 const BROKEN: &str = "def é\n  1 +\nend end\n";
 const NEW: &str = "def f(x) = {x:}\n";
-const ENDLESS: &str = "def f(x)  =  { x: }\r\nputs  'é'";
 const QUIET: &str =
     "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  TargetRubyVersion: 2.7\n";
 
