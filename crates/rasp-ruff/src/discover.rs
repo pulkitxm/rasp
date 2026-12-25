@@ -12,13 +12,19 @@ use log::debug;
 use ruff_linter::fs;
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::is_package;
-use ruff_workspace::Settings;
 use ruff_workspace::pyproject::settings_toml;
 use ruff_workspace::resolver::{
     ConfigurationCache, ConfigurationOrigin, ConfigurationTransformer, Project,
     PyprojectDiscoveryStrategy, ResolvedFile, RootProject, resolve_scoped_settings,
 };
+use ruff_workspace::{FileResolverSettings, Settings};
 use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::args::ConfigArguments;
+
+mod listing;
+
+pub use listing::Listing;
 
 const FEW: usize = 1000;
 
@@ -71,18 +77,32 @@ impl<'a> Resolver<'a> {
         self.folders.insert(folder.to_path_buf(), at);
     }
 
+    fn mark(&self) -> (usize, FxHashMap<PathBuf, Option<usize>>) {
+        (self.projects.len(), self.folders.clone())
+    }
+
+    fn return_to(&mut self, (projects, folders): (usize, FxHashMap<PathBuf, Option<usize>>)) {
+        self.projects.truncate(projects);
+        self.folders = folders;
+    }
+
     pub(crate) fn resolve(&self, path: &Path) -> &Settings {
         &self.resolve_with_path(path).settings
     }
 
     pub(crate) fn resolve_with_path(&self, path: &Path) -> &Project {
+        self.place_of(path)
+            .map_or(&self.root.project, |at| &self.projects[at])
+    }
+
+    fn place_of(&self, path: &Path) -> Option<usize> {
         if self.projects.is_empty() {
-            return &self.root.project;
+            return None;
         }
         path.ancestors()
             .find_map(|folder| self.folders.get(folder))
-            .and_then(|at| at.map(|at| &self.projects[at]))
-            .unwrap_or(&self.root.project)
+            .copied()
+            .flatten()
     }
 
     pub(crate) fn settings(&self) -> impl Iterator<Item = &Settings> + Clone {
@@ -176,6 +196,18 @@ fn is_left_out(path: &Path, settings: &Settings) -> bool {
     false
 }
 
+fn is_included(path: &Path, rules: &FileResolverSettings) -> bool {
+    if rules.include.is_match(path) {
+        debug!("Included path via `include`: {path:?}");
+        return true;
+    }
+    if rules.extend_include.is_match(path) {
+        debug!("Included path via `extend-include`: {path:?}");
+        return true;
+    }
+    false
+}
+
 fn is_file_left_out(path: &Path, resolver: &Resolver<'_>) -> bool {
     for path in path.ancestors() {
         let settings = resolver.resolve(path);
@@ -211,16 +243,20 @@ impl Walk<'_> {
         let Some(config) = settings_toml(folder)? else {
             return Ok(None);
         };
-        if self.rooted == Some(&config) {
-            return Ok(Some(None));
+        self.project_at(&config).map(Some)
+    }
+
+    fn project_at(&self, config: &Path) -> Result<Option<Project>> {
+        if self.rooted == Some(config) {
+            return Ok(None);
         }
         resolve_scoped_settings(
-            &config,
+            config,
             self.transformer,
             ConfigurationOrigin::Ancestor,
             Some(&self.configurations),
         )
-        .map(|project| Some(Some(project)))
+        .map(Some)
     }
 }
 
@@ -252,16 +288,9 @@ impl Visitor<'_, '_> {
             return;
         }
         let resolver = unpoisoned(self.walk.resolver.read());
-        let rules = &resolver.resolve(entry.path()).file_resolver;
-        let path = entry.path();
-        if rules.include.is_match(path) {
-            debug!("Included path via `include`: {path:?}");
-        } else if rules.extend_include.is_match(path) {
-            debug!("Included path via `extend-include`: {path:?}");
-        } else {
-            return;
+        if is_included(entry.path(), &resolver.resolve(entry.path()).file_resolver) {
+            self.files.push(Ok(ResolvedFile::Nested(entry.into_path())));
         }
-        self.files.push(Ok(ResolvedFile::Nested(entry.into_path())));
     }
 }
 
@@ -329,12 +358,13 @@ fn without_repeats(mut files: Listed) -> Listed {
 pub(crate) fn project_files_in_path<'a>(
     paths: &[PathBuf],
     root: &'a RootProject,
-    transformer: &'a (dyn ConfigurationTransformer + Sync),
+    arguments: &'a ConfigArguments,
 ) -> Result<(Listed, Resolver<'a>)> {
     let paths = paths.iter().map(fs::normalize_path).unique().collect();
     let threads = walkers(EXPECTED.load(atomic::Ordering::Relaxed));
     let cwd = std::env::current_dir().ok();
-    files_below(paths, root, transformer, cwd, threads)
+    let listing = arguments.listing();
+    files_below(paths, root, arguments, cwd, threads, listing)
 }
 
 fn files_below<'a>(
@@ -343,6 +373,7 @@ fn files_below<'a>(
     transformer: &'a (dyn ConfigurationTransformer + Sync),
     cwd: Option<PathBuf>,
     threads: usize,
+    listing: Option<&dyn Listing>,
 ) -> Result<(Listed, Resolver<'a>)> {
     let config = root.project.config_path();
     let walk = Walk {
@@ -379,6 +410,15 @@ fn files_below<'a>(
         if paths.is_empty() {
             return Ok((Vec::new(), unpoisoned(walk.resolver.into_inner())));
         }
+    }
+    if let Some(listing) = listing.filter(|_| rules.respect_gitignore)
+        && let [top] = &*paths
+        && listing.top().map(Path::as_os_str) == Some(top.as_os_str())
+        && !log::log_enabled!(log::Level::Debug)
+        && let Some(files) = walk.files_of(listing, top)?
+    {
+        let resolver = unpoisoned(walk.resolver.into_inner());
+        return Ok((without_repeats(files), resolver));
     }
     let (first, rest) = paths
         .split_first()

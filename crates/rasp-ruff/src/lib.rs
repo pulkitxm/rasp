@@ -24,7 +24,7 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
-pub use crate::discover::{expect_files, walkers};
+pub use crate::discover::{Listing, expect_files, walkers};
 pub use crate::findings::{Finding, Position};
 pub use crate::logging::repeatable_warnings;
 use crate::printer::{Flags as PrinterFlags, Printer};
@@ -142,6 +142,11 @@ fn resolve_default_files(files: Vec<PathBuf>, is_stdin: bool) -> Vec<PathBuf> {
     } else {
         files
     }
+}
+
+pub fn warm_up() {
+    std::sync::LazyLock::force(&ruff_linter::settings::DUMMY_VARIABLE_RGX);
+    std::sync::LazyLock::force(&ruff_linter::rules::flake8_copyright::settings::COPYRIGHT);
 }
 
 pub fn run(args: Args) -> Result<ExitStatus> {

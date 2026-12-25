@@ -6,6 +6,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use crate::commands::completions::config::{OptionString, OptionStringParser};
+use crate::discover::Listing;
 use anyhow::bail;
 use clap::builder::Styles;
 use clap::builder::styling::{AnsiColor, Effects};
@@ -80,6 +81,8 @@ pub struct GlobalConfigArgs {
         global = true
     )]
     pub(crate) color: Option<TerminalColor>,
+    #[clap(skip)]
+    listing: Option<Arc<dyn Listing>>,
 }
 
 impl GlobalConfigArgs {
@@ -88,8 +91,15 @@ impl GlobalConfigArgs {
     }
 
     #[must_use]
-    fn partition(self) -> (LogLevel, Vec<SingleConfigArgument>, bool) {
-        (self.log_level(), self.config, self.isolated)
+    fn partition(
+        self,
+    ) -> (
+        LogLevel,
+        Vec<SingleConfigArgument>,
+        bool,
+        Option<Arc<dyn Listing>>,
+    ) {
+        (self.log_level(), self.config, self.isolated, self.listing)
     }
 }
 
@@ -117,6 +127,10 @@ pub struct Args {
 }
 
 impl Args {
+    pub fn use_listing(&mut self, listing: Option<Arc<dyn Listing>>) {
+        self.global_options.listing = listing;
+    }
+
     pub fn leave_cache(&mut self) {
         match &mut self.command {
             Command::Check(check) => check.no_cache = true,
@@ -692,9 +706,14 @@ pub struct ConfigArguments {
     /// These overrides take precedence over all configuration files,
     /// and also over all overrides specified using any `--config "KEY=VALUE"` flags.
     per_flag_overrides: ExplicitConfigOverrides,
+    listing: Option<Arc<dyn Listing>>,
 }
 
 impl ConfigArguments {
+    pub(crate) fn listing(&self) -> Option<&dyn Listing> {
+        self.listing.as_deref()
+    }
+
     pub(crate) fn script_configuration(&self) -> ScriptConfiguration {
         if self.isolated || self.config_file.is_some() {
             ScriptConfiguration::Disabled
@@ -723,7 +742,7 @@ impl ConfigArguments {
         global_options: GlobalConfigArgs,
         per_flag_overrides: ExplicitConfigOverrides,
     ) -> anyhow::Result<Self> {
-        let (log_level, config_options, isolated) = global_options.partition();
+        let (log_level, config_options, isolated, listing) = global_options.partition();
         let mut config_file: Option<PathBuf> = None;
         let mut overrides = Configuration::default();
 
@@ -772,6 +791,7 @@ You cannot specify more than one configuration file on the command line.
             config_file,
             overrides,
             per_flag_overrides,
+            listing,
         })
     }
 }

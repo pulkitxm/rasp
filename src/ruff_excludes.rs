@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
+use rayon::prelude::*;
 use ruff_workspace::configuration::Configuration;
 use ruff_workspace::pyproject::settings_toml;
 use ruff_workspace::resolver::{
@@ -256,33 +257,37 @@ fn unreadable_configs(paths: &[&Path], root: &Path, targets: &[PathBuf]) -> Vec<
                 .filter_map(|target| configured_dir(root, target)),
         )
         .collect();
-    let mut found: Vec<Unreadable> = configs
-        .into_iter()
-        .filter_map(|dir| {
-            let error = match settings_toml(dir) {
-                Ok(None) => return None,
-                Ok(Some(config)) => {
-                    resolve_scoped_settings(&config, &Plain, ConfigurationOrigin::Ancestor, None)
-                        .err()?
-                }
-                Err(error) => error,
-            };
-            Some(Unreadable {
-                holds_python: paths
-                    .iter()
-                    .copied()
-                    .chain(targets.iter().map(PathBuf::as_path))
-                    .any(|path| path.starts_with(dir) && crate::python::is_python(path)),
-                dir: dir.to_path_buf(),
-                config: ["ruff.toml", ".ruff.toml"]
-                    .iter()
-                    .map(|name| dir.join(name))
-                    .find(|path| path.is_file())
-                    .unwrap_or_else(|| dir.join("pyproject.toml")),
-                reason: error.chain().last().map_or_default(ToString::to_string),
-            })
+    let unreadable = |dir: &Path| {
+        let error = match settings_toml(dir) {
+            Ok(None) => return None,
+            Ok(Some(config)) => {
+                resolve_scoped_settings(&config, &Plain, ConfigurationOrigin::Ancestor, None)
+                    .err()?
+            }
+            Err(error) => error,
+        };
+        Some(Unreadable {
+            holds_python: paths
+                .iter()
+                .copied()
+                .chain(targets.iter().map(PathBuf::as_path))
+                .any(|path| path.starts_with(dir) && crate::python::is_python(path)),
+            dir: dir.to_path_buf(),
+            config: ["ruff.toml", ".ruff.toml"]
+                .iter()
+                .map(|name| dir.join(name))
+                .find(|path| path.is_file())
+                .unwrap_or_else(|| dir.join("pyproject.toml")),
+            reason: error.chain().last().map_or_default(ToString::to_string),
         })
-        .collect();
+    };
+    let one_by_one = || configs.iter().copied().filter_map(unreadable).collect();
+    let beside = || configs.par_iter().copied().filter_map(unreadable).collect();
+    let mut found: Vec<Unreadable> = if configs.len() < 2 {
+        one_by_one()
+    } else {
+        crate::fmt::on_large_stacks(beside).unwrap_or_else(|_| one_by_one())
+    };
     found.sort_by(|a, b| a.config.cmp(&b.config));
     found
 }

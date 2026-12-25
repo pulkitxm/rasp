@@ -1055,6 +1055,7 @@ fn set_up(opened: Opened, gone: Gone, memory: Option<Memory>) -> Result<Setup> {
     let Opened {
         extras, cwd, root, ..
     } = opened;
+    python::warm_up(&root);
     let mut canonical = crate::canonical::Canonical::default();
     let scope: Vec<PathBuf> = targets(&extras.rest, &cwd)
         .into_iter()
@@ -1151,7 +1152,11 @@ fn without_paths(
         .collect()
 }
 
-fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -> Result<Prepared> {
+fn prepare_parsed(
+    mode: python::Mode,
+    setup: Setup,
+    mut first: python::Invocation,
+) -> Result<Prepared> {
     let Setup {
         extras,
         cwd,
@@ -1164,6 +1169,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         memory,
         ..
     } = setup;
+    first.use_listing(surveys.listing());
     let ruff_args: Vec<OsString> = extras
         .rest
         .iter()
@@ -1449,6 +1455,10 @@ fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 }
 
 fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
+    let is_flag = |arg: &OsString| arg.to_str().is_none_or(|text| text.starts_with('-'));
+    if rest.iter().all(is_flag) {
+        return vec![cwd.to_path_buf()];
+    }
     let mut targets = Vec::new();
     let mut skip_value = false;
     for arg in rest {

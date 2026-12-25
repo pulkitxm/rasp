@@ -88,6 +88,15 @@ impl Linted {
     }
 }
 
+pub(crate) trait Listing: std::fmt::Debug + Send + Sync {
+    fn top(&self) -> Option<&Path>;
+    fn folders(&self) -> Vec<&Path>;
+    fn paths(&self) -> Vec<&Path>;
+    fn unentered(&self) -> Vec<&Path>;
+}
+
+pub(crate) const fn warm_up(_: &Path) {}
+
 pub(crate) const fn expect_files(_: usize) {}
 
 pub(crate) const fn walkers(_: usize) -> usize {
@@ -261,6 +270,8 @@ impl Invocation {
     pub(crate) const fn maps(&self, _: &Path) -> Result<bool> {
         Ok(false)
     }
+
+    pub(crate) fn use_listing(&self, _: Option<std::sync::Arc<dyn Listing>>) {}
 
     pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
         Ok(Self {

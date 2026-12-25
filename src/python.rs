@@ -11,7 +11,7 @@ use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::ExitStatus;
 use ruff::args::Args;
-pub(crate) use ruff::{Reach, expect_files, repeatable_warnings, walkers};
+pub(crate) use ruff::{Listing, Reach, expect_files, repeatable_warnings, walkers};
 
 pub(crate) use crate::ruff_excludes::Unreadable;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
@@ -70,6 +70,7 @@ pub(crate) struct Invocation {
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
     pub(crate) one_config: bool,
+    listing: Option<Arc<dyn Listing>>,
 }
 
 static MAPPED_EXTENSIONS: OnceLock<Vec<String>> = OnceLock::new();
@@ -83,6 +84,18 @@ pub(crate) fn is_python(path: &Path) -> bool {
                     .get()
                     .is_some_and(|mapped| mapped.iter().any(|known| known == ext))
         })
+}
+
+pub(crate) fn warm_up(root: &Path) {
+    let mut configs = [".ruff.toml", "ruff.toml", "pyproject.toml"].iter();
+    if configs.any(|name| root.join(name).is_file()) {
+        drop(std::thread::Builder::new().spawn(compile_shared_patterns));
+    }
+}
+
+fn compile_shared_patterns() {
+    drop(ignore::gitignore::gitconfig_excludes_path());
+    ruff::warm_up();
 }
 
 pub(crate) fn is_named(path: &Path, mode: Mode) -> bool {
@@ -846,7 +859,7 @@ impl Session {
 
     pub(crate) fn find(&self) -> Result<PythonFiles<'_>> {
         Ok(PythonFiles {
-            files: self.project.find()?,
+            files: crate::fmt::on_large_stacks(|| self.project.find())??,
         })
     }
 }
@@ -958,6 +971,7 @@ pub(crate) fn parse(
         range,
         standalone,
         one_config,
+        listing: None,
     })
 }
 
@@ -1028,7 +1042,14 @@ fn selection_args(sub: &clap::ArgMatches, files: &[PathBuf]) -> Vec<OsString> {
 
 impl Invocation {
     pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
-        parse(self.mode, user_args, &self.overrides)
+        let mut invocation = parse(self.mode, user_args, &self.overrides)?;
+        invocation.use_listing(self.listing.clone());
+        Ok(invocation)
+    }
+
+    pub(crate) fn use_listing(&mut self, listing: Option<Arc<dyn Listing>>) {
+        self.listing = listing.filter(|_| !self.standalone);
+        self.args.use_listing(self.listing.clone());
     }
 
     fn relays(&self) -> bool {

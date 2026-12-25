@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use ignore::{DirEntry, WalkState};
 
@@ -72,8 +73,40 @@ pub(crate) struct Languages {
 pub(crate) struct Survey {
     files: Vec<Entry>,
     named_dirs: Vec<Entry>,
+    tree: Option<Tree>,
     skipped_vendored: bool,
     trail: Mutex<Option<Trail>>,
+}
+
+const FRESH: Duration = Duration::from_millis(200);
+
+#[derive(Debug)]
+struct Tree {
+    walked: Instant,
+    top: PathBuf,
+    folders: Vec<PathBuf>,
+    unentered: Vec<PathBuf>,
+}
+
+impl python::Listing for Survey {
+    fn top(&self) -> Option<&Path> {
+        let fresh = |tree: &&Tree| tree.walked.elapsed() < FRESH;
+        self.tree.as_ref().filter(fresh).map(|tree| &*tree.top)
+    }
+
+    fn folders(&self) -> Vec<&Path> {
+        let folders = self.tree.iter().flat_map(|tree| &tree.folders);
+        folders.map(PathBuf::as_path).collect()
+    }
+
+    fn paths(&self) -> Vec<&Path> {
+        self.files.iter().map(Entry::path).collect()
+    }
+
+    fn unentered(&self) -> Vec<&Path> {
+        let unentered = self.tree.iter().flat_map(|tree| &tree.unentered);
+        unentered.map(PathBuf::as_path).collect()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -163,6 +196,7 @@ pub(crate) enum Follow {
 struct Walked {
     files: Vec<Entry>,
     named_dirs: Vec<Entry>,
+    folders: Vec<PathBuf>,
     errors: Vec<ignore::Error>,
     trail: Option<Trail>,
 }
@@ -174,6 +208,12 @@ impl Walked {
             ..Self::default()
         }
     }
+}
+
+#[derive(Default)]
+struct LeftOut {
+    git: Vec<PathBuf>,
+    vendored: Vec<PathBuf>,
 }
 
 struct Visitor<'a> {
@@ -194,7 +234,11 @@ impl ignore::ParallelVisitor for Visitor<'_> {
                     depth: entry.depth(),
                     path: entry.into_path(),
                 };
-                if !kind.is_some_and(|kind| kind.is_dir()) {
+                let is_dir = kind.is_some_and(|kind| kind.is_dir());
+                if is_dir && found.depth > 0 {
+                    self.walked.folders.push(found.path.clone());
+                }
+                if !is_dir {
                     self.walked.files.push(found);
                 } else if python::is_python(&found.path)
                     || oxlint::is_lintable(&found.path)
@@ -214,6 +258,7 @@ impl Drop for Visitor<'_> {
         let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         all.files.append(&mut self.walked.files);
         all.named_dirs.append(&mut self.walked.named_dirs);
+        all.folders.append(&mut self.walked.folders);
         all.errors.append(&mut self.walked.errors);
         if let Some((all, own)) = all.trail.as_mut().zip(self.walked.trail.as_mut()) {
             all.append(own);
@@ -255,14 +300,9 @@ fn expected(dirs: &[PathBuf]) -> usize {
     count().unwrap_or(usize::MAX)
 }
 
-fn walk(
-    dirs: &[PathBuf],
-    vendored: bool,
-    followed: bool,
-    globally: bool,
-) -> (Walked, Vec<PathBuf>) {
+fn walk(dirs: &[PathBuf], vendored: bool, followed: bool, globally: bool) -> (Walked, LeftOut) {
     let all = Mutex::new(Walked::new(followed));
-    let skipped = Arc::new(Mutex::new(Vec::new()));
+    let skipped = Arc::new(Mutex::new(LeftOut::default()));
     if let Some(mut builder) = tools::walk_builder(dirs) {
         let left_out = Arc::clone(&skipped);
         _ = builder
@@ -270,18 +310,20 @@ fn walk(
             .hidden(false)
             .git_global(globally)
             .filter_entry(move |entry| {
-                if entry.file_name() == ".git" {
-                    return false;
-                }
-                let out = !vendored
-                    && entry.depth() > 0
-                    && entry.file_type().is_some_and(|kind| kind.is_dir())
-                    && engine::is_vendored(entry.path());
+                let git = entry.file_name() == ".git";
+                let out = git
+                    || (!vendored
+                        && entry.depth() > 0
+                        && entry.file_type().is_some_and(|kind| kind.is_dir())
+                        && engine::is_vendored(entry.path()));
                 if out {
-                    left_out
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(entry.path().to_path_buf());
+                    let mut left_out = left_out.lock().unwrap_or_else(PoisonError::into_inner);
+                    let list = if git {
+                        &mut left_out.git
+                    } else {
+                        &mut left_out.vendored
+                    };
+                    list.push(entry.path().to_path_buf());
                 }
                 !out
             });
@@ -307,7 +349,16 @@ impl Survey {
         for error in &seen.errors {
             crate::skipped::walk_error(error);
         }
-        let skipped_vendored = !left_out.is_empty();
+        let skipped_vendored = !left_out.vendored.is_empty();
+        let tree = match &*dirs {
+            [top] if named.is_empty() && seen.errors.is_empty() => Some(Tree {
+                walked: Instant::now(),
+                top: top.clone(),
+                folders: std::mem::take(&mut seen.folders),
+                unentered: [&*left_out.git, &left_out.vendored].concat(),
+            }),
+            _ => None,
+        };
         if wider {
             let more = walk(&dirs, vendored, true, false);
             seen.trail = more.0.trail.filter(|_| more.0.errors.is_empty());
@@ -319,7 +370,7 @@ impl Survey {
             .map(|mut trail| {
                 trail
                     .packages
-                    .extend(left_out.into_iter().map(|dir| (dir, false)));
+                    .extend(left_out.vendored.into_iter().map(|dir| (dir, false)));
                 trail
             });
         seen.files.extend(named.into_iter().map(|path| Entry {
@@ -333,6 +384,7 @@ impl Survey {
             trail: Mutex::new(trail),
             files: seen.files,
             named_dirs: seen.named_dirs,
+            tree,
         }
     }
 
@@ -412,13 +464,17 @@ impl Surveys {
 }
 
 impl Surveys {
+    pub(crate) fn listing(&self) -> Option<Arc<dyn python::Listing>> {
+        Some(self.first()?)
+    }
+
+    fn first(&self) -> Option<Arc<Survey>> {
+        let taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+        taken.first().map(|(_, _, survey)| Arc::clone(survey))
+    }
+
     pub(crate) fn take_trail(&self) -> Option<Trail> {
-        self.taken
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .first()?
-            .2
-            .take_trail()
+        self.first()?.take_trail()
     }
 }
 
@@ -426,7 +482,7 @@ impl Surveys {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Follow, Survey, Surveys};
+    use super::{FRESH, Follow, Instant, Survey, Surveys};
 
     fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -483,6 +539,25 @@ mod tests {
             ["a.py", "vendor/g.py"]
         );
         assert_eq!(found(root, &[], true), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_survey_is_a_listing_until_the_tree_may_have_changed() {
+        use crate::python::Listing as _;
+        let dir = tree(&[("a/b.py", ""), ("vendor/c.py", "")]);
+        let root = dir.path();
+        let mut survey = Survey::take(&[root.to_path_buf()], false, Follow::Nothing);
+        assert_eq!(survey.folders(), [root.join("a")]);
+        assert_eq!(survey.paths(), [root.join("a/b.py")]);
+        let mut unentered = survey.unentered();
+        unentered.sort_unstable();
+        assert_eq!(unentered, [root.join(".git"), root.join("vendor")]);
+        survey.tree.as_mut().unwrap().walked = Instant::now() + FRESH;
+        assert_eq!(survey.top(), Some(root));
+        std::thread::sleep(2 * FRESH);
+        assert_eq!(survey.top(), None);
+        let file = Survey::take(&[root.join("a/b.py")], false, Follow::Nothing);
+        assert_eq!(file.top(), None);
     }
 
     #[cfg(all(feature = "python", feature = "js"))]
