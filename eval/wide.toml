@@ -446,6 +446,77 @@ message = "CUDA is not installed"
 reason = "the CUDA toolkit is not installed where the sweep runs, so compile errors in CUDA code cannot be told from missing headers"
 
 [[known]]
+repo = "flutter/flutter"
+class = "tool failure"
+command = "lint"
+message = "used more than"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about 4096 MiB"
+files = [
+  "packages/flutter/test",
+]
+
+[[known]]
+repo = "flutter/flutter"
+class = "error exit"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about 4096 MiB"
+
+[[known]]
+repo = "flutter/flutter"
+class = "nondeterministic"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about the limit of 4096 MiB, so one run can report it and the next can name it as unchecked"
+
+[[known]]
+repo = "flutter/flutter"
+class = "high memory"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about the limit of 4096 MiB"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "tool failure"
+command = "lint"
+message = "crashes on it in"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on the named files, where every other check runs"
+files = [
+  "ggml/src/ggml-backend-meta.cpp",
+  "ggml/src/ggml-backend.cpp",
+  "ggml/src/ggml-openvino/utils.cpp",
+  "ggml/src/ggml-opt.cpp",
+  "src/llama-context.cpp",
+  "src/llama-moe-cache.cpp",
+]
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "tool failure"
+command = "lint"
+message = "CUDA is not installed"
+reason = "the CUDA toolkit is not installed where the sweep runs, so compile errors in CUDA code cannot be told from missing headers"
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint"
+message = "crashes on it in"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on the named files, where every other check runs"
+files = [
+  "ggml/src/ggml-backend-meta.cpp",
+  "ggml/src/ggml-backend.cpp",
+  "ggml/src/ggml-hexagon/htp-lower.cpp",
+  "ggml/src/ggml-openvino/utils.cpp",
+  "ggml/src/ggml-opt.cpp",
+]
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint"
+message = "CUDA is not installed"
+reason = "the CUDA toolkit is not installed where the sweep runs, so compile errors in CUDA code cannot be told from missing headers"
+
+[[known]]
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint"
@@ -516,6 +587,19 @@ command = "lint"
 reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs about the limit of 120 s"
 
 [[known]]
+repo = "microsoft/PowerToys"
+class = "nondeterministic"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, so one run can report it and the next can name it as unchecked"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint"
+message = "CUDA is not installed"
+reason = "the CUDA toolkit is not installed where the sweep runs, so compile errors in CUDA code cannot be told from missing headers"
+
+[[known]]
 repo = "nvm-sh/nvm"
 class = "tool failure"
 command = "lint"
@@ -550,6 +634,55 @@ command = "lint"
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh; the rules that work without it run"
 
 [[known]]
+repo = "ollama/ollama"
+class = "tool failure"
+command = "lint"
+message = "crashes on it in"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp and llama-ollama-compat.cpp; every other check runs"
+files = [
+  "llama/compat/llama-ollama-compat-util.cpp",
+  "llama/compat/llama-ollama-compat.cpp",
+]
+
+[[known]]
+repo = "opencv/opencv"
+class = "tool failure"
+command = "lint"
+message = "crashes on it in"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on 3rdparty/protobuf/src/google/protobuf/generated_message_reflection.h while the headers it includes are not found; every other check runs"
+files = [
+  "3rdparty/protobuf/src/google/protobuf/generated_message_reflection.h",
+]
+
+[[known]]
+repo = "opencv/opencv"
+class = "tool failure"
+command = "lint"
+message = "CUDA is not installed"
+reason = "the CUDA toolkit is not installed where the sweep runs, so compile errors in CUDA code cannot be told from missing headers"
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint"
+message = "message_set"
+reason = "the named files use or import message_set_wire_format, which buf cannot read"
+files = [
+  "java/core/src/test/proto/com/google/protobuf/test_custom_options.proto",
+  "src/google/protobuf/unittest_import_option.proto",
+]
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint"
+message = "imports a file that is not in"
+reason = "it imports google/protobuf/unittest_proto3.proto, of which the repository holds two different copies, so rasp cannot tell which one the build uses"
+files = [
+  "java/core/src/test/proto/com/google/protobuf/cached_field_size_test.proto",
+]
+
+[[known]]
 repo = "qbittorrent/qBittorrent"
 class = "tool failure"
 command = "lint"
@@ -579,6 +712,27 @@ files = [
   "test/files/neg/i20026/JTest.java",
   "test/files/neg/text-blocks/Invalid2.java",
   "test/files/presentation/parse-invariants/src/a/A.java",
+]
+
+[[known]]
+repo = "scala/scala3"
+class = "tool failure"
+command = "lint"
+message = "checkstyle could not lint"
+reason = "the compiler tests keep Java files that javac refuses too"
+files = [
+  "tests/neg/i18533/Non_SCALA_ONLY.java",
+  "tests/neg/t12290/SCALA_ONLY_Invalid2.java",
+]
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint"
+message = "checkstyle could not lint"
+reason = "tests/syntax-tests/highlighted/Java/test.java holds terminal colour codes, and javac refuses it too"
+files = [
+  "tests/syntax-tests/highlighted/Java/test.java",
 ]
 
 [[known]]
@@ -802,6 +956,8 @@ repos = [
   "tensorflow/tensorflow",
   "tesseract-ocr/tesseract",
   "x64dbg/x64dbg",
+  "zhongyang219/TrafficMonitor",
+  "microsoft/PowerToys",
 ]
 class = "lost finding"
 command = "lint"
@@ -854,6 +1010,7 @@ repos = [
   "ruby/ruby",
   "swiftlang/swift",
   "ventoy/Ventoy",
+  "microsoft/PowerToys",
 ]
 class = "lost finding"
 command = "lint"
@@ -1563,3 +1720,13 @@ command = "lint"
 rule = "buf/COMPILE"
 issue = 794
 reason = "0.1.6 did not find imports from another source folder of the project; of the 55 files that lost an error protoc 35.1 accepts 54, and the other keeps the error for its missing import"
+
+[[known]]
+repos = [
+  "sharkdp/bat",
+]
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+issue = 794
+reason = "vyconf.proto holds terminal colour codes; the built-in parser stops at its nesting limit and reports one error in place of 5,806"
