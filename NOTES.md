@@ -15,3 +15,4 @@
 - `rasp lint` on one shell or workflow file still walks the project, only to choose between two summary styles.
 - With a long list of files, the state of each file is asked many times, about 18 in a count of system calls.
 - In a profile of `rasp spell` on the React repository, splitting identifiers into words was the largest part left.
+- `rasp lint` still says nothing about a JavaScript, Java, shell or Markdown file whose name is not valid UTF-8, or about a broken symlink given next to a real file. A missing JavaScript file given as the only path makes it lint the whole project. `rasp fmt --check` names all three. These gaps are older than this work.
