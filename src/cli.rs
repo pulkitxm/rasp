@@ -242,7 +242,7 @@ enum CacheCommand {
     },
 }
 
-#[derive(Debug, Args, Clone)]
+#[derive(Debug, Args, Clone, Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent CLI flags map naturally to bools"
@@ -299,8 +299,29 @@ pub(crate) struct Finished {
     pub(crate) gate: bool,
 }
 
+fn pass_on(args: impl IntoIterator<Item = OsString>) -> Option<Command> {
+    let mut args = args.into_iter().skip(1);
+    let command = args.next()?;
+    let args: Vec<OsString> = args.collect();
+    let is_read_here = |arg: &OsString| {
+        arg.to_str()
+            .is_none_or(|arg| arg == "--" || arg.starts_with("-V") || arg.starts_with("--version"))
+    };
+    if args.iter().any(is_read_here) {
+        return None;
+    }
+    match command.to_str()? {
+        "fmt" => Some(Command::Fmt { args }),
+        "lint" => Some(Command::Lint { args }),
+        _ => None,
+    }
+}
+
 pub(crate) fn run() -> Result<Finished> {
-    let cli = Cli::parse();
+    let cli = pass_on(std::env::args_os()).map_or_else(Cli::parse, |command| Cli {
+        command: Some(command),
+        check: CheckArgs::default(),
+    });
     let gate = cli.command.as_ref().is_none_or(Command::is_gate);
     dispatch(cli).map(|code| Finished { code, gate })
 }
@@ -3932,4 +3953,67 @@ fn explain(rule: &str) -> Result<ExitCode> {
     )?;
     crate::footer::say(format!("Explained {}", meta.id));
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+
+    use clap::Parser as _;
+
+    use super::{CheckArgs, Cli, pass_on};
+
+    #[test]
+    fn arguments_that_are_passed_on_are_the_ones_clap_reads() {
+        let words = [
+            "",
+            "-",
+            "--",
+            "-V",
+            "-Vq",
+            "-qV",
+            "-h",
+            "--help",
+            "--version",
+            "--version=1",
+            "--check",
+            "--fix",
+            "--config",
+            "a b.py",
+            "fmt",
+            "help",
+            "-é",
+            "--no-fix",
+        ];
+        let mut count = 0;
+        for command in ["fmt", "lint"] {
+            let lines = words
+                .iter()
+                .flat_map(|first| words.map(|second| vec!["rasp", command, first, second]));
+            for line in lines.chain([vec!["rasp", command], vec!["rasp", command, "."]]) {
+                let args: Vec<OsString> = line.iter().map(OsString::from).collect();
+                let Some(command) = pass_on(args.clone()) else {
+                    continue;
+                };
+                count += 1;
+                let direct = Cli {
+                    command: Some(command),
+                    check: CheckArgs::default(),
+                };
+                let parsed = Cli::try_parse_from(args).unwrap();
+                assert_eq!(format!("{direct:?}"), format!("{parsed:?}"), "{line:?}");
+            }
+        }
+        assert!(count > 300, "{count}");
+        for line in [
+            &["rasp"][..],
+            &["rasp", "fmt", "--", "a.py"],
+            &["rasp", "check"],
+        ] {
+            assert!(
+                pass_on(line.iter().map(OsString::from)).is_none(),
+                "{line:?}"
+            );
+        }
+    }
 }
