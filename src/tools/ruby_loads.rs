@@ -7,11 +7,16 @@ pub(super) enum Loads {
 
 const OPENING: [char; 3] = [' ', '\t', '('];
 const OWN_PLACE: [&str; 2] = ["__dir__", "__FILE__"];
-const READERS: [&str; 9] = [
+const READERS: [&str; 14] = [
     "Dir[",
     "Dir.",
-    "File.read",
+    "File.binread",
+    "File.exist",
+    "File.foreach",
     "File.open",
+    "File.read",
+    "IO.binread",
+    "IO.foreach",
     "IO.read",
     "Pathname",
     "load_file",
@@ -22,6 +27,13 @@ const ABOVE: [&str; 4] = ["dirname(__dir__", "dirname(File", ".parent", "pwd"];
 
 pub(super) fn required_beside(code: &str) -> impl Iterator<Item = &str> {
     code.split("require_relative").skip(1).filter_map(literal)
+}
+
+pub(super) fn required(code: &str) -> impl Iterator<Item = &str> {
+    code.split("require")
+        .skip(1)
+        .filter(|after| after.starts_with(OPENING))
+        .filter_map(literal)
 }
 
 fn literal(after: &str) -> Option<&str> {

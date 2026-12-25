@@ -329,16 +329,18 @@ fn vet_without_types(
             dirs.entry(dir).or_default().push(file);
         }
     }
-    let broken: HashSet<String> = linted
+    let broken: HashSet<(String, usize)> = linted
         .found
         .iter()
         .filter(|item| item.rule == COMPILE)
-        .map(|item| item.path.clone())
+        .map(|item| (item.path.clone(), item.line))
         .collect();
     linted.found.par_extend(
         dirs.into_par_iter()
             .flat_map_iter(|(dir, files)| vet_package(platform, root, dir, &files))
-            .filter(|item| item.rule != COMPILE || !broken.contains(&item.path)),
+            .filter(|item| {
+                item.rule != COMPILE || !broken.contains(&(item.path.clone(), item.line))
+            }),
     );
 }
 
