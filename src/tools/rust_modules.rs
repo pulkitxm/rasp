@@ -81,10 +81,6 @@ fn folders(file: &Path, owns_folder: bool, inline: &BTreeSet<&str>) -> BTreeSet<
 pub(super) fn listed_by_rustc(artifact: &Path, root: &Path) -> Option<BTreeSet<PathBuf>> {
     let name = artifact.file_stem()?.to_str()?;
     let list = artifact.with_file_name(format!("{}.d", name.strip_prefix("lib").unwrap_or(name)));
-    Some(sources(&list, root)?.into_iter().collect())
-}
-
-pub(super) fn sources(list: &Path, root: &Path) -> Option<Vec<PathBuf>> {
     let list = std::fs::read_to_string(list).ok()?;
     Some(
         list.lines()

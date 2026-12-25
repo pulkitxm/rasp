@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -1070,34 +1071,59 @@ fn a_folder_that_go_refuses_is_not_taken_for_another_of_that_name() {
 
 #[cfg(unix)]
 #[test]
-fn go_vet_and_tidy_take_turns_when_vet_may_write_go_sum() {
+fn no_go_command_may_use_the_network() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let Some(go) = official("RASP_PARITY_GO", "go") else {
         return;
     };
+    let tools = empty();
+    let (log, asked) = (tools.path().join("log"), tools.path().join("go"));
+    let script = format!(
+        "#!/bin/sh\necho \"$1 $GOPROXY $GONOPROXY $GOTOOLCHAIN\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        go.display(),
+    );
+    std::fs::write(&asked, script).unwrap();
+    std::fs::set_permissions(&asked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.999\n"),
+        ("a.go", "package app\n"),
+        ("old/go.mod", "module example.com/old\n\ngo 1.21\n"),
+        ("old/a.go", "package old\n"),
+    ]);
+    _ = project.lint(&[("RASP_GO", &asked), ("GOTOOLCHAIN", Path::new("auto"))]);
+    let log = std::fs::read_to_string(&log).unwrap();
+    let calls: BTreeSet<&str> = log.lines().collect();
+    assert_eq!(
+        calls,
+        [
+            "env off none local",
+            "list off none local",
+            "mod off none local",
+            "vet off none local"
+        ]
+        .into()
+    );
+    assert_eq!(log.matches("env").count(), 1, "{log}");
+}
+
+#[test]
+fn a_finding_in_the_source_of_generated_code_is_kept() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let code = "package app\n\nimport \"fmt\"\n\nfunc F() {\n//line gone.y:12\n\tfmt.Printf(\"%d\\n\", \"x\")\n}\n";
     let project = Project::new(&[
         ("go.mod", "module example.com/app\n\ngo 1.21\n"),
-        ("a.go", "package app\n"),
+        ("a.go", code),
     ]);
-    let tools = empty();
-    let (fake, log) = (tools.path().join("go"), tools.path().join("log"));
-    let script = format!(
-        "#!/bin/sh\ncase \"$1 $2\" in\n  vet*) echo vet >> '{log}'; sleep 1; '{go}' \"$@\"; code=$?; echo vetted >> '{log}'; exit $code ;;\n  'mod tidy') echo tidy >> '{log}' ;;\nesac\nexec '{go}' \"$@\"\n",
-        log = log.display(),
-        go = go.display(),
-    );
-    std::fs::write(&fake, script).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let flags = Path::new("-mod=mod");
-    let report = project.lint(&[("RASP_GO", &fake), ("GOFLAGS", flags)]);
+    let report = project.lint(&[("RASP_GO", &go)]);
     assert_eq!(
-        report.code,
-        Some(0),
-        "{:?} {}",
-        report.failed,
-        report.stderr
+        report.rules,
+        ["gone.y:12 govet/printf"],
+        "{:?}",
+        report.failed
     );
-    let told = std::fs::read_to_string(&log).unwrap();
-    assert_eq!(told, "vet\nvetted\ntidy\n");
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
 }

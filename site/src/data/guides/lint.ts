@@ -376,7 +376,7 @@ const guide: CommandGuide = {
             },
             {
               command: "rasp lint --online",
-              text: "Also check that web links in Markdown resolve, and let go vet and clippy download modules, crates and Go toolchains. Without it, Go runs with `GOPROXY=off` and `GONOPROXY=none`, cargo with `--offline` and rustup with `RUSTUP_AUTO_INSTALL=0`, so lint never reaches the network for them and uses the modules, crates and toolchains that are already there.",
+              text: "Also check that web links in Markdown resolve, and let go vet and clippy download modules, crates and Go toolchains. Without it, Go runs with `GOPROXY=off`, `GONOPROXY=none` and `GOTOOLCHAIN=local`, cargo with `--offline` and rustup with `RUSTUP_AUTO_INSTALL=0`, so lint never reaches the network for them and uses the modules and crates that are already there.",
             },
             {
               command: "rasp lint --exit-zero --output-format json > lint.json",

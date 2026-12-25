@@ -51,13 +51,13 @@ impl Parsed<'_> {
     }
 
     fn imports_c(&self) -> bool {
-        self.file.decls.iter().any(|decl| {
-            match decl {
-            Decl::Gen(decl) => decl.specs.iter().any(|spec| {
-                matches!(spec, Spec::Import(spec) if matches!(spec.path.value, "\"C\"" | "`C`"))
-            }),
+        let is_c = |spec: &Spec<'_>| match spec {
+            Spec::Import(spec) => matches!(spec.path.value, "\"C\"" | "`C`"),
+            _ => false,
+        };
+        self.file.decls.iter().any(|decl| match decl {
+            Decl::Gen(decl) => decl.specs.iter().any(is_c),
             Decl::Func(_) => false,
-        }
         })
     }
 

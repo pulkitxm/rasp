@@ -2,7 +2,7 @@
 
 ## RuboCop with missing plugins
 
-Choices made where the brief left one open:
+Choices:
 
 - When a gem that `.rubocop.yml` asks for is missing, rasp runs the user's RuboCop a second time without it. rasp names the gem, counts the files that were not fully checked and reports the findings of the other cops. `rasp lint` exits 2, because a part of the project was not checked.
 - Only for gems known to leave the layout alone does `rasp fmt` still format. For every other missing gem, and for a missing shared style, `rasp fmt` changes nothing and exits 2, and `rasp lint` checks only the syntax. Such a gem could set any option of any cop, so a finding or a layout without it could be wrong.
@@ -29,14 +29,13 @@ Found on the way and not changed:
 - A file counts as read when a crate that clippy linted in the run read it, so a file that two workspaces share is never called unchecked. A crate that was only built as a dependency does not count.
 - Go files that wait for a download, that go cannot load or that are left out of the build here still get the checks of `go vet` that need no types, and a syntax error in them is a finding. They stay in the `skipped` list, because the other checks did not run.
 - When only the tests of a Go package cannot be loaded, `go vet` runs on the package without them, and only the test files count as skipped.
-- `go vet` and `go mod tidy -diff` run at the same time, except when `GOFLAGS` holds `-mod=mod`, because vet may then write `go.sum`.
 - `rasp fmt` exits 2 for a Ruby file that RuboCop cannot parse. A file that only another Ruby version accepts is left as it is with a warning that names `TargetRubyVersion`, as on `main`.
 - `rasp fmt` compares the code of a Ruby file before and after RuboCop's layout corrections: the syntax tree and the text of every string, symbol and regular expression. It leaves out the corrections of a cop that change them. So `Layout/ClassStructure`, which moves the parts of a class, does nothing in `rasp fmt` when a project turns it on. When one correction of a cop changes the code, all corrections of that cop in that file are left out in that round.
 - What rasp accepts as the same text: a string that is split over several lines, `#{'  '}` for spaces at the end of a heredoc line, two strings joined with `+`, the indentation in a regular expression with the `x` flag outside `[...]` and `(?-x:...)`, and whitespace in a heredoc that `squish` folds.
 - Ruby 3.1 to 3.3 adds the width of a line of only spaces to the indentation of the next line of a `<<~` heredoc, and keeps the indentation after a line that ends with a backslash. RuboCop's parser does neither. `rasp fmt` therefore keeps the spaces that Ruby counts, and does not move a heredoc with a line that ends with a backslash.
 - `rasp fmt` changes nothing in a Ruby file that has Windows line endings below `__END__` and needs a correction, because RuboCop would rewrite that data. It does not remove the empty lines or comments above an encoding comment that Ruby does not read there.
 - A regular expression with a class that starts with `]` keeps its whitespace, because Ruby takes a `#` in it for a comment.
-- `main` got its own report of the Go, Rust and Ruby files that no linter reached while this work was open. This branch uses that report and the exit codes of `main`, and drops its own. It adds the cases that `main` called clean: a file that only a crate that never built reads, a test module whose test build never started, a library that never built with the other features its workspace asks for, an error without a place in a file, an error that a second crate denies in a shared file, and members behind a link.
+- These cases look clean to cargo but are not, and rasp tells them: a file that only a crate that never built reads, a test module whose test build never started, a library that never built with the other features its workspace asks for, an error without a place in a file, an error that a second crate denies in a shared file, and members behind a link.
 - cargo builds a library twice when a build script asks for more features. When one of the two builds never started, its files are counted as skipped with that reason, but only those that name a `feature`: the others were linted.
 - cargo and rustup never download without `--online`.
 - `rasp lint --fix` keeps a clippy fix when every target that holds the file was checked in the run after it, the test build included. It does not wait for other targets of the crate, such as `tests/`, because a denied lint that has no fix would then block every other fix of the crate. A crate that only its own denied lints stopped counts as checked.
@@ -45,6 +44,7 @@ Found on the way and not changed:
 
 Known limits:
 
+- When `.rubocop.yml` requires a file of the project, the cache of `rasp fmt` for Ruby depends on every Ruby and YAML file in the folder of that file, because cops often load what is beside them. A change in that folder formats all Ruby files again.
 - When clippy did not finish a target, rasp follows `mod`, `#[path]` and `include!` in its files to tell what it holds. A path that a macro builds is not followed.
 - `rasp lint --fix` does not confirm a clippy fix for code that cargo does not build here, such as a program whose feature is off or code for another platform. `cargo clippy --fix` does not either.
 - When a fix lets cargo reach a crate with a compile error of its own, and no fix is in that crate, rasp takes back all fixes of that round, because it cannot tell which one is to blame.

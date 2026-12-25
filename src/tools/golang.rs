@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, anyhow};
@@ -11,7 +12,7 @@ use super::missing::Absent;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
-use module::{Module, Tidied, WithCgo, built_files, tidy, vet};
+use module::{Module, Tidied, WithCgo, built_files, stay_offline, tidy, vet};
 use vet_output::Missing;
 
 mod module;
@@ -141,10 +142,21 @@ fn is_disabled(file: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().starts_with(['_', '.']))
 }
 
-fn platform(go: Option<&Path>) -> rasp_go::Platform {
+type Platform<'a> = LazyLock<rasp_go::Platform, Box<dyn FnOnce() -> rasp_go::Platform + Send + 'a>>;
+
+fn platform(go: Option<&Path>, root: &Path) -> rasp_go::Platform {
     const NAMES: [&str; 4] = ["GOOS", "GOARCH", "CGO_ENABLED", "GOFLAGS"];
     let written = go
-        .and_then(|go| Command::new(go).arg("env").args(NAMES).output().ok())
+        .and_then(|go| {
+            let mut command = Command::new(go);
+            stay_offline(&mut command);
+            command
+                .arg("env")
+                .args(NAMES)
+                .current_dir(root)
+                .output()
+                .ok()
+        })
         .filter(|output| output.status.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
     rasp_go::Platform::named(|name| match &written {
@@ -253,7 +265,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         }
     }
     let go = go_binary();
-    vet_without_types(go.as_deref(), root, &outside, &mut linted);
+    let platform: Platform<'_> = LazyLock::new(Box::new(|| platform(go.as_deref(), root)));
+    vet_without_types(&platform, root, &outside, &mut linted);
     let mut without_go = Vec::new();
     for (dir, sources) in modules {
         let manifest = dir.join("go.mod");
@@ -271,9 +284,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                 online,
                 outside_workspace: AtomicBool::new(false),
             };
-            lint_module(&module, root, &sources, manifest, &mut linted);
+            lint_module(&module, &platform, root, &sources, manifest, &mut linted);
         } else {
-            vet_without_types(None, root, &sources, &mut linted);
+            vet_without_types(&platform, root, &sources, &mut linted);
             without_go.extend(sources.iter().map(|file| (*file).clone()));
             without_go.extend(manifest);
         }
@@ -301,11 +314,16 @@ fn skip(root: &Path, file: &Path, reason: &str) -> Skipped {
     Skipped::new(&crate::engine::relative(root, file), reason)
 }
 
-fn vet_without_types(go: Option<&Path>, root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
+fn vet_without_types(
+    platform: &Platform<'_>,
+    root: &Path,
+    sources: &[&PathBuf],
+    linted: &mut Linted,
+) {
     if sources.is_empty() {
         return;
     }
-    let platform = platform(go);
+    let platform = &**platform;
     let mut dirs: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
     for file in sources {
         if let Some(dir) = file.parent() {
@@ -314,7 +332,7 @@ fn vet_without_types(go: Option<&Path>, root: &Path, sources: &[&PathBuf], linte
     }
     linted.found.par_extend(
         dirs.into_par_iter()
-            .flat_map_iter(|(dir, files)| vet_package(&platform, root, dir, &files)),
+            .flat_map_iter(|(dir, files)| vet_package(platform, root, dir, &files)),
     );
 }
 
@@ -375,6 +393,7 @@ fn is_current(
 
 fn lint_module(
     module: &Module<'_>,
+    platform: &Platform<'_>,
     root: &Path,
     sources: &[&PathBuf],
     selected: Option<PathBuf>,
@@ -396,7 +415,7 @@ fn lint_module(
             linted
                 .unlinted
                 .extend(sources.iter().map(|file| skip(root, file, "").path));
-            vet_without_types(Some(module.go), root, sources, linted);
+            vet_without_types(platform, root, sources, linted);
             return;
         }
     };
@@ -452,7 +471,7 @@ fn lint_module(
         let folder = file.parent().unwrap_or(module.dir);
         !is_disabled(file) && !is_ignored(module.dir, folder, &ignored)
     });
-    vet_without_types(Some(module.go), root, &unchecked, linted);
+    vet_without_types(platform, root, &unchecked, linted);
     let is_loaded = vetted.problems.is_empty()
         && !vetted.missing.contains_key(&Missing::Module)
         && !vetted.missing.contains_key(&Missing::Toolchain);
