@@ -1937,7 +1937,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.tree, files, options)?;
+    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.tree, &files, options)?;
     Ok(Some(External {
         outcome,
         failures,
@@ -2951,8 +2951,9 @@ fn format_python(
     let (runs, code, files) = without_too_deep(invocation, prepared, flags.level(), others)?;
     let mut codes = vec![code];
     let mut captured = Vec::new();
-    for run in runs {
+    for mut run in runs {
         if summarized {
+            ruff_capture::use_json(&mut run.user_args);
             let run = ruff_capture::run_captured(&run, terse)?;
             codes.push(run.code);
             captured.push(run);
@@ -2960,7 +2961,11 @@ fn format_python(
             codes.push(python::run(run)?);
         }
     }
-    let captured = ruff_capture::merge(captured, output_format(&prepared.ruff_args));
+    let format = match ruff_json(&prepared.ruff_args) {
+        Some(JsonStyle::Report(_)) => Some("json"),
+        _ => output_format(&prepared.ruff_args),
+    };
+    let captured = ruff_capture::merge(captured, format);
     let ruff = summarized.then(|| Ruff {
         others: python_tally(files, captured.as_ref()),
         captured,

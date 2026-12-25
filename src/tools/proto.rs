@@ -191,6 +191,13 @@ const fn lost(path: String, reason: String) -> FileFailure {
     }
 }
 
+fn excused(failure: FileFailure) -> FileFailure {
+    FileFailure {
+        is_excused: true,
+        ..failure
+    }
+}
+
 #[derive(Default)]
 struct Run {
     linted: Linted,
@@ -297,10 +304,7 @@ fn lint_module(
             ),
         );
         if unresolved.contains_key(&unchecked.cause) {
-            run.linted.failed.push(FileFailure {
-                is_excused: true,
-                ..failure
-            });
+            run.linted.failed.push(excused(failure));
         } else if wanted.contains(&unchecked.cause) {
             *waiting.entry(unchecked.cause).or_default() += 1;
         } else {
@@ -312,12 +316,9 @@ fn lint_module(
         unresolved
             .into_iter()
             .filter(|(path, _)| wanted.contains(path))
-            .map(|(path, line)| FileFailure {
-                is_excused: true,
-                ..lost(
-                    path,
-                    format!("line {line} imports a file that is not in {folder}"),
-                )
+            .map(|(path, line)| {
+                let reason = format!("line {line} imports a file that is not in {folder}");
+                excused(lost(path, reason))
             }),
     );
     for config in &report.plugins {

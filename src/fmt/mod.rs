@@ -983,7 +983,13 @@ fn uncached(
         }
     };
     let (outcome, note) = native(
-        (path, resolver.included(path).unwrap_or_default()), rel, kind, &text, &settings.options, mode);
+        (path, resolver.included(path).unwrap_or_default()),
+        rel,
+        kind,
+        &text,
+        &settings.options,
+        mode,
+    );
     if let Some(note) = note {
         resolver.warn(note);
     }
@@ -1059,7 +1065,13 @@ fn cached(
             return Some(crate::cache::Computed::skip(false));
         };
         let (outcome, note) = native(
-        (path, resolver.included(path).unwrap_or_default()), rel, kind, &text, &settings.options, mode);
+            (path, resolver.included(path).unwrap_or_default()),
+            rel,
+            kind,
+            &text,
+            &settings.options,
+            mode,
+        );
         let is_clean = note.is_none() && matches!(outcome, FileOutcome::Clean);
         if let Some(note) = note {
             resolver.warn(note);

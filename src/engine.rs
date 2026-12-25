@@ -752,6 +752,7 @@ pub(crate) fn walk_quietly(start: &Path) {
         raspignore: true,
         wants: &|_| true,
         enters: &|dir| !is_pruned_name(start, dir, false),
+        configured: &|_| {},
     };
     drop(walk.run());
 }
@@ -1386,7 +1387,7 @@ fn cached_check(
             unsaved: None,
         });
     }
-    let mut found = results.get_or_compute_known(path, rel, &state, |bytes| {
+    let mut found = results.get_or_compute_known(path, slot, &state, |bytes| {
         Some(Computed::keep(bytes.map_or_else(
             Vec::new,
             |bytes| match contents(rel, bytes) {

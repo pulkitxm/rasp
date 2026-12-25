@@ -350,7 +350,12 @@ mod checker {
     }
 
     fn find_in(
-        keeps: &Scope, rel: &str, text: &str, raw: &[u8], resolved: &Resolved<'_>) -> Vec<Finding> {
+        keeps: &Scope,
+        rel: &str,
+        text: &str,
+        raw: &[u8],
+        resolved: &Resolved<'_>,
+    ) -> Vec<Finding> {
         let policy = &resolved.policy;
         let ignored: Vec<std::ops::Range<usize>> = policy
             .ignore
@@ -456,89 +461,79 @@ mod checker {
                 let rel = home.rel(path);
                 let level = scope.plan.engine_level(RULE, &rel);
                 let mut found = (|| {
-                let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
-                    return Vec::new();
-                };
-                let Resolved {
-                    policy, explicit, ..
-                } = &resolved;
-                if is_too_large(path) {
-                    return Vec::new();
-                }
-                let mut cached: Vec<Diagnostic> = scope
-                    .results
-                    .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
-                        let bytes =
-                            bytes.filter(|_| policy.check_files && !engine::is_encrypted(&rel));
-                        let is_binary = bytes
-                            .as_deref()
-                            .is_some_and(|bytes| content_inspector::inspect(bytes).is_binary());
-                        let reason = bytes
-                            .as_deref()
-                            .filter(|bytes| {
-                                is_binary && !*explicit && !policy.binary || is_odd_utf16(bytes)
-                            })
-                            .and_then(|bytes| engine::why_unread(&rel, bytes));
-                        let source = bytes.and_then(|bytes| decode(bytes, *explicit, policy));
-                        let mut found = diagnose(&scope.plan.keeps, path, &rel, level, &resolved, source);
-                        found.extend(reason.map(|reason| engine::unread(&rel, reason)));
-                        Some(Computed::keep(found))
-                    })
-                    .unwrap_or_default();
-                engine::name_unread(path, &mut cached);
-                if cached.iter().any(|d| d.fixable)
-                    && let Some(keep) = crate::keep::beside(path)
-                {
-                    engine::keep_all(&mut cached, keep);
-                }
-                if !request.fix || !cached.iter().any(|d| d.fixable) {
-                    return cached;
-                }
-                let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
-                    return cached;
-                };
-                let mut count = 0;
-                let mut latest = None;
-                for _ in 0..MOST_ROUNDS {
-                    let now = latest.as_ref().unwrap_or(&text);
-                    let found = tagged(find(&scope.plan.keeps, &rel, now, &resolved), level);
-                    let edits = engine::wanted_fixes(now, &found);
-                    let more = edits.len();
-                    let Some(next) = engine::apply_fixes(now, edits) else {
-                        break;
+                    let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off)
+                    else {
+                        return Vec::new();
                     };
-                    count += more;
-                    latest = Some(next);
-                }
-                let Some(updated) = latest.filter(|_| lossless).filter(|updated| {
-                    let saved =
-                        engine::overwrite(path, &text, updated, crate::keep::Change::Content)
-                            .map_err(|error| engine::Unsaved::new(path, error));
-                    saved
-                        .map_err(|error| {
-                            unsaved
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                .push(engine::ToolFailure::new("spell", &error.into()));
+                    let Resolved {
+                        policy, explicit, ..
+                    } = &resolved;
+                    if is_too_large(path) {
+                        return Vec::new();
+                    }
+                    let mut cached: Vec<Diagnostic> = scope
+                        .results
+                        .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
+                            let bytes =
+                                bytes.filter(|_| policy.check_files && !engine::is_encrypted(&rel));
+                            let is_binary = bytes
+                                .as_deref()
+                                .is_some_and(|bytes| content_inspector::inspect(bytes).is_binary());
+                            let reason = bytes
+                                .as_deref()
+                                .filter(|bytes| {
+                                    is_binary && !*explicit && !policy.binary || is_odd_utf16(bytes)
+                                })
+                                .and_then(|bytes| engine::why_unread(&rel, bytes));
+                            let source = bytes.and_then(|bytes| decode(bytes, *explicit, policy));
+                            let mut found =
+                                diagnose(&scope.plan.keeps, path, &rel, level, &resolved, source);
+                            found.extend(reason.map(|reason| engine::unread(&rel, reason)));
+                            Some(Computed::keep(found))
                         })
-                        .is_ok()
-                }) else {
-                    return cached;
-                };
-                _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                diagnose(
-                    &scope.plan.keeps,
-                    path,
-                    &rel,
-                    level,
-                    &resolved,
-                    Some(Source {
-                        text: updated,
-                        raw: None,
-                        lossless,
-                    }),
-                )
+                        .unwrap_or_default();
+                    engine::name_unread(path, &mut cached);
+                    if cached.iter().any(|d| d.fixable)
+                        && let Some(keep) = crate::keep::beside(path)
+                    {
+                        engine::keep_all(&mut cached, keep);
+                    }
+                    if !request.fix || !cached.iter().any(|d| d.fixable) {
+                        return cached;
+                    }
+                    let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
+                        return cached;
+                    };
+                    let (latest, count) = corrected(&scope.plan.keeps, &rel, &text, &resolved);
+                    let Some(updated) = latest.filter(|_| lossless).filter(|updated| {
+                        let saved =
+                            engine::overwrite(path, &text, updated, crate::keep::Change::Content)
+                                .map_err(|error| engine::Unsaved::new(path, error));
+                        saved
+                            .map_err(|error| {
+                                unsaved
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .push(engine::ToolFailure::new("spell", &error.into()));
+                            })
+                            .is_ok()
+                    }) else {
+                        return cached;
+                    };
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                    _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
+                    diagnose(
+                        &scope.plan.keeps,
+                        path,
+                        &rel,
+                        level,
+                        &resolved,
+                        Some(Source {
+                            text: updated,
+                            raw: None,
+                            lossless,
+                        }),
+                    )
                 })();
                 if !scope.at_root {
                     for diagnostic in &mut found {
@@ -561,6 +556,28 @@ mod checker {
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),
         })
+    }
+
+    fn corrected(
+        keeps: &Scope,
+        rel: &str,
+        text: &str,
+        resolved: &Resolved<'_>,
+    ) -> (Option<String>, usize) {
+        let mut count = 0;
+        let mut latest: Option<String> = None;
+        for _ in 0..MOST_ROUNDS {
+            let now = latest.as_deref().unwrap_or(text);
+            let found = tagged(find(keeps, rel, now, resolved), Severity::Error);
+            let edits = engine::wanted_fixes(now, &found);
+            let more = edits.len();
+            let Some(next) = engine::apply_fixes(now, edits) else {
+                break;
+            };
+            count += more;
+            latest = Some(next);
+        }
+        (latest, count)
     }
 
     fn diagnose(
@@ -631,7 +648,7 @@ mod checker {
                 config: 0,
             };
             let found = find(
-                &Scope::default(),
+                &crate::keep::Scope::default(),
                 "a.rs",
                 &format!("// this is {word} one that they use\nfn calculate() {{}}\n"),
                 &resolved,

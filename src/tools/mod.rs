@@ -830,6 +830,7 @@ fn unread_files(tool: &'static str, root: &Path, files: &[PathBuf]) -> Vec<FileF
                 is_excused: false,
                 path: engine::relative(root, file),
                 reason,
+                stopped: false,
             })
         })
         .collect()
@@ -1268,7 +1269,7 @@ impl Levels<'_> {
         let plan = if let Some(plan) = self.plans.get(home.key()) {
             Arc::clone(plan)
         } else {
-            let plan = Arc::new(Plan::new(&home, &[])?);
+            let plan = Arc::new(Plan::new(home, &[])?);
             let key = home.key().to_path_buf();
             drop(self.plans.insert(key, Arc::clone(&plan)));
             plan

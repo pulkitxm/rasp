@@ -3250,7 +3250,6 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         path: node.path.clone(),
                         digest: node.module.digest,
                         kind,
-                        name: export.name.clone(),
                         range,
                     });
                 }

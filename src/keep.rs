@@ -264,10 +264,7 @@ pub(crate) fn start(root: &Path, explicit: Option<&Path>, is_declared: bool) {
             tree: None,
         };
     }
-    PROJECT
-        .write()
-        .unwrap_or_else(PoisonError::into_inner)
-        .tree = tree;
+    PROJECT.write().unwrap_or_else(PoisonError::into_inner).tree = tree;
     rasp_write::keep_with(|attempt| {
         let rasp_write::Attempt {
             path,
