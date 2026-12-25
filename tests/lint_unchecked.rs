@@ -2710,3 +2710,40 @@ fn a_rust_fix_is_taken_back_when_only_another_crate_was_checked_with_the_file() 
     let kept = std::fs::read_to_string(project.root().join("b/src/x.rs")).unwrap();
     assert_eq!(kept, code, "{}", report.stderr);
 }
+
+#[test]
+fn a_program_that_never_started_is_told_whatever_the_test_build_says() {
+    let twice = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        assert_eq!(gone(1), gone(2));\n    }\n}\n";
+    let once = "#[cfg(test)]\nmod tests {\n    fn t() {\n        let _: u8 = \"\";\n    }\n}\n";
+    for (settings, checks) in [("", twice), ("[lib]\ntest = false\n", once)] {
+        let project = Project::new(&[
+            ("Cargo.toml", &package("app", settings)),
+            ("src/lib.rs", &format!("{EQUAL}{checks}")),
+            ("src/main.rs", "fn main() {}\n"),
+        ]);
+        let report = project.lint(&[]);
+        assert!(
+            report
+                .failed
+                .iter()
+                .any(|line| line.starts_with("clippy could not lint Cargo.toml: ")),
+            "{settings}{checks}{:?}",
+            report.failed
+        );
+    }
+}
+
+#[test]
+fn an_error_only_outside_the_test_build_explains_why_a_program_never_started() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        (
+            "src/lib.rs",
+            "#[cfg(not(test))]\npub fn broken() -> u8 {\n    \"\"\n}\n",
+        ),
+        ("src/main.rs", "fn main() {}\n"),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.rules, ["src/lib.rs:3 rustc/E0308"]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+}

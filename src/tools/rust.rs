@@ -870,6 +870,7 @@ struct CrateError {
     target: Compiled,
     path: String,
     text: String,
+    whole: String,
     stops: bool,
 }
 
@@ -935,6 +936,30 @@ impl Run {
         }
     }
 
+    fn is_blocked_by(&self, package: &Package, target: &Target, wanted: &BTreeSet<String>) -> bool {
+        let is_refused = |test: bool| {
+            let unit = (package.name.clone(), target.unit(test));
+            self.refused.contains(&unit)
+        };
+        let is_script = target.is(&["custom-build"]);
+        if !is_script && !is_refused(false) {
+            return false;
+        }
+        let errors: Vec<&CrateError> = self
+            .errors_in(package, &[target])
+            .filter(|error| error.stops && wanted.contains(&error.path))
+            .collect();
+        let is_in_both = |error: &&CrateError| {
+            let same = errors.iter().filter(|other| other.whole == error.whole);
+            same.count() > 1
+        };
+        if is_script || !is_refused(true) {
+            !errors.is_empty()
+        } else {
+            errors.iter().any(is_in_both)
+        }
+    }
+
     fn is_refused(&self, package: &Package, target: &Target) -> bool {
         self.errors_in(package, &[target]).next().is_some()
     }
@@ -963,7 +988,7 @@ impl Run {
             .collect()
     }
 
-    fn record_error(&mut self, target: Compiled, path: &str, message: &Message) {
+    fn record_error(&mut self, target: Compiled, path: &str, message: &Message, whole: &str) {
         if message.level != "error" || message.text.starts_with("aborting due to") {
             return;
         }
@@ -975,6 +1000,7 @@ impl Run {
             target,
             path: path.to_owned(),
             text,
+            whole: whole.to_owned(),
             stops: message.stops_the_crate(),
         });
     }
@@ -1327,7 +1353,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
             });
             if let Some(target) = event.target {
                 let of = (event.package_id.clone(), canonical(&target.src_path));
-                run.record_error(of, &path, &message);
+                run.record_error(of, &path, &message, line);
             }
             let told = message.rendered.as_deref().unwrap_or(line);
             let told = message.primary().map_or_else(
@@ -1781,17 +1807,9 @@ fn unchecked(
                     .targets
                     .iter()
                     .filter(|target| target.is_built_first());
-                before.into_iter().any(|before| {
-                    let texts: Vec<&String> = run
-                        .errors_in(package, &[before])
-                        .filter(is_told)
-                        .map(|error| &error.text)
-                        .collect();
-                    let is_in_plain_build = |text: &&String| {
-                        !before.test || texts.iter().filter(|other| *other == text).count() > 1
-                    };
-                    texts.iter().any(is_in_plain_build)
-                })
+                before
+                    .into_iter()
+                    .any(|before| run.is_blocked_by(package, before, wanted))
             };
             let missed: Vec<&Target> = run
                 .unfinished(package)
