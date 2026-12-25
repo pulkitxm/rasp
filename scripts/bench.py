@@ -22,7 +22,9 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       that the old rasp cannot run is reported and not compared. Also lists the
       size of both binaries, which never fails the run. lint reads only the
       Python and TypeScript files, as other linters are separate programs whose
-      work is not counted.
+      work is not counted. spell cold may need 2 percent more than the limit:
+      typos searches a short text once for each character, and where the linker
+      puts that text changes the whole count by up to 4 percent.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
@@ -42,6 +44,8 @@ COMMANDS = {
     "loc": ["loc"],
     "lint": ["lint"],
 }
+
+LAYOUT = {"spell cold": 2}
 
 SOURCES = {
     "py": 'import os\n\n\ndef load_{n}(path: str) -> dict[str, int]:\n    """Read the numbers stored in a file."""\n    found = {{}}\n    with open(os.path.join(path, "part_{n}")) as lines:\n        for line in lines:\n            key, value = line.split("=")\n            found[key] = int(value) + {n}\n    return found\n',
@@ -185,9 +189,10 @@ def count(options: argparse.Namespace) -> int:
         print(
             f"{name:<12} {base or 'not measured':>15} {head:>15} {'' if change is None else f'{change:+.1f}%':>8}"
         )
-        if change is not None and change > options.limit:
+        limit = options.limit + LAYOUT.get(name, 0)
+        if change is not None and change > limit:
             slower.append(
-                f"{name} needs {change:.1f}% more instructions, the limit is {options.limit:g}%"
+                f"{name} needs {change:.1f}% more instructions, the limit is {limit:g}%"
             )
     print(size(options.head, options.base))
     for line in slower + broken:

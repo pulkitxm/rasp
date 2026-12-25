@@ -1,3 +1,5 @@
+import argparse
+import io
 import os
 import re
 import shutil
@@ -67,6 +69,43 @@ class LintTest(unittest.TestCase):
                     path.read_text(encoding="utf-8"),
                 )
                 self.assertEqual(len(names), len(set(names)), path.name)
+
+
+class LimitTest(unittest.TestCase):
+    def code(self, name, head):
+        def measure(binary, *_):
+            return head if binary.name == "head" else 1000
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(bench, "measure", side_effect=measure),
+            mock.patch.object(bench, "settle"),
+            mock.patch.object(bench.shutil, "which", return_value="valgrind"),
+            mock.patch("sys.stdout", io.StringIO()),
+            mock.patch("sys.stderr", io.StringIO()),
+        ):
+            root = Path(folder)
+            for binary in ("head", "base"):
+                (root / binary).write_bytes(b"rasp")
+            options = argparse.Namespace(
+                head=root / "head",
+                base=root / "base",
+                limit=3,
+                files=8,
+                repeat=1,
+                jobs=1,
+                only=[name],
+            )
+            return bench.count(options)
+
+    def test_a_command_over_the_limit_fails(self):
+        self.assertEqual(self.code("check cold", 1030), 0)
+        self.assertEqual(self.code("check cold", 1031), 1)
+
+    def test_only_spell_cold_has_room_for_the_place_of_a_text(self):
+        self.assertEqual(self.code("spell cold", 1050), 0)
+        self.assertEqual(self.code("spell cold", 1051), 1)
+        self.assertEqual(self.code("spell warm", 1042), 1)
 
 
 class SummaryTest(unittest.TestCase):
