@@ -15,11 +15,8 @@ use crate::{
         },
     },
     parentheses::{NeedsParentheses, effective_parent},
-    print::{FormatWrite, sole_member, union_operand},
-    utils::{
-        suppressed::write_suppressed_expression,
-        typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
-    },
+    print::{FormatWrite, sole_member, union_operand, write_suppressed_type},
+    utils::typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
     write,
 };
 
@@ -678,10 +675,6 @@ fn wraps_one_union(union: &TSUnionType<'_>) -> bool {
     matches!(union.types.as_slice(), [TSType::TSUnionType(_)])
 }
 
-fn has_sole_member(ty: &TSType<'_>) -> bool {
-    !std::ptr::eq(sole_member(ty), ty)
-}
-
 /// The member of `type A = | "VALUE"`, a single-member union that is not parenthesized or nested.
 fn single_plain_member<'a, 'b>(union: &'b TSUnionType<'a>) -> Option<&'b TSType<'a>> {
     match union.types.as_slice() {
@@ -813,18 +806,10 @@ fn format_union_types<'a>(
         let element_span = element.span();
         let hoist = member_comment_hoist(node, element_span);
         let has_leading_comment = !should_hug && has_comment_before_member(&element, hoist, f);
-        let is_suppressed = suppressed_node_span == element_span
-            || f.comments().has_trailing_suppression_comment(element_span.end);
-        if is_suppressed && has_sole_member(element.as_ref()) {
-            f.context_mut().comments_mut().mark_suppressed(element_span.start);
-            write!(f, [element]);
-        } else if is_suppressed {
-            write_suppressed_expression(
-                element_span,
-                element_span.start,
-                element.needs_parentheses(f),
-                f,
-            );
+        if suppressed_node_span == element_span
+            || f.comments().has_trailing_suppression_comment(element_span.end)
+        {
+            write_suppressed_type(&element, element_span.start, f);
         } else if should_hug {
             write!(f, [element]);
         } else {

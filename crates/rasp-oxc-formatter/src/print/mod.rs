@@ -45,7 +45,9 @@ pub use embedded::{
     FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
     object_prints_double_brace, printed_root_wrapper, root_wrapper, split_host_suffix,
 };
-pub use intersection_type::{sole_member, union_operand, write_suppressed_sole_member};
+pub use intersection_type::{
+    sole_member, union_operand, write_suppressed_type, write_suppressed_types,
+};
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{

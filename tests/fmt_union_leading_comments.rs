@@ -730,9 +730,59 @@ type A4 = X & Y
 type A2 = X | (
 // prettier-ignore
 | {a:   1});
+type A7 =
+  // prettier-ignore
+  | { a:  1 };
+type A8 = // prettier-ignore
+  & { a:  1 };
+type A9 =
+  // prettier-ignore
+  { a:  1 };
+type B1 = [
+  | B<  C>, // prettier-ignore
+  D  |  E,
+];
+type B2 = Map<
+  | Key<  1>, // prettier-ignore
+  Value
+>;
+interface B3 extends X<| (F  |  G) // prettier-ignore
+> { a:   D }
+class B4 extends L<| B<  C> // prettier-ignore
+> { a  =  1; }
+type B5 = { [K in | (B  |  C) // prettier-ignore
+]: D };
+let b6: Array<| (B  |  C) // prettier-ignore
+>;
+type B7 = [D, | B<  C>, // prettier-ignore
+];
+type B8 = `x${ | B /* prettier-ignore */
+}y`;
 ";
 
 #[test]
 fn a_suppressed_union_of_one_member_loses_its_bar() {
     assert_matches_prettier("suppressed.ts", SUPPRESSED_SOLE_MEMBERS);
+}
+
+#[test]
+fn an_ignore_comment_before_the_value_of_an_assignment_covers_it() {
+    assert_matches_prettier(
+        "ignored.ts",
+        "const matrix =
+  // prettier-ignore
+  [ 1,0,
+    0,1 ];
+const row = // prettier-ignore
+  { a:  1 };
+table.rows =
+  // prettier-ignore
+  [ 1,   2];
+class Grid {
+  cells =
+    // prettier-ignore
+    [ 1,   2];
+}
+",
+    );
 }

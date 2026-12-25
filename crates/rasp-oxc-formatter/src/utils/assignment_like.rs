@@ -1214,13 +1214,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                     self.write_operator(f);
                     if !operator_line_run.is_empty() {
                         write!(f, [FormatTrailingComments::Comments(operator_line_run)]);
-                        if operator_line_run
-                            .iter()
-                            .any(|c| f.context().comments().is_suppression_comment(c))
-                            && let Some(start) = self.right_start()
-                        {
-                            f.context_mut().comments_mut().mark_suppressed(start);
-                        }
+                    }
+                    if operator_line_run
+                        .iter()
+                        .chain(right_leading_run)
+                        .any(|c| f.context().comments().is_suppression_comment(c))
+                        && let Some(start) = self.right_start()
+                    {
+                        f.context_mut().comments_mut().mark_suppressed(start);
                     }
                 }
 
