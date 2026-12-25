@@ -2959,9 +2959,15 @@ pub(super) fn sass_operator_gaps<'a>(
     right: &ComponentValue<'a>,
     source: SourceText<'a>,
 ) -> (bool, bool) {
-    let before = left.span().end != operator.start || ends_with_space(left, source);
+    let left_end = left.span().end;
+    let before = left_end != operator.start || ends_with_space(left, source);
+    let is_behind_glued_comment = matches!(source.text_for(&operator), "+" | "-")
+        && [b"/*", b"//"]
+            .iter()
+            .any(|mark| source.as_bytes()[left_end as usize..].starts_with(*mark));
     let after = operator.end != right.span().start
-        || is_sign_glued_after_comment(left.span().end, operator, source);
+        || is_behind_glued_comment
+        || is_sign_glued_after_comment(left_end, operator, source);
     operator_gaps(left, source.text_for(&operator), right, before, after, source)
 }
 
