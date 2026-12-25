@@ -1022,20 +1022,18 @@ impl Run {
 }
 
 fn needed<'a>(package: &'a Package, all: &'a [Package]) -> Vec<&'a str> {
+    let members: HashMap<&str, &Package> = all
+        .iter()
+        .map(|package| (&*package.name, package))
+        .collect();
+    let mut seen = BTreeSet::from([&*package.name]);
     let mut names = vec![&*package.name];
     let mut next = 0;
     while let Some(name) = names.get(next) {
-        let packages = all.iter().filter(|package| package.name == *name);
-        let more: Vec<&str> = packages
-            .flat_map(|package| &package.dependencies)
-            .map(|dep| &*dep.name)
-            .filter(|dep| !names.contains(dep))
-            .collect();
-        for name in more {
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
+        let member = members.get(name).into_iter();
+        let dependencies = member.flat_map(|package| &package.dependencies);
+        let more = dependencies.map(|dep| &*dep.name);
+        names.extend(more.filter(|dep| seen.insert(dep)).collect::<Vec<_>>());
         next += 1;
     }
     names
@@ -1355,10 +1353,8 @@ fn written(target: &Path, since: SystemTime) -> Vec<PathBuf> {
         .flat_map(|base| {
             let debug = base.join("debug");
             let units = entries(&debug.join("build")).flat_map(|package| entries(&package));
-            let units: Vec<PathBuf> = units.map(|unit| unit.join("out")).collect();
-            units
-                .into_iter()
-                .chain([debug.join("deps"), debug.join("examples")])
+            let units = units.map(|unit| unit.join("out"));
+            units.chain([debug.join("deps"), debug.join("examples")])
         })
         .flat_map(|folder| entries(&folder))
         .filter(|path| path.extension().is_some_and(|ext| ext == "d"))
