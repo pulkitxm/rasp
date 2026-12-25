@@ -2929,6 +2929,11 @@ fn is_markdown(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "md")
 }
 
+fn are_plain_files(paths: &[PathBuf]) -> bool {
+    let is_plain = |path: &PathBuf| path.is_file() && !is_markdown(path);
+    !paths.is_empty() && paths.iter().all(is_plain)
+}
+
 fn python_targets(
     invocation: python::Invocation,
     has_dash: bool,
@@ -3215,11 +3220,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if !stdin {
         stay_here(&mut prepared)?;
     }
-    let only_plain_files = !prepared.paths.is_empty()
-        && prepared
-            .paths
-            .iter()
-            .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
+    let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
