@@ -70,6 +70,37 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(len(verdict["new"]), 2)
         self.assertEqual([entry["issue"] for entry in verdict["gone"]], [7])
 
+    def test_a_known_message_does_not_hide_another_tool(self):
+        failed = {"class": "tool failure", "command": "lint"}
+        known = [{"repo": "a/a", **failed, "message": "rubocop could", "reason": "r"}]
+        ruby, go = "rubocop could not lint x: y", "go vet could not lint z: w"
+        for messages, new in [([ruby], 0), ([ruby, go], 1), ([go], 1)]:
+            verdict = gate.judge(
+                [result("a/a", {**failed, "messages": messages})], known, ["a/a"]
+            )
+            self.assertEqual(len(verdict["new"]), new, messages)
+        verdict = gate.judge(
+            [result("a/a", {**failed, "messages": [ruby, go]})], known, ["a/a"]
+        )
+        self.assertEqual([row["detail"] for row in verdict["new"]], [go])
+        self.assertEqual([row["detail"] for row in verdict["known"]], [ruby])
+
+    def test_each_tool_of_a_failure_has_its_own_reason(self):
+        failed = {"class": "tool failure", "command": "lint"}
+        known = [
+            {"repo": "a/a", **failed, "message": "rubocop could", "reason": "a gem"},
+            {"repo": "a/a", **failed, "message": "go vet could", "reason": "a header"},
+        ]
+        messages = ["go vet could not lint a", "rubocop could not lint b"]
+        verdict = gate.judge(
+            [result("a/a", {**failed, "messages": messages})], known, ["a/a"]
+        )
+        self.assertEqual(verdict["new"], [])
+        self.assertEqual(verdict["gone"], [])
+        self.assertEqual(
+            [row["reason"] for row in verdict["known"]], ["a header", "a gem"]
+        )
+
     def test_a_known_failure_of_one_tool_does_not_cover_another(self):
         broken = {"class": "tool failure", "command": "lint"}
         known = [{"repo": "a/a", **broken, "tools": ["buf"], "issue": 3}]
@@ -311,14 +342,21 @@ class RunTest(unittest.TestCase):
             {"name": "b/fine", "url": "u", "commit": "2"},
         ]
 
-        def check(repo, baseline):
+        def check(repo, baseline, downloads):
+            self.assertTrue(downloads)
             if repo["name"] == "a/broken":
                 raise subprocess.TimeoutExpired(["rasp", "lint"], 600)
             return []
 
         with tempfile.TemporaryDirectory() as out:
             args = SimpleNamespace(
-                manifest="any.toml", shard="1/1", only=None, out=out, baseline="old"
+                manifest="any.toml",
+                shard="1/1",
+                only=None,
+                out=out,
+                baseline="old",
+                online=True,
+                minutes=float("inf"),
             )
             with (
                 mock.patch.object(gate, "load", return_value=(repos, [])) as load,
@@ -343,6 +381,45 @@ class RunTest(unittest.TestCase):
         self.assertIn("TimeoutExpired", broken["failures"][0]["detail"])
         self.assertEqual(fine["failures"], [])
 
+    def test_repos_left_when_the_time_ran_out_are_failures(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest import mock
+
+        repos = [{"name": "a/left", "url": "u", "commit": "1"}]
+        with tempfile.TemporaryDirectory() as out:
+            args = SimpleNamespace(
+                manifest="any.toml",
+                shard="1/1",
+                only=None,
+                out=out,
+                baseline="old",
+                online=True,
+                minutes=-1,
+            )
+            with (
+                mock.patch.object(gate, "load", return_value=(repos, [])),
+                mock.patch.object(gate, "check") as check,
+            ):
+                gate.cmd_run(args)
+            check.assert_not_called()
+            (left,) = Path(out).glob("*.json")
+            (failure,) = json.loads(left.read_text())["failures"]
+        self.assertEqual(failure["class"], "gate error")
+        self.assertIn("not checked", failure["detail"])
+
+    def test_a_known_entry_says_why(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "gate.toml"
+            path.write_text('repo = []\n[[known]]\nclass = "panic"\n')
+            with self.assertRaisesRegex(ValueError, "no reason"):
+                gate.load(path)
+
     def test_the_wide_manifest_has_every_repo_pinned(self):
         from pathlib import Path
 
@@ -355,7 +432,8 @@ class RunTest(unittest.TestCase):
             )
             self.assertTrue(entry.get("reason") or entry.get("issue"))
             if entry["class"] == "tool failure" and "issue" not in entry:
-                self.assertTrue(entry["files"] and entry["message"])
+                self.assertTrue(entry["message"])
+                self.assertTrue(entry.get("files") or "parsed" not in entry["message"])
             if entry["class"] == "lost finding" and "reason" not in entry:
                 self.assertIsInstance(entry["count"], int)
         keys = [

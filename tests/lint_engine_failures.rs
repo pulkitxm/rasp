@@ -95,7 +95,7 @@ fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run()
 
 const VET: &str = r#"case "$1" in
 vet)
-  echo "$GOPROXY $GOTOOLCHAIN" > "$(dirname "$0")/go-env.txt"
+  echo "$GOPROXY $GONOPROXY$GOTOOLCHAIN" > "$(dirname "$0")/go-env.txt"
   echo 'go: downloading example.com/dep v1.0.0' >&2
   echo '# example.com/app' >&2
   printf '{\n\t"example.com/app": {\n\t\t"printf": [\n\t\t\t{\n\t\t\t\t"posn": "%s/main.go:3:2",\n\t\t\t\t"message": "fmt.Printf call needs 1 arg but has 0 args"\n\t\t\t}\n\t\t]\n\t}\n}\n' "$PWD" >&2
@@ -321,7 +321,7 @@ fn go_runs_offline_unless_online_is_passed() {
     let seen = root.join("go-env.txt");
     let (first, _, _) = lint(&root, &["."], &[("RASP_GO", &go)]);
     assert_eq!(first, Some(1));
-    assert_eq!(std::fs::read_to_string(&seen).unwrap().trim(), "off local");
+    assert_eq!(std::fs::read_to_string(&seen).unwrap().trim(), "off none");
     let (online, _, _) = lint(&root, &["--online", "."], &[("RASP_GO", &go)]);
     assert_eq!(online, Some(1));
     assert_eq!(std::fs::read_to_string(&seen).unwrap().trim(), "");
@@ -398,7 +398,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
             .lines()
             .filter(|line| line.contains("rubocop"))
             .collect::<Vec<_>>(),
-        ["rasp: rubocop failed: Unable to find gem rubocop-example"],
+        ["rasp: rubocop failed: Unable to find gem rubocop-example; 2 files not checked"],
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &["--fix", "app.rb"], env);
@@ -411,7 +411,7 @@ fn a_tool_that_lints_but_cannot_fix_is_named() {
     let broken = script(
         &root,
         "broken-rubocop",
-        "case \"$*\" in *--autocorrect*) echo 'no space left' >&2; exit 2;; esac\nfor arg; do case \"$arg\" in --out=*) echo '{\"files\":[]}' > \"${arg#--out=}\";; esac; done\n",
+        "case \"$*\" in *--autocorrect*) echo 'no space left' >&2; exit 2;; esac\nfor arg; do case \"$arg\" in --out=*) echo '{\"files\":[],\"summary\":{\"target_file_count\":1,\"inspected_file_count\":1}}' > \"${arg#--out=}\";; esac; done\n",
     );
     let (code, stdout, stderr) = lint(&root, &["--fix", "."], &[("RASP_RUBOCOP", &broken)]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");

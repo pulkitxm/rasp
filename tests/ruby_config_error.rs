@@ -109,7 +109,12 @@ fn a_plugin_that_cannot_be_loaded_is_reported_once_and_tried_once() {
     assert!(shown.contains("failed .rubocop.yml"), "{shown}");
     assert!(!shown.contains("f7.rb"), "{shown}");
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    assert!(tries() <= cores.max(4), "loaded {} times", tries());
+    let with_and_without_the_gem = 2 * cores.max(4);
+    assert!(
+        tries() <= with_and_without_the_gem,
+        "loaded {} times",
+        tries()
+    );
 
     let before = tries();
     let output = rasp(&rubocop, project.path(), &["lint", "."]);

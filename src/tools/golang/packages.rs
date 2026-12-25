@@ -72,15 +72,24 @@ impl Packages {
     }
 
     fn read(json: &[u8]) -> Self {
-        Self(
+        let (programs, mut packages): (Vec<Package>, Vec<Package>) =
             serde_json::Deserializer::from_slice(json)
                 .into_iter::<Package>()
                 .map_while(Result::ok)
-                .filter(|package| {
-                    !is_test_program(&package.import_path) && !package.dir.as_os_str().is_empty()
-                })
-                .collect(),
-        )
+                .partition(|package| is_test_program(&package.import_path));
+        packages.retain(|package| !package.dir.as_os_str().is_empty());
+        for program in programs {
+            let tested = program.import_path.trim_end_matches(".test");
+            let package = packages
+                .iter_mut()
+                .find(|package| package.import_path == tested);
+            if let Some(package) = package
+                && package.error.is_none()
+            {
+                package.error = program.error;
+            }
+        }
+        Self(packages)
     }
 
     pub(super) const fn is_empty(&self) -> bool {
@@ -151,7 +160,7 @@ mod tests {
     use std::path::Path;
 
     use super::super::vet_output::{Broken, NOT_COMPILED};
-    use super::{NOT_REACHED, Packages};
+    use super::{NOT_LOADED, NOT_REACHED, Packages};
 
     #[test]
     fn a_package_counts_as_reached_unless_it_or_an_import_is_broken() {
@@ -183,5 +192,19 @@ mod tests {
             packages.unloadable()[Path::new("/m/t")],
             "waiting for the files that go:embed names"
         );
+    }
+
+    #[test]
+    fn a_package_whose_test_file_does_not_parse_counts_as_not_loaded() {
+        let packages = Packages::read(
+            br#"{"ImportPath":"m/s","Dir":"/m/s"}
+{"ImportPath":"m/s.test","Incomplete":true,"Error":{"Err":"expected ')', found '{'"}}
+{"ImportPath":"m/s [m/s.test]","Dir":"/m/s"}
+{"ImportPath":"m/k","Dir":"/m/k"}
+{"ImportPath":"m/k.test","Dir":"/m/k"}
+"#,
+        );
+        assert_eq!(packages.loadable(), ["m/k"]);
+        assert_eq!(packages.unloadable()[Path::new("/m/s")], NOT_LOADED);
     }
 }

@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result, bail};
 
 use super::super::Found;
+use super::loose;
 use super::packages::{Left, NOT_LOADED, Packages};
 use super::vet_output::{self, Missing, Placed, place};
 use crate::diagnostic::Severity;
@@ -15,9 +17,19 @@ pub(super) struct Module<'a> {
     pub(super) dir: &'a Path,
     pub(super) online: bool,
     pub(super) outside_workspace: AtomicBool,
+    pub(super) platform: OnceLock<rasp_go::Platform>,
 }
 
 impl Module<'_> {
+    pub(super) fn platform(&self) -> &rasp_go::Platform {
+        self.platform.get_or_init(|| {
+            self.run(&loose::LIST_CONTEXT)
+                .ok()
+                .and_then(|output| loose::platform_of(&output))
+                .unwrap_or_else(|| loose::platform().clone())
+        })
+    }
+
     pub(super) fn run(&self, args: &[&str]) -> Result<Output> {
         self.run_with(&[], args)
     }
@@ -49,7 +61,7 @@ impl Module<'_> {
             _ = command.env("GOWORK", "off");
         }
         if !self.online {
-            _ = command.env("GOPROXY", "off").env("GOTOOLCHAIN", "local");
+            _ = command.env("GOPROXY", "off").env("GONOPROXY", "none");
         }
         command
     }
@@ -105,6 +117,7 @@ fn finding(root: &Path, module: &Path, analyzer: &str, item: &serde_json::Value)
 pub(super) struct Vetted {
     pub(super) found: Vec<Found>,
     pub(super) problems: Vec<String>,
+    beyond: Vec<String>,
     pub(super) missing: BTreeMap<Missing, String>,
     pub(super) left: Left,
     pub(super) all_left: Option<&'static str>,
@@ -145,7 +158,7 @@ impl Vetted {
         for error in said.errors {
             let found = compile_error(root, module, error);
             if Path::new(&found.path).is_absolute() {
-                self.problems.push(format!(
+                self.beyond.push(format!(
                     "{}:{}:{}: {}",
                     found.path, found.line, found.column, found.message
                 ));
@@ -164,9 +177,26 @@ impl Vetted {
     }
 
     fn is_silent(&self) -> bool {
-        self.found.is_empty() && self.problems.is_empty() && self.missing.is_empty()
+        self.found.is_empty()
+            && self.problems.is_empty()
+            && self.beyond.is_empty()
+            && self.missing.is_empty()
+    }
+
+    pub(super) fn take_what_reaches(&mut self, sources: &[&PathBuf]) {
+        let is_behind = |file: &&PathBuf| {
+            file.parent()
+                .is_some_and(|dir| self.left.contains_key(dunce::simplified(dir)))
+        };
+        let reaches = self.all_left.is_some() || sources.iter().any(is_behind);
+        let beyond = std::mem::take(&mut self.beyond);
+        if reaches {
+            self.problems.extend(beyond);
+        }
     }
 }
+
+pub(super) const NO_MODULE_LINE: &str = "below a go.mod without a module line";
 
 const PACKAGES_PER_RUN: usize = 200;
 
@@ -187,7 +217,7 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
     let output = module.run(&["vet", "-json", "./..."])?;
     let mut said = read(&output);
     if said.no_module {
-        vetted.all_left = Some("below a go.mod without a module line");
+        vetted.all_left = Some(NO_MODULE_LINE);
         return Ok(vetted);
     }
     let mut broken = std::mem::take(&mut said.broken);
@@ -238,6 +268,9 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
         }
     }
     vetted.left.extend(packages.behind(&broken));
+    if packages.is_empty() {
+        vetted.problems.append(&mut vetted.beyond);
+    }
     Ok(vetted)
 }
 

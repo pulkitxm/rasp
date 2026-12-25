@@ -7,11 +7,16 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use self::partial::{Missing, Partial, Plugins, Why, lacks_a_gem};
 use super::batches::{self, Formatted, Results, Source};
+use super::lint_cache::Linted;
 use super::tool_key::Key;
-use super::{Corrected, Fixed, Found};
+use super::{Corrected, FileFailure, Fixed, Found, Linter};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
+use crate::style::plural;
+
+mod partial;
 
 const EXTENSIONS: &[&str] = &[
     "axlsx",
@@ -97,11 +102,44 @@ fn anywhere(program: PathBuf) -> PathBuf {
     std::path::absolute(&program).unwrap_or(program)
 }
 
-pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
+const VERSIONS: [&str; 4] = [".ruby-version", ".tool-versions", "mise.toml", ".mise.toml"];
+
+pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> Option<()> {
+    if std::env::var("RUBOCOP_OPTS").is_ok_and(|options| loads_more(&options)) {
+        return None;
+    }
     let rubocop = rubocop()?;
     key.binary(rubocop)?;
-    key.probe(rubocop, &["--version"], root)
+    let own = tempfile::tempdir().ok()?;
+    let script = own.path().join("list.rb");
+    std::fs::write(&script, LIST_GEMS).ok()?;
+    let mut known = HashMap::new();
+    let folders = files
+        .iter()
+        .filter_map(|file| nearest(file, &mut known, |dir| holds(dir, &VERSIONS)))
+        .filter(|dir| dir.starts_with(root));
+    let folders: BTreeSet<&Path> = folders.filter(|dir| *dir != root).collect();
+    let gems = |dir: &Path| {
+        let mut command = Command::new(rubocop);
+        _ = command.arg("--require").arg(&script).arg("--version");
+        if asks_for_a_server(dir) {
+            _ = command.arg("--no-server");
+        }
+        _ = command.env("RUBOCOP_CACHE_ROOT", own.path());
+        super::tool_key::answer(command.current_dir(dir))
+    };
+    let (here, below): (_, Vec<_>) = rayon::join(
+        || gems(root),
+        || folders.par_iter().map(|dir| gems(dir)).collect(),
+    );
+    key.part(here)?;
+    for (dir, gems) in folders.iter().zip(below) {
+        key.part(Some(format!("{}: {gems:?}", dir.display())))?;
+    }
+    Some(())
 }
+
+const LIST_GEMS: &str = include_str!("rubocop_gems.rb");
 
 pub(crate) fn available() -> bool {
     rubocop().is_some()
@@ -125,6 +163,19 @@ fn asks_for_a_server(dir: &Path) -> bool {
     let options = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
     let options = options + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
     options.contains("--server")
+}
+
+pub(crate) fn options_load_more(path: &Path, text: &[u8]) -> bool {
+    path.file_name().is_some_and(|name| name == ".rubocop")
+        && loads_more(&String::from_utf8_lossy(text))
+}
+
+fn loads_more(options: &str) -> bool {
+    options.split_whitespace().any(|option| {
+        ["-r", "-c", "--require", "--config", "--plugin"]
+            .iter()
+            .any(|loads| option.trim_start_matches(['\'', '"']).starts_with(loads))
+    })
 }
 
 const CONFIGS: [&str; 3] = [CONFIG, ".config/.rubocop.yml", ".config/rubocop/config.yml"];
@@ -214,6 +265,13 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if other_encoding(text.as_bytes()).is_some() {
         return Ok(text.to_owned());
     }
+    let mut result = [format_alone(path, text, Plugins::All).map(Formatted::from)];
+    retry_without_gems(&[(path, text)], &mut result);
+    let [result] = result;
+    result.map(|formatted| formatted.text)
+}
+
+fn format_alone(path: &Path, text: &str, plugins: Plugins) -> Result<String> {
     let (dir, name) = run_folder(path);
     let args = [
         "--fix-layout".to_owned(),
@@ -223,9 +281,20 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         "--stdin".to_owned(),
         name,
     ];
-    let output = run_correction(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
+    let limits = crate::child::Limits::per_file(1);
+    let partial = plugins.partial()?;
+    let output = run_correction(&args, Some(text), dir, partial.as_ref(), limits)?;
     if output.status.code().is_none_or(|code| code > 1) {
-        bail!("{}", super::reason(&output));
+        let told = String::from_utf8_lossy(&output.stderr);
+        let reason = lacks_a_gem(&told).map_or_else(
+            || super::reason(&output),
+            |marker| super::reason_from(&output, marker),
+        );
+        bail!("{reason}");
+    }
+    let missing = partial.as_ref().and_then(Partial::missing);
+    if let Some(reason) = missing.and_then(|missing| missing.unformatted()) {
+        bail!("{reason}");
     }
     if let Some(error) = String::from_utf8_lossy(&output.stderr)
         .lines()
@@ -234,6 +303,45 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         return Err(syntax_error(error));
     }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
+}
+
+fn retry_without_gems(files: &[Source<'_>], results: &mut [Result<Formatted>]) {
+    let mut lacking: BTreeMap<&Path, (Vec<usize>, OnceLock<ConfigError>)> = BTreeMap::new();
+    for (index, (result, (path, _))) in results.iter().zip(files).enumerate() {
+        if let Err(error) = result
+            && lacks_a_gem(&error.to_string()).is_some()
+        {
+            let (indexes, _) = lacking.entry(run_folder(path).0).or_default();
+            indexes.push(index);
+        }
+    }
+    let chunks: Vec<(&[usize], &OnceLock<ConfigError>)> = lacking
+        .values()
+        .flat_map(|(indexes, refused)| {
+            let share = indexes.len().div_ceil(rayon::current_num_threads());
+            indexes
+                .chunks(share.clamp(1, BATCH))
+                .map(move |chunk| (chunk, refused))
+        })
+        .collect();
+    let formatted: Vec<_> = chunks
+        .into_par_iter()
+        .map(|(chunk, refused)| {
+            let sources: Vec<Source<'_>> = chunk
+                .iter()
+                .filter_map(|index| files.get(*index).copied())
+                .collect();
+            let retried = format_unless_refused(&sources, refused, Plugins::Installed);
+            (chunk, retried)
+        })
+        .collect();
+    for (chunk, retried) in formatted {
+        for (index, retried) in chunk.iter().zip(retried) {
+            if let Some(slot) = results.get_mut(*index) {
+                *slot = retried;
+            }
+        }
+    }
 }
 
 const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
@@ -398,18 +506,7 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
                 .iter()
                 .filter_map(|index| files.get(*index).copied())
                 .collect();
-            let known = refused
-                .get()
-                .filter(|error| sources.iter().all(|(path, _)| governs(&error.path, path)));
-            let results = known.map_or_else(
-                || format_chunk(&sources),
-                |error| sources.iter().map(|_| Err(error.clone().into())).collect(),
-            );
-            if let Some(Err(error)) = results.first()
-                && let Some(error) = error.downcast_ref::<ConfigError>()
-            {
-                drop(refused.set(error.clone()));
-            }
+            let results = format_unless_refused(&sources, refused, Plugins::All);
             chunk.iter().copied().zip(results)
         })
         .collect();
@@ -422,15 +519,44 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
             *slot = result;
         }
     }
+    retry_without_gems(files, &mut results);
+    results
+}
+
+fn format_unless_refused(
+    sources: &[Source<'_>],
+    refused: &OnceLock<ConfigError>,
+    plugins: Plugins,
+) -> Results<Formatted> {
+    let known = refused
+        .get()
+        .filter(|error| sources.iter().all(|(path, _)| governs(&error.path, path)));
+    if let Some(error) = known {
+        return sources.iter().map(|_| Err(error.clone().into())).collect();
+    }
+    let results = format_chunk(sources, plugins);
+    if let Some(Err(error)) = results.first()
+        && let Some(error) = error.downcast_ref::<ConfigError>()
+    {
+        drop(refused.set(error.clone()));
+    }
     results
 }
 
 fn governs(config: &Path, path: &Path) -> bool {
     path.ancestors()
         .skip(1)
-        .map(|dir| dir.join(".rubocop.yml"))
+        .map(|dir| dir.join(CONFIG))
         .find(|found| found.is_file())
         .is_some_and(|found| found == config)
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+struct Refusal {
+    config: PathBuf,
+    #[serde(default)]
+    reason: String,
+    missing: Option<Missing>,
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -440,16 +566,17 @@ enum Answer {
     Settled(String),
     TimedOut(bool),
     Broken(String),
-    Refused { config: PathBuf, reason: String },
+    Refused(Refusal),
 }
 
-fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
-    let format = |path: &Path, text: &str| format(path, text).map(Formatted::from);
+fn format_chunk(files: &[Source<'_>], plugins: Plugins) -> Results<Formatted> {
+    let format = |path: &Path, text: &str| format_alone(path, text, plugins).map(Formatted::from);
     let mut results = Vec::with_capacity(files.len());
     while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
-        let answers = together(rest);
+        let answers = together(rest, plugins);
         if answers.is_empty() {
-            results.par_extend(rest.par_iter().map(|(path, text)| format(path, text)));
+            let alone = |(path, text): &Source<'_>| format(path, text);
+            results.par_extend(rest.par_iter().map(alone));
             break;
         }
         let died =
@@ -468,7 +595,7 @@ fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
                     Answer::Text(None) => format(path, text),
                     Answer::TimedOut(_) => Err(timed_out()),
                     Answer::Broken(error) => Err(syntax_error(&error)),
-                    Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
+                    Answer::Refused(refused) => Err(refused.error().into()),
                 }),
         );
         if died && let Some((path, text)) = files.get(results.len()) {
@@ -483,17 +610,21 @@ fn timed_out() -> anyhow::Error {
     crate::child::Limits::per_file(1).timed_out(program)
 }
 
-fn refusal(config: PathBuf, reason: String) -> ConfigError {
-    let config = if cfg!(windows) {
-        PathBuf::from(config.to_string_lossy().replace('/', "\\"))
-    } else {
-        config
-    };
-    let reason = match config.parent().and_then(bundle_hint) {
-        Some(hint) => format!("{hint}\n{reason}"),
-        None => reason,
-    };
-    ConfigError::new(config, reason)
+impl Refusal {
+    fn error(self) -> ConfigError {
+        let config = if cfg!(windows) {
+            PathBuf::from(self.config.to_string_lossy().replace('/', "\\"))
+        } else {
+            self.config
+        };
+        let missing = self.missing.and_then(|missing| missing.unformatted());
+        let reason = missing.unwrap_or(self.reason);
+        let reason = match config.parent().and_then(bundle_hint) {
+            Some(hint) => format!("{hint}\n{reason}"),
+            None => reason,
+        };
+        ConfigError::new(config, reason)
+    }
 }
 
 fn locked_version(dir: &Path) -> Option<String> {
@@ -517,15 +648,29 @@ fn bundle_hint(dir: &Path) -> Option<String> {
     ))
 }
 
-fn failure(root: &Path, output: &Output) -> String {
-    let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
-    format!("failed{hint}: {}", super::reason(output))
+fn after_new_cops(stderr: &str) -> &str {
+    let after = stderr.split_once("rubocop/versioning.html");
+    let told = after.map_or(stderr, |(_, after)| after);
+    let raised = told.split_once("(report_on_exception is true):");
+    raised.map_or(told, |(_, raised)| raised).trim()
 }
 
-fn together(files: &[Source<'_>]) -> Vec<Answer> {
+fn failure(root: &Path, output: &Output) -> String {
+    let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let reason = match after_new_cops(&stderr) {
+        told if !told.is_empty() && told.len() < stderr.trim().len() => {
+            super::message::message(told)
+        }
+        _ => super::reason(output),
+    };
+    format!("failed{hint}: {reason}")
+}
+
+fn together(files: &[Source<'_>], plugins: Plugins) -> Vec<Answer> {
     let answers = || {
         let dir = tempfile::tempdir().ok()?;
-        ask(files, dir.path())?;
+        ask(files, dir.path(), plugins)?;
         std::fs::read_to_string(dir.path().join("answers")).ok()
     };
     answers()
@@ -535,7 +680,8 @@ fn together(files: &[Source<'_>]) -> Vec<Answer> {
         .collect()
 }
 
-fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
+fn ask(files: &[Source<'_>], dir: &Path, plugins: Plugins) -> Option<()> {
+    let partial = plugins.partial().ok()?;
     let (first, _) = files.first()?;
     let sources: Vec<(&str, &str, &str, String)> = files
         .iter()
@@ -558,6 +704,7 @@ fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
         &args,
         Some(&request),
         run_folder(first).0,
+        partial.as_ref(),
         limits,
     ));
     Some(())
@@ -569,12 +716,14 @@ fn run_correction(
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
+    partial: Option<&Partial>,
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let own = tempfile::tempdir()?;
     let script = own.path().join("literals.rb");
     std::fs::write(&script, KEEP_LITERALS)?;
     let mut guarded = vec!["--require".to_owned(), script.display().to_string()];
+    guarded.extend(partial.into_iter().flat_map(Partial::arguments));
     if asks_for_a_server(dir) {
         guarded.push("--no-server".to_owned());
     }
@@ -586,6 +735,15 @@ fn run_correction(
 #[derive(Deserialize)]
 struct Report {
     files: Vec<FileReport>,
+    summary: Summary,
+}
+
+#[derive(Deserialize)]
+struct Summary {
+    #[serde(rename = "target_file_count")]
+    target: usize,
+    #[serde(rename = "inspected_file_count")]
+    inspected: usize,
 }
 
 #[derive(Deserialize)]
@@ -675,9 +833,50 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
     })
 }
 
+#[derive(Debug)]
+struct WroteItself {
+    path: String,
+}
+
+impl std::fmt::Display for WroteItself {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "RuboCop wrote {} itself instead of handing its fix to rasp, so it was not saved in one step; update RuboCop",
+            self.path
+        )
+    }
+}
+
+impl std::error::Error for WroteItself {}
+
+const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
+
+const CRASHED: &str = "RuboCop itself failed in ";
+const AUTOCORRECT: &str = "rubocop --autocorrect ";
+const COP_ERROR: &str = "An error occurred while ";
+
+pub(super) fn tells(lint_failure: &str, fix_failure: &anyhow::Error) -> bool {
+    let fix_failure = format!("{fix_failure:#}");
+    let reason = fix_failure
+        .strip_prefix(AUTOCORRECT)
+        .unwrap_or(&fix_failure);
+    let crashed = reason
+        .split_once(COP_ERROR)
+        .and_then(|(_, crash)| crash.split_once(" cop was inspecting "))
+        .is_some_and(|(cop, _)| lint_failure.contains(&format!("{CRASHED}{cop},")));
+    lint_failure.contains(reason) || crashed
+}
+
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
 
-fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
+fn autocorrect(
+    root: &Path,
+    folder: &Path,
+    files: &[&PathBuf],
+    partial: Option<&Partial>,
+    fixed: &mut Fixed,
+) -> Result<bool> {
     let dir = crate::child::private_temp_folder()?;
     let script = dir.path().join("corrections.rb");
     let reports = dir.path().join("corrected");
@@ -696,12 +895,15 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
         .iter()
         .filter_map(|file| {
             let text = std::fs::read(file).ok()?;
-            Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
+            Some((std::fs::canonicalize(file).ok()?, ((*file).clone(), text)))
         })
         .collect();
-    let output = run_correction(&args, None, folder, limits)?;
+    let output = run_correction(&args, None, folder, partial, limits)?;
+    let failed = output.status.code().is_none_or(|code| code > 1);
+    let lacks_a_gem = failed && partial.is_none() && wants_a_gem(&output);
     let mut corrections = Vec::new();
-    for report in std::fs::read_dir(&reports)? {
+    let reports = std::fs::read_dir(&reports)?;
+    for report in reports.filter(|_| !lacks_a_gem) {
         let report = report?.path();
         if report.extension().is_none() {
             match corrected(&report, &mut texts) {
@@ -719,14 +921,35 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
     fixed.save(corrections);
     for (path, before) in texts.into_values() {
         if std::fs::read(&path).is_ok_and(|now| now != before) {
-            fixed.fail(anyhow::anyhow!(
-                "RuboCop wrote {} itself instead of handing its fix to rasp, so it was not saved in one step; update RuboCop",
-                crate::engine::relative(root, &path)
-            ));
+            let path = crate::engine::relative(root, &path);
+            fixed.fail(anyhow::Error::new(WroteItself { path }));
         }
     }
-    if output.status.code().is_none_or(|code| code > 1) {
-        bail!("rubocop --autocorrect {}", failure(folder, &output));
+    if failed && !lacks_a_gem {
+        bail!("{AUTOCORRECT}{}", failure(folder, &output));
+    }
+    Ok(lacks_a_gem)
+}
+
+fn fix_chunk(root: &Path, dir: &Path, chunk: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
+    let all: Vec<_> = chunk.iter().collect();
+    let lacks_a_gem = autocorrect(root, dir, &all, None, fixed)?;
+    if !lacks_a_gem {
+        return Ok(());
+    }
+    let groups: Vec<_> = configured(root, dir, chunk).into_values().collect();
+    let without_gems = |group: Vec<&PathBuf>| {
+        let mut fixed = Fixed::default();
+        let run = Partial::new()
+            .and_then(|partial| autocorrect(root, dir, &group, Some(&partial), &mut fixed));
+        if let Err(error) = run {
+            fixed.fail(error);
+        }
+        fixed
+    };
+    let groups: Vec<Fixed> = groups.into_par_iter().map(without_gems).collect();
+    for group in groups {
+        fixed.absorb(group);
     }
     Ok(())
 }
@@ -736,7 +959,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     if available() {
         for (dir, files) in by_project(root, files) {
             for chunk in files.chunks(256) {
-                if let Err(error) = autocorrect(root, dir, chunk, &mut fixed) {
+                if let Err(error) = fix_chunk(root, dir, chunk, &mut fixed) {
                     fixed.fail(error);
                 }
             }
@@ -745,66 +968,372 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+fn config_of(file: &Path, project: Option<&Path>) -> Option<PathBuf> {
+    let above = file.ancestors().skip(1);
+    let last = project.map_or(usize::MAX, |project| {
+        above
+            .clone()
+            .position(|dir| dir == project)
+            .map_or(usize::MAX, |index| index + 1)
+    });
+    let shared = CONFIGS.iter().skip(1);
+    above
+        .take(last)
+        .map(|dir| dir.join(CONFIG))
+        .chain(shared.filter_map(|name| Some(project?.join(name))))
+        .find(|config| config.is_file())
+}
+
+fn configured<'a>(
+    root: &Path,
+    dir: &Path,
+    files: &'a [PathBuf],
+) -> BTreeMap<Option<String>, Vec<&'a PathBuf>> {
+    let topmost = |name: &str| dir.ancestors().filter(|dir| holds(dir, &[name])).last();
+    let project = topmost("Gemfile").or_else(|| topmost("gems.rb"));
+    let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for file in files {
+        let config = config_of(file, project);
+        let config = config.map(|config| crate::engine::relative(root, &config));
+        groups.entry(config).or_default().push(file);
+    }
+    groups
+}
+
+type Crashes = BTreeMap<String, BTreeSet<String>>;
+
+#[derive(Default)]
+struct Inspected {
+    found: Vec<Found>,
+    failed: Option<String>,
+    unchecked: Option<usize>,
+    missing: Option<(Why, usize)>,
+    crashes: Crashes,
+    ran: bool,
+}
+
+struct Run {
+    output: Output,
+    answer: Option<Report>,
+}
+
+impl Run {
+    fn new(dir: &Path, files: &[&PathBuf], partial: Option<&Partial>) -> Result<Self> {
+        let report = tempfile::NamedTempFile::new()?.into_temp_path();
+        let mut args = vec![
+            "--format=json".to_owned(),
+            format!("--out={}", report.display()),
+            "--force-exclusion".to_owned(),
+        ];
+        args.extend(files.iter().map(|p| argument(dir, p)));
+        let limits = crate::child::Limits::per_file(files.len());
+        let output = match partial {
+            Some(partial) => partial.run(&args, dir, limits)?,
+            None => run(&args, None, dir, None, limits)?,
+        };
+        let answer = serde_json::from_slice(&std::fs::read(&report)?).ok();
+        Ok(Self { output, answer })
+    }
+
+    fn is_whole(&self) -> bool {
+        self.answer
+            .as_ref()
+            .is_some_and(|Report { summary, .. }| summary.inspected == summary.target)
+    }
+
+    fn stopped(&self, dir: &Path) -> Option<String> {
+        if self.is_whole() {
+            return None;
+        }
+        let Some(Report { summary, .. }) = &self.answer else {
+            return Some(failure(dir, &self.output));
+        };
+        let Summary { target, inspected } = summary;
+        let stopped = format!("RuboCop stopped after {inspected} of {target} files");
+        let stderr = String::from_utf8_lossy(&self.output.stderr);
+        Some(match (inspected, after_new_cops(&stderr)) {
+            (_, "") => stopped,
+            (0, _) => failure(dir, &self.output),
+            _ => format!("{stopped}, {}", failure(dir, &self.output)),
+        })
+    }
+
+    fn inspected(self, root: &Path, dir: &Path, missing: Option<Missing>) -> Inspected {
+        let checked = |cop: &str| missing.as_ref().is_none_or(|missing| missing.checked(cop));
+        let stderr = String::from_utf8_lossy(&self.output.stderr);
+        let mut inspected = Inspected {
+            failed: self.stopped(dir),
+            crashes: crashes(&stderr, root, dir, checked),
+            ..Inspected::default()
+        };
+        let Some(answer) = self.answer else {
+            if let (Some(failed), Some(missing)) = (&mut inspected.failed, &missing) {
+                failed.push_str(&missing.beside());
+            }
+            return inspected;
+        };
+        inspected.ran = true;
+        let Summary {
+            target,
+            inspected: read,
+        } = answer.summary;
+        inspected.unchecked = Some(target.saturating_sub(read));
+        for file in answer.files {
+            let path = crate::engine::relative(root, &dir.join(&file.path));
+            let offenses = file.offenses.into_iter();
+            let offenses = offenses.filter(|offense| checked(&offense.cop_name));
+            let found = offenses.map(|offense| {
+                let mut found = offense.found(path.clone());
+                if let Some(missing) = &missing {
+                    found.severity = missing.severity(found.severity);
+                }
+                found
+            });
+            inspected.found.extend(found);
+        }
+        inspected.missing = missing
+            .filter(|_| target > 0)
+            .map(|missing| (missing.why(dir), target));
+        inspected
+    }
+}
+
+fn crashes(stderr: &str, root: &Path, dir: &Path, checked: impl Fn(&str) -> bool) -> Crashes {
+    let mut crashes = Crashes::new();
+    for line in stderr.lines() {
+        let told = line
+            .split_once(COP_ERROR)
+            .and_then(|(_, crash)| crash.split_once(" cop was inspecting "));
+        if let Some((cop, place)) = told.filter(|(cop, _)| checked(cop)) {
+            let file = crate::engine::relative(root, &dir.join(crashed_file(place)));
+            _ = crashes.entry(cop.to_owned()).or_default().insert(file);
+        }
+    }
+    crashes
+}
+
+fn crashed_file(place: &str) -> &str {
+    let place = place.split('\u{1b}').next().unwrap_or(place);
+    let mut file = place.strip_suffix('.').unwrap_or(place);
+    for _ in 0..2 {
+        match file.rsplit_once(':') {
+            Some((before, number)) if number.parse::<usize>().is_ok() => file = before,
+            _ => break,
+        }
+    }
+    file
+}
+
+fn wants_a_gem(output: &Output) -> bool {
+    lacks_a_gem(&String::from_utf8_lossy(&output.stderr)).is_some()
+}
+
+fn inspect_group(root: &Path, dir: &Path, files: &[&PathBuf], plain: Option<Run>) -> Inspected {
+    if let Some(plain) = plain
+        && (plain.is_whole() || !wants_a_gem(&plain.output))
+    {
+        return plain.inspected(root, dir, None);
+    }
+    let run = Partial::new().and_then(|partial| {
+        let run = Run::new(dir, files, Some(&partial))?;
+        Ok((run, partial.missing()))
+    });
+    match run {
+        Ok((run, missing)) => run.inspected(root, dir, missing),
+        Err(error) => unable(&error),
+    }
+}
+
+fn unable(error: &anyhow::Error) -> Inspected {
+    Inspected {
+        failed: Some(format!("{error:#}")),
+        ..Inspected::default()
+    }
+}
+
+struct Group {
+    config: Option<String>,
+    paths: Vec<String>,
+    inspected: Inspected,
+}
+
+fn told_paths(root: &Path, files: &[&PathBuf]) -> Vec<String> {
+    files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect()
+}
+
+fn span(paths: &[String]) -> String {
+    match paths {
+        [first, .., last] => format!("{} files from {first} to {last}", paths.len()),
+        paths => paths.concat(),
+    }
+}
+
+const SHOWN: usize = 20;
+
+fn first_of(files: &BTreeSet<String>) -> String {
+    let shown: Vec<&str> = files.iter().take(SHOWN).map(String::as_str).collect();
+    match files.len() - shown.len() {
+        0 => shown.join(", "),
+        1 => format!("{} and 1 more file", shown.join(", ")),
+        more => format!("{} and {more} more files", shown.join(", ")),
+    }
+}
+
+type Spans = (Vec<String>, usize);
+
+fn left_out(groups: &mut [Group]) -> BTreeMap<String, BTreeSet<Option<String>>> {
+    let mut runs: BTreeMap<Option<String>, usize> = BTreeMap::new();
+    let mut failed: BTreeMap<(Option<String>, String), Spans> = BTreeMap::new();
+    let mut missing: BTreeMap<Why, (BTreeSet<Option<String>>, usize)> = BTreeMap::new();
+    for group in groups {
+        *runs.entry(group.config.clone()).or_default() += 1;
+        if let Some(reason) = group.inspected.failed.take() {
+            let key = (group.config.clone(), reason);
+            let (spans, files) = failed.entry(key).or_default();
+            spans.push(span(&group.paths));
+            *files += group.inspected.unchecked.unwrap_or(group.paths.len());
+        }
+        if let Some((why, read)) = group.inspected.missing.take() {
+            let (configs, files) = missing.entry(why).or_default();
+            _ = configs.insert(group.config.clone());
+            *files += read;
+        }
+    }
+    let mut left: BTreeMap<String, BTreeSet<Option<String>>> = BTreeMap::new();
+    for (why, (configs, files)) in missing {
+        left.entry(why.told(files)).or_default().extend(configs);
+    }
+    for ((config, reason), (spans, files)) in failed {
+        let reason = format!("{reason}; {} not checked", plural(files, "file"));
+        let reason = if runs.get(&config) == Some(&spans.len()) {
+            reason
+        } else {
+            format!("{reason}; this is about {}", spans.join(", "))
+        };
+        _ = left.entry(reason).or_default().insert(config);
+    }
+    left
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let mut linted = Linted::default();
     let projects = by_project(root, files);
-    let chunks: Vec<(&Path, Vec<String>)> = projects
+    let chunks: Vec<(&Path, &[PathBuf])> = projects
         .iter()
         .flat_map(|(dir, files)| {
             let names = files.iter().map(|file| argument(dir, file)).collect();
+            let mut rest = files.as_slice();
             batches::within_args(names, MOST_LINTED)
                 .into_iter()
-                .map(|chunk| (*dir, chunk))
+                .filter_map(|names| {
+                    let (chunk, after) = rest.split_at_checked(names.len())?;
+                    rest = after;
+                    Some((*dir, chunk))
+                })
+                .collect::<Vec<_>>()
         })
         .collect();
-    let found: Vec<Vec<Found>> = chunks
+    let mut groups: Vec<Group> = chunks
         .par_iter()
-        .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
-        .collect::<Result<_>>()?;
-    Ok(found.into_iter().flatten().collect())
-}
-
-const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
-
-fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
-    let mut found = Vec::new();
-    let report = tempfile::NamedTempFile::new()?.into_temp_path();
-    let mut args = vec![
-        "--format=json".to_owned(),
-        format!("--out={}", report.display()),
-        "--force-exclusion".to_owned(),
-    ];
-    args.extend_from_slice(chunk);
-    let output = run(
-        &args,
-        None,
-        dir,
-        None,
-        crate::child::Limits::per_file(chunk.len()),
-    )?;
-    let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
-        bail!("rubocop {}", failure(dir, &output));
-    };
-    for file in report.files {
-        let path = crate::engine::relative(root, &dir.join(&file.path));
-        for offense in file.offenses {
-            found.push(Found {
-                rule: format!("rubocop/{}", offense.cop_name),
-                severity: if matches!(offense.severity.as_str(), "fatal" | "error" | "warning") {
-                    Severity::Error
-                } else {
-                    Severity::Warn
-                },
-                path: path.clone(),
-                line: offense.location.start_line,
-                column: offense.location.start_column,
-                end_line: offense.location.last_line,
-                end_column: offense.location.last_column,
-                message: offense.message,
-                fixes: Vec::new(),
-            });
+        .flat_map(|(dir, chunk)| lint_chunk(root, dir, chunk))
+        .collect();
+    let left = left_out(&mut groups);
+    if let Some((reason, configs)) = left.first_key_value()
+        && left.len() == 1
+        && configs.contains(&None)
+        && groups.iter().all(|group| !group.inspected.ran)
+    {
+        bail!("rubocop {reason}");
+    }
+    let mut crashes = Crashes::new();
+    for group in groups {
+        linted.found.extend(group.inspected.found);
+        if !group.inspected.ran {
+            linted.unlinted.extend(group.paths);
+        }
+        for (cop, files) in group.inspected.crashes {
+            crashes.entry(cop).or_default().extend(files);
         }
     }
-    Ok(found)
+    let failure = |path, reason| FileFailure {
+        tool: Linter::Rubocop.tool(),
+        path,
+        reason,
+    };
+    linted
+        .failed
+        .extend(left.into_iter().map(|(reason, configs)| {
+            let named =
+                |config: Option<String>| config.unwrap_or_else(|| "your RuboCop config".to_owned());
+            let configs: Vec<String> = configs.into_iter().map(named).collect();
+            failure(configs.join(", "), reason)
+        }));
+    linted
+        .failed
+        .extend(crashes.into_iter().map(|(cop, files)| {
+            let hint = if files.len() > SHOWN {
+                format!("; `rubocop --only {cop}` shows them all")
+            } else {
+                String::new()
+            };
+            let reason = format!("{CRASHED}{cop}, so that cop did not finish{hint}");
+            failure(first_of(&files), reason)
+        }));
+    Ok(linted)
+}
+
+fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Vec<Group> {
+    let all: Vec<_> = chunk.iter().collect();
+    let plain = Run::new(dir, &all, None);
+    let groups = configured(root, dir, chunk);
+    let told = |plain: Result<Run>, files: &[&PathBuf]| match plain {
+        Ok(plain) => inspect_group(root, dir, files, Some(plain)),
+        Err(error) => unable(&error),
+    };
+    if groups.len() < 2 || plain.as_ref().is_ok_and(Run::is_whole) {
+        return vec![Group {
+            config: groups.into_keys().next().flatten(),
+            paths: told_paths(root, &all),
+            inspected: told(plain, &all),
+        }];
+    }
+    let gem = plain.is_ok_and(|plain| wants_a_gem(&plain.output));
+    groups
+        .into_par_iter()
+        .map(|(config, files)| Group {
+            config,
+            paths: told_paths(root, &files),
+            inspected: if gem {
+                inspect_group(root, dir, &files, None)
+            } else {
+                told(Run::new(dir, &files, None), &files)
+            },
+        })
+        .collect()
+}
+
+impl Offense {
+    fn found(self, path: String) -> Found {
+        let is_error = matches!(self.severity.as_str(), "fatal" | "error" | "warning");
+        Found {
+            rule: format!("rubocop/{}", self.cop_name),
+            severity: if is_error {
+                Severity::Error
+            } else {
+                Severity::Warn
+            },
+            path,
+            line: self.location.start_line,
+            column: self.location.start_column,
+            end_line: self.location.last_line,
+            end_column: self.location.last_column,
+            message: self.message,
+            fixes: Vec::new(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -813,7 +1342,10 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{Answer, argument, available, format, format_all, other_encoding, together};
+    use super::{
+        Answer, Plugins, argument, available, first_of, format, format_all, other_encoding, tells,
+        together,
+    };
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
@@ -821,6 +1353,26 @@ mod tests {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_long_list_of_files_is_cut_with_a_count() {
+        let files = |count: usize| (0..count).map(|name| format!("{name:04}")).collect();
+        assert_eq!(first_of(&files(3)), "0000, 0001, 0002");
+        assert!(first_of(&files(20)).ends_with(", 0019"));
+        assert!(first_of(&files(21)).ends_with(", 0019 and 1 more file"));
+        assert!(first_of(&files(2031)).ends_with(", 0019 and 2011 more files"));
+    }
+
+    #[test]
+    fn a_crash_while_fixing_is_told_unless_lint_told_the_same_cop() {
+        let told = "RuboCop itself failed in Style/One, so that cop did not finish";
+        for (cop, wanted) in [("Style/One", true), ("Style/OneMore", false)] {
+            let crash = anyhow::anyhow!(
+                "rubocop --autocorrect failed: An error occurred while {cop} cop was inspecting a.rb:1:0."
+            );
+            assert_eq!(tells(told, &crash), wanted, "{cop}");
+        }
     }
 
     #[test]
@@ -930,13 +1482,13 @@ mod tests {
         let lines = |index: usize| batched[index].as_ref().unwrap().replace("\r\n", "\n");
         assert_eq!(lines(0), "def f\n  x = 1\n  x\nend\n");
         assert_eq!(lines(3), "def f\n      x = 1\n      x\nend\n");
-        assert_eq!(together(&files[..3]).len(), 3);
-        let broken = together(&files[5..7]);
+        assert_eq!(together(&files[..3], Plugins::All).len(), 3);
+        let broken = together(&files[5..7], Plugins::All);
         assert_eq!(broken.len(), 2);
         let expected = root.join("bad/.rubocop.yml").canonicalize().unwrap();
         for answer in broken {
             assert!(
-                matches!(answer, Answer::Refused { config, .. } if config.canonicalize().unwrap() == expected)
+                matches!(answer, Answer::Refused(refused) if refused.config.canonicalize().unwrap() == expected)
             );
         }
     }

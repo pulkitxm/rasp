@@ -22,7 +22,7 @@ pub(super) enum Missing {
 impl Missing {
     pub(super) fn of(message: &str) -> Option<Self> {
         let has = |sign: &str| message.contains(sign);
-        if has("GOTOOLCHAIN=local") {
+        if has("GOTOOLCHAIN=local") || has("toolchain not available") {
             Some(Self::Toolchain)
         } else if is_not_downloaded(message) {
             Some(Self::Module)
@@ -70,9 +70,10 @@ pub(super) struct Output {
     pub(super) reached_packages: bool,
 }
 
-const NOT_DOWNLOADED: [&str; 3] = [
+const NOT_DOWNLOADED: [&str; 4] = [
     "GOPROXY=off",
     "GOTOOLCHAIN=local",
+    "toolchain not available",
     "running go mod download",
 ];
 
@@ -424,6 +425,8 @@ mod tests {
                 .missing
                 .contains_key(&Missing::Toolchain)
         );
+        let not_here = "go: download go1.99.0 for linux/amd64: toolchain not available\n";
+        assert!(read("", not_here).missing.contains_key(&Missing::Toolchain));
     }
 
     #[test]

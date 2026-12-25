@@ -7,11 +7,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import online
 import run
 import shards
 import sweep
@@ -25,15 +27,19 @@ COMPARED = {
 }
 EXAMPLES = 5
 WHY = ("issue", "reason")
+STARTS = 0.8
 AGAIN = " (second run)"
 
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
     known = path.with_name(KNOWN.get(path.name, path.name))
-    if known != path:
-        return data["repo"], tomllib.loads(known.read_text()).get("known", [])
-    return data["repo"], data.get("known", [])
+    table = data if known == path else tomllib.loads(known.read_text())
+    entries = table.get("known", [])
+    for entry in entries:
+        if not any(key in entry for key in WHY):
+            raise ValueError(f"a known entry has no issue and no reason: {entry}")
+    return data["repo"], entries
 
 
 def shard(repos, index, count):
@@ -287,9 +293,12 @@ def messages(result, failure):
     }
 
 
-def check(repo, baseline):
+def check(repo, baseline, downloads=False):
     path = run.clone(repo)
     try:
+        if downloads:
+            for note in online.prepare(path):
+                print(f"{repo['name']}: {note}", flush=True)
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
         failures = [
             {**failure, "detail": detail(result, failure), **messages(result, failure)}
@@ -298,6 +307,8 @@ def check(repo, baseline):
         return failures + compare(path, baseline, run.rasp_binary())
     finally:
         shutil.rmtree(path, ignore_errors=True)
+        if downloads:
+            online.clean(path)
 
 
 def cmd_run(args):
@@ -305,11 +316,14 @@ def cmd_run(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     index, count = (int(part) for part in args.shard.split("/"))
+    began = time.monotonic()
     for repo in shard(repos, index, count):
         if args.only and repo["name"] not in args.only:
             continue
         try:
-            failures = check(repo, args.baseline)
+            if time.monotonic() - began > args.minutes * 60 * STARTS:
+                raise ValueError("the time ran out, so this repo was not checked")
+            failures = check(repo, args.baseline, args.online)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
             failures = [
                 {
@@ -348,7 +362,18 @@ def main():
     each = sub.add_parser("run", help="check one shard of the repos with RASP_BIN")
     each.add_argument("--baseline", required=True, help="the last release's binary")
     each.add_argument("--shard", default="1/1", help="which part to run, such as 2/4")
+    each.add_argument(
+        "--minutes",
+        type=float,
+        default=float("inf"),
+        help="how long the shard may run; no repo is started after 80%% of it",
+    )
     each.add_argument("--only", nargs="+", help="run only these repos of the shard")
+    each.add_argument(
+        "--online",
+        action="store_true",
+        help="download each repo's Go modules, crates and RuboCop plugins first",
+    )
     each.add_argument("--out", required=True)
     report = sub.add_parser(
         "report", help="exit 1 on a failure that is not in the known list"

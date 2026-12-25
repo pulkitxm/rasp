@@ -617,7 +617,8 @@ fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         .output()
         .with_context(|| format!("cannot run {}", cargo.display()))?;
     if !output.status.success() {
-        bail!("{}", super::reason(&output));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return linked(cargo, manifest, &stderr).with_context(|| super::reason(&output));
     }
     let mut found: Workspace =
         serde_json::from_slice(&output.stdout).context("cargo metadata printed invalid JSON")?;
@@ -640,6 +641,21 @@ fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         .flatten();
     enable_features(&mut found.packages, platform.as_ref());
     Ok(found)
+}
+
+fn linked(cargo: &Path, manifest: &Path, error: &str) -> Option<Workspace> {
+    let workspace = error
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("workspace: "))
+        .map(Path::new)
+        .filter(|workspace| *workspace != manifest)?;
+    let real = canonical(manifest);
+    metadata_from(cargo, workspace).ok().filter(|found| {
+        found
+            .packages
+            .iter()
+            .any(|package| canonical(&package.manifest_path) == real)
+    })
 }
 
 fn enable_features(packages: &mut [Package], platform: Option<&Platform>) {
@@ -803,6 +819,11 @@ impl Run {
         self.errors
             .iter()
             .filter(|error| targets.iter().any(|target| target.src_path == error.target))
+    }
+
+    fn stopped_at_no_place(&self, target: &Target) -> bool {
+        self.errors_in(&[target])
+            .any(|error| error.stops && error.path.is_empty())
     }
 
     fn finished(&self, target: &Target) -> bool {
@@ -1838,10 +1859,23 @@ impl Lint<'_> {
         } = self;
         linted.skipped.extend(outside_a_package(root, &outside));
         linted.skipped.retain(|file| !read.contains(&file.path));
-        let mut seen = BTreeSet::new();
-        linted.found.retain(|item| {
+        let place = |item: &Found| {
             let place = (item.path.clone(), item.line, item.column);
-            seen.insert((place, item.rule.clone(), item.message.clone()))
+            (place, item.rule.clone(), item.message.clone())
+        };
+        let denied: BTreeSet<_> = linted
+            .found
+            .iter()
+            .filter(|item| item.severity == Severity::Error)
+            .map(place)
+            .collect();
+        let mut seen = BTreeSet::new();
+        linted.found.retain_mut(|item| {
+            let place = place(item);
+            if denied.contains(&place) {
+                item.severity = Severity::Error;
+            }
+            seen.insert(place)
         });
         linted
     }
@@ -1886,10 +1920,15 @@ impl Lint<'_> {
             let asked = sources
                 .iter()
                 .filter_map(|file| {
-                    Some(match why_not(file)? {
-                        NOT_REACHED | NOT_COMPILED => holders.unchecked(file),
-                        NO_TESTS => holders.missed(file),
-                        _ => return None,
+                    Some(match why_not(file) {
+                        Some(NOT_REACHED | NOT_COMPILED) => holders.unchecked(file),
+                        Some(NO_TESTS) => holders.missed(file),
+                        Some(_) => return None,
+                        None => {
+                            let mut targets = holders.missed(file);
+                            targets.retain(|target| run.stopped_at_no_place(target));
+                            targets
+                        }
                     })
                 })
                 .flatten()
