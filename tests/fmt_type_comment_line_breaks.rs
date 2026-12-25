@@ -1,0 +1,151 @@
+#![cfg(feature = "js")]
+
+#[path = "support/prettier.rs"]
+mod prettier;
+
+fn assert_formats(cases: &[(&str, &str)]) {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for (source, formatted) in cases {
+        for source in [source, formatted] {
+            let output = prettier::format_stdin(rasp, &["fmt"], "a.ts", source);
+            assert_eq!(output.status.code(), Some(0), "{source}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                *formatted,
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_comment_of_several_lines_in_a_type_of_one_member_never_ends_the_type() {
+    assert_formats(&[
+        (
+            include_str!("fixtures/fuzz/comment-lines-in-single-member-array.ts"),
+            "type X = A[/* c\n d */];\n",
+        ),
+        (
+            "let a: (& (A /* c\n d */))['a'];\n",
+            "let a: A[/* c\n d */ \"a\"];\n",
+        ),
+        (
+            "type X = (| (& (() => A /* c\n d */)))[];\n",
+            "type X = (() => A)[/* c\n d */];\n",
+        ),
+        (
+            "type X = (| (A | B /* c\n d */))[];\n",
+            "type X = (\n  | A\n  | B /* c\n d */\n)[];\n",
+        ),
+        (
+            "type X = (A // c\n /* d\n e */)['a'];\n",
+            "type X = A[ // c\n  /* d\n e */\n  \"a\"\n];\n",
+        ),
+        (
+            "type X = ((A // c\n) /* d */ /* e\n f */)[];\n",
+            "type X = A[]; // c\n/* d */\n/* e\n f */\n",
+        ),
+    ]);
+}
+
+#[test]
+fn a_suppressed_type_before_a_comment_of_several_lines_stays_as_written() {
+    assert_formats(&[
+        (
+            include_str!("fixtures/fuzz/ignored-type-before-comment-lines.ts"),
+            "type X = (A|B /* c\n d */) /* prettier-ignore */ ['a'];\n",
+        ),
+        (
+            "let a:(A /* prettier-ignore */)[/* c\n d */]=1\n",
+            "let a: A /* prettier-ignore */[/* c\n d */] = 1;\n",
+        ),
+        (
+            "type X = (A /* prettier-ignore */ /* c\n d */) extends B?C:D\n",
+            "type X = (A /* prettier-ignore */ /* c\n d */) extends B?C:D;\n",
+        ),
+        (
+            "type X = A <B> [/* c\n d */ /* prettier-ignore */ 'a'];\n",
+            "type X = A<B>[/* c\n d */ /* prettier-ignore */ 'a'];\n",
+        ),
+    ]);
+}
+
+#[test]
+fn line_comments_behind_a_keyword_or_a_bracket_stay_in_order() {
+    assert_formats(&[
+        (
+            include_str!("fixtures/fuzz/comment-lines-behind-extends.ts"),
+            "type X = A extends\n  // a\n  // b\n  C\n  ? 1\n  : 2;\n",
+        ),
+        (
+            "type X = A extends // a\n// b\n// c\n(C | D)[] ? 1 : 2;\n",
+            "type X = A extends // a\n  // b\n  // c\n  (C | D)[]\n  ? 1\n  : 2;\n",
+        ),
+        (
+            "type X = A extends\n// a\n// prettier-ignore\n{a,b} ? 1 : 2;\n",
+            "type X = A extends\n  // a\n  // prettier-ignore\n  {a,b}\n  ? 1\n  : 2;\n",
+        ),
+        (
+            "function f(x): x is\n// a\n// b\n A | B {}\n",
+            "function f(x): x is\n  // a\n  // b\n  A | B {}\n",
+        ),
+        (
+            "function f(x): asserts x is\n// a\n// b\n A {}\n",
+            "function f(x): asserts x is\n  // a\n  // b\n  A {}\n",
+        ),
+        (
+            "class C { n(): asserts this is // a\n// b\nB { return 1 } }\n",
+            "class C {\n  n(): asserts this is // a\n    // b\n    B {\n    return 1;\n  }\n}\n",
+        ),
+        (
+            "type X = A extends\n// a\n// prettier-ignore\nC|D ? 1 : 2;\n",
+            "type X = A extends\n  // a\n  // prettier-ignore\n  C|D\n  ? 1\n  : 2;\n",
+        ),
+        (
+            "function f(x): asserts x /* a\n b */ is A {}\n",
+            "function f(x): asserts x /* a\n b */ is A {}\n",
+        ),
+        (
+            "type X = (A // c\n) extends // a\n// b\nB ? 1 : 2;\n",
+            "type X = A extends // c\n  // a\n  // b\n  B\n  ? 1\n  : 2;\n",
+        ),
+        (
+            "type Y = (A // c\n)[ // a\n// b\n\"k\"];\n",
+            "type Y = A[ // c\n  // a\n  // b\n  \"k\"\n];\n",
+        ),
+        (
+            "function f(x): asserts x // c\nis // a\n// b\nT {}\n",
+            "function f(x): asserts x is // c\n  // a\n  // b\n  T {}\n",
+        ),
+        (
+            "type X = A[ // a\n// b\n'c'];\n",
+            "type X = A[ // a\n  // b\n  \"c\"\n];\n",
+        ),
+    ]);
+}
+
+#[test]
+fn a_comment_behind_a_suppressed_arrow_body_is_printed_once() {
+    assert_formats(&[
+        (
+            include_str!("fixtures/fuzz/comment-behind-ignored-arrow-body.ts"),
+            "const f = () =>\n  // prettier-ignore\n  ({a,b} // c\n  );\n",
+        ),
+        (
+            "const f = () => (\n// prettier-ignore\n{a,b} /* c */ // d\n); // e\n",
+            "const f = () =>\n  // prettier-ignore\n  ({a,b} /* c */ // d\n  ); // e\n",
+        ),
+        (
+            "class A { p = () => (\n// prettier-ignore\n{a,b} // c\n); // d\n}\n",
+            "class A {\n  p = () =>\n    // prettier-ignore\n    ({a,b} // c\n    ); // d\n}\n",
+        ),
+    ]);
+}
+
+#[test]
+fn a_line_comment_behind_a_type_goes_where_prettier_puts_it() {
+    prettier::assert_matches_prettier(
+        "a.ts",
+        "type X = (A // c\n)['a'];\ntype Y = A extends B // c\n ? 1 : 2;\ntype Z = (| (A // c\n))[];\n",
+    );
+}

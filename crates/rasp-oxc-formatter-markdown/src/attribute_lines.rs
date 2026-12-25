@@ -79,6 +79,10 @@ pub fn ends_in_attribute_line(source: &str) -> bool {
         .is_some_and(|line| is_attribute_line(without_prefix(line).trim_end()))
 }
 
+pub fn starts_with_attribute_line(source: &str) -> bool {
+    source.lines().next().is_some_and(|line| is_attribute_line(line.trim()))
+}
+
 fn without_prefix(line: &str) -> &str {
     line.trim_start_matches([' ', '\t', '>'])
 }

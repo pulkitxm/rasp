@@ -99,8 +99,12 @@ fn formatted(text: &str) -> String {
 }
 
 fn assert_kept(text: &str, reason: &str) {
-    let dir = project(&[("page.mdx", text)]);
-    for (args, code, outcome) in [
+    assert_kept_with("{}", text, reason);
+}
+
+fn assert_kept_with(config: &str, text: &str, reason: &str) {
+    let dir = project(&[(".prettierrc", config), ("page.mdx", text)]);
+    for (args, code, end) in [
         (&["page.mdx"][..], 0, "so it was left unformatted"),
         (&["--no-cache", "page.mdx"], 0, "so it was left unformatted"),
         (&["--check", "page.mdx"], 2, "so it was not checked"),
@@ -109,7 +113,10 @@ fn assert_kept(text: &str, reason: &str) {
         let shown = both(&output);
         assert_eq!(output.status.code(), Some(code), "{args:?}: {shown}");
         assert!(
-            shown.contains("page.mdx") && shown.contains(outcome) && shown.contains(reason),
+            shown.contains("page.mdx")
+                && shown.contains("cannot be formatted safely")
+                && shown.contains(reason)
+                && shown.contains(end),
             "{args:?}: {shown}"
         );
         assert_eq!(
@@ -159,7 +166,10 @@ fn every_construct_is_formatted_like_prettier() {
         assert_eq!(output.status.code(), Some(0), "{}", both(&output));
         for (name, source) in &fixtures {
             let read = |dir: &Path| std::fs::read_to_string(dir.join(name)).unwrap();
-            let prettier = read(expected.path());
+            let prettier = read(expected.path()).replace(
+                "\n:::note A directive. :::\n",
+                "\n:::note\nA directive.\n:::\n",
+            );
             assert_ne!(&prettier, source, "{name} should change");
             assert_eq!(read(found.path()), prettier, "{name} with {options}");
         }
@@ -213,6 +223,15 @@ fn a_comment_over_several_lines_is_kept() {
             text.replace("#  Title", "# Title")
         );
     }
+}
+
+#[test]
+fn elements_side_by_side_are_formatted_with_a_comment_over_several_lines_in_their_code() {
+    let printed = formatted("<Foo a={1 /* x\n y */}   /><Bar   b=\"1\" />\n");
+    assert!(
+        printed.contains("<Bar b=\"1\" />") && printed.contains("/* x\n y */"),
+        "{printed}"
+    );
 }
 
 #[test]
@@ -364,7 +383,7 @@ fn stdin_prints_a_kept_file_unchanged() {
     assert_eq!(output.status.code(), Some(0), "{}", both(&output));
     assert_eq!(String::from_utf8_lossy(&output.stdout), text);
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("page.mdx is not safe to format"),
+        String::from_utf8_lossy(&output.stderr).contains("so it was left unformatted"),
         "{}",
         both(&output)
     );
@@ -483,6 +502,120 @@ fn an_expression_below_a_line_of_text_stays_whole() {
 }
 
 #[test]
+fn code_in_a_list_keeps_a_tab_that_stands_for_more_than_the_indent() {
+    assert_kept(
+        "1. Run:\n   ```sh\n\tnpm i\n   ```\n",
+        "change what MDX reads",
+    );
+    assert_eq!(
+        formatted("*  Run:\n\n   ```sh\n   npm i\n   \tx\n   ```\n"),
+        "- Run:\n\n  ```sh\n  npm i\n  \tx\n  ```\n"
+    );
+}
+
+#[test]
+fn text_below_a_table_wraps_into_no_new_row() {
+    assert_kept_with(
+        r#"{"proseWrap":"always","printWidth":24}"#,
+        "* a | b\n  -|-\n  `c` two three four five six seven\n",
+        "change what MDX reads",
+    );
+}
+
+#[test]
+fn an_item_with_a_wide_marker_is_formatted() {
+    assert_eq!(
+        formatted("*      a\n  b\n*      c\n"),
+        "-      a\n  b\n-      c\n"
+    );
+}
+
+#[test]
+fn a_code_block_that_starts_a_list_item_ends_where_mdx_ends_it() {
+    for text in [
+        "1. ```bash\n   npm i\n   ```\n2. Then run it\n:::tip\nUse it.\n:::\n",
+        "- ```bash\n  npm i\n  ```\n\n:::note\n> a\n:::\n\n* a\n",
+    ] {
+        assert_kept(text, "change what MDX reads");
+    }
+    for text in [
+        "1. ```bash\n   npm i\n   ```\n\n## Next {#next}\n",
+        ":::tip\n\n1. ```bash\n   npm i\n   ```\n\n:::\n",
+        ":::tip\n\n````md\n> ```js\n> a;\n> ```\n````\n\n:::\n\n## Next {#next}\n",
+    ] {
+        assert_eq!(
+            formatted(&format!("*  x\n\n{text}")),
+            format!("- x\n\n{text}")
+        );
+    }
+}
+
+#[test]
+fn a_quoted_fence_does_not_end_the_code_block_around_it() {
+    let code = "md\n> ```js\n> a;\n> ```\n";
+    assert_eq!(
+        formatted(&format!(
+            "```{code}```\n\n:::note\n\n## Next {{#next}}\n\n:::\n"
+        )),
+        format!("````{code}````\n\n:::note\n\n## Next {{#next}}\n\n:::\n")
+    );
+}
+
+#[test]
+fn a_code_block_that_is_left_open_ends_with_its_list_item() {
+    assert_eq!(
+        formatted("- ```sh\n  npm i\n\n## Next {#next}\n"),
+        "- ```sh\n  npm i\n  ```\n\n## Next {#next}\n"
+    );
+}
+
+#[test]
+fn code_in_three_backticks_within_a_line_opens_no_code_block() {
+    assert_eq!(
+        formatted(":::note\n\n```npm i``` installs it.\n\n:::\n"),
+        ":::note\n\n`npm i` installs it.\n\n:::\n"
+    );
+}
+
+#[test]
+fn a_brace_in_an_attribute_of_an_admonition_is_text() {
+    let text = ":::note[Title]{#my-id data-x=\"{y}\"}\n\nText\n\n:::\n";
+    assert_eq!(
+        formatted(&format!("*  x\n\n{text}")),
+        format!("- x\n\n{text}")
+    );
+}
+
+#[test]
+fn the_attributes_of_a_directive_beside_an_element_are_no_code() {
+    for text in [
+        "<Icon />\n::youtube{id=\"abc\"}\n",
+        "<Icon /> a :b[c d]{d=\"1\"} x\n",
+        "<p>:b{d=\"1\"}</p>\n",
+        "<p>:b[c [d] e]{x=\"1\"}</p>\n",
+    ] {
+        assert_eq!(
+            formatted(&format!("*  x\n\n{text}")),
+            format!("- x\n\n{text}")
+        );
+    }
+    assert_eq!(formatted("<Icon />  a: {b+1}\n"), "<Icon /> a: {b + 1}\n");
+    assert_eq!(
+        formatted("*  x\n\n<p>\n  see port:80{\n    a+b\n  } y\n</p>\n")
+            .lines()
+            .next(),
+        Some("- x")
+    );
+}
+
+#[test]
+fn a_lone_plus_below_a_line_break_is_no_list() {
+    assert_kept("*  x\n\na  \n+\n", "change what MDX reads");
+    assert_kept("1.  x\n+\n", "change what MDX reads");
+    assert_eq!(formatted("*  x\n\n+\n"), "- x\n\n*\n");
+}
+
+#[test]
 fn an_export_with_many_blank_lines_is_read_quickly() {
     let templates = "  `a\n\nb`,\n".repeat(1000);
     let text = format!("export const a = [\n{templates}];\n\n*  a\n");
@@ -596,4 +729,129 @@ fn a_large_table_in_an_attribute_is_read_quickly() {
     assert!(printed.starts_with("a {'{'} b {\"}\"}\n"));
     assert!(printed.ends_with("\n\n- x\n"));
     assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}
+
+#[test]
+fn admonitions_and_alerts_keep_their_lines_at_any_wrap() {
+    for wrap in ["always", "never", "preserve"] {
+        let config = format!("{{\"proseWrap\":\"{wrap}\",\"printWidth\":24}}");
+        for text in [
+            ":::note\nHello.\n:::\n",
+            ":::note A title that is longer than a line\nHello _you_.\n:::\n",
+            "Above.\n:::tip\nHello.\n:::\n",
+            "::: warning\nHello.\n:::\n",
+            ":::note\n\n- a\n- b\n  :::\n",
+            "> [!NOTE]\n> text one\n> two\n",
+            "- > [!TIP]\n  > text\n\n  :::note\n  Hello.\n  :::\n",
+        ] {
+            assert_eq!(formatted_with(&config, text), text, "{wrap}");
+        }
+        assert_eq!(
+            formatted_with(&config, "*  x\n\n:::note\n- a\n- b\n:::\n"),
+            "- x\n\n:::note\n\n- a\n- b\n  :::\n",
+            "{wrap}"
+        );
+    }
+    let wrapped = formatted_with(
+        r#"{"proseWrap":"always","printWidth":20}"#,
+        "Three words and a ::: here.\n",
+    );
+    assert!(!wrapped.contains("\n:::"), "{wrapped}");
+    let joined = formatted_with(r#"{"proseWrap":"never"}"#, "[![a](b)](c)\ntext\n");
+    assert_eq!(joined, "[![a](b)](c) text\n");
+}
+
+#[test]
+fn an_admonition_that_would_move_or_break_leaves_the_file_alone() {
+    for text in [
+        "*  x\n\n:::note\n> a\n:::\n",
+        "*  x\n\n:::note\n\nHello\n\n:::\n---\n",
+        "*  x\n\n:::note\n---\nHello\n:::\n",
+        "- one\n- two\n:::note\nHello.\n:::\n",
+        "1. a\n   - b\n   :::note\n   c\n   :::\n",
+        "[^1]: a\n:::note\nb\n:::\n",
+        "- :::note\n  a\n:::\n",
+        "- :::note\n  a\nb\n  :::\n",
+        "- :::note\n  :::\n:::\n",
+        "*  x\n\n  - a\n   :::note\n",
+        "*  x\n\n:::note\n\n+\n     :::\n",
+        "- :::note\n  a\n<b>x</b> y\n",
+        "-\n  :::note Title\n  x\n  :::\n",
+        ":::tip *Title\nx*\n:::\n",
+        "> :::note\n> a\nb\n> :::\n",
+    ] {
+        assert_kept(text, "change what MDX reads");
+    }
+    for (text, reason) in [
+        ("*  x\n\n:::note\n```js\nx\n:::\n", "inside of a code block"),
+        (
+            "x  y\n\n   :::note\n1. b\n\n\tc\n",
+            "not in line with the block",
+        ),
+        ("-\t  a\n    - b\n", "not in line with the block"),
+    ] {
+        assert_kept(text, reason);
+    }
+}
+
+#[test]
+fn an_admonition_that_stays_in_its_block_is_formatted() {
+    for (config, text, expected) in [
+        (
+            "{\"tabWidth\":4}",
+            "1. Step\n\n   :::note\n   Hello\n   :::\n",
+            "1. Step\n\n    :::note\n    Hello\n    :::\n",
+        ),
+        (
+            "{}",
+            "9. a\n9. b\n\n   :::note\n   hi\n   :::\n",
+            "9. a\n10. b\n\n    :::note\n    hi\n    :::\n",
+        ),
+        (
+            "{}",
+            ">>:::note\n>>a\n>>:::\n",
+            "> > :::note\n> > a\n> > :::\n",
+        ),
+        (
+            "{}",
+            ":::note\n\n1. a\n   - b\n:::\n",
+            ":::note\n\n1. a\n   - b\n     :::\n",
+        ),
+        (
+            "{}",
+            ":::note\n\n| a | b |\n|--|--|\n| 1 | 2 |\n:::\n",
+            ":::note\n\n| a   | b   |\n| --- | --- |\n| 1   | 2   |\n\n:::\n",
+        ),
+        (
+            "{}",
+            ":::note{.a #b}\n*  x\n:::\n",
+            ":::note{.a #b}\n\n- x\n  :::\n",
+        ),
+        (
+            "{}",
+            ":::note See [a](  b ) *c*\nd\n:::\n",
+            ":::note See [a](b) _c_\nd\n:::\n",
+        ),
+        (
+            "{\"proseWrap\":\"never\"}",
+            ":::note\n2. a\n+ b\n:::\n",
+            ":::note\n2. a\n\n- b\n  :::\n",
+        ),
+        ("{\"proseWrap\":\"never\"}", "[!a](b)\nc\n", "[!a](b) c\n"),
+    ] {
+        assert_eq!(formatted_with(config, text), expected);
+    }
+}
+
+#[test]
+fn a_heading_id_of_docusaurus_is_read_as_text() {
+    assert_eq!(
+        formatted("#   Install   {#install}\n\n##  \\{#a}\n\n*  b\n"),
+        "# Install {#install}\n\n## \\{#a}\n\n- b\n"
+    );
+    assert_eq!(
+        formatted("*  b\n\n```scss\n#main {#{$prop}: red}\n```\n"),
+        "- b\n\n```scss\n#main {\n  #{$prop}: red;\n}\n```\n"
+    );
+    assert_kept("Text {#install}\n", "MDX cannot read it");
 }

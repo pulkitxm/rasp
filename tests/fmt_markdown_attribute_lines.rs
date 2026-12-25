@@ -183,3 +183,16 @@ fn a_list_with_indented_text_below_its_attribute_line_stays_as_written() {
         format!("# A _b_\n\n{list}\n## C _d_\n")
     );
 }
+
+#[test]
+fn an_attribute_line_above_a_line_of_dashes_stays_below_its_block() {
+    for source in [
+        "# A\n{: .a}\n---\n",
+        "# A\n{: .a}\nB\n===\n",
+        "```\nx\n```\n{: .a}\n---\n",
+        "---\n{: .a}\nB\n---\n",
+    ] {
+        assert_eq!(formatted(source), source);
+    }
+    assert_eq!(formatted("# A\nB\n---\n"), "# A\n\nB\n---\n");
+}

@@ -259,6 +259,7 @@ mod tests {
             FORMATTED
         );
     }
+
     #[test]
     fn lines_of_yaml_that_change_together_stay_together() {
         let original = "a:\n    b: 'c\n\n      '\n    d: 1\ne: 2\nf:   3\n";

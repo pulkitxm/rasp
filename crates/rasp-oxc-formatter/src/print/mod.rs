@@ -32,7 +32,7 @@ mod template;
 mod try_statement;
 mod tuple_type;
 mod type_parameters;
-pub mod union_type;
+mod union_type;
 mod variable_declaration;
 
 pub use arrow_function_expression::{
@@ -45,12 +45,13 @@ pub use embedded::{
     FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
     object_prints_double_brace, printed_root_wrapper, root_wrapper, split_host_suffix,
 };
+pub use intersection_type::{sole_member, union_operand};
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
-    alias_union_breaks_after_operator, alias_union_owns_break,
-    is_line_ending_trailing_jsdoc_comment, should_hug_type, type_alias_left_end,
-    union_prints_itself, up_to_last_breaking_comment, up_to_last_line_ending_comment,
+    alias_union_breaks_after_operator, alias_union_owns_break, comment_hoist,
+    is_line_ending_trailing_jsdoc_comment, should_hug_type, trailing_inline_len,
+    type_alias_left_end, union_prints_itself, up_to_last_line_ending_comment,
 };
 
 use cow_utils::CowUtils;
@@ -84,7 +85,8 @@ use crate::{
         expression::ExpressionLeftSide,
         format_node_without_trailing_comments::{
             FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
-            format_content_without_comments_after,
+            format_content_without_comments_after, is_suppressed_across_lines,
+            write_type_behind_keyword, write_type_behind_line_comments,
         },
         is_keyword_property_key,
         object::{
@@ -1653,6 +1655,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSLiteralType<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSConditionalType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        let check_end = sole_member(&self.check_type).span().end;
+        if is_suppressed_across_lines(check_end, self.extends_type.span().start, f) {
+            FormatSuppressedNode(self.span).fmt(f);
+            return;
+        }
         ConditionalLike::TSConditionalType(self).fmt(f);
     }
 }
@@ -1672,15 +1679,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeOperator<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let element_type = self.element_type();
-        let is_parenthesized_union = matches!(
-            element_type.as_kind(),
-            AstNodeKind::TSUnionType(union) if union.needs_parentheses(f)
-        );
+        let is_parenthesized_union = union_operand(&self.element_type).is_some();
         let before_bracket = FormatBeforeSameLineToken {
             node: &element_type,
+            node_end: sole_member(&self.element_type).span().end,
             next_start: self.span.end - 1,
             keeps_comments_in_parentheses: is_parenthesized_union,
         };
+        if is_suppressed_across_lines(before_bracket.node_end, before_bracket.next_start, f) {
+            FormatSuppressedNode(self.span).fmt(f);
+            return;
+        }
         let element_end = self.element_type.span().end;
         let (before, behind) = f.comments().split_at_token_before(self.span.end - 1);
         let moves_behind = !is_parenthesized_union
@@ -1710,10 +1719,23 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexedAccessType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let object_type = FormatBeforeSameLineToken {
             node: &self.object_type(),
+            node_end: sole_member(&self.object_type).span().end,
             next_start: self.index_type.span().start,
-            keeps_comments_in_parentheses: matches!(self.object_type, TSType::TSUnionType(_)),
+            keeps_comments_in_parentheses: union_operand(&self.object_type).is_some(),
         };
-        write!(f, [object_type, "[", self.index_type(), "]"]);
+        if is_suppressed_across_lines(object_type.node_end, object_type.next_start, f) {
+            FormatSuppressedNode(self.span).fmt(f);
+            return;
+        }
+        if !object_type.leaves_line_comments_to(&self.index_type, f)
+            && let Some(run_start) = object_type.line_comment_run_start(f)
+        {
+            let index_type = self.index_type();
+            write_type_behind_line_comments(&object_type, run_start, &"[", &index_type, f);
+            write!(f, [hard_line_break(), "]"]);
+        } else {
+            write!(f, [object_type, "[", self.index_type(), "]"]);
+        }
     }
 }
 
@@ -1878,9 +1900,20 @@ fn is_leftmost_intrinsic_in_type_alias(reference: &AstNode<'_, '_, TSTypeReferen
     }
 }
 
+/// TypeScript refuses `A./* c` + a line break + `*/ B extends C`, so a comment of several lines stays in front of the `.`.
+fn write_comments_before_dot(right_start: u32, f: &mut JsFormatter<'_, '_>) {
+    let comments = f.context().comments().comments_before(right_start);
+    if comments.iter().any(Comment::is_multiline_block) {
+        write!(f, FormatLeadingComments::Comments(comments));
+    }
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSQualifiedName<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [self.left(), ".", self.right()]);
+        let right = self.right();
+        write!(f, self.left());
+        write_comments_before_dot(right.span().start, f);
+        write!(f, [".", right]);
     }
 }
 
@@ -2222,28 +2255,21 @@ fn write_heritage_lookup<'a>(
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypePredicate<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        if self.asserts() {
-            write!(f, ["asserts", space()]);
-        }
-        if let Some(type_annotation) = self.type_annotation() {
-            let parameter_name = self.parameter_name();
-            if self.asserts() {
-                write!(f, parameter_name);
-            } else {
-                let next_start = type_annotation.span().start;
-                write!(
-                    f,
-                    FormatBeforeSameLineToken {
-                        node: &parameter_name,
-                        next_start,
-                        keeps_comments_in_parentheses: false,
-                    }
-                );
-            }
-            write!(f, [space(), "is", space(), type_annotation]);
-        } else {
-            write!(f, self.parameter_name());
-        }
+        let asserts = self.asserts().then_some("asserts ");
+        let Some(type_annotation) = self.type_annotation() else {
+            write!(f, [asserts, self.parameter_name()]);
+            return;
+        };
+        let next_start = type_annotation.span().start;
+        let name_end = self.parameter_name.span().end;
+        let parameter_name = FormatBeforeSameLineToken {
+            node: &self.parameter_name(),
+            node_end: if self.asserts() { next_start } else { name_end },
+            next_start,
+            keeps_comments_in_parentheses: false,
+        };
+        write!(f, asserts);
+        write_type_behind_keyword(&parameter_name, "is", &type_annotation, f);
     }
 }
 

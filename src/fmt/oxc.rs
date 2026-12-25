@@ -250,7 +250,7 @@ fn format_mdx(settings: &Arc<Settings>, text: &str, markup: mdx::Markup) -> Resu
     let session = session(settings, &refused, &allocator);
     let formatted = mdx::format_with_session(&session, text, settings.markdown, markup);
     refused.into_result(text)?;
-    print(formatted.map_err(super::mdx::kept)?).map_err(|error| anyhow!(describe(&error, text)))
+    print(formatted.map_err(super::as_written)?).map_err(|error| anyhow!(describe(&error, text)))
 }
 
 fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {

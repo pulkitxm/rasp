@@ -621,6 +621,11 @@ pub(crate) fn unified_diff(rel: &str, before: &str, after: &str) -> String {
         .to_string()
 }
 
+#[cfg(feature = "js")]
+pub(crate) fn as_written(reason: &str) -> anyhow::Error {
+    Left(format!("cannot be formatted safely ({reason})")).into()
+}
+
 pub(crate) fn format_file(
     root: &Path,
     resolver: &Resolver,
@@ -636,9 +641,14 @@ pub(crate) fn format_file(
         let home = resolver.home(path)?;
         let settled = settle_external(root, formatter, path, rel, text, &home)?;
         let printer = external_printer(formatter, path, &home.config.fmt);
-        return settled_text(resolver, rel, text, settled, |formatted| {
-            chosen_lines(path, text, formatted, range, &printer)
-        })
+        return settled_text(
+            resolver,
+            path,
+            rel,
+            text,
+            settled,
+            range.map(|span| (span, &printer)),
+        )
         .map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
@@ -648,67 +658,81 @@ pub(crate) fn format_file(
     let Ok(kind) = kind.with_parser(settings.options.parser) else {
         return Ok(None);
     };
-    on_large_stack(|| {
+    let (text, kept, is_clean) = on_large_stack(|| {
         let kept = Cell::default();
         let printer = Printer {
             yaml: yaml_in(kind),
             format: |text: &str| format_or_leave(path, kind, text, &settings.options, &kept),
         };
         let settled = stable::settle(text, &printer.format)
-            .map(|settled| left_for_template(kind, text, &settings.options, settled))?;
-        if (kept.get() == Kept::Part || matches!(settled, Settled::Clean))
-            && let Some(note) = kept.get().note(rel)
-        {
-            resolver.warn(note);
-        }
-        settled_text(resolver, rel, text, settled, |formatted| {
-            chosen_lines(path, text, formatted, range, &printer)
-        })
-    })?
-    .map(Some)
+            .map(|settled| left_for_template(kind, text, &settings.options, settled));
+        let is_clean = matches!(settled, Ok(Settled::Clean));
+        let note = kept.get();
+        let text = settled.and_then(|settled| {
+            settled_text(
+                resolver,
+                path,
+                rel,
+                text,
+                settled,
+                range.map(|span| (span, &printer)),
+            )
+        });
+        (text, note, is_clean)
+    })?;
+    let text = text?;
+    if (kept == Kept::Part || is_clean)
+        && let Some(note) = kept.note(rel)
+    {
+        resolver.warn(note);
+    }
+    Ok(Some(text))
 }
 
-fn chosen_lines(
+fn formatted_range(
     path: &Path,
     text: &str,
     formatted: &str,
-    range: Option<Span>,
+    span: Span,
     printer: &Printer<impl Fn(&str) -> Result<String>>,
-) -> Result<String> {
-    let Some(span) = range else {
-        return Ok(formatted.to_owned());
-    };
+) -> Result<std::result::Result<String, &'static str>> {
     let part = formatted_part(text, formatted, span, printer)?;
-    if crate::tools::keeps_code(path, text, formatted, &part) {
+    Ok(if crate::tools::keeps_code(path, text, formatted, &part) {
         Ok(part)
     } else {
-        Err(Left("needs more than the chosen lines to be formatted".to_owned()).into())
-    }
+        Err("needs more than the chosen lines to be formatted")
+    })
 }
 
 fn settled_text(
     resolver: &Resolver,
+    path: &Path,
     rel: &str,
     text: &str,
     settled: Settled,
-    chosen: impl FnOnce(&str) -> Result<String>,
+    range: Option<(Span, &Printer<impl Fn(&str) -> Result<String>>)>,
 ) -> Result<String> {
-    let reason = match settled {
-        Settled::Clean => return Ok(text.to_owned()),
+    Ok(match settled {
+        Settled::Clean => text.to_owned(),
         Settled::Becomes {
             text: formatted, ..
-        } => match chosen(&formatted) {
-            Ok(part) => return Ok(part),
-            Err(error) => error.downcast::<Left>()?.0,
+        } => match range {
+            Some((span, printer)) => formatted_range(path, text, &formatted, span, printer)?
+                .unwrap_or_else(|reason| {
+                    resolver.leave(rel, reason);
+                    text.to_owned()
+                }),
+            None => formatted,
         },
         Settled::Never => {
             resolver.warn(stable::unsettled(rel));
-            return Ok(text.to_owned());
+            text.to_owned()
         }
-        Settled::Left(reason) => reason,
-    };
-    resolver.leave(rel, &reason);
-    Ok(text.to_owned())
+        Settled::Left(reason) => {
+            resolver.leave(rel, &reason);
+            text.to_owned()
+        }
+    })
 }
 
 fn settle_external(
@@ -1378,14 +1402,13 @@ fn finish(
         Settled::Left(reason) => return kept(rel, reason, mode),
         Settled::Becomes { text, .. } => text,
     };
-    let formatted = match chosen_lines(path, text, formatted, mode.range, printer) {
-        Ok(formatted) => formatted,
-        Err(error) => {
-            return match error.downcast::<Left>() {
-                Ok(Left(reason)) => kept(rel, &reason, mode),
-                Err(error) => FileOutcome::external_error(rel, &error),
-            };
-        }
+    let formatted = match mode.range {
+        None => formatted.to_owned(),
+        Some(span) => match formatted_range(path, text, formatted, span, printer) {
+            Ok(Ok(formatted)) => formatted,
+            Ok(Err(reason)) => return kept(rel, reason, mode),
+            Err(error) => return FileOutcome::external_error(rel, &error),
+        },
     };
     if formatted == text {
         FileOutcome::Clean

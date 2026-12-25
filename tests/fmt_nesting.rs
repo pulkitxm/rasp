@@ -174,16 +174,6 @@ fn generate(count: usize, line: impl Fn(usize) -> String) -> String {
     })
 }
 
-fn assert_next_check_passes(root: &Path) {
-    let left = rasp(root, &["fmt", "--check", "quotes.mdx"]);
-    let text = printed(&left);
-    assert_eq!(left.status.code(), Some(2), "{text}");
-    assert!(text.contains("it is nested too deeply"), "{text}");
-    std::fs::remove_file(root.join("quotes.mdx")).unwrap();
-    let again = rasp(root, &["fmt", "--check", "."]);
-    assert!(again.status.success(), "{}", printed(&again));
-}
-
 #[test]
 fn every_language_formats_1000_levels_and_rejects_1001() {
     let files = nested(1000);
@@ -191,7 +181,8 @@ fn every_language_formats_1000_levels_and_rejects_1001() {
     let output = rasp(&root, &["fmt", "."]);
     assert!(output.status.success(), "{}", printed(&output));
     assert_same_content(&root, &files);
-    assert_next_check_passes(&root);
+    let again = rasp(&root, &["fmt", "--check", "."]);
+    assert!(again.status.success(), "{}", printed(&again));
 
     let files = nested(1001);
     let (_dir, root) = project(&files);
@@ -216,7 +207,12 @@ fn formatted_files_above_500_levels_pass_the_next_check_at_any_tab_width() {
         let output = rasp(&root, &["fmt", "."]);
         assert!(output.status.success(), "{}", printed(&output));
         assert_same_content(&root, &files);
-        assert_next_check_passes(&root);
+        let again = rasp(&root, &["fmt", "--check", "."]);
+        assert!(
+            again.status.success(),
+            "tabWidth {tab_width}: {}",
+            printed(&again)
+        );
     }
 }
 

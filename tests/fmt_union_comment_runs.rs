@@ -40,10 +40,38 @@ type M = X & (/* a */
  /*
   * d
   */ A | B);
+type N = X | (
+ /*
+  * d
+  */ A | B);
+type P = X | (// c
+ /* d */ A | B);
+type Q = X |
+ // c
+ (/* d */
+ A | B);
+type R = X | (
+ /* c */ /* d */ A | B);
 type O = X & (
  /** @see
   * d
   */ /* e */ A | B);
+type S = (
+ /* c */ A | B) | X;
+type T = (/* c */
+ A | B) | X;
+type U = /* c */ (
+ /* d */ A | B) | X;
+type V =
+ | A
+ // c
+ | /* d */
+ B;
+type W =
+ | A
+ // c
+ | (/* d */
+ B);
 ";
 
 #[test]
@@ -52,24 +80,49 @@ fn a_run_of_comments_before_a_union_stays_together() {
 }
 
 #[test]
-fn a_block_comment_in_the_parentheses_of_a_later_member_stays_there() {
+fn a_comment_of_several_lines_goes_before_the_bar_of_a_later_member() {
+    assert_matches_prettier("input.ts", "type T = X |\n /*\n  * d\n  */ A;\n");
+}
+
+#[test]
+fn comments_at_the_end_of_a_parenthesized_member_in_an_extends_clause_are_kept() {
     assert_formats_to(
         "input.ts",
-        "type T = X | (// c\n /* d */ A | B);\n",
-        "type T =\n  | X // c\n  | (/* d */ A | B);\n",
+        "type C = X extends (\n  | A\n  | (\n      | B\n      | C // one\n      // two\n    )\n) ? Y : Z;\n",
+        "type C = X extends\n  | A\n  | (\n      | B\n      | C // one\n    )\n  ? // two\n    Y\n  : Z;\n",
+    );
+    assert_formats_to(
+        "input.ts",
+        "type C = X extends (T | (A | B /* a */\n/* b */)) ? Y : Z;\n",
+        "type C = X extends T | (A | B) /* a */ ? /* b */ Y : Z;\n",
     );
 }
 
 #[test]
-fn a_comment_of_several_lines_stays_behind_the_bar_of_a_later_member() {
+fn comments_on_their_own_line_in_a_nested_member_stay_in_the_parentheses() {
     assert_formats_to(
         "input.ts",
-        "type T = X | (\n /*\n  * d\n  */ A | B);\n",
-        "type T =\n  | X\n  | /*\n     * d\n     */ (A | B);\n",
+        "type T = (A | (B | C /* a */\n/* b */) /* c */)[];\n",
+        "type T = (\n  A | (B | C) /* a */\n  /* b */ /* c */\n)[];\n",
     );
     assert_formats_to(
         "input.ts",
-        "type T = X |\n /*\n  * d\n  */ A;\n",
-        "type T =\n  | X\n  | /*\n     * d\n     */ A;\n",
+        "type T = (A | (B | (C | D\n/* b */)\n/* c */)\n/* d */)[\"x\"];\n",
+        "type T = (\n  A | (B | (C | D))\n  /* b */\n  /* c */\n  /* d */\n)[\"x\"];\n",
     );
+}
+
+#[test]
+fn a_comment_beside_the_parentheses_of_a_union_goes_inside() {
+    for source in [
+        "type T = (A | B) /* c */ [];\n",
+        "type T = (A | B) /* c */ [\"a\"];\n",
+        "type T = [(A | B) /* c */ ?];\n",
+        "type T = keyof /* c */ (A | B);\n",
+        "type T = keyof // c\n (A | B);\n",
+        "type T = ( // @ts-ignore\n((number | string)))[\"toString\"];\n",
+        "let x: readonly ( // c\n A | null ) [];\n",
+    ] {
+        assert_matches_prettier("input.ts", source);
+    }
 }

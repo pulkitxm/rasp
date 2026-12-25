@@ -8,7 +8,10 @@ use crate::{
     formatter::{
         JsFormatter,
         prelude::*,
-        trivia::{FormatLeadingComments, FormatTrailingComments, format_trailing_comments},
+        trivia::{
+            FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments,
+            format_trailing_comments,
+        },
     },
     options::{FormatTrailingCommas, TrailingSeparator},
     utils::{
@@ -76,14 +79,27 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
                 if function.this_param.is_none()
                     && function.return_type.is_none()
                     && function.body.as_ref().is_some_and(|body| {
-                        !f.comments().has_comment_in_range(self.span.start, body.span.start)
+                        // It stays in front of another one there
+                        matches!(function.parent(), AstNodes::MethodDefinition(_))
+                            || !f.comments().has_comment_in_range(self.span.start, body.span.start)
                     }));
             let kept_len = comments
                 .iter()
                 .take_while(|comment| !leads_body || !comment.preceded_by_newline())
                 .count();
             let kept = &comments[..kept_len];
-            if !kept.is_empty() {
+            // Behind the return type they would go behind a comment there too
+            let leads_return_type = !self.has_parameter()
+                && kept.iter().all(Comment::is_block)
+                && matches!(self.parent(), AstNodes::Function(function)
+                if function.return_type.is_some()
+                    && function.body.is_some()
+                    && matches!(function.parent(), AstNodes::MethodDefinition(_)));
+            if leads_return_type {
+                for comment in kept {
+                    write!(f, [space(), FormatCommentBeforeContent::new(comment)]);
+                }
+            } else if !kept.is_empty() {
                 write!(f, [space(), FormatTrailingComments::Comments(kept)]);
             }
             // The line break inside such a comment must not break the parentheses behind it

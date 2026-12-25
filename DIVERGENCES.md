@@ -1461,6 +1461,7 @@ Prettier 3.10.3 removes a comma at the end of a value. rasp keeps it where the r
 
 - A custom property can hold the first part of a list, comma included. Without the comma, the values that `var()` joins are no longer a list.
 - In SCSS, `$list: a,` is a list of one item, and `append()` joins the next item with a comma only then.
+- In SCSS, `@each $item in $list, {` runs once, with the whole list as the item. Without the comma it runs once per item. `@if $flag, {` always holds, because a list with an item is never false, and `@while` and `@return` read the comma the same way.
 - In a CSS or Less property, the browser rejects a declaration such as `font-family: Inter,` as a whole. Without the comma it would start to apply.
 
 In an SCSS property, in an SCSS variable with two or more items and in a Less variable the comma changes nothing, so rasp removes it too.
@@ -1862,7 +1863,7 @@ rasp prints the source. This holds for `markdown` without a value and with the v
 
 ## MDX: a file is never formatted into something MDX reads differently
 
-prettier 3.10.3 reads `.mdx` with an MDX 1 parser, where a blank line ends a JSX block and single-line and multi-line components mean the same. MDX 2 and 3 read both differently, so prettier's output can change the page or stop it from compiling. rasp prints what prettier prints, then reads the source and the result as MDX 3. When they differ, the JSX blocks, imports and exports that cause it stay as written. When that is not enough, the whole file stays as it was, with a note such as `warning: page.mdx was left unformatted: formatting it would change what MDX reads`, and the exit code does not change.
+prettier 3.10.3 reads `.mdx` with an MDX 1 parser, where a blank line ends a JSX block and single-line and multi-line components mean the same. MDX 2 and 3 read both differently, so prettier's output can change the page or stop it from compiling. rasp prints what prettier prints, then reads the source and the result as MDX 3. When they differ, the JSX blocks, imports and exports that cause it stay as written. When that is not enough, the whole file stays as it was: `rasp fmt` names it, such as `page.mdx cannot be formatted safely (formatting it would change what MDX reads), so it was left unformatted`, and `rasp fmt --check` reports it as not checked and fails; list it in `.prettierignore` to skip it.
 
 Text on the same line as its component gets no paragraph, text on its own line gets one. The source:
 
@@ -1938,6 +1939,8 @@ rasp also differs from prettier in these cases:
 - A `{/* comment */}` over several lines is kept as written. prettier reads it as text, so `*/` becomes `_/` or `\*/` and the file no longer compiles.
 - Backslashes in the label of a link definition are printed as written. prettier adds another one on every run.
 - A list stays as tight or as loose as MDX 2 and 3 read it, as in a Markdown file. prettier drops a blank line between two items when it holds spaces, and adds one between all items when only a nested item has one, which removes or adds the `<p>` in every item.
+- A paragraph with a `:::note` line, or one that starts with `[!NOTE]`, keeps its line breaks at any `proseWrap`, because Docusaurus and GitHub read the marker only on a line of its own. With `proseWrap` set to `always` or `never` prettier joins the lines, and the page shows the marker as text. When formatting would move a `:::note` line into the list or quote above it, take a `:::` out of the block that it closes, or turn it into a heading, or join a numbered list inside an admonition with one below it, the file is left as it was.
+- The braces behind a directive such as `:name[label]{id="a"}` hold attributes and stay as written. prettier formats them as code beside a JSX element, and prints `{(id = "a")}`.
 - The printed file is the one a second run leaves alone. prettier needs several runs for some files.
 - A file that MDX 3 cannot read, such as one with an unclosed component, is left as it was. The warning names the line, also when formatting would not have changed the file.
 
@@ -2145,6 +2148,26 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
+## Python: a file that ruff could not read again stays as written
+
+Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file as it is and names the star. A code block in Markdown still gets the layout of ruff.
+
+With the source:
+
+```text
+def describe():
+    return *"a text that is much too long to fit on a line of eighty-eight characters, whatever comes"
+```
+
+ruff prints the following, which `ruff format --no-cache` does not read any more, and rasp keeps the source:
+
+```text
+def describe():
+    return (
+        *"a text that is much too long to fit on a line of eighty-eight characters, whatever comes"
+    )
+```
+
 ## Python: no dependency findings when the dependencies are dynamic
 
 `dynamic = ["dependencies"]` leaves the list to the build backend, for example
@@ -2208,6 +2231,10 @@ rasp applies only the fixes on a tested list, so a fix of a new or rarely used r
 ## CSS and Less: a value with a plus sign stays a value of its own
 
 In CSS and Less, Prettier 3.10.3 prints a space after the sign of a percentage that follows another value: `background-position: left +50%` becomes `left + 50%`, which is not valid CSS. rasp keeps the source. In SCSS the sign is an addition, and rasp prints `$a + 50%` like Prettier.
+
+## CSS: a dot with a minus behind it stays in a number
+
+No CSS value holds `.-` outside a string, a `url()` or a comment. For `calc(1.-2px + 3px)`, Prettier 3.10.3 prints `calc(1-2px + 3px)`. rasp keeps such a word as written and does not break a list for it. In SCSS it prints the value like Prettier, and in Less it reports a syntax error.
 
 ## Svelte: a comment after an expression is kept
 
@@ -2909,65 +2936,35 @@ type A = ((B | C) /* one
 
 Prettier 3.10.3 prints `B | C` on one line. rasp breaks the union, one member to a line. Both keep the comment behind `C`.
 
-## TypeScript: a block comment on one line inside the parentheses of a later union member stays there
+## TypeScript: a comment of several lines stays in front of the `.`
 
 With the source:
 
 ```text
-type T = X | (// c
- /* d */ A | B);
+type T = A // b
+ /* c
+ */ .B extends C ? 1 : 2;
 ```
 
-Prettier 3.10.3 moves both comments in front of the parentheses:
+Prettier 3.10.3 moves the comment behind the `.` and writes the line comment into it:
+
+```text
+type T = A./* c // b
+ */ B extends C
+  ? 1
+  : 2;
+```
+
+TypeScript ends the name at a `.` before a new line that goes on with a name and a keyword, so this is a syntax error. rasp keeps both comments in front of the `.`, also in an expression such as `a.b as C`:
 
 ```text
 type T =
-  | X // c
-  /* d */
-  | (A | B);
+  A // b
+  /* c
+   */ .B extends C
+    ? 1
+    : 2;
 ```
-
-rasp moves only the line comment, and leaves the other one next to its type:
-
-```text
-type T =
-  | X // c
-  | (/* d */ A | B);
-```
-
-## TypeScript: a lone comment that starts its line before a later union member stays behind the bar
-
-With the source:
-
-```text
-type T = X |
- /*
-  * d
-  */ A;
-```
-
-Prettier 3.10.3 prints the comment on lines of its own above the `|`:
-
-```text
-type T =
-  | X
-  /*
-   * d
-   */
-  | A;
-```
-
-rasp prints it behind the `|`, next to the member it stands in front of:
-
-```text
-type T =
-  | X
-  | /*
-     * d
-     */ A;
-```
-
-When a comment before it ends its line, rasp prints both above the `|`, as Prettier does.
 
 ## TypeScript: a comment inside a negative number type stays there
 
@@ -3032,6 +3029,89 @@ page = (
   </p>
 );
 ```
+
+## TypeScript: a comment before a long union goes behind the first `|` in one run
+
+```text
+type Status = // from the API
+  /* v2 */ (FirstVeryLongTypeName | SecondVeryLongTypeName | ThirdVeryLongTypeName);
+```
+
+Prettier 3.10.3 needs two runs. The first one removes the parentheses and keeps the comment before the `|`, and the second one moves it behind. The same happens without parentheses when the comment stands before the `=`. rasp prints the result of the second run at once:
+
+```ts
+type Status =
+  // from the API
+  | /* v2 */ FirstVeryLongTypeName
+  | SecondVeryLongTypeName
+  | ThirdVeryLongTypeName;
+```
+
+In `A // a` followed by `& // b` and a union in parentheses, Prettier prints `// b` at the start of the line in its first run and indents it in the second. rasp indents it at once.
+
+## TypeScript: a comment of several lines at the end of `(X | null)[]` stays in the parentheses
+
+```ts
+type Rows = (
+  | Row
+  | null /* missing
+  rows */
+)[];
+```
+
+This holds for a comment that starts on the line of the last member. Prettier 3.10.3 moves it behind the `)`. The `[]` then stands on a new line, and TypeScript ends the type before it: the second run of Prettier prints `type Rows = Row | null;` and `[];`. rasp keeps the comment inside and puts every member on its own line, also before `["a"]` and before the `?` of a tuple element.
+
+## TypeScript: a comment of several lines between a type and its `[` goes into the brackets
+
+```ts
+type Name = Row[/* the
+  key */ "name"];
+```
+
+For the same comment between `Row` and the `[`, inside parentheses, Prettier 3.10.3 puts the `[` behind the last line of the comment. TypeScript ends the type before it: the second run of Prettier prints `type Name = Row;` and `["name"];`. rasp moves the comment behind the `[`. Before `extends` it goes behind the keyword. When a `prettier-ignore` comment also stands before the `[` or the `extends`, rasp keeps the whole type as written, and before `extends` the whole conditional type with both branches.
+
+## TypeScript: several `//` comments behind `extends`, `is` or `[` stay in order
+
+```ts
+type Last<T> = T extends
+  // the first line
+  // the second line
+  (infer U)[]
+  ? U
+  : never;
+```
+
+Prettier 3.10.3 needs two runs and then prints one comment, `// the second line // the first line`. rasp keeps the comments and indents the type below them.
+
+## TypeScript: `// @ts-ignore` stays above the member or the type it is for
+
+```ts
+client
+  // @ts-ignore
+  .internal.reset();
+```
+
+TypeScript applies `// @ts-ignore` and `// @ts-expect-error` to the line below. After two runs Prettier 3.10.3 prints `client.internal // @ts-ignore` and then `.reset();`, so the error in `.internal` comes back. rasp keeps the comment above its member, and above the type in `Row[...]` and behind `extends` and `is`.
+
+## CSS, SCSS and Less: a comment before the first path of an @import breaks the line
+
+```scss
+@import /* the
+  base */
+  "base";
+```
+
+When the comment spans several lines, Prettier 3.10.3 prints the paths on the line where the comment ends. rasp starts a new line behind the comment. In a list with a `url()`, a media query or an interpolated path it also puts every path on its own line and indents the first one by one more step. It does the same after a `//` comment when a media query follows the first path.
+
+After a `//` comment Prettier keeps a media query on the line of its path and puts every path of a list on its own line. rasp starts a new line before the media query of a single path, and keeps `url(a.css), url(b.css)` on one line. A list of plain paths prints the same in both.
+
+## TypeScript: a comment between the name of a class or interface and its type parameters goes behind the `<`
+
+```ts
+class Table</* the row */ Row> {}
+```
+
+For `class Table /* the row */ <Row> {}` Prettier 3.10.3 prints `class Table/* the row */ <Row> {}`. The same goes for an interface.
 
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 

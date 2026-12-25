@@ -1,3 +1,5 @@
+mod admonitions;
+
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -9,11 +11,12 @@ use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
 use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
-use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced, module_end};
+use oxc_formatter_markdown::mdx::{Marker, Markup, Script, is_balanced, marker, module_end};
 
-use super::Left;
+use super::as_written;
 use super::oxc::Language;
 use super::same_js::{self, Code};
+use admonitions::{Admonitions, Line, width_from};
 
 const PASSES: usize = 4;
 
@@ -22,7 +25,7 @@ pub(crate) fn format(
     pass: &dyn Fn(&str, Markup) -> Result<String>,
     format_code: FormatCode<'_>,
 ) -> Result<String> {
-    let expected = read(text).map_err(|error| kept(unreadable(&error)))?;
+    let expected = read(text).map_err(|error| as_written(&unreadable(&error)))?;
     let attempt = |markup| settled(text, &expected, &|text| pass(text, markup), format_code);
     for markup in [Markup::Formatted, Markup::Checked] {
         match attempt(markup) {
@@ -52,17 +55,18 @@ fn settled(
         let again = pass(&formatted)?;
         if again == formatted {
             if readable(text) != readable(&formatted) {
-                reads_the_same(expected, &formatted, format_code).map_err(kept)?;
+                reads_the_same(expected, &formatted, format_code)
+                    .map_err(|reason| as_written(&reason))?;
             }
             return Ok(formatted);
         }
         formatted = again;
     }
-    Err(kept("formatting it again keeps changing it"))
+    Err(as_written("formatting it again keeps changing it"))
 }
 
 pub(crate) fn check(before: &str, after: &str, format_code: FormatCode<'_>) -> Result<()> {
-    same_meaning(before, after, format_code).map_err(kept)
+    same_meaning(before, after, format_code).map_err(|reason| as_written(&reason))
 }
 
 pub(crate) fn has_pragma(text: &str) -> bool {
@@ -82,10 +86,6 @@ pub(crate) fn has_pragma(text: &str) -> bool {
             .lines()
             .any(|line| matches!(line.trim(), "@format" | "@prettier"))
     })
-}
-
-pub(crate) fn kept(reason: impl std::fmt::Display) -> anyhow::Error {
-    Left(format!("is not safe to format: {reason}")).into()
 }
 
 type FormatCode<'f> = &'f dyn Fn(Language, &str) -> Option<String>;
@@ -323,6 +323,13 @@ fn readable(source: &str) -> String {
     out + rest
 }
 
+fn heading_id(line: &str) -> Option<usize> {
+    let hashes = line.bytes().take_while(|byte| *byte == b'#').count();
+    let at = line.find("{#")?;
+    let is_escaped = line.get(..at)?.ends_with('\\');
+    ((1..=6).contains(&hashes) && !is_escaped).then_some(at)
+}
+
 fn whole_ampersands(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     for (index, c) in source.char_indices() {
@@ -354,7 +361,7 @@ fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<
     let body = outline.front_matter(source)?;
     outline.blank_lines = body.lines().map(is_blank_line).collect();
     let marks = Marks::unused_in(source);
-    let body = marks.map_or_else(|| body.clone(), |marks| marks.put(&body));
+    let body = marks.map_or_else(|| Ok(body.clone()), |marks| marks.put(&body))?;
     let [modules, expressions, reader] = [(); 3].map(|()| Reader {
         braces,
         left: Rc::clone(left),
@@ -396,6 +403,8 @@ struct Marks {
     blank_line: char,
     open: char,
     close: char,
+    marker: char,
+    outside: char,
 }
 
 impl Marks {
@@ -405,11 +414,13 @@ impl Marks {
             blank_line: unused.next()?,
             open: unused.next()?,
             close: unused.next()?,
+            marker: unused.next()?,
+            outside: unused.next()?,
         })
     }
 
-    fn put(self, body: &str) -> String {
-        let mut body = marked_blank_lines(body, self.blank_line);
+    fn put(self, body: &str) -> Result<String, String> {
+        let mut body = self.prepared(body)?;
         for quote in ['"', '\'', '`'] {
             for (brace, mark) in [('{', self.open), ('}', self.close)] {
                 body = body.replace(
@@ -418,63 +429,90 @@ impl Marks {
                 );
             }
         }
-        body
+        Ok(body)
+    }
+
+    fn attributes(self, text: &str) -> String {
+        let end = text.trim_end();
+        let start = end.find("]{").map(|at| at + 1).or_else(|| end.find('{'));
+        let attributes = start.and_then(|at| text.split_at_checked(at));
+        match attributes {
+            Some((before, attributes))
+                if end.ends_with('}')
+                    && before.ends_with(|c: char| c == ']' || c.is_alphanumeric()) =>
+            {
+                let attributes = attributes
+                    .replace('{', &self.open.to_string())
+                    .replace('}', &self.close.to_string());
+                format!("{before}{attributes}")
+            }
+            _ => text.to_owned(),
+        }
+    }
+
+    fn prepared(self, body: &str) -> Result<String, String> {
+        let mut out = String::with_capacity(body.len());
+        let mut admonitions = Admonitions::default();
+        let mut starts = true;
+        let mut rest = body;
+        while !rest.is_empty() {
+            if starts
+                && !admonitions.is_in_code()
+                && (rest.starts_with("import ") || rest.starts_with("export "))
+                && let Some(end) = module_end(rest)
+                && let Some((code, after)) = rest.split_at_checked(end)
+            {
+                for (index, line) in code.split('\n').enumerate() {
+                    if index > 0 {
+                        out.push('\n');
+                    }
+                    out.push_str(line);
+                    if line.trim().is_empty() {
+                        out.push(self.blank_line);
+                    }
+                }
+                rest = after;
+                starts = false;
+                continue;
+            }
+            let (line, after) = rest.split_at(rest.find('\n').map_or(rest.len(), |at| at + 1));
+            starts = line.trim().is_empty();
+            match admonitions.read(line)? {
+                Line::Marker { before, text } => {
+                    out.extend([&before, "###### "]);
+                    out.push(self.marker);
+                    out.push_str(&self.attributes(text));
+                }
+                Line::Outside => {
+                    let text = line.trim_end();
+                    out.push_str(text);
+                    out.push(self.outside);
+                    out.push_str(line.strip_prefix(text).unwrap_or_default());
+                }
+                Line::Code => out.push_str(line),
+                Line::Plain => match heading_id(line).and_then(|at| line.split_at_checked(at)) {
+                    Some((before, id)) => out.extend([before, "\\", id]),
+                    None => out.push_str(line),
+                },
+            }
+            rest = after;
+        }
+        Ok(out)
     }
 }
 
 fn unmarked(text: &str, marks: Option<Marks>) -> Cow<'_, str> {
     match marks {
-        Some(marks) if text.contains([marks.blank_line, marks.open, marks.close]) => Cow::Owned(
-            text.replace(marks.blank_line, "")
-                .replace(marks.open, "{")
-                .replace(marks.close, "}"),
-        ),
+        Some(marks) if text.contains([marks.blank_line, marks.open, marks.close, marks.marker]) => {
+            Cow::Owned(
+                text.replace(&format!("###### {}", marks.marker), "")
+                    .replace([marks.blank_line, marks.marker], "")
+                    .replace(marks.open, "{")
+                    .replace(marks.close, "}"),
+            )
+        }
         _ => Cow::Borrowed(text),
     }
-}
-
-fn marked_blank_lines(body: &str, mark: char) -> String {
-    let mut out = String::with_capacity(body.len());
-    let mut fence: Option<&str> = None;
-    let mut starts = true;
-    let mut rest = body;
-    while !rest.is_empty() {
-        if starts
-            && fence.is_none()
-            && (rest.starts_with("import ") || rest.starts_with("export "))
-            && let Some(end) = module_end(rest)
-            && let Some((code, after)) = rest.split_at_checked(end)
-        {
-            for (index, line) in code.split('\n').enumerate() {
-                if index > 0 {
-                    out.push('\n');
-                }
-                out.push_str(line);
-                if line.trim().is_empty() {
-                    out.push(mark);
-                }
-            }
-            rest = after;
-            starts = false;
-            continue;
-        }
-        let (line, after) = rest.split_at(rest.find('\n').map_or(rest.len(), |at| at + 1));
-        let text = line.trim_start_matches([' ', '\t', '>']).trim_end();
-        let run = text
-            .chars()
-            .take_while(|c| matches!(c, '`' | '~') && text.starts_with(*c))
-            .count();
-        let (marker, info) = text.split_at(run);
-        match fence {
-            Some(open) if info.is_empty() && marker.starts_with(open) => fence = None,
-            None if run >= 3 => fence = Some(marker),
-            _ => {}
-        }
-        starts = line.trim().is_empty();
-        out.push_str(line);
-        rest = after;
-    }
-    out
 }
 
 fn place(error: &Message) -> String {
@@ -541,12 +579,13 @@ enum Attribute {
 #[derive(Default)]
 struct Outline {
     items: Vec<Item>,
-    space: bool,
+    space: Option<char>,
     inline: bool,
     keeps_lines: bool,
     blank_lines: Vec<bool>,
     source: String,
     quotes: usize,
+    keeps_breaks: bool,
 }
 
 enum Nested {
@@ -768,8 +807,10 @@ impl Outline {
     }
 
     fn flush(&mut self) {
-        if std::mem::take(&mut self.space) && self.inline {
-            self.text(' ');
+        if let Some(space) = self.space.take()
+            && self.inline
+        {
+            self.text(space);
         }
         self.inline = true;
     }
@@ -784,12 +825,12 @@ impl Outline {
 
     fn explicit_space(&mut self) {
         self.inline = true;
-        self.space = true;
+        self.space = Some(' ');
         self.flush();
     }
 
     const fn edge(&mut self) {
-        self.space = false;
+        self.space = None;
         self.inline = false;
     }
 
@@ -813,7 +854,10 @@ impl Outline {
         }
         for c in value.chars() {
             if c.is_ascii_whitespace() {
-                self.space = true;
+                if c == '\n' && self.keeps_breaks {
+                    self.space = Some(c);
+                }
+                let _ = self.space.get_or_insert(' ');
                 continue;
             }
             self.flush();
@@ -823,11 +867,18 @@ impl Outline {
 
     fn children(&mut self, node: &Node) {
         let mut below_table = false;
+        let mut above = None;
         for child in node.children().into_iter().flatten() {
+            if above.is_some_and(|above| self.ends_no_paragraph(above, child)) {
+                self.items
+                    .push(Item::Leaf("a line of the paragraph".to_owned()));
+            }
+            above = Some(child);
             if below_table && matches!(child, Node::Paragraph(_)) && !self.follows_blank_line(child)
             {
+                let rows = self.text_of(child).map_or(0, |text| text.lines().count());
                 self.items
-                    .push(Item::Leaf("a line of the table".to_owned()));
+                    .push(Item::Leaf(format!("{rows} rows of the table")));
             }
             below_table = matches!(child, Node::Table(_));
             self.node(child);
@@ -841,6 +892,31 @@ impl Outline {
                 .and_then(|position| self.source.get(..position.start.offset))
                 .and_then(|before| before.rsplit('\n').next())
                 .is_some_and(|line| line.matches('>').count() < self.quotes)
+    }
+
+    fn is_of_a_directive(&self, node: &Node) -> bool {
+        let before = node
+            .position()
+            .and_then(|position| self.source.get(..position.start.offset))
+            .unwrap_or_default();
+        let line = before.rsplit('\n').next().unwrap_or_default();
+        let named = line
+            .strip_suffix(']')
+            .and_then(|labelled| {
+                let mut depth = 1_usize;
+                let (start, _) = labelled.rmatch_indices(['[', ']']).find(|(_, bracket)| {
+                    depth = if *bracket == "[" {
+                        depth - 1
+                    } else {
+                        depth + 1
+                    };
+                    depth == 0
+                })?;
+                labelled.get(..start)
+            })
+            .unwrap_or(line);
+        let head = named.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_'));
+        head.len() < named.len() && head.ends_with(':')
     }
 
     fn template_tabs(&self, node: &Node) -> Option<Item> {
@@ -871,10 +947,60 @@ impl Outline {
         self.items.push(Item::Close);
     }
 
+    fn text_of(&self, node: &Node) -> Option<&str> {
+        let position = node.position()?;
+        self.source.get(position.start.offset..position.end.offset)
+    }
+
+    fn ends_no_paragraph(&self, above: &Node, node: &Node) -> bool {
+        let Node::List(list) = node else {
+            return false;
+        };
+        let first = self
+            .text_of(node)
+            .and_then(|text| text.trim_start().lines().next());
+        let is_empty = first.is_none_or(|line| !line.trim_end().contains([' ', '\t']));
+        let is_text = match above {
+            Node::Paragraph(_) => is_empty || list.start.is_some_and(|start| start != 1),
+            Node::List(_) => is_empty,
+            _ => false,
+        };
+        is_text && !self.follows_blank_line(node)
+    }
+
+    fn loses_a_tab(&self, fence: &Node, code: &str) -> bool {
+        let text = self.text_of(fence).unwrap_or_default();
+        if self.quotes > 0 || !text.contains('\t') {
+            return false;
+        }
+        let before = fence
+            .position()
+            .and_then(|position| self.source.get(..position.start.offset))
+            .and_then(|before| before.rsplit('\n').next())
+            .unwrap_or_default();
+        let column = width_from(0, before);
+        let indent = |line: &str, start| {
+            let blank = line.len() - line.trim_start_matches([' ', '\t']).len();
+            width_from(start, line.get(..blank).unwrap_or_default())
+        };
+        text.lines().skip(1).zip(code.lines()).any(|(line, read)| {
+            !line.trim().is_empty() && indent(line, 0).max(column) != indent(read, column)
+        })
+    }
+
+    fn is_alert(&self, node: &Node) -> bool {
+        matches!(node, Node::Paragraph(_))
+            && self
+                .text_of(node)
+                .and_then(|text| marker(text.lines().next()?, true))
+                .is_some_and(|(marker, _)| marker == Marker::Alert)
+    }
+
     fn node(&mut self, node: &Node) {
         let block = is_block(node);
         if block {
             self.edge();
+            self.keeps_breaks = self.is_alert(node);
             if self.is_outside_quote(node) {
                 self.items
                     .push(Item::Leaf("outside of the quote".to_owned()));
@@ -901,9 +1027,18 @@ impl Outline {
             }
             Node::ThematicBreak(_) => self.leaf("rule".to_owned()),
             Node::InlineCode(inline) => {
-                self.leaf(format!("code {}", inline.value.replace('\n', " ")));
+                let value = if self.keeps_breaks {
+                    inline.value.clone()
+                } else {
+                    inline.value.replace('\n', " ")
+                };
+                self.leaf(format!("code {value}"));
             }
             Node::Code(fence) => {
+                if self.loses_a_tab(node, &fence.value) {
+                    self.items
+                        .push(Item::Leaf("a part of a tab in code".to_owned()));
+                }
                 self.fence(fence.lang.as_deref(), fence.meta.as_deref(), &fence.value);
             }
             Node::MdxjsEsm(module) => {
@@ -917,7 +1052,9 @@ impl Outline {
             Node::MdxFlowExpression(markdown::mdast::MdxFlowExpression { value, .. })
             | Node::MdxTextExpression(markdown::mdast::MdxTextExpression { value, .. }) => {
                 if is_space(value) {
-                    self.space = true;
+                    let _ = self.space.get_or_insert(' ');
+                } else if !value.contains('\n') && self.is_of_a_directive(node) {
+                    self.leaf(format!("attributes {value}"));
                 } else {
                     self.flush();
                     self.items.extend(self.template_tabs(node));
