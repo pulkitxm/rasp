@@ -840,14 +840,16 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
             "note: no task can go into the ci pipeline on this machine"
         )?;
     }
-    let verb = if dry_run { "would import" } else { "imported" };
-    writeln!(
-        out,
-        "{verb} {} from {} into {}",
-        plural(found.jobs.len(), "task"),
-        found.files.join(", "),
-        change.shown()
-    )?;
+    let tasks = plural(found.jobs.len(), "task");
+    let files = found.files.join(", ");
+    let file = change.shown();
+    if change.is_empty() {
+        writeln!(out, "{file} already has {tasks} from {files}")?;
+    } else if dry_run {
+        writeln!(out, "would import {tasks} from {files} into {file}")?;
+    } else {
+        writeln!(out, "imported {tasks} from {files} into {file}")?;
+    }
     for name in &imported.pipeline {
         writeln!(out, "  {name}")?;
     }
@@ -864,7 +866,9 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     writeln!(
         out,
         "{}",
-        if dry_run {
+        if change.is_empty() {
+            "nothing changed"
+        } else if dry_run {
             "nothing was written; run it again without --dry-run"
         } else {
             "next: read the tasks, then run `rasp ci`"
@@ -872,8 +876,12 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     )?;
     crate::footer::say(format!(
         "{} {}",
-        if dry_run { "Read" } else { "Imported" },
-        plural(found.jobs.len(), "task")
+        if dry_run || change.is_empty() {
+            "Read"
+        } else {
+            "Imported"
+        },
+        tasks
     ));
     Ok(ExitCode::SUCCESS)
 }

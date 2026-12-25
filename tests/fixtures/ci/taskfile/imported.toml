@@ -7,6 +7,7 @@ run = "task lint"
 
 [tasks.test]
 source = "Taskfile.yml#test"
+deps = ["build"]
 env = { CI = "true" }
 shell = "bash"
 run = "task test"

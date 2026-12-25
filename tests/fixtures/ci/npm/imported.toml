@@ -32,7 +32,7 @@ run = "pnpm run typecheck"
 
 [tasks.test-unit]
 source = "package.json#test:unit"
-deps = ["pnpm-install"]
+deps = ["pnpm-install", "build"]
 cache = true
 env = { CI = "true" }
 shell = "bash"
@@ -40,7 +40,7 @@ run = "pnpm run test:unit"
 
 [tasks.test-types]
 source = "package.json#test:types"
-deps = ["pnpm-install", "test-unit"]
+deps = ["pnpm-install", "test-unit", "build"]
 cache = true
 env = { CI = "true" }
 shell = "bash"

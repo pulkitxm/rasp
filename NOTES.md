@@ -55,3 +55,5 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - A task that leaves a process in the background is not cached: its outputs may not be complete. Seen only when that process still holds the output of the task; one that sends its output elsewhere is not noticed.
 - `--affected` looks up the pass of the whole project, but stores its own. A failure drops both.
 - Each PowerShell step runs in its own child process, as on a hosted runner.
+- With Makefile, justfile, Taskfile or package.json targets and no `ci` target, a test waits for `build`: tests often read what the build writes, and git ignores that folder, so an old one would pass broken code.
+- A `configure` that Autoconf generated is taken without following it. `make` without a Makefile is taken when a configure script or its templates are there, and left out together with a configure script that is refused.

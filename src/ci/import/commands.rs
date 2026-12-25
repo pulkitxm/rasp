@@ -133,7 +133,10 @@ pub(super) fn only_prepares(script: &str) -> bool {
             || installs
             || matches!(
                 name,
-                "" | "autoreconf"
+                "" | "autogen.sh"
+                    | "autoreconf"
+                    | "bootstrap"
+                    | "bootstrap.sh"
                     | "cd"
                     | "config"
                     | "configure"
