@@ -1442,3 +1442,248 @@ fn a_rust_fix_that_cannot_be_written_is_told_beside_a_crate_that_does_not_build(
         clamped
     );
 }
+
+const TWO: &str = "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n";
+
+#[test]
+fn a_rust_fix_keeps_what_another_workspace_compiles_with_a_feature() {
+    let seeds = "use std::collections::HashMap;\n#[cfg(feature = \"fuzzing\")]\npub fn seeds() -> HashMap<u8, u8> {\n    HashMap::new()\n}\n";
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "[features]\nfuzzing = []\n")),
+        ("src/lib.rs", seeds),
+        (
+            "fuzz/Cargo.toml",
+            &package(
+                "fuzz",
+                "[workspace]\n[dependencies]\napp = { path = \"..\", features = [\"fuzzing\"] }\n",
+            ),
+        ),
+        (
+            "fuzz/src/main.rs",
+            "fn main() {\n    println!(\"{:?}\", app::seeds());\n}\n",
+        ),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    assert_eq!(report.code, Some(0), "{:?}", report.failed);
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    assert_eq!(left, seeds);
+}
+
+#[test]
+fn a_rust_fix_that_adds_an_error_to_a_broken_crate_is_taken_back() {
+    let shared = "use std::fmt::Write;\npub fn shared() -> u8 {\n    1\n}\n";
+    let read = "include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../a/src/shared.rs\"));\n";
+    let uses = format!(
+        "{read}fn main() {{\n    let mut s = String::new();\n    _ = write!(s, \"{{}}\", shared());\n    let _: u8 = \"\";\n}}\n"
+    );
+    for workspace in [TWO, ""] {
+        let project = Project::new(&[
+            ("a/Cargo.toml", &package("a", "")),
+            (
+                "a/src/main.rs",
+                "include!(r\"shared.rs\");\nfn main() {\n    println!(\"{}\", shared());\n}\n",
+            ),
+            ("a/src/shared.rs", shared),
+            ("b/Cargo.toml", &package("b", "")),
+            ("b/src/main.rs", &uses),
+        ]);
+        if !workspace.is_empty() {
+            std::fs::write(project.root().join("Cargo.toml"), workspace).unwrap();
+        }
+        let report = project.lint_paths(&["--fix", "."], &[]);
+        assert_eq!(report.code, Some(1), "{:?}", report.failed);
+        let left = std::fs::read_to_string(project.root().join("a/src/shared.rs")).unwrap();
+        assert_eq!(left, shared, "{workspace}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rust_fix_is_taken_back_when_the_test_build_ended_without_an_error_message() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let code = "use std::collections::HashMap;\npub fn f() {}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t() {\n        assert!(HashMap::<u8, u8>::new().is_empty());\n    }\n}\n";
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/lib.rs", code),
+        (
+            "wrap.sh",
+            "#!/bin/sh\ncase \" $* \" in *\" --test \"*) echo 'error: internal compiler error: boom' >&2; exit 1 ;; esac\nexec \"$@\"\n",
+        ),
+    ]);
+    let wrapper = project.root().join("wrap.sh");
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let report = project.lint_paths(&["--fix", "."], &[("RUSTC_WRAPPER", &wrapper)]);
+    assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    assert_eq!(left, code);
+}
+
+#[test]
+fn a_crate_behind_another_version_of_itself_is_not_called_unused() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"util\"]\nexclude = [\"old\"]\n",
+        ),
+        (
+            "util/Cargo.toml",
+            &package(
+                "util",
+                "[lib]\ntest = false\nbench = false\n[dependencies]\nold = { package = \"util\", path = \"../old\" }\n",
+            ),
+        ),
+        ("util/src/lib.rs", ""),
+        (
+            "old/Cargo.toml",
+            "[package]\nname = \"util\"\nversion = \"0.2.0\"\nedition = \"2021\"\n",
+        ),
+        ("old/src/lib.rs", BROKEN),
+    ]);
+    let report = project.lint_paths(&["util"], &[]);
+    assert_eq!(report.unchecked(), ["util"], "{:?}", report.failed);
+    assert_eq!(report.skipped, [format!("util/src/lib.rs: {NOT_REACHED}")]);
+    assert_eq!(report.code, Some(2));
+}
+
+#[test]
+fn what_cargo_never_builds_does_not_fail_beside_a_broken_crate() {
+    let gated = "[dependencies]\nl = { path = \"../l\", optional = true }\n[features]\ndefault = [\"std\"]\nstd = [\"l?/std\"]\n";
+    let named = "[dependencies]\nl = { path = \"../old\", features = [\"std\"] }\n";
+    let bench = "[[bench]]\nname = \"x\"\nbench = false\n";
+    for (rest, skipped) in [
+        (gated, vec![]),
+        (named, vec![]),
+        (
+            bench,
+            vec!["a/benches/x.rs: not compiled by any target of its package here"],
+        ),
+    ] {
+        let mut files = vec![
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"l\", \"z\"]\nexclude = [\"old\"]\n"
+                    .to_owned(),
+            ),
+            ("a/Cargo.toml", package("a", rest)),
+            ("a/src/lib.rs", String::new()),
+            ("l/Cargo.toml", package("l", "[features]\nstd = []\n")),
+            (
+                "l/src/lib.rs",
+                "#[cfg(feature = \"std\")]\npub fn std() {}\n".to_owned(),
+            ),
+            (
+                "old/Cargo.toml",
+                package("l", "[features]\nstd = []\n").replace("0.1.0", "0.2.0"),
+            ),
+            ("old/src/lib.rs", String::new()),
+            ("z/Cargo.toml", package("z", "")),
+            ("z/src/lib.rs", BROKEN.to_owned()),
+        ];
+        if rest == bench {
+            files.push(("a/benches/x.rs", "fn main() {}\n".to_owned()));
+        }
+        let report = Project::of(&files).lint_paths(&["a", "l"], &[]);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        assert_eq!(report.skipped, skipped, "{rest}");
+        assert_eq!(report.code, Some(0), "{rest}");
+    }
+}
+
+#[test]
+fn an_error_in_code_that_git_ignores_is_told() {
+    let build = "fn main() {\n    let to = std::env::var(\"OUT_DIR\").unwrap();\n    std::fs::write(to + \"/gen.rs\", \"#[cfg(test)]\\nmod t { fn x() -> u8 { \\\"\\\" } }\\n\").unwrap();\n}\n";
+    let generated = "include!(concat!(env!(\"OUT_DIR\"), \"/gen.rs\"));\n";
+    let tests = "#[cfg(test)]\nmod t {\n    fn x() -> u8 {\n        \"\"\n    }\n}\n";
+    for (files, named) in [
+        (
+            [
+                ("build.rs", build),
+                ("src/lib.rs", generated),
+                ("target/keep", ""),
+            ],
+            "gen.rs:2: mismatched types",
+        ),
+        (
+            [
+                ("src/lib.rs", "mod gen_code;\n"),
+                ("src/gen_code.rs", tests),
+                ("target/keep", ""),
+            ],
+            "src/gen_code.rs:4: mismatched types",
+        ),
+    ] {
+        let project = Project::new(&files);
+        std::fs::write(project.root().join("Cargo.toml"), package("app", "")).unwrap();
+        std::fs::write(project.root().join(".gitignore"), "target\ngen_code.rs\n").unwrap();
+        let report = project.lint(&[]);
+        assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
+        assert!(report.failed[0].contains(named), "{:?}", report.failed);
+        assert_eq!(report.code, Some(2));
+    }
+}
+
+#[test]
+fn a_test_module_below_a_condition_of_several_lines_is_not_called_checked() {
+    let tests = "#[cfg(all(\r\n    not(feature = \"x\"),\r\n    test\r\n))]\r\nmod tests {\r\n    fn t() -> u8 {\r\n        \"\"\r\n    }\r\n}";
+    let project = Project::new(&[
+        ("Cargo.toml", TWO),
+        (
+            "a/Cargo.toml",
+            &package("a", "[dev-dependencies]\nb = { path = \"../b\" }\n"),
+        ),
+        ("a/src/lib.rs", tests),
+        ("b/Cargo.toml", &package("b", "")),
+        ("b/src/lib.rs", BROKEN),
+    ]);
+    let report = project.lint_paths(&["a"], &[]);
+    assert_eq!(report.unchecked(), ["a"], "{:?}", report.failed);
+    assert_eq!(report.skipped.len(), 1, "{:?}", report.skipped);
+    assert_eq!(report.code, Some(2));
+}
+
+#[test]
+fn only_a_crate_that_is_built_first_is_named_as_the_cause() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"off\", \"other\", \"used\"]\n",
+        ),
+        (
+            "a/Cargo.toml",
+            &package(
+                "a",
+                "[dependencies]\noff = { path = \"../off\", optional = true }\nused = { path = \"../used\" }\n[target.'cfg(any())'.dependencies]\nother = { path = \"../other\" }\n",
+            ),
+        ),
+        ("a/src/lib.rs", ""),
+        ("off/Cargo.toml", &package("off", "")),
+        ("off/src/lib.rs", BROKEN),
+        ("other/Cargo.toml", &package("other", "")),
+        ("other/src/lib.rs", BROKEN),
+        ("used/Cargo.toml", &package("used", "")),
+        ("used/src/lib.rs", BROKEN),
+    ]);
+    let report = project.lint_paths(&["a"], &[]);
+    assert_eq!(report.unchecked(), ["a"], "{:?}", report.failed);
+    let told = "could not compile `used`";
+    assert!(report.failed[0].contains(told), "{:?}", report.failed);
+}
+
+#[test]
+fn an_error_next_to_the_missing_test_harness_is_told() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            &package("app", "[profile.dev]\npanic = \"abort\"\n"),
+        ),
+        (
+            "src/main.rs",
+            "#![no_std]\n#![no_main]\n#[panic_handler]\nfn p(_: &core::panic::PanicInfo) -> ! {\n    loop {}\n}\n#[cfg(test)]\nmod t;\n",
+        ),
+        ("src/t.rs", "use nope::x;\n"),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.rules, ["src/t.rs:1 rustc/E0432"]);
+    assert_eq!(report.code, Some(1), "{:?}", report.failed);
+}

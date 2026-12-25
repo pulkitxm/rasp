@@ -9,13 +9,17 @@ static PART: LazyLock<Regex> = LazyLock::new(part);
 #[expect(clippy::expect_used, reason = "the pattern is a literal")]
 fn part() -> Regex {
     Regex::new(
-        r#"//[^\n]*|\bmod\s+(?:r#)?(\w+)\s*([;{])|#\s*\[[^\]]*\bpath\s*=\s*"([^"]+)"|\binclude!\s*[(\[{]\s*"([^"]+)""#,
+        r#"//[^\n]*|\bmod\s+(?:r#)?(\w+)\s*([;{])|#\s*\[[^\]]*\bpath\s*=\s*"([^"]+)"|\binclude!\s*[(\[{]\s*(?:r#*)?"([^"]+)"|\binclude!\s*[(\[{]\s*concat!\s*[(\[{]\s*env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*,?\s*\)\s*,\s*(?:r#*)?"([^"]+)""#,
     )
     .expect("the pattern is valid")
 }
 
 pub(super) fn may_hold(start: &Path) -> BTreeSet<PathBuf> {
     let mut seen = BTreeSet::new();
+    let package = start
+        .ancestors()
+        .skip(1)
+        .find(|folder| folder.join("Cargo.toml").is_file());
     let mut open = vec![(start.to_path_buf(), true)];
     while let Some((file, owns_folder)) = open.pop() {
         if !file.is_file() {
@@ -39,6 +43,8 @@ pub(super) fn may_hold(start: &Path) -> BTreeSet<PathBuf> {
                 _ = if end == ";" { &mut files } else { &mut inline }.insert(name);
             } else if let Some(path) = get(3).or_else(|| get(4)) {
                 _ = paths.insert(path);
+            } else if let (Some(path), Some(package)) = (get(5), &package) {
+                open.push((package.join(path.trim_start_matches('/')), true));
             }
         }
         let below = folders(&file, owns_folder, &inline);

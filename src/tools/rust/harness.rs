@@ -10,6 +10,7 @@ const THROUGH_TEST: &str = "(which `test` depends on)";
 #[derive(Default)]
 pub(super) struct Lacking {
     targets: HashSet<PathBuf>,
+    without_std: HashSet<PathBuf>,
     excuses_all: bool,
 }
 
@@ -34,14 +35,15 @@ impl Lacking {
             .filter(|line| line.contains("E0463") || line.contains("E0152"))
             .filter_map(|line| serde_json::from_str::<Event>(line).ok())
         {
-            if event
-                .message
-                .as_ref()
-                .is_some_and(needs_what_the_target_lacks)
-            {
-                lacking
-                    .targets
-                    .extend(event.target.map(|target| resolved(&target.src_path)));
+            let (Some(message), Some(target)) = (&event.message, &event.target) else {
+                continue;
+            };
+            if needs_what_the_target_lacks(message) {
+                let source = resolved(&target.src_path);
+                if message.code() == "E0463" {
+                    _ = lacking.without_std.insert(source.clone());
+                }
+                _ = lacking.targets.insert(source);
             }
         }
         let members: HashSet<PathBuf> = packages
@@ -69,24 +71,21 @@ impl Lacking {
         self.targets.contains(source)
     }
 
-    pub(super) fn holds(&self, event: &Event) -> bool {
-        event
-            .target
-            .as_ref()
-            .is_some_and(|target| self.has(&resolved(&target.src_path)))
-    }
-
     pub(super) fn supersedes(&self, event: &Event) -> bool {
-        event
-            .message
-            .as_ref()
-            .is_some_and(|message| message.level == "error")
-            && self.holds(event)
+        let (Some(message), Some(target)) = (&event.message, &event.target) else {
+            return false;
+        };
+        let source = resolved(&target.src_path);
+        let is_about_the_harness = self.without_std.contains(&source)
+            || needs_what_the_target_lacks(message)
+            || message.primary().is_none();
+        message.level == "error" && self.has(&source) && is_about_the_harness
     }
 }
 
 pub(super) fn with_benches(packages: &mut [Package]) {
-    let without_tests = |target: &Target| target.is_program() && !target.test;
+    let without_tests =
+        |target: &Target| !target.test && (target.is_program() || target.is(&["bench"]));
     for package in packages {
         if !package.targets.iter().any(without_tests) {
             continue;
@@ -100,7 +99,12 @@ pub(super) fn with_benches(packages: &mut [Package]) {
                 let table = if target.is_library() {
                     manifest.get("lib")
                 } else {
-                    let programs = manifest.get("bin").and_then(toml::Value::as_array);
+                    let kind = if target.is(&["bench"]) {
+                        "bench"
+                    } else {
+                        "bin"
+                    };
+                    let programs = manifest.get(kind).and_then(toml::Value::as_array);
                     programs.into_iter().flatten().find(|program| {
                         program.get("name").and_then(toml::Value::as_str) == Some(&target.name)
                     })
@@ -125,6 +129,9 @@ pub(super) fn stopped_tests(packages: &[Package], stderr: &str) -> Vec<PathBuf> 
             .trim_start()
             .strip_prefix('(')
             .and_then(|rest| Some(rest.split_once(')')?.0));
+        if unit.is_some() && !rest.contains(" due to ") {
+            continue;
+        }
         stopped.extend(
             packages
                 .iter()
@@ -164,14 +171,31 @@ pub(super) fn selection(packages: &[Package]) -> Vec<&'static str> {
 }
 
 pub(super) fn has_tests(text: &str) -> bool {
-    text.lines().any(|line| {
-        line.contains("#[test]")
-            || (line.contains("cfg")
-                && line
-                    .replace("not(test)", "")
-                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                    .any(|word| word == "test"))
-    })
+    let names_tests = |condition: &str| {
+        let condition: String = condition.split_whitespace().collect();
+        condition
+            .replace("not(test)", "")
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|word| word == "test")
+    };
+    text.contains("#[test]")
+        || text
+            .match_indices("cfg")
+            .filter_map(|(at, _)| text.get(at..))
+            .any(|text| names_tests(condition(text)))
+}
+
+fn condition(text: &str) -> &str {
+    let mut depth = 0_usize;
+    let end = text.find(|c: char| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && matches!(c, ')' | ']' | '\n' | ';')
+    });
+    text.get(..end.unwrap_or(text.len())).unwrap_or(text)
 }
 
 #[cfg(test)]
@@ -184,10 +208,16 @@ mod tests {
             "#[test]\n",
             "#[cfg(test)]\n",
             "#[cfg(all(not(feature = \"std\"), test))]\n",
+            "#[cfg(\r\n    all(\r\n        not(feature = \"x\"),\r\n        test\r\n    )\r\n)]\r\nmod tests {}",
         ] {
             assert!(has_tests(text), "{text}");
         }
-        for text in ["#![cfg_attr(not(test), no_std)]\n", "fn test_it() {}\n"] {
+        for text in [
+            "#![cfg_attr(not(test), no_std)]\n",
+            "#[cfg(\n    not( test )\n)]\nfn a() {}\n",
+            "fn test_it() {}\n",
+            "let cfg = 1;\nlet test = (2);\n",
+        ] {
             assert!(!has_tests(text), "{text}");
         }
     }

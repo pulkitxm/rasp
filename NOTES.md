@@ -50,5 +50,4 @@ Known limits:
 - When a fix lets cargo reach a crate with a compile error of its own, and no fix is in that crate, rasp takes back all fixes of that round, because it cannot tell which one is to blame.
 - A Rust file that starts with `#![cfg(windows)]` is not named, because rustc opens it without compiling it.
 - A lint that a crate denies and that is only found in a file outside the project, such as code that a build script writes, is not reported. The files of the project in that crate were checked.
-- When clippy fails anywhere in the workspace, a benchmark with `bench = false` is named as unchecked, because cargo does not tell rasp about that setting.
 - With `--remap-path-prefix` in the rustflags, clippy names its files by paths that rasp does not know, and their findings are lost. This is older than this work.

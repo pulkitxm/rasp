@@ -109,7 +109,7 @@ pub(super) struct Compiled {
     unsure: bool,
 }
 
-fn is_foreign(package_id: &str) -> bool {
+pub(super) fn is_foreign(package_id: &str) -> bool {
     ["registry+", "sparse+", "git+"]
         .iter()
         .any(|source| package_id.contains(source))
@@ -295,11 +295,11 @@ impl Compiled {
         let only_by_a_lint: Vec<PathBuf> = targets
             .into_iter()
             .filter(|target| {
-                let is_broken = self
-                    .stopped
+                let is_stopped = self
+                    .stopped_by_a_lint()
                     .iter()
-                    .any(|stopped| stopped.stop == Stop::Error && stopped.source == *target);
-                !is_broken && !self.lacking.has(target)
+                    .any(|stopped| stopped.source == *target);
+                is_stopped && !self.lacking.has(target)
             })
             .collect();
         self.tested.extend(only_by_a_lint);
