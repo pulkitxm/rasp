@@ -15,7 +15,7 @@ Choices:
 - `rasp lint` puts a Ruby file that RuboCop's config or defaults exclude, such as one in `tmp/`, in the `skipped` list as left out on purpose. It was counted as checked before.
 - Layout cops that undo each other's corrections on a file count as a failure of RuboCop too: `rasp fmt` leaves the file, names the cops and exits 2.
 - A layout cop that crashes on a file makes `rasp fmt` leave that file, name it with the cop and exit 2, as `rasp lint` does.
-- `rasp lint` without `--fix` never writes, even when `.rubocop` or `RUBOCOP_OPTS` asks for corrections. rasp then turns them off and reports what they would have changed. Options that make RuboCop write a config or a report file do nothing in any rasp command.
+- `rasp lint` without `--fix` never writes, even when `.rubocop` or `RUBOCOP_OPTS` asks for corrections. rasp then turns them off and reports what they would have changed. Options that make RuboCop write a config or a report file, or list files instead of checking them, do nothing in any rasp command.
 
 Found on the way and not changed:
 

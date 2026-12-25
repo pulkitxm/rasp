@@ -243,9 +243,28 @@ fn an_option_that_asks_for_corrections_never_makes_lint_write() {
 }
 
 #[test]
+fn an_option_that_changes_what_rubocop_does_leaves_fmt_and_fix_as_they_are() {
+    for option in ["-A", "--diff", "-L", "--disable-uncorrectable"] {
+        for command in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+            let Some(project) = Project::new(&[&[
+                (".rubocop.yml", QUIET),
+                ("a.rb", UGLY),
+                (".rubocop", option),
+            ]]) else {
+                return;
+            };
+            let shown = project.rasp(command);
+            assert_eq!(shown.code, Some(0), "{option} {command:?}{}", shown.text);
+            assert_eq!(project.read("a.rb"), NEAT, "{option} {command:?}");
+        }
+    }
+}
+
+#[test]
 fn no_option_of_a_project_makes_rasp_write_another_file() {
     for option in [
         "--auto-gen-config",
+        "--auto-gen-config --exclude-limit 5 --no-offense-counts",
         "--regenerate-todo",
         "--init",
         "-f progress --out x.txt",

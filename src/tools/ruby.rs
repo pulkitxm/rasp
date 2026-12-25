@@ -174,7 +174,7 @@ const ONLY_REPORT: &str = concat!(
     include_str!("rubocop_report.rb")
 );
 
-const WRITING: [&str; 13] = [
+const OTHER_JOBS: [&str; 15] = [
     "--auto-correct",
     "--auto-correct-all",
     "--auto-gen-config",
@@ -184,30 +184,32 @@ const WRITING: [&str; 13] = [
     "--disable-uncorrectable",
     "--fix-layout",
     "--init",
+    "--list-target-files",
     "--out",
     "--regenerate-todo",
     "--safe-auto-correct",
     "--safe-autocorrect",
+    "--show-cops",
 ];
 
-fn asks_to_write(dir: &Path) -> bool {
-    writes(&options(dir))
+fn asks_for_another_job(dir: &Path) -> bool {
+    is_another_job(&options(dir))
 }
 
-fn writes(options: &str) -> bool {
+fn is_another_job(options: &str) -> bool {
     let plain = options.replace(['\'', '"', '\\'], "");
     plain.split_whitespace().any(|option| {
         if option.starts_with("--") {
             let name = option.split('=').next().unwrap_or(option);
             return name.len() > 3
                 && name != "--safe"
-                && WRITING.iter().any(|writing| writing.starts_with(name));
+                && OTHER_JOBS.iter().any(|job| job.starts_with(name));
         }
         option.strip_prefix('-').is_some_and(|short| {
             short
                 .chars()
                 .take_while(|c| !"cCfrs".contains(*c))
-                .any(|c| "aAox".contains(c))
+                .any(|c| "aALox".contains(c))
         })
     })
 }
@@ -1086,7 +1088,7 @@ impl Run {
             format!("--out={}", report.display()),
             "--force-exclusion".to_owned(),
         ];
-        let own = asks_to_write(dir)
+        let own = asks_for_another_job(dir)
             .then(crate::child::private_temp_folder)
             .transpose()?;
         if let Some(own) = &own {
@@ -1448,12 +1450,12 @@ mod tests {
     use rayon::prelude::*;
 
     use super::{
-        Answer, Plugins, argument, available, first_of, format, format_all, other_encoding, tells,
-        together, writes,
+        Answer, Plugins, argument, available, first_of, format, format_all, is_another_job,
+        other_encoding, tells, together,
     };
 
     #[test]
-    fn only_options_that_write_files_are_taken_for_such() {
+    fn only_options_that_make_rubocop_do_something_else_are_found() {
         for option in [
             "-a",
             "-A",
@@ -1471,7 +1473,7 @@ mod tests {
             "--regenerate-todo",
             "--format json\n--fix-layout",
         ] {
-            assert!(writes(option), "{option}");
+            assert!(is_another_job(option), "{option}");
         }
         for option in [
             "",
@@ -1490,7 +1492,7 @@ mod tests {
             "--only Style/AndOr",
             "--no-server",
         ] {
-            assert!(!writes(option), "{option}");
+            assert!(!is_another_job(option), "{option}");
         }
     }
 

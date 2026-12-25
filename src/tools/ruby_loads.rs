@@ -7,7 +7,7 @@ pub(super) enum Loads {
 
 const OPENING: [char; 3] = [' ', '\t', '('];
 const OWN_PLACE: [&str; 2] = ["__dir__", "__FILE__"];
-const READERS: [&str; 14] = [
+const READERS: [&str; 16] = [
     "Dir[",
     "Dir.",
     "File.binread",
@@ -20,6 +20,8 @@ const READERS: [&str; 14] = [
     "IO.read",
     "Pathname",
     "load_file",
+    "load_yaml",
+    "inject_defaults!",
     "$LOAD_PATH",
     "$:",
 ];
@@ -34,6 +36,13 @@ pub(super) fn required(code: &str) -> impl Iterator<Item = &str> {
         .skip(1)
         .filter(|after| after.starts_with(OPENING))
         .filter_map(literal)
+}
+
+fn is_continued(after: &str, name: &str) -> bool {
+    let end = after.find(name).map(|at| at + name.len() + 1);
+    let rest = end.and_then(|end| after.get(end..)).unwrap_or_default();
+    rest.trim_start_matches([' ', '\t'])
+        .starts_with(['+', '%', '.'])
 }
 
 fn literal(after: &str) -> Option<&str> {
@@ -51,7 +60,7 @@ pub(super) fn of(code: &str) -> Loads {
 }
 
 fn leaves_the_folder(line: &str) -> bool {
-    if line.contains("require_relative") {
+    if line.contains("require_relative") && of_line(line) == Loads::Named {
         return false;
     }
     let up = line.split(['\'', '"', '/']).filter(|part| *part == "..");
@@ -69,10 +78,18 @@ fn of_line(line: &str) -> Loads {
         (_, true) => Loads::Beside,
         (true, false) => Loads::Elsewhere,
     };
-    for word in ["require", "require_relative", "load", "autoload", "eval"] {
+    for word in [
+        "require",
+        "require_relative",
+        "load",
+        "autoload",
+        "eval",
+        "open",
+    ] {
         for at in calls(&code, word) {
             let after = line.get(at + word.len()..).unwrap_or_default();
-            let named = literal(after).filter(|name| !name.contains("#{"));
+            let named =
+                literal(after).filter(|name| !name.contains("#{") && !is_continued(after, name));
             let one = match (word, named) {
                 ("require_relative", Some(_)) => Loads::Named,
                 ("require", Some(name)) if !name.starts_with(['.', '/']) => Loads::Named,
@@ -193,6 +210,7 @@ mod tests {
             "Dir[\"#{__dir__}/cop/*.rb\"].each { |file| require file }\n",
             "%w[a b].each { |name| require_relative name }\n",
             "require_relative \"cop/#{name}\"\n",
+            "require_relative './' + 'beside'\n",
             "$LOAD_PATH.unshift(__dir__)\nrequire 'one'\n",
             "require_relative '../x'\nrequire File.join(__dir__, 'y')\n",
         ] {
@@ -214,6 +232,8 @@ mod tests {
             "load 'cops/one.rb'\n",
             "$LOAD_PATH.unshift(\"cops\")\nrequire \"one\"\n",
             "$:.unshift 'cops'\n",
+            "require_relative '../' + name\n",
+            "RuboCop::ConfigLoader.inject_defaults!('config/default.yml')\n",
             "eval(File.read('cops/one.rb'))\n",
             "WORDS = YAML.load_file('config/words.yml')\n",
         ] {

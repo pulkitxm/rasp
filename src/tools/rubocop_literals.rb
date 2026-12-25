@@ -125,7 +125,7 @@ module Dedent
       return [whole, ''] if node.source.start_with?('<<-')
 
       is_raw = node.source.start_with?("<<~'")
-      return [:continued, whole] if !is_raw && lines.any?(CONTINUED)
+      return [:continued, whole, *widths(lines)] if !is_raw && lines.any?(CONTINUED)
 
       old, new = widths(lines)
       limits = is_raw ? [new] : [old, new]

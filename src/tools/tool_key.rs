@@ -303,6 +303,7 @@ mod tests {
             "require_relative 'beside'\n",
             "require 'rubocop'\nmodule Cops; end\n",
             "require 'beside'\n",
+            "# These cops load quickly\n  # and read Dir\nMSG = 'Do not load it with `open`.'\n",
         ] {
             assert!(caches(named), "{named}");
         }
@@ -312,6 +313,11 @@ mod tests {
             "load \"#{__dir__}/beside.rb\"\n",
             "require \"#{__dir__}/beside\"\n",
             "WORDS = File.read('words.txt')\n",
+            "require __dir__ + '/beside'\n",
+            "require_relative './' + 'beside'\n",
+            "RuboCop::ConfigLoader.inject_defaults!('config/default.yml')\n",
+            "RULES = Pathname.new(__FILE__).join('../default.yml')\n",
+            "load path\n",
             "WORDS = YAML.load_file('words.yml')\n",
         ] {
             assert!(!caches(unnamed), "{unnamed}");
