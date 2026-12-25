@@ -29,6 +29,12 @@ Choices made where the task left room.
 - A minified script has a line of 500 bytes or more, or more than two statements
   on each long line. A minified style sheet has more than one rule on each long
   line.
+- A correction that RuboCop calls unsafe is not one that rasp would make, so it
+  does not name the kind of file. The list of those cops is in
+  `src/tools/ruby.rs` and follows the pinned RuboCop.
+- A script over 1 MB, one with a statement over 128 KB, one with a syntax error,
+  and every script in a build without the `js` feature are not parsed. Everything
+  between the first and the last back quote then counts as a value.
 - `rasp lint --fix` puts a Swift file back and exits `2` when `swiftlint --fix`
   changed the text of a string.
 

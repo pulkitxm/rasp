@@ -896,7 +896,9 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{Answer, argument, available, format, format_all, other_encoding, together};
+    use super::{
+        Answer, UNSAFE, argument, available, format, format_all, other_encoding, together,
+    };
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
@@ -904,6 +906,11 @@ mod tests {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn the_cops_with_unsafe_corrections_are_in_order() {
+        assert!(UNSAFE.is_sorted());
     }
 
     #[test]
