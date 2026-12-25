@@ -194,7 +194,7 @@ pub(crate) fn update(args: &UpdateArgs) -> Result<ExitCode> {
             );
         }
     }
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     if !changed {
         writeln!(out, "The packs in {} are up to date", lock::PATH)?;
         crate::footer::say(format!("Checked {}", plural(new.packs.len(), "pack")));
@@ -287,7 +287,7 @@ pub(crate) fn list(args: &ListArgs) -> Result<ExitCode> {
         .collect();
     let name_width = rows.iter().map(|row| row.0.len()).max().unwrap_or(0);
     let version_width = rows.iter().map(|row| row.1.len()).max().unwrap_or(0);
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     for (name, version, source) in rows {
         writeln!(
             out,

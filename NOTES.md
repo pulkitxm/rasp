@@ -59,11 +59,10 @@ Choices made where the task left room.
 - A script over 128 KB, one with more than 1,000 levels of brackets, one with a syntax error,
   and every script in a build without the `js` feature are not parsed. Everything
   between the first and the last back quote then counts as a value.
-- `rasp lint --fix` puts a Swift file back and exits `2` when `swiftlint --fix`
-  changed the text of a string.
-- `check`, `lint`, `spell`, `fmt`, `i18n`, `deadcode` and `doctor` finish and give
-  their own exit code when nobody reads their output to the end. On main they
-  stopped there with `0`, also after an error. The other commands still do.
+- `check`, `lint`, `spell`, `fmt`, `deadcode`, `doctor` and `i18n` finish and give
+  their own exit code when nobody reads their output to the end. On main most of
+  them stopped there with `0`, also after an error. `i18n translate` still stops,
+  so that it asks for no more translations, and so do the other commands.
 
 Not done, and the same on main:
 
@@ -71,8 +70,6 @@ Not done, and the same on main:
   "used by another process" (os error 32), because `src/cache/removal.rs` tries
   again only for other errors. Its test
   `a_folder_is_removed_although_others_finish_what_was_left` failed so once.
-- `swiftlint --fix` can drop the last line break of a file with CRLF line endings
-  and can leave `.dat.nosync` files behind when several files have the same name.
 - `ktlint` can need a second `rasp lint --fix` for a last line without a line
   break that ends in blanks.
 - `rasp lint --fix` rewrites PHP in Latin-1 with Mago, byte for byte outside the

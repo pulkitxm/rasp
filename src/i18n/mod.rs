@@ -783,7 +783,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
     pick_locales(&mut ctx, &args.locales)?;
     let i18n = ctx.config.i18n.clone();
-    let mut out = rasp_write::stdout().lock();
+    let mut out = std::io::stdout().lock();
     let style = Style::stdout();
     let found_agents = translate::agents(&i18n);
     if args.list_agents {

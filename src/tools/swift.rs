@@ -347,13 +347,6 @@ fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> 
         crate::keep::note_left(file, keep);
         return Ok(false);
     }
-    if crate::keep::changes_a_swift_string(text, &fixed) {
-        return Err(anyhow::Error::new(FileFailure {
-            tool: "swiftlint",
-            path: relative.to_owned(),
-            reason: "lint --fix left it as it is: it would change the text of a string".to_owned(),
-        }));
-    }
     crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
     Ok(true)
 }

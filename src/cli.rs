@@ -349,7 +349,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         }) => crate::schema::command(command),
         Some(Command::Env { command }) => crate::env::command(command),
         Some(Command::Schema { command: None }) => {
-            let mut out = rasp_write::stdout().lock();
+            let mut out = std::io::stdout().lock();
             out.write_all(config::schema_text().as_bytes())?;
             crate::footer::say_beside_data("Printed the rasp.toml schema");
             Ok(ExitCode::SUCCESS)
@@ -409,7 +409,7 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
     let left = crate::cache::finish_removals(&root, &pipeline::cache_dir(&root));
     let (tasks, tasks_removed) = pipeline::clean(&root)?;
     let cleaned = crate::cache::clean(&root, all)?;
-    let mut out = rasp_write::stdout().lock();
+    let mut out = std::io::stdout().lock();
     if crate::cache::configured_dir(&root).is_some() {
         if !tasks_removed && cleaned.removed.is_none() {
             writeln!(out, "no cache at {}", tasks.display())?;
@@ -451,7 +451,7 @@ fn cache_stats(all: bool, json: bool) -> Result<ExitCode> {
     let root = project_root()?;
     let limit = crate::cache::max_bytes()?;
     let stats = crate::cache::stats(&root, all);
-    let mut out = rasp_write::stdout().lock();
+    let mut out = std::io::stdout().lock();
     let dir = crate::cache::base_dir(&root).map(|base| {
         if all {
             base
@@ -4025,7 +4025,7 @@ fn format_stdin(
 fn print_licenses() -> Result<ExitCode> {
     const OWN: &str = include_str!("../LICENSE");
     const OTHERS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/licenses.gz"));
-    let mut out = rasp_write::stdout().lock();
+    let mut out = std::io::stdout().lock();
     writeln!(out, "{OWN}")?;
     _ = std::io::copy(&mut flate2::read::GzDecoder::new(OTHERS), &mut out)?;
     crate::footer::say_beside_data("Printed the licenses");
@@ -4033,7 +4033,7 @@ fn print_licenses() -> Result<ExitCode> {
 }
 
 fn list_rules(json: bool) -> Result<ExitCode> {
-    let mut out = rasp_write::stdout().lock();
+    let mut out = std::io::stdout().lock();
     if json {
         let rows: Vec<_> = CATALOG
             .iter()
@@ -4069,7 +4069,7 @@ fn explain(rule: &str) -> Result<ExitCode> {
         let ids: Vec<&str> = CATALOG.iter().map(|meta| meta.id).collect();
         bail!("{}", rules::unknown(rule, "", &ids));
     };
-    let mut out = rasp_write::stdout().lock();
+    let mut out = std::io::stdout().lock();
     writeln!(out, "{}\n\n{}\n", meta.id, meta.summary)?;
     writeln!(
         out,

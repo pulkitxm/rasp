@@ -543,12 +543,7 @@ fn a_large_file_is_checked_when_its_budget_is_off() {
         ("big.js", large.as_bytes()),
         ("rasp.toml", b"[rules]\nmax-file-size = \"off\"\n"),
     ]);
-    expect(
-        dir.path(),
-        &["check", "--deny-warnings", "a.css"],
-        1,
-        "big.js",
-    );
+    expect(dir.path(), &["check", "--deny-warnings"], 1, "big.js");
     std::fs::remove_file(dir.path().join("rasp.toml")).unwrap();
     let arguments = ["check", "--deny-warnings", "--rule", "trailing-whitespace"];
     expect(dir.path(), &arguments, 1, "big.js");

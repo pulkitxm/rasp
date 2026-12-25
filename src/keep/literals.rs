@@ -888,12 +888,6 @@ impl Literals {
         }
     }
 
-    pub(crate) fn long_values<'a>(&self, text: &'a str) -> Vec<&'a str> {
-        let ranges = self.ranges.iter().cloned();
-        let values = ranges.filter_map(|range| text.get(range));
-        values.filter(|value| value.contains('\n')).collect()
-    }
-
     pub(crate) fn reason(&self) -> &'static str {
         if self.rule == Rule::Never {
             super::UNKNOWN
