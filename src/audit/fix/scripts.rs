@@ -275,15 +275,15 @@ impl Script {
         let placed =
             format!(r#"|\(["'`](?i:(?:[^"'`]*[\s>,+~])?{tag}:(?:first|last|eq|nth|only|lt|gt))"#);
         let shape = [
-            r"(?s)\[[\w$,\s]+\]\s*=\s*[\w$.]*(?:getElementsByTagName|querySelectorAll|\$|jQuery)",
+            r"(?s)\[[\w$,\s]+\]\s*=\s*(?:\[\.{3}|Array\.from\()?[\w$.]*(?:getElementsByTagName|querySelectorAll|\$|jQuery)",
             &chosen,
             r"|(?:getElementsByTagName|querySelectorAll|\$|jQuery|\.find)",
             &chosen,
-            r"(?:\s*(?:\?\.)?\[|.*?(?:[\w$)\]]\[\d+\]|\.(?:item|eq|get|at)\(\d|\.(?:first|last)\())",
+            r"(?:\s*(?:\?\.)?\[|.*?(?:[\w$)\]]\[\d+\]|\.(?:item|eq|get|at)\(\d|\.(?:first|last|slice)\(|\.forEach\((?:function)?\s*\(?\s*[\w$]+\s*,))",
             "|querySelector",
             &chosen,
             &placed,
-            r#"|\bhead\b["'`)\[\]\d]*\.(?:children|childNodes)(?:\[|\.item\()"#,
+            r#"|\bhead\b["'`)\[\]\d]*\.(?:(?:children|childNodes)(?:\[|\.item\()|firstElementChild\.)"#,
         ]
         .concat();
         self.matches(known, &shape)

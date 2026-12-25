@@ -1530,7 +1530,9 @@ fn gets_swap(address: &str) {
             String::new(),
         ),
         (
-            format!("<style>@import url(https:{address});</style>"),
+            format!(
+                "<style>.a{{background:url(data:image/png;base64,iV//8A)}}@import url(HTTPS:{address});</style>"
+            ),
             String::new(),
         ),
         (
@@ -1591,6 +1593,74 @@ fn an_imported_google_font_with_icons_or_a_choice_stays() {
 }
 
 #[test]
+fn two_slashes_in_an_address_do_not_hide_what_follows() {
+    for address in [
+        "data:font/woff2;base64,d09//8A",
+        "https://cdn.example/x//y.png",
+    ] {
+        let sheet = format!(
+            ".a{{background:url({address})}}@font-face{{font-family:Pen;src:url(a.woff2)}}"
+        );
+        let page = whole("<link rel=\"stylesheet\" href=\"a.css\">", "x");
+        let dir = project(&[("site/index.html", &page), ("site/a.css", &sheet)]);
+        track(dir.path());
+        let output = proposed(&dir, "site");
+        assert_eq!(files(&output), ["site/a.css"], "{}", said(&output));
+    }
+}
+
+#[test]
+fn an_imported_icon_font_does_not_vouch_for_another_one() {
+    let icons =
+        "@import url(https://fonts.googleapis.com/css?family=Material+Icons&display=block);";
+    let sheet = format!(
+        "{icons}@font-face{{font-family:Zed;src:url(zed.woff2)}}.social{{font-family:Zed}}.tw:before{{content:\"\\e600\"}}"
+    );
+    let page = whole("<link rel=\"stylesheet\" href=\"a.css\">", "x");
+    let dir = project(&[("site/index.html", &page), ("site/a.css", &sheet)]);
+    track(dir.path());
+    let output = proposed(&dir, "site");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    assert!(left(&output, "font-display").contains("icon font"));
+}
+
+#[test]
+fn a_print_style_that_sizes_the_image_needs_a_yes() {
+    let sheet = "img{max-width:100%}";
+    for (head, safe) in [
+        (
+            "<link rel=\"stylesheet\" href=\"p.css\" media=\"print\">",
+            false,
+        ),
+        ("<style media=\"print\">img{width:200px}</style>", false),
+        ("<style media=\"print\">nav{display:none}</style>", true),
+        (
+            "<link rel=\"stylesheet\" href=\"gone.css\" media=\"print\">",
+            true,
+        ),
+    ] {
+        let page = whole(head, "<img src=\"a.png\" alt=\"x\">");
+        let dir = project(&[("site/index.html", &page), ("site/p.css", sheet)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+        let fixed = read(dir.path(), "site/index.html").contains("width=\"300\"");
+        assert_eq!(fixed, safe, "{head}");
+    }
+}
+
+#[test]
+fn a_page_in_another_encoding_names_its_fonts() {
+    let style = "<style>/* \u{fc} */@font-face{font-family:Pen;src:url(pen.woff2)}</style>";
+    let page: Vec<u8> = whole(style, "x").chars().map(|c| c as u8).collect();
+    let dir = project(&[]);
+    write(dir.path(), "site/index.html", &page);
+    track(dir.path());
+    let left = left(&proposed(&dir, "site"), "font-display");
+    assert_eq!(left, "Pen: its file is not valid UTF-8");
+}
+
+#[test]
 fn a_stylesheet_in_another_encoding_is_named() {
     let face = "/* \u{fc} */@font-face{font-family:Pen;src:url(pen.woff2)}";
     let latin: Vec<u8> = face.chars().map(|c| c as u8).collect();
@@ -1606,7 +1676,7 @@ fn a_stylesheet_in_another_encoding_is_named() {
         let output = proposed(&dir, "site");
         assert!(files(&output).is_empty(), "{}", said(&output));
         let left = left(&output, "font-display");
-        assert_eq!(left, "Pen: its stylesheet is not valid UTF-8");
+        assert_eq!(left, "Pen: its file is not valid UTF-8");
     }
 }
 
@@ -1734,6 +1804,18 @@ fn tags_that_a_script_finds_by_place_need_a_yes() {
         (
             "preconnect",
             whole(link, "x"),
+            "document.querySelectorAll('link').forEach((l, i) => { if (i === 1) l.remove() })",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "const [first] = Array.from(document.querySelectorAll('link')); first.remove()",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
             "const n = 1; document.getElementsByTagName('link')[n].href = 'dark.css'",
             true,
         ),
@@ -1754,6 +1836,18 @@ fn tags_that_a_script_finds_by_place_need_a_yes() {
             metas.clone(),
             "document.getElementsByTagName('meta')[0].content = 'width=320'",
             true,
+        ),
+        (
+            "charset",
+            metas.clone(),
+            "document.head.firstElementChild.content = 'width=320'",
+            true,
+        ),
+        (
+            "charset",
+            metas.clone(),
+            "document.head.insertBefore(x, document.head.firstElementChild)",
+            false,
         ),
         (
             "charset",
@@ -5238,6 +5332,12 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             "const i=[big,o];[i[0].src,i[1].src]=[i[1].src,i[0].src]",
             false,
         ),
+        (
+            "id=\"big\"",
+            "if (on) [big.src, o.src] = [o.src, big.src]",
+            false,
+        ),
+        ("id=\"big\"", "[i[o[n][0]].src,big.src]=x", false),
         (
             "id=\"big\"",
             "const all=[big];show([all[0].src]);on=1",

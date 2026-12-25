@@ -27,6 +27,7 @@ struct Face {
     spaced: bool,
     stays: Option<&'static str>,
     asks: Option<&'static str>,
+    imported: bool,
 }
 
 fn stem(url: &str) -> String {
@@ -86,7 +87,7 @@ pub(crate) fn without_comments(css: &str) -> String {
     out
 }
 
-const FOREIGN: &str = "its stylesheet is not valid UTF-8";
+const FOREIGN: &str = "its file is not valid UTF-8";
 const ICON_FONT: &str = "an icon font would show its letters while it loads";
 const GENERATED: &str = "its stylesheet says that it is generated";
 
@@ -178,7 +179,9 @@ fn draws_icons(css: &str) -> bool {
 
 fn slow_faces(css: &str, all: &FontUses) -> Vec<Face> {
     let found = faces(css);
-    let named = found.iter().any(|face| names_icons(&face.family));
+    let named = found
+        .iter()
+        .any(|face| !face.imported && names_icons(&face.family));
     let drawn = draws_icons(css) && !named;
     let made = generated(css);
     let mut icons: BTreeMap<String, bool> = BTreeMap::new();
@@ -188,7 +191,7 @@ fn slow_faces(css: &str, all: &FontUses) -> Vec<Face> {
         .map(|face| {
             let icon = *icons.entry(face.family.clone()).or_insert_with(|| {
                 names_icons(&face.family)
-                    || (face.asks.is_none() && (drawn || only_for_icons(all, &face.family)))
+                    || (!face.imported && (drawn || only_for_icons(all, &face.family)))
             });
             let stays = if made {
                 Some(GENERATED)
@@ -227,9 +230,8 @@ fn faces(css: &str) -> Vec<Face> {
     let css = css.as_str();
     let lower = css.to_ascii_lowercase();
     let mut found = Vec::new();
-    let bare = without_strings(&lower);
-    let made = bare.match_indices("@font-face");
-    for (at, _) in made.filter(|(at, _)| !in_line_comment(&bare, *at)) {
+    let bare = without_line_comments(&without_strings(&lower));
+    for (at, _) in bare.match_indices("@font-face") {
         let Some(open) = lower.get(at + 10..).and_then(|rest| {
             let brace = rest.find('{')?;
             rest.get(..brace)?
@@ -289,10 +291,11 @@ fn faces(css: &str) -> Vec<Face> {
                 spaced: written.starts_with(' '),
                 stays: None,
                 asks: None,
+                imported: false,
             });
         }
     }
-    found.extend(imports(css, &lower));
+    found.extend(imports(css, &lower, &bare));
     found
 }
 
@@ -300,13 +303,16 @@ fn loads_fonts(text: &str) -> bool {
     text.contains("@font-face") || text.contains("fonts.googleapis.com/css")
 }
 
-fn in_line_comment(bare: &str, at: usize) -> bool {
-    let before = bare.get(..at).unwrap_or_default();
-    let line = before.rsplit('\n').next().unwrap_or_default();
-    line.match_indices("//").any(|(from, _)| {
-        let left = line.get(..from).unwrap_or_default().trim_end();
-        !left.ends_with(':') && !left.ends_with("url(")
-    })
+fn without_line_comments(bare: &str) -> String {
+    let mut out = String::with_capacity(bare.len());
+    for line in bare.split_inclusive('\n') {
+        if line.trim_start().starts_with("//") {
+            out.extend(std::iter::repeat_n(' ', line.len()));
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 fn families(query: &str) -> String {
@@ -321,11 +327,9 @@ fn families(query: &str) -> String {
         .join(", ")
 }
 
-fn imports(css: &str, lower: &str) -> Vec<Face> {
+fn imports(css: &str, lower: &str, bare: &str) -> Vec<Face> {
     let marks = ['"', '\''];
-    let bare = without_strings(lower);
     bare.match_indices("@import")
-        .filter(|(at, _)| !in_line_comment(&bare, *at))
         .filter_map(|(at, name)| {
             let start = at + name.len();
             let rest = lower.get(start..)?;
@@ -339,17 +343,18 @@ fn imports(css: &str, lower: &str) -> Vec<Face> {
             let length = inner.find(|c: char| {
                 mark.map_or_else(|| c.is_whitespace() || c == ')', |mark| c == mark)
             })?;
-            let address = css.get(from..from + length)?;
+            let address = css.get(from..from + length)?.trim_end();
             let more = google_styles(address)?;
             (!address.contains(['$', '{', '#', '\\', '\n'])).then(|| Face {
                 family: format!("Google Fonts {}", families(more)),
                 files: BTreeSet::from([more.to_owned()]),
                 shown: more.contains("display="),
-                open: from + length,
+                open: from + address.len(),
                 indent: None,
                 spaced: false,
                 stays: None,
                 asks: asks_for_swap(address),
+                imported: true,
             })
         })
         .collect()
@@ -545,7 +550,9 @@ impl Assets<'_> {
             self.site
                 .pages
                 .iter()
-                .filter(|entry| entry.examined && loads_fonts(&entry.page.source))
+                .filter(|entry| {
+                    (entry.examined || entry.foreign) && loads_fonts(&entry.page.source)
+                })
                 .map(|entry| entry.path.clone()),
         );
         let all = FontUses::of(&self.all_styles());

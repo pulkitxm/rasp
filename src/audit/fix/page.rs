@@ -173,9 +173,12 @@ fn without_dots(path: &Path) -> PathBuf {
 
 pub(crate) fn google_styles(address: &str) -> Option<&str> {
     let address = address.trim();
-    let rest = address
-        .strip_prefix("https:")
-        .or_else(|| address.strip_prefix("http:"))
+    let rest = ["https:", "http:"]
+        .iter()
+        .find_map(|scheme| {
+            let (start, rest) = address.split_at_checked(scheme.len())?;
+            start.eq_ignore_ascii_case(scheme).then_some(rest)
+        })
         .unwrap_or(address);
     rest.strip_prefix("//fonts.googleapis.com/css")
         .filter(|rest| rest.starts_with(['?', '2']))
@@ -217,7 +220,7 @@ pub(super) fn local_target(folder: &Folder, page: &Path, reference: &str) -> Opt
 
 #[derive(Debug, Default)]
 pub(crate) struct Sheets {
-    loaded: Mutex<HashMap<PathBuf, Option<Arc<Sheet>>>>,
+    loaded: Mutex<HashMap<(PathBuf, bool), Option<Arc<Sheet>>>>,
 }
 
 const IMPORT_DEPTH: usize = 4;
@@ -228,29 +231,35 @@ impl Sheets {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter(|(_, sheet)| sheet.is_some())
-            .map(|(path, _)| path.clone())
+            .filter(|((_, print), sheet)| !print && sheet.is_some())
+            .map(|((path, _), _)| path.clone())
             .collect()
     }
 
-    fn load(&self, path: &Path) -> Option<Arc<Sheet>> {
+    fn load(&self, path: &Path, print: bool) -> Option<Arc<Sheet>> {
+        let key = (path.to_path_buf(), print);
         let known = self
             .loaded
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(path)
+            .get(&key)
             .cloned();
         if let Some(sheet) = known {
             return sheet;
         }
-        let sheet = std::fs::read(path)
-            .ok()
-            .map(|bytes| Arc::new(Sheet::parse(&String::from_utf8_lossy(&bytes))));
+        let sheet = std::fs::read(path).ok().map(|bytes| {
+            let css = String::from_utf8_lossy(&bytes);
+            Arc::new(if print {
+                printed(&css)
+            } else {
+                Sheet::parse(&css)
+            })
+        });
         drop(
             self.loaded
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert(path.to_path_buf(), sheet.clone()),
+                .insert(key, sheet.clone()),
         );
         sheet
     }
@@ -267,7 +276,7 @@ impl Sheets {
         for import in sheet.imports.iter().filter(|import| !only_fonts(import)) {
             let next = local_target(folder, from, import)
                 .filter(|_| depth < IMPORT_DEPTH)
-                .and_then(|path| self.load(&path).map(|sheet| (path, sheet)));
+                .and_then(|path| self.load(&path, false).map(|sheet| (path, sheet)));
             complete &= match next {
                 Some((path, sheet)) => self.follow(folder, &path, sheet, depth + 1, found),
                 None => false,
@@ -285,7 +294,11 @@ impl Sheets {
         for element in page.elements() {
             let value = element.value();
             match value.name() {
-                "style" if !only_for_print(value.attr("media")) => {
+                "style" if only_for_print(value.attr("media")) => {
+                    let css: String = element.text().collect();
+                    found.push(Arc::new(printed(&css)));
+                }
+                "style" => {
                     complete &= is_plain_css(&element);
                     complete &= for_every_screen(value.attr("media"));
                     let css: String = element.text().collect();
@@ -300,11 +313,17 @@ impl Sheets {
                     let sheet = value
                         .attr("href")
                         .and_then(|href| page.local(folder, path, href))
-                        .and_then(|file| self.load(&file).map(|sheet| (file, sheet)));
+                        .and_then(|file| self.load(&file, false).map(|sheet| (file, sheet)));
                     complete &= match sheet {
                         Some((file, sheet)) => self.follow(folder, &file, sheet, 0, &mut found),
                         None => value.attr("href").is_some_and(only_fonts),
                     };
+                }
+                "link" if is_stylesheet(&element) => {
+                    let file = value
+                        .attr("href")
+                        .and_then(|href| page.local(folder, path, href));
+                    found.extend(file.and_then(|file| self.load(&file, true)));
                 }
                 _ => {}
             }
@@ -334,6 +353,10 @@ pub(crate) fn has_a_print_sheet(page: &Page) -> bool {
         .filter(|element| element.value().name() == "style" || is_stylesheet(element))
         .filter(|element| only_for_print(element.attr("media")))
         .any(|element| !loads_styles(&element) && !element.attr("href").is_some_and(only_fonts))
+}
+
+fn printed(css: &str) -> Sheet {
+    Sheet::parse(&format!("@media print{{{css}}}"))
 }
 
 fn only_for_print(media: Option<&str>) -> bool {
