@@ -157,7 +157,10 @@ fn governs(path: &Path) -> Option<Governs> {
     {
         return Some(Governs::Only(Language::Script));
     }
-    if name.starts_with(".rubocop") || name.ends_with(".gemspec") {
+    if name.starts_with(".rubocop")
+        || matches!(name, ".standard.yml" | ".standard_todo.yml")
+        || name.ends_with(".gemspec")
+    {
         return other(Linter::Rubocop);
     }
     if name.starts_with("mago.") {

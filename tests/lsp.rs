@@ -1261,12 +1261,13 @@ fn a_saved_file_that_is_not_the_open_text_is_never_clean() {
 
 #[test]
 fn every_file_without_its_tool_says_so() {
-    let dir = project(&[("a.rb", "x = 1\n"), ("b.rb", "x = 1\n")]);
+    let dir = project(&[("a.kt", "val a = 1\n"), ("b.kt", "val a = 1\n")]);
     let nowhere = dir.path().join("nowhere");
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("PATH", &nowhere)]);
-    for name in ["a.rb", "b.rb"] {
+    let environment = ["PATH", "JAVA_HOME", "RASP_JAVA"].map(|name| (name, nowhere.as_path()));
+    let mut client = Client::start_with(dir.path(), &json!({}), &environment);
+    for name in ["a.kt", "b.kt"] {
         let path = dir.path().join(name);
-        client.open(&path, "x = 1\n");
+        client.open(&path, "val a = 1\n");
         client.save(&path);
         let found = client.wait(|message| {
             message["method"] == "textDocument/publishDiagnostics"
@@ -1275,7 +1276,7 @@ fn every_file_without_its_tool_says_so() {
         });
         let first = &found["params"]["diagnostics"][0];
         let text = first["message"].as_str().unwrap();
-        assert!(text.contains("RuboCop is not installed"), "{text}");
+        assert!(text.contains("Java is not installed"), "{text}");
         assert_eq!(first["severity"], 3);
     }
 }
