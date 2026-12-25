@@ -21,7 +21,7 @@ const RUBOCOP: Tool = Tool {
 case "$*" in *Slow.rb*) sleep 30 ;; esac
 for arg; do
   case "$arg" in
-    */corrections.rb) reports="${arg%corrections.rb}corrected" ;;
+    */run.rb) reports="${arg%run.rb}corrected" ;;
     --out=*) echo '{"files":[{"path":"Good.rb","offenses":[{"severity":"error","message":"bad","cop_name":"Lint/X","location":{"start_line":1,"start_column":1,"last_line":1,"last_column":2}}]}]}' > "${arg#--out=}" ;;
   esac
 done
@@ -345,7 +345,7 @@ fn a_batch_that_failed_is_not_cached_as_clean() {
             .unwrap_or_else(|error| panic!("{error}"));
         let text = String::from_utf8_lossy(&output.stderr);
         assert!(
-            text.contains("more: shellcheck failed: broken"),
+            text.contains("could not lint Bad.sh: shellcheck failed: broken"),
             "{run}: {output:?}"
         );
     }
