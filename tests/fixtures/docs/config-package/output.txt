@@ -5,12 +5,12 @@ packages/api/src/cart.ts
          │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 packages/web/src/cart.ts
-       1:1  error  TODO marker  todo-comments
+       1:1  warn   TODO marker  todo-comments
          │  // TODO: drop the v1 cart once checkout moves
          │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-✗ 2 errors and 0 warnings in 2 files
-Checked 7 files in 20ms
+✗ 1 error and 1 warning in 2 files
+Checked 7 files in 62ms
 $ cd packages/web
 $ rasp check
 src/cart.ts
@@ -19,4 +19,12 @@ src/cart.ts
          │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ! 0 errors and 1 warning in 1 file
-Checked 3 files in 21ms
+Checked 3 files in 71ms
+$ rasp check packages/web/src/cart.ts
+packages/web/src/cart.ts
+       1:1  warn   TODO marker  todo-comments
+         │  // TODO: drop the v1 cart once checkout moves
+         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+! 0 errors and 1 warning in 1 file
+Checked 1 file in 3ms

@@ -41,8 +41,8 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -638,8 +638,9 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
-        let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        let printer = external_printer(formatter, path, resolver.external());
+        let home = resolver.home(path)?;
+        let settled = settle_external(root, formatter, path, rel, text, &home)?;
+        let printer = external_printer(formatter, path, &home.config.fmt);
         return settled_text(resolver, rel, text, settled, |formatted| {
             chosen_lines(path, text, formatted, range, &printer)
         })
@@ -731,19 +732,20 @@ fn settle_external(
     path: &Path,
     rel: &str,
     text: &str,
-    config: &crate::config::FmtConfig,
+    home: &Arc<crate::config::Home>,
 ) -> Result<Settled> {
-    let format = |text: &str| crate::tools::format(tool, path, text, config);
+    let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
     let first = match stable::first(text, format)? {
         Ok(first) => first,
         Err(settled) => return Ok(settled),
     };
-    let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);
+    let caches =
+        external_cache::Caches::open(root, vec![(tool, path.to_path_buf(), Arc::clone(home))]);
     match caches.lookup_text(tool, path, rel, text) {
         external_cache::Cached::Known(settled) => Ok(settled),
         external_cache::Cached::Miss(pending) => {
             let settled = stable::resume(text, first, format)?;
-            caches.store(tool, pending, &settled);
+            caches.store(tool, path, pending, &settled);
             Ok(settled)
         }
     }
@@ -828,10 +830,12 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
     if tool == crate::tools::Formatter::Rubocop {
         return crate::tools::ruby_leaves_out(&path);
     }
-    let config = resolver.external();
+    let Ok(home) = resolver.home(&path) else {
+        return false;
+    };
     probes(tool).is_some_and(|probes| {
         probes.into_iter().all(|probe| {
-            crate::tools::format(tool, &path, probe, config)
+            crate::tools::format(tool, &path, probe, &home.config.fmt)
                 .is_ok_and(|formatted| formatted == probe)
         })
     })
@@ -839,22 +843,23 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
 
 fn unread_folders(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<Failed>> {
     const INSIDE: &str = "\u{fffd}";
-    let excluded = crate::config::globset(&request.config.files.exclude)?;
-    Ok(crate::skipped::unwalked()
-        .into_iter()
-        .filter_map(|path| {
-            let rel = engine::relative(request.root, &path);
-            let left = excluded.is_match(&rel)
-                || excluded.is_match(format!("{rel}/{INSIDE}"))
-                || resolver.ignored(&path)
-                || resolver.ignored(&path.join(INSIDE));
-            (!left).then(|| Failed {
-                path: rel,
-                message: "the folder could not be read, so it was not checked".to_owned(),
-                missing: None,
-            })
-        })
-        .collect())
+    let mut unread = Vec::new();
+    for path in crate::skipped::unwalked() {
+        let home = request.tree.home(path.parent().unwrap_or(request.root))?;
+        let inside = path.join(INSIDE);
+        if [&path, &inside]
+            .into_iter()
+            .any(|path| home.excludes(path) || resolver.ignored(path))
+        {
+            continue;
+        }
+        unread.push(Failed {
+            path: engine::relative(request.root, &path),
+            message: "the folder could not be read, so it was not checked".to_owned(),
+            missing: None,
+        });
+    }
+    Ok(unread)
 }
 
 fn oversized(root: &Path, resolver: &Resolver, large: Vec<PathBuf>) -> Result<Outcomes> {
@@ -904,7 +909,11 @@ pub(crate) fn run(
 ) -> Result<Report> {
     let started = Instant::now();
     let view = &mode;
-    let (large, selected): (Vec<_>, Vec<_>) = engine::select_files(request)?
+    let groups = engine::select_groups(request)?;
+    if let [only] = groups.as_slice() {
+        resolver.share(Arc::clone(&only.home));
+    }
+    let (large, selected): (Vec<_>, Vec<_>) = engine::flattened(groups)
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .partition(|path| {
@@ -930,7 +939,7 @@ pub(crate) fn run(
         let handles: Vec<_> = batched
             .iter()
             .map(|(tool, batch)| {
-                scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver.external()))
+                scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver))
             })
             .collect();
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
@@ -942,7 +951,7 @@ pub(crate) fn run(
                         progress(count);
                     }
                     if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), view)
+                        return external_with(&caches, *formatter, path, rel, resolver, view)
                             .map(|outcome| (outcome, None));
                     }
                     if let Some(results) = &results {
@@ -958,7 +967,7 @@ pub(crate) fn run(
                             progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
                             match batch.first() {
                                 Some((_, _, Kind::External(tool))) => {
-                                    format_batch(*tool, batch, view, &caches, resolver.external())
+                                    format_batch(*tool, batch, view, &caches, resolver)
                                 }
                                 _ => Vec::new(),
                             }
@@ -1279,11 +1288,29 @@ fn external_caches(
     let external = files
         .iter()
         .filter_map(|(path, _, kind)| match kind {
-            Kind::External(tool) => Some((*tool, path.clone())),
+            Kind::External(tool) => Some((*tool, path.clone(), resolver.home(path).ok()?)),
             _ => None,
         })
         .collect();
-    external_cache::Caches::open(root, external, resolver.external())
+    external_cache::Caches::open(root, external)
+}
+
+fn external_with(
+    caches: &external_cache::Caches,
+    tool: crate::tools::Formatter,
+    path: &Path,
+    rel: &str,
+    resolver: &Resolver,
+    mode: &Mode,
+) -> Option<FileOutcome> {
+    match resolver.home(path) {
+        Ok(home) => external(caches, tool, path, rel, &home.config.fmt, mode),
+        Err(error) => Some(FileOutcome::Failed(Failed {
+            path: rel.to_owned(),
+            message: format!("{error:#}"),
+            missing: None,
+        })),
+    }
 }
 
 fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Caches) {
@@ -1354,7 +1381,7 @@ fn external(
     let settled = stable::settle(&text, &printer.format);
     Some(match settled {
         Ok(settled) => {
-            caches.store(tool, pending, &settled);
+            caches.store(tool, path, pending, &settled);
             finish(path, rel, &text, &settled, mode, &printer)
         }
         Err(error) => FileOutcome::external_error(rel, &error),
@@ -1421,6 +1448,43 @@ fn format_batch(
     files: &[(PathBuf, String, Kind)],
     mode: &Mode,
     caches: &external_cache::Caches,
+    resolver: &Resolver,
+) -> Outcomes {
+    let mut outcomes = Vec::new();
+    let mut homes: Vec<(Arc<crate::config::Home>, Files)> = Vec::new();
+    for file in files {
+        match resolver.home(&file.0) {
+            Ok(home) => match homes.iter_mut().find(|(seen, _)| Arc::ptr_eq(seen, &home)) {
+                Some((_, batch)) => batch.push(file.clone()),
+                None => homes.push((home, vec![file.clone()])),
+            },
+            Err(error) => outcomes.push((
+                FileOutcome::Failed(Failed {
+                    path: file.1.clone(),
+                    message: format!("{error:#}"),
+                    missing: None,
+                }),
+                None,
+            )),
+        }
+    }
+    for (home, batch) in &homes {
+        outcomes.extend(format_home_batch(
+            tool,
+            batch,
+            mode,
+            caches,
+            &home.config.fmt,
+        ));
+    }
+    outcomes
+}
+
+fn format_home_batch(
+    tool: crate::tools::Formatter,
+    files: &[(PathBuf, String, Kind)],
+    mode: &Mode,
+    caches: &external_cache::Caches,
     config: &crate::config::FmtConfig,
 ) -> Outcomes {
     let mut outcomes = Vec::new();
@@ -1480,7 +1544,7 @@ fn format_batch(
                 .unwrap_or_else(|| bail!("the formatter returned no result"));
             match passes.step(output) {
                 Ok(Some(settled)) => {
-                    caches.store(tool, pending, &settled);
+                    caches.store(tool, path, pending, &settled);
                     let outcome = finish(
                         path,
                         rel,
