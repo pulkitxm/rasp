@@ -858,6 +858,16 @@ fn an_admonition_that_stays_in_its_block_is_formatted() {
         ),
         (
             "{}",
+            "- > a\nb *c*\n\n  :::note\n  x\n  :::\n",
+            "- > a\n  > b _c_\n\n  :::note\n  x\n  :::\n",
+        ),
+        (
+            "{}",
+            "- a\nb *c*\n\n  :::note\n  x\n  :::\n",
+            "- a\n  b _c_\n\n  :::note\n  x\n  :::\n",
+        ),
+        (
+            "{}",
             "<Tabs>\n  :::note\n\n  Hello\n\n  - a\n\n  - b\n\n  :::\n</Tabs>\n",
             "<Tabs>\n  :::note\n\nHello\n\n- a\n\n- b\n\n:::\n\n</Tabs>\n",
         ),

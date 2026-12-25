@@ -158,7 +158,9 @@ fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Op
             drop(ON_PANIC.take());
             drop(sender.send(Some(done)));
         });
-    spawned.ok().and_then(|_| receiver.recv().ok().flatten())
+    let thread = spawned.ok()?;
+    let done = receiver.recv().ok().flatten()?;
+    thread.join().ok().map(|()| done)
 }
 
 fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool {

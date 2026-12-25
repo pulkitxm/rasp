@@ -36,6 +36,7 @@ pub(super) struct Admonitions {
     fence: Option<Fence>,
     quotes: usize,
     is_below_text: bool,
+    is_in_paragraph: bool,
     is_unclear: bool,
 }
 
@@ -114,7 +115,7 @@ fn is_rule(text: &str) -> bool {
     })
 }
 
-fn item(text: &str, quotes: usize, indent: usize) -> Option<(Item, &str)> {
+fn item(text: &str, quotes: usize, column: usize, origin: usize) -> Option<(Item, &str)> {
     let after = text.strip_prefix(['-', '*', '+']).or_else(|| {
         let after = text.trim_start_matches(|c: char| c.is_ascii_digit());
         let digits = text.len() - after.len();
@@ -127,7 +128,7 @@ fn item(text: &str, quotes: usize, indent: usize) -> Option<(Item, &str)> {
     if is_rule(text) || (content.len() == after.len() && !after.is_empty()) {
         return None;
     }
-    let marker = indent + text.len() - after.len();
+    let marker = column + text.len() - after.len();
     let blank = after.strip_suffix(content).unwrap_or_default();
     let least = marker + 1;
     let start = if content.is_empty() {
@@ -139,8 +140,8 @@ fn item(text: &str, quotes: usize, indent: usize) -> Option<(Item, &str)> {
     Some((
         Item {
             quotes,
-            start,
-            least,
+            start: start - origin,
+            least: least - origin,
         },
         content,
     ))
@@ -191,6 +192,13 @@ fn starts_with_text(text: &str) -> bool {
     let is_markup = bare.starts_with(['{', '<']) && !text.trim_end().ends_with(['}', '>']);
     let is_word = |c: char| c.is_alphabetic() || matches!(c, ':' | '[' | '"' | '\'' | '(' | '`');
     is_markup || !is_code && !is_definition && bare.starts_with(is_word)
+}
+
+fn continues_text(text: &str) -> bool {
+    let text = text.trim_end();
+    starts_with_text(text)
+        && fence_marker(text).is_none()
+        && !matches!(marker(text, false), Some((Marker::Open(_), _)))
 }
 
 impl Admonitions {
@@ -266,16 +274,19 @@ impl Admonitions {
         Ok(!is_left)
     }
 
-    fn leave(&mut self, place: &Place<'_>, is_below_text: bool) -> bool {
-        self.items.retain(|item| item.quotes <= place.quotes);
-        self.is_unclear |= (!is_below_text
-            || item(place.content, place.quotes, place.indent).is_some())
-            && self
-                .items
-                .iter()
-                .any(|item| (item.least..item.start).contains(&place.indent_in(item.quotes)));
-        self.items
-            .retain(|item| item.start <= place.indent_in(item.quotes));
+    fn leave(&mut self, place: &Place<'_>, is_below_text: bool, is_in_paragraph: bool) -> bool {
+        let origin = width_from(0, place.before);
+        let is_item = || item(place.content, place.quotes, origin + place.indent, origin).is_some();
+        self.is_unclear |= (!is_below_text || is_item())
+            && self.items.iter().any(|item| {
+                item.quotes <= place.quotes
+                    && (item.least..item.start).contains(&place.indent_in(item.quotes))
+            });
+        if !(is_in_paragraph && continues_text(place.content)) {
+            self.items.retain(|item| {
+                item.quotes <= place.quotes && item.start <= place.indent_in(item.quotes)
+            });
+        }
         let left = self.open.iter().position(|open| {
             open.quotes > place.quotes
                 || (open.quotes == place.quotes && open.indent > place.indent)
@@ -298,17 +309,21 @@ impl Admonitions {
     }
 
     fn enter<'l>(&mut self, place: &Place<'l>) -> (&'l str, usize) {
-        let (mut text, mut quotes, mut indent) = (place.content, place.quotes, place.indent);
+        let (mut text, mut quotes) = (place.content, place.quotes);
+        let mut origin = width_from(0, place.before);
+        let mut column = origin + place.indent;
         loop {
             if let Some(after) = text.strip_prefix('>') {
                 quotes += 1;
                 text = after.trim_start();
                 let blank = after.strip_suffix(text).unwrap_or_default();
-                indent = width_from(0, blank.strip_prefix(' ').unwrap_or(blank));
-            } else if let Some((item, content)) = item(text, quotes, indent)
+                let inside = blank.strip_prefix(' ').unwrap_or(blank);
+                origin = column + 1 + blank.len() - inside.len();
+                column = width_from(origin, inside);
+            } else if let Some((item, content)) = item(text, quotes, column, origin)
                 .or_else(|| footnote(text, quotes, self.container(quotes)))
             {
-                indent = item.start;
+                column = origin + item.start;
                 self.items.push(item);
                 text = content;
             } else {
@@ -316,7 +331,7 @@ impl Admonitions {
             }
         }
         self.quotes = quotes;
-        (text, indent)
+        (text, column - origin)
     }
 
     pub(super) fn read<'l>(&mut self, line: &'l str) -> Result<Line<'l>, String> {
@@ -332,6 +347,7 @@ impl Admonitions {
 
     fn read_text<'l>(&mut self, line: &'l str) -> Line<'l> {
         let place = Place::of(line, usize::MAX);
+        let is_in_paragraph = std::mem::take(&mut self.is_in_paragraph);
         if place.content.trim().is_empty() {
             self.is_below_text = false;
             return Line::Plain;
@@ -351,7 +367,7 @@ impl Admonitions {
                 text: place.content,
             };
         }
-        let is_outside = self.leave(&place, is_below_text);
+        let is_outside = self.leave(&place, is_below_text, is_in_paragraph);
         let (text, column) = self.enter(&place);
         let before = line.strip_suffix(text).unwrap_or_default();
         if let Some(marker) = fence_marker(text.trim_end()) {
@@ -378,6 +394,7 @@ impl Admonitions {
                 text,
             };
         }
+        self.is_in_paragraph = continues_text(text);
         if is_outside && is_below_text && starts_with_text(text) {
             Line::Outside
         } else {
