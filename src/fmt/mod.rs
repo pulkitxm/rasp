@@ -490,7 +490,7 @@ fn holds_only_comments(text: &str) -> bool {
     let mut lines = text
         .trim_start_matches('\u{feff}')
         .split(['\n', '\r'])
-        .map(str::trim)
+        .map(|line| line.trim_matches([' ', '\t']))
         .filter(|line| !line.is_empty())
         .peekable();
     lines.peek().is_some() && lines.all(|line| line.starts_with('#'))

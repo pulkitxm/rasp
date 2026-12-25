@@ -71,16 +71,17 @@ fn a_definition_after_a_comment_that_a_carriage_return_ends_is_formatted() {
 }
 
 #[test]
-fn a_graphql_file_that_ends_too_early_still_fails() {
+fn a_graphql_file_with_more_than_comments_that_does_not_parse_still_fails() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap();
-    let text = "# a\nquery {\n";
-    std::fs::write(root.join("open.gql"), text).unwrap();
-    let output = rasp(root, &["fmt", "--check"]);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
-    assert_eq!(
-        std::fs::read_to_string(root.join("open.gql")).unwrap(),
-        text
-    );
+    for text in ["# a\nquery {\n", "# a\n\u{a0}\n", "# a\n\u{c}\n"] {
+        std::fs::write(root.join("open.gql"), text).unwrap();
+        let output = rasp(root, &["fmt", "--check"]);
+        assert_eq!(output.status.code(), Some(2), "{text:?} {output:?}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("open.gql")).unwrap(),
+            text
+        );
+    }
 }
