@@ -34,6 +34,33 @@ pub(crate) struct Measurement {
     pub(crate) resources: BTreeMap<String, Resource>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Origin {
+    pub(crate) url: String,
+    pub(crate) crossorigin: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Hints {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) preconnect: Vec<Origin>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unminified: Vec<String>,
+}
+
+impl Hints {
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.preconnect.is_empty() && self.unminified.is_empty()
+    }
+
+    fn of(report: &Value) -> Self {
+        Self {
+            preconnect: preconnect(report),
+            unminified: unminified(report),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Run {
     pub(crate) measurement: Measurement,
@@ -45,6 +72,7 @@ pub(crate) struct Run {
     pub(crate) requested: BTreeSet<String>,
     pub(crate) served: BTreeSet<String>,
     pub(crate) elsewhere: BTreeSet<String>,
+    pub(crate) hints: Hints,
 }
 
 #[derive(Debug)]
@@ -156,6 +184,54 @@ fn elsewhere(report: &Value, origin: &str) -> BTreeSet<String> {
         .collect()
 }
 
+fn preconnect(report: &Value) -> Vec<Origin> {
+    let loads_fonts = |origin: &str| {
+        report
+            .pointer("/audits/network-requests/details/items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|item| item.get("resourceType").and_then(Value::as_str) == Some("Font"))
+            .filter_map(|item| item.get("url")?.as_str())
+            .any(|url| url.starts_with(&format!("{origin}/")))
+    };
+    let mut found: Vec<Origin> = Vec::new();
+    for item in report
+        .pointer("/audits/network-dependency-tree-insight/details/items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|section| section.pointer("/value/items")?.as_array())
+        .flatten()
+        .filter(|item| item.get("wastedMs").is_some())
+    {
+        let Some(url) = item.get("origin").and_then(Value::as_str) else {
+            continue;
+        };
+        let url = url.trim_end_matches('/');
+        if found.iter().all(|known| known.url != url) {
+            found.push(Origin {
+                crossorigin: loads_fonts(url),
+                url: url.to_owned(),
+            });
+        }
+    }
+    found
+}
+
+fn unminified(report: &Value) -> Vec<String> {
+    ["unminified-css", "unminified-javascript"]
+        .iter()
+        .filter_map(|audit| {
+            report
+                .pointer(&format!("/audits/{audit}/details/items"))?
+                .as_array()
+        })
+        .flatten()
+        .filter_map(|item| Some(item.get("url")?.as_str()?.to_owned()))
+        .collect()
+}
+
 fn moved(report: &Value) -> Option<String> {
     let address = |name: &str| url::Url::parse(report.get(name)?.as_str()?).ok();
     let asked = address("requestedUrl")?;
@@ -247,6 +323,7 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
         served: requested(report, &asked, served),
         elsewhere: elsewhere(report, &asked),
         moved: moved(report),
+        hints: Hints::of(report),
         measurement,
         lighthouse_version: report
             .get("lighthouseVersion")

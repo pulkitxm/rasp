@@ -5,6 +5,8 @@ mod walk;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+#[cfg(unix)]
+use std::ffi::OsString;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,6 +25,8 @@ pub(crate) use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use crate::skipped::Skipped;
+#[cfg(unix)]
+pub(crate) use tracked::{forget as forget_index, index_file};
 use walk::Walk;
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
@@ -639,13 +643,50 @@ fn collect_within(
     within: &[PathBuf],
     config: &Config,
 ) -> Result<Vec<PathBuf>> {
+    let entries = project_entries(root, paths, within, config);
+    if within.is_empty() {
+        name_excluded(root, paths, config)?;
+    }
+    kept_files(root, entries, config)
+}
+
+pub(crate) fn project_entries(
+    root: &Path,
+    paths: &[PathBuf],
+    within: &[PathBuf],
+    config: &Config,
+) -> Vec<WalkEntry> {
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
         paths.to_vec()
     };
-    let entries = walk_with(&starts, within, true, true, config.files.vendored);
-    kept_files(root, entries, config)
+    walk_by(
+        &starts,
+        within,
+        ALL_FILES,
+        true,
+        config.files.vendored,
+        true,
+    )
+}
+
+pub(crate) fn name_excluded(root: &Path, paths: &[PathBuf], config: &Config) -> Result<()> {
+    let excludes = config::globset(&config.files.exclude)?;
+    if excludes.is_empty() {
+        return Ok(());
+    }
+    for path in paths {
+        let rel = relative(root, path);
+        if path.is_dir() {
+            if config::covers_folder(&excludes, &rel) {
+                crate::skipped::asked(path, crate::skipped::EXCLUDED_FOLDER);
+            }
+        } else if excludes.is_match(&rel) {
+            crate::skipped::asked(path, crate::skipped::EXCLUDED_FILE);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn kept_files(
@@ -718,6 +759,42 @@ pub(crate) fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
     })
 }
 
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Pruning {
+    by_name: bool,
+    by_name_or_vendored: bool,
+    virtualenv: bool,
+}
+
+#[cfg(unix)]
+impl Pruning {
+    pub(crate) fn of(top: &Path, dir: &Path) -> Self {
+        let by_name = is_pruned_name(top, dir, true);
+        Self {
+            by_name,
+            by_name_or_vendored: by_name || is_vendored(dir),
+            virtualenv: is_virtualenv(dir),
+        }
+    }
+
+    pub(crate) fn depends_on_content(dir: &Path, names: &[OsString]) -> bool {
+        dir.file_name().is_some_and(|name| {
+            let name = name.to_string_lossy();
+            OUTPUT_DIRS.contains(&name.as_ref()) || VENDORED.contains(&name.as_ref())
+        }) || names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(VIRTUALENV))
+    }
+
+    pub(crate) fn may_depend_on(file: &Path) -> bool {
+        file.file_name().is_some_and(|name| name == "package.json")
+            || file
+                .extension()
+                .is_some_and(|ext| ext == "java" || ext == "kt")
+    }
+}
+
 pub(crate) fn may_be_ignored(top: &Path, file: &Path, vendored: bool) -> bool {
     let folders = file.ancestors().skip(1);
     let pruned = folders
@@ -752,6 +829,14 @@ pub(crate) fn is_vendored(dir: &Path) -> bool {
 pub(crate) fn has_vendored_name(dir: &Path) -> bool {
     dir.file_name()
         .is_some_and(|name| VENDORED.contains(&name.to_string_lossy().as_ref()))
+}
+
+pub(crate) fn is_installed(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|name| name == "site-packages")
+}
+
+pub(crate) fn is_not_linted(dir: &Path) -> bool {
+    is_installed(dir) || is_vendored(dir)
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
@@ -839,6 +924,13 @@ pub(crate) struct IgnoreRules {
     pub(crate) parents: bool,
 }
 
+const ALL_FILES: IgnoreRules = IgnoreRules {
+    hidden: false,
+    dot_ignore: true,
+    git: true,
+    parents: true,
+};
+
 pub(crate) fn walk_with(
     starts: &[PathBuf],
     within: &[PathBuf],
@@ -848,11 +940,9 @@ pub(crate) fn walk_with(
 ) -> Vec<WalkEntry> {
     let rules = IgnoreRules {
         hidden: !include_hidden,
-        dot_ignore: true,
-        git: true,
-        parents: true,
+        ..ALL_FILES
     };
-    walk_by(starts, within, rules, raspignore, vendored)
+    walk_by(starts, within, rules, raspignore, vendored, false)
 }
 
 pub(crate) fn walk_by(
@@ -861,6 +951,7 @@ pub(crate) fn walk_by(
     rules: IgnoreRules,
     raspignore: bool,
     vendored: bool,
+    chooses_files: bool,
 ) -> Vec<WalkEntry> {
     let scope = Scope::new(within);
     let mut found = Vec::new();
@@ -890,12 +981,16 @@ pub(crate) fn walk_by(
             start,
             rules,
             raspignore,
+            chooses_files,
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
         };
         let mut inside = walk.run();
         entered::enter(start, &inside);
         found.append(&mut inside);
+    }
+    if chooses_files {
+        crate::left_out::were_named(starts);
     }
     found
 }
@@ -1051,7 +1146,18 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         },
         || select_files(request),
     );
-    let files = files?;
+    let mut outcome = check_files(request, &plan, &files?, &results, progress);
+    outcome.duration = started.elapsed();
+    Ok(outcome)
+}
+
+pub(crate) fn check_files(
+    request: &Request<'_>,
+    plan: &Plan,
+    files: &[PathBuf],
+    results: &ResultCache,
+    progress: &(dyn Fn(usize) + Sync),
+) -> Outcome {
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
@@ -1064,7 +1170,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         .flat_map(|files| files.par_iter().zip(cache::states(files)))
         .flat_map_iter(|(path, state)| {
             let rel = relative(request.root, path);
-            let result = cached_check(&results, (path, state), &rel, &plan, request.fix);
+            let result = cached_check(results, (path, state), &rel, plan, request.fix);
             let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
             if done.is_multiple_of(64) {
                 progress(done);
@@ -1097,7 +1203,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
             }
         })
         .collect();
-    diagnostics.extend(lockfile_conflicts(request.root, &files, &plan));
+    diagnostics.extend(lockfile_conflicts(request.root, files, plan));
     diagnostics.sort();
     progress(files.len());
     let mut skipped = skipped.into_inner().unwrap_or_else(PoisonError::into_inner);
@@ -1108,7 +1214,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     skipped.sort();
     let mut failed = unsaved.into_inner().unwrap_or_else(PoisonError::into_inner);
     failed.extend(crate::skipped::failures("check"));
-    Ok(Outcome {
+    Outcome {
         notes: Vec::new(),
         failed,
         skipped,
@@ -1117,8 +1223,8 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         files_failed: 0,
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
-        duration: started.elapsed(),
-    })
+        duration: Duration::ZERO,
+    }
 }
 
 #[derive(Debug)]
@@ -1168,11 +1274,7 @@ fn cached_check(
         });
         match read {
             Some(Ok(found)) => found,
-            Some(Err(true)) if crate::fmt::Kind::detect(rel).is_some() => {
-                return Checked::Skipped("contains a NUL byte");
-            }
-            Some(Err(true)) => return Checked::Skipped("binary"),
-            Some(Err(false)) => return Checked::Skipped("not UTF-8 text"),
+            Some(Err(binary)) => return Checked::Skipped(not_text(rel, binary)),
             None => {
                 return match std::fs::read(path) {
                     Err(error) => unreadable(path, &error),
@@ -1383,11 +1485,26 @@ impl FilePlan<'_> {
     }
 }
 
+fn not_text(rel: &str, is_binary: bool) -> &'static str {
+    if is_binary && crate::fmt::Kind::detect(rel).is_some() {
+        "contains a NUL byte"
+    } else if is_binary {
+        "binary"
+    } else {
+        "not UTF-8 text"
+    }
+}
+
 pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String, String)> {
     if skip_by_name(rel) {
         return None;
     }
-    let text = String::from_utf8(read_bytes(path)?).ok()?;
+    let bytes = read_bytes(path)?;
+    let is_binary = is_binary(&bytes);
+    let Some(text) = decode(bytes) else {
+        crate::skipped::asked(path, not_text(rel, is_binary));
+        return None;
+    };
     let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
     let edits = wanted_fixes(&text, &found);
     if edits.is_empty() {
@@ -1488,6 +1605,8 @@ fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool 
         .any(|s| s.rules.is_empty() || s.rules.iter().any(|r| r == rule))
 }
 
+pub(crate) const LOCKFILE_CONFLICT: &str = "lockfile-conflict";
+
 fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagnostic> {
     const LOCKS: &[(&str, &str)] = &[
         ("package-lock.json", "npm"),
@@ -1536,9 +1655,9 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
                     .find(|(lock, _)| locks.contains_key(lock))
                     .map_or(manifest, |(lock, _)| format!("{prefix}{lock}"))
             };
-            let level = plan.level("lockfile-conflict", &path);
+            let level = plan.level(LOCKFILE_CONFLICT, &path);
             (level != Severity::Off).then(|| Diagnostic {
-                rule: "lockfile-conflict".to_owned(),
+                rule: LOCKFILE_CONFLICT.to_owned(),
                 severity: level,
                 path,
                 line: 1,

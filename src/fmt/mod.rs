@@ -2,6 +2,8 @@
 mod astro;
 #[cfg(feature = "js")]
 mod biome;
+#[cfg(any(feature = "js", feature = "markup"))]
+mod block;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
@@ -418,14 +420,20 @@ fn format_or_leave(
 ) -> Result<String> {
     #[cfg(not(any(feature = "js", feature = "markup")))]
     let _ = kept;
+    if text.is_empty() {
+        return format_kind(path, kind, text, options, kept);
+    }
     if options.require_pragma == Some(true)
         && !ignores_require_pragma(kind)
         && !has_pragma(kind, text)
     {
-        return Ok(text.to_owned());
+        return LeftAlone::because(crate::skipped::NO_PRAGMA);
     }
-    if is_xml(path, text) || is_machine_description(path, text) {
-        return Ok(text.to_owned());
+    if is_xml(path, text) {
+        return LeftAlone::because(crate::skipped::XML);
+    }
+    if is_machine_description(path, text) {
+        return LeftAlone::because(crate::skipped::MACHINE_DESCRIPTION);
     }
     if depth_syntax(kind, path).is_some_and(|syntax| depth::is_too_deep(text, syntax)) {
         bail!(
@@ -433,6 +441,18 @@ fn format_or_leave(
             depth::MAX_NESTING
         );
     }
+    format_kind(path, kind, text, options, kept)
+}
+
+fn format_kind(
+    path: &Path,
+    kind: Kind,
+    text: &str,
+    options: &Options,
+    kept: &Cell<Kept>,
+) -> Result<String> {
+    #[cfg(not(any(feature = "js", feature = "markup")))]
+    let _ = kept;
     match kind {
         #[cfg(feature = "python")]
         Kind::Python => python::format(path, text, options),
@@ -590,6 +610,10 @@ impl LeftAlone {
         Self(reason.into())
     }
 
+    pub(crate) fn because<T>(reason: &str) -> Result<T> {
+        Err(Self::new(reason).into())
+    }
+
     fn settled(error: anyhow::Error) -> Result<Settled> {
         error
             .downcast::<Self>()
@@ -660,7 +684,11 @@ impl Report {
             self.sources.extend(trace);
             self.add(root, outcome, &mut broken);
         }
-        self.skipped.extend(crate::skipped::reported(root));
+        self.skipped
+            .extend(crate::skipped::reported(root).into_iter().filter(|file| {
+                file.reason != crate::skipped::EXCLUDED_FILE
+                    || !crate::left_out::was_read(&root.join(&file.path))
+            }));
         self.failed.extend(
             crate::skipped::take_unread()
                 .into_iter()
@@ -675,10 +703,7 @@ impl Report {
                     unread: true,
                 }),
         );
-        self.changed.sort_by(|a, b| a.path.cmp(&b.path));
-        self.failed.sort_by(|a, b| a.path.cmp(&b.path));
         self.skipped.sort();
-        self.sources.sort();
     }
 }
 
@@ -945,6 +970,11 @@ pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
         || crate::tools::missing::formatter(path, None).is_some()
 }
 
+pub(crate) fn has_formatter(path: &Path, rel: &str) -> bool {
+    Kind::detect(rel).is_some_and(Kind::native)
+        || crate::tools::missing::formatter(path, None).is_some()
+}
+
 impl Report {
     fn close(&mut self, root: &Path, saves: Option<crate::write::Writers>) {
         let unsaved = saves.map_or_else(Vec::new, crate::write::Writers::finish);
@@ -973,6 +1003,12 @@ pub(crate) fn run(
     let view = &mode;
     let named: HashSet<&PathBuf> = request.paths.iter().collect();
     let mut skipped = Vec::new();
+    let targets = if request.paths.is_empty() {
+        vec![request.root.to_path_buf()]
+    } else {
+        request.paths.clone()
+    };
+    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
     let selected: Vec<PathBuf> = selected
         .into_iter()
         .filter(|path| {
@@ -986,9 +1022,11 @@ pub(crate) fn run(
             !ignored
         })
         .filter(|path| {
-            crate::python::is_python(path)
-                || !std::fs::metadata(path)
-                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+            if crate::python::is_python(path) {
+                crate::left_out::python_file(&starts, path);
+                return true;
+            }
+            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
     let scoped = crate::tools::in_scope(request.root, selected, true, None)?;

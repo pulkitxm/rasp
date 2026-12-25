@@ -1,12 +1,17 @@
 [files]
-extend-exclude = ["Cargo.lock", "target/", "data/languages.json", "scripts/infra-corpus.json", "schema/rasp.schema.json", "tests/fixtures/", "tests/encrypted_files.rs", "eval/results/", "REPORT.md", "PARITY.md", "data/vulture-whitelists/", "data/knip-plugins.json", "data/knip-global-binaries.json", "data/LICENSE-knip", "data/LICENSE-vulture", "crates/rasp-oxc-*/", "crates/rasp-oxlint/", "crates/rasp-ruff/", "crates/rasp-infra/tests/", "crates/rasp-cfamily/parity/", "src/i18n/plural.rs", "packaging/keys/", "site/public/research/", "THIRD-PARTY-LICENSES.txt", "packaging/licenses/", "site/src/data/licenses.json"]
+extend-exclude = ["Cargo.lock", "target/", "data/languages.json", "scripts/infra-corpus.json", "schema/rasp.schema.json", "tests/fixtures/", "tests/encrypted_files.rs", "eval/results/", "REPORT.md", "PARITY.md", "data/vulture-whitelists/", "data/knip-plugins.json", "data/knip-global-binaries.json", "data/LICENSE-knip", "data/LICENSE-vulture", "crates/rasp-oxc-*/", "crates/rasp-oxlint/", "crates/rasp-ruff/", "crates/rasp-infra/tests/", "crates/rasp-cfamily/parity/", "src/i18n/plural.rs", "src/audit/fix/languages.rs", "packaging/keys/", "site/public/research/", "THIRD-PARTY-LICENSES.txt", "packaging/licenses/", "site/src/data/licenses.json"]
 
 [default]
 locale = "en"
 
 [default.extend-words]
 abd = "abd"
+dialgo = "dialgo"
 fpr = "fpr"
+hiden = "hiden"
+klick = "klick"
+labeledby = "labeledby"
+navigaton = "navigaton"
 seh = "seh"
 styl = "styl"
 writeable = "writeable"

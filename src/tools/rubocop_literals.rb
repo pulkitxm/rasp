@@ -55,12 +55,17 @@ module SourceOnly
     private
 
     def maybe_print_corrected_source
-      before = $stdout
-      $stdout = SourceOnly.target
-      super
-    ensure
-      $stdout = before
+      return unless @options[:stdin]
+
+      $stderr.puts '', '=' * 20
+      SourceOnly.target.print @options[:stdin]
     end
+  end
+
+  module OneProcess
+    private
+
+    def warm_cache(*); end
   end
 end
 
@@ -68,6 +73,7 @@ SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
+RuboCop::Runner.prepend(SourceOnly::OneProcess)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)
 
@@ -131,7 +137,7 @@ module SyntaxErrors
                    else
                      [place.line, place.column + 1, " #{message}"].join(':')
                    end
-      warn "#{MARK}#{first}"
+      $stderr.puts "#{MARK}#{first}"
     end
 
     private
@@ -190,6 +196,25 @@ module KeepValidSyntax
   end
 end
 
+module OwnOptions
+  OTHERS = %i[
+    autocorrect_all auto_correct_all disable_uncorrectable fail_fast regenerate_todo
+    auto_gen_config exclude_limit offense_counts auto_gen_timestamp auto_gen_enforced_style
+    auto_gen_only_exclude
+    display_only_fail_level_offenses display_only_correctable display_only_safe_correctable
+  ].freeze
+
+  def validate_compatibility
+    OTHERS.each { |name| @options.delete(name) }
+    if @options[:fix_layout]
+      @options[:only] = ['Layout']
+      @options.delete(:safe_autocorrect)
+    end
+    super
+  end
+end
+
+RuboCop::OptionsValidator.prepend(OwnOptions)
 RuboCop::Cop::Base.prepend(KeepCode)
 RuboCop::Cop::Style::NilComparison.prepend(KeepAssertions)
 RuboCop::Cop::Style::NonNilCheck.prepend(KeepAssertions)

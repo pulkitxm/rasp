@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use notify_debouncer_mini::notify::event::{AccessKind, AccessMode, EventKind, ModifyKind};
-use notify_debouncer_mini::notify::{
+use notify::event::{AccessKind, AccessMode, EventKind, ModifyKind};
+use notify::{
     self, Config, Event, EventHandler, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher,
 };
 

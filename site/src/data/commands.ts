@@ -41,7 +41,7 @@ export const commandGroups: { title: CommandGroup; text: string }[] = [
   },
   {
     title: "Performance",
-    text: "Inspect and clear the task cache and the per-file result cache.",
+    text: "Inspect and clear the caches, and stop the daemon that keeps answers warm.",
   },
   {
     title: "Translations and audits",

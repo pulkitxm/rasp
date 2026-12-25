@@ -424,6 +424,7 @@ unicode-xid (https://github.com/unicode-rs/unicode-xid)
     Copyright (c) 2015 The Rust Project Developers
 
 globwalk (https://github.com/gilnaa/globwalk)
+memoffset (https://github.com/Gilnaa/memoffset)
     Copyright (c) 2017 Gilad Naaman
 
 halfbrown (https://github.com/Licenser/halfbrown)

@@ -179,6 +179,14 @@ pub(crate) fn lint(_: Invocation, _: &Path) -> Result<Linted> {
     Ok(Linted::default())
 }
 
+pub(crate) const fn places_read() -> [Vec<PathBuf>; 2] {
+    [Vec::new(), Vec::new()]
+}
+
+pub(crate) const fn linted_files() -> usize {
+    0
+}
+
 pub(crate) fn run_here(_: Invocation) -> Result<u8> {
     Ok(0)
 }

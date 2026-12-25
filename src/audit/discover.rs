@@ -88,7 +88,7 @@ pub(crate) struct Found {
     pub(crate) mismatches: Vec<Mismatch>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Target {
     Url(Url),
     Dir(PathBuf),
@@ -107,10 +107,15 @@ pub(crate) fn relative(path: &Path, root: &Path) -> String {
     crate::engine::relative(root, path)
 }
 
+pub(crate) fn is_served(entry: &ignore::DirEntry) -> bool {
+    entry.depth() == 0 || (entry.file_name() != ".git" && entry.file_name() != ".rasp")
+}
+
 pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(dir)
         .standard_filters(false)
         .hidden(false)
+        .filter_entry(is_served)
         .build()
         .filter_map(std::result::Result::ok)
         .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))

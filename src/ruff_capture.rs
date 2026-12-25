@@ -20,6 +20,7 @@ pub(crate) struct Captured {
     summary: Vec<u8>,
     pub(crate) tally: Option<Tally>,
     pub(crate) failed: usize,
+    pub(crate) attempted: usize,
     pub(crate) duration: std::time::Duration,
     pub(crate) terse: bool,
     pub(crate) repeatable: bool,
@@ -62,6 +63,39 @@ impl Captured {
         }
         out.flush()?;
         Ok(())
+    }
+}
+
+fn code_and_path(line: &str) -> Option<(&str, &str)> {
+    if let Some(fields) = line.strip_prefix("##vso[") {
+        let field = |name: &str| {
+            fields
+                .split(';')
+                .find_map(|field| field.strip_prefix(name)?.strip_prefix('='))
+        };
+        return Some((field("code")?, field("sourcepath")?));
+    }
+    let (place, rest) = line.split_once(": [")?;
+    let (path, _line) = place.rsplit_once(':')?;
+    Some((rest.split_once(']')?.0, path))
+}
+
+impl Captured {
+    pub(crate) fn counted(&self) -> Tally {
+        let found: Vec<(&str, &str)> = self.stdout.lines().filter_map(code_and_path).collect();
+        let changed = found
+            .iter()
+            .filter(|(code, _)| *code == "unformatted")
+            .count();
+        let failed: std::collections::BTreeSet<&str> = found
+            .iter()
+            .filter(|(code, _)| *code != "unformatted")
+            .map(|(_, path)| *path)
+            .collect();
+        Tally {
+            changed,
+            unchanged: self.attempted.saturating_sub(changed + failed.len().max(1)),
+        }
     }
 }
 
@@ -127,6 +161,7 @@ impl Run {
             stdout,
             summary: formatted.summary,
             failed: formatted.failed,
+            attempted: formatted.attempted,
             duration: self.started.elapsed(),
             terse: self.terse,
             repeatable: formatted.repeatable,
@@ -173,7 +208,22 @@ fn summary(line: &str) -> Option<Tally> {
 
 #[cfg(test)]
 mod summary_tests {
-    use super::{Tally, summary};
+    use super::{Tally, code_and_path, summary};
+
+    #[test]
+    fn reads_the_formats_without_a_summary() {
+        assert_eq!(
+            code_and_path("lib/a.py:1: [unformatted] File would be reformatted"),
+            Some(("unformatted", "lib/a.py"))
+        );
+        assert_eq!(
+            code_and_path(
+                "##vso[task.logissue type=error;sourcepath=/p/b.py;linenumber=2;columnnumber=1;code=invalid-syntax;]unexpected EOF"
+            ),
+            Some(("invalid-syntax", "/p/b.py"))
+        );
+        assert_eq!(code_and_path("a line: of [text]"), None);
+    }
 
     #[test]
     fn reads_every_summary_ruff_writes() {

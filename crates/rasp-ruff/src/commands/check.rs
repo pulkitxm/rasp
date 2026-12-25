@@ -1,6 +1,9 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -11,7 +14,7 @@ use log::{debug, warn};
 use rayon::prelude::*;
 use ruff_linter::message::{RenderContext, create_panic_diagnostic};
 use ruff_python_ast::{SourceType, TomlSourceType};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use ruff_db::panic::catch_unwind;
 use ruff_linter::package::PackageRoot;
@@ -28,6 +31,41 @@ use crate::args::ConfigArguments;
 use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
 use crate::reach::Reach;
+
+static LINTED: AtomicUsize = AtomicUsize::new(0);
+static FOLDERS_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static NAMED_READ: LazyLock<Mutex<FxHashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+fn remember(path: &Path, named: bool) {
+    if named {
+        let path = path.to_path_buf();
+        NAMED_READ
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path);
+        return;
+    }
+    let mut read = FOLDERS_READ.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(folder) = path.parent()
+        && !read.contains(folder)
+    {
+        read.insert(folder.to_path_buf());
+    }
+}
+
+pub fn folders_read() -> Vec<PathBuf> {
+    let read = FOLDERS_READ.lock().unwrap_or_else(PoisonError::into_inner);
+    read.iter().cloned().collect()
+}
+
+pub fn named_read() -> Vec<PathBuf> {
+    let read = NAMED_READ.lock().unwrap_or_else(PoisonError::into_inner);
+    read.iter().cloned().collect()
+}
+
+pub fn linted_files() -> usize {
+    LINTED.load(Ordering::Relaxed)
+}
 
 /// Run the linter over a collection of files.
 pub(crate) fn check(
@@ -104,6 +142,12 @@ pub(crate) fn check(
                     )
                 {
                     return None;
+                }
+                if resolved_file.is_root()
+                    || matches!(SourceType::from(path), SourceType::Python(_))
+                {
+                    LINTED.fetch_add(1, Ordering::Relaxed);
+                    remember(path, resolved_file.is_root());
                 }
 
                 let cache_root = package
