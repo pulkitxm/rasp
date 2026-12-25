@@ -13516,3 +13516,787 @@ command = "lint"
 rule = "rubocop/Layout/ClosingHeredocIndentation"
 count = 1
 reason = "The string starts with <<\"\" and ends at an empty line. RuboCop asks to indent that line, and the string would then never end, see DIVERGENCES.md"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Bundler/OrderedGems"
+count = 7
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Gemspec/OrderedDependencies"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Gemspec/RequiredRubyVersion"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/ArgumentAlignment"
+count = 38
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/ArrayAlignment"
+count = 17
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/CaseIndentation"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/ElseAlignment"
+count = 14
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/EmptyLineAfterGuardClause"
+count = 60
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/EmptyLinesAroundAttributeAccessor"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/EndAlignment"
+count = 13
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/FirstArrayElementIndentation"
+count = 4
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/FirstHashElementIndentation"
+count = 10
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/HashAlignment"
+count = 23
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/IndentationWidth"
+count = 12
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/LineLength"
+count = 86
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/MultilineMethodCallIndentation"
+count = 7
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/MultilineOperationIndentation"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/SpaceInsideHashLiteralBraces"
+count = 622
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/AmbiguousBlockAssociation"
+count = 48
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/EmptyConditionalBody"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/RescueException"
+count = 12
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/ScriptPermission"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/SendWithMixinArgument"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/StructNewOverride"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/SuppressedException"
+count = 12
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/ToJSON"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/UnusedBlockArgument"
+count = 62
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/UnusedMethodArgument"
+count = 73
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Metrics/AbcSize"
+count = 86
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Metrics/BlockLength"
+count = 142
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Metrics/ClassLength"
+count = 17
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Metrics/CyclomaticComplexity"
+count = 27
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Metrics/MethodLength"
+count = 134
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Metrics/ModuleLength"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Metrics/ParameterLists"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Metrics/PerceivedComplexity"
+count = 24
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/AccessorMethodName"
+count = 6
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/AsciiIdentifiers"
+count = 4
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/FileName"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/HeredocDelimiterNaming"
+count = 8
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/MemoizedInstanceVariableName"
+count = 13
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/MethodName"
+count = 5
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/MethodParameterName"
+count = 50
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/PredicatePrefix"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/RescuedExceptionsVariableName"
+count = 23
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Naming/VariableNumber"
+count = 8
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/AccessModifierDeclarations"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/AccessorGrouping"
+count = 20
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/Alias"
+count = 16
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/BlockDelimiters"
+count = 61
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/CaseEquality"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/ClassAndModuleChildren"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/ClassVars"
+count = 21
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/CommentAnnotation"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/Documentation"
+count = 98
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/DoubleNegation"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/EmptyMethod"
+count = 27
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/EvalWithLocation"
+count = 4
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/EvenOdd"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/ExpandPathArguments"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/ExplicitBlockArgument"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/FormatString"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/FormatStringToken"
+count = 4
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/FrozenStringLiteralComment"
+count = 65
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/GlobalVars"
+count = 42
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/GuardClause"
+count = 11
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/HashEachMethods"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/IfUnlessModifier"
+count = 39
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/Lambda"
+count = 16
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/MultilineBlockChain"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/MultilineTernaryOperator"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/MultipleComparison"
+count = 4
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/MutableConstant"
+count = 30
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/NegatedIf"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/Next"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/NumericLiterals"
+count = 27
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/NumericPredicate"
+count = 35
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/OptionalBooleanParameter"
+count = 13
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/ParallelAssignment"
+count = 7
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/PerlBackrefs"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/PreferredHashMethods"
+count = 8
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/RaiseArgs"
+count = 1
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/RegexpLiteral"
+count = 10
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/RescueStandardError"
+count = 28
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/SignalException"
+count = 4
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/SoleNestedConditional"
+count = 3
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/SpecialGlobalVars"
+count = 14
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/StringConcatenation"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/StringLiterals"
+count = 5650
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/StringLiteralsInInterpolation"
+count = 56
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/StructInheritance"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/SymbolArray"
+count = 7
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/SymbolProc"
+count = 16
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/TernaryParentheses"
+count = 32
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/TrailingUnderscoreVariable"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/WhileUntilModifier"
+count = 2
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/WordArray"
+count = 42
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
+
+[[known]]
+repo = "sidekiq/sidekiq"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/ZeroLengthPredicate"
+count = 9
+reason = "The project checks its Ruby with standard and a .standard.yml, which 0.1.6 ignored. standardrb 1.57.0 reports nothing in it either"
