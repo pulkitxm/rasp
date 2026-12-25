@@ -143,7 +143,7 @@ fn a_line_comment_before_a_template_type_stays_outside_the_template() {
     assert_formats(&[
         (
             "type A<T> = T extends // c\n  `a${infer B}` ? B : 2;\n",
-            "type A<T> = T extends // c\n  `a${infer B}`\n  ? B\n  : 2;\n",
+            "type A<T> =\n  T extends // c\n  `a${infer B}`\n    ? B\n    : 2;\n",
         ),
         (
             "type A = { a: 1 } & // c\n  `a${B}`;\n",

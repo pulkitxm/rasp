@@ -118,7 +118,7 @@ pub fn write_suppressed_sole_member<'a>(
     members: &AstNode<'_, 'a, ArenaVec<'a, TSType<'a>>>,
     f: &mut JsFormatter<'_, 'a>,
 ) {
-    for member in members.iter() {
+    for member in members {
         f.context_mut().comments_mut().mark_suppressed(member.span().start);
         write!(f, [member]);
     }

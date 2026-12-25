@@ -254,3 +254,25 @@ fn a_comment_before_a_dropped_comma_stays_before_the_block_in_css_and_less() {
     let source = "@while a // c\n , {a: b}\n";
     assert_formats("a.less", source, &format!("@while a // c\n{BLOCK}"));
 }
+
+#[test]
+fn comments_between_two_commas_print_once_before_the_block() {
+    for (source, head) in [
+        ("@while a, // c\n , {a: b}\n", "@while a, // c\n"),
+        ("@while a, /* c */ , {a: b}\n", "@while a, /* c */ "),
+        ("@while a, b, /* c */ , {a: b}\n", "@while a, b /* c */ "),
+        (
+            "@while a, /* c */ , /* d */ , {a: b}\n",
+            "@while a, /* c */ /* d */ ",
+        ),
+        ("@each $a in b, // c\n , {a: b}\n", "@each $a in b, // c\n"),
+        ("@if a, // c\n , {a: b}\n", "@if a, // c\n"),
+    ] {
+        assert_formats("a.scss", source, &format!("{head}{BLOCK}"));
+    }
+    let saved = include_str!("fixtures/fuzz/comment-between-two-commas.scss");
+    assert_eq!(
+        formatted("a.scss", saved),
+        "@while size, //\n{\n}\nmixinfacb {\n}\n"
+    );
+}

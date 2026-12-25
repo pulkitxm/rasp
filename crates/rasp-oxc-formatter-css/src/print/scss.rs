@@ -620,11 +620,14 @@ fn write_comma_after<'a>(
     i: usize,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    let comma = comma_spans.and_then(|spans| spans.get(i)).map(|span| span.start);
-    if i + 1 < elements.len() || (elements.len() == 1 && comma.is_some()) {
+    let comma_spans = comma_spans.unwrap_or_default();
+    let comma = comma_spans.get(i).map(|span| span.start);
+    let is_last = i + 1 == elements.len();
+    if !is_last || (i == 0 && comma.is_some()) {
         value::write_group_comma(comma, f);
-    } else if let Some(comma) = comma {
-        value::flush_trailing_value_comments(comma, f);
+    }
+    if is_last && let Some(last_comma) = comma_spans.last() {
+        value::flush_trailing_value_comments(last_comma.start, f);
     }
 }
 

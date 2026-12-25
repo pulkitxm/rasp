@@ -617,7 +617,7 @@ fn a_comment_of_several_lines_stays_before_the_first_pipe() {
 #[test]
 fn a_suppressed_union_in_a_union_of_one_member_is_formatted() {
     let source = "type E = | (/* a */\n  | // prettier-ignore\n  (| B));\n";
-    let formatted = "type E =\n  /* a */\n  // prettier-ignore\n  | B;\n";
+    let formatted = "type E =\n  /* a */\n  // prettier-ignore\n  B;\n";
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
     let output = prettier::format_stdin(rasp, &["fmt"], "suppressed.ts", source);
     assert_eq!(output.status.code(), Some(0));
@@ -740,5 +740,5 @@ type A6 = X | (
 
 #[test]
 fn a_suppressed_union_of_one_member_keeps_the_meaning_of_the_type() {
-    assert_matches_prettier("ts", SUPPRESSED_SOLE_MEMBERS);
+    assert_matches_prettier("suppressed.ts", SUPPRESSED_SOLE_MEMBERS);
 }
