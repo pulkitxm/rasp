@@ -1295,7 +1295,7 @@ fn skip_comments(text: &str) -> &str {
         let end = if rest.starts_with("//") {
             rest.find(['\n', '\r', '\u{2028}', '\u{2029}'])
         } else if rest.starts_with("/*") {
-            rest.find("*/").map(|end| end + 2)
+            rest[2..].find("*/").map(|end| end + 4)
         } else {
             return rest;
         };

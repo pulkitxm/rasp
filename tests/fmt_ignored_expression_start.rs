@@ -142,6 +142,7 @@ fn an_ignored_expression_with_parentheses_is_no_call_of_the_line_above() {
         "(function(){}  ())",
         "(let  [a]=1)",
         "(let  /* c */ [a]=1)",
+        "(let  /*/ .b */ [a]=1)",
         "(ids)  .forEach(a)",
         "[ids]  .forEach(a)",
         "`a`  .b",
@@ -167,7 +168,12 @@ fn an_ignored_expression_with_parentheses_is_no_call_of_the_line_above() {
 
 #[test]
 fn an_ignored_variable_named_let_in_a_loop_head_declares_nothing() {
-    for text in ["let  [a]", "let  .a", "let  /* c */ [a]"] {
+    for text in [
+        "let  [a]",
+        "let  .a",
+        "let  /* c */ [a]",
+        "let  /*/ .b */ [a]",
+    ] {
         for keyword in ["of", "in"] {
             assert_formats_once(
                 "loop.js",
