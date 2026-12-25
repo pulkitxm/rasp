@@ -19,7 +19,9 @@ fn fixed(source: &str, new_cops: &str) -> Option<String> {
     write("a.rb", source);
     write(
         ".rubocop.yml",
-        &format!("require: ./cops.rb\nAllCops:\n  NewCops: {new_cops}\n"),
+        &format!(
+            "require: ./cops.rb\nAllCops:\n  NewCops: {new_cops}\nStyle/EmptyHeredoc:\n  AutoCorrect: always\n"
+        ),
     );
     write(
         "cops.rb",
