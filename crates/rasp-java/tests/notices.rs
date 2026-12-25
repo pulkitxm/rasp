@@ -16,7 +16,8 @@ fn the_acknowledgement_of_pmd_is_in_the_documentation() {
         "NOTICE",
         "../../README.md",
         "../../site/src/pages/docs/languages.astro",
-        "../../site/src/pages/docs/licenses.astro",
+        "../../site/src/data/licenses.json",
+        "../../THIRD-PARTY-LICENSES.txt",
     ] {
         assert!(read(path).contains(ACKNOWLEDGEMENT), "{path}");
     }
@@ -27,7 +28,7 @@ fn every_license_of_the_crate_has_its_text() {
     let manifest = read("Cargo.toml");
     let (_, rest) = manifest.split_once("license = \"").expect("a license");
     let (expression, _) = rest.split_once('"').expect("the end of the license");
-    let page = read("../../site/src/pages/docs/licenses.astro");
+    let shipped = read("../../LICENSE") + " " + &read("../../THIRD-PARTY-LICENSES.txt");
     for license in expression.split(" AND ") {
         let file = match license {
             "MIT" => "LICENSE-MIT",
@@ -38,7 +39,8 @@ fn every_license_of_the_crate_has_its_text() {
             _ => "",
         };
         assert!(!file.is_empty(), "no license file is named for {license}");
-        assert!(!read(file).is_empty(), "{file}");
-        assert!(page.contains(&format!("{file}?raw")), "{file}");
+        let text = read(file);
+        assert!(!text.is_empty(), "{file}");
+        assert!(shipped.contains(&text), "{file}");
     }
 }
