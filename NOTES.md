@@ -7,3 +7,4 @@
 - The worker of the language server lints in its own process on Windows too. `rasp lint` starts a second process there to rewrite the backslashes of its report, and that one did not know the unsaved text.
 - `rasp fmt` does not enter folders that `.prettierignore` or `--ignore-path` lists. Those files do not cover Python, so the search for Python files and ruff still look into them, as before.
 - A repeated `rasp fmt` takes its file list from memory. It walks the project again when a folder that was passed by is no longer listed.
+- `a_folder_that_changes_with_a_file_does_not_make_an_echo_faster` in `tests/watch/main.rs` failed on a busy machine. After 20 echoes rasp holds a file back and checks it without a summary when nothing changed, and that was still so when the second round of the test began. Each round now has its own watch.
