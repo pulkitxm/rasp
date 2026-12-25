@@ -8413,3 +8413,75 @@ command = "check"
 rule = "secrets"
 count = 3
 issue = 731
+
+[[known]]
+class = "lost finding"
+command = "check"
+folders = [
+  "thirdparty",
+  "thirdParty",
+  "third_Party",
+  "third-Party",
+  "Thirdparty",
+  "Third_party",
+  "Third-party",
+  "ThirdParty",
+  "Third_Party",
+  "Third-Party",
+  "3rdparty",
+  "3rd_party",
+  "3rd-party",
+  "3rdParty",
+  "3rd_Party",
+  "3rd-Party",
+]
+issue = 881
+reason = "every spelling of third_party and 3rdparty is a vendored folder now, which rasp skips as it skipped vendor and third_party before"
+
+[[known]]
+class = "lost finding"
+command = "lint"
+folders = [
+  "thirdparty",
+  "thirdParty",
+  "third_Party",
+  "third-Party",
+  "Thirdparty",
+  "Third_party",
+  "Third-party",
+  "ThirdParty",
+  "Third_Party",
+  "Third-Party",
+  "3rdparty",
+  "3rd_party",
+  "3rd-party",
+  "3rdParty",
+  "3rd_Party",
+  "3rd-Party",
+]
+issue = 881
+reason = "every spelling of third_party and 3rdparty is a vendored folder now, which rasp skips as it skipped vendor and third_party before"
+
+[[known]]
+class = "lost finding"
+command = "spell"
+folders = [
+  "thirdparty",
+  "thirdParty",
+  "third_Party",
+  "third-Party",
+  "Thirdparty",
+  "Third_party",
+  "Third-party",
+  "ThirdParty",
+  "Third_Party",
+  "Third-Party",
+  "3rdparty",
+  "3rd_party",
+  "3rd-party",
+  "3rdParty",
+  "3rd_Party",
+  "3rd-Party",
+]
+issue = 881
+reason = "every spelling of third_party and 3rdparty is a vendored folder now, which rasp skips as it skipped vendor and third_party before"

@@ -23,7 +23,7 @@ class LostFindingsTest(unittest.TestCase):
         after = collections.Counter({("F401", "b.py", 4): 1, ("E501", "a.py", 9): 1})
         self.assertEqual(
             gate.lost_findings(before, after),
-            {"F401": {"count": 2, "examples": ["a.py:1", "b.py:4"]}},
+            {("F401", None): {"count": 2, "examples": ["a.py:1", "b.py:4"]}},
         )
 
     def test_an_added_finding_is_not_lost(self):
@@ -322,6 +322,32 @@ class CompareTest(unittest.TestCase):
             failures = gate.compare("any", "old", "new")
         self.assertEqual([failure["count"] for failure in failures], [3])
 
+    def test_a_lost_finding_in_a_known_folder_is_judged_apart(self):
+        rows = [("F401", path, 1) for path in ("3rdparty/a.py", "b.py", "3rdparty")]
+        rows.append(("F401", "a/3rdparty/c/d.py", 1))
+        empty = {command: collections.Counter() for command in gate.COMPARED}
+        with mock.patch.object(
+            gate,
+            "collect",
+            side_effect=[{**empty, "lint": collections.Counter(rows)}, empty],
+        ):
+            failures = gate.compare("any", "old", "new", {"3rdparty"})
+        self.assertEqual(
+            {(row.get("folder"), row["count"]) for row in failures},
+            {("3rdparty", 2), (None, 2)},
+        )
+        entry = {"class": "lost finding", "command": "lint", "issue": 7}
+        skipped = {**entry, "folders": ["3rdparty"]}
+        plain = {**entry, "rule": "F401", "count": 2}
+        for known, new in (
+            ([skipped], [None]),
+            ([plain], ["3rdparty"]),
+            ([plain, skipped], []),
+            ([{**skipped, "command": "check"}, plain], ["3rdparty"]),
+        ):
+            verdict = gate.judge([result("a/a", *failures)], known, ["a/a"])
+            self.assertEqual([row.get("folder") for row in verdict["new"]], new)
+
     def test_a_command_that_runs_out_of_time_leaves_the_others_compared(self):
         import subprocess
 
@@ -380,7 +406,7 @@ class RunTest(unittest.TestCase):
             {"name": "b/fine", "url": "u", "commit": "2"},
         ]
 
-        def check(repo, baseline):
+        def check(repo, baseline, folders):
             if repo["name"] == "a/broken":
                 raise subprocess.TimeoutExpired(["rasp", "lint"], 600)
             return []
@@ -425,7 +451,9 @@ class RunTest(unittest.TestCase):
             self.assertTrue(entry.get("reason") or entry.get("issue"))
             if entry["class"] == "tool failure" and "issue" not in entry:
                 self.assertTrue(entry["files"] and entry["message"])
-            if entry["class"] == "lost finding" and entry.get("issue") != 794:
+            if entry["class"] == "lost finding" and not (
+                entry.get("issue") == 794 or "folders" in entry
+            ):
                 self.assertIsInstance(entry["count"], int)
         unlike = dict.fromkeys(("count", "files", "issue", "reason"))
         keys = [json.dumps({**entry, **unlike}) for entry in known]

@@ -53,10 +53,12 @@ def findings(report):
     )
 
 
-def lost_findings(before, after):
+def lost_findings(before, after, folders=()):
     by_rule = {}
     for (rule, path, line), count in sorted((before - after).items(), key=str):
-        entry = by_rule.setdefault(rule, {"count": 0, "examples": []})
+        parents = (path or "").split("/")[:-1]
+        folder = next((name for name in parents if name in folders), None)
+        entry = by_rule.setdefault((rule, folder), {"count": 0, "examples": []})
         entry["count"] += count
         if len(entry["examples"]) < EXAMPLES:
             entry["examples"].append(f"{path}:{line}")
@@ -87,7 +89,7 @@ def collect(path, rasp):
         return found
 
 
-def compare(path, baseline, candidate):
+def compare(path, baseline, candidate, folders=()):
     before, after = collect(path, baseline), collect(path, candidate)
     failures = []
     for command in COMPARED:
@@ -105,9 +107,11 @@ def compare(path, baseline, candidate):
             )
         if before[command] is None or after[command] is None:
             continue
-        for rule, lost in lost_findings(before[command], after[command]).items():
+        lost_rows = lost_findings(before[command], after[command], folders)
+        for (rule, folder), lost in lost_rows.items():
             failures.append(
                 {
+                    **({"folder": folder} if folder else {}),
                     "class": "lost finding",
                     "command": command,
                     "rule": rule,
@@ -123,7 +127,12 @@ def matches(known, name, failure, message, tool):
     return (
         known.get("repo", name) == name
         and name in known.get("repos", [name])
-        and all(known.get(key) == failure.get(key) for key in ("class", "rule"))
+        and known["class"] == failure["class"]
+        and (
+            failure["folder"] in known.get("folders", [])
+            if "folder" in failure
+            else "folders" not in known and known.get("rule") == failure.get("rule")
+        )
         and known.get("command") in (command, command.removesuffix(AGAIN))
         and known.get("message", "") in message
         and ("tools" not in known or tool in known["tools"])
@@ -303,7 +312,7 @@ def messages(result, failure):
     }
 
 
-def check(repo, baseline):
+def check(repo, baseline, folders):
     path = run.clone(repo)
     try:
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
@@ -311,13 +320,14 @@ def check(repo, baseline):
             {**failure, "detail": detail(result, failure), **messages(result, failure)}
             for failure in result["failures"]
         ]
-        return failures + compare(path, baseline, run.rasp_binary())
+        return failures + compare(path, baseline, run.rasp_binary(), folders)
     finally:
         shutil.rmtree(path, ignore_errors=True)
 
 
 def cmd_run(args):
-    repos, _ = load(Path(args.manifest))
+    repos, known = load(Path(args.manifest))
+    folders = {name for entry in known for name in entry.get("folders", [])}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     index, count = (int(part) for part in args.shard.split("/"))
@@ -325,7 +335,7 @@ def cmd_run(args):
         if args.only and repo["name"] not in args.only:
             continue
         try:
-            failures = check(repo, args.baseline)
+            failures = check(repo, args.baseline, folders)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
             failures = [
                 {
