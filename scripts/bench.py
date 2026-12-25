@@ -25,9 +25,9 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       both with aligned literals, as the "No command gets slower" job does. Also
       lists the size of both binaries, which never fails the run. lint reads
       only the Python and TypeScript files, as other linters are separate
-      programs whose work is not counted. "lint one" lints a single small script,
-      and "long line" one with thousands of findings on a single line, like a
-      minified file.
+      programs whose work is not counted. "lint one" lints a single small
+      script, and "long line" one with thousands of findings on a single line,
+      like a minified file.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
@@ -88,8 +88,9 @@ def project(root: Path, files: int, kinds: tuple[str, ...] = tuple(SOURCES)) -> 
     (root / "ignored").mkdir()
     (root / "ignored" / "unseen.py").write_text("x = 1\n", encoding="utf-8")
     (root / "rasp.toml").write_text("", encoding="utf-8")
-    (root / "bundle").mkdir()
-    (root / "bundle" / "long.js").write_text("debugger;" * 4000, encoding="utf-8")
+    if "ts" in kinds:
+        (root / "bundle").mkdir()
+        (root / "bundle" / "long.js").write_text("debugger;" * 4000, encoding="utf-8")
 
 
 def environment(cache: Path) -> dict[str, str]:

@@ -1,6 +1,6 @@
 $ rasp cache stats --json
 {
-  "dir": "/home/you/.cache/rasp/results/a36314773fabec47",
+  "dir": "/home/you/.cache/rasp/results/49ee69b3ed14b4c2",
   "repos": 1,
   "entries": 9,
   "bytes": 1411,

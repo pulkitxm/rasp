@@ -23,7 +23,7 @@ if [ -n "$JAVA_EDITS" ] && [ -e "$JAVA_EDITS" ]; then
   echo changed > "$JAVA_EDITS"
   printf '%s\n' "$text" > "$JAVA_EDITS"
 fi
-case "$*" in *PmdCli*) ;; *) echo '<checkstyle version="13.0.0">' ;; esac
+case "$*" in *PmdCli*) ;; *) echo '<checkstyle version="1">' ;; esac
 separator=
 errors=
 case "$*" in *PmdCli*) printf '{"files":[' ;; esac
@@ -404,21 +404,19 @@ if [ "$1" != -version ] && [ -n "$NEW" ]; then
   tries=0
   while [ ! -e "$OLD.done" ] && [ $tries -lt 200 ]; do sleep 0.05; tries=$((tries + 1)); done
 fi
-if [ "$1" = -version ]; then exit 0; fi
-echo '<checkstyle version="13.0.0">'
 for arg; do
   case "$arg" in
     *.xml) config=$arg ;;
     *.java)
-      echo "<file name=\"$arg\">"
-      if grep -q loud "$config"; then
-        echo '<error line="1" column="1" severity="warning" message="seen" source="a.SeenCheck"/>'
+      if [ "$1" != -version ]; then
+        echo "<file name=\"$arg\">"
+        if grep -q loud "$config"; then echo '<error line="1" column="1" severity="warning" message="seen" source="a.SeenCheck"/>'; fi
+        echo '</file>'
       fi
-      echo '</file>'
       ;;
   esac
 done
-echo '</checkstyle>'
+if [ "$1" != -version ]; then echo '</checkstyle>'; fi
 "#;
 
 #[test]
@@ -526,12 +524,11 @@ fn a_file_pmd_could_not_check_is_named_on_every_run() {
         ("src/D.java", "deep\n"),
     ]);
     let (first, _) = project.lint(&[]);
-    let failed = first["failed"].to_string();
-    assert_eq!(first["failed"].as_array().unwrap().len(), 2, "{first}");
-    assert!(
-        failed.contains("C.java") && failed.contains("D.java"),
-        "{first}"
-    );
+    let failed = first["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 2, "{first}");
+    for name in ["src/C.java", "src/D.java"] {
+        assert!(first["failed"].to_string().contains(name), "{first}");
+    }
     assert!(
         first.to_string().contains("pmd/processing-error"),
         "{first}"

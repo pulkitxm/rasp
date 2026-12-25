@@ -27,7 +27,7 @@ const areas = [
       [
         "rasp spell",
         "/docs/commands/spell/",
-        "Finds known misspellings in code, comments, strings and docs with the typos engine compiled in.",
+        "Finds known misspellings in code, comments, strings and docs with the word list of typos compiled in.",
         "typos",
       ],
       [
@@ -310,9 +310,9 @@ const faq = [
       <p>
         <strong>Run the engines.</strong> Each file is read once and matched to
         its language by name. The native rules, the compiled-in formatters and
-        linters, and the typos and ripgrep engines run in process. For languages
-        that need an official tool, rasp downloads it the first time, checks it
-        against a SHA-256 built into rasp and caches it.
+        linters, the spelling check and the ripgrep engine run in process. For
+        languages that need an official tool, rasp downloads it the first time,
+        checks it against a SHA-256 built into rasp and caches it.
       </p>
     </li>
     <li>

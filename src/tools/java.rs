@@ -861,13 +861,13 @@ fn uncaught(stderr: &str) -> Option<Crashed> {
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], rules: &Prepared) -> Result<Linted> {
-    let config = PathBuf::from(&rules.config);
     let failed = match run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &config, rules)
+        checkstyle(root, sources, rules)
     }) {
         Ok(linted) => return Ok(linted),
         Err(error) => error,
     };
+    let config = PathBuf::from(&rules.config);
     if !config.is_file() {
         return Err(failed);
     }
@@ -877,9 +877,10 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], rules: &Prepared) -> Resu
     let Some(adapted) = adapted else {
         return Err(failed);
     };
+    let usable = rules.with_config(adapted.config.to_string_lossy().into_owned());
     let path = crate::engine::relative(root, &rules.source);
     let mut linted = run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &adapted.config, rules)
+        checkstyle(root, sources, &usable)
     })?;
     linted.found.extend(
         adapted
@@ -917,11 +918,11 @@ fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<Str
     Ok(Some(format!("{stdout}\n{stderr}")))
 }
 
-fn checkstyle(root: &Path, sources: &[String], config: &Path, rules: &Prepared) -> Result<Linted> {
+fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut rest = sources;
     loop {
-        let (part, stopped) = checkstyle_until_stopped(root, rest, config, rules)?;
+        let (part, stopped) = checkstyle_until_stopped(root, rest, rules)?;
         linted.found.extend(part.found);
         linted.failed.extend(part.failed);
         let Some(Unparsable { index, reason }) = stopped else {
@@ -1006,10 +1007,9 @@ fn run_checkstyle(
 fn checkstyle_until_stopped(
     root: &Path,
     sources: &[String],
-    config: &Path,
     rules: &Prepared,
 ) -> Result<(Linted, Option<Unparsable>)> {
-    let output = run_checkstyle(root, sources, config, rules)?;
+    let output = run_checkstyle(root, sources, Path::new(&rules.config), rules)?;
     let report = checkstyle_report::read(&String::from_utf8_lossy(&output.stdout));
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
@@ -1029,7 +1029,7 @@ fn checkstyle_until_stopped(
         .as_ref()
         .and_then(|stopped| sources.get(..stopped.index))
         .unwrap_or(sources);
-    let paths = project_paths(root, &report.files, config, rules);
+    let paths = project_paths(root, &report.files, rules);
     let mut linted = Linted {
         failed: never_opened(root, opened, &paths, rules)?,
         ..Linted::default()
@@ -1068,14 +1068,13 @@ fn checkstyle_until_stopped(
 fn project_paths<'a>(
     root: &Path,
     reported: &'a [String],
-    config: &Path,
     rules: &Prepared,
 ) -> HashMap<&'a str, String> {
     let base = reported
         .iter()
         .any(|file| !Path::new(file).is_absolute())
         .then(|| {
-            let config = std::fs::read_to_string(config).ok()?;
+            let config = std::fs::read_to_string(&rules.config).ok()?;
             let folder = dunce::simplified(rules.source.parent()?);
             checkstyle_compat::basedir(&config, folder, &rules.properties)
         })
@@ -1334,7 +1333,7 @@ fn reads_java(ruleset: &str) -> bool {
         && all("language=", &["\"java\""])
 }
 
-pub(super) fn linter_tool(rules: &Prepared, options: &JavaLint) -> &'static Tool {
+pub(super) fn linter_tool(options: &JavaLint, rules: &Prepared) -> &'static Tool {
     match options.engine {
         Engine::Checkstyle => &CHECKSTYLE,
         Engine::Pmd => pmd_tool(rules),

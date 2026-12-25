@@ -9,16 +9,9 @@ use regex::bytes::Regex;
 
 use super::checkstyle_config::Prepared;
 use super::java::{CHECKSTYLE, Engine, JavaLint, PMD_RULES, pmd_tool};
-use super::kotlin::java_locale;
+use super::kotlin::{JVM_OPTIONS, java_locale};
 use super::managed::Tool;
 use super::tool_key::{Key, stamp};
-
-const JAVA_VARIABLES: [&str; 4] = [
-    "JAVA_TOOL_OPTIONS",
-    "JDK_JAVA_OPTIONS",
-    "_JAVA_OPTIONS",
-    "OPENJ9_JAVA_OPTIONS",
-];
 
 const CHECKSTYLE_FILES: [&str; 3] = ["file", "headerFile", "headerFiles"];
 
@@ -82,7 +75,7 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
         return None;
     }
     let mut key = Key::new(format!("{options:?}"));
-    for name in JAVA_VARIABLES {
+    for name in JVM_OPTIONS.into_iter().chain(["OPENJ9_JAVA_OPTIONS"]) {
         if let Some(value) = std::env::var_os(name) {
             let value = value.into_string().ok()?;
             if !value
@@ -111,9 +104,9 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
             }
         }
         Engine::Pmd => {
-            let pmd = pmd_tool(rules);
-            key.tool(pmd)?;
-            key.part(Some(pmd_libraries(pmd)?))?;
+            let tool = pmd_tool(rules);
+            key.tool(tool)?;
+            key.part(Some(pmd_libraries(tool)?))?;
             for name in PMD_FOLDERS {
                 key.watch(root.join(name));
             }
@@ -255,8 +248,8 @@ fn is_unset(value: &str) -> bool {
         })
 }
 
-fn pmd_libraries(pmd: &Tool) -> Option<String> {
-    let folder = pmd.binary().ok()?.parent()?.join("lib");
+fn pmd_libraries(tool: &Tool) -> Option<String> {
+    let folder = tool.binary().ok()?.parent()?.join("lib");
     let mut jars: Vec<PathBuf> = std::fs::read_dir(folder)
         .ok()?
         .map(|entry| entry.map(|entry| entry.path()))

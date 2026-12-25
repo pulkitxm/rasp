@@ -27,7 +27,7 @@ fn package(root: &Path, folder: &str, name: &str, modules: usize, rest: &str) {
     }
 }
 
-fn cargo_that_logs(root: &Path) -> PathBuf {
+fn cargo_that_logs(root: &Path, first: &str) -> PathBuf {
     let found = Command::new("sh")
         .args(["-c", "command -v cargo"])
         .output()
@@ -37,7 +37,7 @@ fn cargo_that_logs(root: &Path) -> PathBuf {
     std::fs::write(
         &wrapper,
         format!(
-            "#!/bin/sh\necho \"$*\" >> \"{}\"\nexec \"{cargo}\" \"$@\"\n",
+            "#!/bin/sh\n{first}\necho \"$*\" >> \"{}\"\nexec \"{cargo}\" \"$@\"\n",
             root.join("calls.log").display()
         ),
     )
@@ -47,7 +47,7 @@ fn cargo_that_logs(root: &Path) -> PathBuf {
 }
 
 #[test]
-fn cargo_is_asked_once_for_each_manifest_and_not_for_each_file() {
+fn cargo_is_asked_once_for_each_workspace_and_not_for_each_file() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let project = root.join("a project");
@@ -71,7 +71,7 @@ fn cargo_is_asked_once_for_each_manifest_and_not_for_each_file() {
         .current_dir(&project)
         .env_remove("GITHUB_ACTIONS")
         .env_remove("CARGO_TARGET_DIR")
-        .env("RASP_CARGO", cargo_that_logs(&root))
+        .env("RASP_CARGO", cargo_that_logs(&root, ""))
         .env("RASP_CACHE_DIR", root.join("cache"))
         .output()
         .unwrap();
@@ -84,14 +84,55 @@ fn cargo_is_asked_once_for_each_manifest_and_not_for_each_file() {
         }
     }
     let calls = std::fs::read_to_string(root.join("calls.log")).unwrap();
-    let asked = calls
+    let asked = |manifest: &str| {
+        let manifest = root.join(manifest).display().to_string();
+        calls
+            .lines()
+            .filter(|call| call.starts_with("metadata") && call.ends_with(&manifest))
+            .count()
+    };
+    assert_eq!(asked("a project/Cargo.toml"), 1, "{calls}");
+    assert_eq!(asked("a project/tools/apart/Cargo.toml"), 1, "{calls}");
+    let total = calls
         .lines()
         .filter(|call| call.starts_with("metadata"))
         .count();
-    assert!(asked <= 4, "{calls}");
+    assert_eq!(total, 2, "{calls}");
     let clippy = calls
         .lines()
         .filter(|call| call.starts_with("clippy"))
         .count();
     assert_eq!(clippy, 2, "{calls}");
+}
+
+#[test]
+fn a_workspace_that_cargo_cannot_read_is_named_and_the_others_are_linted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let project = root.join("project");
+    for name in ["one", "two", "three"] {
+        package(&project, name, name, 1, "\n[workspace]\n");
+    }
+    write(&project, ".gitignore", "target\nCargo.lock\n");
+    let fails = "case \"$*\" in metadata*/two/Cargo.toml) echo 'no lock' >&2; exit 101 ;; esac";
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--format", "json"])
+        .current_dir(&project)
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("CARGO_TARGET_DIR")
+        .env("RASP_CARGO", cargo_that_logs(&root, fails))
+        .env("RASP_CACHE_DIR", root.join("cache"))
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = report["diagnostics"].to_string();
+    for (name, is_linted) in [("one", true), ("two", false), ("three", true)] {
+        let path = format!("\"{name}/src/part0.rs\"");
+        assert_eq!(found.contains(&path), is_linted, "{path} {report}");
+    }
+    let failed = report["failed"].to_string();
+    assert!(failed.contains("two"), "{report}");
+    assert!(failed.contains("no lock"), "{report}");
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    assert_eq!(output.status.code(), Some(2), "{report}");
 }

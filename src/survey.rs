@@ -56,9 +56,10 @@ fn is_hidden(path: &Path) -> bool {
         .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
 }
 
-fn is_locked(path: &Path) -> bool {
-    path.symlink_metadata()
-        .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+fn is_locked(entry: &Entry) -> bool {
+    entry.path.symlink_metadata().is_err_and(|error| {
+        crate::skipped::is_closed(entry.path.parent().unwrap_or(&entry.path), &error)
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,7 +329,7 @@ impl Survey {
     pub(crate) fn files_within_reach(&self) -> impl Iterator<Item = &Path> {
         self.files
             .chunk_by(|a, b| a.folder() == b.folder())
-            .filter(|folder| !folder.first().is_some_and(|entry| is_locked(&entry.path)))
+            .filter(|folder| !folder.first().is_some_and(is_locked))
             .flatten()
             .filter(|entry| entry.is_file())
             .map(Entry::path)

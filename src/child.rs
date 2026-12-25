@@ -169,8 +169,6 @@ const LEAST: u64 = 600 * MIB;
 
 const LEAST_JAVA: u64 = 2300 * MIB;
 
-const LEAST_TFLINT: u64 = 150 * MIB;
-
 const GRACE: Duration = Duration::from_secs(2);
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
@@ -748,11 +746,7 @@ fn fits(
         return true;
     }
     let estimate = |tool: &str| {
-        let least = match tool {
-            "java" => LEAST_JAVA,
-            "tflint" => LEAST_TFLINT,
-            _ => LEAST,
-        };
+        let least = if tool == "java" { LEAST_JAVA } else { LEAST };
         peaks.get(tool).copied().unwrap_or(0).max(least)
     };
     let reserved = live
@@ -1061,7 +1055,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::Duration;
 
-    use super::{LEAST, LEAST_JAVA, MIB, fits, half_available, pause};
+    use super::{LEAST_JAVA, MIB, fits, half_available, pause};
 
     #[test]
     fn a_quick_child_is_noticed_as_soon_as_it_ends() {
@@ -1157,16 +1151,5 @@ mod tests {
         assert!(fits(&running[..2], &peaks, "java", 0, budget));
         assert!(!fits(&running, &peaks, "java", 0, budget));
         assert!(fits(&[], &peaks, "java", 0, Some(MIB)));
-    }
-
-    #[test]
-    fn four_tflint_processes_fit_where_another_tool_fits_once() {
-        let mut peaks = BTreeMap::new();
-        let budget = Some(LEAST);
-        assert!(fits(&[("tflint", 0); 3], &peaks, "tflint", 0, budget));
-        assert!(!fits(&[("tflint", 0); 4], &peaks, "tflint", 0, budget));
-        assert!(!fits(&[("shellcheck", 0)], &peaks, "tflint", 0, budget));
-        _ = peaks.insert("tflint".to_owned(), 300 * MIB);
-        assert!(!fits(&[("tflint", 0); 2], &peaks, "tflint", 0, budget));
     }
 }

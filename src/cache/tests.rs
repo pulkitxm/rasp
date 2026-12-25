@@ -1,13 +1,13 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use super::{Computed, ResultCache};
+use super::ResultCache;
 
 fn compute(cache: &ResultCache, path: &Path, calls: &mut usize) -> Option<String> {
     cache.get_or_compute(path, "a.txt", |bytes| {
         *calls += 1;
         let text = String::from_utf8(bytes?).ok()?;
-        Some(Computed::keep(text.to_uppercase()))
+        Some(text.to_uppercase())
     })
 }
 
@@ -90,23 +90,6 @@ fn same_stamp_with_new_content_is_caught_by_the_hash() {
 }
 
 #[test]
-fn skipped_results_are_not_stored() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("a.txt");
-    std::fs::write(&file, "abc").unwrap();
-    let cache = ResultCache::at(dir.path().join("store"), 1);
-    let mut calls = 0;
-    for _ in 0..2 {
-        let value: Option<u8> = cache.get_or_compute(&file, "a.txt", |_| {
-            calls += 1;
-            Some(Computed::skip(1))
-        });
-        assert_eq!(value, Some(1), "value returned");
-    }
-    assert_eq!(calls, 2, "never cached");
-}
-
-#[test]
 fn only_the_damaged_part_of_a_store_is_lost() {
     let dir = tempfile::tempdir().unwrap();
     let store = dir.path().join("store");
@@ -131,7 +114,7 @@ fn only_the_damaged_part_of_a_store_is_lost() {
 fn fill(store: &Path, files: &[(String, std::path::PathBuf)], value: usize) {
     let cache = ResultCache::at(store.to_path_buf(), 1);
     for (rel, path) in files {
-        let _: Option<usize> = cache.get_or_compute(path, rel, |_| Some(Computed::keep(value)));
+        let _: Option<usize> = cache.get_or_compute(path, rel, |_| Some(value));
     }
     cache.save().unwrap();
 }
@@ -192,16 +175,14 @@ fn a_scoped_run_keeps_results_it_did_not_use() {
     {
         let cache = ResultCache::at(store.clone(), 1);
         for (n, file) in files.iter().enumerate() {
-            let value: Option<usize> =
-                cache.get_or_compute(file, &format!("{n}.txt"), |_| Some(Computed::keep(n)));
+            let value: Option<usize> = cache.get_or_compute(file, &format!("{n}.txt"), |_| Some(n));
             assert_eq!(value, Some(n), "stored");
         }
     }
     {
         let cache = ResultCache::at(store.clone(), 1);
         std::fs::write(&files[0], "changed").unwrap();
-        let value: Option<usize> =
-            cache.get_or_compute(&files[0], "0.txt", |_| Some(Computed::keep(9)));
+        let value: Option<usize> = cache.get_or_compute(&files[0], "0.txt", |_| Some(9));
         assert_eq!(value, Some(9), "recomputed");
     }
     let cache = ResultCache::at(store, 1);
@@ -301,7 +282,7 @@ fn a_run_over_few_files_leaves_the_big_file_alone() {
     assert_eq!(cache.keys().len(), 200);
     assert_eq!(cache.stored().len(), 200, "counted once");
     for (index, (rel, path)) in files.iter().enumerate() {
-        let value: Option<usize> = cache.get_or_compute(path, rel, |_| Some(Computed::keep(3)));
+        let value: Option<usize> = cache.get_or_compute(path, rel, |_| Some(3));
         assert_eq!(value, Some(if index < 12 { 2 } else { 1 }), "{rel}");
     }
     drop(cache);
@@ -323,13 +304,12 @@ fn a_save_keeps_what_another_run_saved_meanwhile() {
     std::fs::write(&first.1, "first").unwrap();
     std::fs::write(&second.1, "second").unwrap();
     let slow = ResultCache::at(store.clone(), 1);
-    let _: Option<usize> = slow.get_or_compute(&first.1, &first.0, |_| Some(Computed::keep(7)));
+    let _: Option<usize> = slow.get_or_compute(&first.1, &first.0, |_| Some(7));
     fill(&store, std::slice::from_ref(second), 8);
     slow.save().unwrap();
     let cache = ResultCache::at(store, 1);
     for (file, wanted) in [(first, 7), (second, 8)] {
-        let value: Option<usize> =
-            cache.get_or_compute(&file.1, &file.0, |_| Some(Computed::keep(0)));
+        let value: Option<usize> = cache.get_or_compute(&file.1, &file.0, |_| Some(0));
         assert_eq!(value, Some(wanted), "{}", file.0);
     }
 }
@@ -341,7 +321,7 @@ fn a_slow_run_on_one_file_keeps_the_results_of_a_whole_run() {
     let files = store_files(dir.path(), 200);
     let slow = ResultCache::at(store.clone(), 1);
     let (rel, path) = &files[0];
-    let _: Option<usize> = slow.get_or_compute(path, rel, |_| Some(Computed::keep(7)));
+    let _: Option<usize> = slow.get_or_compute(path, rel, |_| Some(7));
     fill(&store, &files[1..], 1);
     slow.save().unwrap();
     assert_eq!(ResultCache::at(store, 1).keys().len(), 200);
@@ -360,8 +340,7 @@ fn concurrent_writers_leave_a_readable_store() {
                 for round in 0..10_usize {
                     let cache = ResultCache::at(store.clone(), 1 + ((writer + round) % 2) as u128);
                     for (rel, path) in files.iter().skip(writer).step_by(2) {
-                        let _: Option<usize> =
-                            cache.get_or_compute(path, rel, |_| Some(Computed::keep(writer)));
+                        let _: Option<usize> = cache.get_or_compute(path, rel, |_| Some(writer));
                     }
                     cache.save().unwrap();
                 }
@@ -426,7 +405,7 @@ fn a_result_is_never_kept_for_another_file_that_was_at_the_path() {
     let upper = |bytes: Option<Vec<u8>>| {
         String::from_utf8(bytes?)
             .ok()
-            .map(|text| Computed::keep(text.to_uppercase()))
+            .map(|text| text.to_uppercase())
     };
     let state = super::states(&[&path]).remove(0).unwrap();
     swap("away", "there");
@@ -543,9 +522,7 @@ fn forks_share_shards_and_the_last_one_saves_every_namespace() {
         let rel = path.file_name().unwrap().to_string_lossy().into_owned();
         cache.get_or_compute(path, &rel, |bytes| {
             *calls += 1;
-            Some(Computed::keep(
-                String::from_utf8(bytes?).ok()?.to_uppercase(),
-            ))
+            Some(String::from_utf8(bytes?).ok()?.to_uppercase())
         })
     };
     let mut calls = 0;

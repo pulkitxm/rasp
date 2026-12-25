@@ -939,19 +939,28 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
     let mut collected = Collected::default();
     let shares = selected(lintable, &mut collected);
     let mut prepared = BTreeMap::new();
+    let mut java_rules: BTreeMap<&Share, checkstyle_config::Prepared> = BTreeMap::new();
     let mut left_out: BTreeMap<&Share, Vec<Skipped>> = BTreeMap::new();
     let mut work = Vec::new();
     for (share, (home, files)) in &shares {
-        let (linter, _) = share;
+        let (linter, settings) = share;
         let files = files.clone();
-        let java = (*linter == Linter::Java)
-            .then(|| java::rules(root, &home.config.lint.java).ok())
-            .flatten();
         let online =
             *linter == Linter::Lychee && (options.online || home.config.lint.links.online());
-        let key = (!options.fix && !online && !crate::cache::disabled())
-            .then(|| lint_key(share, root, &home.config, java.as_ref()))
-            .flatten();
+        if *linter == Linter::Java
+            && let Ok(rules) = java::rules(root, &home.config.lint.java)
+        {
+            drop(java_rules.insert(share, rules));
+        }
+        let key = if options.fix || online || crate::cache::disabled() {
+            None
+        } else if *linter == Linter::Java {
+            java_rules
+                .get(share)
+                .and_then(|rules| java_inputs::key(root, &home.config.lint.java, rules))
+        } else {
+            Some(tool_key::Key::new(settings.clone()))
+        };
         let mut ready = match key {
             Some(key) => lint_cache::prepare(root, *linter, files, key),
             None => lint_cache::Prepared::uncached(files),
@@ -963,26 +972,27 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
         if misses.is_empty() {
             collected.skipped.extend(unusable);
         } else {
-            work.push((share, home, misses, ready.caching(), java));
+            work.push((share, home, misses, ready.caching()));
             drop(left_out.insert(share, unusable));
         }
         drop(prepared.insert(share, ready));
     }
-    managed::prefetch(work.iter().flat_map(|((linter, _), home, files, _, java)| {
-        linter_tools(*linter, root, &home.config, files, lintable, java.as_ref())
+    managed::prefetch(work.iter().flat_map(|(share, home, files, _)| {
+        let rules = java_rules.get(share);
+        linter_tools(share.0, root, &home.config, files, lintable, rules)
     }));
     let engines: Vec<_> = work
         .iter()
-        .map(|(share, home, files, ..)| (*share, *home, files.clone()))
+        .map(|(share, home, files, _)| (*share, *home, files.clone()))
         .collect();
     let without_shellcheck = &lintable.without_shellcheck;
-    let results = run_bounded(work, jobs, |((linter, _), home, files, track, java)| {
+    let results = run_bounded(work, jobs, |(share, home, files, track)| {
+        let linter = &share.0;
         let timer = crate::timings::Timer::start();
-        let config = &home.config;
         let linted = match linter {
             Linter::Actionlint => actions::lint(root, &files, without_shellcheck),
-            Linter::Lychee => links::lint(root, &files, &config.lint.links, options.online, track),
-            _ => run_linter(*linter, root, config, &files, options, java.as_ref()),
+            Linter::Java => java::lint(root, &files, &home.config.lint.java, java_rules.get(share)),
+            _ => run_linter(*linter, root, &home.config, &files, options, track),
         };
         timer.engine(linter.tool(), files.len());
         linted
@@ -1267,18 +1277,6 @@ fn lint_parts(
     Ok(linted)
 }
 
-fn lint_key(
-    (linter, settings): &(Linter, String),
-    root: &Path,
-    config: &Config,
-    java: Option<&checkstyle_config::Prepared>,
-) -> Option<tool_key::Key> {
-    match linter {
-        Linter::Java => java_inputs::key(root, &config.lint.java, java?),
-        _ => Some(tool_key::Key::new(settings.clone())),
-    }
-}
-
 fn lint_settings(
     linter: Linter,
     config: &Config,
@@ -1302,8 +1300,11 @@ fn run_linter(
     config: &Config,
     files: &[PathBuf],
     options: LintOptions,
-    java: Option<&checkstyle_config::Prepared>,
+    track: bool,
 ) -> Result<lint_cache::Linted> {
+    if linter == Linter::Lychee {
+        return links::lint(root, files, &config.lint.links, options.online, track);
+    }
     let found = match linter {
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
@@ -1316,11 +1317,10 @@ fn run_linter(
         Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => return php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee | Linter::Actionlint => Ok(Vec::new()),
+        Linter::Lychee | Linter::Actionlint | Linter::Java => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => return java::lint(root, files, &config.lint.java, java),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
     }?;
@@ -1333,7 +1333,7 @@ fn linter_tools(
     config: &Config,
     files: &[PathBuf],
     lintable: &Lintable<'_>,
-    java: Option<&checkstyle_config::Prepared>,
+    java_rules: Option<&checkstyle_config::Prepared>,
 ) -> Vec<&'static managed::Tool> {
     match linter {
         Linter::Shellcheck
@@ -1355,8 +1355,8 @@ fn linter_tools(
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
-        Linter::Java if kotlin::available() => java
-            .map(|rules| java::linter_tool(rules, &config.lint.java))
+        Linter::Java if kotlin::available() => java_rules
+            .map(|rules| java::linter_tool(&config.lint.java, rules))
             .into_iter()
             .collect(),
         _ => Vec::new(),

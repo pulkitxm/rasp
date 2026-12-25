@@ -54,7 +54,7 @@ const guide: CommandGuide = {
             "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.hadolint.yaml` and `.hadolint.yml`, `.editorconfig` for ktlint, `lychee.toml` and `.lycheeignore`, plus `.github/actionlint.yaml` for actionlint;",
             "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_` (and `NO_COLOR`), `KTLINT_`, `ACTIONLINT_` and `LYCHEE_`;",
             "for Checkstyle and PMD, the config rasp picked and each file it names, such as suppressions, headers and import control;",
-            "for Checkstyle and PMD, the options in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS` and `OPENJ9_JAVA_OPTIONS`, and the language, from `LANG` and `LC_` variables or on macOS and Windows from what Java says it uses, since Checkstyle translates its messages;",
+            "for Checkstyle and PMD, the options in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS` and `OPENJ9_JAVA_OPTIONS`, and the language, from `LANG` and `LC_` variables or on macOS and Windows from what Java says it uses;",
             "for lychee, each local file and anchor a link points to: editing or deleting a target lints the files that link to it again.",
           ],
         },

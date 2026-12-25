@@ -1,8 +1,8 @@
 $ rasp cache stats
-cache     /home/you/.cache/rasp/results/ab98be553d6a6485
+cache     /home/you/.cache/rasp/results/12935a6ad5225829
 check     3 files, 394 B
 fmt       3 files, 515 B
 spell     3 files, 502 B
 total     9 files, 1.4 KiB
 limit     1.0 GiB, all projects use 1.4 KiB; set RASP_CACHE_MAX_SIZE to change it
-Measured the cache in 4ms
+Measured the cache in 3ms

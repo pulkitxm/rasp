@@ -60,7 +60,12 @@ fn lint(root: &Path, project: &Path, files: &[&str]) -> (serde_json::Value, Vec<
         })
         .collect();
     calls.sort_unstable();
-    (serde_json::from_slice(&output.stdout).unwrap(), calls)
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let is_complete = report["summary"]["complete"] == true;
+    if !is_complete {
+        assert_eq!(output.status.code(), Some(2), "{report}");
+    }
+    (report, calls)
 }
 
 fn paths(report: &serde_json::Value, rule: &str) -> Vec<String> {
