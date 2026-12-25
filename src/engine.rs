@@ -173,6 +173,7 @@ impl ToolFailure {
             {
                 Problem::SetupUnused
             } else if error.is::<crate::tools::FileFailure>()
+                || error.is::<crate::tools::LostCheck>()
                 || error.is::<crate::tools::Unusable>()
             {
                 Problem::FileFailed

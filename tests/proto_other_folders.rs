@@ -75,7 +75,7 @@ fn an_import_from_another_source_folder_of_the_project_is_found() {
             (build, ""),
             (order, ORDER),
             ("base/src/main/protobuf/Shared.proto", SHARED),
-            ("base/src/main/protobuf/deep/Money.proto", MONEY),
+            ("deep/Money.proto", MONEY),
         ]);
         for target in [".", "orders", order] {
             let report = lint(&root, target);
@@ -169,16 +169,59 @@ fn a_file_whose_import_is_found_but_needs_a_missing_file_is_named() {
             "app/src/main/proto/app.proto",
             "syntax = \"proto3\";\npackage app;\nimport \"lib/x.proto\";\nmessage App { lib.X x = 1; }\n",
         ),
+        (
+            "app/src/main/proto/two.proto",
+            "syntax = \"proto3\";\npackage app;\nimport \"app.proto\";\nmessage Two { App app = 1; }\n",
+        ),
     ]);
     let report = lint(&root, ".");
     assert_eq!(
         report.failed,
         [
             "buf could not lint app/src/main/proto/app.proto: it needs lib/src/main/proto/lib/x.proto, which has an error in line 3: imported file does not exist",
+            "buf could not lint app/src/main/proto/two.proto: it needs lib/src/main/proto/lib/x.proto, which has an error in line 3: imported file does not exist",
             "buf could not lint lib/src/main/proto/lib/x.proto: line 3 imports a file that is not in lib/src/main/proto",
         ]
     );
     assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_file_that_does_not_fit_a_public_import_leaves_its_users_unchecked() {
+    let (_dir, root) = project(&[
+        (
+            "app/p.proto",
+            "syntax = \"proto3\";\npackage app;\nimport public \"common.proto\";\n",
+        ),
+        (
+            "app/uses.proto",
+            "syntax = \"proto3\";\npackage app;\nimport \"p.proto\";\nmessage Uses { base.Money money = 1; }\n",
+        ),
+        (
+            "other/common.proto",
+            "syntax = \"proto3\";\npackage unrelated;\nmessage Thing { int64 size = 1; }\n",
+        ),
+    ]);
+    let report = lint(&root, ".");
+    assert_eq!(report.of(COMPILE), [""; 0], "{:?}", report.found);
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    assert!(
+        report.failed[0].starts_with("buf could not lint app/uses.proto: with the imports found in the project, line 4 has an error: "),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn many_copies_of_a_file_are_linted_in_a_few_seconds() {
+    let cart = "syntax = \"proto3\";\npackage shop;\nmessage Cart { int64 size = 1; }\n";
+    let paths: Vec<String> = (0..1500).map(|at| format!("f{at}/cart.proto")).collect();
+    let files: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), cart)).collect();
+    let (_dir, root) = project(&files);
+    std::fs::write(root.join("rasp.toml"), "[limits]\ntimeout = 10\n").unwrap();
+    let report = lint(&root, ".");
+    report.compiles();
 }
 
 #[test]
@@ -217,10 +260,17 @@ fn a_name_that_files_of_one_folder_or_of_one_import_chain_declare_stays_an_error
         ("a/one.proto", cart),
         ("a/two.proto", cart),
         ("b/one.proto", cart),
+        ("c/one.proto", cart),
+        ("c/two.proto", cart),
     ]);
     let report = lint(&root, ".");
     assert_eq!(report.failed, [""; 0]);
-    assert_eq!(report.of(COMPILE), ["a/one.proto:3"], "{:?}", report.found);
+    assert_eq!(
+        report.of(COMPILE),
+        ["a/one.proto:3", "c/one.proto:3"],
+        "{:?}",
+        report.found
+    );
 
     let left = "syntax = \"proto3\";\npackage left;\nimport \"a/cart.proto\";\nmessage Left { shop.Cart cart = 1; }\n";
     let right = left.replace("left", "right").replace("a/", "b/");
@@ -234,5 +284,48 @@ fn a_name_that_files_of_one_folder_or_of_one_import_chain_declare_stays_an_error
     ]);
     let report = lint(&root, ".");
     assert_eq!(report.of(COMPILE), ["a/cart.proto:3"], "{:?}", report.found);
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_buf_config_that_cannot_be_read_is_reported_as_unchecked_files() {
+    let (_dir, root) = project(&[
+        ("buf.yaml", "version: v9\n"),
+        (
+            "a.proto",
+            "syntax = \"proto3\";\npackage a;\nmessage A { int64 size = 1; }\n",
+        ),
+    ]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["failed"][0]["problem"], "fileFailed", "{report}");
+    assert_eq!(output.status.code(), Some(2), "{report}");
+}
+
+#[test]
+fn a_file_that_borrows_an_import_keeps_the_errors_that_are_its_own() {
+    let app = "syntax = \"proto3\";\npackage app;\nimport \"deep/Money.proto\";\nmessage App {\n  deep.Money one = 1;\n  deep.Money two = 1;\n  Nope three = 3;\n  int64 four = 0;\n}\n";
+    let (_dir, root) = project(&[("app/a.proto", app), ("base/deep/Money.proto", MONEY)]);
+    let report = lint(&root, ".");
+    let mut lines = report.of(COMPILE);
+    lines.dedup();
+    assert_eq!(
+        lines,
+        ["app/a.proto:6", "app/a.proto:8"],
+        "{:?}",
+        report.found
+    );
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    assert!(
+        report.failed[0].contains("line 7 has an error: cannot find `Nope`"),
+        "{:?}",
+        report.failed
+    );
     assert_eq!(report.code, Some(1));
 }

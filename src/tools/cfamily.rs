@@ -649,6 +649,10 @@ struct Request<'a> {
     reach: Option<&'a Reach>,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one says another thing about the run"
+)]
 struct Run {
     first: Option<Box<Self>>,
     reach: BTreeMap<String, Reach>,
@@ -883,9 +887,9 @@ impl Tidy<'_> {
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
         let alone = flags == Flags::Alone;
-        let written = Some(self.root.join(rel))
-            .filter(|_| alone && !part)
-            .and_then(|header| language_of(&header));
+        let written = (alone && !part)
+            .then(|| language_of(&self.root.join(rel)))
+            .flatten();
         let request = Request {
             rel,
             flags,
@@ -1002,6 +1006,7 @@ impl Tidy<'_> {
         }
         let mut tried = None;
         let mut failures = 0;
+        let mut stopped = false;
         for source in &sources {
             let whole = self.whole(source, rel, flags)?;
             let Some(whole) = whole.whole.get() else {
@@ -1029,6 +1034,7 @@ impl Tidy<'_> {
                     _ = tried.get_or_insert_with(|| (source, "it is left out there".to_owned()));
                 }
                 Err(reason) => {
+                    stopped |= whole.stopped;
                     if failures == 0 {
                         tried = Some((source, reason.to_owned()));
                     }
@@ -1039,13 +1045,17 @@ impl Tidy<'_> {
                 }
             }
         }
-        if !part {
+        if !part && !stopped {
             return Ok(own);
         }
-        if !own.needs_cuda {
+        if !part {
+            own.found
+                .retain(|item| item.rule != COMPILE_ERROR && !is_doubtful(&item.rule));
+        } else if !own.needs_cuda {
             own.found.clear();
         }
-        own.settled = true;
+        own.stopped = stopped;
+        own.settled = !stopped;
         own.failure = Some(match tried {
             Some((source, reason)) => {
                 format!("it does not compile on its own ({error}) or in {source} ({reason})")
@@ -1332,7 +1342,9 @@ impl Tidy<'_> {
         let placed = found
             .iter()
             .find(|item| {
-                item.rule == COMPILE_ERROR || (request.reach.is_some() && is_doubtful(&item.rule))
+                item.rule == COMPILE_ERROR
+                    || ((request.reach.is_some() || is_header(request.rel))
+                        && is_doubtful(&item.rule))
             })
             .map(|item| format!("{}:{}: {}", item.path, item.line, item.message));
         let failed = !output.status.success();

@@ -173,17 +173,16 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         broken: &broken,
         unknown,
     };
-    let borrows = |unit: &Unit<'_>| {
+    let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
+    let borrowing = units.iter().enumerate().filter(|(_, unit)| {
         let mut imports = unit.imports.iter();
         imports.any(|import| borrowed.contains(&import_key(&import.path)))
-    };
-    let borrowing = units
-        .iter()
-        .zip(&parsed)
-        .filter(|(unit, _)| borrows(unit))
-        .map(|(_, parsed)| parsed.slot.external.clone())
+    });
+    let borrowing = with_users(&needs, borrowing.map(|(at, _)| at));
+    let borrowing = borrowing
+        .into_iter()
+        .filter_map(|at| Some(parsed.get(at)?.slot.external.clone()))
         .collect();
-    let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
     let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
     let program = Program::new(units, targets, bytes);
     let links = limit::spread(
@@ -385,6 +384,29 @@ impl Run<'_, '_> {
     }
 }
 
+fn users(needs: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let mut users: Vec<Vec<usize>> = vec![Vec::new(); needs.len()];
+    for (user, needed) in needs.iter().enumerate() {
+        for at in needed {
+            if let Some(users) = users.get_mut(*at) {
+                users.push(user);
+            }
+        }
+    }
+    users
+}
+
+fn with_users(needs: &[Vec<usize>], files: impl Iterator<Item = usize>) -> BTreeSet<usize> {
+    let mut found: BTreeSet<usize> = files.collect();
+    let mut waiting: Vec<usize> = found.iter().copied().collect();
+    let users = users(needs);
+    while let Some(at) = waiting.pop() {
+        let users = users.get(at).into_iter().flatten().copied();
+        waiting.extend(users.filter(|user| found.insert(*user)));
+    }
+    found
+}
+
 type Cause = (usize, usize, String);
 
 fn causes(needs: &[Vec<usize>], errors: &BTreeSet<CompileError>) -> Vec<Option<Cause>> {
@@ -396,14 +418,7 @@ fn causes(needs: &[Vec<usize>], errors: &BTreeSet<CompileError>) -> Vec<Option<C
             waiting.push_back(*at);
         }
     }
-    let mut users: Vec<Vec<usize>> = vec![Vec::new(); needs.len()];
-    for (user, needed) in needs.iter().enumerate() {
-        for at in needed {
-            if let Some(users) = users.get_mut(*at) {
-                users.push(user);
-            }
-        }
-    }
+    let users = users(needs);
     while let Some(at) = waiting.pop_front() {
         let cause = causes.get(at).cloned().flatten();
         for user in users.get(at).into_iter().flatten() {

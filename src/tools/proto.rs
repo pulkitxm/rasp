@@ -4,13 +4,14 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use anyhow::{Result, anyhow, bail};
 use etcetera::BaseStrategy as _;
-use rasp_infra::buf::{self, Disk, Inputs};
+use rasp_infra::buf::{self, Disk, Files as _, Finding, Inputs, Report};
 use regex::Regex;
 use serde::Deserialize;
 
 use super::infra::{Official, note, within};
 use super::lint_cache::Linted;
 use super::managed::spare_cache;
+use super::project_formatter::compile;
 use super::{FileFailure, Found};
 use crate::child::Limits;
 use crate::diagnostic::Severity;
@@ -115,6 +116,7 @@ fn source_folder(root: &Path, file: &Path) -> PathBuf {
 
 struct Sources {
     root: PathBuf,
+    disk: Disk,
     named: OnceLock<HashMap<String, Vec<String>>>,
 }
 
@@ -122,6 +124,7 @@ impl Sources {
     fn new(root: &Path) -> Self {
         Self {
             root: root.to_path_buf(),
+            disk: Disk::new(root),
             named: OnceLock::new(),
         }
     }
@@ -136,25 +139,25 @@ impl Sources {
                     named.entry(name.to_owned()).or_default().push(path);
                 }
             }
+            for paths in named.values_mut() {
+                paths.sort_unstable();
+            }
             named
         });
-        let end = format!("/{import}");
         let mut found = named
             .get(import.rsplit('/').next()?)?
             .iter()
-            .filter(|path| path.ends_with(&end));
+            .filter(|path| {
+                path.strip_suffix(import)
+                    .is_some_and(|folder| folder.is_empty() || folder.ends_with('/'))
+            });
         let first = found.next()?;
-        let read = |path: &String| std::fs::read(self.root.join(path)).ok();
+        let read = |path: &String| self.disk.read(path).ok().flatten();
         let text = read(first)?;
         found
             .all(|other| read(other).as_ref() == Some(&text))
             .then(|| first.clone())
     }
-}
-
-fn compile(pattern: &str) -> Regex {
-    #[expect(clippy::expect_used, reason = "every pattern is a literal")]
-    Regex::new(pattern).expect("the pattern is valid")
 }
 
 fn modules(root: &Path, files: &[PathBuf]) -> BTreeMap<Module, BTreeSet<String>> {
@@ -262,6 +265,55 @@ fn note_waiting((cause, count): (String, usize)) {
     ));
 }
 
+const NO_SUCH_NAME: &str = "cannot find ";
+
+struct Unresolved<'r> {
+    provided: BTreeSet<&'r str>,
+    borrowing: &'r BTreeSet<String>,
+    reasons: BTreeMap<String, String>,
+}
+
+impl<'r> Unresolved<'r> {
+    fn new(module: &Module, report: &'r Report, folder: &str) -> Self {
+        let mut reasons = BTreeMap::new();
+        let mut provided = BTreeSet::new();
+        for finding in report.findings.iter().filter(|it| it.rule == buf::COMPILE) {
+            let line = finding.range.start_line;
+            if module.build_adds_imports
+                && finding.message == buf::MISSING_IMPORT
+                && provided.insert(finding.path.as_str())
+            {
+                let reason = format!("line {line} imports a file that is not in {folder}");
+                drop(reasons.insert(finding.path.clone(), reason));
+            }
+        }
+        let mut unresolved = Self {
+            provided,
+            borrowing: &report.borrowing,
+            reasons,
+        };
+        for finding in &report.findings {
+            if unresolved.leaves_open(finding) {
+                let reasons = &mut unresolved.reasons;
+                _ = reasons.entry(finding.path.clone()).or_insert_with(|| {
+                    format!(
+                        "with the imports found in the project, line {} has an error: {}",
+                        finding.range.start_line, finding.message
+                    )
+                });
+            }
+        }
+        unresolved
+    }
+
+    fn leaves_open(&self, finding: &Finding) -> bool {
+        self.provided.contains(finding.path.as_str())
+            || finding.rule == buf::COMPILE
+                && finding.message.starts_with(NO_SUCH_NAME)
+                && self.borrowing.contains(&finding.path)
+    }
+}
+
 fn lint_module(
     root: &Path,
     module: &Module,
@@ -301,20 +353,15 @@ fn lint_module(
         note(format!("{}: {}", notice.path, notice.message));
     }
     note_outside(wanted, &report.checked, folder);
-    let mut unresolved: BTreeMap<String, String> = BTreeMap::new();
-    for finding in report.findings.iter().filter(|it| it.rule == buf::COMPILE) {
-        let (line, message) = (finding.range.start_line, &finding.message);
-        let reason = if module.build_adds_imports && message == buf::MISSING_IMPORT {
-            format!("line {line} imports a file that is not in {folder}")
-        } else if report.borrowing.contains(&finding.path) {
-            format!("with the imports found in the project, line {line} has an error: {message}")
-        } else {
-            continue;
-        };
-        _ = unresolved.entry(finding.path.clone()).or_insert(reason);
-    }
-    for finding in report.findings {
-        if wanted.contains(&finding.path) && !unresolved.contains_key(&finding.path) {
+    let unresolved = Unresolved::new(module, &report, folder);
+    let open: Vec<bool> = report
+        .findings
+        .iter()
+        .map(|finding| unresolved.leaves_open(finding))
+        .collect();
+    let unresolved = unresolved.reasons;
+    for (finding, is_open) in report.findings.into_iter().zip(open) {
+        if wanted.contains(&finding.path) && !is_open {
             run.linted.found.push(Found {
                 rule: format!("buf/{}", finding.rule),
                 severity: Severity::Error,

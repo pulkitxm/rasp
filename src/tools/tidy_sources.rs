@@ -8,14 +8,10 @@ use rayon::prelude::*;
 use regex::Regex;
 
 use super::cfamily::is_include_fragment;
+use super::project_formatter::compile;
 use super::tidy_commands::Folders;
 
 const INCLUDERS: usize = 8;
-
-pub(super) fn compile(pattern: &str) -> Regex {
-    #[expect(clippy::expect_used, reason = "every pattern is a literal")]
-    Regex::new(pattern).expect("the pattern is valid")
-}
 
 pub(super) fn cleaned(path: &Path) -> PathBuf {
     let mut clean = PathBuf::new();
@@ -162,6 +158,7 @@ impl Utf8Views {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Language {
     Cpp,
     ObjectiveC,
@@ -195,7 +192,7 @@ fn reads_as_cpp(text: &str) -> bool {
     static COMMENT: LazyLock<Regex> = LazyLock::new(|| compile(r"(?s)/\*.*?\*/|//[^\n]*"));
     static CPP_ONLY: LazyLock<Regex> = LazyLock::new(|| {
         compile(
-            r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
+            r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|(?:enum\s+)?class\s+\w|enum\s+struct\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
         )
     });
     let code = COMMENT.replace_all(text, " ");
@@ -545,12 +542,15 @@ mod tests {
             "#include <vector>\nint size(void);\n",
             "template <typename T> T twice(T v);\n",
             "struct Point {\npublic:\n  int x;\n};\n",
+            "enum class Color { red };\n",
+            "enum struct Color { red };\n",
             "int size(const std::string &s);\n",
         ] {
             assert!(reads_as_cpp(text), "{text}");
         }
         for text in [
             "#include <stdint.h>\nint size(void);\n",
+            "enum color { red };\n",
             "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
             "/*\nclass of service, see std::string\n*/\nint size(void);\n",
             "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",

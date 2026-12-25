@@ -595,6 +595,18 @@ fn not_text(root: &Path, rel: &str) -> Option<super::FileFailure> {
         })
 }
 
+fn options_above(root: &Path, files: &[PathBuf]) -> BTreeSet<String> {
+    let folders: BTreeSet<&Path> = files
+        .iter()
+        .flat_map(|file| file.ancestors().skip(1))
+        .filter(|dir| dir.starts_with(root))
+        .collect();
+    folders
+        .into_iter()
+        .map(|dir| crate::engine::relative(root, &dir.join(OPTIONS)))
+        .collect()
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
         return Ok(Linted::default());
@@ -655,15 +667,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .map(|run| run.iter().filter_map(|path| plain.remove(path)).collect())
         .chain(with_plugins.into_iter().map(|target| vec![target]))
         .collect();
-    let folders: BTreeSet<&Path> = files
-        .iter()
-        .flat_map(|file| file.ancestors().skip(1))
-        .filter(|dir| dir.starts_with(root))
-        .collect();
-    let options: BTreeSet<String> = folders
-        .into_iter()
-        .map(|dir| crate::engine::relative(root, &dir.join(OPTIONS)))
-        .collect();
+    let options = options_above(root, &files);
     let analyze = |run: &[Target]| {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
         args.extend(run.iter().map(|target| target.path.display().to_string()));

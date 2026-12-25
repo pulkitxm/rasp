@@ -53,26 +53,62 @@ pub(super) struct Compiler<'p, 'a> {
     pub(super) is_guessed: bool,
 }
 
-struct Together<'c, 'p, 'a> {
-    compiler: &'c Compiler<'p, 'a>,
-    local: &'c [usize],
-    reached: OnceCell<Vec<BTreeSet<usize>>>,
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Place<'c> {
+    Module,
+    Folder(&'c str),
+    Importer(usize),
 }
 
-impl Together<'_, '_, '_> {
-    fn compile(&self, one: usize, other: usize) -> bool {
-        let compiler = self.compiler;
-        let folder = |at: usize| compiler.externals.get(at).map(|path| parent(path));
-        !compiler.is_guessed
-            || folder(one) == folder(other)
-            || self
-                .reached
-                .get_or_init(|| {
-                    let local = self.local.iter();
-                    local.map(|at| compiler.reachable(&[*at])).collect()
-                })
-                .iter()
-                .any(|files| files.contains(&one) && files.contains(&other))
+struct Places<'c, 'p, 'a> {
+    compiler: &'c Compiler<'p, 'a>,
+    local: &'c [usize],
+    importers: OnceCell<HashMap<usize, Vec<usize>>>,
+}
+
+impl<'p> Places<'_, 'p, '_> {
+    fn importers(&self) -> HashMap<usize, Vec<usize>> {
+        let mut importers: HashMap<usize, Vec<usize>> = HashMap::new();
+        for importer in self.local {
+            if limit::look() {
+                break;
+            }
+            for at in self.compiler.reachable(&[*importer]) {
+                importers.entry(at).or_default().push(*importer);
+            }
+        }
+        importers
+    }
+
+    fn of(&self, at: usize) -> Vec<Place<'p>> {
+        if !self.compiler.is_guessed {
+            return vec![Place::Module];
+        }
+        let folder = self.compiler.externals.get(at).map(|path| parent(path));
+        let importers = self.importers.get_or_init(|| self.importers()).get(&at);
+        let importers = importers.into_iter().flatten();
+        folder
+            .map(Place::Folder)
+            .into_iter()
+            .chain(importers.map(|importer| Place::Importer(*importer)))
+            .collect()
+    }
+
+    fn shared<T: Copy>(&self, found: &[T], unit: impl Fn(&T) -> usize) -> Vec<Vec<T>> {
+        if found.len() < 2 {
+            return Vec::new();
+        }
+        let mut groups: BTreeMap<Place<'_>, Vec<T>> = BTreeMap::new();
+        for item in found {
+            if limit::step() {
+                break;
+            }
+            for place in self.of(unit(item)) {
+                groups.entry(place).or_default().push(*item);
+            }
+        }
+        groups.retain(|_, group| group.len() > 1);
+        groups.into_values().collect()
     }
 }
 
@@ -168,13 +204,13 @@ impl Compiler<'_, '_> {
             output.extend(self.issues.get(&at).into_iter().flatten().cloned());
         }
         self.cycles(local, &mut output);
-        let together = Together {
+        let places = Places {
             compiler: self,
             local,
-            reached: OnceCell::new(),
+            importers: OnceCell::new(),
         };
-        self.duplicates(local, &together, &mut output);
-        self.extensions(local, &together, &mut output);
+        self.duplicates(local, &places, &mut output);
+        self.extensions(local, &places, &mut output);
         output
     }
 
@@ -232,7 +268,7 @@ impl Compiler<'_, '_> {
     fn extensions(
         &self,
         local: &[usize],
-        together: &Together<'_, '_, '_>,
+        places: &Places<'_, '_, '_>,
         output: &mut BTreeSet<Error>,
     ) {
         let units = &self.program.units;
@@ -247,7 +283,7 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        let mut taken: HashMap<(Found, i128), Vec<usize>> = HashMap::new();
+        let mut taken: HashMap<(Found, i128), Vec<(usize, Range)>> = HashMap::new();
         for at in order {
             let (Some(unit), Some(Some(linked))) = (units.get(at), self.links.get(at)) else {
                 continue;
@@ -274,14 +310,16 @@ impl Compiler<'_, '_> {
                     {
                         continue;
                     }
-                    let users = taken.entry((*found, number)).or_default();
-                    let is_taken = users.iter().any(|user| together.compile(*user, at));
-                    users.push(at);
-                    if is_taken {
-                        let range = unit.lines.byte_range(value.span(tokens));
-                        let text = format!("field number `{number}` used more than once");
-                        output.insert((at, range, text));
-                    }
+                    let range = unit.lines.byte_range(value.span(tokens));
+                    taken.entry((*found, number)).or_default().push((at, range));
+                }
+            }
+        }
+        for ((_, number), users) in taken {
+            for group in places.shared(&users, |(at, _)| *at) {
+                for (at, range) in group.into_iter().skip(1) {
+                    let text = format!("field number `{number}` used more than once");
+                    output.insert((at, range, text));
                 }
             }
         }
@@ -290,7 +328,7 @@ impl Compiler<'_, '_> {
     fn duplicates(
         &self,
         local: &[usize],
-        together: &Together<'_, '_, '_>,
+        places: &Places<'_, '_, '_>,
         output: &mut BTreeSet<Error>,
     ) {
         let local: BTreeSet<usize> = local.iter().copied().collect();
@@ -306,25 +344,26 @@ impl Compiler<'_, '_> {
             }
             let mut found: Vec<Symbol> = found.into_values().collect();
             found.sort_by_key(|symbol| self.program.units.get(symbol.unit).map(|unit| unit.path));
-            let units: Vec<usize> = found.iter().map(|symbol| symbol.unit).collect();
-            found.retain(|symbol| {
-                let mut others = units.iter().filter(|unit| **unit != symbol.unit);
-                others.any(|unit| together.compile(symbol.unit, *unit))
-            });
             found
         };
         for name in &self.program.repeated {
-            let symbols = own(name);
-            let Some(first) = symbols.first() else {
-                continue;
-            };
-            if symbols.len() < 2 || own(&self.enclosing(*first)).len() > 1 {
-                continue;
+            if limit::look() {
+                return;
             }
-            let unit = self.program.units.get(first.unit);
-            if let (Some(unit), Some(span)) = (unit, self.program.definition(*first)) {
-                let text = declared_twice(self.program, name, &symbols);
-                output.insert((first.unit, unit.lines.byte_range(span), text));
+            for symbols in places.shared(&own(name), |symbol| symbol.unit) {
+                let Some(first) = symbols.first() else {
+                    continue;
+                };
+                let units: BTreeSet<usize> = symbols.iter().map(|symbol| symbol.unit).collect();
+                let outer = own(&self.enclosing(*first)).into_iter();
+                if outer.filter(|outer| units.contains(&outer.unit)).count() > 1 {
+                    continue;
+                }
+                let unit = self.program.units.get(first.unit);
+                if let (Some(unit), Some(span)) = (unit, self.program.definition(*first)) {
+                    let text = declared_twice(self.program, name, &symbols);
+                    output.insert((first.unit, unit.lines.byte_range(span), text));
+                }
             }
         }
     }

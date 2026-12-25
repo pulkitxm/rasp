@@ -5,7 +5,8 @@ use std::sync::LazyLock;
 use rayon::prelude::*;
 use regex::{Captures, Regex};
 
-use super::tidy_sources::{cleaned, compile};
+use super::project_formatter::compile;
+use super::tidy_sources::cleaned;
 
 struct Script {
     sourced: Option<Vec<String>>,

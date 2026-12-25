@@ -42,7 +42,7 @@ const OTHER_JAVA: &[(&str, &str)] = &[
     (r"prettier-plugin-java\b", "prettier-plugin-java"),
 ];
 
-fn compile(pattern: &str) -> Regex {
+pub(super) fn compile(pattern: &str) -> Regex {
     #[expect(clippy::expect_used, reason = "every pattern is a literal")]
     Regex::new(pattern).expect("the pattern is valid")
 }

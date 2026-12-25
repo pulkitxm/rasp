@@ -7,7 +7,8 @@ use regex::Regex;
 
 use super::Unusable;
 use super::lint_cache::Linted;
-use super::tidy_sources::{cleaned, compile, opened, unescaped_argument};
+use super::project_formatter::compile;
+use super::tidy_sources::{cleaned, opened, unescaped_argument};
 
 pub(super) const DATABASE: &str = "compile_commands.json";
 
