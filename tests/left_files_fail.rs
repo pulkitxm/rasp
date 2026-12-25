@@ -121,6 +121,12 @@ fn a_finding_that_has_no_fix_does_not_blame_the_file() {
 }
 
 #[test]
+fn a_go_file_outside_a_module_that_cannot_be_read_fails() {
+    let dir = project(&[("a.go", b"package a\n\n// \xe9\n")]);
+    expect(dir.path(), &["lint"], 2, "a.go: it is not UTF-8 text");
+}
+
+#[test]
 fn a_php_file_in_utf16_is_not_reported_as_clean() {
     let text = "<?php\n$a = array(1);\n";
     let wide: Vec<u8> = "\u{feff}"

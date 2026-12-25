@@ -371,9 +371,29 @@ pub(crate) fn leaves_alone(path: &Path, text: &str, change: Change) -> bool {
     keep.is_some()
 }
 
-pub(crate) fn changes_a_long_value(rel: &str, before: &str, after: &str) -> bool {
-    let read = |text| Literals::with(rel, text, |lang| crate::comments::lex(text, lang).strings);
-    read(before).long_values(before) != read(after).long_values(after)
+pub(crate) fn changes_a_swift_string(before: &str, after: &str) -> bool {
+    let read = |text: &str| -> Vec<String> {
+        let literals = Literals::with("a.swift", text, |_| Vec::new());
+        let values = literals.long_values(text).into_iter();
+        values.map(without_swift_code).collect()
+    };
+    read(before) != read(after)
+}
+
+fn without_swift_code(string: &str) -> String {
+    let mut plain = String::with_capacity(string.len());
+    let mut depth = 0_usize;
+    let mut last = ' ';
+    for c in string.chars() {
+        match c {
+            '(' if depth > 0 || last == '\\' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth == 0 => plain.push(c),
+            _ => {}
+        }
+        last = if last == '\\' && c == '\\' { ' ' } else { c };
+    }
+    plain
 }
 
 pub(crate) fn refused(path: &Path, before: &str, after: &str, change: Change) -> Option<Keep> {

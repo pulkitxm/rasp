@@ -768,7 +768,8 @@ impl Literals {
             lost |= nests_text(lang, text);
         }
         if lang == Lang::Php {
-            ranges.extend(embedded::after_the_halt(text));
+            let halted = embedded::after_the_halt(text, &ranges);
+            ranges.extend(halted);
         }
         let has_markup = matches!(
             lang,

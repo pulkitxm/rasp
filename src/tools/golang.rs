@@ -48,16 +48,14 @@ fn go_binary() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+fn module_of(file: &Path) -> Option<&Path> {
+    let mut folders = file.ancestors().skip(1);
+    folders.find(|dir| dir.join("go.mod").is_file())
+}
+
 fn module_roots(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| {
-            file.ancestors()
-                .skip(1)
-                .find(|dir| dir.join("go.mod").is_file())
-                .map(Path::to_path_buf)
-        })
-        .collect()
+    let modules = files.iter().filter_map(|file| module_of(file));
+    modules.map(Path::to_path_buf).collect()
 }
 
 fn position(root: &Path, module: &Path, posn: &str) -> Option<(String, usize, usize)> {
@@ -411,11 +409,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             Err(error) => failures.push((module, error)),
         }
     }
-    let unread = if failures.is_empty() {
-        Vec::new()
-    } else {
-        super::unread_files(Linter::Govet.tool(), root, &go_files(files))
-    };
+    let mut unseen = go_files(files);
+    if failures.is_empty() {
+        unseen.retain(|file| module_of(file).is_none());
+    }
+    let unread = super::unread_files(Linter::Govet.tool(), root, &unseen);
     if !vetted && unread.is_empty() && !failures.is_empty() {
         return Err(failures.swap_remove(0).1);
     }

@@ -236,6 +236,14 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
             "{rel} {text}"
         );
     }
+    for text in [
+        "<?php\n// call __halt_compiler(); at the end\n$a = 1;  \n",
+        "<?php\n$s = ';__halt_compiler();';\n$a = 1;  \n",
+    ] {
+        let at = text.find("  \n").unwrap();
+        let literals = Literals::find("a.php", text);
+        assert!(!literals.keeps_blank(text, at), "{text}");
+    }
     let halted = "<?php\n__halt_compiler();raw";
     assert!(Literals::find("a.php", halted).keeps_end(halted));
 }

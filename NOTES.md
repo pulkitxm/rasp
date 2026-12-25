@@ -4,8 +4,8 @@ Choices made where the task left room.
 
 - A file that `buf`, `dart analyze`, clang-tidy, a Java linter, ShellCheck,
   actionlint or sqruff cannot check ends `rasp lint` with `1`, as it does on
-  main. A Python, JavaScript or TypeScript file that cannot be read, and a fixer
-  that fails, end it with `2`, also with `--exit-zero`.
+  main. Any other file that cannot be read or is in the wrong encoding, and a
+  fixer that fails, end it with `2`, also with `--exit-zero`.
 - `--exit-zero` is the only way to forgive a refused file. The run still names
   it.
 - `rasp fmt` formats generated files, licence texts and test data, because it
@@ -20,9 +20,9 @@ Choices made where the task left room.
 - `rasp i18n extract` skips a text whose key would sit below an existing message.
   It ran forever before.
 - Only a finding that had a fix names the kind of file. A finding without a fix in
-  a generated file reads as before and does not fail the run. RuboCop and Mago
-  say which findings they can fix, clippy sends the suggestion, and rasp knows
-  the rules of SwiftLint and ktlint. Every finding of `dart analyze` counts as
+  a generated file reads as before and does not fail the run. RuboCop, Mago and
+  ktlint say which findings they can fix, clippy sends the suggestion, and rasp
+  knows the rules of SwiftLint. Every finding of `dart analyze` counts as
   one with a fix.
 - `// Do not edit by hand.` counts as a header only at the start of a line, and
   `Never change it manually` does not count, because people write both.

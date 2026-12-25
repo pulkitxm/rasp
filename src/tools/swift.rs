@@ -496,7 +496,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
         if let Some(keep) = crate::keep::damaged(&text(&old), &text(&now)) {
             crate::write::replace(file, old)?;
             crate::keep::note_left(file, keep);
-        } else if crate::keep::changes_a_long_value("a.swift", &text(&old), &text(&now)) {
+        } else if crate::keep::changes_a_swift_string(&text(&old), &text(&now)) {
             crate::write::replace(file, old)?;
             changed.push(crate::engine::relative(root, file));
         } else {

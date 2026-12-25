@@ -97,9 +97,12 @@ pub(super) fn tags(text: &str) -> Vec<Range<usize>> {
     found
 }
 
-pub(super) fn after_the_halt(text: &str) -> Option<Range<usize>> {
-    static HALT: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"(?i)\b__halt_compiler\s*\(\s*\)\s*(?:;|\?>)").ok());
-    let halt = HALT.as_ref()?.find(text)?;
+pub(super) fn after_the_halt(text: &str, strings: &[Range<usize>]) -> Option<Range<usize>> {
+    static HALT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?im)(?:^|[;{}]|<\?php|<\?)\s*__halt_compiler\s*\(\s*\)\s*(?:;|\?>)").ok()
+    });
+    let is_code = |at: usize| !strings.iter().any(|string| string.contains(&at));
+    let mut halts = HALT.as_ref()?.find_iter(text);
+    let halt = halts.find(|halt| is_code(halt.end() - 1))?;
     Some(halt.end()..text.len() + 1)
 }

@@ -327,7 +327,13 @@ fn lint_fix_does_not_change_the_text_of_a_string() {
         return;
     }
     let text = "let foo = \"\"\"\nx  \n\"\"\"\n";
-    let (_dir, root) = project_with(&[("a.swift", text), ("b.swift", "let bar = 1  \n")]);
+    let code = "let foo = \"\"\"\n\\(bar(1 ,2))\n\"\"\"\nlet bar = 1  \n";
+    let files = [
+        ("a.swift", text),
+        ("b.swift", "let bar = 1  \n"),
+        ("c.swift", code),
+    ];
+    let (_dir, root) = project_with(&files);
     let output = rasp(&root, &["lint", "--fix", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
@@ -338,6 +344,7 @@ fn lint_fix_does_not_change_the_text_of_a_string() {
     let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
     assert_eq!(read("a.swift"), text);
     assert_eq!(read("b.swift"), "let bar = 1\n");
+    assert!(read("c.swift").ends_with("let bar = 1\n"), "{stderr}");
 }
 
 #[test]
