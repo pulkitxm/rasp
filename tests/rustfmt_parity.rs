@@ -494,20 +494,22 @@ fn end_of_group(text: &str) -> Option<usize> {
 fn split_macros(text: &str) -> Option<(Vec<&str>, Vec<&str>)> {
     let (mut code, mut macros) = (Vec::new(), Vec::new());
     let (mut start, mut from) = (0, 0);
-    while let Some(found) = text[from..].find('!') {
+    while let Some(found) = text.get(from..)?.find('!') {
         let bang = from + found;
         from = bang + 1;
-        let is_named = text[..bang].ends_with(|c: char| c.is_alphanumeric() || c == '_');
-        let body = text[from..].trim_start();
+        let is_named = text
+            .get(..bang)?
+            .ends_with(|c: char| c.is_alphanumeric() || c == '_');
+        let body = text.get(from..)?.trim_start();
         if is_named && body.starts_with(['(', '[', '{']) {
             let open = text.len() - body.len();
             from = open + end_of_group(body)?;
-            code.push(&text[start..open]);
-            macros.push(&text[open..from]);
+            code.push(text.get(start..open)?);
+            macros.push(text.get(open..from)?);
             start = from;
         }
     }
-    code.push(&text[start..]);
+    code.push(text.get(start..)?);
     Some((code, macros))
 }
 
@@ -897,8 +899,7 @@ impl Found {
         case: &Case,
         got: &str,
         answers: (Option<&str>, Option<&str>),
-        rustfmt_keeps: impl Fn() -> bool,
-        rustfmt_writes: impl Fn() -> bool,
+        (rustfmt_keeps, rustfmt_writes): (impl Fn() -> bool, impl Fn() -> bool),
     ) {
         let text = case.text.as_str();
         match answers {
@@ -995,8 +996,7 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
                             case,
                             &got,
                             (refusal, expected.as_deref()),
-                            rustfmt_keeps,
-                            rustfmt_writes,
+                            (rustfmt_keeps, rustfmt_writes),
                         );
                     }
                     found

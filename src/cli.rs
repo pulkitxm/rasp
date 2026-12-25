@@ -1361,16 +1361,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let left_to_oxlint = nothing_given
         || setup.flag("--no-error-on-unmatched-pattern")
         || script.as_ref().is_some_and(oxlint::Invocation::standalone);
-    if let Some(path) = given
-        .iter()
-        .filter(|path| {
-            let is_link = setup.cwd.join(path).is_symlink();
-            !(left_to_oxlint || is_link) || !oxlint::is_lintable(path)
-        })
-        .find(|path| missing(path))
-    {
-        bail!("no such path {}", path.display());
-    }
+    refuse_missing(given, &setup.cwd, left_to_oxlint)?;
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
@@ -1408,6 +1399,17 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
     }
     finish_lint(setup, ruff, script, to_file)
+}
+
+fn refuse_missing(given: &[PathBuf], cwd: &Path, left_to_oxlint: bool) -> Result<()> {
+    for path in given {
+        let full = cwd.join(path);
+        let is_left = (left_to_oxlint || full.is_symlink()) && oxlint::is_lintable(path);
+        if !is_left && !full.exists() {
+            bail!("no such path {}", path.display());
+        }
+    }
+    Ok(())
 }
 
 fn refuse_special(paths: &[PathBuf]) -> Result<()> {
