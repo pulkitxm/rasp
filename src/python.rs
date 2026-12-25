@@ -11,7 +11,7 @@ use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::ExitStatus;
 use ruff::args::Args;
-pub(crate) use ruff::{Reach, repeatable_warnings};
+pub(crate) use ruff::{Reach, expect_files, repeatable_warnings, walkers};
 
 pub(crate) use crate::ruff_excludes::Unreadable;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
@@ -178,11 +178,26 @@ pub(crate) fn may_list_ignored(cwd: &Path, config: &Config, user_args: &[OsStrin
                 [".ruff.toml", "ruff.toml", "pyproject.toml"].map(|name| dir.join(name))
             })
             .chain(find_user_settings_toml())
-            .filter_map(|file| std::fs::read_to_string(file).ok())
-            .any(|text| text.contains("respect-gitignore") || extends(&text))
+            .filter_map(|file| Some((std::fs::read_to_string(&file).ok()?, file)))
+            .any(|(text, file)| {
+                text.contains("respect-gitignore") || (names_extend(&text) && extends(&file, &text))
+            })
 }
 
-fn extends(text: &str) -> bool {
+fn extends(file: &Path, text: &str) -> bool {
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return true;
+    };
+    if file.file_name().is_none_or(|name| name != "pyproject.toml") {
+        return table.contains_key("extend");
+    }
+    table
+        .get("tool")
+        .and_then(|tool| tool.get("ruff")?.get("extend"))
+        .is_some()
+}
+
+fn names_extend(text: &str) -> bool {
     text.match_indices("extend").any(|(at, word)| {
         let before = text.get(..at).and_then(|text| text.chars().next_back());
         let after = text
@@ -1259,7 +1274,40 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
 mod tests {
     use std::path::Path;
 
-    use super::relayed;
+    use super::{may_list_ignored, relayed};
+    use crate::config::Config;
+
+    #[test]
+    fn only_a_ruff_config_that_extends_another_may_hide_a_setting() {
+        let asks = |name: &str, text: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join(name), text).unwrap();
+            may_list_ignored(dir.path(), &Config::default(), &[])
+        };
+        for (name, text) in [
+            ("pyproject.toml", "[tool.tox.env.x]\nextend = true\n"),
+            ("pyproject.toml", "[tool.ruff]\nline-length = 90\n"),
+            ("pyproject.toml", "extend = \"base.toml\"\n"),
+            ("ruff.toml", "[lint]\nextend = \"base.toml\"\n"),
+            ("ruff.toml", "[lint]\nextend-select = [\"B\"]\n"),
+        ] {
+            assert!(!asks(name, text), "{name}: {text}");
+        }
+        for (name, text) in [
+            ("pyproject.toml", "[tool.ruff]\nextend = \"base.toml\"\n"),
+            ("pyproject.toml", "tool.ruff.extend = \"base.toml\"\n"),
+            (
+                "pyproject.toml",
+                "[tool]\n\"ruff\" = { \"extend\" = \"b\" }\n",
+            ),
+            ("pyproject.toml", "[tool.tox]\nextend = true\nbroken\n"),
+            ("pyproject.toml", "[tool.ruff]\nrespect-gitignore = false\n"),
+            ("ruff.toml", "extend = \"base.toml\"\n"),
+            (".ruff.toml", "extend = \"base.toml\"\r\n"),
+        ] {
+            assert!(asks(name, text), "{name}: {text}");
+        }
+    }
 
     #[test]
     fn a_child_that_ends_without_a_report_is_a_failure() {

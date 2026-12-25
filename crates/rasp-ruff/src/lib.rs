@@ -24,6 +24,7 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
+pub use crate::discover::{expect_files, walkers};
 pub use crate::findings::{Finding, Position};
 pub use crate::logging::repeatable_warnings;
 use crate::printer::{Flags as PrinterFlags, Printer};
@@ -34,6 +35,7 @@ pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
+mod discover;
 mod findings;
 mod logging;
 pub mod notebook;
@@ -42,6 +44,7 @@ mod reach;
 mod recall;
 pub mod resolve;
 mod session;
+mod spread;
 mod stdin;
 mod unchanged;
 pub mod undone;

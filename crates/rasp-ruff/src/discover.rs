@@ -1,0 +1,400 @@
+use std::cmp::Ordering;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{self, AtomicUsize};
+use std::sync::{Mutex, PoisonError, RwLock};
+
+use anyhow::{Result, anyhow};
+use globset::{Candidate, GlobSet};
+use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState};
+use itertools::Itertools;
+use log::debug;
+use ruff_linter::fs;
+use ruff_linter::package::PackageRoot;
+use ruff_linter::packaging::is_package;
+use ruff_workspace::Settings;
+use ruff_workspace::pyproject::settings_toml;
+use ruff_workspace::resolver::{
+    ConfigurationCache, ConfigurationOrigin, ConfigurationTransformer, Project,
+    PyprojectDiscoveryStrategy, ResolvedFile, RootProject, resolve_scoped_settings,
+};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+const FEW: usize = 1000;
+
+static EXPECTED: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+pub fn expect_files(count: usize) {
+    EXPECTED.store(count, atomic::Ordering::Relaxed);
+}
+
+pub fn walkers(files: usize) -> usize {
+    if files < FEW {
+        1
+    } else {
+        ruff_db::max_parallelism().get().min(12)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Resolver<'a> {
+    root: &'a RootProject,
+    projects: Vec<Project>,
+    folders: FxHashMap<PathBuf, Option<usize>>,
+}
+
+impl<'a> Resolver<'a> {
+    fn new(root: &'a RootProject) -> Self {
+        Self {
+            root,
+            projects: Vec::new(),
+            folders: FxHashMap::default(),
+        }
+    }
+
+    pub(crate) const fn root_settings(&self) -> &Settings {
+        &self.root.project.settings
+    }
+
+    const fn is_hierarchical(&self) -> bool {
+        matches!(self.root.strategy, PyprojectDiscoveryStrategy::Hierarchical)
+    }
+
+    fn add(&mut self, folder: &Path, project: Option<Project>) {
+        if folder.parent().is_none() || self.folders.contains_key(folder) {
+            return;
+        }
+        let at = project.map(|project| {
+            self.projects.push(project);
+            self.projects.len() - 1
+        });
+        self.folders.insert(folder.to_path_buf(), at);
+    }
+
+    pub(crate) fn resolve(&self, path: &Path) -> &Settings {
+        &self.resolve_with_path(path).settings
+    }
+
+    pub(crate) fn resolve_with_path(&self, path: &Path) -> &Project {
+        if self.projects.is_empty() {
+            return &self.root.project;
+        }
+        path.ancestors()
+            .find_map(|folder| self.folders.get(folder))
+            .and_then(|at| at.map(|at| &self.projects[at]))
+            .unwrap_or(&self.root.project)
+    }
+
+    pub(crate) fn settings(&self) -> impl Iterator<Item = &Settings> + Clone {
+        std::iter::once(self.root_settings())
+            .chain(self.projects.iter().map(|project| &project.settings))
+    }
+
+    pub(crate) fn package_roots(
+        &'a self,
+        files: &[&'a Path],
+    ) -> FxHashMap<&'a Path, Option<PackageRoot<'a>>> {
+        let mut packages: FxHashMap<&Path, bool> = files
+            .iter()
+            .filter(|file| file.ends_with("__init__.py"))
+            .filter_map(|file| Some((file.parent()?, true)))
+            .collect();
+        let namespaces = self
+            .settings()
+            .any(|settings| !settings.linter.namespace_packages.is_empty());
+        let mut roots: FxHashMap<&Path, Option<PackageRoot<'_>>> = FxHashMap::default();
+        for file in files {
+            let Some(folder) = file.parent() else {
+                continue;
+            };
+            roots.entry(folder).or_insert_with(|| {
+                let namespaces = if namespaces {
+                    self.resolve(file).linter.namespace_packages.as_slice()
+                } else {
+                    &[]
+                };
+                folder
+                    .ancestors()
+                    .take_while(|folder| {
+                        *packages
+                            .entry(folder)
+                            .or_insert_with(|| is_package(folder, namespaces))
+                    })
+                    .last()
+                    .map(|path| PackageRoot::Root { path })
+            });
+        }
+        let found: BTreeSet<&Path> = roots
+            .values()
+            .flatten()
+            .copied()
+            .map(PackageRoot::path)
+            .collect();
+        let mut outermost: FxHashSet<&Path> = FxHashSet::default();
+        for root in found {
+            if let Some(above) = root
+                .ancestors()
+                .skip(1)
+                .find(|folder| outermost.contains(folder))
+            {
+                debug!(
+                    "Ignoring nested package root: {} (under {})",
+                    root.display(),
+                    above.display()
+                );
+                roots.insert(root, Some(PackageRoot::nested(root)));
+            } else if root.parent().is_some() {
+                outermost.insert(root);
+            }
+        }
+        roots
+    }
+}
+
+fn is_left_out(path: &Path, settings: &Settings) -> bool {
+    let Some(name) = path.file_name() else {
+        debug!("Ignored path due to error in parsing: {path:?}");
+        return true;
+    };
+    let (whole, name) = (Candidate::new(path), Candidate::new(name));
+    let matches = |globs: &GlobSet| {
+        !globs.is_empty() && (globs.is_match_candidate(&whole) || globs.is_match_candidate(&name))
+    };
+    let rules = &settings.file_resolver;
+    if matches(&rules.exclude) {
+        debug!("Ignored path via `exclude`: {path:?}");
+        return true;
+    }
+    if matches(&rules.extend_exclude) {
+        debug!("Ignored path via `extend-exclude`: {path:?}");
+        return true;
+    }
+    false
+}
+
+fn is_file_left_out(path: &Path, resolver: &Resolver<'_>) -> bool {
+    for path in path.ancestors() {
+        let settings = resolver.resolve(path);
+        if path.file_name().is_none() {
+            return false;
+        }
+        if is_left_out(path, settings) {
+            return true;
+        }
+        if path == settings.file_resolver.project_root {
+            return false;
+        }
+    }
+    false
+}
+
+type Listed = Vec<Result<ResolvedFile, ignore::Error>>;
+
+struct Walk<'a> {
+    resolver: RwLock<Resolver<'a>>,
+    found: Mutex<(Listed, Result<()>)>,
+    configurations: ConfigurationCache,
+    transformer: &'a (dyn ConfigurationTransformer + Sync),
+    rooted: Option<&'a Path>,
+}
+
+fn unpoisoned<T>(result: Result<T, PoisonError<T>>) -> T {
+    result.unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Walk<'_> {
+    fn project_of(&self, folder: &Path) -> Result<Option<Option<Project>>> {
+        let Some(config) = settings_toml(folder)? else {
+            return Ok(None);
+        };
+        if self.rooted == Some(&config) {
+            return Ok(Some(None));
+        }
+        resolve_scoped_settings(
+            &config,
+            self.transformer,
+            ConfigurationOrigin::Ancestor,
+            Some(&self.configurations),
+        )
+        .map(|project| Some(Some(project)))
+    }
+}
+
+struct Visitor<'w, 'a> {
+    walk: &'w Walk<'a>,
+    hierarchical: bool,
+    files: Listed,
+    error: Result<()>,
+}
+
+impl Visitor<'_, '_> {
+    fn enter(&mut self, entry: &DirEntry) -> WalkState {
+        match self.walk.project_of(entry.path()) {
+            Ok(Some(project)) => {
+                unpoisoned(self.walk.resolver.write()).add(entry.path(), project);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.error = Err(error);
+                return WalkState::Quit;
+            }
+        }
+        WalkState::Continue
+    }
+
+    fn keep(&mut self, entry: DirEntry) {
+        if entry.depth() == 0 {
+            self.files.push(Ok(ResolvedFile::Root(entry.into_path())));
+            return;
+        }
+        let resolver = unpoisoned(self.walk.resolver.read());
+        let rules = &resolver.resolve(entry.path()).file_resolver;
+        let path = entry.path();
+        if rules.include.is_match(path) {
+            debug!("Included path via `include`: {path:?}");
+        } else if rules.extend_include.is_match(path) {
+            debug!("Included path via `extend-include`: {path:?}");
+        } else {
+            return;
+        }
+        self.files.push(Ok(ResolvedFile::Nested(entry.into_path())));
+    }
+}
+
+impl ParallelVisitor for Visitor<'_, '_> {
+    fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                self.files.push(Err(error));
+                return WalkState::Continue;
+            }
+        };
+        if entry.depth() > 0 {
+            let resolver = unpoisoned(self.walk.resolver.read());
+            if is_left_out(entry.path(), resolver.resolve(entry.path())) {
+                return WalkState::Skip;
+            }
+        }
+        match entry.file_type() {
+            Some(kind) if kind.is_dir() => {
+                if self.hierarchical {
+                    return self.enter(&entry);
+                }
+            }
+            Some(_) => self.keep(entry),
+            None => {}
+        }
+        WalkState::Continue
+    }
+}
+
+impl Drop for Visitor<'_, '_> {
+    fn drop(&mut self) {
+        let mut found = unpoisoned(self.walk.found.lock());
+        found.0.append(&mut self.files);
+        let error = std::mem::replace(&mut self.error, Ok(()));
+        if found.1.is_ok() {
+            found.1 = error;
+        }
+    }
+}
+
+impl<'w> ParallelVisitorBuilder<'w> for &'w Walk<'_> {
+    fn build(&mut self) -> Box<dyn ParallelVisitor + 'w> {
+        Box::new(Visitor {
+            walk: self,
+            hierarchical: unpoisoned(self.resolver.read()).is_hierarchical(),
+            files: Vec::new(),
+            error: Ok(()),
+        })
+    }
+}
+
+fn without_repeats(mut files: Listed) -> Listed {
+    files.sort_by(|a, b| match (a, b) {
+        (Ok(a), Ok(b)) => a.cmp(b),
+        (Ok(_), Err(_)) => Ordering::Less,
+        (Err(_), Ok(_)) => Ordering::Greater,
+        (Err(_), Err(_)) => Ordering::Equal,
+    });
+    files.dedup_by(|a, b| matches!((a, b), (Ok(a), Ok(b)) if a.path() == b.path()));
+    files
+}
+
+pub(crate) fn project_files_in_path<'a>(
+    paths: &[PathBuf],
+    root: &'a RootProject,
+    transformer: &'a (dyn ConfigurationTransformer + Sync),
+) -> Result<(Listed, Resolver<'a>)> {
+    let paths = paths.iter().map(fs::normalize_path).unique().collect();
+    files_below(paths, root, transformer, std::env::current_dir().ok())
+}
+
+fn files_below<'a>(
+    mut paths: Vec<PathBuf>,
+    root: &'a RootProject,
+    transformer: &'a (dyn ConfigurationTransformer + Sync),
+    cwd: Option<PathBuf>,
+) -> Result<(Listed, Resolver<'a>)> {
+    let config = root.project.config_path();
+    let walk = Walk {
+        resolver: RwLock::new(Resolver::new(root)),
+        found: Mutex::new((Vec::new(), Ok(()))),
+        configurations: ConfigurationCache::default(),
+        transformer,
+        rooted: config.filter(|config| {
+            let folder = config.parent();
+            cwd.as_ref()
+                .zip(folder)
+                .is_some_and(|(cwd, folder)| cwd.starts_with(folder))
+        }),
+    };
+    let mut seen: FxHashSet<&Path> = config.and_then(Path::parent).into_iter().collect();
+    if unpoisoned(walk.resolver.read()).is_hierarchical() {
+        for path in &paths {
+            for folder in path.ancestors() {
+                if !seen.insert(folder) {
+                    break;
+                }
+                if let Some(project) = walk.project_of(folder)? {
+                    unpoisoned(walk.resolver.write()).add(folder, project);
+                    break;
+                }
+            }
+        }
+    }
+    let rules = &root.project.settings.file_resolver;
+    if rules.force_exclude {
+        let resolver = unpoisoned(walk.resolver.read());
+        paths.retain(|path| !is_file_left_out(path, &resolver));
+        drop(resolver);
+        if paths.is_empty() {
+            return Ok((Vec::new(), unpoisoned(walk.resolver.into_inner())));
+        }
+    }
+    let (first, rest) = paths
+        .split_first()
+        .ok_or_else(|| anyhow!("Expected at least one path to search for Python files"))?;
+    let mut builder = WalkBuilder::new(first);
+    if let Some(cwd) = cwd {
+        builder.current_dir(cwd);
+    }
+    for path in rest {
+        builder.add(path);
+    }
+    builder
+        .standard_filters(rules.respect_gitignore)
+        .hidden(false)
+        .threads(walkers(EXPECTED.load(atomic::Ordering::Relaxed)));
+    builder.build_parallel().visit(&mut &walk);
+    let (files, error) = unpoisoned(walk.found.into_inner());
+    error?;
+    Ok((
+        without_repeats(files),
+        unpoisoned(walk.resolver.into_inner()),
+    ))
+}
+
+#[cfg(test)]
+mod tests;

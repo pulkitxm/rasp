@@ -73,6 +73,31 @@ SOURCES = {
 
 RUST_FILES = 16
 
+PYTHON_CONFIGS = {
+    "pyproject.toml": """[project]
+name = "sample"
+version = "1.0.0"
+requires-python = ">=3.10"
+
+[tool.other]
+extend = true
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["generated", "*_pb2.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"area0/**" = ["E501"]
+"area1/**/file*.py" = ["F401"]
+"**/__init__.py" = ["F401", "I001"]
+""",
+    "area2/pyproject.toml": "[tool.ruff]\nline-length = 80\n",
+    "area3/ruff.toml": 'extend = "../pyproject.toml"\nline-length = 90\n',
+}
+
 
 def project(root: Path, files: int, kinds: tuple[str, ...]) -> None:
     for number in range(files):
@@ -194,6 +219,8 @@ def count(options: argparse.Namespace) -> int:
         for name, (kinds, files) in folders.items():
             (base / name).mkdir()
             project(base / name, files, kinds)
+        for name, text in PYTHON_CONFIGS.items():
+            (base / "python" / name).write_text(text, encoding="utf-8")
         roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
         for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))

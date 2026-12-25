@@ -48,8 +48,9 @@ pub(crate) fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
 }
 
 pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
+    let command = lint_command();
     let parses = |args: &[&str]| {
-        lint_command()
+        command
             .run_inner(bpaf::Args::from(args))
             .map(|command| command.paths)
     };
