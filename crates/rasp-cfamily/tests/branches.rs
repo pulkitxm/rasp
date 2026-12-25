@@ -10,7 +10,7 @@ const SECTIONS: usize = 8;
 const BRANCHES: usize = 7;
 
 fn section(depth: usize) -> String {
-    let mut text = format!("int  before_{depth} ;  // caf\u{e9}\n");
+    let mut text = format!("int  before_{depth} ;  // \u{e9}t\u{e9}\n");
     for level in 0..depth {
         let _ = writeln!(
             text,

@@ -24,7 +24,7 @@ fn a_graphql_file_of_only_comments_is_left_alone_with_a_note() {
         ),
         ("windows.graphql", "#one\r\n\r\n  # two\r\n"),
         ("old_mac.gql", "# one\r\r# two\r"),
-        ("mark.graphqls", "\u{feff}# caf\u{e9}\n"),
+        ("mark.graphqls", "\u{feff}# \u{e9}t\u{e9}\n"),
     ];
     for (name, text) in files {
         std::fs::write(root.join(name), text).unwrap();

@@ -162,11 +162,11 @@ impl Error {
 
     fn from_walkdir(err: walkdir::Error) -> Error {
         let depth = err.depth();
-        if let (Some(anc), Some(child)) = (err.loop_ancestor(), err.path()) {
+        if let (Some(ancestor), Some(child)) = (err.loop_ancestor(), err.path()) {
             return Error::WithDepth {
                 depth,
                 err: Box::new(Error::Loop {
-                    ancestor: anc.to_path_buf(),
+                    ancestor: ancestor.to_path_buf(),
                     child: child.to_path_buf(),
                 }),
             };

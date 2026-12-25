@@ -419,8 +419,7 @@ fn a_script_without_a_first_line_for_a_shell_is_read_as_bash() {
     let dir = project();
     let root = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join("with space")).unwrap();
-    let body =
-        "if [[ \"$MODE\" == \"on\" ]];then\nfiles=( a  b )\n  echo \"caf\u{e9} ${files[@]}\"\nfi";
+    let body = "if [[ \"$MODE\" == \"on\" ]];then\nfiles=( a  b )\n  echo \"\u{e9}t\u{e9} ${files[@]}\"\nfi";
     let scripts = [
         ("plain.sh", format!("{body}\n")),
         ("comment.sh", format!("# Upload.\n\n{body}\n")),
