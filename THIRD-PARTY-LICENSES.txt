@@ -46,6 +46,7 @@ itoa (https://github.com/dtolnay/itoa)
 lazy_static (https://github.com/rust-lang-nursery/lazy-static.rs)
 linux-raw-sys (https://github.com/sunfishcode/linux-raw-sys)
 lscolors (https://github.com/sharkdp/lscolors)
+lsp-server (https://github.com/rust-lang/rust-analyzer/tree/master/lib/lsp-server)
 minimal-lexical (https://github.com/Alexhuszagh/minimal-lexical)
 once_cell (https://github.com/matklad/once_cell)
 oxc_index (https://github.com/oxc-project/oxc-index-vec)
@@ -75,6 +76,7 @@ serde_core (https://github.com/serde-rs/serde)
 serde_derive (https://github.com/serde-rs/serde)
 serde_derive_internals (https://github.com/serde-rs/serde)
 serde_json (https://github.com/serde-rs/json)
+serde_repr (https://github.com/dtolnay/serde-repr)
 serde_yaml (https://github.com/dtolnay/serde-yaml)
 servo_arc (https://github.com/servo/stylo)
 simdutf8 (https://github.com/rusticstuff/simdutf8)
@@ -504,6 +506,9 @@ parking_lot (https://github.com/Amanieu/parking_lot)
 parking_lot_core (https://github.com/Amanieu/parking_lot)
 thread_local (https://github.com/Amanieu/thread_local-rs)
     Copyright (c) 2016 The Rust Project Developers
+
+lsp-types (https://github.com/gluon-lang/lsp-types)
+    Copyright (c) 2016 Markus Westerlind
 
 matchit (https://github.com/ibraheemdev/matchit)
     Copyright (c) 2025 Ibraheem Ahmed
