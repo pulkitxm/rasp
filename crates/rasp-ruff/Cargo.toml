@@ -25,6 +25,7 @@ clap = { version = "4.5.3", default-features = false, features = ["color", "deri
 clap_complete_command = { version = "0.6.0", default-features = false, features = ["nushell"] }
 clearscreen = { version = "5.0.0", default-features = false }
 colored = { version = "3.0.0", default-features = false }
+fern = { version = "0.7.1", default-features = false }
 filetime = { version = "0.2.23", default-features = false }
 globwalk = { version = "0.9.1", default-features = false }
 ignore = { version = "0.4.30", default-features = false }
@@ -59,13 +60,14 @@ ruff_text_size = { version = "0.0.24" }
 ruff_workspace = { version = "0.0.24" }
 rustc-hash = { version = "2.0.0", default-features = false, features = ["std"] }
 serde = { version = "1.0.197", default-features = false, features = ["derive", "std"] }
-serde_json = { version = "1.0.113", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.113", default-features = false, features = ["raw_value", "std"] }
 shellexpand = { version = "3.0.0", default-features = false, features = ["base-0", "tilde"] }
 strum = { version = "0.28.0", default-features = false, features = ["std", "strum_macros"] }
 tempfile = { version = "3.9.0", default-features = false, features = ["getrandom"] }
 thiserror = { version = "2.0.0", default-features = false, features = ["std"] }
 toml = { version = "1.0.0", default-features = false, features = ["display", "parse", "serde", "std"] }
 tracing = { version = "0.1.40", default-features = false, features = ["attributes", "std", "log"] }
+twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_64"] }
 walkdir = { version = "2.3.2", default-features = false }
 
 [lints.clippy]

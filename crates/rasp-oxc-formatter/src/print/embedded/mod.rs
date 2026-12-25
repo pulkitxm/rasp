@@ -40,6 +40,18 @@ pub fn root_wrapper(root: JsRoot) -> (&'static str, &'static str) {
     }
 }
 
+/// [`root_wrapper`] for the printed code, which can hold the parens of the params itself (`JsRoot::FunctionParams`).
+pub fn printed_root_wrapper(root: JsRoot, printed: &str) -> (&'static str, &'static str) {
+    match root {
+        JsRoot::FunctionParams { parens_when_many: true }
+            if printed.trim_start().starts_with('(') =>
+        {
+            ("function _", " {}")
+        }
+        _ => root_wrapper(root),
+    }
+}
+
 /// The code of `text` and the host's text it ends in, `""` but for an expression's ([`crate::ExpressionRoot::host_suffix`]):
 /// one line, which prints as written after the root.
 pub fn split_host_suffix(text: &str, root: JsRoot) -> Result<(&str, &str), OxcDiagnostic> {

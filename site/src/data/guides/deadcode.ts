@@ -120,6 +120,7 @@ const guide: CommandGuide = {
         "Path aliases come from `tsconfig.json`, from the `alias` setting of a bundler config, from `moduleNameMapper` in a Jest config, and from `paths` in the knip config. rasp also reads them from the files those configs import.",
         "rasp needs no `node_modules`. Without it, the lockfile and a built-in list say which package a command comes from. `--fix` then keeps a dependency that the lockfile does not describe, and says so.",
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
+        "Build tools name entry files too. rasp reads the first argument of a `src(...)` call in a `gulpfile.js` and of a `mix` call in the `webpack.mix.js` of Laravel Mix, and the `src` and `files` settings of a `Gruntfile.js`. It also reads the files that a `package.json` script passes to a bundler, and `entry`, `input` or `entryPoints` in a script that `package.json` runs and that imports a bundler such as esbuild. The names must be written out there: a glob behind a variable is not followed, and a glob that starts with a wildcard names no entry file. A task that only lints, watches or cleans names none either. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.",
         { h3: "Python" },
         "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in.",
         {
@@ -211,7 +212,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--max-issues <N>",
-              text: "Exit `0` while the number of issues is at most `N`. Use it to hold a baseline while you clean up.",
+              text: "Exit `0` while the number of issues is at most `N` and rasp could read every file. Use it to hold a baseline while you clean up.",
             },
           ],
         },
@@ -427,7 +428,7 @@ const guide: CommandGuide = {
           code: "Unused files (1)\nsrc/legacy.ts: src/legacy.ts\nUnused dependencies (1)\npackage.json: left-pad\nUnlisted dependencies (1)\nsrc/index.ts: chalk\nUnused exports (1)\nsrc/price.ts: parsePrice, Region\nUnused exported types (1)\nsrc/price.ts: Currency",
         },
         { h3: "json" },
-        "One object with a key per language. The `js` value has knip's JSON shape: an `issues` array with one row per file and a list per issue type, each item with `name`, `line`, `col` and `pos`. The `python` and `rust` values are arrays of findings:",
+        "One object with a key per language. The `js` value has knip's JSON shape: an `issues` array with one row per file and a list per issue type, each item with `name`, `line`, `col` and `pos`. The `python` and `rust` values are arrays of findings. When rasp cannot read a file or a folder, `failed` lists one message for each:",
         {
           code: '{\n  "rust": [\n    {\n      "file": "Cargo.toml",\n      "line": 8,\n      "col": null,\n      "last_line": 8,\n      "code": "unused-dependency",\n      "kind": "dependencies",\n      "name": "serde",\n      "message": "unused dependency \'serde\' in [dependencies]",\n      "confidence": null\n    }\n  ]\n}',
         },
@@ -465,12 +466,12 @@ const guide: CommandGuide = {
               ["`1`", "Issues were found."],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, or a config it cannot parse.",
+                "rasp could not run: a path that does not exist, a config it cannot parse, or a file or folder it cannot read.",
               ],
             ],
           },
         },
-        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0`.",
+        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0`. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`.",
       ],
     },
     {

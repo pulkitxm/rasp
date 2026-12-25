@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, Result, bail};
+use regex::Regex;
 use serde_json::Value as Json;
 use serde_yaml_ng::Value as Yaml;
 
@@ -11,6 +13,7 @@ use super::config::GIT_HOOKS;
 use super::config::{Conventional, HookCommand, HookConfig, Hooks, Skip, SkipWhen};
 use super::git;
 use crate::config;
+use crate::write::Seen;
 
 #[derive(Debug)]
 enum Source {
@@ -671,34 +674,206 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
     Ok(())
 }
 
-fn type_globs(types: &[String]) -> Vec<String> {
-    let mut globs = Vec::new();
-    for kind in types {
-        let patterns: &[&str] = match kind.as_str() {
-            "python" => &["*.py", "*.pyi"],
-            "pyi" => &["*.pyi"],
-            "javascript" => &["*.js", "*.mjs", "*.cjs"],
-            "jsx" => &["*.jsx"],
-            "ts" => &["*.ts", "*.mts", "*.cts"],
-            "tsx" => &["*.tsx"],
-            "json" => &["*.json"],
-            "yaml" => &["*.yaml", "*.yml"],
-            "toml" => &["*.toml"],
-            "markdown" => &["*.md", "*.markdown"],
-            "rust" => &["*.rs"],
-            "go" => &["*.go"],
-            "shell" | "bash" | "sh" => &["*.sh", "*.bash"],
-            "css" => &["*.css"],
-            "scss" => &["*.scss"],
-            "html" => &["*.html", "*.htm"],
-            "vue" => &["*.vue"],
-            "svelte" => &["*.svelte"],
-            "graphql" => &["*.graphql", "*.gql"],
-            _ => &[],
-        };
-        globs.extend(patterns.iter().map(|p| (*p).to_owned()));
+const PYTHON: &[&str] = &["*.py", "*.pyi", "*.pyw"];
+const JAVASCRIPT: &[&str] = &["*.js", "*.mjs", "*.cjs"];
+const PRETTIER: &[&str] = &[
+    "*.js",
+    "*.jsx",
+    "*.mjs",
+    "*.cjs",
+    "*.ts",
+    "*.tsx",
+    "*.mts",
+    "*.cts",
+    "*.json",
+    "*.json5",
+    "*.yaml",
+    "*.yml",
+    "*.md",
+    "*.markdown",
+    "*.mdx",
+    "*.css",
+    "*.scss",
+    "*.less",
+    "*.html",
+    "*.htm",
+    "*.jsonc",
+    "*.code-workspace",
+    "*.vue",
+    "*.graphql",
+    "*.gql",
+    "*.hbs",
+    "*.es6",
+    "*.jsm",
+    "*.geojson",
+    "*.importmap",
+    "*.webmanifest",
+    "*.code-snippets",
+    "*.pcss",
+    "*.postcss",
+    "*.wxss",
+    "*.graphqls",
+    "*.mkd",
+    ".babelrc",
+    ".swcrc",
+    ".prettierrc",
+    ".stylelintrc",
+    ".lintstagedrc",
+];
+const BIOME: &[&str] = &[
+    "*.js",
+    "*.jsx",
+    "*.mjs",
+    "*.cjs",
+    "*.ts",
+    "*.tsx",
+    "*.mts",
+    "*.cts",
+    "*.json",
+    "*.jsonc",
+    "*.css",
+    "*.svelte",
+    "*.vue",
+    "*.astro",
+    "*.graphql",
+    "*.gql",
+    "*.md",
+    "*.yaml",
+    "*.yml",
+];
+
+fn type_globs(kind: &str) -> Option<&'static [&'static str]> {
+    Some(match kind {
+        "python" => PYTHON,
+        "jupyter" => &["*.ipynb"],
+        "pyi" => &["*.pyi"],
+        "javascript" => JAVASCRIPT,
+        "jsx" => &["*.jsx"],
+        "ts" => &["*.ts", "*.mts", "*.cts"],
+        "tsx" => &["*.tsx"],
+        "json" => &["*.json"],
+        "yaml" => &["*.yaml", "*.yml"],
+        "toml" => &["*.toml"],
+        "markdown" => &["*.md", "*.markdown"],
+        "rust" => &["*.rs"],
+        "go" => &["*.go"],
+        "shell" => &["*.sh", "*.bash", "*.bats", "*.csh", "*.zsh"],
+        "bash" | "sh" => &["*.sh", "*.bash"],
+        "css" => &["*.css"],
+        "scss" => &["*.scss"],
+        "html" => &["*.html", "*.htm"],
+        "vue" => &["*.vue"],
+        "svelte" => &["*.svelte"],
+        "graphql" => &["*.graphql", "*.gql"],
+        _ => return None,
+    })
+}
+
+fn type_shebangs(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "python" => &["python"],
+        "javascript" => &["node", "nodejs"],
+        "shell" => &[
+            "sh", "bash", "bats", "dash", "ash", "ksh", "zsh", "csh", "tcsh",
+        ],
+        "bash" => &["bash", "bats"],
+        "sh" => &["sh"],
+        _ => &[],
     }
-    globs
+}
+
+fn hook_types(spec: &Yaml, id: &str, local: bool) -> Option<(Vec<String>, Vec<String>)> {
+    let any_text = |kind: &String| kind == "file" || (!local && kind == "text");
+    let owned = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+    let mut one_of = yaml_list(spec, "types_or");
+    let mut all_of = yaml_list(spec, "types");
+    if !local {
+        match id {
+            "ruff" | "ruff-check" | "ruff-format" if one_of.is_empty() => {
+                one_of = owned(&["python", "jupyter"]);
+            }
+            "black" | "isort" if one_of.is_empty() => one_of = owned(&["python"]),
+            "flake8" if all_of.is_empty() => all_of = owned(&["python"]),
+            "eslint" if all_of.is_empty() => all_of = owned(&["javascript"]),
+            _ => {}
+        }
+    }
+    if one_of.iter().any(any_text) {
+        one_of.clear();
+    }
+    all_of.retain(|kind| !any_text(kind));
+    if !yaml_list(spec, "exclude_types").is_empty()
+        || all_of.len() > 1
+        || !(one_of.is_empty() || all_of.is_empty())
+    {
+        return None;
+    }
+    let mut globs: Vec<&str> = Vec::new();
+    let mut shebangs: Vec<&str> = Vec::new();
+    for kind in one_of.iter().chain(&all_of) {
+        globs.extend(type_globs(kind)?);
+        shebangs.extend(type_shebangs(kind));
+    }
+    if !local && globs.is_empty() {
+        match id {
+            "prettier" => globs.extend(PRETTIER),
+            "biome-check" | "biome-ci" | "biome-format" | "biome-lint" => {
+                globs.extend(BIOME);
+                if spec.get("files").is_some() {
+                    globs.push("*.html");
+                }
+            }
+            _ => {}
+        }
+    }
+    Some((owned(&globs), owned(&shebangs)))
+}
+
+struct Filters {
+    glob: Vec<String>,
+    shebang: Vec<String>,
+    regex: Option<String>,
+    exclude_regex: Option<String>,
+}
+
+fn hook_filters(spec: &Yaml, doc: &Yaml, id: &str, local: bool) -> Option<Filters> {
+    let is_unread = |node: &Yaml, key: &str| {
+        node.get(key)
+            .is_some_and(|value| !(value.is_string() || value.is_null()))
+    };
+    if [spec, doc]
+        .into_iter()
+        .any(|node| is_unread(node, "files") || is_unread(node, "exclude"))
+    {
+        return None;
+    }
+    let regex = match (yaml_str(spec, "files"), yaml_str(doc, "files")) {
+        (Some(_), Some(_)) => return None,
+        (own, shared) => own.or(shared),
+    };
+    let exclude_regex = match (yaml_str(spec, "exclude"), yaml_str(doc, "exclude")) {
+        (Some(own), Some(shared)) => Some(format!("{}|{}", grouped(&own), grouped(&shared))),
+        (own, shared) => own.or(shared),
+    };
+    for pattern in [&regex, &exclude_regex].into_iter().flatten() {
+        drop(Regex::new(pattern).ok()?);
+    }
+    let (glob, shebang) = hook_types(spec, id, local)?;
+    Some(Filters {
+        glob,
+        shebang,
+        regex,
+        exclude_regex,
+    })
+}
+
+fn grouped(pattern: &str) -> String {
+    let plain = format!("(?:{pattern})");
+    if Regex::new(&plain).is_ok() {
+        plain
+    } else {
+        format!("(?:{pattern}\n)")
+    }
 }
 
 fn rasp_check(rule: &str, fix: bool) -> String {
@@ -709,11 +884,61 @@ fn rasp_check(rule: &str, fix: bool) -> String {
     }
 }
 
+fn harmless_arguments(id: &str) -> &'static [&'static str] {
+    match id {
+        "ruff" | "ruff-check" => &[
+            "--fix",
+            "--exit-non-zero-on-fix",
+            "--show-fixes",
+            "--force-exclude",
+            "--quiet",
+            "-q",
+        ],
+        "ruff-format" => &["--check", "--diff", "--force-exclude", "--quiet", "-q"],
+        "black" => &["--check", "--safe", "--quiet", "-q"],
+        "isort" => &[
+            "--profile",
+            "--profile=black",
+            "black",
+            "--filter-files",
+            "--check-only",
+            "--check",
+            "-c",
+            "--diff",
+            "--quiet",
+            "-q",
+        ],
+        "prettier" => &[
+            "--write",
+            "-w",
+            "--check",
+            "-c",
+            "--list-different",
+            "-l",
+            "--ignore-unknown",
+            "-u",
+        ],
+        "eslint" => &["--fix", "--quiet", "--cache"],
+        "typos" => &["--force-exclude"],
+        "trailing-whitespace" => &["--markdown-linebreak-ext=md"],
+        "mixed-line-ending" => &["--fix=lf", "--fix", "lf"],
+        "check-merge-conflict" => &["--assume-in-merge"],
+        "detect-aws-credentials" => &["--allow-missing-credentials"],
+        _ => &[],
+    }
+}
+
 fn known_pre_commit(id: &str, args: &[String]) -> Option<Mapped> {
-    let joined = args
-        .iter()
-        .filter(|arg| arg.starts_with('-'))
-        .map(String::as_str)
+    let harmless = harmless_arguments(id);
+    let words: Vec<&str> = args.iter().flat_map(|arg| arg.split_whitespace()).collect();
+    if !words.iter().all(|word| harmless.contains(word))
+        || (id == "mixed-line-ending" && args.is_empty())
+    {
+        return None;
+    }
+    let joined = words
+        .into_iter()
+        .filter(|word| word.starts_with('-'))
         .collect::<Vec<_>>()
         .join(" ");
     let line = |tool: &str| format!("{tool} {joined}");
@@ -722,7 +947,8 @@ fn known_pre_commit(id: &str, args: &[String]) -> Option<Mapped> {
         "ruff-format" => map_tool(&line("ruff format"), "{files}"),
         "prettier" => map_tool(&line("prettier --write"), "{files}"),
         "eslint" => map_tool(&line("eslint"), "{files}"),
-        "biome-check" | "biome-ci" => map_tool("biome check --write", "{files}"),
+        "biome-check" => map_tool("biome check --write", "{files}"),
+        "biome-ci" => map_tool("biome ci", "{files}"),
         "biome-format" => map_tool("biome format --write", "{files}"),
         "biome-lint" => map_tool("biome lint --write", "{files}"),
         "black" => map_tool(&line("black"), "{files}"),
@@ -760,6 +986,69 @@ fn stage_hook(stage: &str) -> Option<&'static str> {
     })
 }
 
+#[derive(Clone, Copy)]
+struct Kept<'a> {
+    id: &'a str,
+    hook: &'a str,
+    local: bool,
+    always: bool,
+    with_names: bool,
+}
+
+impl Kept<'_> {
+    fn command(
+        self,
+        delegated: &mut Vec<String>,
+        mapped: Option<&Mapped>,
+        filters: Option<&Filters>,
+    ) -> HookCommand {
+        let Self {
+            id,
+            hook,
+            local,
+            always,
+            with_names,
+        } = self;
+        let by_files = takes_files(hook);
+        let runs_without_files = local && always && by_files;
+        let unfiltered = !by_files || runs_without_files;
+        match (mapped, filters) {
+            (Some(Mapped::Command(run)), Some(filters))
+                if (by_files || local) && !(runs_without_files && run.contains("{files}")) =>
+            {
+                HookCommand {
+                    name: Some(id.to_owned()),
+                    run: run.replace(" {files}", handed_to_local(hook)),
+                    glob: if unfiltered {
+                        Vec::new()
+                    } else {
+                        filters.glob.clone()
+                    },
+                    shebang: if unfiltered {
+                        Vec::new()
+                    } else {
+                        filters.shebang.clone()
+                    },
+                    regex: filters.regex.clone().filter(|_| !unfiltered),
+                    exclude_regex: filters.exclude_regex.clone().filter(|_| !unfiltered),
+                    ..HookCommand::default()
+                }
+            }
+            _ => HookCommand {
+                name: Some(id.to_owned()),
+                run: delegate(
+                    delegated,
+                    id,
+                    hook,
+                    !always || (hook == "pre-push" && with_names),
+                ),
+                always_run: always && hook == "pre-push" && with_names,
+                ..HookCommand::default()
+            },
+        }
+    }
+}
+
 fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     let path = top.join(".pre-commit-config.yaml");
     let Some(text) = read(&path)? else {
@@ -774,14 +1063,17 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
             stages
         }
     };
-    let global_files = yaml_str(&doc, "files");
-    let global_exclude = yaml_str(&doc, "exclude");
     let repos = doc
         .get("repos")
         .and_then(Yaml::as_sequence)
         .cloned()
         .unwrap_or_default();
     let mut delegated: Vec<String> = Vec::new();
+    let imported: BTreeMap<String, usize> = migration
+        .hooks
+        .iter()
+        .map(|(name, hook)| (name.clone(), hook.commands.len()))
+        .collect();
     for repo in &repos {
         let url = yaml_str(repo, "repo").unwrap_or_default();
         let hooks = repo
@@ -800,19 +1092,25 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                 continue;
             }
             let mut stages = yaml_list(spec, "stages");
+            if stages.is_empty() && url != "local" {
+                stages.extend(manifest_stage(&id).map(str::to_owned));
+            }
             if stages.is_empty() {
                 stages.clone_from(&default_stages);
             }
             let args = yaml_list(spec, "args");
-            let mut types = yaml_list(spec, "types_or");
-            types.extend(yaml_list(spec, "types"));
             let pass_filenames = !matches!(spec.get("pass_filenames"), Some(Yaml::Bool(false)));
             let always = matches!(spec.get("always_run"), Some(Yaml::Bool(true)));
             let local = url == "local";
-            let mapped = if local {
+            let filters = hook_filters(spec, &doc, &id, local);
+            let mapped = if filters.is_none() {
                 None
+            } else if local {
+                local_entry(spec, &id, &args, pass_filenames).map(Mapped::Command)
             } else {
-                known_pre_commit(&id, &args)
+                known_pre_commit(&id, &args).filter(|mapped| {
+                    *mapped == Mapped::Conventional || !changes_the_tool(spec, &id)
+                })
             };
             for stage in &stages {
                 let Some(hook) = stage_hook(stage) else {
@@ -821,47 +1119,28 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                     ));
                     continue;
                 };
-                let run = match &mapped {
-                    Some(Mapped::Conventional) => {
-                        migration.conventional(hook);
-                        continue;
-                    }
-                    Some(Mapped::Command(run)) => run.clone(),
-                    _ if local => {
-                        let entry = yaml_str(spec, "entry").unwrap_or_else(|| id.clone());
-                        let mut run = entry;
-                        for arg in &args {
-                            run.push(' ');
-                            run.push_str(&super::run::quote(arg));
-                        }
-                        if pass_filenames && !always {
-                            run.push_str(" {files}");
-                        }
-                        run
-                    }
-                    _ => delegate(&mut delegated, &id, stage),
+                if mapped == Some(Mapped::Conventional) {
+                    migration.conventional(hook);
+                    continue;
+                }
+                let kept = Kept {
+                    id: &id,
+                    hook,
+                    local,
+                    always,
+                    with_names: pass_filenames,
                 };
-                let filters = local || matches!(mapped, Some(Mapped::Command(_)));
-                let command = HookCommand {
-                    name: Some(id.clone()),
-                    run,
-                    glob: if filters && !always {
-                        type_globs(&types)
-                    } else {
-                        Vec::new()
-                    },
-                    regex: if filters && !always {
-                        yaml_str(spec, "files").or_else(|| global_files.clone())
-                    } else {
-                        None
-                    },
-                    exclude_regex: if filters {
-                        yaml_str(spec, "exclude").or_else(|| global_exclude.clone())
-                    } else {
-                        None
-                    },
-                    ..HookCommand::default()
-                };
+                let command = kept.command(&mut delegated, mapped.as_ref(), filters.as_ref());
+                if delegated.contains(&id)
+                    && let Some(known) = migration
+                        .hook(hook)
+                        .commands
+                        .iter_mut()
+                        .find(|known| known.run == command.run)
+                {
+                    known.always_run |= command.always_run;
+                    continue;
+                }
                 migration.command(hook, command);
             }
         }
@@ -869,6 +1148,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     migration
         .imported
         .push(".pre-commit-config.yaml".to_owned());
+    run_once_through_pre_commit(migration, &imported, &delegated);
     retire(migration, path, &delegated);
     if pre_commit_scripts_installed(top) {
         migration.notes.push(
@@ -878,11 +1158,112 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     Ok(())
 }
 
-fn delegate(delegated: &mut Vec<String>, id: &str, stage: &str) -> String {
+fn local_entry(spec: &Yaml, id: &str, args: &[String], with_files: bool) -> Option<String> {
+    let language = yaml_str(spec, "language")?;
+    if !matches!(
+        language.as_str(),
+        "system" | "script" | "unsupported" | "unsupported_script"
+    ) {
+        return None;
+    }
+    let mut run = yaml_str(spec, "entry").unwrap_or_else(|| id.to_owned());
+    for arg in args {
+        run.push(' ');
+        run.push_str(&super::run::quote(arg));
+    }
+    if with_files {
+        run.push_str(" {files}");
+    }
+    Some(run)
+}
+
+fn run_once_through_pre_commit(
+    migration: &mut Migration,
+    imported: &BTreeMap<String, usize>,
+    delegated: &[String],
+) {
+    for (name, hook) in &mut migration.hooks {
+        let ours = hook
+            .commands
+            .split_off(imported.get(name).copied().unwrap_or(0));
+        let left: Vec<String> = ours
+            .iter()
+            .filter(|command| command.run.starts_with("pre-commit run "))
+            .filter_map(|command| command.name.clone())
+            .filter(|name| delegated.contains(name))
+            .collect();
+        let (mut ours, doubled): (Vec<HookCommand>, Vec<HookCommand>) =
+            ours.into_iter().partition(|command| {
+                command.run.starts_with("pre-commit run ")
+                    || command
+                        .name
+                        .as_ref()
+                        .is_none_or(|name| !left.contains(name))
+            });
+        for command in &mut ours {
+            command.always_run |= doubled
+                .iter()
+                .any(|other| other.name == command.name && other.always_run);
+        }
+        hook.commands.append(&mut ours);
+    }
+}
+
+fn takes_files(hook: &str) -> bool {
+    matches!(hook, "pre-commit" | "pre-merge-commit" | "pre-push")
+}
+
+fn handed_to_local(hook: &str) -> &'static str {
+    match hook {
+        "pre-commit" | "pre-merge-commit" | "pre-push" => " {files}",
+        "commit-msg" | "prepare-commit-msg" => " {1}",
+        _ => "",
+    }
+}
+
+fn changes_the_tool(spec: &Yaml, id: &str) -> bool {
+    let tool = match id {
+        "ruff-check" | "ruff-format" => "ruff",
+        other => other,
+    };
+    spec.get("entry").is_some()
+        || yaml_list(spec, "additional_dependencies")
+            .iter()
+            .any(|dependency| {
+                dependency
+                    .split(['@', '=', '<', '>', '~', '!', '[', ' '])
+                    .next()
+                    != Some(tool)
+            })
+}
+
+fn manifest_stage(id: &str) -> Option<&'static str> {
+    matches!(
+        id,
+        "conventional-pre-commit" | "commitlint" | "commitizen" | "gitlint"
+    )
+    .then_some("commit-msg")
+}
+
+fn delegate(delegated: &mut Vec<String>, id: &str, hook: &str, with_files: bool) -> String {
     if !delegated.iter().any(|known| known == id) {
         delegated.push(id.to_owned());
     }
-    format!("pre-commit run {id} --hook-stage {stage} --files {{files}}")
+    let handed = match hook {
+        "commit-msg" => " --commit-msg-filename {1}",
+        "prepare-commit-msg" => {
+            " --commit-msg-filename {1} --prepare-commit-message-source={2} --commit-object-name={3}"
+        }
+        "post-checkout" => " --from-ref {1} --to-ref {2} --checkout-type {3}",
+        "post-merge" => " --is-squash-merge {1}",
+        "post-rewrite" => " --rewrite-command {1}",
+        "pre-rebase" => " --pre-rebase-upstream {1}",
+        "post-commit" => "",
+        _ if !with_files => "",
+        _ => " --files {files}",
+    };
+    let id = super::run::quote(id);
+    format!("pre-commit run {id} --hook-stage {hook}{handed}")
 }
 
 fn retire(migration: &mut Migration, path: PathBuf, delegated: &[String]) {
@@ -979,21 +1360,95 @@ pub(crate) fn render(hooks: &Hooks) -> Result<String> {
     Ok(toml::to_string(&Wrapper { hooks })?)
 }
 
-fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Result<()> {
+struct Snapshot {
+    files: Vec<(PathBuf, Seen)>,
+    folders: Vec<PathBuf>,
+}
+
+impl Snapshot {
+    fn of(sources: &[Source]) -> Self {
+        let mut taken = Self {
+            files: Vec::new(),
+            folders: Vec::new(),
+        };
+        let mut left: Vec<PathBuf> = sources
+            .iter()
+            .filter_map(|source| match source {
+                Source::Path(path) => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        while let Some(path) = left.pop() {
+            if path.is_dir() && !path.is_symlink() {
+                let entries = std::fs::read_dir(&path).into_iter().flatten().flatten();
+                left.extend(entries.map(|entry| entry.path()));
+                taken.folders.push(path);
+            } else {
+                let seen = Seen::at(&path);
+                taken.files.push((path, seen));
+            }
+        }
+        taken
+    }
+
+    fn remove(&self) -> BTreeMap<PathBuf, String> {
+        let mut left = BTreeMap::new();
+        for (path, seen) in &self.files {
+            if let Err(error) = seen.remove(path)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                drop(left.insert(path.clone(), error.to_string()));
+            }
+        }
+        for folder in self.folders.iter().rev() {
+            let Err(error) = std::fs::remove_dir(folder) else {
+                continue;
+            };
+            let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+            let mut inside: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+            if inside.is_empty() && error.kind() != std::io::ErrorKind::NotFound {
+                drop(left.insert(folder.clone(), error.to_string()));
+            }
+            inside.retain(|path| !self.folders.contains(path) && !left.contains_key(path));
+            let new = "it was created while rasp was running";
+            left.extend(inside.into_iter().map(|path| (path, new.to_owned())));
+        }
+        left
+    }
+}
+
+fn cleanup(
+    top: &Path,
+    sources: &[Source],
+    snapshot: &Snapshot,
+    out: &mut impl std::io::Write,
+) -> Result<()> {
+    let left = snapshot.remove();
+    let unset = forget(top, sources, out);
+    if left.is_empty() {
+        return unset;
+    }
+    let left: Vec<String> = left
+        .iter()
+        .map(|(path, why)| format!("{} ({why})", shown(top, path)))
+        .collect();
+    let told = format!(
+        "the hooks are imported, but these old files are still there: {}; compare them with the new hooks and remove them yourself",
+        left.join(", ")
+    );
+    match unset {
+        Ok(()) => bail!(told),
+        Err(error) => Err(error.context(told)),
+    }
+}
+
+fn forget(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Result<()> {
     let mut package_keys = Vec::new();
     let mut prepare = false;
     for source in sources {
         match source {
-            Source::Path(path) if path.is_dir() => {
-                std::fs::remove_dir_all(path)?;
-                writeln!(out, "removed {}", shown(top, path))?;
-            }
-            Source::Path(path) => {
-                if path.exists() {
-                    std::fs::remove_file(path)?;
-                    writeln!(out, "removed {}", shown(top, path))?;
-                }
-            }
+            Source::Path(path) if path.symlink_metadata().is_ok() => {}
+            Source::Path(path) => writeln!(out, "removed {}", shown(top, path))?,
             Source::PackageKey(key) => package_keys.push(*key),
             Source::PrepareScript => prepare = true,
             Source::HooksPath => {
@@ -1006,9 +1461,10 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
         return Ok(());
     }
     let path = top.join("package.json");
-    let Some(mut package) = package_json(top)? else {
+    let Some(read) = read(&path)? else {
         return Ok(());
     };
+    let mut package: Json = serde_json::from_str(&read).context("invalid package.json")?;
     if let Some(map) = package.as_object_mut() {
         for key in package_keys {
             if map.remove(key).is_some() {
@@ -1024,8 +1480,7 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
     }
     let mut text = serde_json::to_string_pretty(&package)?;
     text.push('\n');
-    crate::write::replace(&path, text)?;
-    Ok(())
+    crate::write::amend(&path, Some(&read), &text).context("cannot write package.json")
 }
 
 fn shown(top: &Path, path: &Path) -> String {
@@ -1037,6 +1492,11 @@ fn shown(top: &Path, path: &Path) -> String {
 
 pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = git::toplevel(&std::env::current_dir()?)?;
+    let snapshot = Snapshot::of(&if remove_sources {
+        collect(&top)?.sources
+    } else {
+        Vec::new()
+    });
     let migration = collect(&top)?;
     let mut out = std::io::stdout().lock();
     if migration.hooks.is_empty() {
@@ -1072,7 +1532,8 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if dry_run {
         out.write_all(rendered.as_bytes())?;
     } else {
-        let existing = read(&target)?.unwrap_or_default();
+        let read = read(&target)?;
+        let existing = read.clone().unwrap_or_default();
         let parsed = config::Config::parse(&existing, &target)?;
         if !parsed.hooks.is_empty() {
             bail!(
@@ -1088,7 +1549,8 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             text.push('\n');
         }
         text.push_str(&rendered);
-        crate::write::replace(&target, text)?;
+        crate::write::amend(&target, read.as_deref(), &text)
+            .with_context(|| format!("cannot write {}", shown(&top, &target)))?;
         writeln!(
             out,
             "imported {} into {}",
@@ -1114,7 +1576,7 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     out.write_all(notes.as_bytes())?;
     if remove_sources {
-        cleanup(&top, &migration.sources, &mut out)?;
+        cleanup(&top, &migration.sources, &snapshot, &mut out)?;
     } else {
         writeln!(
             out,
@@ -1133,11 +1595,11 @@ mod tests {
     use super::{Mapped, known_pre_commit, map_tool};
 
     #[test]
-    fn pre_commit_args_keep_flags_and_drop_their_values() {
+    fn pre_commit_arguments_that_rasp_does_not_know_are_not_dropped() {
         let args = |list: &[&str]| list.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
         assert_eq!(
             known_pre_commit("black", &args(&["--line-length", "100"])),
-            Some(Mapped::Command("rasp fmt {files}".to_owned())),
+            None,
             "black"
         );
         assert_eq!(
@@ -1149,7 +1611,7 @@ mod tests {
         );
         assert_eq!(
             known_pre_commit("ruff", &args(&["--fix", "--config", "ruff.toml"])),
-            Some(Mapped::Command("rasp lint --fix {files}".to_owned())),
+            None,
             "ruff"
         );
     }

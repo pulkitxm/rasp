@@ -1,13 +1,13 @@
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use oxc_allocator::Allocator;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter::{
     CssInJsTemplate, ExpressionLayout, ExpressionRoot, HtmlInJsTemplate, JsEmbeddedIn,
     JsFormatOptions, JsRoot, JsxMarkup, MarkdownInJsTemplate, ProgramLayout, ProgramSemicolons,
-    Source, SourceType,
+    Source, SourceType, StatementCheck,
 };
 use oxc_formatter_core::{
     DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatContext, FormatDispatcher,
@@ -21,7 +21,7 @@ use oxc_formatter_htmlish::{
     JsInVueTemplate,
 };
 use oxc_formatter_json::{JsonFormatOptions, JsonVariant};
-use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock};
+use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock, mdx};
 use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
@@ -37,6 +37,7 @@ pub(crate) enum Language {
     Json(JsonVariant),
     Yaml,
     Markdown,
+    Mdx,
     Toml,
     Graphql,
     Html(HtmlishVariant),
@@ -108,6 +109,7 @@ impl Language {
             Self::Css(_) => Syntax::Css,
             Self::Yaml => Syntax::Yaml,
             Self::Markdown => Syntax::Markdown,
+            Self::Mdx => Syntax::Mdx,
             Self::Toml => Syntax::Toml,
             Self::Graphql => Syntax::Graphql,
             Self::Html(HtmlishVariant::Astro) => Syntax::Astro,
@@ -189,6 +191,13 @@ pub(crate) fn verbatim_lines(markdown: &str, is_fragment: fn(&str) -> bool) -> V
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
+    if language == Language::Mdx {
+        return super::mdx::format(
+            text,
+            &|text, markup| format_mdx(&Arc::new(Settings::new(options, text)), text, markup),
+            &|language, code| format(options, language, code).ok(),
+        );
+    }
     let mut settings = Settings::new(options, text);
     settings.js.arrow_type_parameter_comma =
         matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
@@ -196,12 +205,35 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
     format_with(&Arc::new(settings), language, text)
 }
 
-pub(super) fn session<'a>(settings: &Arc<Settings>, allocator: &'a Allocator) -> FormatSession<'a> {
+fn changes_meaning(settings: &Arc<Settings>, code: mdx::MdxCode, text: &str) -> bool {
+    let part = match code {
+        mdx::MdxCode::Jsx | mdx::MdxCode::Esm => return false,
+        mdx::MdxCode::CheckedEsm => Some(text),
+        mdx::MdxCode::CheckedJsx => text
+            .strip_prefix(&format!("<{}>", mdx::JSX_ROOT))
+            .and_then(|jsx| jsx.strip_suffix(&format!("</{}>", mdx::JSX_ROOT))),
+    };
+    !part.is_some_and(|part| {
+        format_mdx(settings, part, mdx::Markup::Formatted)
+            .and_then(|formatted| {
+                super::mdx::check(part, &formatted, &|language, code| {
+                    format_with(settings, language, code).ok()
+                })
+            })
+            .is_ok()
+    })
+}
+
+pub(super) fn session<'a>(
+    settings: &Arc<Settings>,
+    refused: &Refused,
+    allocator: &'a Allocator,
+) -> FormatSession<'a> {
     FormatSession::with_services(
         allocator,
         InputKind::PhysicalFile,
         SessionServices {
-            dispatcher: Some(dispatcher(Arc::clone(settings))),
+            dispatcher: Some(dispatcher(Arc::clone(settings), refused.clone())),
             string_embedder: None,
             tailwind_sorter: None,
             embedded_languages_off: !settings.embedded,
@@ -209,12 +241,25 @@ pub(super) fn session<'a>(settings: &Arc<Settings>, allocator: &'a Allocator) ->
     )
 }
 
+fn format_mdx(settings: &Arc<Settings>, text: &str, markup: mdx::Markup) -> Result<String> {
+    if text.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let allocator = Allocator::default();
+    let refused = Refused::default();
+    let session = session(settings, &refused, &allocator);
+    let formatted = mdx::format_with_session(&session, text, settings.markdown, markup);
+    refused.into_result(text)?;
+    print(formatted.map_err(super::mdx::kept)?).map_err(|error| anyhow!(describe(&error, text)))
+}
+
 fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {
     if text.trim().is_empty() {
         return Ok(String::new());
     }
     let allocator = Allocator::default();
-    let session = || session(settings, &allocator);
+    let refused = Refused::default();
+    let session = || session(settings, &refused, &allocator);
     let result = match language {
         Language::Js(source_type) if source_type.is_javascript() && has_flow_pragma(text) => {
             let at = u32::try_from(header_start(text)).unwrap_or(u32::MAX);
@@ -225,7 +270,12 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
                 let source = Source::from_str(text, source_type, &allocator);
                 oxc_formatter::format_with_session(&session(), source, settings.js.clone())
                     .result
-                    .and_then(print)
+                    .and_then(|formatted| {
+                        let statements = StatementCheck::new(&formatted, text, source_type);
+                        let printed = print(formatted)?;
+                        statements.check(&printed)?;
+                        Ok(printed)
+                    })
             };
             format(source_type).or_else(|error| {
                 if source_type.is_commonjs() {
@@ -248,6 +298,7 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
             oxc_formatter_markdown::format_with_session(&session(), text, settings.markdown)
                 .and_then(print)
         }
+        Language::Mdx => return format_mdx(settings, text, mdx::Markup::Formatted),
         Language::Toml => {
             oxc_formatter_toml::format(&allocator, text, settings.toml).and_then(print)
         }
@@ -261,7 +312,33 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
         )
         .and_then(print),
     };
-    result.map_err(|error| anyhow!("{}", describe(&error, text)))
+    refused.into_result(text)?;
+    result.map_err(|error| anyhow!(describe(&error, text)))
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Refused(Arc<OnceLock<(OxcDiagnostic, String)>>);
+
+impl Refused {
+    pub(super) fn note(&self, error: &EmbeddedError, code: &str) {
+        if let EmbeddedError::Unformattable(error) = error
+            && StatementCheck::is_refusal(error)
+        {
+            let _ = self.0.get_or_init(|| (error.clone(), code.to_owned()));
+        }
+    }
+
+    pub(super) fn into_result(self, text: &str) -> Result<()> {
+        let Some((error, code)) = self.0.get() else {
+            return Ok(());
+        };
+        let mut places = text.match_indices(code.as_str());
+        if let (Some((start, _)), None) = (places.next(), places.next()) {
+            let offset = first_offset(error).unwrap_or_default();
+            bail!("{}{}", error.message, position(text, start + offset));
+        }
+        bail!("{} of embedded code", describe(error, code))
+    }
 }
 
 fn body_start(text: &str) -> usize {
@@ -336,23 +413,24 @@ fn unterminated_quote(error: &OxcDiagnostic) -> Option<usize> {
     usize::try_from(error.labels.iter().next()?.offset()).ok()
 }
 
-fn describe(error: &OxcDiagnostic, text: &str) -> String {
-    let message = error.message.to_string();
-    let Some(offset) = error
-        .labels
-        .iter()
-        .next()
-        .map(|label| usize::try_from(label.offset()).unwrap_or(usize::MAX))
-    else {
-        return message;
-    };
+fn first_offset(error: &OxcDiagnostic) -> Option<usize> {
+    let label = error.labels.iter().next()?;
+    Some(usize::try_from(label.offset()).unwrap_or(usize::MAX))
+}
+
+fn position(text: &str, offset: usize) -> String {
     let before = text
         .as_bytes()
         .get(..offset.min(text.len()))
         .unwrap_or_default();
     let line = memchr::memchr_iter(b'\n', before).count() + 1;
     let column = before.len() - memchr::memrchr(b'\n', before).map_or(0, |at| at + 1) + 1;
-    format!("{message} at {line}:{column}")
+    format!(" at {line}:{column}")
+}
+
+fn describe(error: &OxcDiagnostic, text: &str) -> String {
+    let place = first_offset(error).map(|offset| position(text, offset));
+    format!("{}{}", error.message, place.unwrap_or_default())
 }
 
 fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDiagnostic> {
@@ -362,12 +440,13 @@ fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDia
         .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
 
-fn dispatcher(settings: Arc<Settings>) -> FormatDispatcher {
-    Arc::new(move |session, request| Ok(dispatch(&settings, session, &request)))
+fn dispatcher(settings: Arc<Settings>, refused: Refused) -> FormatDispatcher {
+    Arc::new(move |session, request| Ok(dispatch(&settings, &refused, session, &request)))
 }
 
 fn dispatch<'a>(
     settings: &Arc<Settings>,
+    refused: &Refused,
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
@@ -377,7 +456,12 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
-    if is_too_deep(text, language.syntax()) || breaks_template_tags(settings, request, language) {
+    if is_too_deep(text, language.syntax())
+        || breaks_template_tags(settings, request, language)
+        || request
+            .parent_context_as::<mdx::MdxCode>()
+            .is_some_and(|code| changes_meaning(settings, *code, text))
+    {
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
@@ -445,6 +529,7 @@ fn dispatch<'a>(
             oxc_formatter_markdown::format_to_ir(session, text, settings.markdown, in_js_template)
                 .map_err(Into::into)
         }
+        Language::Mdx => return DispatchResponse::PreserveOriginal,
         Language::Toml => {
             oxc_formatter_toml::format_to_ir(session, text, settings.toml).map_err(Into::into)
         }
@@ -480,7 +565,10 @@ fn dispatch<'a>(
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
-        Err(EmbeddedError::Unformattable(_)) => DispatchResponse::PreserveOriginal,
+        Err(error @ EmbeddedError::Unformattable(_)) => {
+            refused.note(&error, request.text);
+            DispatchResponse::PreserveOriginal
+        }
     }
 }
 
@@ -532,6 +620,24 @@ fn js_root_of(request: &DispatchRequest<'_, '_>) -> (JsRoot, JsEmbeddedIn) {
             root,
             JsEmbeddedIn {
                 in_html_attribute: true,
+                ..JsEmbeddedIn::default()
+            },
+        );
+    }
+    if matches!(
+        request.parent_context_as::<mdx::MdxCode>(),
+        Some(mdx::MdxCode::Jsx | mdx::MdxCode::CheckedJsx)
+    ) {
+        let markup = JsxMarkup {
+            children: mdx::JSX_ROOT,
+            in_markdown: true,
+            reads_raw_text: |_| false,
+            js_string_attributes: |_| false,
+        };
+        return (
+            JsRoot::Expression(expression(ExpressionLayout::Bare)),
+            JsEmbeddedIn {
+                jsx_markup: Some(markup),
                 ..JsEmbeddedIn::default()
             },
         );
@@ -647,6 +753,7 @@ fn astro_root(part: JsInAstroExpression) -> (JsRoot, JsEmbeddedIn) {
         inlines_code: true,
         jsx_markup: Some(JsxMarkup {
             children: JsInAstroExpression::MARKUP_CHILDREN,
+            in_markdown: false,
             reads_raw_text: JsInAstroExpression::READS_RAW_TEXT,
             js_string_attributes: JsInAstroExpression::JS_STRING_ATTRIBUTES,
         }),

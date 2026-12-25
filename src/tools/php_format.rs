@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -21,22 +21,50 @@ use mago_syntax::parser::parse_file_with_settings;
 use mago_syntax::settings::{LexerSettings, ParserSettings};
 use mago_syntax::token::TokenKind;
 use mago_syntax_core::input::Input;
+use rayon::prelude::*;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::batches::{Results, Source as Text};
 use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::php_meaning::{Meaning, Reordered, with_unix_lines};
 use super::tool_key::Key;
 use crate::child::Stopped;
+use crate::fmt::discover::ConfigError;
 
 pub(crate) const CHILD: &str = "--serve-php-format";
 const STACK: usize = 256 * 1024 * 1024;
+const BATCH_BYTES: usize = 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 enum Progress {
     Started(usize),
-    Finished(usize, Result<String, String>),
+    Finished(usize, Result<String, Problem>),
+}
+
+#[derive(Serialize, Deserialize)]
+enum Problem {
+    Config(PathBuf, String),
+    File(String),
+}
+
+impl From<Error> for Problem {
+    fn from(error: Error) -> Self {
+        match error.downcast::<ConfigError>() {
+            Ok(config) => Self::Config(config.path, config.reason),
+            Err(error) => Self::File(format!("{error:#}")),
+        }
+    }
+}
+
+impl From<Problem> for Error {
+    fn from(problem: Problem) -> Self {
+        match problem {
+            Problem::Config(path, reason) => ConfigError::new(path, reason).into(),
+            Problem::File(message) => Self::msg(message),
+        }
+    }
 }
 
 pub(crate) fn serve() -> Result<()> {
@@ -54,8 +82,7 @@ pub(crate) fn serve() -> Result<()> {
             .spawn_scoped(scope, || {
                 for (at, (path, text)) in sources.iter().enumerate() {
                     note(&Progress::Started(at))?;
-                    let formatted =
-                        format_here(Path::new(path), text).map_err(|error| format!("{error:#}"));
+                    let formatted = format_here(Path::new(path), text).map_err(Problem::from);
                     note(&Progress::Finished(at, formatted))?;
                 }
                 Ok(())
@@ -78,12 +105,12 @@ fn crash(output: &Output) -> String {
 
 struct Attempt {
     started: Option<usize>,
-    finished: BTreeMap<usize, Result<String, String>>,
+    finished: BTreeMap<usize, Result<String, Problem>>,
     problem: String,
     worth_a_retry: bool,
 }
 
-fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
+fn attempt(files: &[Text<'_>]) -> Result<Attempt> {
     let sources: Vec<(&OsStr, &str)> = files
         .iter()
         .map(|(path, text)| (path.as_os_str(), *text))
@@ -124,13 +151,43 @@ fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
     Ok(attempt)
 }
 
-pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
+fn batches<'a>(files: &'a [Text<'a>]) -> Vec<&'a [Text<'a>]> {
+    let most = files.len().div_ceil(super::cores() * 4).clamp(4, 64);
+    let mut batches = Vec::new();
+    let mut rest = files;
+    while !rest.is_empty() {
+        let mut bytes = 0;
+        let fits = rest
+            .iter()
+            .take(most)
+            .take_while(|(_, text)| {
+                bytes += text.len();
+                bytes <= BATCH_BYTES
+            })
+            .count();
+        let (batch, later) = rest.split_at(fits.max(1));
+        batches.push(batch);
+        rest = later;
+    }
+    batches
+}
+
+pub(crate) fn format_all(files: &[Text<'_>]) -> Result<Results> {
+    let batches: Vec<Results> = batches(files)
+        .into_par_iter()
+        .with_max_len(1)
+        .map(format_batch)
+        .collect::<Result<_>>()?;
+    Ok(batches.into_iter().flatten().collect())
+}
+
+fn format_batch(files: &[Text<'_>]) -> Result<Results> {
     let mut results: BTreeMap<usize, Result<String>> = BTreeMap::new();
     let mut waiting: Vec<usize> = (0..files.len()).collect();
     let mut at_once = files.len();
     while !waiting.is_empty() {
         let batch: Vec<usize> = waiting.drain(..waiting.len().min(at_once)).collect();
-        let chosen: Vec<(&Path, &str)> = batch
+        let chosen: Vec<Text<'_>> = batch
             .iter()
             .filter_map(|at| files.get(*at).copied())
             .collect();
@@ -140,7 +197,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
         for (place, at) in batch.iter().copied().enumerate() {
             let guilty = tried.started == Some(place);
             if let Some(result) = tried.finished.remove(&place) {
-                drop(results.insert(at, result.map_err(Error::msg)));
+                drop(results.insert(at, result.map_err(Error::from)));
             } else if batch.len() == 1 || (guilty && (place == 0 || !tried.worth_a_retry)) {
                 drop(results.insert(at, Err(Error::msg(tried.problem.clone()))));
             } else {
@@ -157,7 +214,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    format_all(&[(path, text)])?
+    format_batch(&[(path, text)])?
         .pop()
         .unwrap_or_else(|| bail!("the formatter returned no result"))
 }
@@ -285,17 +342,19 @@ struct Format {
 impl Settings {
     fn load(root: &Path, dir: &Path) -> Result<Self> {
         let config = local_config(root).or_else(shared_config);
-        let layers = match &config {
-            Some(path) => load_layer(path, &mut HashSet::new())
-                .with_context(|| format!("cannot read {}", path.display()))?,
-            None => Value::Object(Map::new()),
+        let blame = |error: Error| match &config {
+            Some(path) => ConfigError::new(path.clone(), format!("{error:#}")).into(),
+            None => error,
         };
-        let mut settings: Self = serde_json::from_value(layers).map_err(|error| {
-            let place = config
-                .as_ref()
-                .map_or_else(String::new, |path| format!(" in {}", path.display()));
-            anyhow!("invalid mago configuration{place}: {error}")
-        })?;
+        let mut settings = config
+            .as_deref()
+            .map_or_else(
+                || Ok(Value::Object(Map::new())),
+                |path| load_layer(path, &mut HashSet::new()),
+            )
+            .and_then(|layers| Ok(serde_json::from_value::<Self>(layers)?))
+            .map_err(blame)?;
+        let from_config = std::env::var_os("MAGO_PHP_VERSION").is_none();
         if let Ok(version) = std::env::var("MAGO_PHP_VERSION") {
             settings.php_version = version
                 .parse()
@@ -320,12 +379,17 @@ impl Settings {
                     .with_context(|| format!("invalid {name}"))?;
             }
         }
-        settings.check_pin()?;
-        settings.check_php_version()?;
+        settings.check_pin().map_err(blame)?;
+        settings.check_php_version().map_err(
+            |error| {
+                if from_config { blame(error) } else { error }
+            },
+        )?;
         settings.source.workspace = root
             .join(&settings.source.workspace)
             .canonicalize()
-            .with_context(|| format!("cannot open {}", settings.source.workspace.display()))?;
+            .with_context(|| format!("cannot open {}", settings.source.workspace.display()))
+            .map_err(blame)?;
         Ok(settings)
     }
 
@@ -447,7 +511,7 @@ fn local_config(dir: &Path) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn shared_config() -> Option<PathBuf> {
+fn shared_configs() -> impl Iterator<Item = PathBuf> {
     let home = std::env::home_dir();
     [
         std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
@@ -457,7 +521,18 @@ fn shared_config() -> Option<PathBuf> {
     .into_iter()
     .flatten()
     .flat_map(|dir| shared_names().map(move |name| dir.join(name)))
-    .find(|path| path.is_file())
+}
+
+fn shared_config() -> Option<PathBuf> {
+    shared_configs().find(|path| path.is_file())
+}
+
+pub(crate) fn has_a_base(config: &Path, text: &[u8]) -> bool {
+    config
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| CONFIG_NAMES.contains(&name))
+        && memchr::memmem::find(text, b"extends").is_some()
 }
 
 fn load_layer(path: &Path, visited: &mut HashSet<PathBuf>) -> Result<Value> {
@@ -537,21 +612,9 @@ fn parse<'arena>(
 }
 
 pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
-    let mut dirs = BTreeSet::new();
-    for file in files {
-        for dir in std::path::absolute(file).ok()?.ancestors().skip(1) {
-            if !dirs.insert(dir.to_path_buf()) {
-                break;
-            }
-        }
-    }
-    let local = dirs.iter().filter_map(|dir| local_config(dir));
-    for config in local.chain(shared_config()) {
-        let mut layers = HashSet::new();
-        drop(load_layer(&config, &mut layers).ok()?);
-        key.file(config);
-        key.files(layers);
-    }
+    key.ancestors(files, &CONFIG_NAMES)?;
+    key.ancestors(files, &["composer.json"])?;
+    key.files(shared_configs());
     key.env(&["MAGO_"]);
     key.part(Some(MAGO.version.to_owned()))
 }

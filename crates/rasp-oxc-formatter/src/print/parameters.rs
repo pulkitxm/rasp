@@ -11,11 +11,14 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments, format_trailing_comments},
     },
     options::{FormatTrailingCommas, TrailingSeparator},
-    utils::call_expression::{is_angular_test_wrapper, is_test_call_expression},
+    utils::{
+        call_expression::{is_angular_test_wrapper, is_test_call_expression},
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+    },
     write,
 };
 
-use super::FormatWrite;
+use super::{FormatTypeAnnotation, FormatWrite, class, function::ignores_first_statement};
 
 /// NOTE: In the AST, `this_param` is a sibling field of `FormalParameters`,
 /// but the `FormalParameters` span covers the whole parens INCLUDING `this`.
@@ -35,15 +38,82 @@ pub fn get_this_param<'b, 'a>(
     }
 }
 
+/// Writes the parameters of a function or a method.
+/// A line comment between the `)` and the `{` moves into the body, so an ignore comment there is not for the parameters.
+pub fn write_function_parameters<'a>(
+    params: &AstNode<'_, 'a, FormalParameters<'a>>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let moves_into_body = matches!(params.parent(), AstNodes::Function(function)
+    if function.return_type.is_none()
+        && function.body.as_ref().is_some_and(|body| {
+            let comments = f.comments().comments_in_range(params.span.end, body.span.start);
+            ignores_first_statement(comments, f)
+        }));
+    if moves_into_body && !f.comments().is_suppressed(params.span.start) {
+        params.write(f);
+    } else {
+        params.fmt(f);
+    }
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         // `function foo /**/ () {}`
         //               ^^^ keep comments printed before parameters
         let comments = f.context().comments().comments_before(self.span.start);
-        if !comments.is_empty() {
-            write!(f, [space(), FormatTrailingComments::Comments(comments)]);
+        if let AstNodes::ArrowFunctionExpression(arrow) = self.parent()
+            && comments_after_async_start(arrow).is_some()
+        {
+            // `async /* c */ (a) => {}`: the first parameter prints them
+            if !self.has_parameter() {
+                write!(f, FormatLeadingComments::Comments(comments));
+            }
+        } else {
+            // Without a parameter to lead, a comment on its own line goes behind the `)`, in front of the body
+            let leads_body = !self.has_parameter()
+                && matches!(self.parent(), AstNodes::Function(function)
+                if function.this_param.is_none()
+                    && function.return_type.is_none()
+                    && function.body.as_ref().is_some_and(|body| {
+                        !f.comments().has_comment_in_range(self.span.start, body.span.start)
+                    }));
+            let kept_len = comments
+                .iter()
+                .take_while(|comment| !leads_body || !comment.preceded_by_newline())
+                .count();
+            let kept = &comments[..kept_len];
+            if !kept.is_empty() {
+                write!(f, [space(), FormatTrailingComments::Comments(kept)]);
+            }
+            // The line break inside such a comment must not break the parentheses behind it
+            // (Prettier moves one on its own line into the parentheses of a function or an overload, but not of another method without type parameters)
+            let is_kept_in_front = match self.parent() {
+                AstNodes::Function(function) => {
+                    let is_method = match function.parent() {
+                        AstNodes::MethodDefinition(method) => {
+                            function.body.is_some() || method.r#type.is_abstract()
+                        }
+                        AstNodes::ObjectMethodProperty(_) => true,
+                        _ => false,
+                    };
+                    (is_method && function.type_parameters.is_none())
+                        || !kept.iter().any(Comment::preceded_by_newline)
+                }
+                _ => false,
+            };
+            if is_kept_in_front && kept.iter().any(Comment::is_multiline_block) {
+                let parameters = format_with(|f| self.write_parentheses(f));
+                let should_break = class::should_break_function_parameters(self);
+                return write!(f, group(&parameters).should_expand(should_break));
+            }
         }
+        self.write_parentheses(f);
+    }
+}
 
+impl<'a> AstNode<'_, 'a, FormalParameters<'a>> {
+    fn write_parentheses(&self, f: &mut JsFormatter<'_, 'a>) {
         let parentheses_not_needed = if let AstNodes::ArrowFunctionExpression(arrow) = self.parent()
         {
             can_avoid_parentheses(arrow, f)
@@ -83,15 +153,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             write!(f, "(");
         }
 
-        if let AstNodes::Function(function) = self.parent()
-            && let Some(id) = &function.id
+        if let Some(previous_end) = end_of_node_before_parameters(self.parent())
             && let Some(first_start) = this_param
                 .map(|param| param.span.start)
                 .or_else(|| self.items.first().map(|param| param.span.start))
                 .or_else(|| self.rest.as_ref().map(|rest| rest.span.start))
         {
             let comments = f.context().comments();
-            if comments.printed_line_comment_after(id.span.end).is_none()
+            if comments.printed_line_comment_after(previous_end).is_none()
                 && let Some(first) = comments.comments_before(first_start).first()
                 && first.is_line()
                 && first.span.start >= self.span.start
@@ -104,23 +173,32 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
 
         match layout {
             ParameterLayout::NoParameters => {
-                write!(f, format_dangling_comments(self.span()).with_soft_block_indent());
+                if f.comments().has_comment_in_span(self.span) {
+                    write!(f, format_dangling_comments(self.span()).with_soft_block_indent());
+                }
             }
             ParameterLayout::Hug => {
                 write!(f, ParameterList::with_layout(self, this_param, layout));
             }
             ParameterLayout::Default => {
+                let line_comment = line_comment_before_return_type(self, f);
                 write!(
                     f,
-                    soft_block_indent(&format_args!(&ParameterList::with_layout(
-                        self, this_param, layout
-                    )))
+                    soft_block_indent(&format_args!(
+                        &ParameterList::with_layout(self, this_param, layout),
+                        FormatTrailingComments::Comments(line_comment)
+                    ))
                 );
             }
         }
 
         if !parentheses_not_needed {
             write!(f, [")"]);
+        }
+
+        if matches!(layout, ParameterLayout::NoParameters) {
+            let line_comment = line_comment_before_return_type(self, f);
+            FormatTrailingComments::Comments(line_comment).fmt(f);
         }
     }
 }
@@ -138,17 +216,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
                 if self.readonly {
                     write!(f, ["readonly", space()]);
                 }
-                write!(f, self.pattern());
+                let type_annotation = self.type_annotation();
+                if type_annotation.is_some() {
+                    write!(f, FormatNodeWithoutTrailingComments(&self.pattern()));
+                } else {
+                    write!(f, self.pattern());
+                }
                 if self.optional {
                     write!(f, "?");
                 }
 
-                if let Some(type_ann) = self.type_annotation() {
-                    if f.comments().has_comment_before(type_ann.span().start) {
-                        write!(f, space());
-                    }
-                    write!(f, type_ann);
-                }
+                write!(f, FormatTypeAnnotation(type_annotation));
             })
             .memoized();
 
@@ -189,7 +267,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSThisParameter<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, ["this", self.type_annotation()]);
+        write!(f, ["this", FormatTypeAnnotation(self.type_annotation())]);
     }
 }
 
@@ -362,7 +440,61 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ParameterList<'a, '_> {
     }
 }
 
-/// Returns `true` if parentheses can be safely avoided and the `arrow_parentheses` formatter option allows it
+/// The start of an arrow function whose comments between `async` and the parameters are the first parameter's.
+fn comments_after_async_start(arrow: &ArrowFunctionExpression<'_>) -> Option<u32> {
+    (arrow.r#async && arrow.type_parameters.is_none()).then_some(arrow.span.start)
+}
+
+/// The line comment between the `)` and the `:` of the return type, unless it stays there.
+///
+/// ```ts
+/// function f(a) // c
+/// : string {}
+/// // ->
+/// function f(
+///   a, // c
+/// ): string {}
+/// ```
+///
+/// Without a parameter it goes behind the signature, but only behind one with a name, as in Prettier.
+fn line_comment_before_return_type<'a>(
+    params: &AstNode<'_, 'a, FormalParameters<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    let (return_type, has_name) = match params.parent() {
+        AstNodes::Function(function) => {
+            (function.return_type.as_deref(), function.id.is_some() || function.body.is_none())
+        }
+        AstNodes::ArrowFunctionExpression(arrow) => (arrow.return_type.as_deref(), false),
+        AstNodes::TSMethodSignature(signature) => (signature.return_type.as_deref(), true),
+        AstNodes::TSCallSignatureDeclaration(signature) => {
+            (signature.return_type.as_deref(), false)
+        }
+        AstNodes::TSConstructSignatureDeclaration(signature) => {
+            (signature.return_type.as_deref(), false)
+        }
+        AstNodes::TSFunctionType(function) => (Some(&*function.return_type), false),
+        AstNodes::TSConstructorType(constructor) => (Some(&*constructor.return_type), false),
+        _ => return &[],
+    };
+    let Some(return_type) = return_type else { return &[] };
+    if !has_name && !params.has_parameter() && get_this_param(params.parent()).is_none() {
+        return &[];
+    }
+    let end = return_type.span.start;
+    let mut gap = f.comments().all_comments_in_range(params.span.end, end);
+    let is_only_line_comment = gap.next().is_some_and(|comment| {
+        comment.is_line()
+            && !comment.preceded_by_newline()
+            && !f.comments().is_suppression_comment(comment)
+    }) && gap.next().is_none();
+    if is_only_line_comment {
+        f.context().comments().comments_in_range(params.span.end, end)
+    } else {
+        &[]
+    }
+}
+
 pub fn can_avoid_parentheses(arrow: &ArrowFunctionExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
     f.options().arrow_parentheses.is_as_needed()
         && arrow.params.items.len() == 1
@@ -377,7 +509,10 @@ pub fn can_avoid_parentheses(arrow: &ArrowFunctionExpression<'_>, f: &JsFormatte
                 && param.pattern.is_binding_identifier()
         }
         // Position-based: queried again inside `FormalParameter::write`, after its leading comments are printed
-        && !f.comments().has_any_comment_in_range(arrow.params.span.start, arrow.params.span.end)
+        && !f.comments().has_any_comment_in_range(
+            comments_after_async_start(arrow).unwrap_or(arrow.params.span.start),
+            arrow.params.span.end,
+        )
 }
 
 /// Queried from three print phases for the same list
@@ -396,9 +531,15 @@ pub fn should_hug_function_parameters<'a>(
     }
 
     // `(/* comment before */ only_parameter /* comment after */)`
+    let start = match parameters.parent() {
+        AstNodes::ArrowFunctionExpression(arrow) => comments_after_async_start(arrow),
+        _ => None,
+    };
+    let start = start.unwrap_or(parameters.span.start);
     let has_comment_around = |span: Span| {
-        f.comments().has_any_comment_in_range(parameters.span.start, span.start)
+        f.comments().has_any_comment_in_range(start, span.start)
             || f.comments().has_any_comment_in_range(span.end, parameters.span.end)
+            || !line_comment_before_return_type(parameters, f).is_empty()
     };
 
     if let Some(this_param) = this_param {
@@ -438,6 +579,27 @@ pub fn should_hug_function_parameters<'a>(
     };
 
     shape_allows_hug && !has_comment_around(only_parameter.span)
+}
+
+/// The end of the name or the type parameters in front of the `(`, where a line comment behind the `(` stays.
+/// Prettier attaches that comment to them. `None` where there is neither, or where Prettier moves the comment into the body.
+fn end_of_node_before_parameters(parent: &AstNodes<'_, '_>) -> Option<u32> {
+    let type_parameters = match parent {
+        AstNodes::Function(function) => return function.id.as_ref().map(|id| id.span.end),
+        AstNodes::TSMethodSignature(signature) => {
+            let type_parameters = signature.type_parameters.as_ref();
+            return Some(
+                type_parameters.map_or(signature.key.span().end, |parameters| parameters.span.end),
+            );
+        }
+        AstNodes::TSCallSignatureDeclaration(signature) => &signature.type_parameters,
+        AstNodes::TSConstructSignatureDeclaration(signature) => &signature.type_parameters,
+        AstNodes::TSFunctionType(function) => &function.type_parameters,
+        AstNodes::TSConstructorType(constructor) => &constructor.type_parameters,
+        AstNodes::ArrowFunctionExpression(arrow) => &arrow.type_parameters,
+        _ => return None,
+    };
+    type_parameters.as_ref().map(|parameters| parameters.span.end)
 }
 
 /// Tests if all of the parameters of `expression` and also `this_param` are

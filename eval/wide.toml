@@ -1,0 +1,5255 @@
+[[known]]
+repo = "apache/spark"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Statements that Spark rejects, which test its error messages. A `$` without quotes in the value of SET, which the lexer of sqruff cannot read. A table named `from` without quotes, which Spark reads only outside its ANSI mode."
+files = [
+  "sql/core/src/test/resources/sql-tests/inputs/bitwise.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/comments.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/cte.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/execute-immediate.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/grouping_set.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/ignored.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/join-asof-errors.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/join-asof-grammar.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/join-nearest-by.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/literals.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/non-excludable-rule.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/postgreSQL/window_part3.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/predicate-functions.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/selectExcept.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/show-tables.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/sql-compatibility-functions.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/sql-session-variables.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/timezone.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/transform.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/udaf/udaf-grouping-set.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/variant-field-extractions.sql",
+]
+
+[[known]]
+repo = "AppFlowy-IO/AppFlowy"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A type after `DROP COLUMN`, which SQLite does not accept."
+files = [
+  "frontend/rust-lib/flowy-sqlite/migrations/2024-03-09-031208_user_workspace_icon/down.sql",
+]
+
+[[known]]
+repo = "calcom/cal.com"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Statements without a separator between them."
+files = ["scripts/delete-empty-google-credentials.sql"]
+
+[[known]]
+repo = "dbeaver/dbeaver"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A separator is missing between an UPDATE and a SELECT."
+files = [
+  "plugins/org.jkiss.dbeaver.ui.editors.sql/src/org/jkiss/dbeaver/ui/editors/sql/preferences/format_preview.sql",
+]
+
+[[known]]
+repo = "denoland/deno"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Broken SQL that tests the ignore comments of the formatter. A comma is missing between two columns, on purpose."
+files = [
+  "tests/specs/fmt/sql/ignore_file.sql",
+  "tests/specs/fmt/sql/ignore_file2.sql",
+  "tests/specs/fmt/sql/ignore_file3.sql",
+  "tests/specs/fmt/sql/ignore_file4.sql",
+  "tests/specs/fmt/sql/wrong_file_ignore.sql",
+  "tests/testdata/fmt/badly_formatted.sql",
+  "tests/testdata/fmt/badly_formatted_fixed.sql",
+]
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "DuckDB SQL with no file near it that shows the dialect: `dialect = \"duckdb\"` reads it."
+files = [
+  "test/api/serialized_plans/cases/geo_update_3.sql",
+  "test/api/serialized_plans/cases/lambda_invoke.sql",
+  "test/api/serialized_plans/cases/lambda_invoke_capture.sql",
+  "test/api/serialized_plans/cases/optimized_topn_struct_field_filter.sql",
+  "test/api/serialized_plans/cases/struct_update_existing_field.sql",
+  "test/api/serialized_plans/cases/struct_update_new_field.sql",
+  "test/load.sql",
+  "test/schema.sql",
+  "test/sql/storage_version/generate_storage_version.sql",
+]
+
+[[known]]
+repo = "ente/ente"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A comma is missing between two actions of ALTER TABLE. `DROP INDEX IF NOT EXISTS`, which Postgres does not accept."
+files = [
+  "server/migrations/3_add_encypted_collection_name.down.sql",
+  "server/migrations/44_trash_add_index.down.sql",
+]
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "`DROP TABLE y CASCADE`, which Oracle does not accept. Db2 SQL PL whose statements end with `!`, which no dialect of sqruff reads."
+files = [
+  "samples/SQL/drop_stuff.sql",
+  "samples/SQLPL/check_reorg.sql",
+  "samples/SQLPL/runstats.sql",
+  "samples/SQLPL/sleep.sql",
+  "samples/SQLPL/trigger.sql",
+]
+
+[[known]]
+repo = "gkd-kit/gkd"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "`CREATE PERFETTO TABLE`, which only the trace processor of Perfetto reads."
+files = ["scripts/desktop/queries/android-benchmark.sql"]
+
+[[known]]
+repo = "immich-app/immich"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Lists of queries with no separator between them."
+files = [
+  "server/src/queries/access.repository.sql",
+  "server/src/queries/activity.repository.sql",
+  "server/src/queries/album.repository.sql",
+  "server/src/queries/api.key.repository.sql",
+  "server/src/queries/asset.edit.repository.sql",
+  "server/src/queries/asset.repository.sql",
+  "server/src/queries/asset.upload.repository.sql",
+  "server/src/queries/auth.challenge.repository.sql",
+  "server/src/queries/cluster.group.repository.sql",
+  "server/src/queries/database.repository.sql",
+  "server/src/queries/duplicate.repository.sql",
+  "server/src/queries/integrity.repository.sql",
+  "server/src/queries/library.repository.sql",
+  "server/src/queries/map.repository.sql",
+  "server/src/queries/memory.repository.sql",
+  "server/src/queries/move.repository.sql",
+  "server/src/queries/notification.repository.sql",
+  "server/src/queries/ocr.repository.sql",
+  "server/src/queries/partner.repository.sql",
+  "server/src/queries/passkey.repository.sql",
+  "server/src/queries/person.user.repository.sql",
+  "server/src/queries/plugin.repository.sql",
+  "server/src/queries/session.repository.sql",
+  "server/src/queries/shared.link.repository.sql",
+  "server/src/queries/stack.repository.sql",
+  "server/src/queries/sync.checkpoint.repository.sql",
+  "server/src/queries/system.metadata.repository.sql",
+  "server/src/queries/tag.repository.sql",
+  "server/src/queries/user.repository.sql",
+  "server/src/queries/version.history.repository.sql",
+  "server/src/queries/video.stream.repository.sql",
+  "server/src/queries/view.repository.sql",
+  "server/src/queries/workflow.repository.sql",
+]
+
+[[known]]
+repo = "jeecgboot/JeecgBoot"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "FreeMarker templates: the whole file is one `<#include>`."
+files = [
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/one/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/one/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/one/java/${bussiPackage}/${entityPackage}/vue3Native/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/tree/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/tree/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/default/tree/java/${bussiPackage}/${entityPackage}/vue3Native/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/erp/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/erp/onetomany/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/erp/onetomany/java/${bussiPackage}/${entityPackage}/vue3Native/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/inner-table/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/inner-table/onetomany/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/jvxe/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/jvxe/onetomany/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/jvxe/onetomany/java/${bussiPackage}/${entityPackage}/vue3Native/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/tab/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
+  "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/tab/onetomany/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
+]
+
+[[known]]
+repo = "matomo-org/matomo"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Statements separated by `//` without a DELIMITER command."
+files = ["misc/package/WebAppGallery/install.sql"]
+
+[[known]]
+repo = "netdata/netdata"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "CockroachDB, which no dialect of sqruff reads."
+files = ["src/go/tools/functions-validation/seed/cockroachdb/seed.sql"]
+
+[[known]]
+repo = "playframework/playframework"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A statement that is wrong on purpose, to fail a migration."
+files = [
+  "dev-mode/sbt-plugin/src/sbt-test/play-sbt-plugin/evolutions-auto-apply-false/changes/3.sql",
+]
+
+[[known]]
+repo = "snowplow/snowplow"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A `);` that is left over after its INSERT was commented out."
+files = [
+  "5-data-modeling/deduplication-queries/sql/02-events-without-fingerprint.sql",
+]
+
+[[known]]
+repo = "spring-projects/spring-boot"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Comments that start with `**`, which test a script splitter. One statement a line without a separator, as Hibernate imports them."
+files = [
+  "module/spring-boot-quartz/src/test/resources/org/springframework/boot/quartz/autoconfigure/tables_custom_comment_prefix.sql",
+  "smoke-test/spring-boot-smoke-test-data-rest/src/main/resources/import.sql",
+  "smoke-test/spring-boot-smoke-test-hibernate/src/main/resources/import.sql",
+]
+
+[[known]]
+repo = "spring-projects/spring-framework"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Statement separators that no database has, which test the script parser of Spring. Comment signs that no database has, which test the script parser of Spring. `CREATE ALIAS` with Java source, which only H2 reads."
+files = [
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/config/db-test-data-endings.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/embedded/db-schema-block-comments.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/embedded/db-schema-custom-comments.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-endings.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-h2-alias.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-multi-newline.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-newline.sql",
+  "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/test-data-with-multi-prefix-comments.sql",
+  "spring-r2dbc/src/test/resources/org/springframework/r2dbc/connection/init/db-test-data-endings.sql",
+  "spring-r2dbc/src/test/resources/org/springframework/r2dbc/connection/init/db-test-data-multi-newline.sql",
+  "spring-r2dbc/src/test/resources/org/springframework/r2dbc/connection/init/test-data-with-multi-prefix-comments.sql",
+  "spring-test/src/test/resources/org/springframework/test/context/jdbc/data-add-users-with-custom-script-syntax.sql",
+]
+
+[[known]]
+repo = "syncthing/syncthing"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Go templates with `{{.X}}`."
+files = [
+  "internal/db/sqlite/sql/migrations/folder/02-remove-invalid.sql",
+  "internal/db/sqlite/sql/migrations/folder/03-drop-bad-invalid.sql",
+]
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "BigQuery templates with `$start_time$`, which are SQL only after they are rendered. BigQuery templates with `{NAME}`, which are SQL only after they are rendered."
+files = [
+  "src/scala/com/twitter/interaction_graph/bqe/training/candidates.sql",
+  "src/scala/com/twitter/interaction_graph/bqe/training/check_candidates_exist.sql",
+  "src/scala/com/twitter/interaction_graph/bqe/training/check_labels_exist.sql",
+  "src/scala/com/twitter/interaction_graph/bqe/training/labeled_candidates.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/ftr_tweet/sql/ftr_tweet_embeddings.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/ads_user_tweet_action_pair_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/cluster_top_tweets.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/cluster_top_tweets_intersection_with_fav_based_index.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/combined_user_tweet_action_pair_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/engagement_based_index_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/evergreen_content_user_tweet_action_pair_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/tweet_embeddings_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/tweets_ann.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/unified_user_tweet_action_pair_generation.sql",
+  "src/scala/com/twitter/simclusters_v2/scio/bq_generation/sql/user_video_tweet_fav_engagement_generation.sql",
+]
+
+[[known]]
+repo = "xkcoding/spring-boot-demo"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Two statements without a separator between them. A comma after the last column, which only H2 1 reads. Informix comments in braces, which no dialect of sqruff reads."
+files = [
+  "demo-task-quartz/init/dbTables/tables_db2.sql",
+  "demo-task-quartz/init/dbTables/tables_h2.sql",
+  "demo-task-quartz/init/dbTables/tables_informix.sql",
+]
+
+[[known]]
+repos = [
+  "apache/spark",
+  "AppFlowy-IO/AppFlowy",
+  "calcom/cal.com",
+  "dbeaver/dbeaver",
+  "denoland/deno",
+  "duckdb/duckdb",
+  "ente/ente",
+  "github-linguist/linguist",
+  "gkd-kit/gkd",
+  "immich-app/immich",
+  "jeecgboot/JeecgBoot",
+  "matomo-org/matomo",
+  "netdata/netdata",
+  "playframework/playframework",
+  "snowplow/snowplow",
+  "spring-projects/spring-boot",
+  "spring-projects/spring-framework",
+  "syncthing/syncthing",
+  "twitter/the-algorithm",
+  "xkcoding/spring-boot-demo",
+]
+class = "error exit"
+command = "lint"
+reason = "These repos hold the SQL files listed above, which cannot be checked, so the run exits 2"
+
+[[known]]
+repo = "facebook/react"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "sveltejs/svelte"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 75
+issue = 753
+
+[[known]]
+repo = "vitejs/vite"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 298
+issue = 753
+
+[[known]]
+repo = "trpc/trpc"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 286
+issue = 753
+
+[[known]]
+repo = "colinhacks/zod"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 62
+issue = 753
+
+[[known]]
+repo = "remix-run/react-router"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 22
+issue = 753
+
+[[known]]
+repo = "withastro/astro"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 14
+issue = 753
+
+[[known]]
+repo = "shadcn-ui/ui"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1052
+issue = 753
+
+[[known]]
+repo = "excalidraw/excalidraw"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 7
+issue = 753
+
+[[known]]
+repo = "calcom/cal.com"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 8
+issue = 731
+
+[[known]]
+repo = "calcom/cal.com"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 27
+issue = 753
+
+[[known]]
+repo = "outline/outline"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "outline/outline"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "mermaid-js/mermaid"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "axios/axios"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 225
+issue = 753
+
+[[known]]
+repo = "chartjs/Chart.js"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 36
+issue = 753
+
+[[known]]
+repo = "reduxjs/redux-toolkit"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 54
+issue = 753
+
+[[known]]
+repo = "jestjs/jest"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 194
+issue = 753
+
+[[known]]
+repo = "hoppscotch/hoppscotch"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "honojs/hono"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "drizzle-team/drizzle-orm"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 21
+issue = 753
+
+[[known]]
+repo = "t3-oss/create-t3-app"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 224
+issue = 753
+
+[[known]]
+repo = "socketio/socket.io"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "typeorm/typeorm"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "vercel/next.js"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "vercel/next.js"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5649
+issue = 753
+
+[[known]]
+repo = "fastapi/fastapi"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1547
+issue = 753
+
+[[known]]
+repo = "psf/requests"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "fastapi/sqlmodel"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 67
+issue = 753
+
+[[known]]
+repo = "python-poetry/poetry"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "psf/black"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "encode/starlette"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "Textualize/textual"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 17
+issue = 753
+
+[[known]]
+repo = "gin-gonic/gin"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "gohugoio/hugo"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1446
+issue = 753
+
+[[known]]
+repo = "junegunn/fzf"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "prometheus/prometheus"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "prometheus/prometheus"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 19
+issue = 753
+
+[[known]]
+repo = "go-gitea/gitea"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "go-gitea/gitea"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "traefik/traefik"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 15
+issue = 731
+
+[[known]]
+repo = "jesseduffield/lazygit"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "helix-editor/helix"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "starship/starship"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 790
+issue = 753
+
+[[known]]
+repo = "mattermost/mattermost-mobile"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 106
+issue = 788
+
+[[known]]
+repo = "mattermost/mattermost-mobile"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 2
+issue = 788
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 191
+issue = 753
+
+[[known]]
+repo = "callstack/react-native-paper"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 10
+issue = 753
+
+[[known]]
+repo = "flutter/samples"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 7
+issue = 753
+
+[[known]]
+repo = "localsend/localsend"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "localsend/localsend"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "felangel/bloc"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 482
+issue = 753
+
+[[known]]
+repo = "immich-app/immich"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 135
+issue = 753
+
+[[known]]
+repo = "square/okhttp"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "coil-kt/coil"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 21
+issue = 753
+
+[[known]]
+repo = "Kotlin/kotlinx.coroutines"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "facebook/docusaurus"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 858
+issue = 753
+
+[[known]]
+repo = "withastro/docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 12379
+issue = 753
+
+[[known]]
+repo = "reactjs/react.dev"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2051
+issue = 753
+
+[[known]]
+repo = "vuejs/docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 623
+issue = 753
+
+[[known]]
+repo = "nodejs/nodejs.org"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 670
+issue = 753
+
+[[known]]
+repo = "tailwindlabs/tailwindcss.com"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 207
+issue = 753
+
+[[known]]
+repo = "vercel/turborepo"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 990
+issue = 753
+
+[[known]]
+repo = "Genymobile/scrcpy"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 10
+issue = 753
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 433
+issue = 753
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "curl/curl"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "nginx/nginx"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 7
+issue = 753
+
+[[known]]
+repo = "kingToolbox/WindTerm"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 7
+issue = 731
+
+[[known]]
+repo = "openssl/openssl"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 383
+issue = 753
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 15
+issue = 753
+
+[[known]]
+repo = "electron/electron"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "bitcoin/bitcoin"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 123
+issue = 753
+
+[[known]]
+repo = "WerWolv/ImHex"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6
+issue = 753
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 11
+issue = 753
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 35
+issue = 753
+
+[[known]]
+repo = "DevToys-app/DevToys"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "microsoft/calculator"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "QL-Win/QuickLook"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 11
+issue = 753
+
+[[known]]
+repo = "peass-ng/PEASS-ng"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 26
+issue = 731
+
+[[known]]
+repo = "bitwarden/server"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 7
+issue = 731
+
+[[known]]
+repo = "bitwarden/server"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "bitwarden/server"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 32
+issue = 788
+
+[[known]]
+repo = "bitwarden/server"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
+count = 1
+issue = 788
+
+[[known]]
+repo = "bitwarden/server"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 404
+issue = 788
+
+[[known]]
+repo = "lively-community/lively"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "flutter/flutter"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 57
+issue = 753
+
+[[known]]
+repo = "concord-net/FlClash"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "hiddify/hiddify-app"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+issue = 731
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1918
+issue = 753
+
+[[known]]
+repo = "getlantern/lantern"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "xiaoyaocz/dart_simple_live"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "wanghongenpin/proxypin"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+issue = 731
+
+[[known]]
+repo = "flame-engine/flame"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "flame-engine/flame"
+class = "lost finding"
+command = "lint"
+rule = "oxlint/oxlint"
+count = 5
+issue = 736
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 22
+issue = 731
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 158
+issue = 753
+
+[[known]]
+repo = "firebase/flutterfire"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 201
+issue = 753
+
+[[known]]
+repo = "ollama/ollama"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 146
+issue = 753
+
+[[known]]
+repo = "golang/go"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 85
+issue = 753
+
+[[known]]
+repo = "fatedier/frp"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+issue = 731
+
+[[known]]
+repo = "syncthing/syncthing"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/Syntax"
+count = 1
+issue = 697
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 7
+issue = 731
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2440
+issue = 753
+
+[[known]]
+repo = "moby/moby"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "rclone/rclone"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+issue = 731
+
+[[known]]
+repo = "rclone/rclone"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1296
+issue = 753
+
+[[known]]
+repo = "QuantumNous/new-api"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "QuantumNous/new-api"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6
+issue = 753
+
+[[known]]
+repo = "jesseduffield/lazydocker"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6
+issue = 753
+
+[[known]]
+repo = "etcd-io/etcd"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 14
+issue = 753
+
+[[known]]
+repo = "MHSanaei/3x-ui"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 5
+issue = 731
+
+[[known]]
+repo = "MHSanaei/3x-ui"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 449
+issue = 753
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 12
+issue = 731
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 44
+issue = 753
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "spring-projects/spring-boot"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "dbeaver/dbeaver"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 20
+issue = 731
+
+[[known]]
+repo = "dbeaver/dbeaver"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "skylot/jadx"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "ReactiveX/RxJava"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 15
+issue = 753
+
+[[known]]
+repo = "apache/dubbo"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+issue = 731
+
+[[known]]
+repo = "TeamNewPipe/NewPipe"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1165
+issue = 753
+
+[[known]]
+repo = "YunaiV/ruoyi-vue-pro"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "YunaiV/ruoyi-vue-pro"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 104
+issue = 753
+
+[[known]]
+repo = "halo-dev/halo"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "keycloak/keycloak"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+issue = 731
+
+[[known]]
+repo = "alibaba/arthas"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 40
+issue = 753
+
+[[known]]
+repo = "netty/netty"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+issue = 731
+
+[[known]]
+repo = "apache/kafka"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 8
+issue = 731
+
+[[known]]
+repo = "apache/kafka"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 463
+issue = 753
+
+[[known]]
+repo = "alibaba/nacos"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 104
+issue = 753
+
+[[known]]
+repo = "react/react"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "open-webui/open-webui"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "react/create-react-app"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "mui/material-ui"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1682
+issue = 753
+
+[[known]]
+repo = "louislam/uptime-kuma"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 14
+issue = 731
+
+[[known]]
+repo = "Mintplex-Labs/anything-llm"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "leonardomso/33-js-concepts"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 404
+issue = 753
+
+[[known]]
+repo = "webpack/webpack"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 158
+issue = 753
+
+[[known]]
+repo = "gatsbyjs/gatsby"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2357
+issue = 753
+
+[[known]]
+repo = "ElemeFE/element"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "imputnet/cobalt"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 74
+issue = 753
+
+[[known]]
+repo = "lissy93/dashy"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "lissy93/dashy"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 247
+issue = 753
+
+[[known]]
+repo = "docmirror/dev-sidecar"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "FreeTubeApp/FreeTube"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "vueComponent/ant-design-vue"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 160
+issue = 753
+
+[[known]]
+repo = "zxwk1998/vue-admin-better"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "airyland/vux"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "salomonelli/best-resume-ever"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "tiny-craft/tiny-rdm"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 9
+issue = 753
+
+[[known]]
+repo = "zyronon/TypeWords"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 244
+issue = 753
+
+[[known]]
+repo = "fireship-io/fireship.io"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "fireship-io/fireship.io"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 124
+issue = 753
+
+[[known]]
+repo = "threlte/threlte"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 300
+issue = 753
+
+[[known]]
+repo = "matt8707/ha-fusion"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "open-source-labs/Svelvet"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 24
+issue = 753
+
+[[known]]
+repo = "lissy93/networking-toolbox"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "gurucomputing/headscale-ui"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6
+issue = 753
+
+[[known]]
+repo = "scosman/CMSaasStarter"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "Niek/chatgpt-web"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "itswadesh/svelte-commerce"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "mhkeller/layercake"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 203
+issue = 753
+
+[[known]]
+repo = "ItalyPaleAle/svelte-spa-router"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 42
+issue = 753
+
+[[known]]
+repo = "bannedbook/fanqiang"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "team-spotube/spotube"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "lysine-dev/okhttp"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "gkd-kit/gkd"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "shadowsocks/shadowsocks-android"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "JunkFood02/Seal"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 135
+issue = 753
+
+[[known]]
+repo = "librepods-org/librepods"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 22
+issue = 753
+
+[[known]]
+repo = "ReVanced/revanced-manager"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "square/leakcanary"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 21
+issue = 753
+
+[[known]]
+repo = "mihonapp/mihon"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "tiann/KernelSU"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 25
+issue = 753
+
+[[known]]
+repo = "coollabsio/coolify"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 23
+issue = 731
+
+[[known]]
+repo = "monicahq/monica"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "monicahq/monica"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1486
+issue = 753
+
+[[known]]
+repo = "livewire/livewire"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 301
+issue = 753
+
+[[known]]
+repo = "PHPMailer/PHPMailer"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "matomo-org/matomo"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "koel/koel"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 14
+issue = 753
+
+[[known]]
+repo = "grokability/snipe-it"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "cachethq/cachet"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "Significant-Gravitas/AutoGPT"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+issue = 731
+
+[[known]]
+repo = "huggingface/transformers"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "langgenius/dify"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 174
+issue = 753
+
+[[known]]
+repo = "rails/rails"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "jekyll/jekyll"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 149
+issue = 753
+
+[[known]]
+repo = "huginn/huginn"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "Homebrew/brew"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 112
+issue = 753
+
+[[known]]
+repo = "discourse/discourse"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "discourse/discourse"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 123
+issue = 753
+
+[[known]]
+repo = "fastlane/fastlane"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "fastlane/fastlane"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 42
+issue = 753
+
+[[known]]
+repo = "rapid7/metasploit-framework"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 19
+issue = 731
+
+[[known]]
+repo = "hashicorp/vagrant"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "hashicorp/vagrant"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 309
+issue = 753
+
+[[known]]
+repo = "ruby/ruby"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 9
+issue = 731
+
+[[known]]
+repo = "we-promise/sure"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "we-promise/sure"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3816
+issue = 753
+
+[[known]]
+repo = "Homebrew/homebrew-core"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 7
+issue = 731
+
+[[known]]
+repo = "basecamp/kamal"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+issue = 731
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 54
+issue = 753
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "oxlint/oxlint"
+count = 1
+issue = 736
+
+[[known]]
+repo = "diaspora/diaspora"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 10720
+issue = 753
+
+[[known]]
+repo = "rust-lang/rust"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "tauri-apps/tauri"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "denoland/deno"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 11
+issue = 731
+
+[[known]]
+repo = "ruvnet/RuView"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+issue = 731
+
+[[known]]
+repo = "ruvnet/RuView"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "unionlabs/union"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 141
+issue = 753
+
+[[known]]
+repo = "dani-garcia/vaultwarden"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "akka/akka-core"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2471
+issue = 753
+
+[[known]]
+repo = "playframework/playframework"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "yahoo/CMAK"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 7
+issue = 753
+
+[[known]]
+repo = "delta-io/delta"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 183
+issue = 753
+
+[[known]]
+repo = "apache/openwhisk"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "scala/scala3"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "guardian/frontend"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "typelevel/cats"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "linkerd/linkerd"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "zio/zio"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 107
+issue = 753
+
+[[known]]
+repo = "ohmyzsh/ohmyzsh"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "d3/d3"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "sickcodes/Docker-OSX"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "pyenv/pyenv"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "mbadolato/iTerm2-Color-Schemes"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2648
+issue = 753
+
+[[known]]
+repo = "yuaotian/go-cursor-help"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 107
+issue = 753
+
+[[known]]
+repo = "apple/container"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "kodecocodes/swift-algorithm-club"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 33
+issue = 731
+
+[[known]]
+repo = "steipete/CodexBar"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "CodeEditApp/CodeEdit"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "Caldis/Mos"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 74
+issue = 753
+
+[[known]]
+repo = "apache/kafka"
+class = "tool failure"
+command = "lint"
+message = "checkstyle could not lint"
+reason = "The files under archetype-resources are Velocity templates that start with `package ${package}`, not Java."
+files = [
+  "streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/LineSplit.java",
+  "streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/Pipe.java",
+  "streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/WordCount.java",
+]
+
+[[known]]
+repo = "bilibili/ijkplayer"
+class = "tool failure"
+command = "lint"
+message = "checkstyle could not lint"
+reason = "Input of a generator with constructors without a body, which javac refuses too."
+files = [
+  "ijkmedia/ijkj4a/java/android/media/AudioTrack.java",
+  "ijkmedia/ijkj4a/java/android/media/MediaCodec.java",
+  "ijkmedia/ijkj4a/java/android/media/MediaFormat.java",
+  "ijkmedia/ijkj4a/java/android/os/Bundle.java",
+  "ijkmedia/ijkj4a/java/java/util/ArrayList.java",
+]
+
+[[known]]
+repo = "sbt/sbt"
+class = "tool failure"
+command = "lint"
+message = "checkstyle could not lint"
+reason = "A test that is broken on purpose, and javac refuses it too."
+files = ["sbt-app/src/sbt-test/java/error/changes/Fail.java"]
+
+[[known]]
+repo = "scala/scala"
+class = "tool failure"
+command = "lint"
+message = "checkstyle could not lint"
+reason = "Tests of the Scala compiler with Java that javac refuses too."
+files = [
+  "test/files/neg/i20026/JTest.java",
+  "test/files/neg/text-blocks/Invalid2.java",
+  "test/files/presentation/parse-invariants/src/a/A.java",
+]
+
+[[known]]
+repo = "scala/scala3"
+class = "tool failure"
+command = "lint"
+message = "checkstyle could not lint"
+reason = "Tests of the Scala compiler with Java that javac refuses too."
+files = [
+  "tests/neg/i18533/Non_SCALA_ONLY.java",
+  "tests/neg/t12290/SCALA_ONLY_Invalid2.java",
+]
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint"
+message = "checkstyle could not lint"
+reason = "Coloured terminal output, which javac refuses too."
+files = ["tests/syntax-tests/highlighted/Java/test.java"]
+
+[[known]]
+repo = "233boy/v2ray"
+class = "high memory"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "233boy/v2ray"
+class = "tool failure"
+command = "lint"
+tools = ["shellcheck"]
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "acmesh-official/acme.sh"
+class = "high memory"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on acme.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "acmesh-official/acme.sh"
+class = "tool failure"
+command = "lint"
+tools = ["shellcheck"]
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on acme.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "alibaba/nacos"
+class = "tool failure"
+command = "lint"
+tools = ["buf lint"]
+reason = "the named files import google/rpc/status.proto and google/api/field_behavior.proto, which are not in the project"
+issue = 794
+
+[[known]]
+repo = "Anxcye/anx-reader"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "AppFlowy-IO/AppFlowy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "apple/container"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "aria2/aria2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "aseprite/aseprite"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "aseprite/aseprite"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "aseprite/aseprite"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-unused-parameters"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "aseprite/aseprite"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "asmvik/yabai"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "asmvik/yabai"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "asmvik/yabai"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "AvaloniaUI/Avalonia"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "bagisto/opensource-ecommerce-mobile-app"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "bggRGjQaUbCoE/PiliPlus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "bilibili/ijkplayer"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "bilibili/ijkplayer"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "bitcoin/bitcoin"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "bitcoin/bitcoin"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "bitcoin/bitcoin"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-incompatible-pointer-types"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "bitcoin/bitcoin"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "error exit"
+command = "lint"
+reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
+issue = 794
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "tool failure"
+command = "lint"
+tools = ["oxlint"]
+reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
+issue = 794
+
+[[known]]
+repo = "cfug/dio"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "concord-net/FlClash"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-int-conversion"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "curl/curl"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "curl/curl"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-empty-catch"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/cppcoreguidelines-avoid-non-const-global-variables"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "electron/electron"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "tool failure"
+command = "lint"
+reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
+issue = 794
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-incompatible-pointer-types"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-warning"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "lint"
+reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
+issue = 794
+
+[[known]]
+repo = "exelban/stats"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "facebook/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
+issue = 794
+
+[[known]]
+repo = "facebook/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
+issue = 794
+
+[[known]]
+repo = "facebook/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "facebook/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "facebookresearch/faiss"
+class = "tool failure"
+command = "lint"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
+issue = 794
+
+[[known]]
+repo = "facebookresearch/faiss"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "facebookresearch/faiss"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "tool failure"
+command = "lint"
+reason = "libavfilter/cuda/vector_helpers.cuh compiles neither alone nor through the file that includes it without the CUDA toolkit"
+issue = 794
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "files-community/Files"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "firebase/flutterfire"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "flame-engine/flame"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
+class = "tool failure"
+command = "lint"
+tools = ["dart analyze"]
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about 4096 MiB"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
+class = "nondeterministic"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about the limit of 4096 MiB, so one run can report it and the next can name it as unchecked"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
+class = "high memory"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about the limit of 4096 MiB"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "flutter/samples"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "Genymobile/scrcpy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "Genymobile/scrcpy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "Genymobile/scrcpy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-not-null-terminated-result"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "Genymobile/scrcpy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "getlantern/lantern"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "tool failure"
+command = "lint"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build, and clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on 7 sources, where every other check runs"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-include-cleaner"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; four findings, on htp-common.h, ggml-cpu/common.h, models.h and mtmd-impl.h, are real and need the include folders, which rasp does not search for in a run over 500 C and C++ files"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-unused-parameters"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/performance-no-int-to-ptr"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/performance-type-promotion-in-math-fn"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-inconsistent-declaration-parameter-name"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-named-parameter"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-redundant-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build, and clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on 6 sources, where every other check runs"
+issue = 794
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "git/git"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "git/git"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-ignored-attributes"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "git/git"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "git/git"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint"
+reason = "the sample scalarProd_kernel.cuh is a part of another project and does not compile alone"
+issue = 794
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "golang/go"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-derived-method-shadowing-base-method"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-std-namespace-modification"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-unused-local-non-trivial-variable"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-derived-method-shadowing-base-method"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "tool failure"
+command = "lint"
+tools = ["buf lint"]
+reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, and messages.proto and simple_messages.proto declare SimpleRequest twice in one package, so the files that import them cannot be checked"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-inconsistent-declaration-parameter-name"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "hiddify/hiddify-app"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "iina/iina"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "jonataslaw/getx"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "jqlang/jq"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "jqlang/jq"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "KaringX/clashmi"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "KaringX/karing"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "kingToolbox/WindTerm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "kingToolbox/WindTerm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "kingToolbox/WindTerm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "kingToolbox/WindTerm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-redundant-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "librepods-org/librepods"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
+class = "error exit"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
+class = "tool failure"
+command = "lint"
+tools = ["oxlint"]
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "localsend/localsend"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-implicit-widening-of-multiplication-result"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/BitNet"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/calculator"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/calculator"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/calculator"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/calculator"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "tool failure"
+command = "lint"
+reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs about the limit of 120 s"
+issue = 794
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "nondeterministic"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, so one run can report it and the next can name it as unchecked"
+issue = 794
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-c23-extensions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-c23-extensions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-default-const-init-var-unsafe"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint"
+reason = "the .cuh header includes a file that the build copies from another project"
+issue = 794
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "netty/netty"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nginx/nginx"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nginx/nginx"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nginx/nginx"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nginx/nginx"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nlohmann/json"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nlohmann/json"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nothings/stb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nothings/stb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-suspicious-realloc-usage"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nothings/stb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "Notsfsssf/pixez-flutter"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "high memory"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "tool failure"
+command = "lint"
+tools = ["actionlint", "shellcheck"]
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh, which install.sh, update_test_mocks.sh and two workflows read; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC1091"
+reason = "update_test_mocks.sh is linted with nvm.sh, which it reads, so nothing is left unfollowed"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2329"
+reason = "update_test_mocks.sh reads nvm.sh, whose data flow needs too much memory, so the file is named as not fully checked"
+issue = 794
+
+[[known]]
+repo = "obsproject/obs-studio"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "obsproject/obs-studio"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "obsproject/obs-studio"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "obsproject/obs-studio"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-ignored-attributes"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ollama/ollama"
+class = "tool failure"
+command = "lint"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp and llama-ollama-compat.cpp; every other check runs"
+issue = 794
+
+[[known]]
+repo = "ollama/ollama"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ollama/ollama"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "opencv/opencv"
+class = "tool failure"
+command = "lint"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on 3rdparty/protobuf/src/google/protobuf/generated_message_reflection.h while the headers it includes are not found; every other check runs"
+issue = 794
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-switch-missing-default-case"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "openwrt/openwrt"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "openwrt/openwrt"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "openwrt/openwrt"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "openwrt/openwrt"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "openwrt/openwrt"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+issue = 794
+
+[[known]]
+repo = "pbatard/rufus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "pbatard/rufus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-implicit-widening-of-multiplication-result"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "pbatard/rufus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "pbatard/rufus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "pbatard/rufus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "pbatard/rufus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "pbatard/rufus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "pbatard/rufus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "permissionlesstech/bitchat"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "permissionlesstech/bitchat"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "permissionlesstech/bitchat"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-incompatible-pointer-types"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "permissionlesstech/bitchat"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-warning"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-ignored-attributes"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-incompatible-pointer-types"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "Predidit/Kazumi"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint"
+tools = ["buf lint"]
+reason = "the named files use or import message_set_wire_format, which buf cannot read"
+issue = 794
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "tool failure"
+command = "lint"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object, also under its name cert-ctr56-cpp, on plugin.cpp; every other check runs"
+issue = 794
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-include-cleaner"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "QL-Win/QuickLook"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "rapid7/metasploit-framework"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "rapid7/metasploit-framework"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-suspicious-memory-comparison"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "react/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
+issue = 794
+
+[[known]]
+repo = "react/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
+issue = 794
+
+[[known]]
+repo = "react/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "react/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ReactiveX/RxSwift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ReactiveX/RxSwift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "redis/redis"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "redis/redis"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "redis/redis"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
+issue = 794
+
+[[known]]
+repo = "redis/redis"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "redis/redis"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "redis/redis"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "redis/redis"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-int-conversion"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "RikkaApps/Shizuku"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "romkatv/powerlevel10k"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ruby/ruby"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ruby/ruby"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "rust-lang/rust"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "rustdesk/rustdesk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ruvnet/RuView"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ruvnet/RuView"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "sbt/sbt"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+issue = 794
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+issue = 794
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-builtin-requires-header"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+issue = 794
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+issue = 794
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+issue = 794
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+issue = 794
+
+[[known]]
+repo = "Sle2p/AniCh"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "error exit"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "tool failure"
+command = "lint"
+tools = ["oxlint"]
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "steipete/CodexBar"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "steipete/CodexBar"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "steipete/CodexBar"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "steipete/CodexBar"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "steipete/CodexBar"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "steipete/CodexBar"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "SunshineStream/Sunshine"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "SunshineStream/Sunshine"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-elaborated-enum-base"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-include-cleaner"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-misplaced-const"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "TanStack/query"
+class = "error exit"
+command = "lint"
+reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "TanStack/query"
+class = "tool failure"
+command = "lint"
+tools = ["oxlint"]
+reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "tauri-apps/tauri"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-undef-true"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/llvm-include-order"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tesseract-ocr/tesseract"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tesseract-ocr/tesseract"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tesseract-ocr/tesseract"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tiann/KernelSU"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tmux/tmux"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "tmux/tmux"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "topjohnwu/Magisk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "topjohnwu/Magisk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
+class = "error exit"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
+class = "tool failure"
+command = "lint"
+tools = ["oxlint"]
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-empty-catch"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-std-namespace-modification"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "utmapp/UTM"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ValdikSS/GoodbyeDPI"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ventoy/Ventoy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ventoy/Ventoy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-builtin-requires-header"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ventoy/Ventoy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ventoy/Ventoy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ventoy/Ventoy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ventoy/Ventoy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "vercel/turborepo"
+class = "error exit"
+command = "lint"
+reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
+issue = 794
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint"
+tools = ["buf lint", "oxlint"]
+reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
+issue = 794
+
+[[known]]
+repo = "vercel/turborepo"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "vitejs/vite"
+class = "error exit"
+command = "lint"
+reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "vitejs/vite"
+class = "tool failure"
+command = "lint"
+tools = ["oxlint"]
+reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "wanghongenpin/proxypin"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "wg/wrk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "wg/wrk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "wg/wrk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-int-conversion"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-redundant-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "xiaojieonly/Ehviewer_CN_SXJ"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "xiaoyaocz/dart_simple_live"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "yuliskov/SmartTube"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "zhongyang219/TrafficMonitor"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 8 files that lost an error"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 4 files that lost an error"
+issue = 794
+
+[[known]]
+repo = "moby/moby"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 10 files that lost an error"
+issue = 794
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts both files that lost an error"
+issue = 794
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; of the 49 files that lost an error protoc 35.1 accepts 41, 2 keep the error for their missing import, and 6 need edition 2026, which protoc 35.1 cannot read"
+issue = 794
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 30 files that lost an error"
+issue = 794
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project; of the 55 files that lost an error protoc 35.1 accepts 54, and the other keeps the error for its missing import"
+issue = 794

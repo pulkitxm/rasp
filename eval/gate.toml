@@ -217,13 +217,6 @@ commit = "b88a487c8c7dc48b1990f1321fec1b15074b6387"
 repo = "chinnonsantos/sql-paises-estados-cidades"
 class = "lost finding"
 command = "lint"
-rule = "sqruff/????"
-issue = 629
-
-[[known]]
-repo = "chinnonsantos/sql-paises-estados-cidades"
-class = "lost finding"
-command = "lint"
 rule = "sqruff/LT02"
 issue = 629
 
@@ -247,6 +240,14 @@ class = "lost finding"
 command = "check"
 rule = "invisible-unicode"
 issue = 466
+
+[[known]]
+repo = "ComicSparks/jasmine"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+issue = 905
+reason = "False error of 0.1.6, which read a C++ header named .h as C and did not find the C++ standard library"
 
 [[known]]
 repo = "filp/whoops"
@@ -291,11 +292,27 @@ rule = "mago/str-starts-with"
 issue = 484
 
 [[known]]
+repo = "ggreer/the_silver_searcher"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+issue = 905
+reason = "False errors of 0.1.6, which read headers alone that take their types from the file that includes them"
+
+[[known]]
 repo = "google/snappy"
 class = "lost finding"
 command = "spell"
 rule = "typos"
 issue = 486
+
+[[known]]
+repo = "google/snappy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+issue = 905
+reason = "False errors of 0.1.6, which read C++ headers named .h as C and did not find the C++ standard library"
 
 [[known]]
 repo = "iamkun/dayjs"
@@ -323,13 +340,6 @@ repo = "pgvector/pgvector"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
-issue = 629
-
-[[known]]
-repo = "pgvector/pgvector"
-class = "lost finding"
-command = "lint"
-rule = "sqruff/LT05"
 issue = 629
 
 [[known]]
@@ -422,3 +432,83 @@ class = "lost finding"
 command = "lint"
 rule = "links/broken"
 issue = 753
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "tool failure"
+command = "lint"
+issue = 788
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "tool failure"
+command = "lint"
+issue = 788
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "tool failure"
+command = "lint"
+issue = 788
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "tool failure"
+command = "lint"
+issue = 788
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "error exit"
+command = "lint"
+issue = 888
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "error exit"
+command = "lint"
+issue = 888
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "error exit"
+command = "lint"
+issue = 888
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "error exit"
+command = "lint"
+issue = 888
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+issue = 886
+reason = "False findings of 0.1.6, which read the migrations as ansi and took the indented columns of CREATE TABLE for a mistake"
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+issue = 886
+reason = "False findings of 0.1.6, which read `real[]` as ansi and asked for a space before the bracket"
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+issue = 886
+reason = "False findings of 0.1.6, which read `ARRAY` as the name of a column and asked for every other name in upper case"
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+issue = 886
+reason = "False findings of 0.1.6, which read `OWNER` and `TO` as names and asked for `postgres` in upper case"

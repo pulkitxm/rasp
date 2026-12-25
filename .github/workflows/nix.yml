@@ -11,17 +11,11 @@ on:
         "Cargo.lock",
         ".github/workflows/nix.yml",
       ]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      [
-        "flake.nix",
-        "flake.lock",
-        "Cargo.toml",
-        "Cargo.lock",
-        ".github/workflows/nix.yml",
-      ]
   workflow_dispatch:
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -44,3 +38,4 @@ jobs:
         run: |
           nix profile install .
           rasp --version
+          python3 scripts/check-package-licenses.py "$HOME/.nix-profile/share/licenses/rasp"

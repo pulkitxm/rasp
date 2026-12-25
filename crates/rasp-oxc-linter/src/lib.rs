@@ -108,7 +108,7 @@ pub use crate::{
     service::{LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem},
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},
-    tsgolint::{TsGoLintRun, TsGoLintState},
+    tsgolint::{TsGoLintRun, TsGoLintState, try_find_tsgolint_executable},
     utils::read_to_string,
 };
 use crate::{

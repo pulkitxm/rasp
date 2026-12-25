@@ -126,7 +126,7 @@ pub(crate) fn github(report: &Report, root: &Path) {
     let name = env("RASP_CHECK_NAME").unwrap_or_else(|| "rasp doctor".to_owned());
     let check = github::Check {
         name: &name,
-        failed: !report.summary.gate.passed,
+        failed: report.partial || !report.summary.gate.passed,
         title: comment::check_title(report),
         summary: &text,
         annotations: posted(report)

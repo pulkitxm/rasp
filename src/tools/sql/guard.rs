@@ -1,11 +1,13 @@
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::fmt;
 
 use hashbrown::{HashMap, HashSet};
 use sqruff_lib_core::dialects::Dialect;
+use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::lexer::{Kind, Lexer, NESTED_TYPES, Syntax, Token};
-use super::names::Names;
+use super::cover;
+use super::lexer::{self, Kind, Lexer, NESTED_TYPES, Syntax, Token};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Case {
@@ -14,11 +16,11 @@ pub(super) enum Case {
     Any,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Allowed<'a> {
     pub(super) dialect: &'a Dialect,
     pub(super) case: Case,
     pub(super) placeholders: bool,
-    pub(super) keywords: Option<&'a HashSet<String>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -76,6 +78,17 @@ fn difference(source: &str, before: Option<Token<'_>>, after: Option<Token<'_>>)
         before: before.map(|token| shown(token.text)),
         after: after.map(|token| shown(token.text)),
     }
+}
+
+pub(super) fn moved_cover(before: &str, after: &str, dialect: DialectKind) -> Option<Difference> {
+    let moved = cover::lost_command(before, after, dialect)
+        .or_else(|| cover::moved_hole(before, after, dialect))?;
+    let head = before.find(moved.as_str()).and_then(|at| before.get(..at));
+    Some(Difference {
+        line: head.map_or(0, |head| head.matches('\n').count()) + 1,
+        before: Some(shown(&moved)),
+        after: Some(shown(&moved)),
+    })
 }
 
 pub(super) fn merged(text: &str, token: Token<'_>) -> Difference {
@@ -165,10 +178,43 @@ pub(super) fn readings(text: &str, allowed: &Allowed<'_>) -> Vec<Syntax> {
 }
 
 pub(super) fn compare(before: &str, after: &str, allowed: &Allowed<'_>) -> Result<(), Difference> {
-    let keywords = Keywords::new(allowed.dialect);
-    readings(before, allowed)
+    compare_except(before, after, allowed, |_| false)
+}
+
+pub(super) fn compare_except(
+    before: &str,
+    after: &str,
+    allowed: &Allowed<'_>,
+    may_change_case: impl Fn(usize) -> bool,
+) -> Result<(), Difference> {
+    if before == after {
+        return Ok(());
+    }
+    let is_allowed = |(old, new): &ChangeOfCase<'_>| {
+        let mut letters = old.text.bytes().zip(new.text.bytes()).zip(old.start..);
+        letters.all(|((old, new), place)| old == new || may_change_case(place))
+    };
+    changes_of_case(before, after, allowed)?
         .into_iter()
-        .try_for_each(|syntax| compare_reading(before, after, syntax, allowed, &keywords))
+        .find(|change| !is_allowed(change))
+        .map_or(Ok(()), |(old, new)| {
+            Err(difference(before, Some(old), Some(new)))
+        })
+}
+
+type ChangeOfCase<'a> = (Token<'a>, Token<'a>);
+
+pub(super) fn changes_of_case<'a>(
+    before: &'a str,
+    after: &'a str,
+    allowed: &Allowed<'_>,
+) -> Result<Vec<ChangeOfCase<'a>>, Difference> {
+    let keywords = Keywords::new(allowed.dialect);
+    let mut changes = Vec::new();
+    for syntax in readings(before, allowed) {
+        compare_reading(before, after, syntax, allowed, &keywords, &mut changes)?;
+    }
+    Ok(changes)
 }
 
 pub(super) fn keeps_line_ends(
@@ -254,16 +300,24 @@ const KEYWORDS: &[&str] = &[
 
 const SEQUENCE_KEYWORDS: &[&str] = &["nextval", "currval"];
 
-struct Keywords(Vec<HashSet<&'static str>>);
+struct Keywords<'a> {
+    dialect: &'a Dialect,
+    sets: OnceCell<Vec<HashSet<&'static str>>>,
+}
 
-impl Keywords {
-    fn new(dialect: &Dialect) -> Self {
-        Self(KEYWORD_SETS.iter().map(|name| dialect.sets(name)).collect())
+impl<'a> Keywords<'a> {
+    const fn new(dialect: &'a Dialect) -> Self {
+        Self {
+            dialect,
+            sets: OnceCell::new(),
+        }
     }
 
     fn contain(&self, word: &str) -> bool {
         let word = word.to_uppercase();
-        self.0.iter().any(|set| set.contains(word.as_str())) || KEYWORDS.contains(&word.as_str())
+        let read = || KEYWORD_SETS.iter().map(|name| self.dialect.sets(name));
+        let sets = self.sets.get_or_init(|| read().collect());
+        KEYWORDS.contains(&word.as_str()) || sets.iter().any(|set| set.contains(word.as_str()))
     }
 }
 
@@ -436,29 +490,19 @@ fn keeps_its_place(left: &Step<'_>, right: &Step<'_>, before: Before) -> bool {
     !joins_strings && !moves_bracket
 }
 
-fn compare_reading(
-    before: &str,
-    after: &str,
+fn compare_reading<'a>(
+    before: &'a str,
+    after: &'a str,
     syntax: Syntax,
     allowed: &Allowed<'_>,
-    keywords: &Keywords,
+    keywords: &Keywords<'_>,
+    changes: &mut Vec<ChangeOfCase<'a>>,
 ) -> Result<(), Difference> {
     let mut old = Side::new(before, syntax);
     let mut new = Side::new(after, syntax);
     let mut place = Before::Other;
-    let mut names = Names::new(allowed.dialect);
-    let mut changed = None;
     loop {
-        let (left, right) = (old.next(), new.next());
-        if let Some(name) = names.follow(left.as_ref().map(|step| step.token))
-            && let Some(other) = changed.take()
-            && allowed
-                .keywords
-                .is_some_and(|known| !known.contains(&name.text.to_lowercase()))
-        {
-            return Err(difference(before, Some(name), Some(other)));
-        }
-        let (left, right) = match (left, right) {
+        let (left, right) = match (old.next(), new.next()) {
             (None, None) => {
                 let (last, end) = (
                     std::mem::take(&mut old.comments),
@@ -480,7 +524,9 @@ fn compare_reading(
                 ));
             }
         };
-        changed = (left.token.text != right.token.text).then_some(right.token);
+        if left.token.kind == Kind::Word && left.token.text != right.token.text {
+            changes.push((left.token, right.token));
+        }
         place = place.next(&left.token, syntax);
         same_comments(
             &mut old,
@@ -585,7 +631,7 @@ pub(super) fn is_clickhouse_name(word: &str, called: bool) -> bool {
 fn may_change_case(
     left: &Step<'_>,
     allowed: &Allowed<'_>,
-    keywords: &Keywords,
+    keywords: &Keywords<'_>,
     syntax: Syntax,
 ) -> bool {
     let word = left.token.text;
@@ -610,7 +656,7 @@ fn same_token(
     left_step: &Step<'_>,
     right: &Step<'_>,
     allowed: &Allowed<'_>,
-    keywords: &Keywords,
+    keywords: &Keywords<'_>,
     syntax: Syntax,
 ) -> bool {
     let (left, right) = (&left_step.token, &right.token);
@@ -627,8 +673,9 @@ fn same_token(
                 && may_change_case(left_step, allowed, keywords, syntax)
         }
         Kind::Raw => {
-            let word = left.text.split_whitespace().next().unwrap_or("");
-            word.eq_ignore_ascii_case("go") && same_letters()
+            let marks = [left.text, right.text].map(lexer::chosen_separator);
+            left.text.eq_ignore_ascii_case("go") && same_letters()
+                || marks[0].is_some() && marks[0] == marks[1]
         }
         Kind::Quoted if left.text.starts_with(':') => {
             [":new", ":old"]
