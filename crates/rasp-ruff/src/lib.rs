@@ -391,18 +391,19 @@ fn check_with(
                 SuppressionKind::Noqa => "noqa directive",
                 SuppressionKind::Ignore => "ignore comment",
             };
-            #[expect(clippy::print_stderr)]
-            {
-                eprintln!("Added {modifications} {suppression}{s}.");
-            }
+            writeln!(
+                rasp_write::stderr().lock(),
+                "Added {modifications} {suppression}{s}."
+            )?;
         }
         if diagnostics::has_unread() {
             if config_arguments.log_level == LogLevel::Quiet {
                 for (path, reason) in diagnostics::unread() {
-                    #[expect(clippy::print_stderr)]
-                    {
-                        eprintln!("error: Failed to lint {}: {reason}", path.display());
-                    }
+                    writeln!(
+                        rasp_write::stderr().lock(),
+                        "error: Failed to lint {}: {reason}",
+                        path.display()
+                    )?;
                 }
             }
             return Ok(ExitStatus::Error);
@@ -547,14 +548,12 @@ fn check_with(
             {
                 diagnostics::mark_unread();
                 if is_unreported && config_arguments.log_level > LogLevel::Silent {
-                    #[expect(clippy::print_stderr)]
-                    {
-                        eprintln!(
-                            "error: Failed to lint {}: {}",
-                            name,
-                            diagnostic.concise_message()
-                        );
-                    }
+                    writeln!(
+                        rasp_write::stderr().lock(),
+                        "error: Failed to lint {}: {}",
+                        name,
+                        diagnostic.concise_message()
+                    )?;
                 }
             }
         }

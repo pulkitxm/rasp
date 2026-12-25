@@ -492,6 +492,7 @@ fn python_ends_with_the_same_code_without_a_reader() {
             0,
         ),
         (b"import os\n", &["lint", "--diff"], 1),
+        (b"import os\n", &["lint", "--quiet"], 1),
         (b"a   = 1\n", &["fmt", "--check"], 1),
         (b"a   = 1\n", &["fmt", "--diff"], 1),
         (b"a = 1\n", &["lint"], 0),
@@ -947,7 +948,7 @@ fn swift_files_that_a_broken_config_keeps_from_being_fixed_fail() {
             b"only_rules: [todo]\ndisabled_rules: [colon]\n",
         ),
     ]);
-    expect(dir.path(), &["lint", "--fix"], 2, "nested/b.swift");
+    expect(dir.path(), &["lint", "--fix"], 2, "nested/.swiftlint.yml");
     let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
     assert_eq!(read("a.swift"), "let a = 1\n");
     assert_eq!(read("nested/b.swift"), text);
@@ -975,8 +976,85 @@ fn files_that_the_config_of_a_tool_leaves_out_are_counted() {
     expect(dir.path(), &arguments, 0, "no file was checked");
     for name in ["sub/b.swift", "sub/c.rs"] {
         let output = run(dir.path(), &["fmt", "--check", "--strict", name], b"");
-        let said = said(&output);
-        assert_eq!(output.status.code(), Some(0), "{said}");
-        assert!(said.contains("Skipped 1 file"), "{said}");
+        let printed = said(&output);
+        assert_eq!(output.status.code(), Some(0), "{printed}");
+        assert!(printed.contains("1 file skipped"), "{printed}");
+        assert!(!printed.contains("warning"), "{printed}");
+        let text = std::fs::read(dir.path().join(name)).unwrap();
+        let output = run(dir.path(), &["fmt", "--stdin-filepath", name], &text);
+        assert_eq!(output.stdout, text);
+        assert!(output.stderr.is_empty(), "{}", said(&output));
+    }
+}
+
+#[test]
+fn a_name_that_starts_with_a_dash_does_not_fix_other_files() {
+    let text = "let a = 1  \n";
+    let dir = project(&[("a.swift", text.as_bytes()), ("-b.swift", text.as_bytes())]);
+    expect(
+        dir.path(),
+        &["lint", "--fix", "--", "-b.swift"],
+        1,
+        "-b.swift",
+    );
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+    assert_eq!(read("a.swift"), text);
+    assert_eq!(read("-b.swift"), "let a = 1\n");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_that_is_not_utf8_is_counted_and_fixes_no_other_file() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let text = "let a = 1  \n";
+    let name = std::ffi::OsStr::from_bytes(b"caf\xe9.swift");
+    let dir = project(&[("a.swift", text.as_bytes()), ("b.py", b"b = 1\n")]);
+    std::fs::write(dir.path().join(name), text).unwrap();
+    for arguments in [&["lint", "--strict"][..], &["lint", "--strict", "--fix"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(arguments)
+            .arg(name)
+            .current_dir(dir.path())
+            .env("RASP_NO_CACHE", "1")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(
+            said(&output).contains("its name is not UTF-8"),
+            "{}",
+            said(&output)
+        );
+        for name in ["a.swift".as_ref(), name] {
+            let left = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            assert_eq!(left, text, "{}", said(&output));
+        }
+    }
+}
+
+#[test]
+fn an_option_with_a_word_as_its_value_does_not_hide_the_files() {
+    let dir = project(&[("a.swift", b"let a = 1  \n"), ("a.py", b"import os\n")]);
+    let option = "--report-unused-disable-directives-severity";
+    for value in ["allow", "warn", "error"] {
+        expect(dir.path(), &["lint", option, value], 1, "a.swift");
+    }
+}
+
+#[test]
+fn a_run_that_adds_comments_ends_the_same_without_a_reader() {
+    for both in [false, true] {
+        let dir = project(&[("a.py", b"import os\n")]);
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command.args(["lint", "--add-noqa"]).current_dir(dir.path());
+        if both {
+            _ = command.stdout(writer.try_clone().unwrap());
+        }
+        let status = command.stderr(writer).status().unwrap();
+        assert_eq!(status.code(), Some(0));
+        let text = std::fs::read_to_string(dir.path().join("a.py")).unwrap();
+        assert!(text.contains("noqa"), "{text}");
     }
 }

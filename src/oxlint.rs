@@ -58,7 +58,13 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
     }
     let probe = "rasp-flag-probe";
     parses(&[flag, probe]).map_or_else(
-        |_| parses(&[flag, "1"]).is_ok().then_some(true),
+        |_| {
+            let takes = |value: &&str| parses(&[flag, value]).is_ok();
+            ["1", "warn", "json", "timings"]
+                .iter()
+                .any(takes)
+                .then_some(true)
+        },
         |paths| Some(!paths.iter().any(|path| path == Path::new(probe))),
     )
 }
@@ -292,5 +298,27 @@ mod tests {
             Some(("typescript/no-explicit-any".to_owned(), Some("typescript")))
         );
         assert_eq!(super::rule("no-restricted-syntax"), None);
+    }
+
+    #[test]
+    fn every_option_says_whether_it_takes_a_value() {
+        let help = super::lint_command()
+            .run_inner(bpaf::Args::from(&["--help"]))
+            .unwrap_err()
+            .unwrap_stdout();
+        let is_option = |word: &&str| word.starts_with("--");
+        let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        let options: Vec<&str> = help
+            .lines()
+            .filter(|line| line.starts_with("  "))
+            .flat_map(str::split_whitespace)
+            .filter(is_option)
+            .map(|word| word.split(|c| !is_name(c)).next().unwrap_or_default())
+            .collect();
+        assert!(options.len() > 30, "{options:?}");
+        let ends_the_run = ["--help", "--version"];
+        for option in options.iter().filter(|name| !ends_the_run.contains(name)) {
+            assert!(super::flag_takes_value(option).is_some(), "{option}");
+        }
     }
 }

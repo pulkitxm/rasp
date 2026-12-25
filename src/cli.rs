@@ -1387,7 +1387,11 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         script = None;
     }
     let found = setup.languages(&lint_targets(&setup));
-    if !found.python && !found.scripts && !external_files(&setup)?.is_empty() {
+    let has_other_files = || -> Result<bool> {
+        let files = external_files(&setup)?;
+        Ok(!files.is_empty() || !crate::skipped::reported(&setup.root).is_empty())
+    };
+    if !found.python && !found.scripts && has_other_files()? {
         return finish_lint(setup, None, None, to_file);
     }
     if ruff_parsed && let Some(scripts) = &script {
@@ -1487,24 +1491,23 @@ fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
-    for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
+    let mut rest = rest.iter();
+    while let Some(arg) = rest.next() {
         if skip_value {
             skip_value = false;
-            continue;
+        } else if arg == "--" {
+            targets.extend(rest.by_ref().map(|name| cwd.join(name)));
+        } else if arg.as_encoded_bytes().starts_with(b"-") {
+            skip_value = arg.to_str().is_some_and(|text| {
+                !text.contains('=')
+                    && (FORMAT_FLAGS.contains(&text)
+                        || python::flag_takes_value(text)
+                            .or_else(|| oxlint::flag_takes_value(text))
+                            .unwrap_or(false))
+            });
+        } else {
+            targets.push(cwd.join(arg));
         }
-        if text == "--" {
-            continue;
-        }
-        if text.starts_with('-') {
-            skip_value = !text.contains('=')
-                && (FORMAT_FLAGS.contains(&text)
-                    || python::flag_takes_value(text)
-                        .or_else(|| oxlint::flag_takes_value(text))
-                        .unwrap_or(false));
-            continue;
-        }
-        targets.push(cwd.join(text));
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());
@@ -1655,6 +1658,9 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         let linted = tools::linter(&path).is_some();
         let is_python = python && python::is_python(&path);
         let lintable = linted || is_python || (scripts && oxlint::is_lintable(&path));
+        if !lintable && tools::has_unusable_name(&path) && path.is_file() {
+            crate::skipped::report(&path, &"its name is not UTF-8");
+        }
         if !lintable || !path.is_file() {
             continue;
         }
@@ -2119,7 +2125,7 @@ fn show_lint(
 ) -> Result<ExitCode> {
     let code = reports.code;
     let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
-    if reports.is_empty() {
+    if reports.is_empty() && crate::skipped::reported(&setup.root).is_empty() {
         return Ok(ExitCode::from(code));
     }
     let mut found = match reports.outcome(setup) {
@@ -2286,7 +2292,8 @@ fn external_into(
     out: &mut dyn Write,
 ) -> Result<(u8, Option<String>)> {
     let Some(mut external) = run_external(setup, files)? else {
-        return Ok((0, None));
+        let fails = setup.refuses(&crate::skipped::reported(&setup.root))?;
+        return Ok((if fails { 2 } else { 0 }, None));
     };
     let unread = add_unread(&mut external.outcome.failed, 0)?;
     let outcome = &external.outcome;
@@ -3502,6 +3509,7 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
             .skipped
             .iter()
             .filter(|file| !file.said && !fmt::is_partly_formatted(file))
+            .filter(|file| !crate::skipped::is_left_out_by_project(file))
         {
             let kind = file
                 .reason
@@ -3945,11 +3953,14 @@ fn format_stdin(
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
             Ok(formatted) => formatted,
             Err(error) if error.is::<fmt::LeftAlone>() => {
-                skipped.push(Skipped::new(&rel, error.to_string()));
-                resolver.warn(fmt::left_unformatted(
-                    &path.display().to_string(),
-                    &error.to_string(),
-                ));
+                let file = Skipped::new(&rel, error.to_string());
+                if !crate::skipped::is_left_out_by_project(&file) {
+                    resolver.warn(fmt::left_unformatted(
+                        &path.display().to_string(),
+                        &file.reason,
+                    ));
+                }
+                skipped.push(file);
                 None
             }
             Err(error) => {

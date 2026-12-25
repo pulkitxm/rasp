@@ -79,7 +79,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 fn format_code(path: &Path, text: &str) -> Result<String> {
     if is_ignored(path) {
-        return Err(crate::fmt::LeftAlone::new(crate::skipped::IGNORED).into());
+        return Err(crate::fmt::LeftAlone::new(crate::skipped::IGNORED_BY_SWIFT_FORMAT).into());
     }
     rasp_swift::format::format(text, &format_configuration(path)?)
         .map_err(|error| anyhow!("{error}"))
@@ -198,29 +198,28 @@ fn note_problems(configuration: &Configuration) {
     }
 }
 
+const CONTRADICTION: &str =
+    "it contradicts itself, so `rasp lint --fix` changed no Swift file it applies to";
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed = Fixed::default();
     let results = open(root).and_then(|project| {
-        if project.root_configuration().replaces_contradiction() && !files.is_empty() {
-            fixed.fail(anyhow::Error::new(FileFailure {
-                tool: "swiftlint",
-                path: CONFIG_FILE_NAME.to_owned(),
-                reason: "it contradicts itself, so `rasp lint --fix` changed no Swift file"
-                    .to_owned(),
-            }));
-        }
         for_each(root, &project, files, |file, relative, text, folder| {
             let config = &folder.configuration;
             if !config.replaces_contradiction() {
                 let corrected = corrected(file, relative, text, config).transpose();
                 return Ok(corrected.map_or(Read::Skipped, Read::Done));
             }
-            Ok(if project.root_configuration().replaces_contradiction() {
-                Read::Skipped
-            } else {
-                let reason = format!("its {CONFIG_FILE_NAME} contradicts itself");
-                Read::Done(Err(not_fixed(relative, &reason)))
-            })
+            let at_root = Path::new(CONFIG_FILE_NAME).to_owned();
+            let config = Path::new(relative)
+                .ancestors()
+                .skip(1)
+                .map(|folder| folder.join(CONFIG_FILE_NAME))
+                .find(|config| root.join(config).is_file());
+            Ok(failed_file(
+                crate::engine::relative(root, &root.join(config.unwrap_or(at_root))),
+                CONTRADICTION.to_owned(),
+            ))
         })
     });
     match results {
@@ -232,6 +231,10 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
                 .filter_map(Result::err)
                 .for_each(|error| fixed.fail(error));
             fixed.save(done.into_iter().flatten());
+            let contradictions = results.failures.into_iter();
+            contradictions
+                .filter(|failure| failure.reason == CONTRADICTION)
+                .for_each(|failure| fixed.fail(failure));
         }
         Err(error) => fixed.fail(error),
     }

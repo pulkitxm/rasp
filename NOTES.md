@@ -64,7 +64,10 @@ Choices made where the task left room.
   them stopped there with `0`, also after an error. `i18n translate` still stops,
   so that it asks for no more translations, and so do the other commands.
 - `rasp lint --fix` with only names that lead nowhere fixes nothing. On main a
-  missing `.js` file or a broken link made it fix the whole project.
+  missing `.js` file, a broken link, a name that is not UTF-8 or a name after `--`
+  that starts with a dash made it fix the whole project.
+- `rasp lint` names a file whose name is not UTF-8 in a warning when a linter
+  other than ruff or oxlint would read it, and `--strict` fails. It said nothing.
 - A Swift file that `.swiftlint.yml` or `.swift-format-ignore` leaves out, and a
   Rust file that `ignore` in `rustfmt.toml` leaves out, count as skipped. They do
   not fail a strict run, because the project asked for it.
@@ -77,8 +80,8 @@ Not done, and the same on main:
 - `rasp run` does not start its task and exits `0` when nobody reads its output.
   `rasp schema validate` exits `0` there for a broken config, and `rasp files`
   exits `1`.
-- `rasp lint --help` and `rasp lint --watch` stop with a panic (exit code 101)
-  when nobody reads their output.
+- `rasp lint --help`, `rasp lint --watch` and `rasp lint` with an unknown option
+  stop with a panic (exit code 101) when nobody reads their output.
 - On Windows two runs that remove the same cache folder at once can fail with
   "used by another process" (os error 32), because `src/cache/removal.rs` tries
   again only for other errors. Its test

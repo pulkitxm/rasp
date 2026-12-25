@@ -96,7 +96,13 @@ pub(crate) const IGNORED: &str = "is listed in an ignore file";
 pub(crate) const IGNORED_BY_RUSTFMT: &str = "is left out by `ignore` in the rustfmt config";
 pub(crate) const LEFT_OUT_BY_SWIFTLINT: &str = "left out by .swiftlint.yml";
 
-const BY_DESIGN: [&str; 11] = [
+pub(crate) const IGNORED_BY_SWIFT_FORMAT: &str = "is listed in .swift-format-ignore";
+
+pub(crate) fn is_left_out_by_project(file: &Skipped) -> bool {
+    [IGNORED_BY_RUSTFMT, IGNORED_BY_SWIFT_FORMAT].contains(&file.reason.as_str())
+}
+
+const BY_DESIGN: [&str; 12] = [
     "lock file",
     "minified",
     "generated",
@@ -107,6 +113,7 @@ const BY_DESIGN: [&str; 11] = [
     TURNED_OFF,
     IGNORED,
     IGNORED_BY_RUSTFMT,
+    IGNORED_BY_SWIFT_FORMAT,
     LEFT_OUT_BY_SWIFTLINT,
 ];
 
