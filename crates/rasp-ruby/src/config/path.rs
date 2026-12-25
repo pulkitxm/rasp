@@ -65,13 +65,24 @@ pub(super) fn expand(path: &str, base: &str) -> String {
     format!("{drive}/{}", parts.join("/"))
 }
 
+fn is_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':'] if letter.is_ascii_alphabetic())
+}
+
 pub(super) fn dirname(path: &str) -> &str {
     let trimmed = path.trim_end_matches('/');
     match trimmed.rfind('/') {
         Some(at) => {
             let dir = trimmed[..at].trim_end_matches('/');
-            if dir.is_empty() { "/" } else { dir }
+            if dir.is_empty() {
+                "/"
+            } else if is_drive(dir) {
+                &path[..3]
+            } else {
+                dir
+            }
         }
+        None if is_drive(trimmed) => path.get(..3).unwrap_or(path),
         None if trimmed.is_empty() && !path.is_empty() => "/",
         None => ".",
     }

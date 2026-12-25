@@ -971,3 +971,20 @@ fn a_wrong_department_of_a_plugin_cop_is_a_warning() {
     assert_eq!(config.status("Performance/Detect"), Enabled::False);
     assert!(config.warnings()[0].contains("replace it with Performance/Detect"));
 }
+
+#[test]
+fn the_folders_above_a_path_end_at_its_root() {
+    for (path, folders) in [
+        ("C:/work/app", &["C:/work/app", "C:/work", "C:/"][..]),
+        ("C:/", &["C:/"]),
+        ("/work/app", &["/work/app", "/work", "/"]),
+        ("/work:/C:", &["/work:/C:", "/work:", "/"]),
+        (
+            "//server/share/app",
+            &["//server/share/app", "//server/share", "//server", "/"],
+        ),
+    ] {
+        let found: Vec<&str> = super::path::parents(path).collect();
+        assert_eq!(found, folders, "{path}");
+    }
+}
