@@ -219,8 +219,11 @@ pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
     {
         return None;
     }
-    let dir = crate::cache::ruff_cache(root)?.to_str()?.to_owned();
-    Some(toml::Table::from_iter([("cache-dir".to_owned(), toml::Value::String(dir))]).to_string())
+    let dir = crate::cache::ruff_cache(root);
+    Some(dir.as_deref().and_then(Path::to_str).map_or_else(
+        || NO_CACHE.to_owned(),
+        |dir| toml::Table::from_iter([("cache-dir".to_owned(), dir.into())]).to_string(),
+    ))
 }
 
 pub(crate) fn overrides(
@@ -304,13 +307,15 @@ fn ruff_sections(python: &toml::Table) -> toml::Table {
     table
 }
 
+const NO_CACHE: &str = "no-cache";
+
 fn matches(
     mode: Mode,
     user_args: &[OsString],
     overrides: &[String],
 ) -> Result<clap::ArgMatches, clap::Error> {
     let mut command_line: Vec<OsString> = vec!["rasp".into(), mode.subcommand().into()];
-    for value in overrides {
+    for value in overrides.iter().filter(|value| *value != NO_CACHE) {
         command_line.push("--config".into());
         command_line.push(value.into());
     }
@@ -967,6 +972,8 @@ pub(crate) fn parse(
     let mut args = Args::from_arg_matches(&matches)?;
     if crate::cache::disabled() {
         args.leave_cache();
+    } else if overrides.iter().any(|value| value == NO_CACHE) {
+        args.leave_unnamed_cache();
     }
     let sub = matches
         .subcommand_matches(mode.subcommand())
@@ -1335,6 +1342,10 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::Mutex;
+
+    use ignore::{WalkBuilder, WalkState};
+    use ruff::removed::was_removed;
 
     use super::relayed;
 
@@ -1349,5 +1360,40 @@ mod tests {
         );
         assert!(relayed(0, "", root).is_none());
         assert!(relayed(1, "", root).is_none());
+    }
+
+    #[test]
+    fn only_a_folder_removed_during_the_walk_was_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let folders = ["one", "two"].map(|name| dir.path().join(name));
+        for folder in &folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let errors = Mutex::new(Vec::new());
+        WalkBuilder::new(dir.path())
+            .threads(1)
+            .build_parallel()
+            .run(|| {
+                Box::new(|entry| {
+                    match entry {
+                        Err(err) => errors.lock().unwrap().push(err),
+                        Ok(entry) if entry.depth() == 1 => folders
+                            .iter()
+                            .filter(|folder| *folder != entry.path())
+                            .for_each(|folder| std::fs::remove_dir(folder).unwrap()),
+                        Ok(_) => (),
+                    }
+                    WalkState::Continue
+                })
+            });
+        let errors = errors.into_inner().unwrap();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors.iter().all(was_removed), "{errors:?}");
+        for folder in &folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        assert!(!errors.iter().any(was_removed), "it is there again");
+        let missing = WalkBuilder::new(dir.path().join("missing")).build();
+        assert!(!missing.filter_map(Result::err).any(|err| was_removed(&err)));
     }
 }

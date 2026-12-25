@@ -455,6 +455,11 @@ fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
     }
 }
 
+pub(crate) fn was_removed(path: &Path, error: &std::io::Error) -> bool {
+    let missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    missing(error) && path.symlink_metadata().is_err_and(|error| missing(&error))
+}
+
 pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
     if error.kind() != std::io::ErrorKind::NotFound {
         unread(path, error);
@@ -515,6 +520,64 @@ mod tests {
             ))),
         };
         assert_eq!(reason(&error), "permission denied");
+    }
+
+    fn is_reported(path: &Path) -> bool {
+        [&REPORTED, &UNREAD, &WALK]
+            .into_iter()
+            .any(|ledger| ledger.lock().unwrap().contains_key(path))
+    }
+
+    fn walk_that_removes_what_comes_next(dir: &Path, at_once: bool) -> Vec<ignore::Error> {
+        let folders = ["one", "two"].map(|name| dir.join(name));
+        for folder in &folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let errors = Mutex::new(Vec::new());
+        let visit = |entry: Result<ignore::DirEntry, ignore::Error>| match entry {
+            Err(error) => errors.lock().unwrap().push(error),
+            Ok(entry) if entry.depth() == 1 => folders
+                .iter()
+                .filter(|folder| *folder != entry.path())
+                .for_each(|folder| std::fs::remove_dir(folder).unwrap()),
+            Ok(_) => {}
+        };
+        let mut walk = ignore::WalkBuilder::new(dir);
+        _ = walk.threads(1).sort_by_file_name(Ord::cmp);
+        if at_once {
+            walk.build_parallel().run(|| {
+                Box::new(|entry| {
+                    visit(entry);
+                    ignore::WalkState::Continue
+                })
+            });
+        } else {
+            walk.build().for_each(visit);
+        }
+        errors.into_inner().unwrap()
+    }
+
+    #[test]
+    fn a_folder_removed_during_a_walk_is_passed_over() {
+        for at_once in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let errors = walk_that_removes_what_comes_next(dir.path(), at_once);
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            errors.iter().for_each(walk_error);
+            for folder in ["one", "two"] {
+                assert!(!is_reported(&dir.path().join(folder)), "{errors:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_still_there_was_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = std::io::ErrorKind::NotFound.into();
+        let refused = std::io::ErrorKind::PermissionDenied.into();
+        assert!(!was_removed(dir.path(), &missing));
+        assert!(!was_removed(&dir.path().join("gone"), &refused));
+        assert!(was_removed(&dir.path().join("gone"), &missing));
     }
 
     #[test]

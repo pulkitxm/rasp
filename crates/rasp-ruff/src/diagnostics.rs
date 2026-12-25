@@ -283,15 +283,12 @@ pub(crate) fn lint_path(
                                 crate::undone::save(path, &contents, transformed.as_bytes())?;
                             }
                             flags::FixMode::Diff => {
-                                write!(
-                                    &mut io::stdout().lock(),
-                                    "{}",
-                                    SourceKindDiff::from_text(
-                                        &contents,
-                                        transformed.as_ref(),
-                                        Some(path),
-                                    )
-                                )?;
+                                let diff = SourceKindDiff::from_text(
+                                    &contents,
+                                    transformed.as_ref(),
+                                    Some(path),
+                                );
+                                crate::diffs::keep(path, diff.to_string());
                             }
                             flags::FixMode::Generate => {}
                         }
@@ -397,11 +394,8 @@ pub(crate) fn lint_path(
                             crate::undone::save(path, read, fixed)?;
                         }
                         flags::FixMode::Diff => {
-                            write!(
-                                &mut io::stdout().lock(),
-                                "{}",
-                                source_kind.diff(&transformed, Some(path)).unwrap()
-                            )?;
+                            let diff = source_kind.diff(&transformed, Some(path)).unwrap();
+                            crate::diffs::keep(path, diff.to_string());
                         }
                         flags::FixMode::Generate => {}
                     }

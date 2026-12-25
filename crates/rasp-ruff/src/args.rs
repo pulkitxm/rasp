@@ -124,6 +124,14 @@ impl Args {
             _ => {}
         }
     }
+
+    pub fn leave_unnamed_cache(&mut self) {
+        match &mut self.command {
+            Command::Check(check) => check.no_cache |= check.cache_dir.is_none(),
+            Command::Format(format) => format.no_cache |= format.cache_dir.is_none(),
+            _ => {}
+        }
+    }
 }
 
 #[expect(clippy::large_enum_variant)]

@@ -11,6 +11,7 @@ use ruff_workspace::resolver::{
 
 use crate::args::{Args, Command, ConfigArguments, FormatArguments};
 use crate::reach::Reach;
+use crate::removed::was_removed;
 use crate::{ExitStatus, commands, resolve, resolve_default_files};
 
 pub struct Project {
@@ -100,7 +101,9 @@ impl Project {
     }
 
     pub fn find(&self) -> Result<Found<'_>> {
-        let (paths, resolver) = project_files_in_path(&self.cli.files, &self.root, &self.config)?;
+        let (mut paths, resolver) =
+            project_files_in_path(&self.cli.files, &self.root, &self.config)?;
+        paths.retain(|path| !path.as_ref().is_err_and(was_removed));
         Ok(Found {
             project: self,
             paths,
