@@ -29,6 +29,7 @@ const USE_GRANULARITY_SECS: u32 = 24 * 60 * 60;
 const ROOT_FILE: &str = "root";
 const FRESH_SHARDS: usize = 64;
 const PERSIST_ATTEMPTS: usize = 5;
+const PREPARING_TRIES: usize = 10;
 const PERSIST_PAUSE: Duration = Duration::from_millis(5);
 const DEFAULT_MAX_BYTES: u64 = 1 << 30;
 const CAP_EVERY: Duration = Duration::from_hours(1);
@@ -191,10 +192,15 @@ pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn ruff_cache(root: &Path) -> Option<PathBuf> {
-    project_dir(&ruff_base(root)?, root)
+    let base = ruff_base(root)?;
+    project_dir(&base, root).or_else(|| Some(base.join(repo_key(root))))
 }
 
 fn project_dir(base: &Path, root: &Path) -> Option<PathBuf> {
+    (0..PREPARING_TRIES).find_map(|_| prepared_dir(base, root))
+}
+
+fn prepared_dir(base: &Path, root: &Path) -> Option<PathBuf> {
     let repo = base.join(repo_key(root));
     std::fs::create_dir_all(&repo).ok()?;
     if dir_inside(root).is_some()

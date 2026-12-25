@@ -70,6 +70,7 @@ fn python_is_checked_while_the_cache_is_cleaned() {
         failed
     });
     assert!(failed.is_empty(), "{failed:#?}");
+    assert!(!project.path().join(".ruff_cache").exists());
 }
 
 #[test]
@@ -106,5 +107,21 @@ fn a_cache_that_cannot_be_written_loses_no_finding() {
             complained.contains("Failed to write the cache"),
             "{complained}"
         );
+    }
+}
+
+#[test]
+fn a_cache_that_is_no_folder_puts_nothing_in_the_project() {
+    let project = tempfile::tempdir().unwrap();
+    let cache = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    std::fs::write(project.path().join("bad.py"), "import os\n").unwrap();
+    for args in [["lint", "bad.py"], ["fmt", "bad.py"]] {
+        let output = rasp(project.path(), cache.path(), &args);
+        let said = String::from_utf8_lossy(&output.stdout);
+        let lints = args[0] == "lint";
+        assert_eq!(output.status.code(), Some(i32::from(lints)), "{output:?}");
+        assert_eq!(said.contains("F401"), lints, "{output:?}");
+        assert!(!project.path().join(".ruff_cache").exists(), "{output:?}");
     }
 }
