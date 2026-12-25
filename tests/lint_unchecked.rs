@@ -2571,3 +2571,77 @@ fn denied_rust_lints_that_take_several_passes_are_fixed() {
         assert_eq!(report.code, Some(exit), "{}", report.stderr);
     }
 }
+
+#[test]
+fn a_test_module_with_a_denied_lint_is_not_called_unchecked() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        (
+            "src/lib.rs",
+            "#[cfg(test)]\nmod checks;\n#[cfg(test)]\nmod more;\n#[cfg(windows)]\nmod win;\n",
+        ),
+        (
+            "src/checks.rs",
+            &format!("{EQUAL}#[test]\nfn t() {{\n    assert!(f(1));\n}}\n"),
+        ),
+        ("src/more.rs", ""),
+        ("src/win.rs", ""),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.rules, ["src/checks.rs:2 clippy/eq_op"]);
+    assert!(
+        report
+            .stderr
+            .contains("so clippy did not check it: src/win.rs"),
+        "{}",
+        report.stderr
+    );
+}
+
+#[test]
+fn a_program_that_never_started_is_told_beside_an_error_that_did_not_stop_it() {
+    let checks = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        let _: u8 = \"\";\n    }\n}\n";
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/lib.rs", &format!("{EQUAL}{checks}")),
+        ("src/main.rs", "fn main() {}\n"),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(
+        report.rules,
+        ["src/lib.rs:2 clippy/eq_op", "src/lib.rs:8 rustc/E0308"]
+    );
+    assert!(
+        report.failed[0].starts_with("clippy could not lint Cargo.toml: "),
+        "{:?}",
+        report.failed
+    );
+}
+
+#[test]
+fn a_rust_fix_is_taken_back_when_only_another_crate_was_checked_with_the_file() {
+    let code = "#[must_use]\npub fn z(v: &crate::V) -> bool {\n    v.len() == 0\n}\n";
+    let owner = "macro_rules! mods {\n    ($($m:ident)*) => { $(pub mod $m;)* }\n}\nmods! { x }\npub struct V;\nimpl V {\n    pub fn len(&self) -> usize {\n        0\n    }\n}\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\", \"c\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        (
+            "a/src/lib.rs",
+            "#[path = \"../../b/src/x.rs\"]\npub mod x;\npub type V = Vec<u8>;\n",
+        ),
+        (
+            "b/Cargo.toml",
+            &package("b", "[dependencies]\nc = { path = \"../c\" }\n"),
+        ),
+        ("b/src/lib.rs", owner),
+        ("b/src/x.rs", code),
+        ("c/Cargo.toml", &package("c", "")),
+        ("c/src/lib.rs", GONE),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let kept = std::fs::read_to_string(project.root().join("b/src/x.rs")).unwrap();
+    assert_eq!(kept, code, "{}", report.stderr);
+}

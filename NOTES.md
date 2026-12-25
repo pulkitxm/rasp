@@ -41,6 +41,7 @@ Found on the way and not changed:
 Known limits:
 
 - When clippy did not finish a target, rasp follows `mod`, `#[path]` and `include!` in its files to tell what it holds. A path that a macro builds is not followed.
+- `rasp lint --fix` does not confirm a clippy fix for code that cargo does not build here, such as a program whose feature is off or code for another platform. `cargo clippy --fix` does not either.
 - When a fix lets cargo reach a crate with a compile error of its own, and no fix is in that crate, rasp takes back all fixes of that round, because it cannot tell which one is to blame.
 - A Rust file that rustc opens without compiling it is not named: one that starts with `#![cfg(windows)]`, or one that is only the text of `include_str!`.
 - The JSON report does not hold these warnings; they are on the standard error only.

@@ -535,6 +535,10 @@ impl Target {
         }
     }
 
+    fn is_built_first(&self) -> bool {
+        !self.is(&["bin", "example", "test", "bench"])
+    }
+
     fn is(&self, kinds: &[&str]) -> bool {
         self.kind.iter().any(|kind| kinds.contains(&kind.as_str()))
     }
@@ -1749,12 +1753,28 @@ fn unchecked(
         .packages
         .iter()
         .filter_map(|package| {
-            let all: Vec<&Target> = package.targets.iter().collect();
             let is_shown = |target: &Target| {
-                let own = [target];
-                let is_stopped = run.errors_in(package, &own).any(|error| error.stops);
-                run.errors_in(package, if is_stopped { &own } else { &all })
-                    .any(|error| error.stops && wanted.contains(&error.path))
+                let is_told = |error: &&CrateError| error.stops && wanted.contains(&error.path);
+                if run.errors_in(package, &[target]).any(|error| error.stops) {
+                    return run
+                        .errors_in(package, &[target])
+                        .any(|error| is_told(&error));
+                }
+                let before = package
+                    .targets
+                    .iter()
+                    .filter(|target| target.is_built_first());
+                before.into_iter().any(|before| {
+                    let texts: Vec<&String> = run
+                        .errors_in(package, &[before])
+                        .filter(is_told)
+                        .map(|error| &error.text)
+                        .collect();
+                    let is_in_plain_build = |text: &&String| {
+                        !before.test || texts.iter().filter(|other| *other == text).count() > 1
+                    };
+                    texts.iter().any(is_in_plain_build)
+                })
             };
             let missed: Vec<&Target> = run
                 .unfinished(package)
@@ -1777,6 +1797,7 @@ struct Holders<'a> {
     members: BTreeMap<PathBuf, &'a Package>,
     missed: Vec<(Held<'a>, BTreeSet<PathBuf>)>,
     checked: BTreeSet<PathBuf>,
+    own: BTreeSet<(&'a str, PathBuf)>,
 }
 
 impl<'a> Holders<'a> {
@@ -1789,13 +1810,21 @@ impl<'a> Holders<'a> {
         }
         let mut missed = Vec::new();
         let mut checked = BTreeSet::new();
+        let mut own = BTreeSet::new();
         for package in &workspace.packages {
             for target in &package.targets {
                 let files = || super::rust_modules::may_hold(&target.src_path);
                 if run.finished(package, target) {
-                    let listed = listed.remove(&(package.id.clone(), target.src_path.clone()));
-                    let listed = listed.or_else(|| run.listed(target, &workspace.root));
-                    checked.extend(listed.unwrap_or_else(files));
+                    let built = listed.remove(&(package.id.clone(), target.src_path.clone()));
+                    let refused = run
+                        .is_refused(package, target)
+                        .then(|| run.listed(target, &workspace.root).unwrap_or_else(files));
+                    let read = match (built, refused) {
+                        (None, None) => files(),
+                        (built, refused) => built.into_iter().chain(refused).flatten().collect(),
+                    };
+                    own.extend(read.iter().map(|file| (&*package.id, file.clone())));
+                    checked.extend(read);
                 } else if run.expected(package, target) {
                     missed.push(((package, target), files()));
                 }
@@ -1810,6 +1839,7 @@ impl<'a> Holders<'a> {
                 .collect(),
             missed,
             checked,
+            own,
         }
     }
 
@@ -1828,7 +1858,8 @@ impl<'a> Holders<'a> {
             .filter(|(_, files)| files.contains(&file))
             .map(|(held, _)| *held)
             .collect();
-        if !holders.is_empty() || self.checked.contains(&file) {
+        let is_read = |package: &&Package| self.own.contains(&(&*package.id, file.clone()));
+        if !holders.is_empty() || package.is_none_or(is_read) {
             return holders;
         }
         let package = package.into_iter();
