@@ -26,7 +26,10 @@ struct Scanner<'a> {
 }
 
 pub(super) fn scan(text: &str, grammar: Grammar) -> (Vec<Range<usize>>, bool) {
-    let is_plain = matches!(grammar.dialect, Dialect::Plain | Dialect::Terraform);
+    let is_plain = matches!(
+        grammar.dialect,
+        Dialect::Plain | Dialect::Terraform | Dialect::Just
+    );
     let may_hold = |mark: &str| memchr::memmem::find(text.as_bytes(), mark.as_bytes()).is_some();
     let has_long = || grammar.long.iter().any(|quote| may_hold(quote.open));
     if is_plain && !has_long() && !(grammar.heredocs && may_hold("<<")) {
@@ -66,6 +69,7 @@ fn first_bytes(grammar: &Grammar) -> [bool; 256] {
         | Dialect::Shell
         | Dialect::Terraform
         | Dialect::Nix
+        | Dialect::Just
         | Dialect::PowerShell => b"",
         Dialect::Ruby => b"%?/$_",
         Dialect::Perl => b"/$_abcdefghijklmnopqrstuvwxyz",
@@ -531,7 +535,7 @@ impl Scanner<'_> {
 
     fn long(&mut self, at: usize, quote: Quote) -> usize {
         let mut i = at + quote.open.len();
-        if quote.inside == Inside::Nothing && self.is(Dialect::Plain) {
+        if quote.inside == Inside::Nothing && (self.is(Dialect::Plain) || self.is(Dialect::Just)) {
             let end = self
                 .find(i, quote.close)
                 .map(|found| found + quote.close.len());
@@ -722,7 +726,7 @@ impl Scanner<'_> {
         }
         let trims: &'static [char] = match self.bytes.get(i) {
             Some(b'-') if self.is(Dialect::Shell) => &['\t'],
-            _ if self.is(Dialect::Terraform) => &[' ', '\t'],
+            _ if self.is(Dialect::Terraform) || self.is(Dialect::Just) => &[' ', '\t'],
             Some(b'-' | b'~') => &[' ', '\t'],
             _ if php => &[' ', '\t'],
             _ => &[],

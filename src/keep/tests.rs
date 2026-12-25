@@ -166,6 +166,12 @@ fn only_the_same_name_closes_an_element() {
 }
 
 const VALUES: &[(&str, &str)] = &[
+    ("csp.conf", "rewrite ^/it's$ /x;\nset $a \"b  \n  c\";\n"),
+    ("nginx.conf", "server{\n  set $a \"b  \n  c\";\n}\n"),
+    (
+        "justfile",
+        "a:\n    [ $# = 0 ]\n    cat <<EOF\n    Don't  \n    EOF\n",
+    ),
     ("justfile", "a := '''\n  b  \n'''\n"),
     ("sub/Justfile", "a := \"\n  b  \n\"\n"),
     (
@@ -389,6 +395,14 @@ fn harmless() -> Vec<(&'static str, String)> {
         ("justfile", "# don't\na:\n    echo  \n".to_owned()),
         ("nginx.conf", "# don't\nserver {  \n}\n".to_owned()),
         ("app.conf", "motd = don't\nb = 1  \n".to_owned()),
+        (
+            "application.conf",
+            "server {\n  // Don't raise\n  port = 1  \n}\n".to_owned(),
+        ),
+        (
+            "lua.conf",
+            "server {\n  -- don't cache\n  a b;  \n}\n".to_owned(),
+        ),
         (
             "a.kt",
             "val a = \"\"\"${\"{\"}\n\"\"\"\nval b = 1  \n".to_owned(),

@@ -701,6 +701,10 @@ fn grants(text: &str) -> bool {
         "terms and conditions",
         "redistribution and use",
         "without warrant",
+        "without any warrant",
+        "you can redistribute",
+        "licensed under",
+        "subject to the terms",
     ];
     words.iter().any(|words| holds(&text, words))
 }

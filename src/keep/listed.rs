@@ -86,12 +86,18 @@ pub(crate) struct Walked {
     pub(crate) is_whole: bool,
 }
 
+#[derive(Debug, Default)]
+struct Names {
+    here: HashSet<String>,
+    elsewhere: HashSet<String>,
+}
+
 #[derive(Debug)]
 struct List {
     path: PathBuf,
     dir: PathBuf,
-    names: HashSet<String>,
-    elsewhere: HashSet<String>,
+    names: Names,
+    nearby: Names,
     digests: OnceLock<HashMap<usize, HashSet<String>>>,
 }
 
@@ -194,8 +200,12 @@ pub(super) fn forget() {
 
 impl List {
     fn has(&self, file: &Path) -> bool {
-        if self.elsewhere.contains(&slashed(file)) {
-            return true;
+        self.names(&self.names, file, false) || self.names(&self.nearby, file, true)
+    }
+
+    fn names(&self, names: &Names, file: &Path, is_guess: bool) -> bool {
+        if names.elsewhere.contains(&slashed(file)) {
+            return !is_guess || self.may_describe(file);
         }
         let anchors = self.dir.ancestors().take(DEPTH_WITHOUT_GIT);
         anchors.enumerate().any(|(above, anchor)| {
@@ -203,9 +213,9 @@ impl List {
                 return false;
             };
             let nearer = || self.dir.ancestors().take(above);
-            self.names.contains(&slashed(rel))
+            names.here.contains(&slashed(rel))
                 && !nearer().any(|dir| dir.join(rel).exists())
-                && (above == 0 || self.may_describe(file))
+                && (above == 0 && !is_guess || self.may_describe(file))
         })
     }
 
@@ -237,9 +247,11 @@ impl List {
         let anchors = self.dir.ancestors().take(DEPTH_WITHOUT_GIT);
         let below = anchors.flat_map(|anchor| {
             let anchor = slashed(anchor).trim_end_matches('/').to_owned();
-            self.names.iter().map(move |name| hash_of(&anchor, name))
+            let here = self.names.here.iter().chain(&self.nearby.here);
+            here.map(move |name| hash_of(&anchor, name))
         });
-        let elsewhere = self.elsewhere.iter();
+        let elsewhere = self.names.elsewhere.iter();
+        let elsewhere = elsewhere.chain(&self.nearby.elsewhere);
         let elsewhere = elsewhere.map(|name| twox_hash::XxHash3_64::oneshot(name.as_bytes()));
         below.chain(elsewhere).map(move |hash| (hash, at))
     }
@@ -322,13 +334,6 @@ impl Folder {
 
 static VARIABLE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?m)^([A-Za-z_]\w*)=["']?([^"'\s()$`]+)["']?[ \t]*$"#).ok());
-
-static NAME_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r#"(?im)^[ \t]*(?:-[ \t]+)?["'<]?(?:name|path|file|file_?name)["']?[ \t]*[:=>][ \t]*["']?([^"'<>\r\n]*[^"'<>\s])"#,
-    )
-    .ok()
-});
 
 static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
@@ -696,6 +701,32 @@ fn sources_of(text: &str) -> String {
     sources
 }
 
+const fn parts_names(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '"' | '\'' | '(' | ')' | ',' | '=' | '*' | ':' | ';' | '|' | '`'
+        )
+}
+
+fn names_nearby(text: &str) -> HashSet<String> {
+    if json_in(text).is_some() {
+        return HashSet::new();
+    }
+    let parts = |c: char| parts_names(c) || matches!(c, '<' | '>' | '[' | ']' | '{' | '}');
+    let is_structured = |line: &&str| line.contains(['<', '[', '{']) || !holds_digest(line);
+    let lines = text.lines().map(str::trim);
+    let lines = lines.filter(is_structured);
+    let names = lines.flat_map(|line| {
+        let value = line.split_once([':', '=']).map(|(_, value)| value.trim());
+        let quoted = line
+            .split(['"', '\'', '<', '>'])
+            .filter(|name| name.contains(' '));
+        line.split(parts).chain(value).chain(quoted)
+    });
+    names.map(str::to_owned).collect()
+}
+
 fn names_in(name: &str, text: &str) -> Option<HashSet<String>> {
     let digest = DIGEST.as_ref()?;
     let mut found = HashSet::new();
@@ -710,15 +741,8 @@ fn names_in(name: &str, text: &str) -> Option<HashSet<String>> {
     } else {
         text.lines().filter(|line| digest.is_match(line)).collect()
     };
-    let breaks = |c: char| {
-        c.is_whitespace()
-            || matches!(
-                c,
-                '"' | '\'' | '(' | ')' | ',' | '=' | '*' | ':' | ';' | '|' | '`'
-            )
-    };
     for line in lines {
-        found.extend(line.split(breaks).map(str::to_owned));
+        found.extend(line.split(parts_names).map(str::to_owned));
         let field = line.split([',', ';']).next().unwrap_or(line);
         if field.len() < line.len() {
             _ = found.insert(field.trim_matches('"').to_owned());
@@ -727,10 +751,6 @@ fn names_in(name: &str, text: &str) -> Option<HashSet<String>> {
             let name = name.split(' ').next().unwrap_or(name);
             _ = found.insert(format!("files/{name}"));
         }
-    }
-    if let Some(keys) = NAME_LINE.as_ref() {
-        let names = keys.captures_iter(text).filter_map(|line| line.get(1));
-        found.extend(names.map(|name| name.as_str().to_owned()));
     }
     for name in text.lines().filter_map(named_on) {
         _ = found.insert(name.replace('\\', "/"));
@@ -763,28 +783,46 @@ fn list(dir: &Path, name: &Path) -> Option<List> {
     if is_rooted_here && !is_an_entry(&text) {
         return None;
     }
-    let found = found.iter().map(|name| {
-        let name = name.trim_start_matches("./");
-        name.strip_prefix('/')
-            .filter(|_| is_rooted_here)
-            .unwrap_or(name)
-    });
-    let is_only_a_digest = |name: &str| name.len() >= 32 && is_hex(name);
     let dir = plain(dir)?;
-    let (elsewhere, names): (HashSet<String>, HashSet<String>) = found
-        .filter(|name| !name.is_empty() && !is_only_a_digest(name))
-        .map(str::to_owned)
-        .partition(|name| Path::new(name).has_root() || name.split('/').any(|part| part == ".."));
-    let mut elsewhere: HashSet<String> =
-        elsewhere.iter().map(|name| from_list(&dir, name)).collect();
-    elsewhere.extend(through_links(&dir, &names));
-    (!names.is_empty() || !elsewhere.is_empty()).then_some(List {
+    let mut names = Names::of(&dir, &found, is_rooted_here);
+    names.elsewhere.extend(through_links(&dir, &names.here));
+    let nearby = if has_extension(file_name, SFV) {
+        Names::default()
+    } else {
+        Names::of(&dir, &names_nearby(&text), is_rooted_here)
+    };
+    let is_empty = names.is_empty() && nearby.is_empty();
+    (!is_empty).then_some(List {
         path,
         dir,
         names,
-        elsewhere,
+        nearby,
         digests: OnceLock::new(),
     })
+}
+
+impl Names {
+    fn of(dir: &Path, found: &HashSet<String>, is_rooted_here: bool) -> Self {
+        let found = found.iter().map(|name| {
+            let name = name.trim_start_matches("./");
+            name.strip_prefix('/')
+                .filter(|_| is_rooted_here)
+                .unwrap_or(name)
+        });
+        let is_only_a_digest = |name: &str| name.len() >= 32 && is_hex(name);
+        let (elsewhere, here): (HashSet<String>, HashSet<String>) = found
+            .filter(|name| !name.is_empty() && !is_only_a_digest(name))
+            .map(str::to_owned)
+            .partition(|name| {
+                Path::new(name).has_root() || name.split('/').any(|part| part == "..")
+            });
+        let elsewhere = elsewhere.iter().map(|name| from_list(dir, name)).collect();
+        Self { here, elsewhere }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.here.is_empty() && self.elsewhere.is_empty()
+    }
 }
 
 fn through_links(dir: &Path, names: &HashSet<String>) -> Vec<String> {
@@ -1071,9 +1109,5 @@ mod tests;
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {
-    LIST_NAME.is_some()
-        && NAME_LINE.is_some()
-        && VARIABLE.is_some()
-        && DIGEST.is_some()
-        && SOURCES.is_some()
+    LIST_NAME.is_some() && VARIABLE.is_some() && DIGEST.is_some() && SOURCES.is_some()
 }

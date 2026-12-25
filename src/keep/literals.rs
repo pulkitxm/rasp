@@ -75,6 +75,7 @@ pub(super) enum Dialect {
     Racket,
     Terraform,
     Groovy,
+    Just,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -160,12 +161,6 @@ const PERL: Grammar = Grammar {
     ],
     dialect: Dialect::Perl,
     ..RUBY
-};
-const NGINX: Grammar = Grammar {
-    long: &[quote("\""), quote("'")],
-    short: b"",
-    spaced_hash: true,
-    ..PYTHON
 };
 const LISP: Grammar = Grammar {
     line_comments: &[";"],
@@ -320,6 +315,9 @@ fn other(ext: &str) -> Option<Grammar> {
                 ]
             },
             short: b"",
+            spaced_hash: true,
+            heredocs: true,
+            dialect: Dialect::Just,
             ..PYTHON
         },
         "coffee" | "gd" => SCRIPTED,
@@ -731,10 +729,56 @@ fn between_ticks(text: &str) -> Option<Range<usize>> {
 }
 
 fn is_of_nginx(text: &str) -> bool {
-    const DIRECTIVES: &[&str] = &["log_format", "add_header", "location", "server", "return"];
-    text.lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .any(|first| DIRECTIVES.contains(&first))
+    const DIRECTIVES: &[&str] = &[
+        "add_header",
+        "geo",
+        "http",
+        "if",
+        "location",
+        "log_format",
+        "map",
+        "proxy_set_header",
+        "return",
+        "rewrite",
+        "server",
+        "set",
+        "sub_filter",
+        "upstream",
+    ];
+    let lines = || text.lines().map(str::trim_end);
+    lines().any(|line| line.ends_with(';'))
+        && lines()
+            .filter_map(|line| line.split([' ', '\t', '{']).find(|word| !word.is_empty()))
+            .any(|first| DIRECTIVES.contains(&first))
+}
+
+fn nginx_values(text: &str) -> (Vec<Range<usize>>, bool) {
+    let mut found = Vec::new();
+    let mut at_start = true;
+    let mut bytes = text.bytes().enumerate();
+    while let Some((start, byte)) = bytes.next() {
+        match byte {
+            b'\\' => _ = bytes.next(),
+            b'#' if at_start => _ = bytes.find(|(_, byte)| *byte == b'\n'),
+            b'"' | b'\'' if at_start => {
+                let end = loop {
+                    match bytes.next() {
+                        Some((_, b'\\')) => _ = bytes.next(),
+                        Some((end, close)) if close == byte => break end,
+                        Some(_) => {}
+                        None => return (found, true),
+                    }
+                };
+                let value = text.get(start..end).unwrap_or("");
+                if value.contains(['\n', '\r']) {
+                    found.push(start..end + 1);
+                }
+            }
+            _ => {}
+        }
+        at_start = byte.is_ascii_whitespace() || matches!(byte, b'#' | b';' | b'{' | b'}' | b'(');
+    }
+    (found, false)
 }
 
 fn is_word(c: char) -> bool {
@@ -799,7 +843,7 @@ impl Literals {
             ranges.extend(halted);
         }
         if ext == "conf" && is_of_nginx(text) {
-            (ranges, lost) = scan(text, NGINX);
+            (ranges, lost) = nginx_values(text);
         }
         let has_markup = matches!(
             lang,

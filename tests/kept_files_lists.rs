@@ -434,6 +434,26 @@ fn a_list_with_one_entry_over_several_lines_names_its_files() {
             format!("<file>\n  <path>a.json</path>\n  <sha256>{hex}</sha256>\n</file>\n"),
         ),
         (
+            "checksums.yml",
+            format!("a.json: # main\n  sha256: {hex}\n"),
+        ),
+        (
+            "checksums.yml",
+            format!("- filepath: a.json # main\n  sha256: {hex}\n"),
+        ),
+        (
+            "checksums.toml",
+            format!("[\"a.json\"]\nsha256 = \"{hex}\"\n"),
+        ),
+        (
+            "checksums.xml",
+            format!("<file name=\"a.json\">\n  <sha256>{hex}</sha256>\n</file>\n"),
+        ),
+        (
+            "checksums.xml",
+            format!("<a><path>a.json</path><sha256>{hex}</sha256></a>\n"),
+        ),
+        (
             "checksums.txt",
             format!("File: a.json\nSize: 1\nSHA256: {hex}\n"),
         ),
@@ -487,4 +507,16 @@ fn python_that_an_ignore_file_of_prettier_names_is_not_called_skipped() {
     assert!(!said(&output).contains("ignore file"), "{}", said(&output));
     let now = std::fs::read_to_string(dir.path().join("src/b.py")).unwrap();
     assert_eq!(now, "x = 1\n");
+}
+
+#[test]
+fn a_name_near_the_digest_of_another_file_does_not_protect_a_file() {
+    let hex = digest::<sha2::Sha256>("another\n");
+    let list = format!("config:\n  path: a.json\ntools:\n  - name: jq\n    sha256: {hex}\n");
+    let dir = repository(&[
+        ("a.json", TEXT.as_bytes()),
+        ("tool-checksums.yml", list.as_bytes()),
+    ]);
+    let output = rasp(dir.path(), &["fmt", "a.json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
