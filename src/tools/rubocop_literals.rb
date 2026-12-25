@@ -103,6 +103,20 @@ module Dedent
       without_code ? heredocs.map { |parts| masked(parts) } : heredocs
     end
 
+    def misread?(ast)
+      heredocs = ast ? ast.each_node(:str, :dstr, :xstr).select(&:heredoc?) : []
+      heredocs.any? do |node|
+        mark = node.source[/\A<<[~-]?(["'`]?)(.*)\1\z/m, 2].strip
+        raw = inner_lines(node) { |text| raw?(text) }
+        node.each_child_node(:begin).any? { |part| raw.include?(part.first_line) } ||
+          (code_lines(node) + inner_lines(node)).any? { |line| node.source_range.source_buffer.source_line(line).strip == mark }
+      end
+    end
+
+    def lost?(before, after)
+      (before - after).any? { |parts| parts.first != [] }
+    end
+
     def counts_blank_lines?(node)
       lines = text_lines(node)
       texts = lines.reject { |line| blank?(line) }
@@ -120,6 +134,12 @@ module Dedent
 
     def kept(node)
       lines = text_lines(node)
+      parts = indentation(node, lines)
+      parts += [lines.map(&:lstrip)] if raw?(node)
+      node.source.match?(/\s/) ? [node.source, *parts] : parts
+    end
+
+    def indentation(node, lines)
       whole = lines.map { |line| rest(line, 0) }
       return [whole, last_line(node)[/\A[ \t]*/]] if node.source.match?(/\A<<[^~-]/)
       return [whole, ''] if node.source.start_with?('<<-')
@@ -149,11 +169,22 @@ module Dedent
       line.match?(/\A[ \t]*\z/)
     end
 
-    def text_lines(node)
-      code = node.each_descendant(:begin).flat_map { |part| ((part.first_line + 1)..part.last_line).to_a }
+    def code_lines(node)
+      node.each_descendant(:begin).flat_map { |part| ((part.first_line + 1)..part.last_line).to_a }
+    end
+
+    def raw?(node)
+      node.source.match?(/\A<<[~-]?'/)
+    end
+
+    def inner_lines(node, &wanted)
       inner = node.each_descendant(:str, :dstr, :xstr).select(&:heredoc?)
-      code += inner.flat_map { |text| (text.loc.heredoc_body.line..text.loc.heredoc_end.line).to_a }
-      lines = (node.loc.heredoc_body.line...node.loc.heredoc_end.line).to_a - code
+      inner = inner.select(&wanted) if wanted
+      inner.flat_map { |text| (text.loc.heredoc_body.line..text.loc.heredoc_end.line).to_a }
+    end
+
+    def text_lines(node)
+      lines = (node.loc.heredoc_body.line...node.loc.heredoc_end.line).to_a - code_lines(node) - inner_lines(node)
       lines.map { |line| node.source_range.source_buffer.source_line(line) }
     end
 
@@ -446,12 +477,15 @@ module SyntaxErrors
   UNREADABLE = 'unreadable: '.freeze
   CRASHED = 'crashed: '.freeze
   LOOPED = 'looped: '.freeze
+  NESTED = 'a heredoc inside another one'.freeze
 
   class << self
     attr_accessor :first
 
     def note(source)
-      return if first || source.valid_syntax?
+      return if first
+      return note_text(NESTED) if Dedent.misread?(source.ast)
+      return if source.valid_syntax?
 
       error = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
       place = error&.location
@@ -480,6 +514,11 @@ module SyntaxErrors
     end
 
     private
+
+    def note_text(reason)
+      self.first = "#{UNREADABLE}#{reason}"
+      warn "#{MARK}#{first}"
+    end
 
     def version_of(source)
       older, newer = RuboCop::TargetRuby.supported_versions.partition do |version|
@@ -515,6 +554,8 @@ end
 
 module KeepValidSyntax
   def collate_corrections(report, **options)
+    return RuboCop::Cop::Corrector.new(report.processed_source) if Dedent.misread?(report.processed_source.ast)
+
     @corrections_on_their_own = false
     corrector = super
     return corrector unless breaks?(report.processed_source, corrector)
@@ -552,7 +593,7 @@ module KeepValidSyntax
     return Shape.whole(corrected) != Shape.whole(source) if @options[:fix_layout]
 
     before, after = [source, corrected].map { |code| Dedent.told(code.ast, without_code: true) }
-    before.size == after.size && before != after
+    before.size == after.size ? before != after : Dedent.lost?(before, after)
   end
 
   def kept_data(source)

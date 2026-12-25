@@ -209,7 +209,11 @@ impl Key {
         }
         self.files(read);
         let is_read = |path: &PathBuf| ["rb", "yml", "yaml"].iter().any(|ext| is(path, ext));
-        self.files(beside.into_iter().filter(is_read));
+        self.files(
+            beside
+                .into_iter()
+                .filter(|path| finds_others || is_read(path)),
+        );
         Some(())
     }
 

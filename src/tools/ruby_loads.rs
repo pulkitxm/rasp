@@ -17,13 +17,14 @@ const FINDERS: [&str; 8] = [
     "$LOAD_PATH",
     "$:",
 ];
-const READERS: [&str; 12] = [
+const READERS: [&str; 13] = [
     "`",
     "%x",
     "Bundler.",
     "CSV.",
     "ENV",
     "FileList",
+    "FileTest",
     "Find.",
     "IO.",
     "IO::",
@@ -72,7 +73,8 @@ fn literal(after: &str) -> Option<&str> {
 pub(super) fn of(code: &str) -> Loads {
     let mut is_certain = true;
     let found = code.lines().map(|line| {
-        if line.trim_start().starts_with('#') {
+        let start = line.trim_start();
+        if start.starts_with('#') && !start.starts_with("#{") {
             return Loads::Named;
         }
         let (seen, is_whole) = without_text(line);
@@ -119,7 +121,11 @@ fn reads_a_file(code: &str) -> bool {
             })
         })
     });
-    asks_file || READERS.iter().any(|reader| code.contains(reader))
+    let goes_on = ["File", "FileTest", "IO", "Dir"].iter().any(|name| {
+        let before = code.trim_end().strip_suffix(name);
+        before.is_some_and(|before| !before.ends_with(is_word))
+    });
+    asks_file || goes_on || READERS.iter().any(|reader| code.contains(reader))
 }
 
 fn of_line(line: &str) -> Loads {
@@ -231,7 +237,13 @@ fn without_text(line: &str) -> (String, bool) {
             continue;
         }
         match letter {
-            '#' if before.is_whitespace() => break,
+            '#' if before.is_whitespace() && letters.peek() != Some(&'{') => break,
+            '?' if !is_word(before) && !matches!(before, ')' | ']') => {
+                code.push(letter);
+                if let Some(quote) = letters.next_if(|next| matches!(next, '\'' | '"')) {
+                    blank(&mut code, quote);
+                }
+            }
             '%' => {
                 code.push(letter);
                 if let Some(kind) = letters.next_if(|next| "wWiIqQ".contains(*next)) {
@@ -307,6 +319,7 @@ mod tests {
             "%w[a b].each { |name| require_relative name }\n",
             "require_relative \"cop/#{name}\"\n",
             "require_relative './' + 'beside'\n",
+            "require __dir__ + '/one'\n",
             "$LOAD_PATH.unshift(__dir__)\nrequire 'one'\n",
             "require_relative '../x'\nrequire File.join(__dir__, 'y')\n",
             "'open require é",
@@ -348,6 +361,12 @@ mod tests {
             "ON = File.file?('flag')\n",
             "ON = File.size('flag') > 1\n",
             "ON = ENV['ON']\n",
+            "WORDS = <<~X\n  in #{File.read('words.txt')}\n#{File.read('words.txt')}\nX\n",
+            "#{File.read('words.txt')}\n",
+            "WORDS = File\n  .read('words.txt')\n",
+            "WORDS = [?\", File.read('words.txt'), ?\"]\n",
+            "ON = FileTest.exist?('words/on.txt')\n",
+            "RuboCop::ConfigLoader.load_yaml_configuration('config/default.yml')\n",
             "ON = ENV.fetch('ON', nil)\n",
             "system('true')\n",
         ] {

@@ -1514,21 +1514,32 @@ fn an_edit_to_a_file_that_a_cop_reads_ends_the_cached_result() {
         "[/[\"']/, File.read('words.txt')].last",
         "File.new('words.txt').read",
         "File.read(File.join(__dir__, 'words.txt'))",
+        "JSON.load_file(File.join(__dir__, 'words.txt'))",
+        "Dir.children(File.join(__dir__, 'words')).join",
+        "<<~X\n  in #{File.read('words.txt')}\nX\n",
     ] {
         let cop = format!(
-            "module RuboCop\n  module Cop\n    module Layout\n      class Mine < Base\n        extend AutoCorrector\n        MSG = 'no'.freeze\n        WORDS = {words}\n        def on_new_investigation\n          comment = processed_source.comments.first\n          comment && WORDS.include?('on') && add_offense(comment) {{ |corrector| corrector.remove(comment) }}\n        end\n      end\n    end\n  end\nend\n"
+            "require 'json'\nmodule RuboCop\n  module Cop\n    module Layout\n      class Mine < Base\n        extend AutoCorrector\n        MSG = 'no'.freeze\n        WORDS = {words}\n        def on_new_investigation\n          comment = processed_source.comments.first\n          comment && WORDS.include?('on') && add_offense(comment) {{ |corrector| corrector.remove(comment) }}\n        end\n      end\n    end\n  end\nend\n"
         );
-        let config = format!("require: ./own.rb\n{QUIET}");
+        let config = format!("require: ./lib/own.rb\n{QUIET}");
         let Some(cached) = Cached::new(&[
             (".rubocop.yml", &config),
-            ("own.rb", &cop),
-            ("words.txt", "off"),
+            ("lib/own.rb", &cop),
+            ("words.txt", "[\"off\"]"),
+            ("lib/words.txt", "[\"off\"]"),
+            ("lib/words/a.txt", ""),
             ("a.rb", "puts 1 # x\n"),
         ]) else {
             return;
         };
         cached.check("a.rb", 0);
-        write(&cached.project.root.join("words.txt"), "on");
+        for (file, text) in [
+            ("words.txt", "[\"on\"]"),
+            ("lib/words.txt", "[\"on\"]"),
+            ("lib/words/on.txt", ""),
+        ] {
+            write(&cached.project.root.join(file), text);
+        }
         cached.check("a.rb", 1);
     }
 }

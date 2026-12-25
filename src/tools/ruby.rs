@@ -428,7 +428,7 @@ fn syntax_error(error: &str) -> anyhow::Error {
     }
     if let Some(reason) = error.strip_prefix("unreadable: ") {
         return crate::fmt::LeftAlone::new(format!(
-            "holds characters that RuboCop cannot read ({reason})"
+            "holds text that RuboCop cannot read ({reason})"
         ))
         .into();
     }

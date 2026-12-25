@@ -562,3 +562,33 @@ fn cops_that_undo_each_other_are_named_and_the_file_is_left_alone() {
         assert_eq!(project.read("a.rb"), text);
     }
 }
+
+#[test]
+fn a_heredoc_that_rubocop_ends_too_early_is_named_and_left_alone() {
+    let sources = [
+        "puts <<SQL\nselect #{<<SQL} from t\n  a,\n  b\nSQL\n  where x\nSQL\n",
+        "p <<A\n#{<<A}\n  A\nA\n  A\nA\n   p  1\n",
+        "puts(<<A )\nin #{<<A} after\n  A\nx y z)\nA\n  b\nA\n",
+        "puts <<-A\n  in #{<<' A'}\n x\n A\n  b\n   A\n   p  1\n",
+        "p <<A\n#{<<B}\nA\nB\n   x\nA\n   p  1\n",
+        "p <<~A\n\tin #{<<~'B'  }\n \t#{1+1} q\nB\n    a\nA\n",
+    ];
+    for source in sources {
+        let config =
+            "AllCops:\n  NewCops: enable\n  SuggestExtensions: false\n  TargetRubyVersion: 2.7\n";
+        let Some(project) = Project::new(&[(".rubocop.yml", config), ("a.rb", source)]) else {
+            return;
+        };
+        let output = project.fmt(&["."]);
+        let shown = told(&output);
+        assert!(
+            shown.contains(
+                "a.rb holds text that RuboCop cannot read (a heredoc inside another one)"
+            ),
+            "{shown}"
+        );
+        assert_eq!(project.read("a.rb"), source);
+        drop(project.rasp(&["lint", "--fix", "."]));
+        assert_eq!(project.read("a.rb"), source);
+    }
+}
