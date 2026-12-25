@@ -1,4 +1,6 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -6,8 +8,10 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use tempfile::TempDir;
 
 use super::graph::Node;
+use crate::cache::removal;
 use crate::diagnostic::Diagnostic;
 use crate::output::hex;
 
@@ -28,6 +32,7 @@ pub(crate) struct Record {
     pub(crate) outputs: Vec<String>,
     #[serde(default)]
     pub(crate) skipped: bool,
+    pub(crate) folder: Option<String>,
 }
 
 #[derive(Debug)]
@@ -229,8 +234,23 @@ impl Cache {
         self.dir.join("outputs").join(key)
     }
 
+    fn remove_replaced(&self, record: &Record, replaced: Option<&str>) {
+        let Ok(entries) = std::fs::read_dir(self.outputs_dir(&record.key)) else {
+            return;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let (name, path) = (entry.file_name(), entry.path());
+            let used = record.folder.as_deref().is_some_and(|used| name == used);
+            let old = replaced.is_some_and(|replaced| name == replaced)
+                || crate::cache::older_than(&path, crate::cache::KEEP_UNFINISHED);
+            if old && !used {
+                drop(std::fs::remove_dir_all(path));
+            }
+        }
+    }
+
     pub(crate) fn load(&self, key: &str) -> Option<Record> {
-        let text = std::fs::read_to_string(self.record_path(key)).ok()?;
+        let text = crate::cache::read_shared(&self.record_path(key)).ok()?;
         serde_json::from_str(&text).ok()
     }
 
@@ -244,36 +264,67 @@ impl Cache {
         Ok(())
     }
 
-    pub(crate) fn store(&self, node: &Node, record: &mut Record) -> Result<()> {
-        self.prepare()?;
-        if !node.spec.outputs.is_empty() {
-            let produced = Patterns::new(&node.spec.outputs)?;
-            let target = self.outputs_dir(&record.key);
-            if target.exists() {
-                std::fs::remove_dir_all(&target)?;
-            }
-            for (relative, path) in walk(&node.dir, false) {
-                if !produced.matches(&relative) {
-                    continue;
-                }
-                let destination = target.join(&relative);
-                if let Some(parent) = destination.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                _ = std::fs::copy(&path, &destination)
-                    .with_context(|| format!("cannot cache output {}", path.display()))?;
-                record.outputs.push(relative);
-            }
+    fn copy_outputs(&self, node: &Node, record: &mut Record) -> Result<Option<TempDir>> {
+        if node.spec.outputs.is_empty() {
+            return Ok(None);
         }
+        let produced = Patterns::new(&node.spec.outputs)?;
+        let all = self.outputs_dir(&record.key);
+        std::fs::create_dir_all(&all)?;
+        let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;
+        let cache = dunce::canonicalize(&self.dir)?;
+        for (relative, path) in walk(&dunce::canonicalize(&node.dir)?, false) {
+            if !produced.matches(&relative) || path.starts_with(&cache) {
+                continue;
+            }
+            let destination = target.path().join(&relative);
+            if let Some(parent) = destination.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            _ = std::fs::copy(&path, &destination)
+                .with_context(|| format!("cannot cache output {}", path.display()))?;
+            record.outputs.push(relative);
+        }
+        let name = target.path().file_name().map(OsStr::to_string_lossy);
+        record.folder = name.map(Cow::into_owned);
+        Ok(Some(target))
+    }
+
+    pub(crate) fn store(&self, node: &Node, record: &mut Record) -> Result<()> {
+        let replaced = self.load(&record.key).and_then(|replaced| replaced.folder);
+        let stored = self.store_new(node, record, replaced.as_deref());
+        let changed = stored.as_ref().map_or_else(
+            |_| std::fs::remove_file(self.record_path(&record.key)).is_ok(),
+            |changed| *changed,
+        );
+        if changed {
+            self.remove_replaced(record, replaced.as_deref());
+        }
+        stored.map(drop)
+    }
+
+    fn store_new(&self, node: &Node, record: &mut Record, replaced: Option<&str>) -> Result<bool> {
+        self.prepare()?;
+        let folder = self.copy_outputs(node, record)?;
         let path = self.record_path(&record.key);
-        let staging = path.with_extension("json.tmp");
-        std::fs::write(&staging, serde_json::to_vec(record)?)?;
-        std::fs::rename(&staging, &path)?;
-        Ok(())
+        let dir = self.dir.join("runs");
+        let changed = crate::cache::write_shared(&dir, &path, &serde_json::to_vec(record)?)?;
+        if changed {
+            drop(folder.map(TempDir::keep));
+        } else if folder.is_some() {
+            let kept = self.load(&record.key).and_then(|kept| kept.folder);
+            anyhow::ensure!(
+                kept.as_deref() != replaced,
+                "cannot replace {}",
+                path.display()
+            );
+        }
+        Ok(changed)
     }
 
     pub(crate) fn restore(&self, node: &Node, record: &Record) -> Result<usize> {
         let source = self.outputs_dir(&record.key);
+        let source = source.join(record.folder.as_deref().unwrap_or_default());
         let mut restored = 0;
         for relative in &record.outputs {
             let cached = source.join(relative);
@@ -300,19 +351,25 @@ impl Cache {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(false);
         };
+        let paths = entries
+            .map(|entry| Ok(entry?.path()))
+            .collect::<Result<Vec<_>>>()?;
+        let kept = [
+            crate::cache::RESULTS,
+            crate::cache::CARGO_TARGET,
+            crate::cache::RUFF_CACHE,
+        ];
         let mut removed = false;
-        for entry in entries {
-            let path = entry?.path();
-            if path
-                .file_name()
-                .is_some_and(|name| name == "results" || name == crate::cache::CARGO_TARGET)
+        for path in paths {
+            if (removal::is_aside(&path) && path.is_dir())
+                || kept.iter().any(|kept| path.ends_with(kept))
             {
                 continue;
             }
             if path.is_dir() {
-                std::fs::remove_dir_all(&path)
+                removal::folder(&path, removal::PATIENTLY)
             } else {
-                std::fs::remove_file(&path)
+                removal::file(&path)
             }
             .with_context(|| format!("cannot remove {}", path.display()))?;
             removed = true;

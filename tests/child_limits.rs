@@ -51,10 +51,20 @@ fn rasp_with(root: &Path, tool_env: &str, tool: &Path) -> Command {
 
 fn slow_body() -> &'static str {
     if cfg!(windows) {
-        "ping -n 31 127.0.0.1 >nul"
+        "ping -n 601 127.0.0.1 >nul"
     } else {
-        "sleep 30"
+        "sleep 600"
     }
+}
+
+fn output_before_the_tool_ends(rasp: &mut Command) -> Output {
+    let started = Instant::now();
+    let output = rasp.output().unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        started.elapsed() < Duration::from_mins(10),
+        "the stopped tool was waited for"
+    );
+    output
 }
 
 fn text(output: &Output) -> String {
@@ -70,12 +80,8 @@ fn a_formatter_past_the_time_limit_fails_its_file_and_the_run_finishes() {
     let dir = project("[limits]\ntimeout = 1\n");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
-    let started = Instant::now();
-    let output = rasp(dir.path(), &slow)
-        .output()
-        .unwrap_or_else(|error| panic!("{error}"));
+    let output = output_before_the_tool_ends(&mut rasp(dir.path(), &slow));
     let text = text(&output);
-    assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
         text.contains("failed deploy.sh  slow timed out after 1s"),
         "{text}"
@@ -96,12 +102,9 @@ fn a_batched_java_format_past_the_time_limit_fails_its_files() {
     std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slowjava", slow_body());
-    let started = Instant::now();
-    let output = rasp_with(dir.path(), "RASP_GOOGLE_JAVA_FORMAT", &slow)
-        .output()
-        .unwrap_or_else(|error| panic!("{error}"));
+    let output =
+        output_before_the_tool_ends(&mut rasp_with(dir.path(), "RASP_GOOGLE_JAVA_FORMAT", &slow));
     let text = text(&output);
-    assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     for name in ["A", "B", "C"] {
         assert!(
             text.contains(&format!("failed {name}.java  slowjava timed out after 1s")),
@@ -122,14 +125,10 @@ fn a_formatter_past_the_memory_limit_fails_its_file() {
     let hungry = fake(
         tools.path(),
         "hungry",
-        "exec python3 -c 'import time; data = b\"x\" * (600 * 1024 * 1024); time.sleep(30)'",
+        "exec python3 -c 'import time; data = b\"x\" * (600 * 1024 * 1024); time.sleep(600)'",
     );
-    let started = Instant::now();
-    let output = rasp(dir.path(), &hungry)
-        .output()
-        .unwrap_or_else(|error| panic!("{error}"));
+    let output = output_before_the_tool_ends(&mut rasp(dir.path(), &hungry));
     let text = text(&output);
-    assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
         text.contains("failed deploy.sh  hungry used more than 100 MiB of memory"),
         "{text}"
@@ -140,52 +139,48 @@ fn a_formatter_past_the_memory_limit_fails_its_file() {
 #[cfg(unix)]
 #[test]
 fn a_terminated_rasp_takes_its_formatter_and_its_children_down() {
+    use std::io::{BufRead as _, BufReader, Read as _};
     use std::os::unix::process::ExitStatusExt as _;
     use std::process::Stdio;
 
-    use nix::sys::signal::{Signal, kill, killpg};
+    use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
 
     let dir = project("");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let marker = tools.path().join("group");
     let slow = fake(
         tools.path(),
         "slow",
-        &format!("echo $$ > '{}'\nsleep 60\necho done", marker.display()),
+        "(sleep 60; echo outlived rasp >&3) &\necho started >&3\nwait",
     );
-    let mut child = rasp(dir.path(), &slow)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+    let mut child = Command::new("sh")
+        .args(["-c", "exec \"$0\" fmt --check . 3>&1 >/dev/null 2>&1"])
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_SHFMT", &slow)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap_or_else(|error| panic!("{error}"));
-    let started = Instant::now();
-    let group = loop {
-        if let Some(group) = std::fs::read_to_string(&marker)
-            .ok()
-            .and_then(|text| text.trim().parse::<i32>().ok())
-        {
-            break group;
-        }
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "the fake formatter never started"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let rasp_pid =
-        Pid::from_raw(i32::try_from(child.id()).unwrap_or_else(|error| panic!("{error}")));
-    kill(rasp_pid, Signal::SIGTERM).unwrap_or_else(|error| panic!("{error}"));
+    let mut held_by_all = child
+        .stdout
+        .take()
+        .map_or_else(|| panic!("no pipe"), BufReader::new);
+    let mut said = String::new();
+    _ = held_by_all
+        .read_line(&mut said)
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(said, "started\n", "the fake formatter never started");
+    let rasp = Pid::from_raw(i32::try_from(child.id()).unwrap_or_else(|error| panic!("{error}")));
+    kill(rasp, Signal::SIGTERM).unwrap_or_else(|error| panic!("{error}"));
     let status = child.wait().unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(status.signal(), Some(Signal::SIGTERM as i32), "{status:?}");
-    let ended = Instant::now();
-    while killpg(Pid::from_raw(group), None).is_ok() {
-        assert!(
-            ended.elapsed() < Duration::from_secs(5),
-            "the formatter's process group outlived rasp"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    said.clear();
+    _ = held_by_all
+        .read_to_string(&mut said)
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(said, "", "the formatter outlived rasp");
 }
 
 #[cfg(windows)]

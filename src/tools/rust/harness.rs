@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::compiled::resolved;
-use super::{Event, Message, Metadata, Package, Target};
+use super::{Event, Message, Package, Target};
 
 const MISSING: [&str; 2] = ["can't find crate for `test`", "can't find crate for `std`"];
 const THROUGH_TEST: &str = "(which `test` depends on)";
@@ -27,7 +27,7 @@ fn needs_what_the_target_lacks(message: &Message) -> bool {
 }
 
 impl Lacking {
-    pub(super) fn of(stdout: &str, known: Option<&Metadata>) -> Self {
+    pub(super) fn of(stdout: &str, packages: &[Package]) -> Self {
         let mut lacking = Self::default();
         for event in stdout
             .lines()
@@ -44,9 +44,8 @@ impl Lacking {
                     .extend(event.target.map(|target| resolved(&target.src_path)));
             }
         }
-        let members: HashSet<PathBuf> = known
+        let members: HashSet<PathBuf> = packages
             .iter()
-            .flat_map(|known| &known.packages)
             .flat_map(|package| &package.targets)
             .map(|target| resolved(&target.src_path))
             .collect();
@@ -86,9 +85,9 @@ impl Lacking {
     }
 }
 
-pub(super) fn with_benches(mut known: Metadata) -> Metadata {
+pub(super) fn with_benches(packages: &mut [Package]) {
     let without_tests = |target: &Target| target.is_program() && !target.test;
-    for package in &mut known.packages {
+    for package in packages {
         if !package.targets.iter().any(without_tests) {
             continue;
         }
@@ -111,7 +110,6 @@ pub(super) fn with_benches(mut known: Metadata) -> Metadata {
             }
         }
     }
-    known
 }
 
 pub(super) fn stopped_tests(packages: &[Package], stderr: &str) -> Vec<PathBuf> {
@@ -149,10 +147,9 @@ pub(super) fn stopped_tests(packages: &[Package], stderr: &str) -> Vec<PathBuf> 
     stopped
 }
 
-pub(super) fn selection(known: &Metadata) -> Vec<&'static str> {
+pub(super) fn selection(packages: &[Package]) -> Vec<&'static str> {
     let has = |wanted: fn(&Target) -> bool| {
-        known
-            .packages
+        packages
             .iter()
             .flat_map(|package| &package.targets)
             .any(wanted)

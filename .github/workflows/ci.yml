@@ -59,16 +59,10 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/parity-tools
-      - name: Keep rasp's managed tools between runs
-        id: managed-tools
-        shell: bash
-        run: |
-          echo "RASP_TOOLS_DIR=$RUNNER_TEMP/rasp-tools" >> "$GITHUB_ENV"
-          echo "pins=$(grep -rhoE 'sha256: "[0-9a-f]{64}"' src | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - run: cargo test --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --no-run
+      - uses: ./.github/actions/managed-tools
         with:
-          path: ${{ runner.temp }}/rasp-tools
-          key: rasp-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.managed-tools.outputs.pins }}
+          binary: target/debug/rasp
       - run: cargo test --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --no-fail-fast
       - name: Fuzz the formatters
         if: runner.os == 'Linux'
@@ -138,6 +132,10 @@ jobs:
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
         with:
           tool: cargo-llvm-cov@0.9.4
+      - run: cargo llvm-cov --no-report --locked --package rasp-cli --test '*' -- --list > /dev/null
+      - uses: ./.github/actions/managed-tools
+        with:
+          binary: target/llvm-cov-target/debug/rasp
       - name: Run the integration tests in tests/ with coverage
         env:
           LLVM_PROFILE_FILE_NAME: rasp-%4m.profraw
@@ -233,17 +231,20 @@ jobs:
           key: speed
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y valgrind
-      - name: Build rasp before and after this change
+      - name: Build rasp before and after this change, with every literal aligned
         env:
           BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+          ALIGNED: "SECTIONS { .literals : SUBALIGN(64) { *(.rodata..L* .rodata.str*) } } INSERT BEFORE .eh_frame_hdr;"
         run: |
+          echo "$ALIGNED" > "$RUNNER_TEMP/aligned.ld"
+          build() { cargo rustc --release --locked --bin rasp --config "$ONE_UNIT" -- -C link-arg="-Wl,-T,$RUNNER_TEMP/aligned.ld"; }
           after=$(git rev-parse HEAD)
           if [ "$BEFORE" != "HEAD^1" ]; then git fetch --depth=1 origin "$BEFORE"; fi
           git checkout "$BEFORE"
-          cargo build --release --locked --bin rasp --config "$ONE_UNIT"
+          build
           cp target/release/rasp "$RUNNER_TEMP/rasp-base"
           git checkout "$after"
-          cargo build --release --locked --bin rasp --config "$ONE_UNIT"
+          build
       - name: Compare instructions and size
         shell: bash
         run: |

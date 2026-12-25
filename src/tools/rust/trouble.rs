@@ -92,7 +92,7 @@ fn has_any(text: &str, signs: &[&str]) -> bool {
     signs.iter().any(|sign| text.contains(sign))
 }
 
-fn build_script(said: &str) -> Option<String> {
+pub(super) fn build_script(said: &str) -> Option<String> {
     let first = said
         .lines()
         .find(|line| line.contains(BUILD_SCRIPT))?
@@ -107,30 +107,51 @@ fn build_script(said: &str) -> Option<String> {
     Some(cause.map_or_else(|| first.to_owned(), |cause| format!("{first}: {cause}")))
 }
 
-pub(super) fn of(output: &Output, has_error: bool, online: bool) -> Option<Trouble> {
+pub(super) fn is_of_a_build_script(ending: &str) -> bool {
+    ending.starts_with(BUILD_SCRIPT)
+}
+
+pub(super) fn before(output: &Output, online: bool) -> Option<Trouble> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     if output.status.success() {
         return (!stdout.contains("\"build-finished\""))
             .then(|| Trouble::Failed("it printed no report".to_owned()));
     }
-    let said = String::from_utf8_lossy(&output.stderr);
-    if !stdout.contains("{\"reason\"") {
-        return Some(
-            before_the_build(&said, online)
-                .unwrap_or_else(|| Trouble::Failed(super::super::reason(output))),
-        );
-    }
-    if let Some(reason) = build_script(&said) {
-        return Some(Trouble::Failed(reason));
-    }
-    (!has_error || crashed(&said)).then(|| Trouble::Failed(super::super::reason(output)))
+    (!stdout.contains("{\"reason\"")).then(|| {
+        before_the_build(&String::from_utf8_lossy(&output.stderr), online)
+            .unwrap_or_else(|| Trouble::Failed(super::super::reason(output)))
+    })
 }
 
-pub(super) fn of_manifest(reason: &str) -> Trouble {
-    before_the_build(reason, true).unwrap_or_else(|| Trouble::Failed(reason.to_owned()))
+pub(super) fn ending(output: &Output, has_error: bool) -> Option<String> {
+    if output.status.success() {
+        return None;
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    build_script(&said)
+        .or_else(|| (!has_error || crashed(&said)).then(|| super::super::reason(output)))
+}
+
+pub(super) fn of_manifest(reason: &str, online: bool) -> Trouble {
+    before_the_build(reason, online).unwrap_or_else(|| Trouble::Failed(reason.to_owned()))
 }
 
 impl Trouble {
+    pub(super) fn of_one(self, manifest: PathBuf, is_template: impl Fn() -> bool) -> Self {
+        match self {
+            Self::NoBuild(NoBuild {
+                package: None,
+                why,
+                said,
+            }) if why != TEMPLATE || is_template() => Self::NoBuild(NoBuild {
+                package: Some(manifest),
+                why,
+                said,
+            }),
+            other => other.of_every(std::iter::once(manifest)),
+        }
+    }
+
     pub(super) fn of_every(self, mut manifests: impl Iterator<Item = PathBuf>) -> Self {
         match self {
             Self::NoBuild(NoBuild { package, said, .. })

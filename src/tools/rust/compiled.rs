@@ -273,7 +273,7 @@ impl Compiled {
             .max_by_key(|package| package.folder.components().count())
     }
 
-    fn is_excused(&self, target: &PathBuf) -> bool {
+    pub(super) fn is_excused(&self, target: &PathBuf) -> bool {
         self.lacking.has(target) || self.lacking.excuses_all()
     }
 
@@ -370,12 +370,11 @@ impl Compiled {
         self.packages = packages
             .iter()
             .filter_map(|package| {
-                let enabled = package.enabled();
                 let role = |target: &super::Target| {
                     let is_enabled = target
                         .required_features
                         .iter()
-                        .all(|feature| enabled.contains(&**feature));
+                        .all(|feature| package.enabled.contains(feature));
                     if !is_enabled || target.is(&["custom-build", "bench"]) {
                         Role::Other
                     } else if target.is(&["test"]) {

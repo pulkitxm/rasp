@@ -118,7 +118,7 @@ const guide: CommandGuide = {
             },
           ],
         },
-        "rasp finds the project root the same way `rasp run` does, so you can call either command from any subdirectory. Both exit `0`, whether or not there was anything to delete.",
+        "rasp finds the project root the same way `rasp run` does, so you can call either command from any subdirectory. Both exit `0`, whether or not there was anything to delete. When a directory cannot be deleted, `rasp cache clean` names it and exits `2`.",
       ],
     },
     {

@@ -505,10 +505,16 @@ impl Scheduler<'_> {
         if self.force {
             return Ok(None);
         }
-        let Some(record) = self.cache.load(key) else {
+        let Some(mut record) = self.cache.load(key) else {
             return Ok(None);
         };
-        if let Err(error) = self.cache.restore(node, &record) {
+        while let Err(error) = self.cache.restore(node, &record) {
+            if let Some(newer) = self.cache.load(key)
+                && newer.folder != record.folder
+            {
+                record = newer;
+                continue;
+            }
             writeln!(
                 out,
                 "{} {}",
@@ -605,6 +611,7 @@ impl Scheduler<'_> {
                 diagnostics: finished.diagnostics.clone(),
                 outputs: Vec::new(),
                 skipped: finished.skipped,
+                folder: None,
             };
             if let Err(error) = self.cache.store(node, &mut record) {
                 writeln!(

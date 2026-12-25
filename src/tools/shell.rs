@@ -2,6 +2,7 @@ mod shader;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
@@ -468,6 +469,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         stopped: Mutex::default(),
         slow: Mutex::default(),
         broken: Mutex::default(),
+        refused: Mutex::default(),
+        works: AtomicBool::new(false),
         stage: library
             .can_be_staged()
             .then(|| Stage::new(root, &library))
@@ -492,13 +495,32 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     run.finish(together)
 }
 
+#[derive(Debug)]
+struct Failed(String);
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} failed: {}", SHELLCHECK.name, self.0)
+    }
+}
+
+impl std::error::Error for Failed {}
+
+#[derive(Clone)]
+struct Cause {
+    reason: String,
+    lasting: bool,
+}
+
 struct Run<'a> {
     root: &'a Path,
     library: Library,
     alone: Vec<OnceLock<Option<Linted>>>,
-    stopped: Mutex<BTreeMap<usize, String>>,
-    slow: Mutex<BTreeMap<usize, String>>,
+    stopped: Mutex<BTreeMap<usize, Cause>>,
+    slow: Mutex<BTreeMap<usize, Cause>>,
     broken: Mutex<Option<anyhow::Error>>,
+    refused: Mutex<Option<Failed>>,
+    works: AtomicBool,
     stage: Option<Stage>,
 }
 
@@ -521,12 +543,12 @@ impl Batch {
     }
 }
 
-fn reason_of(reasons: &Mutex<BTreeMap<usize, String>>, at: usize) -> Option<String> {
+fn reason_of(reasons: &Mutex<BTreeMap<usize, Cause>>, at: usize) -> Option<Cause> {
     let reasons = reasons.lock().unwrap_or_else(PoisonError::into_inner);
     reasons.get(&at).cloned()
 }
 
-fn remember(reasons: &Mutex<BTreeMap<usize, String>>, at: usize, reason: String) {
+fn remember(reasons: &Mutex<BTreeMap<usize, Cause>>, at: usize, reason: Cause) {
     let mut reasons = reasons.lock().unwrap_or_else(PoisonError::into_inner);
     drop(reasons.insert(at, reason));
 }
@@ -553,10 +575,36 @@ impl Run<'_> {
         self.settle(again);
     }
 
+    fn why_stopped(&self, error: anyhow::Error) -> Result<Cause> {
+        let lasting = error
+            .downcast_ref::<crate::child::Stopped>()
+            .is_some_and(|stopped| !stopped.ran_out_of_time());
+        let error = match error.downcast::<Failed>() {
+            Ok(failed) => {
+                let reason = failed.to_string();
+                _ = self
+                    .refused
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(failed);
+                return Ok(Cause { reason, lasting });
+            }
+            Err(error) => error,
+        };
+        let reason = why_stopped(error)?;
+        Ok(Cause { reason, lasting })
+    }
+
     fn finish(self, together: Vec<Found>) -> Result<Linted> {
         let broken = self.broken.into_inner();
         if let Some(error) = broken.unwrap_or_else(PoisonError::into_inner) {
             return Err(error);
+        }
+        let refused = self.refused.into_inner();
+        if !self.works.into_inner()
+            && let Some(failed) = refused.unwrap_or_else(PoisonError::into_inner)
+        {
+            return Err(failed.into());
         }
         let mut linted = Linted::from(Vec::new());
         let mut settled = HashSet::new();
@@ -565,6 +613,7 @@ impl Run<'_> {
             if let Some(alone) = alone.into_inner().flatten() {
                 linted.found.extend(alone.found);
                 linted.failed.extend(alone.failed);
+                linted.lasting.extend(alone.lasting);
                 _ = settled.insert(script.rel.clone());
             }
         }
@@ -585,7 +634,7 @@ impl Run<'_> {
         Ok(linted)
     }
 
-    fn slow_source(&self, at: usize) -> Option<(usize, String)> {
+    fn slow_source(&self, at: usize) -> Option<(usize, Cause)> {
         let slow = self
             .slow
             .lock()
@@ -641,7 +690,7 @@ impl Run<'_> {
             Ok(found) => return Batch::of(found, slow),
             Err(error) => error,
         };
-        match why_stopped(error) {
+        match self.why_stopped(error) {
             Ok(reason) => {
                 if let [at] = members.as_slice() {
                     remember(&self.stopped, *at, reason);
@@ -711,16 +760,19 @@ impl Run<'_> {
             return;
         }
         _ = run.get_or_init(|| {
-            if let Some((source, reason)) = self.slow_source(at) {
+            if let Some((source, cause)) = self.slow_source(at) {
                 let rel = self.rel(source);
-                let reason = format!("it sources {rel}, and {reason}");
-                return Some(self.without_data_flow(at, reason));
+                let cause = Cause {
+                    reason: format!("it reads {rel}, and {}", cause.reason),
+                    ..cause
+                };
+                return Some(self.without_data_flow(at, cause));
             }
             let reason = match reason_of(&self.stopped, at) {
                 Some(reason) => Ok(reason),
                 None => match self.check(&[at], Flow::Followed) {
                     Ok(found) => return Some(found.into()),
-                    Err(error) => why_stopped(error),
+                    Err(error) => self.why_stopped(error),
                 },
             };
             match reason {
@@ -741,8 +793,11 @@ impl Run<'_> {
         script.map_or_else(String::new, |script| script.rel.clone())
     }
 
-    fn without_data_flow(&self, at: usize, reason: String) -> Linted {
-        let (found, reason) = match self.check(&[at], Flow::Ignored) {
+    fn without_data_flow(&self, at: usize, cause: Cause) -> Linted {
+        let Cause { reason, lasting } = cause;
+        let run = self.check(&[at], Flow::Ignored);
+        let is_lasting = lasting && run.is_ok();
+        let (found, reason) = match run {
             Ok(found) => (
                 found,
                 format!(
@@ -752,6 +807,9 @@ impl Run<'_> {
             Err(_) => (Vec::new(), reason),
         };
         let mut linted = Linted::from(found);
+        if is_lasting {
+            _ = linted.lasting.insert(self.rel(at));
+        }
         linted.failed.push(FileFailure {
             tool: SHELLCHECK.name,
             path: self.rel(at),
@@ -838,6 +896,9 @@ impl Run<'_> {
             }
             None => self.check_with_sources(batch, flow)?,
         };
+        if flow == Flow::Followed {
+            self.works.store(true, Ordering::Relaxed);
+        }
         let wanted: BTreeSet<&str> = batch
             .iter()
             .filter_map(|at| Some(library.scripts.get(*at)?.rel.as_str()))
@@ -910,7 +971,7 @@ fn comments(output: &std::process::Output) -> Result<Vec<Comment>> {
         return Err(Crashed(super::reason(output)).into());
     }
     if output.status.code().is_none_or(|code| code > 1) {
-        bail!("shellcheck failed: {}", super::reason(output));
+        return Err(Failed(super::reason(output)).into());
     }
     serde_json::from_slice(&output.stdout)
         .map(|report: Report| report.comments)

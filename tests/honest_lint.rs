@@ -261,6 +261,32 @@ fn a_rust_file_outside_a_package_is_counted() {
     assert_eq!(ran.code, Some(0), "{}", ran.text);
 }
 
+fn after_metadata(project: &Project, source: &str, body: &str) -> String {
+    let root = &project.root;
+    let kind = if source.ends_with("lib.rs") {
+        "lib"
+    } else {
+        "bin"
+    };
+    let metadata = serde_json::json!({
+        "workspace_root": root,
+        "target_directory": root.join("target"),
+        "packages": [{
+            "id": "a",
+            "name": "a",
+            "manifest_path": root.join("Cargo.toml"),
+            "dependencies": [],
+            "targets": [{
+                "kind": [kind],
+                "name": "a",
+                "test": true,
+                "src_path": root.join(source),
+            }],
+        }],
+    });
+    format!("if [ \"$1\" = metadata ]; then echo '{metadata}'; exit 0; fi\n{body}")
+}
+
 #[test]
 fn crates_that_are_not_downloaded_skip_and_a_broken_build_script_fails() {
     let files: &[(&str, &[u8])] = &[
@@ -269,9 +295,8 @@ fn crates_that_are_not_downloaded_skip_and_a_broken_build_script_fails() {
     ];
     let project = Project::new(files);
     let cargo = |error: &str| {
-        format!(
-            "case \"$1\" in\nlocate-project) echo \"$PWD/Cargo.toml\"; exit 0;;\nesac\necho '{error}' >&2\nexit 101"
-        )
+        let body = format!("echo '{error}' >&2\nexit 101");
+        after_metadata(&project, "src/main.rs", &body)
     };
     let offline = project.tool(
         "offline",
@@ -419,10 +444,7 @@ fn a_linter_that_gives_no_answer_never_means_no_problems() {
             }
             let project = Project::new(&files);
             let body = if name == "clippy" {
-                let root = project.root.display();
-                format!(
-                    "if [ \"$1\" = locate-project ]; then echo '{root}/Cargo.toml'; exit 0; fi\n{body}"
-                )
+                after_metadata(&project, "src/lib.rs", body)
             } else if variable == "JAVA" {
                 format!(
                     "case \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0;; esac\n{body}"
@@ -433,6 +455,7 @@ fn a_linter_that_gives_no_answer_never_means_no_problems() {
             let tool = project.tool("fake", &body);
             let ran = project.lint(Some((&format!("RASP_{variable}"), &tool)));
             let context = format!("{name}, {what}: {}", ran.text);
+            let name = if name == "cargo" { "clippy" } else { name };
             assert_eq!(ran.code, Some(2), "{context}");
             assert!(
                 ran.failed().iter().any(|failure| {
