@@ -120,6 +120,54 @@ fn the_value_of_a_setting_is_kept() {
 }
 
 #[test]
+fn a_long_setting_or_hint_is_reported_and_kept() {
+    let setting = format!("SET spark.sql.{}.enabled = true;", "legacy".repeat(12));
+    let path = format!(
+        "SET PATH = {}, system.builtin;",
+        "catalog.routines".repeat(5)
+    );
+    let hint = format!(
+        "SELECT /*+ {}COALESCE(500) */ * FROM t;",
+        "REPARTITION(100), ".repeat(4)
+    );
+    for (dialect, text) in [
+        ("sparksql", &setting),
+        ("databricks", &setting),
+        ("hive", &setting),
+        ("sparksql", &path),
+        ("sparksql", &hint),
+        ("databricks", &hint),
+    ] {
+        for (start, end) in [("", "\n"), ("", ""), ("\u{feff}", "\r\n")] {
+            let text = [start, text, end].concat();
+            let dir = project(&[(".sqruff", &config(dialect, "LT05")), ("a.sql", &text)]);
+            let output = shown(&rasp(
+                dir.path(),
+                &["lint", "--fix", "--output-format", "concise", "."],
+            ));
+            assert!(output.contains("a.sql:1:"), "{dialect} {text}: {output}");
+            assert!(output.contains("LT05"), "{dialect} {text}: {output}");
+            assert_eq!(read(dir.path(), "a.sql"), text, "{dialect}");
+        }
+        for result in formatted(dialect, "", &format!("{text}\n")) {
+            assert_eq!(
+                result.split_whitespace().collect::<String>(),
+                text.split_whitespace().collect::<String>(),
+                "{dialect}"
+            );
+        }
+    }
+    for (dialect, text) in [
+        ("sparksql", "SET spark.app.name=etl-high;\n"),
+        ("sparksql", "SELECT /*+ COALESCE(500) */ * FROM t;\n"),
+    ] {
+        let dir = project(&[(".sqruff", &config(dialect, "LT05")), ("a.sql", text)]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        assert!(output.status.success(), "{output:?}");
+    }
+}
+
+#[test]
 fn operator_names_of_postgres_are_kept() {
     let create = "CREATE OPERATOR <~> (LEFTARG = box, RIGHTARG = box, FUNCTION = f);\n";
     for (text, name) in [
@@ -1601,6 +1649,61 @@ fn only_the_missing_line_break_is_reported_and_not_the_lines_after_it() {
         let output = shown(&output);
         assert_eq!(output.matches("LT02").count(), 1, "{output}");
         assert!(output.contains("Expected line break"), "{output}");
+    }
+}
+
+#[test]
+fn every_line_that_misses_a_line_break_is_reported() {
+    let text = "SELECT\n    a,\n    sum(CASE WHEN b = 'x'\n      THEN c\n        ELSE NULL END)\n    d\nFROM t\n";
+    let dir = project(&[
+        (".sqruff", "[sqruff]\ndialect = postgres\nrules = LT02\n"),
+        ("a.sql", text),
+    ]);
+    let output = shown(&rasp(
+        dir.path(),
+        &["lint", "--output-format", "concise", "a.sql"],
+    ));
+    for line in 3..=6 {
+        let place = format!("a.sql:{line}:");
+        assert_eq!(output.matches(&place).count(), 1, "{output}");
+    }
+    assert!(output.contains("before \"END\""), "{output}");
+    let fixed = "SELECT\n    a,\n    sum(CASE\n        WHEN b = 'x'\n            THEN c\n        ELSE NULL\n    END)\n        d\nFROM t\n";
+    let output = rasp(dir.path(), &["lint", "--fix"]);
+    assert_eq!(output.status.code(), Some(0), "{}", shown(&output));
+    let made = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    assert_eq!(made, fixed);
+}
+
+#[test]
+fn a_later_line_break_does_not_change_how_a_query_is_laid_out() {
+    let text = "SELECT customer_id, b AS amount, 'a rather long text value here' FROM (SELECT SUM(c,\n      NULL,\n        some_long_column_name) + (orders) AS total, MAX(CAST(t.amount AS INT)), total x\n    FROM customers\n      WHERE a = 'a rather long text value here' ORDER BY c) AS q\n      WHERE MAX(b, customer_id) = (orders) GROUP BY created_at;\n";
+    for dialect in ["ansi", "postgres", "snowflake"] {
+        for result in formatted(dialect, "", text) {
+            assert!(
+                result.contains("MAX(CAST(t.amount AS INT)),\n"),
+                "{dialect}: {result}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_later_line_break_is_only_reported_behind_one_of_the_same_statement() {
+    let first = "SELECT a FROM (SELECT b,\n  c FROM d) AS p;\n\n";
+    let second = "SELECT total\nFROM (SELECT SUM(amount * quantity * (1 - discount), 0, 'another arg', 'one more argument')\nAS total FROM orders GROUP BY customer_id) AS s1;\n";
+    let dir = project(&[
+        (".sqruff", "[sqruff]\ndialect = ansi\nrules = LT02\n"),
+        ("alone.sql", second),
+        ("behind.sql", &[first, second].concat()),
+    ]);
+    let output = shown(&rasp(
+        dir.path(),
+        &["lint", "--output-format", "concise", "."],
+    ));
+    assert!(output.contains("behind.sql:1:"), "{output}");
+    for place in ["alone.sql:2:", "behind.sql:5:"] {
+        assert!(!output.contains(place), "{output}");
     }
 }
 

@@ -249,6 +249,7 @@ pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Cpp {
     Never,
+    WhenLikely,
     WhenClean,
     WhenBetter,
 }
@@ -328,12 +329,11 @@ impl Includers {
 
     pub(super) fn cpp(&self, root: &Path, header: &str) -> Cpp {
         let graph = self.graph(root);
-        if !graph.cpp {
-            Cpp::Never
-        } else if graph.only_in_c.contains(header) {
-            Cpp::WhenClean
-        } else {
-            Cpp::WhenBetter
+        match (graph.cpp, graph.only_in_c.contains(header)) {
+            (false, true) => Cpp::Never,
+            (false, false) => Cpp::WhenLikely,
+            (true, true) => Cpp::WhenClean,
+            (true, false) => Cpp::WhenBetter,
         }
     }
 
@@ -398,6 +398,14 @@ pub(super) fn is_a_system_header(header: &Path) -> bool {
     PRAGMA.is_match(&String::from_utf8_lossy(&bytes))
 }
 
+fn is_objective_c(file: &Path) -> bool {
+    file.extension().is_some_and(|ext| ext == "m")
+}
+
+fn may_include(file: &Path) -> bool {
+    is_objective_c(file) || super::cfamily::is_c_family(&file.to_string_lossy())
+}
+
 fn from_root(root: &Path, folder: &Path) -> String {
     let rel = crate::engine::relative(root, folder);
     if rel.is_empty() { ".".to_owned() } else { rel }
@@ -409,7 +417,7 @@ fn tree(root: &Path) -> String {
     let states: Vec<String> = files
         .par_iter()
         .map(|file| {
-            let state = super::cfamily::is_c_family(&file.to_string_lossy())
+            let state = may_include(file)
                 .then(|| std::fs::metadata(file).ok())
                 .flatten()
                 .map(|meta| (meta.len(), meta.modified().ok()));
@@ -477,7 +485,7 @@ fn graph(root: &Path) -> Graph {
     }
     let read: Vec<Read<'_>> = files
         .par_iter()
-        .filter(|file| super::cfamily::is_c_family(&file.to_string_lossy()))
+        .filter(|file| may_include(file))
         .map(|source| {
             let (Ok(bytes), Some(folder)) = (std::fs::read(source), source.parent()) else {
                 return (source, BTreeSet::new(), Vec::new());
@@ -533,10 +541,11 @@ fn graph(root: &Path) -> Graph {
     let named = |file: &Path, name: &str| file.extension().is_some_and(|ext| ext == name);
     let elsewhere = reached(&read, |file| {
         !named(file, "c")
+            && !is_objective_c(file)
             && !named(file, "h")
             && unknown_to_clang(&file.to_string_lossy()).is_none()
     });
-    let only_in_c = reached(&read, |file| named(file, "c"))
+    let only_in_c = reached(&read, |file| named(file, "c") || is_objective_c(file))
         .difference(&elsewhere)
         .map(|header| crate::engine::relative(root, header))
         .collect();
@@ -550,6 +559,9 @@ fn graph(root: &Path) -> Graph {
         includes: HashMap::new(),
     };
     for (source, headers, includes) in read {
+        if is_objective_c(source) {
+            continue;
+        }
         for header in headers {
             _ = graph
                 .includers
