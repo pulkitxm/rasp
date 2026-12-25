@@ -101,7 +101,7 @@ Decisions made while fixing what the macOS benchmark of 19 public repositories f
 
 ### GraphQL
 
-- `movie_insert.gql` of flutterfire holds only comments. Prettier 3.10.3 rejects it too. rasp leaves it as it is, counts it as skipped with a warning and ends with 0. A strict run ends with 2, because the layout of the comments was not checked. In a project that uses Biome it is formatted, because Biome formats such files.
+- `movie_insert.gql` of flutterfire holds only comments. Prettier 3.10.3 rejects it too. rasp leaves it as it is, counts it as skipped with a warning and ends with 0. `rasp fmt --check` and a strict run end with 2, because the layout of the comments was not checked, as for every other file that is left unchecked. In a project that uses Biome it is formatted, because Biome formats such files.
 
 ### Startup
 

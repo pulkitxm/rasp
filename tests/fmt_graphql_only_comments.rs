@@ -29,11 +29,11 @@ fn a_graphql_file_of_only_comments_is_left_alone_with_a_note() {
     for (name, text) in files {
         std::fs::write(root.join(name), text).unwrap();
     }
-    for args in [&["fmt", "--check"][..], &["fmt"]] {
+    for (args, code) in [(&["fmt", "--check"][..], 2), (&["fmt"], 0)] {
         let output = rasp(root, args);
         let shown = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(0), "{args:?} {shown}");
+        assert_eq!(output.status.code(), Some(code), "{args:?} {shown}");
         for (name, text) in files {
             assert!(
                 shown.contains(&format!(
@@ -47,13 +47,13 @@ fn a_graphql_file_of_only_comments_is_left_alone_with_a_note() {
 }
 
 #[test]
-fn a_graphql_file_of_only_comments_counts_as_skipped_and_fails_a_strict_run() {
+fn a_graphql_file_of_only_comments_counts_as_skipped_and_fails_a_check() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join("seed.gql"), "# a\n").unwrap();
     let output = rasp(root, &["fmt", "--check", "--output-format", "json"]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let skipped = &report["skipped"][0];
     assert_eq!(skipped["path"], "seed.gql", "{report}");
