@@ -142,6 +142,17 @@ fn markdown_that_is_read_as_python_is_formatted_as_python_only() {
         assert_eq!(fmt(dir.path(), &args).0, Some(0));
         assert_eq!(std::fs::read_to_string(&page).unwrap(), "*a, b = c\n");
     }
+    #[cfg(unix)]
+    {
+        let links = tempfile::tempdir().unwrap();
+        let link = links.path().join("link");
+        std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+        std::fs::write(&page, "*  a, b  = c\n").unwrap();
+        let named = link.join("z.md");
+        let args = [args[0], args[1], named.to_str().unwrap()];
+        assert_eq!(fmt(dir.path(), &args).0, Some(0));
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), "*a, b = c\n");
+    }
 }
 
 #[cfg(target_os = "linux")]

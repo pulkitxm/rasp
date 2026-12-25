@@ -3721,7 +3721,12 @@ fn native_report(
         selected
     } else {
         let mut selected = fmt::select(&request, &resolver)?;
-        selected.retain(|path| !files.taken.contains(path));
+        if !files.taken.is_empty() {
+            selected.retain(|path| {
+                let real = path.canonicalize();
+                !real.is_ok_and(|real| files.taken.contains(&real))
+            });
+        }
         if prepared.memory.is_some() {
             *picked = Some(selected.clone());
         }

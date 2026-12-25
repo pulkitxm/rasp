@@ -844,11 +844,15 @@ impl PythonFiles<'_> {
     }
 
     pub(crate) fn markdown_named_as_python(&self) -> HashSet<PathBuf> {
-        self.files.markdown_named_as_python()
+        let named = self.files.markdown_named_as_python();
+        named
+            .iter()
+            .filter_map(|path| path.canonicalize().ok())
+            .collect()
     }
 
     fn is_ruffs(&self) -> impl Fn(&Path) -> bool + use<> {
-        let named = self.markdown_named_as_python();
+        let named = self.files.markdown_named_as_python();
         move |path| !named_markdown(path.file_name()) || named.contains(path)
     }
 
