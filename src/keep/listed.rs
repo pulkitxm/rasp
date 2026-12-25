@@ -3,12 +3,12 @@ use std::cell::LazyCell;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::hash::{BuildHasherDefault, Hasher};
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use regex::Regex;
+use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use super::Keep;
@@ -66,21 +66,8 @@ pub(super) const DIGESTS: &[&str] = &[
 static SOURCES: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*source\w*\+?=(?:\([^)]*\)|"[^"]*"|'[^']*'|\S+)"#).ok());
 
-#[derive(Debug, Default)]
-struct Quick(u64);
-
-impl Hasher for Quick {
-    fn write(&mut self, bytes: &[u8]) {
-        self.0 = self.0.rotate_left(5) ^ twox_hash::XxHash3_64::oneshot(bytes);
-    }
-
-    fn finish(&self) -> u64 {
-        self.0
-    }
-}
-
 type Notable = (PathBuf, Vec<String>);
-type ByFolder<T> = HashMap<OsString, T, BuildHasherDefault<Quick>>;
+type ByFolder<T> = FxHashMap<OsString, T>;
 
 #[derive(Debug, Default)]
 pub(crate) struct Walked {
