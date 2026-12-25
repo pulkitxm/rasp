@@ -32,8 +32,17 @@
 # Choices made while the last failures of land-52 were fixed
 
 - A run that waits for the lock of a tool install takes over the failure of the run before it only when that failure was written during the wait. The lock can be busy for a moment for another reason, such as a child process that has just been started, and an old failure in the file then stopped a new install.
-- `rasp cache clean` waits on Windows for a folder that another clean is removing at that moment, up to the second that a removal already waits. Until then Windows refuses to show such a folder.
+- `rasp cache clean` waits on Windows for a folder that another clean is removing at that moment, up to one second. Until then Windows refuses to show such a folder.
 - clippy names a package by a path that can be spelled in another way than in `cargo metadata`, on Windows with and without `\\?\`. Both are resolved before they are compared, because an error in one crate otherwise hid the build script that failed in another.
 - When the build script of a package fails beside an error in a crate outside the workspace, the package is named with its build script, as on main, and not with the error it does not depend on.
 - `rasp cache clean` empties the whole folder of `RASP_CACHE_DIR`, also of files that rasp did not write. Main does the same, so it is left for a change of its own.
 - `a_page_that_a_script_leaves_late_does_not_pass_with_the_result_of_the_next_one` asked that every page fails, also one that leaves after Lighthouse has measured it. On a fast machine that page passes with its own result, which is right. The test now asks that a page either fails or holds its own findings.
+
+# Choices made while main was merged after #953
+
+- Rust, Swift, GitHub Actions and Dockerfiles are handled by the ports of main, Dart, SQL and PHP by the code of land-52. `src/tools/rust_format.rs` and the search for an installed rustfmt are gone, with the tests that needed a replaced rustfmt or swift-format.
+- A Rust file that `ignore` in the rustfmt config leaves out is still named with that reason, as before the merge. The port of main returned such a file as formatted without a word.
+- `rasp fmt --check` exits 2 when a Rust file is not UTF-8. The tests of main expected 0 or 1 there, but a file that was not checked must not pass.
+- The new linters read a file through `rasp_write`, so they see the text of an editor and the file on disk in the same way as the rest of rasp.
+- The table of the wide benchmark has a page of its own, `/benchmarks/wide/`. With it the benchmarks page scored 94 on mobile, below the budget of 95.
+- `rasp-ci` and `rasp-swift` ask for Rust 1.100, like every other crate of the workspace.

@@ -1,0 +1,12 @@
+[
+{"config": "only_rules:\n  - no_extension_access_modifier\n", "examples": [
+{"path": "1.swift", "source": "extension String {}", "findings": []},
+{"path": "2.swift", "source": "\n\n extension String {}", "findings": []},
+{"path": "3.swift", "source": "nonisolated extension String {}", "findings": []},
+{"path": "4.swift", "source": "private extension String {}", "findings": ["1:1 error: Prefer not to use extension access modifiers"]},
+{"path": "5.swift", "source": "public \n extension String {}", "findings": ["1:1 error: Prefer not to use extension access modifiers"]},
+{"path": "6.swift", "source": "open extension String {}", "findings": ["1:1 error: Prefer not to use extension access modifiers"]},
+{"path": "7.swift", "source": "internal extension String {}", "findings": ["1:1 error: Prefer not to use extension access modifiers"]},
+{"path": "8.swift", "source": "fileprivate extension String {}", "findings": ["1:1 error: Prefer not to use extension access modifiers"]}
+]}
+]

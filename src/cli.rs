@@ -670,7 +670,7 @@ impl Gone {
             Self::Format => {
                 python::is_python(path)
                     || name.is_some_and(|name| fmt::Kind::detect(name).is_some())
-                    || tools::missing::formatter(path, None).is_some()
+                    || tools::missing::formatter(path).is_some()
             }
         }
     }
@@ -1711,21 +1711,33 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         if !lintable || !path.is_file() || tools::is_left_out(&starts, &path) {
             continue;
         }
-        let path = if linted || resolve {
-            canonical.path(&path).unwrap_or(path)
+        let real = if linted || resolve {
+            canonical.path(&path).unwrap_or_else(|_| path.clone())
         } else {
-            path
+            path.clone()
         };
         if only
             .as_ref()
-            .is_none_or(|selected| selected.contains(&path))
+            .is_some_and(|selected| !selected.contains(&real))
         {
-            if linted {
-                external.push(path.clone());
-            }
-            if checked.insert(path) && !linted {
-                script_files += 1;
-            }
+            continue;
+        }
+        let renamed =
+            linted && real != path && tools::is_built_in(&path) && !tools::is_built_in(&real);
+        let path = match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) if renamed => canonical
+                .path(folder)
+                .map(|folder| folder.join(name))
+                .ok()
+                .filter(|link| tools::is_built_in(link))
+                .unwrap_or(path),
+            _ => real,
+        };
+        if linted {
+            external.push(path.clone());
+        }
+        if checked.insert(path) && !linted {
+            script_files += 1;
         }
     }
     installed.extend(survey.left_out().iter().cloned());
@@ -2408,6 +2420,7 @@ impl External {
                 || failure.is::<tools::Unusable>()
                 || failure.is::<tools::missing::MissingProgram>()
                 || failure.is::<tools::FixFailure>()
+                || failure.is::<tools::ScriptsUnchecked>()
                 || failure.is::<engine::Unsaved>()
                 || tools::is_refused_fix(failure)
                 || said.starts_with(linter.tool());

@@ -46,8 +46,8 @@ class SizeTest(unittest.TestCase):
 class LintTest(unittest.TestCase):
     def test_lint_is_given_every_python_and_typescript_file_and_no_other(self):
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            bench.project(root, 80)
+            root = Path(folder) / "project"
+            bench.project(root, 80, list(bench.SOURCES))
             cpus = Queue()
             cpus.put(0)
             with mock.patch.object(bench, "instructions", return_value=1) as counted:
@@ -59,8 +59,8 @@ class LintTest(unittest.TestCase):
 
     def test_no_typescript_file_declares_a_name_twice(self):
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            bench.project(root, 80)
+            root = Path(folder) / "project"
+            bench.project(root, 80, list(bench.SOURCES))
             files = sorted(root.glob("area*/**/*.ts"))
             self.assertEqual(len(files), 10)
             for path in files:
@@ -106,6 +106,33 @@ class LimitTest(unittest.TestCase):
         self.assertEqual(self.code("spell cold", 1050), 0)
         self.assertEqual(self.code("spell cold", 1051), 1)
         self.assertEqual(self.code("spell warm", 1042), 1)
+
+
+class RustTest(unittest.TestCase):
+    def test_only_fmt_rust_counts_the_programs_that_rasp_starts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in bench.COMMANDS:
+                cpus = Queue()
+                cpus.put(0)
+                with (
+                    mock.patch.object(bench, "run"),
+                    mock.patch.object(bench, "instructions", return_value=1) as counted,
+                ):
+                    bench.measure(Path("rasp"), name, root, 1, cpus)
+                self.assertEqual(counted.call_args.args[4], name == "fmt rust", name)
+
+    def test_the_work_of_every_program_is_added_up(self):
+        def run(command, root, cache):
+            log = next(word for word in command if str(word).startswith("--log-file="))
+            for pid, refs in (("1", "1,000"), ("2", "234")):
+                path = Path(log.removeprefix("--log-file=").replace("%p", pid))
+                path.write_text(f"=={pid}== I   refs:      {refs}\n")
+            return subprocess.CompletedProcess(command, 0)
+
+        with mock.patch.object(bench, "run", side_effect=run):
+            counted = bench.instructions(["rasp"], Path("."), Path("."), 0, True)
+        self.assertEqual(counted, 1234)
 
 
 class SummaryTest(unittest.TestCase):

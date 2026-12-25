@@ -7,9 +7,11 @@ use anyhow::Context as _;
 
 pub(crate) const PATIENTLY: usize = 200;
 pub(crate) const ONCE: usize = 1;
+const PAUSE: Duration = Duration::from_millis(5);
+const LONG_PAUSE: Duration = Duration::from_millis(45);
+const SHORT_PAUSES: usize = 100;
 const WINDOWS_SHARING_VIOLATION: i32 = 32;
 const WINDOWS_DELETE_PENDING: i32 = 303;
-const PAUSE: Duration = Duration::from_millis(5);
 const ASIDE: &str = ".rasp-removed-";
 const HELD: &str = "held";
 const MOVED: &str = "folder";
@@ -213,12 +215,18 @@ fn until_gone(
     attempts: usize,
     mut remove: impl FnMut(&Path) -> Result<()>,
 ) -> Result<()> {
-    let mut left = attempts;
+    let mut tried = 0;
     loop {
-        left = left.saturating_sub(1);
+        tried += 1;
         match remove(path) {
             Err(_) if is_gone(path) => return Ok(()),
-            Err(error) if left > 0 && may_pass_soon(&error) => std::thread::sleep(PAUSE),
+            Err(error) if tried < attempts && may_pass_soon(&error) => {
+                std::thread::sleep(if tried <= SHORT_PAUSES {
+                    PAUSE
+                } else {
+                    LONG_PAUSE
+                });
+            }
             result => return result,
         }
     }

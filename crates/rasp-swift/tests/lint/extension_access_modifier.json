@@ -1,0 +1,27 @@
+[
+{"config": "only_rules:\n  - extension_access_modifier\n", "examples": [
+{"path": "1.swift", "source": "extension Foo: SomeProtocol {\n  public var bar: Int { return 1 }\n}", "findings": []},
+{"path": "2.swift", "source": "extension Foo {\n  private var bar: Int { return 1 }\n  public var baz: Int { return 1 }\n}", "findings": []},
+{"path": "3.swift", "source": "extension Foo {\n  private var bar: Int { return 1 }\n  public func baz() {}\n}", "findings": []},
+{"path": "4.swift", "source": "extension Foo {\n  var bar: Int { return 1 }\n  var baz: Int { return 1 }\n}", "findings": []},
+{"path": "5.swift", "source": "extension Foo {\n  var bar: Int { return 1 }\n  internal var baz: Int { return 1 }\n}", "findings": []},
+{"path": "6.swift", "source": "internal extension Foo {\n  var bar: Int { return 1 }\n  var baz: Int { return 1 }\n}", "findings": []},
+{"path": "7.swift", "source": "public extension Foo {\n  var bar: Int { return 1 }\n  var baz: Int { return 1 }\n}", "findings": []},
+{"path": "8.swift", "source": "public extension Foo {\n  var bar: Int { return 1 }\n  internal var baz: Int { return 1 }\n}", "findings": []},
+{"path": "9.swift", "source": "extension Foo {\n  private var bar: Int { return 1 }\n  private var baz: Int { return 1 }\n}", "findings": []},
+{"path": "10.swift", "source": "extension Foo {\n  open var bar: Int { return 1 }\n  open var baz: Int { return 1 }\n}", "findings": []},
+{"path": "11.swift", "source": "extension Foo {\n    func setup() {}\n    public func update() {}\n}", "findings": []},
+{"path": "12.swift", "source": "private extension Foo {\n  private var bar: Int { return 1 }\n  var baz: Int { return 1 }\n}", "findings": []},
+{"path": "13.swift", "source": "extension Foo {\n  internal private(set) var bar: Int {\n    get { Foo.shared.bar }\n    set { Foo.shared.bar = newValue }\n  }\n}", "findings": []},
+{"path": "14.swift", "source": "extension Foo {\n  private(set) internal var bar: Int {\n    get { Foo.shared.bar }\n    set { Foo.shared.bar = newValue }\n  }\n}", "findings": []},
+{"path": "15.swift", "source": "public extension Foo {\n  private(set) var value: Int { 1 }\n}", "findings": []},
+{"path": "16.swift", "source": "extension Foo {\n   public var bar: Int { return 1 }\n   public var baz: Int { return 1 }\n}", "findings": ["1:1 warning: Prefer to use extension access modifiers"]},
+{"path": "17.swift", "source": "extension Foo {\n   public var bar: Int { return 1 }\n   public func baz() {}\n}", "findings": ["1:1 warning: Prefer to use extension access modifiers"]},
+{"path": "18.swift", "source": "public extension Foo {\n  public func bar() {}\n  public func baz() {}\n}", "findings": ["2:3 warning: Prefer to use extension access modifiers", "3:3 warning: Prefer to use extension access modifiers"]},
+{"path": "19.swift", "source": "extension Foo {\n   public var bar: Int {\n      let value = 1\n      return value\n   }\n\n   public var baz: Int { return 1 }\n}", "findings": ["1:1 warning: Prefer to use extension access modifiers"]},
+{"path": "20.swift", "source": "extension Array where Element: Equatable {\n    public var unique: [Element] {\n        var uniqueValues = [Element]()\n        for item in self where !uniqueValues.contains(item) {\n            uniqueValues.append(item)\n        }\n        return uniqueValues\n    }\n}", "findings": ["1:1 warning: Prefer to use extension access modifiers"]},
+{"path": "21.swift", "source": "extension Foo {\n   #if DEBUG\n   public var bar: Int {\n      let value = 1\n      return value\n   }\n   #endif\n\n   public var baz: Int { return 1 }\n}", "findings": ["1:1 warning: Prefer to use extension access modifiers"]},
+{"path": "22.swift", "source": "public extension Foo {\n  private func bar() {}\n  private func baz() {}\n}", "findings": ["2:3 warning: Prefer to use extension access modifiers", "3:3 warning: Prefer to use extension access modifiers"]},
+{"path": "23.swift", "source": "extension Foo {\n  private(set) public var value: Int { 1 }\n}", "findings": ["1:1 warning: Prefer to use extension access modifiers"]}
+]}
+]

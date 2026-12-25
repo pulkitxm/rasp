@@ -476,6 +476,19 @@ impl Limits {
         self.time.map(|time| time.as_secs())
     }
 
+    pub(crate) fn times(self, factor: u32) -> Option<Duration> {
+        self.time.map(|time| time.saturating_mul(factor))
+    }
+
+    pub(crate) fn within(self, left: Option<Duration>) -> Self {
+        Self {
+            time: self
+                .time
+                .map(|time| left.map_or(time, |left| time.min(left))),
+            ..self
+        }
+    }
+
     pub(crate) fn timed_out(self, program: &Path) -> anyhow::Error {
         Stopped {
             tool: tool_name(program),
@@ -585,6 +598,14 @@ pub(crate) fn output(
     stdin: Option<&str>,
     limits: Limits,
 ) -> anyhow::Result<Output> {
+    timed_output(command, stdin, limits).0
+}
+
+pub(crate) fn timed_output(
+    command: &mut Command,
+    stdin: Option<&str>,
+    limits: Limits,
+) -> (anyhow::Result<Output>, Duration) {
     _ = command
         .stdin(if stdin.is_some() {
             Stdio::piped()
@@ -603,7 +624,7 @@ pub(crate) fn output_confined(
     limits: Limits,
 ) -> anyhow::Result<Output> {
     _ = command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    run_within(command, None, Some(confined), limits)
+    run_within(command, None, Some(confined), limits).0
 }
 
 fn run_within(
@@ -611,7 +632,7 @@ fn run_within(
     stdin: Option<&str>,
     confined: Option<&Confined>,
     limits: Limits,
-) -> anyhow::Result<Output> {
+) -> (anyhow::Result<Output>, Duration) {
     crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
@@ -619,30 +640,42 @@ fn run_within(
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
         let timer = crate::timings::Timer::start();
-        let Attempted {
-            ended,
-            stdout,
-            stderr,
-        } = attempt(command, stdin, confined, limits, slot, &tool)?;
-        timer.tool(&tool, command);
-        match ended {
-            Ok(status) => {
-                return Ok(Output {
-                    status,
-                    stdout,
-                    stderr,
-                });
-            }
-            Err(End::Crowded(rss)) => needed = needed.max(rss),
-            Err(End::Stopped(reason)) => {
-                return Err(Stopped {
-                    tool,
-                    reason,
-                    stdout,
-                }
-                .into());
-            }
+        let started = Instant::now();
+        let attempted = attempt(command, stdin, confined, limits, slot, &tool);
+        let running = started.elapsed();
+        if attempted.is_ok() {
+            timer.tool(&tool, command);
         }
+        let result = match attempted {
+            Ok(Attempted {
+                ended: Ok(status),
+                stdout,
+                stderr,
+            }) => Ok(Output {
+                status,
+                stdout,
+                stderr,
+            }),
+            Ok(Attempted {
+                ended: Err(End::Crowded(rss)),
+                ..
+            }) => {
+                needed = needed.max(rss);
+                continue;
+            }
+            Ok(Attempted {
+                ended: Err(End::Stopped(reason)),
+                stdout,
+                ..
+            }) => Err(Stopped {
+                tool,
+                reason,
+                stdout,
+            }
+            .into()),
+            Err(error) => Err(error.into()),
+        };
+        return (result, running);
     }
 }
 

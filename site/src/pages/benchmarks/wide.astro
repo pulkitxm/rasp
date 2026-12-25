@@ -1,0 +1,28 @@
+---
+import WideResults from "../../components/WideResults.astro";
+import { runners } from "../../data/wide";
+import Report from "../../layouts/Report.astro";
+
+const repositories = new Set(
+  runners.flatMap((runner) => runner.repos.map((entry) => entry.name)),
+).size;
+---
+
+<Report
+  title="Every rasp command, timed"
+  description={`Every rasp command timed on ${repositories} pinned public repositories, for the whole repository, one package and one file, next to the tools it replaces.`}
+>
+  <h1>Wide benchmark</h1>
+  <p class="lead">
+    Every rasp command on {repositories} pinned public repositories: the whole
+    repository, one package and one file, with a cold and a warm cache, next to
+    the tool it replaces. It is a separate run from the one behind the{" "}
+    <a href="/benchmarks/">benchmarks</a>.
+  </p>
+
+  <WideResults />
+</Report>
+
+<script>
+  import "../../scripts/sortable";
+</script>
