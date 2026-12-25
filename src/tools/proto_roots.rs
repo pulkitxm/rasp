@@ -1,56 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use anyhow::Result;
+use rasp_infra::buf::{self, Memory};
 use rayon::prelude::*;
-use serde_yaml_ng::Value as Yaml;
 
-use super::proto::{CONFIGS, Module, is_proto};
-use super::proto_names::{self, Import, Memo, Source, Sources as Copies, stays_inside};
-use super::tidy_sources::cleaned;
+use super::proto::is_proto;
+use super::proto_names::{self, Import, Source, stays_inside};
 
-const BUILT_IN: [&str; 20] = [
-    "google/protobuf/any.proto",
-    "google/protobuf/api.proto",
-    "google/protobuf/c_sharp_features.proto",
-    "google/protobuf/compiler/plugin.proto",
-    "google/protobuf/cpp_features.proto",
-    "google/protobuf/cpp_file_options.proto",
-    "google/protobuf/cpp_options.proto",
-    "google/protobuf/descriptor.proto",
-    "google/protobuf/duration.proto",
-    "google/protobuf/empty.proto",
-    "google/protobuf/field_mask.proto",
-    "google/protobuf/go_features.proto",
-    "google/protobuf/java_features.proto",
-    "google/protobuf/json_enumvalue_options.proto",
-    "google/protobuf/json_options.proto",
-    "google/protobuf/source_context.proto",
-    "google/protobuf/struct.proto",
-    "google/protobuf/timestamp.proto",
-    "google/protobuf/type.proto",
-    "google/protobuf/wrappers.proto",
-];
-
-#[derive(Default)]
-struct Graph {
-    files: BTreeSet<PathBuf>,
-    importers: HashMap<PathBuf, Vec<PathBuf>>,
-    outside: Vec<PathBuf>,
-}
-
-impl Graph {
-    fn reaching(&self, mut queue: Vec<PathBuf>) -> BTreeSet<PathBuf> {
-        let mut reaching = BTreeSet::new();
-        while let Some(file) = queue.pop() {
-            if reaching.insert(file.clone()) {
-                queue.extend(self.importers.get(&file).into_iter().flatten().cloned());
-            }
-        }
-        reaching
-    }
-}
+const OWN: &str = "own";
+const BORROWED: &str = "imports";
 
 enum Missing {
     Nowhere,
@@ -76,187 +35,168 @@ impl Lost {
         };
         match &self.missing {
             Missing::Nowhere => format!("{place}, which is not in the project"),
-            Missing::Outside => {
-                format!("{place}, which is not a path below an import folder")
-            }
+            Missing::Outside => format!("{place}, which is not a path below an import folder"),
             Missing::Several(files) => format!(
                 "{place}, which could be any of {}; a buf.yaml says which",
                 files.join(", ")
             ),
         }
     }
-
-    pub(super) fn is_certain(&self, target: &Path) -> bool {
-        self.file == target && !matches!(self.missing, Missing::Several(_))
-    }
-}
-
-pub(super) struct Needs {
-    names: Names,
-    pub(super) borrowed: bool,
-    pub(super) lost: Option<Lost>,
 }
 
 type Names = BTreeMap<String, PathBuf>;
 
-#[derive(Default)]
-pub(super) struct Group {
-    members: Vec<(String, Names)>,
+pub(super) struct Needs {
     names: Names,
-    files: BTreeMap<PathBuf, String>,
+    reached: HashMap<PathBuf, BTreeSet<PathBuf>>,
+    borrowed: bool,
 }
 
-pub(super) struct Part {
-    pub(super) group: Group,
-    pub(super) clashing: Option<[PathBuf; 2]>,
+impl Needs {
+    fn reaches(&self, from: &Path, to: &Path) -> bool {
+        let mut seen = BTreeSet::from([from]);
+        let mut queue = vec![from];
+        while let Some(file) = queue.pop() {
+            for next in self.reached.get(file).into_iter().flatten() {
+                if next == to {
+                    return true;
+                }
+                if seen.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        false
+    }
+
+    pub(super) fn copies(&self, roots: &Roots) -> Option<[&Path; 2]> {
+        let mut held: HashMap<String, &Path> = HashMap::new();
+        for file in self.names.values() {
+            for name in roots.read(file).names() {
+                let first = *held.entry(name.clone()).or_insert(file);
+                if first.parent() != file.parent()
+                    && !self.reaches(first, file)
+                    && !self.reaches(file, first)
+                {
+                    return Some([first, file]);
+                }
+            }
+        }
+        None
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Group {
+    targets: BTreeSet<String>,
+    borrowing: BTreeSet<String>,
+    names: Names,
+    files: BTreeMap<PathBuf, String>,
+    declared: HashMap<String, PathBuf>,
 }
 
 impl Group {
-    fn takes(&self, names: &Names) -> bool {
-        names.iter().all(|(name, file)| {
-            self.names.get(name).is_none_or(|held| held == file)
-                && self.files.get(file).is_none_or(|held| held == name)
-        })
-    }
-
-    fn add(&mut self, target: String, names: Names) {
-        for (name, file) in &names {
-            drop(self.names.insert(name.clone(), file.clone()));
-            drop(self.files.insert(file.clone(), name.clone()));
-        }
-        self.members.push((target, names));
-    }
-
-    fn of(members: Vec<(String, Names)>) -> Self {
+    pub(super) fn of(roots: &Roots, target: String, needs: Needs) -> Self {
         let mut group = Self::default();
-        for (target, names) in members {
-            group.add(target, names);
+        for (name, file) in needs.names {
+            for declared in roots.read(&file).names() {
+                _ = group
+                    .declared
+                    .entry(declared.clone())
+                    .or_insert_with(|| file.clone());
+            }
+            drop(group.files.insert(file.clone(), name.clone()));
+            drop(group.names.insert(name, file));
         }
+        if needs.borrowed {
+            _ = group.borrowing.insert(target.clone());
+        }
+        _ = group.targets.insert(target);
         group
     }
 
-    pub(super) fn split(mut self, roots: &Roots) -> Vec<Part> {
-        let copies = roots.in_several_folders(self.names.values());
-        let mut names: BTreeMap<String, Names> = self.members.iter().cloned().collect();
-        let runs = proto_names::apart(self.targets(), |target| {
-            let needed = names.get(target).into_iter().flat_map(BTreeMap::values);
-            needed
-                .filter_map(|file| Some((file.clone(), Arc::clone(copies.get(file)?))))
-                .collect()
-        });
-        let apart = runs.apart.into_iter().map(|run| (run, None));
-        let clashing = runs.clashing.into_iter();
-        let runs: Vec<(Vec<String>, Option<[PathBuf; 2]>)> = apart
-            .chain(clashing.map(|(pair, run)| (run, Some(pair))))
-            .collect();
-        if runs.len() < 2 && runs.iter().all(|(_, clashing)| clashing.is_none()) {
-            let rest = self.members.split_off(self.members.len().div_ceil(2));
-            return [self.members, rest]
-                .map(|members| Part {
-                    group: Self::of(members),
-                    clashing: None,
-                })
-                .into();
-        }
-        runs.into_iter()
-            .map(|(run, clashing)| {
-                let members = run.into_iter();
-                Part {
-                    group: Self::of(
-                        members
-                            .filter_map(|target| names.remove_entry(&target))
-                            .collect(),
-                    ),
-                    clashing,
-                }
+    fn takes(&self, other: &Self) -> bool {
+        other.names.iter().all(|(name, file)| {
+            self.names.get(name).is_none_or(|held| held == file)
+                && self.files.get(file).is_none_or(|held| held == name)
+        }) && other.declared.iter().all(|(name, file)| {
+            self.declared.get(name).is_none_or(|held| {
+                held.parent() == file.parent()
+                    || self.files.contains_key(file)
+                    || other.files.contains_key(held)
             })
-            .collect()
+        })
     }
 
-    pub(super) fn take(&mut self, wanted: impl Fn(&Names) -> bool) -> Vec<PathBuf> {
-        let members = std::mem::take(&mut self.members);
-        let (taken, kept) = members
+    fn add(&mut self, other: Self) {
+        self.targets.extend(other.targets);
+        self.borrowing.extend(other.borrowing);
+        self.names.extend(other.names);
+        self.files.extend(other.files);
+        for (name, file) in other.declared {
+            _ = self.declared.entry(name).or_insert(file);
+        }
+    }
+
+    pub(super) const fn targets(&self) -> &BTreeSet<String> {
+        &self.targets
+    }
+
+    pub(super) fn borrows(&self, target: &str) -> bool {
+        self.borrowing.contains(target)
+    }
+
+    pub(super) fn original(&self, staged: &str) -> Option<&Path> {
+        let name = [OWN, BORROWED]
             .into_iter()
-            .partition(|(_, names): &(String, Names)| wanted(names));
-        *self = Self::of(kept);
-        let taken: Vec<(String, Names)> = taken;
-        taken
-            .into_iter()
-            .filter_map(|(target, mut names)| names.remove(&target))
-            .collect()
-    }
-
-    pub(super) fn halves(mut self) -> [Self; 2] {
-        let rest = self.members.split_off(self.members.len().div_ceil(2));
-        [Self::of(self.members), Self::of(rest)]
-    }
-
-    pub(super) fn split_first(mut self) -> (Self, Self) {
-        let rest = self.members.split_off(self.members.len().min(1));
-        (Self::of(self.members), Self::of(rest))
-    }
-
-    pub(super) fn without(self, settled: &BTreeSet<String>) -> Self {
-        let mut members = self.members;
-        members.retain(|(target, _)| !settled.contains(target));
-        Self::of(members)
-    }
-
-    pub(super) fn needs(&self, target: &str, broken: &BTreeSet<String>) -> Option<String> {
-        let (_, names) = self.members.iter().find(|(member, _)| member == target)?;
-        broken
-            .iter()
-            .find(|name| *name != target && names.contains_key(*name))
-            .cloned()
-    }
-
-    pub(super) fn targets(&self) -> Vec<String> {
-        self.members
-            .iter()
-            .map(|(target, _)| target.clone())
-            .collect()
-    }
-
-    pub(super) fn original(&self, name: &str) -> Option<&Path> {
+            .find_map(|folder| staged.strip_prefix(folder)?.strip_prefix('/'))?;
         self.names.get(name).map(PathBuf::as_path)
     }
 
-    pub(super) fn files(&self) -> impl Iterator<Item = &PathBuf> {
-        self.names.values()
-    }
-
-    pub(super) fn stage(&self) -> Result<tempfile::TempDir> {
-        let dir = tempfile::tempdir()?;
-        for (name, file) in self.names.iter().filter(|(name, _)| stays_inside(name)) {
-            let staged = dir.path().join(name);
-            if let Some(folder) = staged.parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            std::fs::write(&staged, std::fs::read(file)?)?;
+    pub(super) fn stage(&self) -> Result<(Memory, &'static str), (&Path, std::io::Error)> {
+        let mut memory = Memory::default();
+        let mut folders = BTreeSet::new();
+        for (name, file) in &self.names {
+            let folder = if self.targets.contains(name) {
+                OWN
+            } else {
+                BORROWED
+            };
+            _ = folders.insert(folder);
+            let text = std::fs::read(file).map_err(|error| (file.as_path(), error))?;
+            memory.add(format!("{folder}/{name}"), text);
         }
-        Ok(dir)
+        let folders: Vec<&str> = folders.into_iter().collect();
+        let work = format!("version: v1\ndirectories: [{}]\n", folders.join(", "));
+        memory.add("buf.work.yaml", work);
+        Ok((memory, OWN))
     }
 }
 
-pub(super) fn grouped(targets: Vec<(String, Needs)>) -> Vec<Group> {
-    let mut groups: Vec<Group> = Vec::new();
-    for (target, needs) in targets {
-        match groups.iter_mut().find(|group| group.takes(&needs.names)) {
-            Some(group) => group.add(target, needs.names),
-            None => groups.push(Group::of(vec![(target, needs.names)])),
+fn first_fit(groups: &mut Vec<Group>, group: Group) {
+    match groups.iter_mut().find(|held| held.takes(&group)) {
+        Some(held) => held.add(group),
+        None => groups.push(group),
+    }
+}
+
+pub(super) fn grouped(targets: Vec<(PathBuf, Group)>) -> Vec<Group> {
+    let mut folders: BTreeMap<PathBuf, Vec<Group>> = BTreeMap::new();
+    for (file, group) in targets {
+        let folder = file.parent().unwrap_or(&file).to_path_buf();
+        folders.entry(folder).or_default().push(group);
+    }
+    let mut groups = Vec::new();
+    for members in folders.into_values() {
+        let mut folder = Vec::new();
+        for group in members {
+            first_fit(&mut folder, group);
+        }
+        for group in folder {
+            first_fit(&mut groups, group);
         }
     }
     groups
-}
-
-pub(super) struct Roots {
-    root: PathBuf,
-    files: OnceLock<BTreeMap<String, Vec<PathBuf>>>,
-    sources: OnceLock<Sources>,
-    read: Memo<PathBuf, Source>,
-    modules: Memo<PathBuf, Module>,
-    folders: Memo<PathBuf, Vec<PathBuf>>,
-    closures: Memo<(PathBuf, PathBuf), BTreeSet<PathBuf>>,
 }
 
 #[derive(Default)]
@@ -273,49 +213,31 @@ fn most_named<T: Ord>(counts: BTreeMap<T, usize>) -> Option<T> {
         .map(|(name, _)| name)
 }
 
+pub(super) struct Roots {
+    root: PathBuf,
+    files: OnceLock<BTreeMap<String, Vec<PathBuf>>>,
+    sources: OnceLock<Sources>,
+    read: Mutex<HashMap<PathBuf, Arc<Source>>>,
+}
+
 impl Roots {
     pub(super) fn new(root: &Path) -> Self {
         Self {
             root: root.to_path_buf(),
             files: OnceLock::new(),
             sources: OnceLock::new(),
-            read: Memo::new(),
-            modules: Memo::new(),
-            folders: Memo::new(),
-            closures: Memo::new(),
+            read: Mutex::new(HashMap::new()),
         }
     }
 
     pub(super) fn read(&self, file: &Path) -> Arc<Source> {
-        self.read.get(&file.to_path_buf(), || {
-            let text = std::fs::read(file).unwrap_or_default();
-            proto_names::read(&String::from_utf8_lossy(&text))
-        })
-    }
-
-    pub(super) fn module(&self, file: &Path, find: impl FnOnce() -> Module) -> Arc<Module> {
-        self.modules.get(&file.to_path_buf(), find)
-    }
-
-    pub(super) fn imported(&self, dir: &Path, file: &Path, import: &str) -> Option<PathBuf> {
-        if !stays_inside(import) {
-            return None;
+        let held = || self.read.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(source) = held().get(file) {
+            return Arc::clone(source);
         }
-        let folders = self.folders.get(&dir.to_path_buf(), || named_folders(dir));
-        let above = file.ancestors().skip(1);
-        let mut found = folders
-            .iter()
-            .map(PathBuf::as_path)
-            .chain([dir])
-            .chain(above.take_while(|folder| folder.starts_with(dir)))
-            .map(|folder| folder.join(import))
-            .filter(|imported| imported.is_file());
-        let first = found.next()?;
-        if !self.read(&first).imports_itself_as(import) {
-            return Some(first);
-        }
-        let meant = found.find(|other| !self.read(other).imports_itself_as(import));
-        meant.or(Some(first))
+        let text = std::fs::read(file).unwrap_or_default();
+        let source = Arc::new(proto_names::read(&String::from_utf8_lossy(&text)));
+        Arc::clone(held().entry(file.to_path_buf()).or_insert(source))
     }
 
     pub(super) fn holds(&self, folder: &Path, import: &str) -> bool {
@@ -323,187 +245,6 @@ impl Roots {
         imported.is_file()
             && (!self.read(&imported).imports_itself_as(import)
                 || self.named(import).contains(&&imported))
-    }
-
-    pub(super) fn is_nowhere(&self, file: &Path, line: usize) -> bool {
-        let read = self.read(file);
-        let mut imports = read.imports.iter().filter(|import| import.line == line);
-        imports.all(|import| self.named(&import.name).is_empty())
-    }
-
-    fn graph(&self, dir: &Path, files: &[PathBuf]) -> Graph {
-        let mut graph = Graph::default();
-        let mut queue = files.to_vec();
-        graph.files.extend(files.iter().cloned());
-        while let Some(file) = queue.pop() {
-            for import in &self.read(&file).imports {
-                let imported = dir.join(&import.name);
-                if stays_inside(&import.name) && self.holds(dir, &import.name) {
-                    if graph.files.insert(imported.clone()) {
-                        queue.push(imported.clone());
-                    }
-                    let importers = graph.importers.entry(imported).or_default();
-                    importers.push(file.clone());
-                } else if !BUILT_IN.contains(&import.name.as_str()) {
-                    graph.outside.push(file.clone());
-                }
-            }
-        }
-        graph
-    }
-
-    pub(super) fn reaching_outside(&self, dir: &Path, files: &[PathBuf]) -> BTreeSet<PathBuf> {
-        let graph = self.graph(dir, files);
-        graph.reaching(graph.outside.clone())
-    }
-
-    pub(super) fn needed(&self, dir: &Path, files: &[PathBuf]) -> BTreeSet<PathBuf> {
-        self.graph(dir, files).files
-    }
-
-    fn proven_source(&self, file: &Path) -> Option<PathBuf> {
-        let source = self.read(file);
-        let package: PathBuf = source.package()?.split('.').collect();
-        let folder = file.parent().filter(|dir| dir.ends_with(&package))?;
-        let depth = package.components().count();
-        folder.ancestors().nth(depth).map(Path::to_path_buf)
-    }
-
-    pub(super) fn belong_together(&self, one: &Path, other: &Path) -> bool {
-        let source = self.proven_source(one);
-        one.parent() == other.parent() || source.is_some() && source == self.proven_source(other)
-    }
-
-    pub(super) fn partners(
-        &self,
-        root: &Path,
-        dir: &Path,
-        wanted: &[String],
-        packages: bool,
-    ) -> BTreeSet<PathBuf> {
-        let mut partners: BTreeSet<PathBuf> = wanted.iter().map(|file| root.join(file)).collect();
-        let folders: BTreeSet<PathBuf> = partners
-            .iter()
-            .filter_map(|file| Some(file.parent()?.to_path_buf()))
-            .collect();
-        let sources: BTreeSet<PathBuf> = partners
-            .iter()
-            .filter_map(|file| self.proven_source(file))
-            .collect();
-        let every = every(dir);
-        let packages = if packages {
-            self.packages_needed(dir, &partners, &every)
-        } else {
-            BTreeSet::new()
-        };
-        partners.extend(every.into_iter().filter(|file| {
-            file.parent().is_some_and(|folder| folders.contains(folder))
-                || packages.contains(self.read(file).package_or_none())
-                || self
-                    .proven_source(file)
-                    .is_some_and(|source| sources.contains(&source))
-        }));
-        partners
-    }
-
-    fn packages_needed(
-        &self,
-        dir: &Path,
-        files: &BTreeSet<PathBuf>,
-        every: &BTreeSet<PathBuf>,
-    ) -> BTreeSet<String> {
-        let mut holding: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
-        for file in every {
-            holding
-                .entry(self.read(file).package_or_none().to_owned())
-                .or_default()
-                .push(file.clone());
-        }
-        let mut packages = BTreeSet::new();
-        let mut seen = BTreeSet::new();
-        let mut queue: Vec<PathBuf> = files.iter().cloned().collect();
-        while let Some(file) = queue.pop() {
-            if !seen.insert(file.clone()) {
-                continue;
-            }
-            let source = self.read(&file);
-            let imports = source.imports.iter();
-            queue.extend(imports.filter_map(|import| self.imported(dir, &file, &import.name)));
-            let package = source.package_or_none();
-            if packages.insert(package.to_owned()) {
-                queue.extend(holding.remove(package).into_iter().flatten());
-            }
-        }
-        packages
-    }
-
-    fn in_several_folders<'file>(&self, files: impl IntoIterator<Item = &'file PathBuf>) -> Copies {
-        let sources: Vec<(&PathBuf, Arc<Source>)> = files
-            .into_iter()
-            .map(|file| (file, self.read(file)))
-            .collect();
-        let mut folders: HashMap<&str, (Option<&Path>, bool)> = HashMap::new();
-        for (file, source) in &sources {
-            for name in source.names() {
-                let (folder, several) = folders
-                    .entry(name)
-                    .or_insert_with(|| (file.parent(), false));
-                *several |= *folder != file.parent();
-            }
-        }
-        let several = |name: &str| folders.get(name).is_some_and(|(_, several)| *several);
-        sources
-            .iter()
-            .filter(|(_, source)| source.names().any(several))
-            .map(|(file, source)| ((*file).clone(), Arc::clone(source)))
-            .collect()
-    }
-
-    pub(super) fn contested(&self, dir: &Path, files: &[PathBuf]) -> HashMap<PathBuf, Copies> {
-        let graph = self.graph(dir, files);
-        let mut reached: HashMap<PathBuf, Copies> = HashMap::new();
-        for (file, source) in self.in_several_folders(&graph.files) {
-            for reaching in graph.reaching(vec![file.clone()]) {
-                let copies = reached.entry(reaching).or_default();
-                drop(copies.insert(file.clone(), Arc::clone(&source)));
-            }
-        }
-        reached
-    }
-
-    pub(super) fn between_copies<'file>(
-        &self,
-        dir: &Path,
-        file: &Path,
-        name: &str,
-        others: impl IntoIterator<Item = &'file PathBuf>,
-    ) -> bool {
-        let own = self.read(file);
-        let mut elsewhere = Vec::new();
-        for other in others.into_iter().filter(|other| *other != file) {
-            if own.declares_as_well(&self.read(other), name) {
-                if other.parent() == file.parent() {
-                    return false;
-                }
-                elsewhere.push(other);
-            }
-        }
-        let needs = |one: &Path, other: &Path| {
-            let key = (dir.to_path_buf(), one.to_path_buf());
-            let needed = self
-                .closures
-                .get(&key, || self.needed(dir, std::slice::from_ref(&key.1)));
-            needed.contains(other)
-        };
-        !elsewhere.is_empty()
-            && !own.declares_twice(name)
-            && !elsewhere
-                .into_iter()
-                .any(|other| needs(file, other) || needs(other, file))
-    }
-
-    pub(super) fn relative(&self, file: &Path) -> String {
-        crate::engine::relative(&self.root, file)
     }
 
     pub(super) fn every(&self) -> impl Iterator<Item = &PathBuf> {
@@ -617,26 +358,21 @@ impl Roots {
         ))
     }
 
-    pub(super) fn needs(&self, dir: &Path, target: &str) -> Needs {
-        self.gather(dir, target, false)
-    }
-
-    pub(super) fn needs_except_missing(&self, dir: &Path, target: &str) -> Needs {
-        self.gather(dir, target, true)
-    }
-
-    fn gather(&self, dir: &Path, target: &str, except_missing: bool) -> Needs {
+    pub(super) fn needs(&self, dir: &Path, target: &str, tolerant: bool) -> Result<Needs, Lost> {
+        let first = dir.join(target);
         let mut needs = Needs {
-            names: BTreeMap::from([(target.to_owned(), dir.join(target))]),
+            names: BTreeMap::from([(target.to_owned(), first.clone())]),
+            reached: HashMap::new(),
             borrowed: false,
-            lost: None,
         };
-        let mut queue = vec![(dir.join(target), dir.to_path_buf())];
+        let mut queue = vec![(first, dir.to_path_buf())];
         while let Some((file, source)) = queue.pop() {
             let read = self.read(&file);
             for import in &read.imports {
                 let name = &import.name;
-                if needs.names.contains_key(name) {
+                if let Some(known) = needs.names.get(name) {
+                    let known = known.clone();
+                    _ = needs.reached.entry(file.clone()).or_default().insert(known);
                     continue;
                 }
                 let inside = stays_inside(name);
@@ -645,40 +381,32 @@ impl Roots {
                     .find(|folder| inside && self.holds(folder, name));
                 let found = match near {
                     Some(folder) => Ok(folder.join(name)),
-                    None if BUILT_IN.contains(&name.as_str()) => continue,
+                    None if buf::brings(name) => continue,
                     None if inside => self.find(name, &read.imports),
                     None => Err(Missing::Outside),
                 };
-                match found {
-                    Ok(found) => {
-                        let folder = source_root(&found, name);
-                        needs.borrowed |= folder != dir;
-                        drop(needs.names.insert(name.clone(), found.clone()));
-                        queue.push((found, folder));
-                    }
-                    Err(Missing::Nowhere) if except_missing && file == dir.join(target) => {}
+                let found = match found {
+                    Ok(found) => found,
+                    Err(Missing::Nowhere | Missing::Outside) if tolerant => continue,
                     Err(missing) => {
-                        needs.lost = Some(Lost {
-                            file,
+                        return Err(Lost {
                             line: import.line,
                             import: name.clone(),
+                            file,
                             missing,
                         });
-                        return needs;
                     }
-                }
+                };
+                let folder = source_root(&found, name);
+                needs.borrowed |= folder != dir;
+                let reached = needs.reached.entry(file.clone()).or_default();
+                _ = reached.insert(found.clone());
+                drop(needs.names.insert(name.clone(), found.clone()));
+                queue.push((found, folder));
             }
         }
-        needs
+        Ok(needs)
     }
-}
-
-pub(super) fn every(dir: &Path) -> BTreeSet<PathBuf> {
-    super::paths(&[dir.to_path_buf()], |builder| {
-        _ = builder.standard_filters(false);
-    })
-    .filter(|file| is_proto(&file.to_string_lossy()))
-    .collect()
 }
 
 fn source_root(file: &Path, import: &str) -> PathBuf {
@@ -686,23 +414,4 @@ fn source_root(file: &Path, import: &str) -> PathBuf {
         .nth(Path::new(import).components().count())
         .unwrap_or(file)
         .to_path_buf()
-}
-
-pub(super) fn named_folders(dir: &Path) -> Vec<PathBuf> {
-    let [module, workspace] = CONFIGS.map(|config| {
-        let text = std::fs::read_to_string(dir.join(config)).unwrap_or_default();
-        serde_yaml_ng::from_str::<Yaml>(&text).unwrap_or_default()
-    });
-    let listed = |value: Option<&Yaml>| value.and_then(Yaml::as_sequence).cloned();
-    let build = module.get("build");
-    let modules = listed(module.get("modules")).unwrap_or_default();
-    let paths = modules.iter().filter_map(|module| module.get("path"));
-    let named = paths
-        .cloned()
-        .chain(listed(build.and_then(|build| build.get("roots"))).unwrap_or_default())
-        .chain(listed(workspace.get("directories")).unwrap_or_default());
-    named
-        .filter_map(|name| Some(cleaned(&dir.join(name.as_str()?))))
-        .filter(|folder| folder.is_dir())
-        .collect()
 }

@@ -1,0 +1,42 @@
+-- shop/order.proto --
+syntax = "proto3";
+
+package shop;
+
+import "google/protobuf/any.proto";
+
+enum orderState {
+  Unset = 0;
+  ORDER_STATE_PAID = 1;
+}
+
+message Order_Item {
+  string itemName = 1;
+}
+
+service Orders {
+  rpc getOrder(Order_Item) returns (Order_Item);
+  rpc ListOrders(ListOrdersRequest) returns (stream ListOrdersResponse);
+}
+
+message ListOrdersRequest {}
+message ListOrdersResponse {
+  oneof KIND {
+    int32 a = 1;
+  }
+}
+-- want --
+shop/order.proto:3:1-3:14: PACKAGE_VERSION_SUFFIX: Package name "shop" should be suffixed with a correctly formed version, such as "shop.v1".
+shop/order.proto:5:1-5:36: IMPORT_USED: Import "google/protobuf/any.proto" is unused.
+shop/order.proto:7:6-7:16: ENUM_PASCAL_CASE: Enum name "orderState" should be PascalCase, such as "OrderState".
+shop/order.proto:8:3-8:8: ENUM_VALUE_PREFIX: Enum value name "Unset" should be prefixed with "ORDER_STATE_".
+shop/order.proto:8:3-8:8: ENUM_VALUE_UPPER_SNAKE_CASE: Enum value name "Unset" should be UPPER_SNAKE_CASE, such as "UNSET".
+shop/order.proto:8:3-8:8: ENUM_ZERO_VALUE_SUFFIX: Enum zero value name "Unset" should be suffixed with "_UNSPECIFIED".
+shop/order.proto:12:9-12:19: MESSAGE_PASCAL_CASE: Message name "Order_Item" should be PascalCase, such as "OrderItem".
+shop/order.proto:13:10-13:18: FIELD_LOWER_SNAKE_CASE: Field name "itemName" should be lower_snake_case, such as "item_name".
+shop/order.proto:16:9-16:15: SERVICE_SUFFIX: Service name "Orders" should be suffixed with "Service".
+shop/order.proto:17:3-17:49: RPC_REQUEST_RESPONSE_UNIQUE: RPC "getOrder" has the same type "shop.Order_Item" for the request and response.
+shop/order.proto:17:7-17:15: RPC_PASCAL_CASE: RPC name "getOrder" should be PascalCase, such as "GetOrder".
+shop/order.proto:17:16-17:26: RPC_REQUEST_STANDARD_NAME: RPC request type "Order_Item" should be named "GetOrderRequest" or "OrdersGetOrderRequest".
+shop/order.proto:17:37-17:47: RPC_RESPONSE_STANDARD_NAME: RPC response type "Order_Item" should be named "GetOrderResponse" or "OrdersGetOrderResponse".
+shop/order.proto:23:9-23:13: ONEOF_LOWER_SNAKE_CASE: Oneof name "KIND" should be lower_snake_case, such as "kind".

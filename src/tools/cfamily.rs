@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, bail};
+use rasp_cfamily::safe::Failure;
+use rasp_cfamily::tool::Outcome;
 
 use twox_hash::XxHash3_128;
 
@@ -18,8 +20,9 @@ use super::tidy_sources::{
     unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
-use super::{Found, run_bounded, run_tool};
+use super::{FileFailure, Found, run_bounded, run_tool};
 use crate::cache::{Lookup, ResultCache};
+use crate::child::Stopped;
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CppLint {
@@ -27,69 +30,6 @@ pub(crate) struct CppLint {
     checks: Option<String>,
 }
 use crate::diagnostic::{Diagnostic, Severity};
-
-pub(crate) static CLANG_FORMAT: Tool = Tool {
-    name: "clang-format",
-    version: "23.1.8",
-    env: "RASP_CLANG_FORMAT",
-    assets: &[
-        Asset {
-            target: "linux-gnu-x86_64",
-            url: "https://files.pythonhosted.org/packages/1f/59/7b2f54f5ea4a46f6b89d9d514070202b5b75a7f7ca4c3da29376c1545bc3/clang_format-23.1.8-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
-            sha256: "c19d177badee30701cdfc7d943102a806bf8455bd5061efda2082f68752ef843",
-            archive: Archive::Zip,
-            member: "clang_format/data/bin/clang-format",
-        },
-        Asset {
-            target: "linux-gnu-aarch64",
-            url: "https://files.pythonhosted.org/packages/d5/c0/7d76834f44f2fbad0f71be3a8e97ce18b6b21b98878397b064d167721658/clang_format-23.1.8-py2.py3-none-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
-            sha256: "295ee5bbfbf2b6f7746656a424d78fbe9131bcd66939c686b4c0fdf790d618f5",
-            archive: Archive::Zip,
-            member: "clang_format/data/bin/clang-format",
-        },
-        Asset {
-            target: "linux-musl-x86_64",
-            url: "https://files.pythonhosted.org/packages/e1/7e/4fd2d3003dba589b3319aadeda80eec399bc87d15260fcc9a8f2d307890e/clang_format-23.1.8-py2.py3-none-musllinux_1_2_x86_64.whl",
-            sha256: "83605a6511a2ff222ef54b08b9fc685727397c62acb3d81dd9cfaeed1acfb693",
-            archive: Archive::ZipTree(&[
-                "clang_format/data/bin/clang-format",
-                "clang_format.libs/",
-            ]),
-            member: "clang_format/data/bin/clang-format",
-        },
-        Asset {
-            target: "linux-musl-aarch64",
-            url: "https://files.pythonhosted.org/packages/25/11/5e67782d31672123e4797c466a40916f706e34a2f5820af09243b0a3bbdb/clang_format-23.1.8-py2.py3-none-musllinux_1_2_aarch64.whl",
-            sha256: "bbac8afb5fa4fcbda3cac625143fb45d0af3288c0c8b88412797a34f1da9aad7",
-            archive: Archive::ZipTree(&[
-                "clang_format/data/bin/clang-format",
-                "clang_format.libs/",
-            ]),
-            member: "clang_format/data/bin/clang-format",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://files.pythonhosted.org/packages/b3/47/8878417bdf899c2c857ae7c355b3a3c872f25dbf3dd736f54b5921d80e7c/clang_format-23.1.8-py2.py3-none-macosx_10_9_x86_64.whl",
-            sha256: "ada3873a68da6f65e04727427c3bf3e4f46f5f22954716f1cf3b15ebfd58a321",
-            archive: Archive::Zip,
-            member: "clang_format/data/bin/clang-format",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://files.pythonhosted.org/packages/0b/89/ccf3e3ae9069052af3e4a5e464d473b94900cf4b287d60489e485d4a73b5/clang_format-23.1.8-py2.py3-none-macosx_11_0_arm64.whl",
-            sha256: "d2cf4a9b154dbd47f7524b534e2886a1e4b51f098257aac90a6e859155f08e83",
-            archive: Archive::Zip,
-            member: "clang_format/data/bin/clang-format",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://files.pythonhosted.org/packages/8a/e1/810fcf95de967f8c47a9bdbc0f40193da8f18682d330a4f808f9e6d7c177/clang_format-23.1.8-py2.py3-none-win_amd64.whl",
-            sha256: "3d78c191de383c77c5e43d7405e15a2851220a1e2b99fb8626033612556d35f7",
-            archive: Archive::Zip,
-            member: "clang_format/data/bin/clang-format.exe",
-        },
-    ],
-};
 
 pub(crate) static CLANG_TIDY: Tool = Tool {
     name: "clang-tidy",
@@ -302,20 +242,13 @@ pub(crate) fn lint(
         bounded(files.iter().enumerate().collect(), |(at, file)| {
             let rel = crate::engine::relative(root, file);
             let run = tidy.check(&rel)?;
+            let failure = run.file_failure(&rel);
             merged.add(at, run.found);
-            Ok(run.failure.map(|reason| (rel, reason)))
+            Ok(failure)
         })?
     };
     let mut linted = super::lint_cache::Linted::from(merged.into_found());
-    linted.failed = failures
-        .into_iter()
-        .flatten()
-        .map(|(path, reason)| super::FileFailure {
-            tool: CLANG_TIDY.name,
-            path,
-            reason,
-        })
-        .collect();
+    linted.failed = failures.into_iter().flatten().collect();
     tidy.database.report(root, CLANG_TIDY.name, &mut linted);
     Ok(linted)
 }
@@ -494,7 +427,7 @@ fn lint_cached(
     files: &[PathBuf],
     results: &ResultCache,
     merged: &Merged,
-) -> Result<Vec<Option<(String, String)>>> {
+) -> Result<Vec<Option<FileFailure>>> {
     let root = tidy.root;
     let stamps = Stamps::default();
     let mut misses = Vec::new();
@@ -527,9 +460,9 @@ fn lint_cached(
     }
     let failures = bounded(misses, |(at, rel, pending)| {
         let run = tidy.check(&rel)?;
-        if let Some(reason) = run.failure {
+        if let Some(failure) = run.file_failure(&rel) {
             merged.add(at, run.found);
-            return Ok(Some((rel, reason)));
+            return Ok(Some(failure));
         }
         let found = match (pending, run.watched) {
             (Some(pending), Some(watched)) => {
@@ -682,10 +615,11 @@ struct Run {
     error: Option<String>,
     failure: Option<String>,
     partial: bool,
+    stopped: bool,
 }
 
 impl Run {
-    const fn stopped(reason: String) -> Self {
+    const fn failed(reason: String) -> Self {
         Self {
             first: None,
             reach: BTreeMap::new(),
@@ -699,7 +633,17 @@ impl Run {
             error: None,
             failure: Some(reason),
             partial: false,
+            stopped: false,
         }
+    }
+
+    fn file_failure(&self, rel: &str) -> Option<FileFailure> {
+        self.failure.clone().map(|reason| FileFailure {
+            tool: CLANG_TIDY.name,
+            path: rel.to_owned(),
+            reason,
+            stopped: self.stopped,
+        })
     }
 
     fn errors(&self) -> usize {
@@ -1001,6 +945,7 @@ impl Tidy<'_> {
                         found,
                         failure: whole.failure.clone(),
                         partial: whole.partial,
+                        stopped: whole.stopped,
                         error: None,
                         first: None,
                         ..own
@@ -1197,8 +1142,11 @@ impl Tidy<'_> {
             ) {
                 Ok(output) => output,
                 Err(error) => {
-                    let stopped = error.downcast::<crate::child::Stopped>()?;
-                    return Ok(Run::stopped(stopped.to_string()));
+                    let stopped = error.downcast::<Stopped>()?;
+                    return Ok(Run {
+                        stopped: true,
+                        ..Run::failed(stopped.to_string())
+                    });
                 }
             };
             let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1208,7 +1156,7 @@ impl Tidy<'_> {
             {
                 return Ok(Run {
                     refusal: Some(refusal),
-                    ..Run::stopped(format!("{DATABASE} does not fit it"))
+                    ..Run::failed(format!("{DATABASE} does not fit it"))
                 });
             }
             if !learned.no_cuda
@@ -1355,6 +1303,7 @@ impl Tidy<'_> {
             refusal: None,
             error: placed.or_else(unplaced),
             partial: failure.is_some() && !found.is_empty(),
+            stopped: false,
             failure,
             found,
         }
@@ -1603,109 +1552,27 @@ pub(crate) fn is_c_family(name: &str) -> bool {
     })
 }
 
-pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
-    match files {
-        [_, _, ..] => format_together(files),
-        _ => None,
-    }
-    .unwrap_or_else(|| {
-        files
-            .iter()
-            .map(|(path, text)| format(path, text))
-            .collect()
-    })
-}
-
-fn format_together(files: &[(&Path, &str)]) -> Option<Vec<Result<String>>> {
-    let on_disk =
-        |path: &Path, text: &str| std::fs::read(path).is_ok_and(|disk| disk == text.as_bytes());
-    if !files.iter().all(|(path, text)| on_disk(path, text)) {
-        return None;
-    }
-    let mut args = vec![
-        "--output-replacements-xml".to_owned(),
-        "--verbose".to_owned(),
-    ];
-    for (path, _) in files.iter().filter(|(_, text)| !text.is_empty()) {
-        let name = path.to_str().filter(|name| !name.contains('\n'))?;
-        args.push(name.to_owned());
-    }
-    if args.len() == 2 {
-        return None;
-    }
-    let limits = crate::child::Limits::per_file(1);
-    let output = run_tool(&CLANG_FORMAT, &args, None, None, limits).ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let notes = String::from_utf8(output.stderr).ok()?;
-    let listed: Vec<&str> = notes
-        .lines()
-        .filter_map(|line| line.strip_prefix("Formatting [")?.split_once("] "))
-        .map(|(_, path)| path)
-        .collect();
-    let edits = String::from_utf8(output.stdout).ok()?;
-    let mut edits = edits.split("<?xml version='1.0'?>").skip(1);
-    if edits.clone().count() != listed.len() {
-        return None;
-    }
-    let mut listed = listed.into_iter().peekable();
-    let formatted: Option<Vec<Result<String>>> = files
-        .iter()
-        .map(|(path, text)| {
-            if !on_disk(path, text) {
-                return None;
-            }
-            if listed.next_if(|name| path.to_str() == Some(name)).is_some() {
-                return apply_edits(text, edits.next()?).map(Ok);
-            }
-            Some(if text.is_empty() {
-                Ok(String::new())
-            } else {
-                format(path, text)
-            })
-        })
-        .collect();
-    formatted.filter(|_| listed.next().is_none())
-}
-
-fn apply_edits(text: &str, edits: &str) -> Option<String> {
-    let mut out = String::with_capacity(text.len());
-    let mut done = 0;
-    for edit in edits.split("<replacement ").skip(1) {
-        let (place, rest) = edit.split_once('>')?;
-        let (raw, _) = rest.split_once("</replacement>")?;
-        let (offset, length) = place.split_once(' ')?;
-        let number = |field: &str, name: &str| -> Option<usize> {
-            field
-                .strip_prefix(name)?
-                .strip_prefix("='")?
-                .strip_suffix('\'')?
-                .parse()
-                .ok()
-        };
-        let start = number(offset, "offset")?;
-        out.push_str(text.get(done..start)?);
-        out.push_str(&quick_xml::escape::unescape(raw).ok()?);
-        done = start + number(length, "length")?;
-    }
-    out.push_str(text.get(done..)?);
-    Some(out)
-}
-
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let args = [format!("--assume-filename={}", path.display())];
-    let output = run_tool(
-        &CLANG_FORMAT,
-        &args,
-        Some(text),
-        path.parent(),
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
+    let limits = crate::child::Limits::per_file(1);
+    let formatted = rasp_cfamily::safe::format(
+        path,
+        text,
+        rasp_cfamily::budget::Limits {
+            time: limits.time,
+            memory: limits.memory,
+            stack: None,
+        },
+    );
+    match formatted {
+        Ok(Outcome::Formatted(output)) => Ok(output),
+        Ok(Outcome::Ignored) => Ok(text.to_owned()),
+        Err(Failure::Spent(spent)) => {
+            const NAME: &str = "the C formatter";
+            Err(Stopped::new(NAME, spent)
+                .map_or_else(|| anyhow::anyhow!("{NAME} {spent}"), Into::into))
+        }
+        Err(Failure::Refused(reason)) => bail!("{reason}"),
     }
-    Ok(String::from_utf8(output.stdout)?)
 }
 
 #[cfg(test)]

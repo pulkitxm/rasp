@@ -16,6 +16,7 @@ use crate::{
 use super::{
     assignment_pattern_property_list::AssignmentTargetPropertyList,
     binding_property_list::BindingPropertyList,
+    parameters::{get_this_param, should_hug_function_parameters},
 };
 
 pub enum ObjectPatternLike<'a, 'b> {
@@ -56,17 +57,18 @@ impl<'a> ObjectPatternLike<'a, '_> {
     }
 
     /// Based on <https://github.com/prettier/prettier/blob/2d6877fcd1b78f2624e22d0ddb17a895ab12ac07/src/language-js/print/object.js#L77-L103>
-    fn should_break_properties(&self) -> bool {
+    fn should_break_properties(&self, f: &JsFormatter<'_, 'a>) -> bool {
         match self {
             Self::ObjectPattern(node) => {
-                let parent_is_parameter_or_assignment_pattern = matches!(
-                    node.parent(),
-                    AstNodes::CatchParameter(_)
-                        | AstNodes::FormalParameter(_)
-                        | AstNodes::AssignmentPattern(_)
-                );
+                let keeps_line = match node.parent() {
+                    AstNodes::CatchParameter(_) | AstNodes::AssignmentPattern(_) => true,
+                    AstNodes::FormalParameter(parameter) => {
+                        parameter.initializer.is_some() || !breaks_in_signature(parameter, f)
+                    }
+                    _ => false,
+                };
 
-                if parent_is_parameter_or_assignment_pattern {
+                if keeps_line {
                     return false;
                 }
 
@@ -107,15 +109,9 @@ impl<'a> ObjectPatternLike<'a, '_> {
             return ObjectPatternLayout::Empty;
         }
 
-        if self.is_inline(f) {
-            return ObjectPatternLayout::Inline;
-        }
-
-        let break_properties = self.should_break_properties();
-
-        if break_properties {
+        if self.should_break_properties(f) {
             ObjectPatternLayout::Group { expand: true }
-        } else if self.is_in_assignment_like() {
+        } else if self.is_inline(f) || self.is_in_assignment_like() {
             ObjectPatternLayout::Inline
         } else {
             ObjectPatternLayout::Group { expand: false }
@@ -180,6 +176,27 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ObjectPatternLike<'a, '_> {
 
         write!(f, "}");
     }
+}
+
+/// Tests if the parameter belongs to a signature (a type, an overload, an abstract or an ambient function)
+/// that does not hug it. Only a function with a body keeps a nested pattern on one line there.
+fn breaks_in_signature<'a>(
+    parameter: &AstNode<'_, 'a, FormalParameter<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    let AstNodes::FormalParameters(parameters) = parameter.parent() else { return false };
+    let is_signature = match parameters.parent() {
+        AstNodes::Function(function) => function.body.is_none(),
+        AstNodes::ArrowFunctionExpression(_) => false,
+        _ => true,
+    };
+    is_signature
+        && !should_hug_function_parameters(
+            parameters,
+            get_this_param(parameters.parent()),
+            false,
+            f,
+        )
 }
 
 #[derive(Debug, Copy, Clone)]

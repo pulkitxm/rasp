@@ -118,6 +118,7 @@ pub(crate) struct Linted {
     pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
+    pub(crate) lost: Vec<super::FileFailure>,
 }
 
 impl From<Vec<Found>> for Linted {
@@ -244,6 +245,7 @@ pub(crate) fn prepare(
                     tool: linter.tool(),
                     path: rel,
                     reason,
+                    stopped: true,
                 }));
             }
             Lookup::Miss(Some(mut miss)) => {

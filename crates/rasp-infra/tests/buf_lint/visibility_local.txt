@@ -1,0 +1,45 @@
+-- buf.yaml --
+version: v2
+lint:
+  use: [MINIMAL]
+-- legacy.proto --
+edition = "2024";
+
+package l;
+
+import "google/protobuf/descriptor.proto";
+
+option features = {utf8_validation: NONE default_symbol_visibility: LOCAL_ALL};
+
+message Quiet {
+  string free = 1;
+  string held = 2 [features.utf8_validation = VERIFY];
+}
+
+export message Seen {
+  message Within {}
+}
+
+extend google.protobuf.MessageOptions {
+  Quiet quiet = 50021;
+}
+
+message Uses {
+  option (quiet) = {free: "\xff" held: "\xfe"};
+}
+-- other.proto --
+edition = "2024";
+
+package l;
+
+import "legacy.proto";
+
+message Other {
+  Quiet quiet = 1;
+  Seen seen = 2;
+  Seen.Within within = 3;
+}
+-- want --
+legacy.proto:23:41-23:45: COMPILE: non-UTF-8 string literal
+other.proto:8:3-8:8: COMPILE: found unexported message type `l.Quiet`
+other.proto:10:3-10:14: COMPILE: found unexported message type `l.Seen.Within`

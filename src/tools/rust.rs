@@ -1396,10 +1396,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         tool: "clippy",
         path: crate::engine::relative(root, manifest),
         reason,
+        stopped: false,
+    };
+    let broke = |manifest: &Path, error: &anyhow::Error| FileFailure {
+        stopped: super::hit_a_limit(error),
+        ..failure(manifest, error.to_string())
     };
     let (workspaces, broken) = workspaces(&cargo, files);
     for (manifest, error) in broken {
-        linted.failed.push(failure(&manifest, error.to_string()));
+        linted.failed.push(broke(&manifest, &error));
     }
     for workspace in workspaces {
         match clippy(&cargo, root, &workspace, online) {
@@ -1411,7 +1416,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             }
             Err(error) => {
                 let manifest = workspace.root.join("Cargo.toml");
-                linted.failed.push(failure(&manifest, error.to_string()));
+                linted.failed.push(broke(&manifest, &error));
             }
         }
     }

@@ -203,6 +203,76 @@ pub(crate) static CHECKSTYLE: Tool = Tool {
     ],
 };
 
+const PMD_JAVA_JARS: Archive = Archive::ZipSpans(
+    &[
+        (5_996, 10_788),
+        (13_134_236, 13_674_421),
+        (15_287_935, 15_587_302),
+        (16_776_108, 16_844_425),
+        (17_327_610, 17_375_572),
+        (18_600_768, 20_375_646),
+        (36_588_547, 36_744_187),
+        (36_836_170, 36_870_241),
+        (40_168_437, 40_450_496),
+        (41_046_417, 41_173_424),
+        (47_978_963, 47_992_383),
+        (48_729_232, 48_765_682),
+        (49_170_889, 49_213_287),
+        (61_177_560, 62_148_881),
+        (67_174_233, 67_421_944),
+        (122_885_094, 123_575_786),
+        (123_745_903, 124_136_648),
+        (124_611_200, 124_773_412),
+        (125_214_357, 125_396_884),
+        (126_332_464, 131_778_549),
+        (133_116_457, 134_033_590),
+    ],
+    &["pmd-bin-7.30.0/"],
+);
+
+pub(crate) static PMD_JAVA: Tool = Tool {
+    name: "pmd",
+    version: "7.30.0",
+    env: "RASP_PMD",
+    assets: &[
+        Asset {
+            target: "linux-x86_64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+        Asset {
+            target: "linux-aarch64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+        Asset {
+            target: "macos-x86_64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+        Asset {
+            target: "macos-aarch64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+        Asset {
+            target: "windows-x86_64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+    ],
+};
+
 pub(crate) static PMD: Tool = Tool {
     name: "pmd",
     version: "7.30.0",
@@ -561,6 +631,8 @@ struct PmdConfigError {
     message: String,
 }
 
+const PMD_RULES: &str = "rulesets/java/quickstart.xml";
+
 fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let engine = options.engine;
     let (candidates, fallback): (&[&str], &str) = match engine {
@@ -570,7 +642,7 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
         ),
         Engine::Pmd => (
             &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
-            "rulesets/java/quickstart.xml",
+            PMD_RULES,
         ),
     };
     if let Some(path) = &options.config {
@@ -607,8 +679,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     let mut linted = match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
         Engine::Pmd => {
+            let pmd_tool = pmd_tool(&rules);
             let ruleset = one_ruleset(root, rules.config);
-            run_chunks(tool, &chunks, |sources| pmd(root, sources, &ruleset))
+            run_chunks(tool, &chunks, |sources| {
+                pmd(root, sources, &ruleset, pmd_tool)
+            })
         }
     }?;
     let mut config = HashSet::new();
@@ -655,7 +730,12 @@ fn without_closed(
                 Err(error) => format!("the file cannot be opened: {error}"),
             }
         };
-        Either::Left(FileFailure { tool, path, reason })
+        Either::Left(FileFailure {
+            tool,
+            path,
+            reason,
+            stopped: false,
+        })
     })
 }
 
@@ -699,11 +779,11 @@ fn run_halves(
     sources: &[String],
     run: &impl Fn(&[String]) -> Result<Linted>,
 ) -> Result<Linted> {
-    let stopped = match run(sources) {
+    let (reason, stopped) = match run(sources) {
         Ok(linted) => return Ok(linted),
         Err(error) => match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.to_string(),
-            Err(other) => other.downcast::<crate::child::Stopped>()?.to_string(),
+            Ok(crashed) => (crashed.to_string(), false),
+            Err(other) => (other.downcast::<crate::child::Stopped>()?.to_string(), true),
         },
     };
     let mut linted = Linted::default();
@@ -711,7 +791,8 @@ fn run_halves(
         linted.failed.push(FileFailure {
             tool,
             path: path.clone(),
-            reason: stopped,
+            reason,
+            stopped,
         });
         return Ok(linted);
     }
@@ -830,6 +911,7 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
             tool: "checkstyle",
             path: path.clone(),
             reason,
+            stopped: false,
         }));
         if after.is_empty() {
             return Ok(linted);
@@ -955,6 +1037,7 @@ fn checkstyle_until_stopped(
                 tool: CHECKSTYLE.name,
                 path,
                 reason: violation.message,
+                stopped: false,
             });
         }
     }
@@ -1019,6 +1102,7 @@ fn never_opened(
             tool: CHECKSTYLE.name,
             path,
             reason: "checkstyle did not open it".to_owned(),
+            stopped: false,
         })
         .collect())
 }
@@ -1051,10 +1135,10 @@ fn out_of_reach(root: &Path, sources: Vec<String>, rules: &Prepared) -> Result<V
         .collect())
 }
 
-fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
+fn pmd(root: &Path, sources: &[String], ruleset: &str, tool: &Tool) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut waiting = BTreeMap::new();
-    match run_pmd(root, sources, ruleset, Level::Newest) {
+    match run_pmd(root, sources, ruleset, Level::Newest, tool) {
         Ok(mut report) => {
             let unusable = std::mem::take(&mut report.configuration_errors);
             linted.found = unusable_rules(root, ruleset, unusable);
@@ -1064,11 +1148,24 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
             let ([path], Some(reason)) = (sources, gave_up(&error)) else {
                 return Err(error);
             };
-            leave_unfinished(&mut linted, path.clone(), &Problem::stopped(reason));
+            let is_limit = error.is::<crate::child::Stopped>();
+            leave_unfinished(
+                &mut linted,
+                path.clone(),
+                &Problem::stopped(reason),
+                is_limit,
+            );
         }
     }
     while let Some((level, files)) = waiting.pop_last() {
-        run_again(root, ruleset, level, files, &mut linted, &mut waiting);
+        run_again(
+            root,
+            (ruleset, tool),
+            level,
+            files,
+            &mut linted,
+            &mut waiting,
+        );
     }
     Ok(linted)
 }
@@ -1092,25 +1189,25 @@ fn unusable_rules(root: &Path, ruleset: &str, errors: Vec<PmdConfigError>) -> Ve
 
 fn run_again(
     root: &Path,
-    ruleset: &str,
+    (ruleset, tool): (&str, &Tool),
     level: Level,
     mut files: Vec<(String, Problem)>,
     linted: &mut Linted,
     waiting: &mut Waiting,
 ) {
     let sources: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
-    let error = match run_pmd(root, &sources, ruleset, level) {
+    let error = match run_pmd(root, &sources, ruleset, level, tool) {
         Ok(report) => return take(root, report, level, &files, linted, waiting),
         Err(error) => error,
     };
     if files.len() > 1 {
         let rest = files.split_off(files.len().div_ceil(2));
-        run_again(root, ruleset, level, files, linted, waiting);
-        return run_again(root, ruleset, level, rest, linted, waiting);
+        run_again(root, (ruleset, tool), level, files, linted, waiting);
+        return run_again(root, (ruleset, tool), level, rest, linted, waiting);
     }
     for (path, problem) in files {
         let problem = gave_up(&error).map_or_else(|| problem.followed_by(&error), Problem::stopped);
-        leave_unfinished(linted, path, &problem);
+        leave_unfinished(linted, path, &problem, error.is::<crate::child::Stopped>());
     }
 }
 
@@ -1150,11 +1247,11 @@ fn take(
             .find(|(known, _)| *known == path)
             .filter(|(_, first)| first.may_be_an_old_name() || problem.only_needs_newer_java())
             .map_or(&problem, |(_, first)| first);
-        leave_unfinished(linted, path.clone(), first);
+        leave_unfinished(linted, path.clone(), first, false);
     }
 }
 
-fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem) {
+fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem, stopped: bool) {
     let reason = problem.to_string();
     if linted
         .failed
@@ -1167,6 +1264,7 @@ fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem) {
         tool: PMD.name,
         path: path.clone(),
         reason,
+        stopped,
     });
     let (line, column) = problem.place.unwrap_or((1, 1));
     linted.found.push(Found {
@@ -1206,8 +1304,46 @@ fn violations(root: &Path, files: Vec<PmdFile>) -> Vec<Found> {
         .collect()
 }
 
-fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Result<PmdReport> {
-    let lib = PMD
+fn is_java_only(ruleset: &str) -> bool {
+    ruleset == PMD_RULES || std::fs::read_to_string(ruleset).is_ok_and(|text| reads_java(&text))
+}
+
+fn reads_java(ruleset: &str) -> bool {
+    let text = ruleset.replace(char::is_whitespace, "").replace('\'', "\"");
+    let all = |name: &str, allowed: &[&str]| {
+        text.split(name)
+            .skip(1)
+            .all(|value| allowed.iter().any(|start| value.starts_with(start)))
+    };
+    text.contains("<ruleset")
+        && all("ref=", &["\"category/java/", "\"rulesets/java/"])
+        && all("language=", &["\"java\""])
+}
+
+pub(super) fn linter_tool(root: &Path, options: &JavaLint) -> Option<&'static Tool> {
+    let rules = rules(root, options).ok()?;
+    Some(match options.engine {
+        Engine::Checkstyle => &CHECKSTYLE,
+        Engine::Pmd => pmd_tool(&rules),
+    })
+}
+
+fn pmd_tool(rules: &Prepared) -> &'static Tool {
+    if is_java_only(&rules.config) && !PMD.is_installed() {
+        &PMD_JAVA
+    } else {
+        &PMD
+    }
+}
+
+fn run_pmd(
+    root: &Path,
+    sources: &[String],
+    ruleset: &str,
+    level: Level,
+    tool: &Tool,
+) -> Result<PmdReport> {
+    let lib = tool
         .binary()?
         .parent()
         .context("pmd has no install directory")?
@@ -1271,7 +1407,7 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, attribute, format_flags, one_ruleset};
+    use super::{JavaFormat, Path, attribute, format_flags, one_ruleset, reads_java};
 
     #[test]
     fn a_comma_above_the_project_does_not_split_the_ruleset() {
@@ -1287,6 +1423,30 @@ mod tests {
         ] {
             assert_eq!(one_ruleset(Path::new(root), config.to_owned()), want);
         }
+    }
+
+    #[test]
+    fn only_a_ruleset_that_names_java_alone_uses_the_small_download() {
+        let java = r#"<rule ref="category/java/errorprone.xml"/>"#;
+        let own = r#"<rule name="Own" language="java" class="net.sourceforge.pmd.X"/>"#;
+        for (rules, expected) in [
+            (java.to_owned(), true),
+            (format!("{java}\n{own}"), true),
+            (java.replace('"', "'"), true),
+            (java.replace('=', " =\n "), true),
+            (
+                format!("{java}<rule ref=\"category/ecmascript/x.xml\"/>"),
+                false,
+            ),
+            (format!("{java}<rule ref = \"category/xml/x.xml\"/>"), false),
+            (format!("{java}<rule ref=\"more/own.xml\"/>"), false),
+            (own.replace("\"java\"", "\"javascript\""), false),
+            (own.replace("\"java\"", "\"kotlin\""), false),
+        ] {
+            let text = format!("<?xml version=\"1.0\"?>\n<ruleset name=\"a\">{rules}</ruleset>");
+            assert_eq!(reads_java(&text), expected, "{text}");
+        }
+        assert!(!reads_java("not a ruleset"));
     }
 
     #[test]

@@ -1,14 +1,15 @@
-use std::io::{ErrorKind, Read as _};
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{ErrorKind, Seek as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use etcetera::BaseStrategy as _;
-use sha2::{Digest as _, Sha256};
 
-use crate::output::hex;
+use super::install;
 use crate::process_tree::ProcessTree;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +18,16 @@ pub(crate) enum Archive {
     TarGz,
     Zip,
     ZipTree(&'static [&'static str]),
+    ZipSpans(&'static [(u64, u64)], &'static [&'static str]),
+}
+
+impl Archive {
+    const fn folders(&self) -> &'static [&'static str] {
+        match self {
+            Self::ZipTree(folders) | Self::ZipSpans(_, folders) => folders,
+            Self::Raw | Self::TarGz | Self::Zip => &[],
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -61,26 +72,39 @@ pub(crate) fn target() -> String {
 }
 
 fn libc(root: &Path, arch: &str) -> &'static str {
-    let musl = root.join(format!("lib/libc.musl-{arch}.so.1")).exists();
-    if musl || !starts_glibc(root, arch) {
-        "musl"
-    } else {
-        "gnu"
-    }
-}
-
-fn starts_glibc(root: &Path, arch: &str) -> bool {
-    [
+    let glibc = [
         format!("lib64/ld-linux-{}.so.2", arch.replace('_', "-")),
         format!("lib/ld-linux-{arch}.so.1"),
     ]
     .iter()
-    .any(|loader| root.join(loader).exists())
+    .any(|loader| is_glibc_loader(&root.join(loader)));
+    if glibc { "gnu" } else { "musl" }
+}
+
+fn is_glibc_loader(loader: &Path) -> bool {
+    let library = |path: &Path| {
+        let path = std::fs::canonicalize(path).ok()?;
+        let name = path.to_string_lossy();
+        (!name.contains("musl") && !name.contains("compat")).then_some(path)
+    };
+    library(loader).is_some_and(|loader| {
+        if loader.to_string_lossy().contains("nix-ld") {
+            return true;
+        }
+        let folder = loader.parent().unwrap_or(&loader);
+        [folder.to_path_buf(), folder.with_file_name("lib64")]
+            .iter()
+            .any(|folder| library(&folder.join("libc.so.6")).is_some())
+    })
+}
+
+fn chosen_dir() -> Option<std::ffi::OsString> {
+    std::env::var_os("RASP_TOOLS_DIR").filter(|dir| !dir.is_empty())
 }
 
 fn tools_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("RASP_TOOLS_DIR") {
-        return Ok(PathBuf::from(dir));
+    if let Some(dir) = chosen_dir() {
+        return Ok(std::path::absolute(dir)?);
     }
     let base = etcetera::choose_base_strategy()
         .with_context(|| format!("cannot find the user cache directory; {TOOLS_DIR_HINT}"))?;
@@ -95,20 +119,146 @@ fn executable(name: &str) -> String {
     }
 }
 
-impl Tool {
-    pub(crate) fn installed_path(&self) -> Result<PathBuf> {
-        let dir = tools_dir()?.join(self.directory());
-        if let Some(asset) = self.tree_asset() {
-            return Ok(dir.join(asset.member));
+fn writable(home: PathBuf) -> Result<PathBuf> {
+    std::fs::create_dir_all(&home)
+        .and_then(|()| tempfile::tempfile_in(&home).map(drop))
+        .with_context(|| format!("cannot write to {}; {TOOLS_DIR_HINT}", home.display()))?;
+    if !runs_programs(&home) {
+        bail!(
+            "{} is on a file system that runs no programs; set RASP_TOOLS_DIR to another directory",
+            home.display()
+        );
+    }
+    Ok(home)
+}
+
+#[cfg(target_os = "linux")]
+fn runs_programs(path: &Path) -> bool {
+    use nix::sys::statvfs::{FsFlags, statvfs};
+    !statvfs(path).is_ok_and(|system| system.flags().contains(FsFlags::ST_NOEXEC))
+}
+
+#[cfg(not(target_os = "linux"))]
+const fn runs_programs(_: &Path) -> bool {
+    true
+}
+
+fn spare(create: bool) -> Option<PathBuf> {
+    if chosen_dir().is_some() {
+        return None;
+    }
+    install::spare_dir(create)
+}
+
+pub(super) fn spare_cache() -> Option<&'static Path> {
+    static SPARE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    SPARE
+        .get_or_init(|| {
+            let cache = etcetera::choose_base_strategy().map(|base| base.cache_dir());
+            let usable = cache.is_ok_and(|cache| {
+                std::fs::create_dir_all(&cache)
+                    .and_then(|()| tempfile::tempfile_in(&cache))
+                    .is_ok()
+            });
+            if usable {
+                return None;
+            }
+            let folder = install::spare_dir(true)?.join("cache");
+            std::fs::create_dir_all(&folder).ok()?;
+            Some(folder)
+        })
+        .as_deref()
+}
+
+fn homes() -> impl Iterator<Item = PathBuf> {
+    tools_dir()
+        .ok()
+        .into_iter()
+        .chain(std::iter::once_with(|| spare(false)).flatten())
+}
+
+type Failed = Option<(Instant, String)>;
+
+fn installing(tool: &'static str) -> Arc<Mutex<Failed>> {
+    static INSTALLING: Mutex<BTreeMap<&str, Arc<Mutex<Failed>>>> = Mutex::new(BTreeMap::new());
+    let mut installing = INSTALLING.lock().unwrap_or_else(PoisonError::into_inner);
+    Arc::clone(installing.entry(tool).or_default())
+}
+
+fn client() -> &'static install::Client {
+    static CLIENT: OnceLock<install::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        install::Client::new(
+            crate::schema::fetch::download_agent(&crate::schema::fetch::DOWNLOAD),
+            &crate::schema::fetch::DOWNLOAD,
+        )
+    })
+}
+
+fn mirrored(url: &str, mirror: Option<&str>) -> Result<String> {
+    let mirror = mirror.map(|mirror| mirror.trim().trim_end_matches('/'));
+    match (mirror, url.split_once("://")) {
+        (Some(mirror), Some((_, rest))) if !mirror.is_empty() => {
+            if !mirror.starts_with("https://") && !mirror.starts_with("http://") {
+                bail!(
+                    "RASP_TOOLS_MIRROR is `{mirror}`, but it must start with https:// or http://"
+                );
+            }
+            Ok(format!("{mirror}/{rest}"))
         }
-        Ok(dir.join(executable(self.name)))
+        _ => Ok(url.to_owned()),
+    }
+}
+
+pub(crate) fn prefetch(tools: impl IntoIterator<Item = &'static Tool>) {
+    if std::env::var_os("RASP_OFFLINE").is_some() {
+        return;
+    }
+    for tool in tools {
+        if tool.native() && !tool.is_installed() {
+            drop(std::thread::spawn(|| drop(tool.binary())));
+        }
+    }
+}
+
+impl Tool {
+    fn path_in(&self, home: &Path) -> PathBuf {
+        let dir = home.join(self.directory());
+        self.tree_asset().map_or_else(
+            || dir.join(executable(self.name)),
+            |asset| dir.join(asset.member),
+        )
+    }
+
+    pub(crate) fn is_installed(&self) -> bool {
+        std::env::var_os(self.env).is_some() || self.installed().is_some()
+    }
+
+    fn installed(&self) -> Option<PathBuf> {
+        homes()
+            .map(|home| self.path_in(&home))
+            .find(|path| path.is_file() && runs_programs(path))
+    }
+
+    pub(crate) fn installed_path(&self) -> Result<PathBuf> {
+        match self.installed() {
+            Some(path) => Ok(path),
+            None => Ok(self.path_in(&tools_dir()?)),
+        }
     }
 
     fn directory(&self) -> String {
         let musl = self.asset().is_ok_and(|asset| {
             asset.url.contains("-linux-musl") || asset.url.contains("musllinux")
         });
-        let build = if musl { "-musl" } else { "" };
+        let part = self
+            .tree_asset()
+            .is_some_and(|asset| matches!(asset.archive, Archive::ZipSpans(..)));
+        let build = match (musl, part) {
+            (true, _) => "-musl",
+            (false, true) => "-part",
+            (false, false) => "",
+        };
         format!("{}-{}{build}", self.name, self.version)
     }
 
@@ -119,7 +269,7 @@ impl Tool {
     fn tree_asset(&self) -> Option<&'static Asset> {
         self.asset()
             .ok()
-            .filter(|asset| matches!(asset.archive, Archive::ZipTree(_)))
+            .filter(|asset| !asset.archive.folders().is_empty())
     }
 
     fn asset(&self) -> Result<&'static Asset> {
@@ -142,25 +292,57 @@ impl Tool {
     }
 
     pub(crate) fn binary(&self) -> Result<PathBuf> {
-        static INSTALL: Mutex<()> = Mutex::new(());
         if let Some(path) = std::env::var_os(self.env) {
             return Ok(PathBuf::from(path));
+        }
+        if let Some(path) = self.installed() {
+            return Ok(path);
         }
         let not_installed = || NotInstalled {
             tool: self.name,
             version: self.version,
         };
-        let path = self.installed_path().with_context(not_installed)?;
         self.starts_on(Path::new("/")).with_context(not_installed)?;
-        if path.is_file() {
+        let installing = installing(self.env);
+        let mut failed = installing.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(path) = self.installed() {
             return Ok(path);
         }
-        let guard = INSTALL.lock().unwrap_or_else(PoisonError::into_inner);
-        if !path.is_file() {
-            self.install(&path).with_context(not_installed)?;
+        if let Some((_, reason)) = failed
+            .as_ref()
+            .filter(|(since, _)| since.elapsed() < FAILED_FOR)
+        {
+            return Err(anyhow!(reason.clone())).with_context(not_installed);
         }
-        drop(guard);
-        Ok(path)
+        let installed = self.install();
+        if let Err(error) = &installed {
+            *failed = Some((Instant::now(), format!("{error:#}")));
+        }
+        drop(failed);
+        installed.with_context(not_installed)
+    }
+
+    pub(super) fn without_loader(&self, binary: &Path, error: anyhow::Error) -> anyhow::Error {
+        let cannot_start = error.chain().any(|cause| {
+            cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.to_string() == CANNOT_START)
+        });
+        if !cfg!(target_os = "linux") || !cannot_start || std::env::var_os(self.env).is_some() {
+            return error;
+        }
+        let Some(loader) = interpreter(binary).filter(|loader| !Path::new(loader).exists()) else {
+            return error;
+        };
+        error
+            .context(format!(
+                "this system does not have {loader}, which {} needs; install it or set {} to a build for this system",
+                self.name, self.env
+            ))
+            .context(NotInstalled {
+                tool: self.name,
+                version: self.version,
+            })
     }
 
     pub(crate) fn why_missing(&self, error: &anyhow::Error) -> String {
@@ -176,7 +358,7 @@ impl Tool {
         let needs_glibc = ["linux-gnu", "manylinux"]
             .iter()
             .any(|build| self.asset().is_ok_and(|asset| asset.url.contains(build)));
-        if needs_glibc && !starts_glibc(root, std::env::consts::ARCH) {
+        if needs_glibc && libc(root, std::env::consts::ARCH) != "gnu" {
             bail!(
                 "it has no build that runs without glibc, which this system does not have; set {} to a local binary",
                 self.env
@@ -185,7 +367,7 @@ impl Tool {
         Ok(())
     }
 
-    fn install(&self, path: &Path) -> Result<()> {
+    fn install(&self) -> Result<PathBuf> {
         if std::env::var_os("RASP_OFFLINE").is_some() {
             bail!(
                 "{} {} is not installed and RASP_OFFLINE is set",
@@ -194,147 +376,253 @@ impl Tool {
             );
         }
         let asset = self.asset()?;
-        let root = tools_dir()?;
-        std::fs::create_dir_all(&root)
-            .and_then(|()| tempfile::tempfile_in(&root).map(drop))
-            .with_context(|| format!("cannot write to {}; {TOOLS_DIR_HINT}", root.display()))?;
-        let bytes = download(&format!("{} {}", self.name, self.version), asset.url)?;
-        let digest = hex(&Sha256::digest(&bytes));
-        if digest != asset.sha256 {
-            bail!(
-                "checksum mismatch for {}: expected {}, got {digest}",
-                asset.url,
-                asset.sha256
-            );
-        }
-        if let Archive::ZipTree(keep) = asset.archive {
-            return self.install_tree(&bytes, keep, path, asset);
-        }
-        let binary = extract(&bytes, asset)?;
-        let dir = path.parent().context("tool path has no parent")?;
-        std::fs::create_dir_all(dir)
-            .with_context(|| format!("cannot create {}; {TOOLS_DIR_HINT}", dir.display()))?;
-        let staging = dir.join(format!(".{}.{}.tmp", self.name, std::process::id()));
-        std::fs::write(&staging, binary)
-            .with_context(|| format!("cannot write {}; {TOOLS_DIR_HINT}", staging.display()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755))?;
-        }
-        let installed = std::fs::hard_link(&staging, path).or_else(|error| {
-            if path.is_file() {
-                Ok(())
-            } else {
-                std::fs::rename(&staging, path).map_err(|_| error)
-            }
-        });
-        drop(std::fs::remove_file(&staging));
-        installed.with_context(|| format!("cannot install {}", path.display()))
+        let home = tools_dir().and_then(writable);
+        let homeless = home.is_err();
+        let error = match home.and_then(|home| self.install_in(&home, asset)) {
+            Ok(path) => return Ok(path),
+            Err(error) => error,
+        };
+        let spare = (homeless || install::has_no_room(&error))
+            .then(|| spare(true).and_then(|spare| writable(spare).ok()))
+            .flatten();
+        let Some(spare) = spare else {
+            return Err(error);
+        };
+        install::say_once(&format!("{error:#}; tools go to {}", spare.display()));
+        self.install_in(&spare, asset)
     }
-}
 
-impl Tool {
-    fn install_tree(&self, bytes: &[u8], keep: &[&str], path: &Path, asset: &Asset) -> Result<()> {
-        let dir = tools_dir()?.join(self.directory());
-        let parent = dir.parent().context("tool directory has no parent")?;
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("cannot create {}; {TOOLS_DIR_HINT}", parent.display()))?;
-        let staging = parent.join(format!(".{}.{}.tmp", self.name, std::process::id()));
-        drop(std::fs::remove_dir_all(&staging));
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
-        for index in 0..archive.len() {
-            let mut entry = archive.by_index(index)?;
-            let Some(relative) = entry.enclosed_name() else {
-                continue;
-            };
-            let name = relative.to_string_lossy().replace('\\', "/");
-            if entry.is_dir() || !keep.iter().any(|prefix| name.starts_with(prefix)) {
-                continue;
-            }
-            let target = staging.join(&relative);
-            if let Some(folder) = target.parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            let mut out = Vec::new();
-            _ = entry.read_to_end(&mut out)?;
-            std::fs::write(&target, out)
-                .with_context(|| format!("cannot write {}", target.display()))?;
-            #[cfg(unix)]
-            if name == asset.member || entry.unix_mode().is_some_and(|mode| mode & 0o111 != 0) {
-                use std::os::unix::fs::PermissionsExt as _;
-                std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))?;
-            }
-        }
-        if !staging.join(asset.member).is_file() {
-            drop(std::fs::remove_dir_all(&staging));
-            bail!("{} is missing from {}", asset.member, asset.url);
-        }
-        let installed = std::fs::rename(&staging, &dir);
-        drop(std::fs::remove_dir_all(&staging));
+    fn install_in(&self, home: &Path, asset: &Asset) -> Result<PathBuf> {
+        let path = self.path_in(home);
+        let what = format!("{} {}", self.name, self.version);
+        let directory = self.directory();
+        let lock = home.join(format!(".{directory}.lock"));
+        let part = home.join(format!(".{directory}.part"));
+        let hold = install::hold(&lock, &part, &what, PATIENCE)?;
         if path.is_file() {
-            return Ok(());
+            return Ok(path);
         }
-        installed.with_context(|| format!("cannot install {}", dir.display()))
+        let own = if hold.is_alone() {
+            install::remove_leftovers(home, Duration::from_hours(24));
+            None
+        } else {
+            Some(install::private_folder(home)?)
+        };
+        let part = own
+            .as_ref()
+            .map_or(home, tempfile::TempDir::path)
+            .join(format!(".{directory}.part"));
+        let url = mirrored(
+            asset.url,
+            std::env::var("RASP_TOOLS_MIRROR").ok().as_deref(),
+        )?;
+        let spans = match asset.archive {
+            Archive::ZipSpans(spans, _) => spans,
+            _ => &[],
+        };
+        let source = install::Source {
+            what: &what,
+            url: &url,
+            sha256: asset.sha256,
+            spans,
+        };
+        let installed = client()
+            .fetch(&source, &part)
+            .and_then(|download| place(download, &path, asset))
+            .with_context(|| format!("cannot install {what} in {}", home.display()));
+        let blocks = part.with_extension("blocks");
+        let full = installed.as_ref().err().is_some_and(install::has_no_room);
+        if full || !hold.is_alone() {
+            drop(std::fs::remove_file(&blocks));
+        }
+        if !blocks.is_file() {
+            drop(std::fs::remove_file(&part));
+        }
+        if let Some(error) = installed.as_ref().err().filter(|_| !full) {
+            hold.fail(&format!("{error:#}"));
+        }
+        drop(hold);
+        if path.is_file() {
+            return Ok(path);
+        }
+        installed.map(|()| path)
     }
 }
 
-fn download(what: &str, url: &str) -> Result<Vec<u8>> {
-    crate::schema::fetch::download(what, url, 512 * 1024 * 1024)
+fn interpreter(binary: &Path) -> Option<String> {
+    let bytes = std::fs::read(binary).ok()?;
+    let number = |at: usize, length: usize| {
+        let bytes = bytes.get(at..at.checked_add(length)?)?;
+        bytes.iter().rev().try_fold(0_usize, |number, byte| {
+            number.checked_mul(256)?.checked_add(usize::from(*byte))
+        })
+    };
+    let found = if let Some(line) = bytes.strip_prefix(b"#!") {
+        line.split(|byte| *byte == b'\n')
+            .next()?
+            .split(|byte| *byte == b' ')
+            .find(|word| !word.is_empty())?
+    } else {
+        let table = number(32, 8).filter(|_| bytes.starts_with(b"\x7fELF\x02\x01"))?;
+        let entry = (0..number(56, 2)?)
+            .filter_map(|index| table.checked_add(index * 56))
+            .find(|entry| number(*entry, 4) == Some(3))?;
+        let start = number(entry.checked_add(8)?, 8)?;
+        let length = number(entry.checked_add(32)?, 8)?.checked_sub(1)?;
+        bytes.get(start..start.checked_add(length)?)?
+    };
+    Some(String::from_utf8_lossy(found).into_owned())
 }
 
-fn extract(bytes: &[u8], asset: &Asset) -> Result<Vec<u8>> {
+const FAILED_FOR: Duration = Duration::from_mins(1);
+
+const PATIENCE: Duration = Duration::from_mins(1);
+
+fn place(download: install::Download, path: &Path, asset: &Asset) -> Result<()> {
+    let part = download.path();
+    let staging = &download.folder.path().join("tool");
+    let mut file = download.file;
+    std::fs::create_dir_all(staging)?;
+    let name = path.file_name().context("the tool path has no file name")?;
+    let binary = staging.join(name);
     match asset.archive {
-        Archive::Raw => Ok(bytes.to_vec()),
+        Archive::Raw => {
+            drop(file);
+            rename(&part, &binary)?;
+        }
         Archive::TarGz => {
-            let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
-            for entry in archive.entries()? {
-                let mut entry = entry?;
-                if entry.path()?.to_string_lossy() == asset.member {
-                    let mut out = Vec::new();
-                    _ = entry.read_to_end(&mut out)?;
-                    return Ok(out);
-                }
-            }
-            bail!("{} is missing from {}", asset.member, asset.url)
+            let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
+            let mut entry = archive
+                .entries()?
+                .find(|entry| {
+                    entry.as_ref().map_or(true, |entry| {
+                        entry
+                            .path()
+                            .is_ok_and(|path| path.to_string_lossy() == asset.member)
+                    })
+                })
+                .with_context(|| format!("{} is missing from {}", asset.member, asset.url))??;
+            _ = std::io::copy(&mut entry, &mut File::create(&binary)?)?;
         }
         Archive::Zip => {
-            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
-            let mut file = archive
+            let mut archive = zip::ZipArchive::new(file)?;
+            let mut entry = archive
                 .by_name(asset.member)
                 .with_context(|| format!("{} is missing from {}", asset.member, asset.url))?;
-            let mut out = Vec::new();
-            _ = file.read_to_end(&mut out)?;
-            Ok(out)
+            _ = std::io::copy(&mut entry, &mut File::create(&binary)?)?;
         }
-        Archive::ZipTree(_) => bail!("{} unpacks as a tree", asset.url),
+        Archive::ZipSpans(_, folders) => {
+            file.rewind()?;
+            while let Some(mut entry) = next_entry(&mut file)? {
+                if !folders.is_empty() {
+                    unpack(&mut entry, folders, staging)?;
+                } else if entry.name().is_ok_and(|name| name == asset.member) {
+                    _ = std::io::copy(&mut entry, &mut File::create(&binary)?)?;
+                }
+            }
+        }
+        Archive::ZipTree(folders) => {
+            let mut archive = zip::ZipArchive::new(file)?;
+            for index in 0..archive.len() {
+                unpack(&mut archive.by_index(index)?, folders, staging)?;
+            }
+        }
     }
+    let dir = path
+        .ancestors()
+        .nth(if asset.archive.folders().is_empty() {
+            1
+        } else {
+            Path::new(asset.member).components().count()
+        })
+        .context("the tool path has no folder")?;
+    let program = staging.join(path.strip_prefix(dir)?);
+    if !program.is_file() {
+        bail!("{} is missing from {}", asset.member, asset.url);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))?;
+    }
+    let moved = std::fs::rename(staging, dir);
+    if moved.is_ok() || path.is_file() {
+        return Ok(());
+    }
+    drop(std::fs::remove_dir_all(dir));
+    rename(staging, dir)?;
+    Ok(())
+}
+
+pub(super) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    retry(
+        Duration::from_millis(20),
+        ErrorKind::PermissionDenied,
+        || std::fs::rename(from, to),
+    )
+}
+
+fn next_entry(file: &mut File) -> Result<Option<zip::read::ZipFile<'_, File>>> {
+    if file.stream_position()? == file.metadata()?.len() {
+        return Ok(None);
+    }
+    Ok(zip::read::read_zipfile_from_stream(file)?)
+}
+
+fn unpack<R: std::io::Read>(
+    entry: &mut zip::read::ZipFile<'_, R>,
+    folders: &[&str],
+    staging: &Path,
+) -> Result<()> {
+    let Some(relative) = entry.enclosed_name() else {
+        return Ok(());
+    };
+    let name = relative.to_string_lossy().replace('\\', "/");
+    if entry.is_dir() || !folders.iter().any(|prefix| name.starts_with(prefix)) {
+        return Ok(());
+    }
+    let target = staging.join(&relative);
+    if let Some(folder) = target.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    _ = std::io::copy(entry, &mut File::create(&target)?)
+        .with_context(|| format!("cannot write {}", target.display()))?;
+    #[cfg(unix)]
+    if entry.unix_mode().is_some_and(|mode| mode & 0o111 != 0) {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(())
 }
 
 const BUSY_RETRIES: u32 = 6;
+const CANNOT_START: &str = "it cannot start here, because it was built for another system or the program in its first line is missing";
 
 pub(crate) fn spawn(command: &mut Command) -> std::io::Result<ProcessTree> {
-    let spawned = retry_while_busy(Duration::from_millis(10), || ProcessTree::spawn(command));
+    let spawned = retry(
+        Duration::from_millis(10),
+        ErrorKind::ExecutableFileBusy,
+        || ProcessTree::spawn(command),
+    );
     spawned.map_err(|error| {
         let there = Path::new(command.get_program()).is_file()
             && command.get_current_dir().is_none_or(Path::is_dir);
         if error.kind() == ErrorKind::NotFound && there {
-            return std::io::Error::other(
-                "it cannot start here, because it was built for another system or the program in its first line is missing",
-            );
+            return std::io::Error::other(CANNOT_START);
         }
         error
     })
 }
 
-fn retry_while_busy<T>(
+fn retry<T>(
     first_wait: Duration,
+    reason: ErrorKind,
     mut attempt: impl FnMut() -> std::io::Result<T>,
 ) -> std::io::Result<T> {
     let mut wait = first_wait;
     for _ in 0..BUSY_RETRIES {
         match attempt() {
-            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+            Err(error) if error.kind() == reason => {
                 std::thread::sleep(wait);
                 wait = wait.saturating_mul(2);
             }
@@ -347,16 +635,18 @@ fn retry_while_busy<T>(
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::io::{Error, ErrorKind};
+    use std::io::{Error, ErrorKind, Write as _};
     use std::time::Duration;
 
-    use super::{Archive, Asset, BUSY_RETRIES, Tool, libc, retry_while_busy, target};
+    #[cfg(unix)]
+    use super::libc;
+    use super::{Archive, Asset, BUSY_RETRIES, Tool, mirrored, place, retry, target};
 
     fn counted<T>(
         attempts: &Cell<u32>,
         outcome: impl Fn(u32) -> std::io::Result<T>,
     ) -> std::io::Result<T> {
-        retry_while_busy(Duration::ZERO, || {
+        retry(Duration::ZERO, ErrorKind::ExecutableFileBusy, || {
             attempts.set(attempts.get() + 1);
             outcome(attempts.get())
         })
@@ -390,47 +680,200 @@ mod tests {
         for loader in ["lib64/ld-linux-x86-64.so.2", "lib/ld-linux-aarch64.so.1"] {
             let loader = system.path().join(loader);
             std::fs::create_dir_all(loader.parent().unwrap()).unwrap();
+            std::fs::write(loader.with_file_name("libc.so.6"), "").unwrap();
             std::fs::write(loader, "").unwrap();
         }
         glibc.starts_on(system.path()).unwrap();
     }
 
     #[test]
+    fn parts_of_a_zip_are_unpacked_like_the_whole() {
+        const FOLDERS: &[&str] = &["tool/bin/", "tool/lib/"];
+        let mut whole = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for name in ["tool/bin/run", "tool/other/big", "tool/lib/a", "../out"] {
+            whole
+                .start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            whole.write_all(name.repeat(50).as_bytes()).unwrap();
+        }
+        let whole = whole.finish().unwrap().into_inner();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&whole)).unwrap();
+        let mut parts = Vec::new();
+        for name in ["tool/bin/run", "tool/lib/a"] {
+            let entry = archive.by_name(name).unwrap();
+            let start = usize::try_from(entry.header_start()).unwrap();
+            let end = entry.data_start().unwrap() + entry.compressed_size();
+            parts.extend_from_slice(&whole[start..usize::try_from(end).unwrap()]);
+        }
+        let mut trees = Vec::new();
+        for (bytes, archive) in [
+            (&whole, Archive::ZipTree(FOLDERS)),
+            (&parts, Archive::ZipSpans(&[], FOLDERS)),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            let folder = super::install::private_folder(home.path()).unwrap();
+            let part = folder.path().join("download");
+            std::fs::write(&part, bytes).unwrap();
+            let asset = Asset {
+                target: "any",
+                url: "https://example.com/tool.zip",
+                sha256: "",
+                archive,
+                member: "tool/bin/run",
+            };
+            place(
+                super::install::Download {
+                    file: std::fs::File::open(&part).unwrap(),
+                    folder,
+                },
+                &home.path().join("tool-1.0/tool/bin/run"),
+                &asset,
+            )
+            .unwrap();
+            let read = |rel: &str| std::fs::read(home.path().join("tool-1.0").join(rel)).unwrap();
+            assert!(!home.path().join("tool-1.0/tool/other").exists());
+            trees.push((read("tool/bin/run"), read("tool/lib/a")));
+        }
+        assert_eq!(trees[0], trees[1]);
+        assert_eq!(trees[0].1, "tool/lib/a".repeat(50).as_bytes());
+    }
+
+    #[test]
+    fn a_mirror_takes_the_host_and_path_of_the_official_download() {
+        let url = "https://github.com/a/b.zip";
+        let from = |mirror| mirrored(url, mirror).map_err(|error| error.to_string());
+        assert_eq!(from(None).as_deref(), Ok(url));
+        assert_eq!(from(Some(" ")).as_deref(), Ok(url));
+        assert_eq!(
+            from(Some("https://m.example.com/t/ ")).as_deref(),
+            Ok("https://m.example.com/t/github.com/a/b.zip")
+        );
+        assert!(
+            from(Some("m.example.com"))
+                .unwrap_err()
+                .contains("RASP_TOOLS_MIRROR")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_libc_is_read_from_the_installed_loaders() {
-        let glibc = "lib64/ld-linux-x86-64.so.2";
-        for (system, files, expected) in [
-            ("Debian", &[glibc][..], "gnu"),
+        let x86 = "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2";
+        let debian = [x86, "usr/lib/x86_64-linux-gnu/libc.so.6"];
+        let to_debian = ("lib64/ld-linux-x86-64.so.2", x86);
+        let musl = "lib/ld-musl-x86_64.so.1";
+        let alpine = ("lib/libc.musl-x86_64.so.1", musl);
+        for (system, arch, files, links, expected) in [
+            ("Debian", "x86_64", &debian[..], &[to_debian][..], "gnu"),
             (
-                "Debian with the musl package",
-                &[glibc, "lib/ld-musl-x86_64.so.1"],
+                "Debian with a link for musl programs",
+                "x86_64",
+                &[debian[0], debian[1], musl],
+                &[to_debian, alpine],
                 "gnu",
             ),
             (
-                "Alpine",
-                &["lib/ld-musl-x86_64.so.1", "lib/libc.musl-x86_64.so.1"],
+                "Fedora",
+                "x86_64",
+                &["lib64/ld-linux-x86-64.so.2", "lib64/libc.so.6"],
+                &[],
+                "gnu",
+            ),
+            (
+                "Debian on arm64",
+                "aarch64",
+                &[
+                    "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+                    "usr/lib/aarch64-linux-gnu/libc.so.6",
+                ],
+                &[(
+                    "lib/ld-linux-aarch64.so.1",
+                    "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+                )],
+                "gnu",
+            ),
+            (
+                "Fedora on arm64",
+                "aarch64",
+                &["usr/lib/ld-linux-aarch64.so.1", "usr/lib64/libc.so.6"],
+                &[("lib/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1")],
+                "gnu",
+            ),
+            ("Alpine", "x86_64", &[musl], &[alpine], "musl"),
+            (
+                "Alpine with gcompat",
+                "x86_64",
+                &[musl, "lib/ld-linux-x86-64.so.2"],
+                &[
+                    alpine,
+                    ("lib64/ld-linux-x86-64.so.2", "lib/ld-linux-x86-64.so.2"),
+                ],
                 "musl",
             ),
             (
-                "Alpine with gcompat",
-                &["lib/libc.musl-x86_64.so.1", glibc],
+                "Alpine with the old libc6-compat",
+                "x86_64",
+                &[musl],
+                &[
+                    alpine,
+                    ("lib64/ld-linux-x86-64.so.2", musl),
+                    ("lib/libc.so.6", musl),
+                ],
                 "musl",
             ),
-            ("an image with no loader", &[], "musl"),
+            (
+                "Alpine with a foreign glibc package",
+                "x86_64",
+                &[
+                    musl,
+                    "usr/glibc-compat/lib/ld-linux-x86-64.so.2",
+                    "usr/glibc-compat/lib/libc.so.6",
+                ],
+                &[
+                    alpine,
+                    (
+                        "lib64/ld-linux-x86-64.so.2",
+                        "usr/glibc-compat/lib/ld-linux-x86-64.so.2",
+                    ),
+                ],
+                "musl",
+            ),
+            (
+                "NixOS with the loader that only prints an error",
+                "x86_64",
+                &["nix/store/stub-ld/libexec/stub-ld"],
+                &[(
+                    "lib64/ld-linux-x86-64.so.2",
+                    "nix/store/stub-ld/libexec/stub-ld",
+                )],
+                "musl",
+            ),
+            (
+                "NixOS with nix-ld",
+                "x86_64",
+                &["nix/store/nix-ld-2.0.4/libexec/nix-ld"],
+                &[(
+                    "lib64/ld-linux-x86-64.so.2",
+                    "nix/store/nix-ld-2.0.4/libexec/nix-ld",
+                )],
+                "gnu",
+            ),
+            ("an image with no loader", "x86_64", &[], &[], "musl"),
         ] {
-            let root = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-            for file in files {
+            let root = tempfile::tempdir().unwrap();
+            let at = |file: &str| {
                 let path = root.path().join(file);
-                std::fs::create_dir_all(path.parent().unwrap_or(&path))
-                    .and_then(|()| std::fs::write(&path, ""))
-                    .unwrap_or_else(|error| panic!("{error}"));
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                path
+            };
+            for file in files {
+                std::fs::write(at(file), "").unwrap();
             }
-            assert_eq!(libc(root.path(), "x86_64"), expected, "{system}");
+            for (link, target) in links {
+                std::os::unix::fs::symlink(root.path().join(target), at(link)).unwrap();
+            }
+            assert_eq!(libc(root.path(), arch), expected, "{system}");
         }
-        let arm = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        std::fs::create_dir_all(arm.path().join("lib"))
-            .and_then(|()| std::fs::write(arm.path().join("lib/ld-linux-aarch64.so.1"), ""))
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(libc(arm.path(), "aarch64"), "gnu", "Debian on arm64");
     }
 
     #[test]
@@ -494,7 +937,7 @@ mod tests {
         );
         let mut writer = Some(writer);
         let mut attempts = 0;
-        let mut child = retry_while_busy(Duration::ZERO, || {
+        let mut child = retry(Duration::ZERO, ErrorKind::ExecutableFileBusy, || {
             attempts += 1;
             if attempts == 3 {
                 drop(writer.take());
