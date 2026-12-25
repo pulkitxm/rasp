@@ -399,8 +399,14 @@ fn together<'a>(
 ) -> Result<Runs<'a>> {
     let names: Vec<String> = scripts.iter().map(|(name, _)| (*name).clone()).collect();
     let sources = scripts.iter().flat_map(|(_, sources)| sources.clone());
-    let Ok(found) = check(root, &names, &sources.collect(), flow) else {
-        return each(root, scripts, flow);
+    let found = match check(root, &names, &sources.collect(), flow) {
+        Ok(found) => found,
+        Err(error) => {
+            return match scripts.as_slice() {
+                [(script, _)] => Ok(vec![(*script, Err(error))]),
+                _ => each(root, scripts, flow),
+            };
+        }
     };
     let mut of: BTreeMap<String, Vec<Found>> = BTreeMap::new();
     for item in found {

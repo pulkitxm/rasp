@@ -119,7 +119,7 @@ fn a_hanging_script_is_not_waited_for_beside_the_others_again() {
     let runs = std::fs::read_to_string(&log).unwrap_or_else(|error| panic!("{error}"));
     let again: Vec<&str> = runs
         .lines()
-        .filter(|run| run.contains("--extended-analysis=false"))
+        .filter(|run| run.contains("--extended-analysis=false -- "))
         .collect();
     assert_eq!(again.len(), 1, "{runs}");
     assert!(again.iter().all(|run| !run.contains("a.sh")), "{runs}");
