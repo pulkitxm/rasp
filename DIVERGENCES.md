@@ -2956,15 +2956,15 @@ For the same comment between `Row` and the `[`, inside parentheses, Prettier 3.1
 ## TypeScript: several `//` comments behind `extends`, `is` or `[` stay in order
 
 ```ts
-type Last<T> = T extends
-  // the first line
+type Last<T> =
+  T extends // the first line
   // the second line
   (infer U)[]
-  ? U
-  : never;
+    ? U
+    : never;
 ```
 
-Prettier 3.10.3 needs two runs and then prints one comment, `// the second line // the first line`. rasp keeps the comments and indents the type below them.
+Prettier 3.10.3 needs two runs and then prints one comment, `// the second line // the first line`. rasp keeps both comments in their order. Behind `is` and `[` it also indents the type below them.
 
 ## CSS, SCSS and Less: a comment before the first path of an @import breaks the line
 

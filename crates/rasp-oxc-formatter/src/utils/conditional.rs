@@ -13,7 +13,7 @@ use crate::{
     },
     print::{host_pipe, sole_member},
     utils::format_node_without_trailing_comments::{
-        FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments, write_type_behind_keyword,
+        FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
     },
     write,
 };
@@ -358,11 +358,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
                     };
                     let extends_type = conditional.extends_type();
                     let extends_type = FormatNodeWithoutTrailingComments(&extends_type);
-                    if check_type.leaves_line_comments_to(&conditional.extends_type, f) {
-                        write!(f, [check_type, space(), "extends", space(), extends_type]);
-                    } else {
-                        write_type_behind_keyword(&check_type, "extends", &extends_type, f);
-                    }
+                    write!(f, [check_type, space(), "extends", space(), extends_type]);
                     (conditional.extends_type.span().end, conditional.true_type.span().start)
                 }
             };

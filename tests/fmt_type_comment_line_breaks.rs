@@ -75,15 +75,15 @@ fn line_comments_behind_a_keyword_or_a_bracket_stay_in_order() {
     assert_formats(&[
         (
             include_str!("fixtures/fuzz/comment-lines-behind-extends.ts"),
-            "type X = A extends\n  // a\n  // b\n  C\n  ? 1\n  : 2;\n",
+            "type X =\n  A extends // a\n  // b\n  C\n    ? 1\n    : 2;\n",
         ),
         (
             "type X = A extends // a\n// b\n// c\n(C | D)[] ? 1 : 2;\n",
-            "type X = A extends // a\n  // b\n  // c\n  (C | D)[]\n  ? 1\n  : 2;\n",
+            "type X =\n  A extends // a\n  // b\n  // c\n  (C | D)[]\n    ? 1\n    : 2;\n",
         ),
         (
             "type X = A extends\n// a\n// prettier-ignore\n{a,b} ? 1 : 2;\n",
-            "type X = A extends\n  // a\n  // prettier-ignore\n  {a,b}\n  ? 1\n  : 2;\n",
+            "type X =\n  A extends // a\n  // prettier-ignore\n  {a,b}\n    ? 1\n    : 2;\n",
         ),
         (
             "function f(x): x is\n// a\n// b\n A | B {}\n",
@@ -99,7 +99,7 @@ fn line_comments_behind_a_keyword_or_a_bracket_stay_in_order() {
         ),
         (
             "type X = A extends\n// a\n// prettier-ignore\nC|D ? 1 : 2;\n",
-            "type X = A extends\n  // a\n  // prettier-ignore\n  C|D\n  ? 1\n  : 2;\n",
+            "type X =\n  A extends // a\n  // prettier-ignore\n  C|D\n    ? 1\n    : 2;\n",
         ),
         (
             "function f(x): asserts x /* a\n b */ is A {}\n",
@@ -150,4 +150,40 @@ fn a_line_comment_before_a_template_type_stays_outside_the_template() {
             "type A = {\n  a: 1;\n} & // c\n`a${B}`;\n",
         ),
     ]);
+}
+
+#[test]
+fn a_suppressed_union_of_one_member_keeps_the_parentheses_it_needs() {
+    assert_formats(&[
+        (
+            "type A = (\n  // prettier-ignore\n  | keyof C)[];\n",
+            "type A = // prettier-ignore\n  (keyof C)[];\n",
+        ),
+        (
+            "type A = (\n  /* prettier-ignore */\n  & readonly   C[])['a'];\n",
+            "type A = /* prettier-ignore */ (readonly   C[])[\"a\"];\n",
+        ),
+        (
+            "type A = keyof (\n// prettier-ignore\n| Y);\n",
+            "type A = keyof // prettier-ignore\nY;\n",
+        ),
+    ]);
+}
+
+#[test]
+fn line_comments_behind_a_check_type_of_several_lines_print_as_in_prettier() {
+    prettier::assert_matches_prettier(
+        "union-to-intersection.ts",
+        "export type UnionToIntersection<Union> = (
+  // Always true, to convert the union into a distributive conditional type.
+  Union extends unknown
+    ? (distributedUnion: Union) => void
+    : never
+  // Infer the intersection type, since TypeScript represents the positional
+  // arguments of unions of functions as an intersection of the union.
+) extends ((mergedIntersection: infer Intersection) => void)
+  ? Intersection & Union
+  : never;
+",
+    );
 }
