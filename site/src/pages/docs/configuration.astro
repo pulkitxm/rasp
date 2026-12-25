@@ -456,9 +456,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       leaves some files alone
     </a>
     , because a changed blank in them can break a test, a signature or a
-    checksum. <code>include</code> lists the kinds that rasp may change in this
-    project. It holds for <code>rasp fmt</code> and for every <code>--fix</code>
-    . The default is an empty list.
+    checksum. <code>include</code> lists the kinds that rasp may change in the
+    folder of the config and below it. It holds for <code>rasp fmt</code> and
+    for every <code>--fix</code>. The default is an empty list, and a config in
+    a folder further down replaces the list for its own files.
   </p>
   <dl>
     <dt>

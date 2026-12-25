@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 use super::literals::{Dialect, Grammar, Inside, Quote};
+use super::search;
 
 const DEEPEST: usize = 100;
 const LONGEST_LOOK_BACK: usize = 200;
@@ -110,8 +111,7 @@ impl Scanner<'_> {
     }
 
     fn find(&self, from: usize, mark: &str) -> Option<usize> {
-        let rest = self.bytes.get(from..)?;
-        memchr::memmem::find(rest, mark.as_bytes()).map(|at| from + at)
+        search(self.bytes, from, mark)
     }
 
     fn before(&self, at: usize) -> Option<u8> {
@@ -138,6 +138,8 @@ impl Scanner<'_> {
     }
 
     fn next(&mut self, at: usize) -> usize {
+        #[cfg(test)]
+        super::work::add(1);
         match self.bytes.get(at) {
             Some(b'\n') if !self.waiting.is_empty() => self.heredoc_bodies(at + 1),
             Some(b'_') if self.ends_code(at) => self.bytes.len(),
@@ -363,6 +365,8 @@ impl Scanner<'_> {
         let mut depth = 0_usize;
         let mut i = open + 1;
         while let Some(&byte) = self.bytes.get(i) {
+            #[cfg(test)]
+            super::work::add(1);
             if byte == b'\\' {
                 i += 1;
             } else if byte == close && depth == 0 {
@@ -536,6 +540,8 @@ impl Scanner<'_> {
             return end.unwrap_or(self.bytes.len());
         }
         while let Some(&byte) = self.bytes.get(i) {
+            #[cfg(test)]
+            super::work::add(1);
             let nix = quote.close == "''"
                 && self.starts(i, "''")
                 && matches!(self.bytes.get(i + 2), Some(b'$' | b'\'' | b'\\'));
@@ -589,6 +595,8 @@ impl Scanner<'_> {
     fn backticks(&self, from: usize) -> usize {
         let mut at = from;
         while let Some(&byte) = self.bytes.get(at) {
+            #[cfg(test)]
+            super::work::add(1);
             match byte {
                 b'\\' => at += 2,
                 b'`' => return at + 1,
@@ -669,6 +677,8 @@ impl Scanner<'_> {
     fn short(&self, at: usize, mark: u8) -> usize {
         let mut i = at + 1;
         while let Some(&byte) = self.bytes.get(i) {
+            #[cfg(test)]
+            super::work::add(1);
             match byte {
                 _ if byte == self.grammar.escape => i += 2,
                 b'\n' => return i,

@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::Keep;
+use super::{Keep, search};
 
 #[derive(Debug, Default)]
 pub(crate) struct Spans {
@@ -59,11 +59,6 @@ const ARMOUR: &[(&str, &str, &str)] = &[
 const SIGNED: &str = "-----BEGIN PGP SIGNED MESSAGE-----";
 const SIGNED_END: &str = "-----END PGP SIGNATURE-----";
 
-fn find_from(text: &str, from: usize, needle: &str) -> Option<usize> {
-    let rest = text.as_bytes().get(from..)?;
-    memchr::memmem::find(rest, needle.as_bytes()).map(|at| from + at)
-}
-
 struct Next {
     needle: &'static str,
     at: Option<usize>,
@@ -81,7 +76,7 @@ impl Next {
 
     fn after(&mut self, text: &str, from: usize) -> Option<usize> {
         if !self.gone && self.at.is_none_or(|at| at < from) {
-            self.at = find_from(text, from, self.needle);
+            self.at = search(text.as_bytes(), from, self.needle);
             self.gone = self.at.is_none();
         }
         self.at
@@ -118,7 +113,7 @@ fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usi
     let mut signature = Next::new(SIGNED_END);
     for (open, close, dashes) in ARMOUR {
         let mut from = 0;
-        while let Some(start) = find_from(text, from, open) {
+        while let Some(start) = search(text.as_bytes(), from, open) {
             from = start + open.len();
             let rest = text.get(start..).unwrap_or("");
             if let Some(after) = rest.strip_prefix(SIGNED) {
@@ -128,12 +123,12 @@ fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usi
                 }
                 continue;
             }
-            let Some(name) = find_from(text, from, dashes) else {
+            let Some(name) = search(text.as_bytes(), from, dashes) else {
                 break;
             };
             let end = format!("{close}{}{dashes}", text.get(from..name).unwrap_or(""));
             let body = name + dashes.len();
-            let Some(at) = find_from(text, body, dashes) else {
+            let Some(at) = search(text.as_bytes(), body, dashes) else {
                 break;
             };
             if name - from <= LONGEST_NAME

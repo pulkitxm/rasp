@@ -14,6 +14,8 @@ mod literals;
 mod own_hash;
 mod scanner;
 mod spans;
+#[cfg(test)]
+mod work;
 
 use std::borrow::Cow;
 use std::cell::LazyCell;
@@ -753,6 +755,14 @@ static MAIL: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 fn matches(regex: &LazyLock<Option<Regex>>, text: &str) -> bool {
     regex.as_ref().is_some_and(|regex| regex.is_match(text))
+}
+
+fn search(bytes: &[u8], from: usize, needle: &str) -> Option<usize> {
+    let rest = bytes.get(from..)?;
+    let found = memchr::memmem::find(rest, needle.as_bytes());
+    #[cfg(test)]
+    work::add(found.unwrap_or(rest.len()));
+    found.map(|at| from + at)
 }
 
 pub(crate) fn holds(text: &str, needle: &str) -> bool {
