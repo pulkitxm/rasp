@@ -213,7 +213,7 @@ fn a_file_that_never_ends_costs_one_time_limit() {
     );
     assert!(
         text.contains("failed lib/m/m.rb  rubocop")
-            && text.contains(&format!("used more than {limit}s of processor time")),
+            && text.contains(&format!("timed out after {limit}s")),
         "{text}"
     );
     assert_eq!(read(&root, "stuck.log"), "stuck\n", "{text}");
