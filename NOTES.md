@@ -7,11 +7,11 @@ main and this branch both changed how rasp handles Java. main made every missing
 - Formatting Java, and linting it with rules that rasp has, needs no Java. The official Checkstyle or PMD runs only when the rules file of the project has something that rasp lacks. That run has every fix from main: retries at older Java levels, files split away from a crash, reports read as XML, English messages and odd file names.
 - When a rules file needs the official tool and Java is not installed, rasp names Java, counts the Java files as unchecked and exits 2. The branch used to warn only.
 - A Java file that the built-in rules cannot read is named and makes the run incomplete, exit 2, as on main.
-- main could lint Java that is only valid at an older level, such as `enum` as a name. The built-in parser reads the newest Java only, so a file that it refuses because of such a word sends the run to the official tool when Java is there. Without Java, or when the official tool cannot run, the built-in findings stay and the file is named.
+- main could lint Java that is only valid at an older level, such as `enum` as a name. The built-in parser reads the newest Java only, so a file that it refuses and that has such a word where a name stands goes to the official tool when Java is there. The other files keep the built-in findings, except with `JavadocPackage`, which looks at whole folders. A file with a Unicode escape in its code or a 0x1A at its end goes there too. Without Java, or when the official tool cannot run, which is a warning, the file is named and the run is incomplete.
 - The built-in `MultipleStringLiterals` now counts text blocks, as Checkstyle does. A test from main showed the difference.
 - The formatter keeps the name `google-java-format` in `[fmt] off`, because main documents it. The name `java` from this branch is gone.
 - `[fmt.java] runtime` and the variables `RASP_GOOGLE_JAVA_FORMAT` and `RASP_GOOGLE_JAVA_FORMAT_JAR` are gone, because nothing is left for them to choose.
-- `rasp init` names Java for `.java` files only when the rules file needs it.
+- `rasp init` names Java for `.java` files only when the rules file needs it, and then downloads the official linter ahead, as on main.
 
 ## Tests
 

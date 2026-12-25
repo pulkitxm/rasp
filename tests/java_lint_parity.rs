@@ -1322,12 +1322,12 @@ fn a_config_that_goes_on_after_a_broken_file_still_names_it() {
                 .map(|(path, _, _, rule)| (path, rule))
                 .collect();
             let half = (!is_built_in).then_some(("a b/Half.java", rule));
-            let want: Vec<(String, String)> = [("a b/Good.java", "checkstyle/EmptyStatement")]
-                .into_iter()
-                .chain(half)
-                .chain([("a b/Next.java", "checkstyle/EmptyStatement")])
-                .map(|(path, rule)| (path.to_owned(), rule.to_owned()))
-                .collect();
+            let want: Vec<(String, String)> =
+                std::iter::once(("a b/Good.java", "checkstyle/EmptyStatement"))
+                    .chain(half)
+                    .chain([("a b/Next.java", "checkstyle/EmptyStatement")])
+                    .map(|(path, rule)| (path.to_owned(), rule.to_owned()))
+                    .collect();
             let reason = if is_built_in {
                 "2:1: reached the end of the file while parsing"
             } else {
@@ -1592,4 +1592,39 @@ fn java_files_with_odd_names_are_linted() {
             "{message}"
         );
     }
+}
+
+#[test]
+fn a_file_that_only_checkstyle_reads_is_linted_and_the_others_keep_their_findings() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
+        return;
+    };
+    let names = ["End.java", "Escape.java", "Own.java", "Permits.java"];
+    let (_dir, root) = demo(None);
+    let before = rasp_findings(&root, Path::new(NO_JAVA), "checkstyle/");
+    write(
+        &root,
+        &[
+            (names[0], "class End {\n  int Bad;\n}\n\u{1a}"),
+            (names[1], "class Escape {\n  \\u0069nt Bad;\n}\n"),
+            (
+                names[2],
+                "class Own {\n  static class record {}\n  record me;\n}\n",
+            ),
+            (names[3], "class permits {\n  permits me;\n}\n"),
+        ],
+    );
+    let named = names.map(str::to_owned);
+    let mut want = checkstyle(&official, &root, "/google_checks.xml", &named);
+    let paths: BTreeSet<&str> = want.iter().map(|key| key.0.as_str()).collect();
+    assert_eq!(paths, names.into_iter().collect());
+    want.extend(before);
+    let output = rasp(
+        &root,
+        &official.java,
+        &["lint", "--output-format", "json", "."],
+    );
+    assert_same(&findings(&output, "checkstyle/"), &want);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["summary"]["complete"], true, "{report}");
 }

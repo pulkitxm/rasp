@@ -57,11 +57,6 @@ pub fn string_value(source: &str) -> Cow<'_, str> {
 
 #[must_use]
 pub fn text_block_value(source: &str) -> String {
-    string_value(&text_block_lines(source)).into_owned()
-}
-
-#[must_use]
-pub fn text_block_lines(source: &str) -> String {
     let content: Vec<&str> = lines(source)
         .skip(1)
         .map(|line| line.trim_end_matches(['\n', '\r']))
@@ -73,7 +68,7 @@ pub fn text_block_lines(source: &str) -> String {
             .unwrap_or(last)
             .trim_end_matches(is_java_whitespace);
     }
-    stripped.join("\n")
+    string_value(&stripped.join("\n")).into_owned()
 }
 
 #[must_use]

@@ -230,6 +230,19 @@ fn a_broken_file_is_left_as_it_is() {
 }
 
 #[test]
+fn turning_google_java_format_off_leaves_java_files_as_they_are() {
+    let plain = "class  Plain{}\n";
+    let files = [("Plain.java".to_owned(), plain.to_owned())];
+    let (_dir, root) = project(&files, "[fmt]\noff = [\"google-java-format\"]\n");
+    for args in [&["fmt", "--check", "."][..], &["fmt", "."]] {
+        let output = rasp(&root, args);
+        assert!(output.status.success(), "{output:?}");
+        let text = std::fs::read_to_string(root.join("Plain.java")).unwrap();
+        assert_eq!(text, plain);
+    }
+}
+
+#[test]
 fn java_files_of_every_shape_are_formatted_once() {
     let plain = "package demo;\n\nclass Shape {\n   int a=1;\n  String s = \"é日本\"; }\n";
     let wanted = "package demo;\n\nclass Shape {\n  int a = 1;\n  String s = \"é日本\";\n}\n";

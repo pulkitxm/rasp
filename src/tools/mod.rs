@@ -1924,8 +1924,14 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
         match missing::for_ecosystem(name).filter(|_| needs_program) {
             Some(needed) => writeln!(
                 out,
-                "{name}: needs {uses}; {} is not installed: {}",
-                needed.name, needed.install
+                "{name}: needs {}; {} is not installed: {}",
+                if *name == "java" {
+                    "your Java to run Checkstyle or PMD"
+                } else {
+                    uses
+                },
+                needed.name,
+                needed.install
             )?,
             None => writeln!(out, "{name}: uses {uses}")?,
         }
@@ -1938,23 +1944,28 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
             .copied()
             .filter(move |tool| tool.native() && !is_tool_off(config, plan, eco.name, tool.name))
     };
-    managed::prefetch(tools.clone().flat_map(wanted));
+    let is_java = found.contains(&"java") && !is_off(config, &plan, None, Some(Linter::Java));
+    let official = is_java
+        .then(|| java::linter_tool(root, &config.lint.java))
+        .flatten();
+    let wanted: Vec<(&str, &'static managed::Tool)> = tools
+        .flat_map(|eco| wanted(eco).map(move |tool| (eco.name, tool)))
+        .chain(official.map(|tool| ("java", tool)))
+        .collect();
+    managed::prefetch(wanted.iter().map(|(_, tool)| *tool));
     let mut missing = BTreeSet::new();
-    for eco in tools {
-        for tool in wanted(eco) {
-            match tool.binary() {
-                Ok(path) => writeln!(
-                    out,
-                    "{}: {} {} at {}",
-                    eco.name,
-                    tool.name,
-                    tool.version,
-                    path.display()
-                )?,
-                Err(error) => {
-                    _ = missing.insert(tool.env);
-                    writeln!(out, "{}: {}", eco.name, tool.why_missing(&error))?;
-                }
+    for (ecosystem, tool) in wanted {
+        match tool.binary() {
+            Ok(path) => writeln!(
+                out,
+                "{ecosystem}: {} {} at {}",
+                tool.name,
+                tool.version,
+                path.display()
+            )?,
+            Err(error) => {
+                _ = missing.insert(tool.env);
+                writeln!(out, "{ecosystem}: {}", tool.why_missing(&error))?;
             }
         }
     }

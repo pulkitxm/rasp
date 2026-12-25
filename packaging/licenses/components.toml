@@ -94,7 +94,10 @@ url = "https://github.com/google/google-java-format"
 version = "2.0.0"
 license = "Apache-2.0"
 paths = ["crates/rasp-java"]
-files = ["crates/rasp-java/LICENSE-google-java-format", "crates/rasp-java/NOTICE"]
+files = [
+  "crates/rasp-java/LICENSE-google-java-format",
+  "crates/rasp-java/NOTICE",
+]
 
 [[component]]
 name = "PMD"

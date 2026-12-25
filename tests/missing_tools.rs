@@ -999,7 +999,8 @@ fn only_java_rules_that_rasp_lacks_name_java() {
     }
     let ran = project.rasp(&["init"]);
     assert!(
-        ran.both().contains("java: needs ") && ran.both().contains("Java is not installed"),
+        ran.both()
+            .contains("java: needs your Java to run Checkstyle or PMD; Java is not installed"),
         "{}",
         ran.both()
     );

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use crate::literal;
+use crate::text::is_java_whitespace;
 
 use super::super::super::super::tree::{Kind, Ref};
 use super::super::super::Check;
@@ -21,8 +21,7 @@ pub(super) fn multiple_string_literals(options: &mut Options<'_>) -> Check {
         for at in strings_outside(source, &contexts) {
             let text = match source.kind(at) {
                 Kind::TextBlockContent => {
-                    let block = format!("{}\"\"\"", source.text(at));
-                    Cow::Owned(format!("\"{}\"", literal::text_block_lines(&block)))
+                    Cow::Owned(format!("\"{}\"", block_text(source.text(at))))
                 }
                 _ => Cow::Borrowed(source.text(at)),
             };
@@ -36,6 +35,19 @@ pub(super) fn multiple_string_literals(options: &mut Options<'_>) -> Check {
             }
         }
     })
+}
+
+fn block_text(content: &str) -> String {
+    let content = content.replace("\r\n", "\n").replace('\r', "\n");
+    let content = content.replacen('\n', "", 1);
+    let lines: Vec<&str> = content.trim_end_matches('\n').split('\n').collect();
+    let blank = |line: &&str| line.chars().take_while(|c| is_java_whitespace(*c)).count();
+    let indent = lines.iter().map(blank).min().unwrap_or(0);
+    let cut = |line: &&str| -> String {
+        let line: String = line.chars().skip(indent).collect();
+        line.trim_end_matches(is_java_whitespace).to_owned()
+    };
+    lines.iter().map(cut).collect::<Vec<String>>().join("\n")
 }
 
 fn strings_outside(source: &Source<'_, '_>, contexts: &Kinds) -> Vec<Ref> {
