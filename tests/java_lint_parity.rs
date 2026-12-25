@@ -812,6 +812,8 @@ fn a_broken_java_file_is_named_whatever_the_encoding_of_the_console() {
     assert!(!findings(&output, "checkstyle/").is_empty(), "{text}");
 }
 
+const OFFICIAL_ONLY: &str = r#"<property name="skipFileOnJavaParseException" value="false"/>"#;
+
 fn checker(inside: &str) -> String {
     format!(
         "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\">{inside}<module name=\"TreeWalker\"><module name=\"EmptyBlock\"/></module></module>\n"
@@ -900,6 +902,10 @@ fn a_checkstyle_basedir_does_not_change_the_paths_of_findings() {
         checker(&format!(
             "{basedir}<property name=\"haltOnException\" value=\"false\"/>"
         ))
+        .replace(
+            "<module name=\"TreeWalker\">",
+            &format!("<module name=\"TreeWalker\">{OFFICIAL_ONLY}"),
+        )
     };
     write(
         &root,
@@ -1238,7 +1244,10 @@ fn a_config_that_goes_on_after_a_broken_file_still_names_it() {
     };
     for (config, rule, reason) in [
         (
-            config(r#"<property name="haltOnException" value="false"/>"#, ""),
+            config(
+                r#"<property name="haltOnException" value="false"/>"#,
+                OFFICIAL_ONLY,
+            ),
             "checkstyle/Checker",
             "2:0: mismatched input '<EOF>' expecting '}'",
         ),

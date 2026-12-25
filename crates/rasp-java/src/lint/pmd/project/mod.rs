@@ -65,6 +65,7 @@ pub struct Config {
     rules: BTreeMap<&'static str, (&'static str, Rule)>,
     excludes: Vec<Pattern>,
     includes: Vec<Pattern>,
+    unusable: Vec<(&'static str, &'static str)>,
 }
 
 fn entry(category: &str, name: &str) -> Option<&'static Entry> {
@@ -98,6 +99,7 @@ impl Config {
             rules: BTreeMap::new(),
             excludes: Vec::new(),
             includes: Vec::new(),
+            unusable: Vec::new(),
         };
         let mut missing = Vec::new();
         for reference in &ruleset.references {
@@ -219,6 +221,13 @@ impl Config {
                 None
             }
         };
+        let is_set = |(name, value): &(String, String)| {
+            matches!(name.as_str(), "packages" | "classes") && !value.trim().is_empty()
+        };
+        if original.name == "LoosePackageCoupling" && !properties.iter().any(is_set) {
+            self.unusable
+                .push((entry.name, "No packages or classes specified"));
+        }
         let message = reference.message.clone();
         if !hiding.is_empty() && message.as_ref().is_some_and(|text| text.contains('{')) {
             missing.push(format!("{}.message", entry.name));
@@ -232,6 +241,11 @@ impl Config {
             check,
         };
         _ = self.rules.insert(entry.name, (original.name, rule));
+    }
+
+    #[must_use]
+    pub fn unusable(&self) -> &[(&'static str, &'static str)] {
+        &self.unusable
     }
 
     pub fn applies(&self, path: &str) -> bool {

@@ -75,6 +75,8 @@ mod scripted {
 
     use super::{Run, lint, write};
 
+    const OWN_RULE: &str = r#"<ruleset name="own"><rule name="Own" language="java" class="com.example.OwnRule" message="own"/></ruleset>"#;
+
     const JAVA: &str = r#"#!/bin/sh
 case "$*" in *-version\ * | *-version) exit 0 ;; esac
 level=newest
@@ -139,6 +141,7 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
     ) -> (Run, Vec<String>) {
         let mut files: Vec<(&str, &str)> =
             names.iter().map(|name| (*name, "class A {}\n")).collect();
+        files.push(("pmd.xml", OWN_RULE));
         files.extend(extra);
         write(dir.path(), &files);
         let tools = tempfile::tempdir().unwrap();
@@ -422,7 +425,7 @@ fn pmd_checks_valid_java_of_every_level() {
     assert_eq!(unchecked.len(), 3, "{}", run.report);
     assert_eq!(
         unchecked[0],
-        "pmd could not lint Bad.java: 2:13: Encountered \";\"."
+        "pmd could not lint Bad.java: 2:13: expected an expression, found ';'"
     );
     assert!(unchecked[1].starts_with("pmd could not lint Quote.java: "));
     assert!(
@@ -436,7 +439,7 @@ fn pmd_checks_valid_java_of_every_level() {
             "pmd/processing-error".to_owned(),
             2,
             13,
-            "PMD could not finish this file: Encountered \";\".".to_owned()
+            "PMD could not finish this file: expected an expression, found ';'".to_owned()
         )]
     );
     assert_eq!(run.report["summary"]["complete"], false);

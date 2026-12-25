@@ -70,15 +70,22 @@ pub(crate) fn adapt(
 }
 
 fn in_english(text: &str) -> String {
+    blanked_language(text, |item| {
+        !item.value.contains("${")
+            || item
+                .default
+                .as_deref()
+                .is_some_and(|value| !value.is_empty())
+    })
+}
+
+pub(crate) fn without_language(text: &str) -> String {
+    blanked_language(text, |_| true)
+}
+
+fn blanked_language(text: &str, is_left_out: impl Fn(&Element) -> bool) -> String {
     let translates = |item: &&Element| {
-        !item.module
-            && item.name == "localeLanguage"
-            && item.parent == Some(0)
-            && (!item.value.contains("${")
-                || item
-                    .default
-                    .as_deref()
-                    .is_some_and(|value| !value.is_empty()))
+        !item.module && item.name == "localeLanguage" && item.parent == Some(0) && is_left_out(item)
     };
     elements(text)
         .and_then(|all| {

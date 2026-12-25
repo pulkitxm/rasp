@@ -291,15 +291,14 @@ pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<St
 }
 
 fn place(path: &Path, text: &str, error: &rasp_java::token::SyntaxError) -> anyhow::Error {
+    let (line, column) = line_and_column(text, error);
+    anyhow!("{}:{line}:{column}: {}", path.display(), error.message)
+}
+
+fn line_and_column(text: &str, error: &rasp_java::token::SyntaxError) -> (usize, usize) {
     let before = text.get(..error.offset as usize).unwrap_or(text);
     let line = before.rsplit('\n').next().unwrap_or_default();
-    anyhow!(
-        "{}:{}:{}: {}",
-        path.display(),
-        before.matches('\n').count() + 1,
-        line.chars().count() + 1,
-        error.message
-    )
+    (before.matches('\n').count() + 1, line.chars().count() + 1)
 }
 
 #[derive(Deserialize)]
@@ -437,7 +436,17 @@ fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
             .and_then(|text| pmd::project::Ruleset::parse(&text))
             .ok_or_else(Vec::new)
             .and_then(|rules| pmd::project::Config::new(&rules))
-            .map(Rules::Pmd),
+            .map(|rules| {
+                let unusable = rules
+                    .unusable()
+                    .iter()
+                    .map(|(rule, message)| PmdConfigError {
+                        rule: (*rule).to_owned(),
+                        message: (*message).to_owned(),
+                    });
+                left_out = unusable_rules(root, config, unusable.collect());
+                Rules::Pmd(rules)
+            }),
     };
     Ok(match rules {
         Ok(rules) => Choice::BuiltIn { rules, left_out },
@@ -459,7 +468,7 @@ fn checkstyle_rules(
 ) -> Result<(checkstyle::project::Config, Vec<Found>), Vec<String>> {
     let folder = dunce::simplified(prepared.source.parent().unwrap_or(root));
     let bytes = std::fs::read(&prepared.config).unwrap_or_default();
-    let text = checkstyle_compat::decoded(&bytes);
+    let text = checkstyle_compat::without_language(&checkstyle_compat::decoded(&bytes));
     let value = |name: &str| {
         if name == "config_loc" {
             return Some(folder.to_string_lossy().into_owned());
@@ -518,6 +527,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         Choice::BuiltIn { rules, left_out } => {
             let mut linted = built_in(root, &open, &rules)?;
             linted.found.extend(left_out);
+            if matches!(options.engine, Engine::Pmd) {
+                check_older(root, options, &mut linted)?;
+            }
             match undecided(root, &rules, &linted)? {
                 Some(reason) if super::jvm::java().is_some() => (prepared(root, options)?, reason),
                 _ => {
@@ -548,12 +560,60 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
             })
         }
     }?;
+    name_unusable_rules_once(&mut linted);
+    linted.failed.extend(closed);
+    Ok(linted)
+}
+
+const NAMES_IN_OLDER_JAVA: [&str; 8] = [
+    "enum", "assert", "_", "var", "record", "yield", "sealed", "permits",
+];
+
+fn may_be_older_java(failure: &FileFailure) -> bool {
+    NAMES_IN_OLDER_JAVA.iter().any(|name| {
+        [
+            format!(": expected a name, found '{name}'"),
+            format!(": '{name}' is not allowed here"),
+        ]
+        .iter()
+        .any(|problem| failure.reason.ends_with(problem))
+    })
+}
+
+fn check_older(root: &Path, options: &JavaLint, linted: &mut Linted) -> Result<()> {
+    let older = linted
+        .failed
+        .iter()
+        .filter(|failure| may_be_older_java(failure));
+    let mut older: Vec<String> = older.map(|failure| failure.path.clone()).collect();
+    older.sort();
+    if older.is_empty() || super::jvm::java().is_none() {
+        return Ok(());
+    }
+    let rules = prepared(root, options)?;
+    super::java_rules::note(
+        options.engine,
+        &super::first_of(&older),
+        "rasp reads the newest Java only",
+    );
+    let tool = pmd_tool(&rules);
+    let ruleset = one_ruleset(root, rules.config);
+    let files: Vec<PathBuf> = older.iter().map(|path| root.join(path)).collect();
+    let checked = run_chunks(PMD.name, &batches(root, &files), |sources| {
+        pmd(root, sources, &ruleset, tool)
+    })?;
+    linted.failed.retain(|failed| !older.contains(&failed.path));
+    linted.found.retain(|found| !older.contains(&found.path));
+    linted.append(checked);
+    name_unusable_rules_once(linted);
+    Ok(())
+}
+
+fn name_unusable_rules_once(linted: &mut Linted) {
     let mut config = HashSet::new();
     linted
         .found
         .retain(|found| found.rule != "pmd/config" || config.insert(found.message.clone()));
-    linted.failed.extend(closed);
-    Ok(linted)
 }
 
 fn one_ruleset(root: &Path, config: String) -> String {
@@ -809,30 +869,36 @@ fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
         Rules::Google(_) | Rules::Checkstyle(_) => CHECKSTYLE.name,
         Rules::Quickstart | Rules::Pmd(_) => PMD.name,
     };
-    let runs: Vec<Result<Vec<Found>, FileFailure>> = crate::fmt::on_large_stacks(|| {
+    let runs: Vec<Linted> = crate::fmt::on_large_stacks(|| {
         (files.par_iter(), firsts)
             .into_par_iter()
             .map(|(file, is_first)| {
                 let path = crate::engine::relative(root, file);
+                let mut linted = Linted::default();
                 if let Some(left_out) = FileFailure::left_out(ENGINE, file, &path) {
-                    return Err(left_out);
+                    linted.failed.push(left_out);
+                    return linted;
                 }
                 let _working = rasp_crash::working(ENGINE, file);
-                check(root, file, rules, is_first).map_err(|error| FileFailure {
-                    tool,
-                    path,
-                    reason: error.to_string(),
-                    stopped: false,
-                })
+                match check(root, file, rules, is_first) {
+                    Ok(found) => linted.found = found,
+                    Err(problem) if tool == PMD.name => {
+                        leave_unfinished(&mut linted, path, &problem, false);
+                    }
+                    Err(problem) => linted.failed.push(FileFailure {
+                        tool,
+                        path,
+                        reason: problem.to_string(),
+                        stopped: false,
+                    }),
+                }
+                linted
             })
             .collect()
     })?;
-    let mut linted = Linted::from(Vec::new());
+    let mut linted = Linted::default();
     for run in runs {
-        match run {
-            Ok(found) => linted.found.extend(found),
-            Err(failure) => linted.failed.push(failure),
-        }
+        linted.append(run);
     }
     Ok(linted)
 }
@@ -841,8 +907,9 @@ fn slashed(file: &Path) -> String {
     file.to_string_lossy().replace('\\', "/")
 }
 
-fn check(root: &Path, file: &Path, rules: &Rules, is_first: bool) -> Result<Vec<Found>> {
-    let bytes = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
+fn check(root: &Path, file: &Path, rules: &Rules, is_first: bool) -> Result<Vec<Found>, Problem> {
+    let bytes = std::fs::read(file)
+        .map_err(|error| Problem::stopped(format!("cannot read {}: {error}", file.display())))?;
     let text = rules.text(&bytes);
     let path = crate::engine::relative(root, file);
     let full = slashed(file);
@@ -887,7 +954,10 @@ fn check(root: &Path, file: &Path, rules: &Rules, is_first: bool) -> Result<Vec<
             .check(&full, &text)
             .map(|violations| pmd_findings(&path, violations)),
     };
-    found.map_err(|error| place(file, &text, &error))
+    found.map_err(|error| Problem {
+        place: Some(line_and_column(&text, &error)),
+        reason: error.message,
+    })
 }
 
 fn line_finding(
