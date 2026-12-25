@@ -7,7 +7,7 @@ use std::thread::{Builder, available_parallelism, scope};
 pub const SMALLEST: usize = 64 << 20;
 pub const TIGHT: usize = 16 << 20;
 const HEAP_OF_A_THREAD: usize = 64 << 20;
-const LEFT_FOR_THE_WORK: usize = 64 << 20;
+const LEFT_FOR_THE_WORK: usize = 128 << 20;
 #[cfg(target_pointer_width = "64")]
 const LARGE: [usize; 2] = [4 << 30, 1 << 30];
 #[cfg(not(target_pointer_width = "64"))]
@@ -186,6 +186,14 @@ fn has_room(sizes: &[usize]) -> io::Result<()> {
     Ok(())
 }
 
+const fn left_beside(stack: usize) -> usize {
+    if stack > TIGHT {
+        LEFT_FOR_THE_WORK
+    } else {
+        stack
+    }
+}
+
 pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
     if !*IS_LIMITED {
         return Ok(());
@@ -196,7 +204,7 @@ pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
     scope(|scope| {
         let mut threads_to_join = Vec::with_capacity(threads);
         let started = (0..threads).try_for_each(|_| {
-            has_room(&[stack, stack.min(LEFT_FOR_THE_WORK)])?;
+            has_room(&[stack, left_beside(stack)])?;
             let (gate, allocated) = (&gate, allocated.clone());
             Builder::new()
                 .stack_size(stack)
@@ -210,7 +218,7 @@ pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
         drop(allocated);
         let started = started.and_then(|()| {
             running.iter().take(threads).for_each(drop);
-            has_room(&[stack.min(LEFT_FOR_THE_WORK)])
+            has_room(&[left_beside(stack)])
         });
         drop(closed);
         for thread in threads_to_join {
@@ -266,6 +274,13 @@ mod tests {
         let smaller = tried.iter().position(|(_, stack)| *stack < SMALLEST);
         assert!(smallest < smaller, "{tried:?}");
         assert_eq!(super::start(2, |_, _| Err::<(), _>("never")), Err("never"));
+    }
+
+    #[test]
+    fn a_larger_stack_leaves_the_work_as_much_as_a_smaller_one() {
+        assert_eq!(super::left_beside(TIGHT), TIGHT);
+        assert_eq!(super::left_beside(2 * TIGHT), super::LEFT_FOR_THE_WORK);
+        assert_eq!(super::left_beside(SMALLEST), super::LEFT_FOR_THE_WORK);
     }
 
     #[test]
