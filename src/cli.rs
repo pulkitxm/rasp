@@ -1032,12 +1032,14 @@ impl Setup {
     }
 
     fn languages(&self, targets: &[PathBuf]) -> Languages {
-        if targets.iter().all(|target| target.exists())
-            && let Some(found) = self.survey(targets).languages()
-        {
-            return found;
-        }
-        languages(targets)
+        let known = if targets.iter().all(|target| target.exists()) {
+            self.survey(targets).languages()
+        } else {
+            None
+        };
+        let mut found = known.unwrap_or_else(|| languages(targets));
+        found.python |= targets.iter().any(|target| engine::is_stream(target));
+        found
     }
 
     fn flag(&self, name: &str) -> bool {
@@ -3233,6 +3235,9 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         .as_ref()
         .is_some_and(|python| python.user_args == prepared.ruff_args);
     let python_args = python.as_ref().map(|python| python.user_args.clone());
+    if !stdin && !only_plain_files {
+        fmt::on_large_stacks(|| ())?;
+    }
     let mut run = None;
     match python {
         Some(python) if python.stdin => codes.push(python::run(python)?),
