@@ -51,7 +51,10 @@ fn format_intersection_types<'a>(
         if index == 0 {
             write!(f, item);
         } else {
-            let operand = union_operand(item.as_ref());
+            let operand = match printed_member(item.as_ref(), f) {
+                TSType::TSUnionType(union) if union.types.len() > 1 => Some(union),
+                _ => None,
+            };
             let start = operand.map_or(item.span().start, |union| union.span.start);
             if !operator_leads_break && operand.is_some() {
                 write_line_ending_comments(start, f);
@@ -103,14 +106,30 @@ pub fn union_operand<'b, 'a>(ty: &'b TSType<'a>) -> Option<&'b TSUnionType<'a>> 
 }
 
 pub fn sole_member<'b, 'a>(mut ty: &'b TSType<'a>) -> &'b TSType<'a> {
-    loop {
-        ty = match ty {
-            TSType::TSUnionType(union) if union.types.len() == 1 => &union.types[0],
-            TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
-                &intersection.types[0]
-            }
-            _ => return ty,
-        };
+    while let Some(member) = only_member(ty) {
+        ty = member;
+    }
+    ty
+}
+
+pub fn printed_member<'b, 'a>(mut ty: &'b TSType<'a>, f: &JsFormatter<'_, '_>) -> &'b TSType<'a> {
+    while !f.comments().has_trailing_suppression_comment(ty.span().end)
+        && let Some(member) = only_member(ty)
+    {
+        ty = member;
+    }
+    ty
+}
+
+fn only_member<'b, 'a>(ty: &'b TSType<'a>) -> Option<&'b TSType<'a>> {
+    let types = match ty {
+        TSType::TSUnionType(union) => &union.types,
+        TSType::TSIntersectionType(intersection) => &intersection.types,
+        _ => return None,
+    };
+    match types.as_slice() {
+        [member] => Some(member),
+        _ => None,
     }
 }
 

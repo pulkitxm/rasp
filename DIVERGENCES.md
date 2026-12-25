@@ -3700,6 +3700,30 @@ const ratio = () =>
 
 Prettier 3.10.3 leaves out the parentheses and prints `{}  / total` behind the arrow. The `{` then opens the body of the function, and the file no longer parses. rasp prints `({}  / total)`. The same holds for an expression that starts a statement, such as `(function () {}  ())` or `(let  [a] = 1)`, and for a called function behind `export default`.
 
+## JSX: an element in front of a `<` keeps its parentheses behind another operator
+
+```jsx
+x = a + (<div />) < b;
+```
+
+Prettier 3.10.3 prints `a + <div /> < b`, which reads as two elements in a row and no longer parses. rasp prints `a + (<div />) < b`. For `(<div />) < b` both keep the parentheses.
+
+## TypeScript: `a < b, c > d` in a list does not turn into type arguments
+
+```ts
+scale((width < limit), height > (min || 1));
+scale(
+  width < limit,
+  someVeryLongNameOfTheFirstValue > anotherVeryLongNameOfTheSecondValueToCompare,
+);
+```
+
+TypeScript reads `width<limit, height>(min || 1)` as a call with type arguments. Prettier 3.10.3 removes the parentheses of the first line, so two arguments become one. rasp keeps them, and also adds them where a `(`, a template or a regular expression follows the `>`.
+
+A line break behind the `>` has the same effect: Prettier breaks the line there, and TypeScript reports a syntax error. rasp keeps the right side on the line of the `>`, also when the line gets too long.
+
+Both hold for arguments, arrays and expressions joined by commas, in TypeScript files only, and only where TypeScript could read everything between the `<` and the `>` as types. NOTES.md lists the forms that rasp still misses. In `scale(i < items.length - 1, a > (b || c))` it can't, so rasp prints that as Prettier does. For a few rare forms rasp is more careful than needed, such as three comparisons in a row (`a < b < c`).
+
 ## TypeScript: a function type behind `extends` keeps the parentheses that TypeScript needs
 
 ```ts

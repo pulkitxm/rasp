@@ -15,7 +15,7 @@ use crate::{
         },
     },
     parentheses::{NeedsParentheses, effective_parent, suppressed_type_needs_parentheses},
-    print::{FormatWrite, sole_member, union_operand},
+    print::{FormatWrite, printed_member, union_operand},
     utils::{
         suppressed::write_suppressed_expression,
         typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
@@ -35,17 +35,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let union_type_at_top = outermost_union(self);
         let is_alias_level =
             matches!(union_type_at_top.parent(), AstNodes::TSTypeAliasDeclaration(_));
-        // The tree-derived comment (layout decisions ask before printing) is the one left to print:
-        // a parent may print the ones before a `(` that is not kept (`<U = /* a */ (/* b */ A | B)>`), never a later one
+        // The comments left to print. The ones from the tree (`first_member_comments`) decide the layout only:
+        // they can hold one that a parent printed already, as in `A & (/* a */ /** @type {c} */ B | C)`.
         let pending = f.context().comments().comments_before(self.span.start);
-        debug_assert!(
-            types.len() <= 1 || {
-                let first_member = first_member_comments(self, f);
-                pending.ends_with(first_member)
-                    || (!pending.is_empty() && first_member.ends_with(pending))
-            },
-            "the union's first member comments from the tree disagree with the comments left to print"
-        );
         // ```ts
         // {
         //   a: string
@@ -772,18 +764,16 @@ fn should_indent_alias_union<'a>(
 /// so the ones behind that operator (`X | (| // c⏎ A)`) lead it like any other.
 fn comments_end_before_member(member: &TSType<'_>, f: &JsFormatter<'_, '_>) -> u32 {
     let start = member.span().start;
-    // The text of an ignored member holds the ones behind its operator
-    if union_operand(member).is_some()
-        || f.comments().has_trailing_suppression_comment(member.span().end)
-    {
+    let printed = printed_member(member, f);
+    if union_operand(printed).is_some() {
         return start;
     }
-    let sole_start = sole_member(member).span().start;
-    let comments = f.context().comments().comments_before(sole_start);
+    let printed_start = printed.span().start;
+    let comments = f.context().comments().comments_before(printed_start);
     if comments.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
         return start;
     }
-    sole_start
+    printed_start
 }
 
 fn has_comment_before_member<'a>(

@@ -336,6 +336,10 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
             !(once.contains(marker) || splits_strings(names) && joined(once).contains(marker))
         }) {
             Some("a comment is gone")
+        } else if markers(source)
+            .any(|marker| once.matches(marker).count() > source.matches(marker).count())
+        {
+            Some("a comment is printed twice")
         } else {
             None
         };
