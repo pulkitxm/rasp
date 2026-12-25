@@ -38,6 +38,7 @@ const REFUSED: Duration = Duration::from_mins(5);
 const REFUSED_REST: u32 = 20;
 const MAX_ANSWER: u64 = 32 << 20;
 const LARGE: &str = "it finds so many problems that a run in full is as fast";
+const NESTED: &str = "a folder below the project has a config of its own";
 const MOVING: &str = "the project keeps changing";
 
 enum Event {
@@ -66,6 +67,7 @@ enum Kept {
     Answer(Base),
     Failed(u64, Instant),
     Large(Instant),
+    Nested(Instant),
     OtherConfig,
     Outside,
 }
@@ -128,7 +130,7 @@ impl State {
             let again = match known.kept {
                 Kept::OtherConfig => true,
                 Kept::Failed(_, when) => when.elapsed() >= RETRY,
-                Kept::Large(when) => when.elapsed() >= REFUSED,
+                Kept::Large(when) | Kept::Nested(when) => when.elapsed() >= REFUSED,
                 Kept::Wanted | Kept::Answer(_) | Kept::Outside => false,
             };
             if again {
@@ -314,6 +316,7 @@ impl Server {
                     Kept::Outside => Some(OUTSIDE.to_owned()),
                     Kept::Failed(..) => Some(FAILED.to_owned()),
                     Kept::Large(_) => Some(LARGE.to_owned()),
+                    Kept::Nested(_) => Some(NESTED.to_owned()),
                     Kept::Wanted | Kept::Answer(_) => None,
                 })
             }),
@@ -448,7 +451,7 @@ impl Server {
             .iter()
             .filter(|known| match &known.kept {
                 Kept::Wanted => true,
-                Kept::OtherConfig | Kept::Outside | Kept::Large(_) => false,
+                Kept::OtherConfig | Kept::Outside | Kept::Large(_) | Kept::Nested(_) => false,
                 Kept::Failed(version, _) => world.touched_since(*version).next().is_some(),
                 Kept::Answer(base) => {
                     world
@@ -489,6 +492,7 @@ impl Server {
         let kept = match (shadow, world) {
             (Ok(shadow), _) if shadow.key != job.key => Kept::OtherConfig,
             (Ok(shadow), _) if shadow.large => Kept::Large(Instant::now()),
+            (Ok(shadow), _) if shadow.nested => Kept::Nested(Instant::now()),
             (Ok(shadow), Some(world)) => {
                 base(shadow, world, version).map_or(Kept::Outside, Kept::Answer)
             }

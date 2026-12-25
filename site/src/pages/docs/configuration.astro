@@ -111,14 +111,16 @@ autofix = true`}</code></pre>
       file and makes its directory the root.
     </li>
   </ul>
-  <Alert warning>
+  <Alert>
     <p>
-      Config is chosen by the directory you run rasp in, not file by file.
-      Running <code>rasp</code> at the repository root reads only the root
-      config, even for files inside a package that has its own{" "}
-      <code>rasp.toml</code>. Run rasp inside the package to use its config, or
-      express per-folder differences with <code>[[overrides]]</code> in the root
-      config.
+      Rules, formatting and lint settings are resolved for each file from its
+      own folder, so a package with its own <code>rasp.toml</code> gets the same
+      answer from the repository root. Settings for the run as a whole come from
+      the config nearest the folder you run in.{" "}
+      <a href="/docs/maintaining-config/#package-configs">
+        A rasp.toml per package
+      </a>{" "}
+      lists which is which.
     </p>
   </Alert>
 
@@ -138,17 +140,21 @@ todo-comments = "error"`}</code></pre>
     Running <code>rasp</code> inside <code>packages/api</code> reports TODO
     markers as errors there and keeps every other root setting. Add{" "}
     <code>root = true</code> to the package config to ignore the root config
-    completely.
+    completely. A config in a folder whose files the configs above exclude, as
+    with <code>packages/api/**</code>, is not read.
   </p>
   <p>
     Most arrays are replaced by the nearer config. These are combined instead,
     parent entries first: <code>overrides</code>, <code>custom</code>,{" "}
     <code>files.exclude</code>, <code>fmt.overrides</code>,{" "}
     <code>schema.mappings</code>, <code>schema.rules</code> and{" "}
-    <code>i18n.exclude</code>. Inherited globs are still matched against the
-    nearest config's directory, so a root pattern like{" "}
-    <code>packages/api/gen/**</code> does not match inside{" "}
-    <code>packages/api</code>; write such patterns in the package config.
+    <code>i18n.exclude</code>. The globs of <code>files.exclude</code>,{" "}
+    <code>overrides</code>, <code>custom</code> and <code>fmt.overrides</code>{" "}
+    match from the directory of the config that holds them, so{" "}
+    <code>packages/api/gen/**</code> in the root config keeps matching when you
+    run rasp inside <code>packages/api</code>. The globs of{" "}
+    <code>schema.mappings</code>, <code>schema.rules</code> and{" "}
+    <code>i18n.exclude</code> still match from the nearest config's directory.
   </p>
 
   <h3>Invalid config</h3>
@@ -355,10 +361,10 @@ todo-comments = "error"`}</code></pre>
       <code>exclude</code>
     </dt>
     <dd>
-      A list of globs, relative to the project root, for files to skip. A name
+      A list of globs, relative to the folder of this config, for files to skip. A name
       without a slash, such as <code>data</code> or <code>data/</code>, counts
-      at any depth, and <code>/data</code> or <code>/*.js</code> only at the
-      root. After such a slash a star stays in one folder:{" "}
+      at any depth, and <code>/data</code> or <code>/*.js</code> only in that
+      folder. After such a slash a star stays in one folder:{" "}
       <code>/lib/*.js</code> leaves <code>lib/deep/a.js</code> alone, and{" "}
       <code>lib/*.js</code> matches it. A folder takes everything below it
       along. A file or folder that you name on the command line and that is left

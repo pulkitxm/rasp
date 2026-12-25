@@ -539,7 +539,7 @@ fn a_cache_by_content_does_not_trust_the_times() {
     std::thread::sleep(Duration::from_millis(2100));
     let silent = super::FileState::of(&file, &std::fs::metadata(&file).unwrap()).stamp;
     assert!(silent.known());
-    for shard in &cache.fresh {
+    for shard in &cache.shared.fresh {
         if let Some(entry) = shard.lock().unwrap().get_mut("a.txt") {
             entry.stamp = silent;
         }
@@ -549,4 +549,54 @@ fn a_cache_by_content_does_not_trust_the_times() {
     let by_content = compute(&cache.by_content(), &file, &mut calls);
     assert_eq!(by_content.as_deref(), Some("XYZ"));
     assert_eq!(calls, 2);
+}
+
+#[test]
+fn forks_share_shards_and_the_last_one_saves_every_namespace() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("store");
+    let files: Vec<_> = ["web.txt", "api.txt"]
+        .iter()
+        .map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, *name).unwrap();
+            age(&path);
+            path
+        })
+        .collect();
+    let upper = |cache: &ResultCache, path: &Path, calls: &mut usize| {
+        let rel = path.file_name().unwrap().to_string_lossy().into_owned();
+        cache.get_or_compute(path, &rel, |bytes| {
+            *calls += 1;
+            Some(Computed::keep(
+                String::from_utf8(bytes?).ok()?.to_uppercase(),
+            ))
+        })
+    };
+    let mut calls = 0;
+    {
+        let shared = ResultCache::at(store.clone(), 0);
+        let web = shared.fork(1);
+        let api = shared.fork(2);
+        drop(shared);
+        assert_eq!(
+            upper(&web, &files[0], &mut calls).as_deref(),
+            Some("WEB.TXT")
+        );
+        assert_eq!(
+            upper(&api, &files[1], &mut calls).as_deref(),
+            Some("API.TXT")
+        );
+        drop(web);
+        assert!(
+            !store.exists() || std::fs::read_dir(&store).unwrap().next().is_none(),
+            "nothing is written while a fork is still open"
+        );
+        drop(api);
+    }
+    assert_eq!(calls, 2);
+    let shared = ResultCache::at(store, 0);
+    assert!(upper(&shared.fork(1), &files[0], &mut calls).is_some());
+    assert!(upper(&shared.fork(2), &files[1], &mut calls).is_some());
+    assert_eq!(calls, 2, "both namespaces were saved and hit");
 }

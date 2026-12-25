@@ -7,25 +7,27 @@ use serde_json::value::{RawValue, to_raw_value};
 
 use super::place;
 use super::wire::{Job, Shadow};
-use crate::engine::{self, Outcome, Plan, Request};
+use crate::cache::ResultCache;
+use crate::config::Tree;
+use crate::engine::{self, Outcome, Request};
 
 const MAX_OUTCOME: usize = 4 << 20;
 
 pub(super) fn run() -> Result<ExitCode> {
     let job: Job = serde_json::from_reader(std::io::stdin().lock())?;
     let started = Instant::now();
-    let loaded = crate::config::load(&job.root, None)?;
+    let tree = Tree::new(&job.root, None)?;
     let request = Request {
         root: &job.root,
-        config: &loaded.config,
+        tree: &tree,
         paths: Vec::new(),
         only: None,
         fix: false,
         rule_filter: job.rules,
     };
-    let key = Job::of(&request).key;
-    if key != job.key {
-        return print(&Shadow {
+    let key = Job::of(&request)?.key;
+    let nothing = |key: String| -> Result<Shadow<Box<RawValue>>> {
+        Ok(Shadow {
             build: place::build().to_owned(),
             key,
             outcome: to_raw_value(&Outcome::default())?,
@@ -33,19 +35,32 @@ pub(super) fn run() -> Result<ExitCode> {
             dirs: Vec::new(),
             left_out: Vec::new(),
             large: false,
+            nested: false,
+        })
+    };
+    if key != job.key {
+        return print(&nothing(key)?);
+    }
+    let vendored = tree.home(request.root)?.config.files.vendored;
+    let (entries, layout) = engine::project_entries(request.root, vendored);
+    if layout.is_nested() {
+        return print(&Shadow {
+            nested: true,
+            ..nothing(key)?
         });
     }
-    let plan = Plan::new(request.config, &request.rule_filter)?;
-    let entries = engine::project_entries(request.root, &[], &[], request.config);
     let dirs: Vec<PathBuf> = entries
         .iter()
         .filter(|entry| entry.is_dir)
         .map(|entry| entry.path.clone())
         .chain([request.root.to_path_buf()])
         .collect();
-    let files = engine::kept_files(request.root, entries, request.config)?;
-    let results = engine::result_cache(&request, "check").by_content();
-    let mut outcome = engine::check_files(&request, &plan, &files, &results, &|_| {});
+    let groups = engine::grouped(&request, entries, &layout)?;
+    let shared = ResultCache::open(request.root, "check", 0).by_content();
+    let scopes = engine::scopes(&request, &groups, "check", &shared)?;
+    let mut outcome = engine::check_scopes(&request, &scopes, &|_| {});
+    drop(scopes);
+    let files = engine::flattened(groups);
     if !outcome.failed.is_empty() || outcome.skipped.iter().any(|file| file.said) {
         bail!("a file could not be read");
     }
@@ -53,13 +68,8 @@ pub(super) fn run() -> Result<ExitCode> {
     let outcome = to_raw_value(&outcome)?;
     if outcome.get().len() > MAX_OUTCOME {
         return print(&Shadow {
-            build: place::build().to_owned(),
-            key,
-            outcome: to_raw_value(&Outcome::default())?,
-            files: Vec::new(),
-            dirs: Vec::new(),
-            left_out: Vec::new(),
             large: true,
+            ..nothing(key)?
         });
     }
     print(&Shadow {
@@ -70,6 +80,7 @@ pub(super) fn run() -> Result<ExitCode> {
         dirs,
         left_out: crate::left_out::folders(),
         large: false,
+        nested: false,
     })
 }
 

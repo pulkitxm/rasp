@@ -122,6 +122,20 @@ impl Found<'_> {
         })
     }
 
+    pub fn lintable(&self) -> Vec<&Path> {
+        self.paths
+            .iter()
+            .flatten()
+            .filter(|file| {
+                let settings = self.resolver.resolve(file.path());
+                let excluded = (settings.file_resolver.force_exclude || !file.is_root())
+                    && match_exclusion(file.path(), file.file_name(), &settings.linter.exclude);
+                !excluded
+            })
+            .map(ResolvedFile::path)
+            .collect()
+    }
+
     pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
         self.paths
             .retain(|file| file.as_ref().map_or(true, |file| keep(file.path())));

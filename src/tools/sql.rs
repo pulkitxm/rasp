@@ -9,17 +9,17 @@ use self::apart::{Files, Reply, Request, Verdict, Work};
 pub(crate) use self::apart::{HELPER, serve};
 use self::config::{Settings, settings};
 use self::dialect::Named;
-pub(crate) use self::dialect::{configure, may_choose, signs_of, take_note};
+pub(crate) use self::dialect::{
+    configure, configure_below, forget_all, may_choose, signs_of, take_note,
+};
 use self::fixed::{Checked, Rewritten, Setup, UNCLEAR_HASH, UNPARSABLE, Unparsed, Use, mixes};
 pub(crate) use self::helper::end_helpers;
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
 use super::threads::largest_first;
-use super::{Corrected, FileFailure, Fixed, Found, Linter};
-use crate::config::Config;
+use super::{Corrected, FileFailure, Fixed, Found, Linter, Plans};
 use crate::diagnostic::Severity;
-use crate::engine::Plan;
 use crate::fmt::Left;
 use crate::fmt::stable::{self, Settled};
 
@@ -501,18 +501,21 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
 }
 
 pub(crate) fn turned_off(
-    root: &Path,
-    config: &Config,
-    plan: &Plan,
+    plans: &Plans<'_>,
     files: &[PathBuf],
-) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let switch = plan.switch(Linter::Sqruff.families(config));
-    files.iter().cloned().partition(|file| {
-        is_sql(&file.to_string_lossy())
-            && switch
-                .as_ref()
-                .is_some_and(|switch| switch.is_off(&crate::engine::relative(root, file)))
-    })
+) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let (mut off, mut on) = (Vec::new(), Vec::new());
+    for file in files {
+        let is_off = is_sql(&file.to_string_lossy()) && {
+            let placed = plans.place(file)?;
+            placed
+                .plan
+                .switch(Linter::Sqruff.families(&placed.home.config))
+                .is_some_and(|switch| switch.is_off(&placed.rel))
+        };
+        if is_off { &mut off } else { &mut on }.push(file.clone());
+    }
+    Ok((off, on))
 }
 
 const UNREAD: &str = "sqruff/unread";

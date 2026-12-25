@@ -43,7 +43,7 @@ fn memory_of(opened: &Opened, command: memory::Command, args: &[OsString]) -> Op
     if opened.root != opened.cwd {
         return None;
     }
-    Memory::of(command, args, &opened.root, &opened.config)
+    Memory::of(command, args, &opened.root, &opened.home.config)
 }
 
 pub(super) fn lint(raw: &[OsString], whole: bool) -> Result<ControlFlow<ExitCode, Setup>> {
@@ -106,7 +106,7 @@ pub(super) fn say(said: &[String]) -> Result<()> {
 
 fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
     let started = Instant::now();
-    oxlint::leave_out(setup.config.files.vendored);
+    oxlint::leave_out(setup.home.config.files.vendored);
     let script = if answer.scripts {
         let args = json_for(&engine_args(&setup.extras.rest).1, "--format");
         match oxlint::parse(&args) {
@@ -128,8 +128,9 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
         external: answer.external,
         beside_python: answer.beside_python,
         scripts: answer.script_files,
+        nested: false,
     };
-    let reports = engine_reports(setup, &scan.external, python, script)?;
+    let reports = engine_reports(setup, &scan, python, script)?;
     show_lint(setup, started, &scan, Vec::new(), reports)
 }
 
@@ -188,7 +189,8 @@ fn repeat_format(
     };
     let prepared = Prepared {
         root: setup.root,
-        config: setup.config,
+        tree: setup.tree,
+        home: setup.home,
         paths: answer.paths,
         only: None,
         invocation: None,

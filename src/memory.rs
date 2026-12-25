@@ -269,6 +269,7 @@ impl Memory {
             || !holds_all(&trail, reach.links.iter())
             || !holds_entered(&trail)
             || may_enter_vendored(&trail)
+            || holds_a_config_below(&self.root, &trail)
         {
             return None;
         }
@@ -362,6 +363,11 @@ fn on_one_device(trail: &Trail) -> bool {
     let mut devices = trail.folders.iter().map(|(_, stamp)| stamp.device());
     let first = devices.next();
     devices.all(|device| Some(device) == first)
+}
+
+fn holds_a_config_below(root: &Path, trail: &Trail) -> bool {
+    let mut folders = trail.folders.iter();
+    folders.any(|(folder, _)| folder != root && crate::config::has_file(folder))
 }
 
 pub(crate) fn holds_all<'a>(trail: &Trail, files: impl IntoIterator<Item = &'a PathBuf>) -> bool {

@@ -13,7 +13,7 @@ use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
 use super::tree::{self, Delta, Tree};
 use super::{Message, WatchArgs, depends, is_inside};
-use crate::config::Config;
+use crate::config;
 use crate::engine;
 use crate::style::plural;
 
@@ -159,7 +159,7 @@ struct Work {
     root: PathBuf,
     starts: Vec<PathBuf>,
     named: Vec<PathBuf>,
-    config: Config,
+    configs: Arc<config::Tree>,
     engines: Vec<Engine>,
     analyzed: BTreeSet<String>,
     python: Arc<PythonFiles>,
@@ -196,7 +196,7 @@ impl Running {
             root: watched.root.clone(),
             starts: watched.starts.clone(),
             named: named.to_vec(),
-            config: watched.config.clone(),
+            configs: Arc::clone(&watched.configs),
             engines: [Engine::Check, Engine::Lint, Engine::Deadcode]
                 .into_iter()
                 .filter(|engine| args.runs(*engine))
@@ -371,13 +371,19 @@ impl Work {
         }
     }
 
+    fn files(&self) -> anyhow::Result<Vec<PathBuf>> {
+        let vendored = self.configs.home(&self.root)?.config.files.vendored;
+        let entries = engine::walk_with(&self.starts, &[], true, true, vendored);
+        Ok(engine::listed(&self.root, entries, &self.configs))
+    }
+
     fn run(self, send: &Sender<Message>) -> Option<Outcome> {
         let started = Instant::now();
         let fixed = self.fix_later()?;
         if !self.fixing.is_empty() {
             drop(send.send(Message::Fixed));
         }
-        let files = match engine::collect_files(&self.root, &self.starts, &self.config) {
+        let files = match self.files() {
             Ok(files) => files,
             Err(error) => {
                 return Some(Outcome {

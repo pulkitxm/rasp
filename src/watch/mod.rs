@@ -226,7 +226,8 @@ impl<'a> Session<'a> {
         };
         let identity = identity(&root);
         let events = send.clone();
-        let tree = Tree::open(root, starts, loaded.config, move |event| {
+        let configs = Arc::new(config::Tree::new(&root, None)?);
+        let tree = Tree::open(root, starts, configs, move |event| {
             drop(events.send(Message::Disk(event)));
         })?;
         Ok(Self {
@@ -512,8 +513,9 @@ impl<'a> Session<'a> {
             ))?;
             return Ok(true);
         }
-        if config::globset(&loaded.config.files.exclude).is_ok() {
-            self.tree.config = loaded.config;
+        let configs = config::Tree::new(&root, None)?;
+        if configs.home(&root).is_ok() {
+            self.tree.configs = Arc::new(configs);
         }
         Ok(false)
     }

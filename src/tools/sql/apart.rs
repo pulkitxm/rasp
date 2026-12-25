@@ -69,21 +69,21 @@ pub(super) enum Work {
     },
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-enum Name {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) enum Name {
     Text(String),
     Units(Vec<native::Unit>),
 }
 
 impl Name {
-    fn of(path: &Path) -> Self {
+    pub(super) fn of(path: &Path) -> Self {
         path.to_str().map_or_else(
             || Self::Units(native::units(path)),
             |text| Self::Text(text.to_owned()),
         )
     }
 
-    fn path(&self) -> PathBuf {
+    pub(super) fn path(&self) -> PathBuf {
         match self {
             Self::Text(text) => text.into(),
             Self::Units(units) => native::path(units.clone()),
@@ -125,7 +125,7 @@ impl Request {
             work: Work::Warm,
             path: Name::of(&self.path()),
             text: String::new(),
-            told: self.told,
+            told: self.told.clone(),
         }
     }
 
@@ -316,7 +316,7 @@ fn answer_each(waiting: &Mutex<mpsc::Receiver<Asked<Request>>>) -> Result<(), Er
             return Ok(());
         };
         let seat = super::seats::Seat::take();
-        dialect::follow(request.told);
+        dialect::follow(&request.told);
         let reply = super::answer(&request);
         let learned = dialect::learned(&request.path());
         drop(seat);
