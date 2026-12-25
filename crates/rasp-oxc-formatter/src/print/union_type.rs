@@ -818,7 +818,6 @@ fn format_union_types<'a>(
         {
             write_suppressed_expression(
                 element_span,
-                element_span.start,
                 suppressed_type_needs_parentheses(&element, f),
                 f,
             );

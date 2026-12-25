@@ -1262,7 +1262,7 @@ fn suppressed_text_starts_other_syntax(
         return false;
     };
     match node {
-        node if starts_statement(node, f) => true,
+        node if starts_statement(node, f) => start != StatementStart::Let,
         AstNodes::ArrowFunctionExpression(_) => start == StatementStart::Brace,
         AstNodes::ExportDefaultDeclaration(export) => {
             start == StatementStart::Declaration
@@ -1272,10 +1272,34 @@ fn suppressed_text_starts_other_syntax(
                     .is_some_and(crate::print::export_default_needs_wrapping_parens)
         }
         AstNodes::ForStatement(statement) => {
-            start == StatementStart::Let
+            start == StatementStart::LetDeclaration
                 && statement.init.as_ref().is_some_and(|init| init.span() == child_span)
         }
+        AstNodes::ForOfStatement(statement) => {
+            starts_with_let(start) && statement.left.span() == child_span
+        }
+        AstNodes::ForInStatement(statement) => {
+            starts_with_let(start) && statement.left.span() == child_span
+        }
         _ => false,
+    }
+}
+
+fn starts_with_let(start: StatementStart) -> bool {
+    matches!(start, StatementStart::LetDeclaration | StatementStart::Let)
+}
+
+fn skip_comments(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    loop {
+        let end = if rest.starts_with("//") {
+            rest.find(['\n', '\r', '\u{2028}', '\u{2029}'])
+        } else if rest.starts_with("/*") {
+            rest[2..].find("*/").map(|end| end + 4)
+        } else {
+            return rest;
+        };
+        rest = end.map_or("", |end| rest[end..].trim_start());
     }
 }
 
@@ -1285,7 +1309,9 @@ enum StatementStart {
     Brace,
     /// Also behind `export default`
     Declaration,
-    /// Also in the head of a `for`
+    /// `let [a]`, also in the head of a `for`
+    LetDeclaration,
+    /// `let.a`, which only the head of a `for`-`of` or `for`-`in` can't start with
     Let,
     /// `type as X`
     TypeDeclaration,
@@ -1300,17 +1326,17 @@ impl StatementStart {
             .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '$' | '\\'))
             .unwrap_or(text.len());
         let (word, rest) = text.split_at(word_end);
-        let rest = rest.trim_start();
+        let rest = skip_comments(rest);
         let casts = rest.starts_with("as") || rest.starts_with("satisfies");
         match word {
             "" if rest.starts_with('@') => Some(Self::Declaration),
             "function" | "class" => Some(Self::Declaration),
-            "async" if rest.starts_with("function") || rest.starts_with('/') => {
-                Some(Self::Declaration)
-            }
-            "let" if rest.starts_with(['[', '/']) || casts => Some(Self::Let),
+            "async" if rest.starts_with("function") => Some(Self::Declaration),
             "interface" if casts => Some(Self::Declaration),
-            "type" | "module" | "namespace" | "using" if casts => Some(Self::TypeDeclaration),
+            "let" if casts || rest.starts_with('[') => Some(Self::LetDeclaration),
+            "let" => Some(Self::Let),
+            "using" if casts => Some(Self::LetDeclaration),
+            "type" | "module" | "namespace" if casts => Some(Self::TypeDeclaration),
             _ => None,
         }
     }

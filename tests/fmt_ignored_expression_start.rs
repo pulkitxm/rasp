@@ -5,6 +5,25 @@ mod prettier;
 
 use prettier::assert_matches_prettier;
 
+fn format_without_semicolons(name: &str, text: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::write(dir.path().join(".prettierrc"), "{\"semi\": false}").unwrap();
+    let path = dir.path().join(name);
+    std::fs::write(&path, text).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--no-cache"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::read_to_string(path).unwrap()
+}
+
 fn assert_formats_once(name: &str, source: &str, formatted: &str) {
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
     for text in [source, formatted] {
@@ -102,6 +121,10 @@ fn an_ignored_expression_behind_other_tokens_gets_no_parentheses() {
         "classes  .b",
         "lets  [0]",
         "letter  [0]",
+        "async  / 2",
+        "async  /* c */ .a",
+        "let  / 2",
+        "let  /* c */ .a",
     ] {
         assert_matches_prettier("statement.js", &format!("(//prettier-ignore\n{text})"));
     }
@@ -109,4 +132,69 @@ fn an_ignored_expression_behind_other_tokens_gets_no_parentheses() {
         assert_matches_prettier("body.js", &format!("f=()=>(//prettier-ignore\n{text})"));
     }
     assert_matches_prettier("value.js", "a = (/* prettier-ignore */ {}  /c)");
+}
+
+#[test]
+fn an_ignored_expression_with_parentheses_is_no_call_of_the_line_above() {
+    for text in [
+        "({})  .a",
+        "({}  /c)",
+        "(function(){}  ())",
+        "(let  [a]=1)",
+        "(let  /* c */ [a]=1)",
+        "(let  /*/ .b */ [a]=1)",
+        "(ids)  .forEach(a)",
+        "[ids]  .forEach(a)",
+        "`a`  .b",
+        "+a  +b",
+        "/a/  .b",
+        "(a)  =>b",
+    ] {
+        let source = format!("let x = q\n;(\n// prettier-ignore\n{text})\n");
+        let formatted = format!("let x = q\n// prettier-ignore\n;{text}\n");
+        assert_eq!(format_without_semicolons("a.js", &source), formatted);
+        assert_eq!(format_without_semicolons("a.js", &formatted), formatted);
+    }
+    let formatted = "let x = q\n// prettier-ignore\n;(namespace  as X)\n";
+    let source = "let x = q\n;(\n// prettier-ignore\nnamespace  as X)\n";
+    assert_eq!(format_without_semicolons("a.ts", source), formatted);
+    for text in ["async  / 2", "let  / 2", "a  .b", "new A()  .b"] {
+        let source = format!("let x = q\n;(\n// prettier-ignore\n{text})\n");
+        let formatted = format!("let x = q\n// prettier-ignore\n{text}\n");
+        assert_eq!(format_without_semicolons("a.js", &source), formatted);
+        assert_eq!(format_without_semicolons("a.js", &formatted), formatted);
+    }
+}
+
+#[test]
+fn an_ignored_variable_named_let_in_a_loop_head_declares_nothing() {
+    for text in [
+        "let  [a]",
+        "let  .a",
+        "let  /* c */ [a]",
+        "let  /*/ .b */ [a]",
+    ] {
+        for keyword in ["of", "in"] {
+            assert_formats_once(
+                "loop.js",
+                &format!("for ((/* prettier-ignore */ {text}) {keyword} b);"),
+                &format!("for (/* prettier-ignore */ ({text}) {keyword} b);\n"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_comment_in_the_first_item_of_an_ignored_sequence_prints_once() {
+    assert_matches_prettier("items.js", "(/* prettier-ignore */ (/* c */ a  .b), c)");
+}
+
+#[test]
+fn a_comment_behind_an_ignored_operand_prints_once() {
+    for operator in ["as", "satisfies"] {
+        assert_matches_prettier(
+            "operand.ts",
+            &format!("x = (/* prettier-ignore */ a  + b /* t */) {operator} X"),
+        );
+    }
 }
