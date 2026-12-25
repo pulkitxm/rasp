@@ -936,12 +936,12 @@ fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
 fn a_file_name_that_is_not_utf8_still_needs_the_formatter() {
     use std::os::unix::ffi::OsStrExt as _;
     let project = Bare::new(&[("b.json", "{}\n")]);
-    let name = std::ffi::OsStr::from_bytes(b"a\xff.dart");
-    std::fs::write(project.root.join(name), "var a=1;\n").unwrap();
+    let name = std::ffi::OsStr::from_bytes(b"a\xff.kt");
+    std::fs::write(project.root.join(name), "val a=1\n").unwrap();
     let ran = project.rasp(&["fmt", "--check"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     assert!(
-        ran.both().contains("the Dart SDK is not installed"),
+        ran.both().contains("Java, which is not installed"),
         "{}",
         ran.both()
     );
@@ -956,12 +956,12 @@ fn a_file_left_out_by_its_name_needs_no_formatter() {
 
 #[test]
 fn only_files_that_wait_for_a_program_are_blamed_on_it() {
-    let project = Bare::new(&[("a.dart", "var a=1;\n"), ("b.json", "{\n")]);
+    let project = Bare::new(&[("a.kt", "val a=1\n"), ("b.json", "{\n")]);
     let ran = project.rasp(&["fmt", "--check"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     assert!(
         ran.both()
-            .contains("2 files could not be formatted; the Dart SDK is not installed"),
+            .contains("2 files could not be formatted; Java is not installed"),
         "{}",
         ran.both()
     );

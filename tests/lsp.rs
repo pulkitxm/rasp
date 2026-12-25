@@ -1824,13 +1824,13 @@ fn python_in_markdown_is_formatted_like_the_command_line_does() {
 #[test]
 fn a_formatter_that_is_not_installed_is_named_as_missing() {
     let dir = project(&[]);
-    let none = Path::new("");
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("PATH", none)]);
-    let path = dir.path().join("a.rb");
-    client.open(&path, "x  =  1\n");
+    let environment = ["PATH", "JAVA_HOME", "RASP_JAVA"].map(|name| (name, Path::new("")));
+    let mut client = Client::start_with(dir.path(), &json!({}), &environment);
+    let path = dir.path().join("a.kt");
+    client.open(&path, "val a=1\n");
     let refused = client.format(&path).unwrap_err();
     assert!(
-        refused["message"].as_str().unwrap().contains("a.rb"),
+        refused["message"].as_str().unwrap().contains("a.kt"),
         "{refused}"
     );
 }
