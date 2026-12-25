@@ -2555,3 +2555,46 @@ fn a_rust_fix_is_taken_back_when_an_unchecked_crate_compiles_the_file_too() {
     let kept = std::fs::read_to_string(project.root().join("a/src/lib.rs")).unwrap();
     assert_eq!(kept, code, "{}", report.stderr);
 }
+
+#[test]
+fn a_rust_fix_is_taken_back_when_an_unchecked_crate_around_it_compiles_the_file_too() {
+    let code = "use std::collections::HashMap;\n\n#[cfg(feature = \"x\")]\n#[must_use]\npub fn f() -> HashMap<u8, u8> {\n    HashMap::new()\n}\n";
+    let around = "[lib]\npath = \"a/src/lib.rs\"\n\n[features]\ndefault = [\"x\"]\nx = []\n\n[dependencies]\nbad = { path = \"bad\" }\n\n[workspace]\nresolver = \"3\"\nmembers = [\"a\", \"bad\"]\n";
+    let project = Project::new(&[
+        ("Cargo.toml", &package("b", around)),
+        ("a/Cargo.toml", &package("a", "[features]\nx = []\n")),
+        ("a/src/lib.rs", code),
+        ("bad/Cargo.toml", &package("bad", "")),
+        ("bad/build.rs", "fn main() {\n    panic!(\"no\")\n}\n"),
+        ("bad/src/lib.rs", ""),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let kept = std::fs::read_to_string(project.root().join("a/src/lib.rs")).unwrap();
+    assert_eq!(kept, code, "{}", report.stderr);
+}
+
+#[test]
+fn denied_rust_lints_that_take_several_passes_are_fixed() {
+    let code = "#![deny(clippy::all)]\n\n#[must_use]\npub fn f(x: bool) -> bool {\n    return x == true;\n}\n";
+    let stuck = "\n#[must_use]\npub fn g(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) -> u8 {\n    a ^ b ^ c ^ d ^ e ^ f ^ g ^ h\n}\n";
+    for (rest, exit) in [("", 0), (stuck, 1)] {
+        let before = format!("{code}{rest}");
+        let project = Project::new(&[
+            ("Cargo.toml", &package("one", "")),
+            ("src/lib.rs", &before),
+            (
+                "tests/t.rs",
+                "#[test]\nfn t() {\n    assert!(one::f(true));\n}\n",
+            ),
+        ]);
+        let report = project.lint_paths(&["--fix", "."], &[]);
+        let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+        let wanted = if rest.is_empty() {
+            before.replace("return x == true;", "x")
+        } else {
+            before
+        };
+        assert_eq!(left, wanted, "{}", report.stderr);
+        assert_eq!(report.code, Some(exit), "{}", report.stderr);
+    }
+}

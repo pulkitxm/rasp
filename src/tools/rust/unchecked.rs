@@ -441,9 +441,9 @@ pub(super) fn crates(
         .filter(|(dir, _)| left.contains(&***dir))
         .flat_map(|(dir, package)| {
             let roots = package.targets.iter().map(|target| real(&target.src_path));
-            roots.filter(move |root| !root.starts_with(dir))
+            let owners = roots.filter_map(|root| super::manifest(&root));
+            owners.filter(move |owner| owner.parent() != Some(dir))
         })
-        .filter_map(|root| super::manifest(&root))
         .collect();
     let mut asked: BTreeSet<&Path> = BTreeSet::new();
     let mut unread = BTreeSet::new();

@@ -926,11 +926,13 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             continue;
         }
         let known = offered.broken.clone();
-        for _ in 0..FIX_PASSES {
+        let mut waiting = Edits::new();
+        for pass in 1..=FIX_PASSES {
             let applied = apply(root, &workspace, &wanted, &offered);
             left.extend(applied.left);
             wanted.retain(|path| !left.contains_key(path));
-            let mut edits = applied.done;
+            let is_last = pass == FIX_PASSES || applied.done.is_empty();
+            let mut edits = on_top(std::mem::take(&mut waiting), applied.done);
             offered = Fixes::default();
             while !edits.is_empty() {
                 offered = Fixes::of(root, &wanted);
@@ -941,12 +943,20 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
                     continue 'workspaces;
                 }
                 let new = &offered.broken - &known;
-                let guilty = if new.is_empty() {
-                    unconfirmed(root, &edits, &offered)
+                let (later, guilty) = if new.is_empty() {
+                    let can_wait = |path: &String| {
+                        let edit = edits.get(path).filter(|_| !is_last);
+                        edit.is_some_and(|edit| offered.denied.contains(&edit.package))
+                            && !offered.is_shared(&root.join(path))
+                    };
+                    let unconfirmed = unconfirmed(root, &edits, &offered).into_iter();
+                    unconfirmed.partition(can_wait)
                 } else {
-                    culprits(&edits, &new)
+                    (Vec::new(), culprits(&edits, &new))
                 };
                 if guilty.is_empty() {
+                    let later = later.into_iter();
+                    waiting = later.filter_map(|path| edits.remove_entry(&path)).collect();
                     break;
                 }
                 if new.is_empty()
@@ -969,6 +979,16 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
         all.fail(crate::engine::Unsaved::new(&root.join(path), error));
     }
     all
+}
+
+fn on_top(mut edits: Edits, later: Edits) -> Edits {
+    for (path, mut edit) in later {
+        if let Some(earlier) = edits.remove(&path) {
+            edit.before = earlier.before;
+        }
+        drop(edits.insert(path, edit));
+    }
+    edits
 }
 
 fn undo(
