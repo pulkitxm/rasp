@@ -685,7 +685,7 @@ fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
         && match ext {
             "html" | "htm" => loud && says_licence(text),
             "md" | "markdown" => is_exact || grants(text),
-            _ if TEMPLATES.contains(&ext) => is_exact || grants(text),
+            _ if TEMPLATES.contains(&ext) => is_exact || template_grants(text),
             _ => {
                 Lang::detect(name) == Lang::Text
                     && !literals::is_code(ext)
@@ -701,12 +701,18 @@ fn grants(text: &str) -> bool {
         "terms and conditions",
         "redistribution and use",
         "without warrant",
-        "without any warrant",
-        "you can redistribute",
-        "licensed under",
-        "subject to the terms",
     ];
     words.iter().any(|words| holds(&text, words))
+}
+
+fn template_grants(text: &str) -> bool {
+    let known = text.to_ascii_lowercase();
+    let words = [
+        "without any warrant",
+        "you can redistribute",
+        "licensed under the",
+    ];
+    grants(text) || words.iter().any(|words| holds(&known, words))
 }
 
 fn says_licence(text: &str) -> bool {

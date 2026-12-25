@@ -737,7 +737,6 @@ fn is_of_nginx(text: &str) -> bool {
         "location",
         "log_format",
         "map",
-        "proxy_set_header",
         "return",
         "rewrite",
         "server",
@@ -745,11 +744,15 @@ fn is_of_nginx(text: &str) -> bool {
         "sub_filter",
         "upstream",
     ];
+    const MODULES: &[&str] = &["fastcgi_", "grpc_", "more_", "proxy_", "uwsgi_"];
     let lines = || text.lines().map(str::trim_end);
     lines().any(|line| line.ends_with(';'))
         && lines()
             .filter_map(|line| line.split([' ', '\t', '{']).find(|word| !word.is_empty()))
-            .any(|first| DIRECTIVES.contains(&first))
+            .any(|first| {
+                let of_module = |name: &&str| first.starts_with(name);
+                DIRECTIVES.contains(&first) || MODULES.iter().any(of_module)
+            })
 }
 
 fn nginx_values(text: &str) -> (Vec<Range<usize>>, bool) {

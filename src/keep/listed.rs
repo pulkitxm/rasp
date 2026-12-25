@@ -7,6 +7,8 @@ use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD_NO_PAD;
 use regex::Regex;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
@@ -86,6 +88,12 @@ pub(crate) struct Walked {
     pub(crate) is_whole: bool,
 }
 
+#[derive(Debug)]
+struct Digests {
+    known: HashMap<usize, HashSet<String>>,
+    is_foreign: bool,
+}
+
 #[derive(Debug, Default)]
 struct Names {
     here: HashSet<String>,
@@ -98,7 +106,7 @@ struct List {
     dir: PathBuf,
     names: Names,
     nearby: Names,
-    digests: OnceLock<HashMap<usize, HashSet<String>>>,
+    digests: OnceLock<Digests>,
 }
 
 #[derive(Debug, Default)]
@@ -222,6 +230,7 @@ impl List {
     fn may_describe(&self, file: &Path) -> bool {
         let name = self.path.file_name().unwrap_or_default();
         let name = name.to_string_lossy().to_ascii_lowercase();
+        let name = name.replace("sha384", "");
         if ["b2", "b3", "blake", "sha3"]
             .iter()
             .any(|kind| name.contains(kind))
@@ -229,14 +238,14 @@ impl List {
             return true;
         }
         let digests = self.digests.get_or_init(|| digests_in(&self.path));
-        if digests.is_empty() {
+        if digests.is_foreign || digests.known.is_empty() {
             return true;
         }
         let Ok(file) = std::fs::read(file) else {
             return true;
         };
         let unix = String::from_utf8_lossy(&file).replace("\r\n", "\n");
-        digests.iter().any(|(length, known)| {
+        digests.known.iter().any(|(length, known)| {
             let holds =
                 |bytes: &[u8]| known.contains(super::own_hash::sum(*length, bytes).as_str());
             holds(&file) || holds(unix.as_bytes())
@@ -257,18 +266,50 @@ impl List {
     }
 }
 
-fn digests_in(list: &Path) -> HashMap<usize, HashSet<String>> {
-    let text = contents(list).map_or_default(|bytes| text_of(&bytes).to_ascii_lowercase());
-    let mut digests: HashMap<usize, HashSet<String>> = HashMap::new();
-    for word in text.split(|c: char| !c.is_ascii_alphanumeric()) {
-        if DIGEST_LENGTHS.contains(&word.len()) && is_hex(word) {
-            _ = digests
-                .entry(word.len())
-                .or_default()
-                .insert(word.to_owned());
+fn names_a_foreign_hash(text: &str) -> bool {
+    if ["blake", "sha3-", "sha3_"]
+        .iter()
+        .any(|kind| text.contains(kind))
+    {
+        return true;
+    }
+    ["b2", "b3"].iter().any(|kind| {
+        text.match_indices(kind).any(|(at, _)| {
+            let (before, after) = text.split_at_checked(at).unwrap_or(("", ""));
+            let after = after.get(kind.len()..).unwrap_or("");
+            !before.ends_with(|c: char| c.is_ascii_alphanumeric())
+                && (after.starts_with("sum") || after.starts_with([':', '-', '"', ' ', '=']))
+        })
+    })
+}
+
+fn digests_in(list: &Path) -> Digests {
+    let text = contents(list).map_or_default(|bytes| text_of(&bytes).into_owned());
+    let mut known: HashMap<usize, HashSet<String>> = HashMap::new();
+    let mut add = |digest: String| {
+        if DIGEST_LENGTHS.contains(&digest.len()) {
+            _ = known.entry(digest.len()).or_default().insert(digest);
+        }
+    };
+    if let Some(encoded) = ENCODED.as_ref() {
+        for found in encoded
+            .captures_iter(&text)
+            .filter_map(|found| found.get(1))
+        {
+            let digest = found.as_str().replace('-', "+").replace('_', "/");
+            if let Ok(bytes) = STANDARD_NO_PAD.decode(digest) {
+                add(crate::output::hex(&bytes));
+            }
         }
     }
-    digests
+    let text = text.to_ascii_lowercase();
+    for word in text.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if is_hex(word) {
+            add(word.to_owned());
+        }
+    }
+    let is_foreign = text.contains("h1:") || names_a_foreign_hash(&text);
+    Digests { known, is_foreign }
 }
 
 fn is_signature(path: &Path) -> bool {
@@ -349,6 +390,9 @@ static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
     .ok()
 });
+
+static ENCODED: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new("sha(?:256|384|512)[=-]([0-9A-Za-z+/_-]{43,86})").ok());
 
 static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new("(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{56}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{96}|[0-9A-F]{64}|[0-9A-F]{56}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=|sha256[=-][0-9A-Za-z+/_-]{43}|sha384[=-][0-9A-Za-z+/_-]{64}|sha512[=-][0-9A-Za-z+/_-]{86})(?:$|[^0-9A-Za-z])|\\) = [0-9A-Za-z+/]{27,86}=").ok()
@@ -717,14 +761,28 @@ fn names_nearby(text: &str) -> HashSet<String> {
     let is_structured = |line: &&str| line.contains(['<', '[', '{']) || !holds_digest(line);
     let lines = text.lines().map(str::trim);
     let lines = lines.filter(is_structured);
-    let names = lines.flat_map(|line| {
-        let value = line.split_once([':', '=']).map(|(_, value)| value.trim());
-        let quoted = line
-            .split(['"', '\'', '<', '>'])
-            .filter(|name| name.contains(' '));
-        line.split(parts).chain(value).chain(quoted)
-    });
-    names.map(str::to_owned).collect()
+    let quotes = |c: char| matches!(c, '"' | '\'' | '<' | '>');
+    let mut found = HashSet::new();
+    for line in lines {
+        let bare = line.split_once(" #").map_or(line, |(bare, _)| bare).trim();
+        let value = bare.split_once([':', '=']).map(|(_, value)| value.trim());
+        let key = bare.trim_start_matches("- ").trim_end_matches(':');
+        let names = line.split(parts).chain(line.split(quotes));
+        for name in names
+            .chain(value)
+            .chain([key])
+            .filter(|name| !name.is_empty())
+        {
+            if name.contains('\\') {
+                _ = found.insert(name.replace("\\\\", "/").replace('\\', "/"));
+            }
+            if name.contains("&amp;") {
+                _ = found.insert(name.replace("&amp;", "&"));
+            }
+            _ = found.insert(name.to_owned());
+        }
+    }
+    found
 }
 
 fn names_in(name: &str, text: &str) -> Option<HashSet<String>> {
@@ -786,11 +844,12 @@ fn list(dir: &Path, name: &Path) -> Option<List> {
     let dir = plain(dir)?;
     let mut names = Names::of(&dir, &found, is_rooted_here);
     names.elsewhere.extend(through_links(&dir, &names.here));
-    let nearby = if has_extension(file_name, SFV) {
+    let mut nearby = if has_extension(file_name, SFV) {
         Names::default()
     } else {
         Names::of(&dir, &names_nearby(&text), is_rooted_here)
     };
+    nearby.elsewhere.extend(through_links(&dir, &nearby.here));
     let is_empty = names.is_empty() && nearby.is_empty();
     (!is_empty).then_some(List {
         path,
@@ -1109,5 +1168,9 @@ mod tests;
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {
-    LIST_NAME.is_some() && VARIABLE.is_some() && DIGEST.is_some() && SOURCES.is_some()
+    LIST_NAME.is_some()
+        && ENCODED.is_some()
+        && VARIABLE.is_some()
+        && DIGEST.is_some()
+        && SOURCES.is_some()
 }

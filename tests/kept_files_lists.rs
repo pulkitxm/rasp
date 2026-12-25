@@ -513,10 +513,106 @@ fn python_that_an_ignore_file_of_prettier_names_is_not_called_skipped() {
 fn a_name_near_the_digest_of_another_file_does_not_protect_a_file() {
     let hex = digest::<sha2::Sha256>("another\n");
     let list = format!("config:\n  path: a.json\ntools:\n  - name: jq\n    sha256: {hex}\n");
-    let dir = repository(&[
-        ("a.json", TEXT.as_bytes()),
-        ("tool-checksums.yml", list.as_bytes()),
-    ]);
-    let output = rasp(dir.path(), &["fmt", "a.json"]);
-    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let encoded = list.replace(
+        &format!("sha256: {hex}"),
+        &format!("integrity: sha256-{}", "A".repeat(43)),
+    );
+    for list in [list, encoded] {
+        let dir = repository(&[
+            ("a.json", TEXT.as_bytes()),
+            ("tool-checksums.yml", list.as_bytes()),
+        ]);
+        let output = rasp(dir.path(), &["fmt", "a.json"]);
+        assert_eq!(output.status.code(), Some(0), "{list} {}", said(&output));
+    }
+}
+
+#[test]
+fn a_list_over_several_lines_names_a_file_in_any_way() {
+    let hex = digest::<sha2::Sha256>(TEXT);
+    let base64 = {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+        base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(TEXT))
+    };
+    let other = digest::<sha2::Sha256>("another\n");
+    for (file, name, list) in [
+        (
+            "app/(main)/a.json",
+            "checksums.yml",
+            format!("- path: \"app/(main)/a.json\"\n  sha256: {hex}\n"),
+        ),
+        (
+            "app/[id]/a.json",
+            "checksums.toml",
+            format!("[[f]]\npath = \"app/[id]/a.json\"\nsha256 = \"{hex}\"\n"),
+        ),
+        (
+            "app/[id]/a.json",
+            "checksums.xml",
+            format!("<f>\n<path>app/[id]/a.json</path>\n<sha256>{hex}</sha256>\n</f>\n"),
+        ),
+        (
+            "my file.json",
+            "checksums.yml",
+            format!("my file.json:\n  sha256: {hex}\n"),
+        ),
+        (
+            "my file.json",
+            "checksums.yml",
+            format!("- path: my file.json # x\n  sha256: {hex}\n"),
+        ),
+        (
+            "dir/a.json",
+            "checksums.yml",
+            format!("- path: dir\\a.json\n  sha256: {hex}\n"),
+        ),
+        (
+            "a&b.json",
+            "checksums.xml",
+            format!("<f>\n<path>a&amp;b.json</path>\n<sha256>{hex}</sha256>\n</f>\n"),
+        ),
+        (
+            "a.json",
+            "checksums.yml",
+            format!("- path: a.json\n  blake2b: {other}{other}\n"),
+        ),
+        (
+            "a.json",
+            "checksums.yml",
+            format!("- path: a.json\n  sha3-256: {other}\n"),
+        ),
+        (
+            "a.json",
+            "checksums.yml",
+            format!("- path: a.json\n  integrity: sha256-{base64}\n- path: b\n  sha256: {other}\n"),
+        ),
+    ] {
+        let dir = repository(&[(file, TEXT.as_bytes()), (name, list.as_bytes())]);
+        let output = rasp(dir.path(), &["fmt"]);
+        assert_eq!(output.status.code(), Some(1), "{list} {}", said(&output));
+        let now = std::fs::read_to_string(dir.path().join(file)).unwrap();
+        assert_eq!(now, TEXT, "{list}");
+    }
+}
+
+#[test]
+fn a_page_about_a_licence_or_terms_is_fixed() {
+    for (name, text) in [
+        ("docs/license.md", "Acme is licensed under MIT."),
+        (
+            "docs/notices.md",
+            "Your data is subject to the terms of your plan.",
+        ),
+        (
+            "app/notice.twig",
+            "Use of this site is subject to the Terms of Service.",
+        ),
+    ] {
+        let dir = repository(&[(name, text.as_bytes())]);
+        let output = rasp(dir.path(), &["check", "--fix"]);
+        assert_eq!(output.status.code(), Some(0), "{name} {}", said(&output));
+        let now = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(now, format!("{text}\n"), "{name}");
+    }
 }

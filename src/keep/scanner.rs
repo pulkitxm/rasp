@@ -781,7 +781,9 @@ impl Scanner<'_> {
         }
         let shifts = matches!(self.grammar.dialect, Dialect::Ruby | Dialect::Perl);
         let closes = || self.has_line(word);
-        if shifts && spaced && quoted.is_none() || (shifts || self.in_arithmetic(at)) && !closes() {
+        if shifts && spaced && quoted.is_none()
+            || (shifts || self.is(Dialect::Just) || self.in_arithmetic(at)) && !closes()
+        {
             return at + 2;
         }
         i += word.len() + usize::from(quoted.is_some());

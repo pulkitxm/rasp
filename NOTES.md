@@ -18,7 +18,8 @@ Choices made where the task left room.
   fails there and passes here when the file has no problem.
 - A checksum list can hold one entry over several lines. rasp then takes every word
   near the digest as a possible name, and refuses the file only when the list holds
-  its digest.
+  its digest. rasp cannot compute BLAKE, SHA-3 and Go `h1:` digests, so in a list with
+  one of those it refuses every file that a word names.
 - `rasp lint` passes over a Python link that leads to no file, as on main. A link
   that leads to itself fails, as on main.
 - Trailing blanks in an nginx string of several lines stay. rasp knows nginx by its
@@ -81,6 +82,11 @@ Not done, and new:
   holes, so its other trailing blanks are reported and not removed.
 - When RuboCop stops at a broken `.rubocop.yml`, the files that it excludes are
   named too, because it did not say which they are.
+
+- An apostrophe in a comment of a `justfile` recipe that is not a shell script
+  makes rasp report the blanks of the file and not remove them.
+- A Lua string of several lines inside an nginx file loses its trailing blanks, as
+  on main.
 
 - A `<pre>` or `<textarea>` that only a comment names holds the blanks after it, so
   they are reported and not removed.
