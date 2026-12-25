@@ -189,6 +189,7 @@ signal-hook = "0.4"
 landlock = "0.4"
 
 [target.'cfg(windows)'.dependencies]
+filedescriptor = "0.8"
 process-wrap = { version = "11.1", default-features = false, features = ["std", "job-object"] }
 win32job = "2.1"
 winapi-util = "0.1"
