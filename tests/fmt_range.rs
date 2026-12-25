@@ -389,6 +389,24 @@ fn python_in_new_markdown_is_formatted_whatever_way_its_path_is_given() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn python_in_new_markdown_is_formatted_through_a_linked_folder() {
+    let dir = messy_repo();
+    let place = tempfile::tempdir().unwrap();
+    let link = place.path().join("link");
+    std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+    let text = "# T\n\n```python\nf( 'a' )\n```\n";
+    for name in ["new.md", "not/yet.md"] {
+        let path = link.join(name);
+        let args = ["fmt", "--stdin-filepath", path.to_str().unwrap()];
+        let output = rasp(dir.path(), &args, Some(text));
+        assert!(output.status.success(), "{name}: {output:?}");
+        let formatted = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(formatted, "# T\n\n```python\nf(\"a\")\n```\n", "{name}");
+    }
+}
+
 #[test]
 fn a_range_in_a_file_with_windows_line_endings_leaves_the_other_lines_alone() {
     let dir = messy_repo();

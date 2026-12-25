@@ -756,8 +756,9 @@ fn is_python_info(info: &str) -> bool {
 
 fn place(path: &Path) -> PathBuf {
     path.canonicalize()
-        .or_else(|_| std::path::absolute(path))
-        .unwrap_or_else(|_| path.to_path_buf())
+        .ok()
+        .or_else(|| crate::canonical::named(path).ok())
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 pub(crate) fn blocks_for(path: &Path, user_args: &[OsString], overrides: &[String]) -> Blocks {

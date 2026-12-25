@@ -325,7 +325,13 @@ pub(crate) fn run() -> Result<Finished> {
 }
 
 pub(crate) fn run_with(args: impl IntoIterator<Item = OsString>) -> Result<ExitCode> {
-    dispatch(Cli::try_parse_from(args)?)
+    match Cli::try_parse_from(args)? {
+        Cli {
+            command: Some(Command::Lint { args }),
+            ..
+        } => lint_files(crate::watch::expand(args)?),
+        cli => dispatch(cli),
+    }
 }
 
 pub(crate) fn warm() {
