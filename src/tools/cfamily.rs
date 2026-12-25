@@ -16,8 +16,8 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Cpp, Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
-    unescaped, unknown_to_clang, utf16_sources,
+    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, is_a_system_header, is_header,
+    other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
@@ -248,9 +248,27 @@ pub(crate) fn lint(
         })?
     };
     let mut linted = super::lint_cache::Linted::from(merged.into_found());
-    linted.failed = failures.into_iter().flatten().collect();
+    linted.failed = one_for_cuda(failures.into_iter().flatten().collect());
     tidy.database.report(root, CLANG_TIDY.name, &mut linted);
     Ok(linted)
+}
+
+fn one_for_cuda(mut failures: Vec<FileFailure>) -> Vec<FileFailure> {
+    failures.sort_by(|a, b| (&a.path, &a.reason).cmp(&(&b.path, &b.reason)));
+    let is_cuda = |failure: &FileFailure| failure.reason == WITHOUT_CUDA;
+    let more = failures.iter().filter(|failure| is_cuda(failure)).count();
+    let mut is_first = true;
+    failures.retain_mut(|failure| {
+        if !is_cuda(failure) || more < 2 {
+            return true;
+        }
+        if is_first {
+            let others = crate::style::plural(more - 1, "more file");
+            failure.path = format!("{} and {others}", failure.path);
+        }
+        std::mem::take(&mut is_first)
+    });
+    failures
 }
 
 fn open_cache(
@@ -419,6 +437,8 @@ struct Cached {
     reach: BTreeMap<String, Reach>,
     refusal: Option<Refusal>,
     tree: Option<String>,
+    twin: Option<Twin>,
+    incomplete: Option<String>,
     digest: String,
 }
 
@@ -431,6 +451,7 @@ fn lint_cached(
     let root = tidy.root;
     let stamps = Stamps::default();
     let mut misses = Vec::new();
+    let mut known = Vec::new();
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
         let name = if tidy.searching {
@@ -440,6 +461,7 @@ fn lint_cached(
         };
         match results.lookup(file, &name, |cached: &Cached| {
             stamps.digest(&cached.watched) == cached.digest
+                && twin(file) == cached.twin
                 && tidy.has_the_same_includes(&rel, cached)
         }) {
             Lookup::Hit(cached) => {
@@ -447,6 +469,12 @@ fn lint_cached(
                     tidy.database.refuse(&rel, refusal, false);
                 }
                 merged.add(at, cached.found);
+                known.push(cached.incomplete.map(|reason| FileFailure {
+                    tool: CLANG_TIDY.name,
+                    path: rel,
+                    reason,
+                    stopped: false,
+                }));
             }
             Lookup::Miss(pending) => misses.push((
                 at,
@@ -460,9 +488,10 @@ fn lint_cached(
     }
     let failures = bounded(misses, |(at, rel, pending)| {
         let run = tidy.check(&rel)?;
-        if let Some(failure) = run.file_failure(&rel) {
+        let failure = run.file_failure(&rel);
+        if failure.is_some() && !(run.settled && run.refusal.is_none()) {
             merged.add(at, run.found);
-            return Ok(Some(failure));
+            return Ok(failure);
         }
         let found = match (pending, run.watched) {
             (Some(pending), Some(watched)) => {
@@ -476,6 +505,8 @@ fn lint_cached(
                     cpp: run.cpp,
                     reach: run.reach,
                     refusal: run.refusal,
+                    twin: twin(&root.join(&rel)),
+                    incomplete: run.failure,
                 };
                 results.store(pending, &cached);
                 cached.found
@@ -483,10 +514,11 @@ fn lint_cached(
             _ => run.found,
         };
         merged.add(at, found);
-        Ok(None)
+        Ok(failure)
     })?;
     drop(results.save());
-    Ok(failures)
+    known.extend(failures);
+    Ok(known)
 }
 
 #[expect(
@@ -616,6 +648,8 @@ struct Run {
     failure: Option<String>,
     partial: bool,
     stopped: bool,
+    settled: bool,
+    without_cuda: bool,
 }
 
 impl Run {
@@ -634,6 +668,8 @@ impl Run {
             failure: Some(reason),
             partial: false,
             stopped: false,
+            settled: false,
+            without_cuda: false,
         }
     }
 
@@ -651,6 +687,30 @@ impl Run {
             .iter()
             .filter(|item| item.rule == COMPILE_ERROR)
             .count()
+    }
+
+    fn is_part_of(&self, other: &Self) -> bool {
+        let errors = |run: &Self| -> BTreeSet<(String, usize, usize, String)> {
+            let found = run.found.iter().filter(|item| {
+                item.rule == COMPILE_ERROR
+                    || item.severity == Severity::Error && is_doubtful(&item.rule)
+            });
+            found
+                .map(|item| {
+                    let message = item.message.clone();
+                    (item.path.clone(), item.line, item.column, message)
+                })
+                .collect()
+        };
+        let (own, all) = (errors(self), errors(other));
+        own.len() < all.len() && own.is_subset(&all)
+    }
+
+    fn drop_errors(&mut self) {
+        self.found.retain(|item| {
+            item.severity != Severity::Error
+                || item.rule != COMPILE_ERROR && !is_doubtful(&item.rule)
+        });
     }
 
     fn is_worse(&self, other: &Self, likely: bool) -> bool {
@@ -827,17 +887,22 @@ impl Tidy<'_> {
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
         let alone = flags == Flags::Alone;
+        let path = self.root.join(rel);
+        let cpp = (alone && starts_as_cpp(&path)).then(|| self.includers.cpp(self.root, rel));
+        let first_as_cpp = cpp.is_some_and(|cpp| cpp != Cpp::WhenClean);
         let request = Request {
             rel,
             flags,
             language: (alone && part)
                 .then(|| self.includers.language(self.root, rel))
-                .flatten(),
+                .flatten()
+                .or_else(|| first_as_cpp.then_some("c++-header")),
             config_of: None,
             headers: false,
             reach: None,
         };
         let mut own = self.reaching(request)?;
+        own.cpp = cpp;
         if part && alone {
             own.includers = Some(self.includers.of(self.root, rel));
             own.cpp = Some(self.includers.cpp(self.root, rel));
@@ -845,7 +910,22 @@ impl Tidy<'_> {
         if own.compile_error().is_none() || own.refusal.is_some() {
             return Ok(own.or_first());
         }
-        if alone && !part {
+        if first_as_cpp {
+            let mut run = self.reaching(Request {
+                language: None,
+                ..request
+            })?;
+            let is_better =
+                run.reads().is_ok() || run.compile_error().is_some() && run.is_part_of(&own);
+            if is_better {
+                std::mem::swap(&mut run, &mut own);
+            }
+            own = own.after(run.consulted());
+            own.cpp = cpp;
+            if own.reads().is_ok() {
+                return Ok(own);
+            }
+        } else if alone && !part {
             let (mut languages, likely) = other_languages(&self.root.join(rel));
             if !likely && !languages.is_empty() {
                 let cpp = self.includers.cpp(self.root, rel);
@@ -965,9 +1045,17 @@ impl Tidy<'_> {
                 }
             }
         }
+        if own.without_cuda {
+            own.drop_errors();
+            own.failure = Some(WITHOUT_CUDA.to_owned());
+            own.error = None;
+            own.first = None;
+            return Ok(own);
+        }
         if !part {
             return Ok(own);
         }
+        own.settled = flags == Flags::Alone;
         own.found.clear();
         own.failure = Some(match tried {
             Some((source, reason)) => {
@@ -1304,6 +1392,8 @@ impl Tidy<'_> {
             error: placed.or_else(unplaced),
             partial: failure.is_some() && !found.is_empty(),
             stopped: false,
+            settled: false,
+            without_cuda: learned.no_cuda,
             failure,
             found,
         }
@@ -1349,6 +1439,8 @@ fn left_out(crashed: &BTreeSet<String>) -> String {
     )
 }
 
+const WITHOUT_CUDA: &str = "CUDA is not installed, so compile errors in CUDA code cannot be told from missing headers; install the CUDA toolkit or put its `ptxas` on PATH";
+
 const CUDA_MISSING: &str = "cannot find CUDA installation";
 
 const NO_CUDA: [&str; 2] = ["--extra-arg=-nocudainc", "--extra-arg=-nocudalib"];
@@ -1370,6 +1462,7 @@ fn is_doubtful(rule: &str) -> bool {
             "implicit-function-declaration"
                 | "implicit-int"
                 | "int-conversion"
+                | "incompatible-pointer-types"
                 | "incompatible-function-pointer-types"
                 | "return-mismatch"
         )

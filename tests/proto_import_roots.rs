@@ -1166,11 +1166,7 @@ fn files_of_a_circle_that_use_each_other_get_the_same_report_each_time() {
         };
         assert_eq!(errors, expected, "{config}");
         assert_eq!(failed, &Vec::<String>::new());
-        assert_eq!(
-            waiting(&root, &["."]),
-            [needed],
-            "{config}"
-        );
+        assert_eq!(waiting(&root, &["."]), [needed], "{config}");
     }
 }
 

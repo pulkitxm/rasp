@@ -162,10 +162,73 @@ impl Utf8Views {
     }
 }
 
+static OBJECTIVE_C: LazyLock<Regex> = LazyLock::new(|| {
+    compile(r"(?m)^[ \t]*(?:@(?:interface|protocol|class|import)\b|#[ \t]*import\b)")
+});
+
+static COMMENT: LazyLock<Regex> = LazyLock::new(|| compile(r"(?s)/\*.*?\*/|//[^\n]*"));
+
+static CPP_ONLY: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
+    )
+});
+
+fn reads_as_cpp(text: &str) -> bool {
+    let code = COMMENT.replace_all(text, " ");
+    let mut conditions = Vec::new();
+    for line in code.lines() {
+        let directive = line
+            .trim_start()
+            .strip_prefix('#')
+            .map_or("", str::trim_start);
+        if directive.starts_with("if") {
+            conditions.push(directive.contains("__cplusplus"));
+        } else if directive.starts_with("endif") {
+            _ = conditions.pop();
+        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
+            return true;
+        }
+    }
+    false
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Twin {
+    C,
+    Cpp,
+}
+
+pub(super) fn twin(header: &Path) -> Option<Twin> {
+    if header.extension().is_none_or(|ext| ext != "h") {
+        return None;
+    }
+    let has = |extensions: &[&str]| {
+        let mut extensions = extensions.iter();
+        extensions.any(|ext| header.with_extension(ext).is_file())
+    };
+    if has(&["c"]) {
+        Some(Twin::C)
+    } else {
+        has(&["cc", "cpp", "cxx", "c++"]).then_some(Twin::Cpp)
+    }
+}
+
+pub(super) fn starts_as_cpp(header: &Path) -> bool {
+    if header.extension().is_none_or(|ext| ext != "h") {
+        return false;
+    }
+    let bytes = std::fs::read(header).unwrap_or_default();
+    let text = utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+    !OBJECTIVE_C.is_match(&text)
+        && match twin(header) {
+            Some(Twin::C) => false,
+            Some(Twin::Cpp) => true,
+            None => reads_as_cpp(&text),
+        }
+}
+
 pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) {
-    static OBJECTIVE_C: LazyLock<Regex> = LazyLock::new(|| {
-        compile(r"(?m)^[ \t]*(?:@(?:interface|protocol|class|import)\b|#[ \t]*import\b)")
-    });
     static CPP: LazyLock<Regex> = LazyLock::new(|| {
         compile(
             r"(?m)^[ \t]*(?:(?:class|namespace|template|using|public|private|protected)\b|#[ \t]*include[ \t]*<[a-z_]+>)|\bstd::",

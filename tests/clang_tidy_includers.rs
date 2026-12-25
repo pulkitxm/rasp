@@ -54,10 +54,12 @@ fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
         let fresh = support::lint_with(&root, &["."], None, &env);
         assert_eq!(cached.found, fresh.found);
         assert_eq!(cached.failed, fresh.failed);
-        seen.push(cached.found);
+        seen.push((cached.found, cached.failed));
     }
-    assert_eq!(seen[0].len(), 1, "{:?}", seen[0]);
-    assert_eq!(seen[0][0].1, "wide.cu");
+    let (found, failed) = &seen[0];
+    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].contains("wide.cu: CUDA is not installed"));
     assert_ne!(seen[0], seen[1]);
     assert_eq!(seen[0], seen[2]);
 }
