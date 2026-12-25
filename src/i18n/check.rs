@@ -385,7 +385,12 @@ pub(crate) fn load(
             let doc = match doc {
                 Ok(doc) => doc,
                 Err(error) => {
-                    errors.push((file.rel.clone(), 1, format!("{error:#}")));
+                    let closed = error
+                        .downcast_ref()
+                        .is_some_and(|error| crate::skipped::is_closed(&file.path, error));
+                    if !closed {
+                        errors.push((file.rel.clone(), 1, format!("{error:#}")));
+                    }
                     continue;
                 }
             };
@@ -900,11 +905,13 @@ pub(crate) fn run(
         outcome: Outcome {
             diagnostics,
             files_checked,
+            files_failed: 0,
             files_fixed: 0,
             fixes_applied: 0,
             duration: started.elapsed(),
             notes: Vec::new(),
             failed: Vec::new(),
+            skipped: Vec::new(),
         },
         stats,
         bundles,

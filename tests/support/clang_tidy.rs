@@ -18,6 +18,7 @@ pub(crate) struct Linted {
     pub(crate) code: Option<i32>,
     pub(crate) found: Vec<(String, String, u64)>,
     pub(crate) failed: Vec<String>,
+    pub(crate) skipped: Vec<(String, String)>,
 }
 
 impl Linted {
@@ -86,6 +87,13 @@ pub(crate) fn lint_with(
             failed
                 .iter()
                 .map(|item| item["message"].as_str().unwrap().to_owned())
+                .collect()
+        }),
+        skipped: report["skipped"].as_array().map_or_default(|skipped| {
+            let text = |item: &serde_json::Value, key: &str| item[key].as_str().unwrap().to_owned();
+            skipped
+                .iter()
+                .map(|item| (text(item, "path"), text(item, "reason")))
                 .collect()
         }),
     }

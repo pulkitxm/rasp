@@ -551,15 +551,18 @@ const noMatch =
         </td>
         <td>
           doctor could not score the project: a pack it cannot read or that
-          breaks the rules below, or an installed engine that failed.
+          breaks the rules below, or an engine that has no build for your
+          platform, could not be installed or failed.
         </td>
       </tr>
     </tbody>
   </table>
   <p>
     When a tool has no build for your platform, such as SwiftLint on Windows on
-    Arm, doctor skips it, marks the score as partial in every format, and the
-    gate still decides the exit code.
+    Arm, or cannot be installed or run, doctor goes on without it, marks the
+    score as partial in every format and exits <code>2</code>.{" "}
+    <code>swiftlint = "off"</code> under <code>[rules]</code> turns SwiftLint
+    off here too.
   </p>
 
   <h2 id="team-packs">7. Write a team pack</h2>
