@@ -105,6 +105,17 @@ fn is_settled(modified: SystemTime, changed: i64) -> bool {
 }
 
 impl FileCacheKey {
+    pub(crate) fn of_text(
+        path: &Path,
+        text: &[u8],
+        script_mode: ScriptCacheMode,
+        settings: &Settings,
+        cache: &Cache,
+    ) -> Option<FileCacheKey> {
+        let key = Self::from_path(path, script_mode, settings, cache).ok()?;
+        (std::fs::read(path).ok()? == text).then_some(key)
+    }
+
     pub(crate) fn from_path(
         path: &Path,
         script_mode: ScriptCacheMode,
@@ -694,5 +705,32 @@ impl ChangeData {
                 data.formatted = known;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod keys {
+    use std::sync::Arc;
+
+    use ruff_workspace::Settings;
+
+    use super::{Cache, FileCacheKey, ScriptCacheMode, Surroundings, address};
+
+    #[test]
+    fn a_file_that_holds_another_text_by_now_has_no_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.py");
+        std::fs::write(&path, "x = 1\n").unwrap();
+        let settings = Settings::default();
+        let surroundings = Surroundings::new(&settings, settings.linter.preview, None);
+        let cache = Cache::empty(
+            folder.path().join("cache"),
+            folder.path().to_path_buf(),
+            Arc::new([(address(&settings), surroundings)].into_iter().collect()),
+        );
+        let mode = ScriptCacheMode::MetadataDisabled;
+        let key = |text: &[u8]| FileCacheKey::of_text(&path, text, mode, &settings, &cache);
+        assert!(key(b"x = 1\n").is_some());
+        assert!(key(b"x = 2\n").is_none());
     }
 }

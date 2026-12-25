@@ -2,6 +2,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 const WIDE: &str = "void main() {\n  callOfSomeFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThree);\n}\n";
+const WITHOUT_SDK: i32 = 2;
 const PACKAGES: &str = ".dart_tool/package_config.json";
 
 fn write(root: &Path, files: &[(&str, &str)]) {
@@ -117,10 +118,9 @@ fn deeply_nested_types_take_no_time() {
     ]);
     let root = dir.path().join("my app");
     let start = std::time::Instant::now();
-    for args in [&["fmt"][..], &["lint"]] {
-        let output = rasp(&root, args);
-        let text = said(&output);
-        assert!(output.status.success(), "{text}");
+    for (args, code) in [(["fmt"], 0), (["lint"], WITHOUT_SDK)] {
+        let output = rasp(&root, &args);
+        assert_eq!(output.status.code(), Some(code), "{}", said(&output));
     }
     assert!(start.elapsed().as_secs() < 20);
     let formatted = std::fs::read_to_string(root.join("lib/a.dart")).unwrap();
@@ -158,7 +158,7 @@ fn types_that_repeat_themselves_take_no_time() {
     let start = std::time::Instant::now();
     let output = rasp(&dir.path().join("my app"), &["lint", "--no-cache"]);
     let text = said(&output);
-    assert!(output.status.success(), "{text}");
+    assert_eq!(output.status.code(), Some(WITHOUT_SDK), "{text}");
     assert!(text.contains("`type_init_formals`"), "{text}");
     assert!(start.elapsed().as_secs() < 10);
 }
@@ -350,7 +350,7 @@ fn a_dart_file_that_needs_too_many_rounds_is_named() {
     assert_eq!(flat, "int? f(int? a) => a ?? (a ?? (a ?? 1));\n");
     let named = "lib/deep.dart was not fixed, because its fixes need too many rounds";
     assert_eq!(text.matches(named).count(), 1, "{text}");
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(WITHOUT_SDK), "{text}");
 }
 
 #[test]
@@ -434,5 +434,7 @@ fn a_dart_file_that_only_some_versions_leave_out_fails_lint_and_is_named() {
         assert!(text.contains("run `dart pub get`"), "{args:?} {text}");
     }
     let output = rasp(&root, &["lint", "lib"]);
-    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let text = said(&output);
+    assert_eq!(output.status.code(), Some(WITHOUT_SDK), "{text}");
+    assert!(!text.contains("build/a.dart"), "{text}");
 }

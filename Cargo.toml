@@ -84,6 +84,7 @@ argmax = "0.4"
 ctrlc = "3.5"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 normpath = "1.5"
+notify-debouncer-mini = "0.8"
 crossbeam-channel = "0.5"
 lsp-server = "0.10"
 lsp-types = "0.95.1"
@@ -193,7 +194,7 @@ sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
 php = ["dep:blake3", "dep:mago-allocator", "dep:mago-database", "dep:mago-formatter", "dep:mago-php-version", "dep:mago-span", "dep:mago-syntax", "dep:mago-syntax-core"]
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs"] }
+nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs", "resource"] }
 signal-hook = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -227,6 +228,7 @@ portable-pty = "0.9"
 
 [lints.rust]
 unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 deprecated_in_future = "deny"
 elided_lifetimes_in_paths = "deny"
 explicit_outlives_requirements = "deny"

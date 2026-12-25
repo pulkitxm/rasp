@@ -47,6 +47,7 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
     let unexpected: Vec<Skipped> = skipped
         .iter()
         .filter(|file| !file.by_design)
+        .filter(|file| gate == Gate::Strict || !file.has_its_own_formatter())
         .cloned()
         .collect();
     let fails = gate != Gate::Open && !unexpected.is_empty();
@@ -135,5 +136,11 @@ mod tests {
         assert!(conclude(&other, Gate::Strict, true).unwrap_or(false));
         assert!(conclude(&other, Gate::Check, true).unwrap_or(false));
         assert!(!conclude(&other, Gate::Open, true).unwrap_or(true));
+        let owned = [Skipped::new(
+            "a.swift",
+            "belongs to SwiftFormat, which .swiftformat sets up",
+        )];
+        assert!(conclude(&owned, Gate::Strict, true).unwrap_or(false));
+        assert!(!conclude(&owned, Gate::Check, true).unwrap_or(true));
     }
 }

@@ -20,7 +20,7 @@ use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
@@ -33,6 +33,13 @@ use crate::room::Rooms;
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
 pub use crate::writers::{Unsaved, Writers};
+
+pub const HELD: &str = "another program is still writing it, so it was left alone";
+pub const KEPT: &str = "a text that rasp took out is in";
+
+pub type Guard = fn(at: &Path, target: &Path) -> io::Result<()>;
+
+static GUARD: OnceLock<Guard> = OnceLock::new();
 
 const PREFIX: &str = ".rasp-";
 const SUFFIX: &str = ".tmp";
@@ -48,6 +55,10 @@ static WRITING: RwLock<()> = RwLock::new(());
 
 fn writing() -> RwLockReadGuard<'static, ()> {
     WRITING.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn ask_before_each_replacement(guard: Guard) {
+    _ = GUARD.set(guard);
 }
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
@@ -242,6 +253,7 @@ fn put(
             last_try: tries == TRIES,
             pause: &pause::at,
             exchange: platform::exchange,
+            guard: read.and_then(|_| GUARD.get().copied()),
         };
         match swap.run(rooms) {
             Ok(Swapped::Done) => {

@@ -172,7 +172,11 @@ fn a_file_in_a_chosen_dialect_gets_the_findings_of_sqruff_in_that_dialect() {
         let found = rasp_findings(&root);
         let config = format!("[sqruff]\ndialect = {dialect}\n");
         std::fs::write(root.join(".sqruff"), config).unwrap();
-        let want = sqruff_findings(&sqruff, &root);
+        let mut want = sqruff_findings(&sqruff, &root);
+        if dialect == "clickhouse" {
+            assert!(want.iter().any(|key| key.3 == "sqruff/CP05"), "{want:?}");
+            want.retain(|key| !matches!(key.3.as_str(), "sqruff/CP03" | "sqruff/CP05"));
+        }
         assert!(!want.is_empty(), "{dialect}");
         assert!(
             want.iter().all(|key| key.3 != "sqruff/????"),
@@ -449,6 +453,30 @@ fn a_bracketed_query_after_with_is_read() {
         std::fs::read_to_string(root.join("queries/q.sql")).unwrap(),
         spaced
     );
+    for (before, after) in [
+        (
+            "WITH a AS (SELECT 1 AS x) (SELECT x FROM a)\n",
+            "WITH a AS (SELECT 1 AS x)\n\n(SELECT x FROM a)\n",
+        ),
+        (
+            "WITH a AS (SELECT 1 AS x)\n((SELECT x FROM a))\n",
+            "WITH a AS (SELECT 1 AS x)\n\n((SELECT x FROM a))\n",
+        ),
+        (
+            "WITH a AS (SELECT 1 AS x)\n-- c\n(SELECT x FROM a)\n",
+            "WITH a AS (SELECT 1 AS x)\n\n-- c\n(SELECT x FROM a)\n",
+        ),
+    ] {
+        std::fs::write(root.join("queries/q.sql"), before).unwrap();
+        for _ in 0..2 {
+            let output = rasp(&root, &["fmt", "--no-cache", "queries/q.sql"]);
+            assert!(output.status.success(), "{before}: {output:?}");
+            assert_eq!(
+                std::fs::read_to_string(root.join("queries/q.sql")).unwrap(),
+                after
+            );
+        }
+    }
 }
 
 #[test]

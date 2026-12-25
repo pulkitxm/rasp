@@ -939,19 +939,7 @@ pub(crate) fn available() -> bool {
 
 const FIX_PASSES: usize = 4;
 
-struct Edit {
-    package: String,
-    before: String,
-    after: String,
-}
-
-impl Edit {
-    fn take_back(self, root: &Path, path: &str) -> std::io::Result<()> {
-        crate::write::update(&root.join(path), self.after, self.before)
-    }
-}
-
-type Edits = BTreeMap<String, Edit>;
+type Edits = BTreeMap<String, String>;
 
 #[derive(Default)]
 struct Applied {
@@ -994,7 +982,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
                 });
                 if let Some(error) = ran.err().or(unfinished) {
                     all.fail(error);
-                    undo(root, edits, &mut left);
+                    undo(root, edits.into_keys(), &mut left);
                     continue 'workspaces;
                 }
                 let new = &offered.broken - &known;
@@ -1005,8 +993,11 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
                 wanted.retain(|path| !guilty.contains(path));
                 let bad = guilty
                     .into_iter()
-                    .filter_map(|path| edits.remove_entry(&path));
+                    .filter(|path| edits.remove(path).is_some());
                 undo(root, bad, &mut left);
+            }
+            for path in edits.keys() {
+                crate::write::keep(&root.join(path));
             }
             fixed.extend(edits.into_keys());
         }
@@ -1021,13 +1012,14 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
 
 fn undo(
     root: &Path,
-    edits: impl IntoIterator<Item = (String, Edit)>,
+    edits: impl Iterator<Item = String>,
     left: &mut BTreeMap<String, std::io::Error>,
 ) {
-    for (path, edit) in edits {
-        if let Err(error) = edit.take_back(root, &path) {
+    for path in edits {
+        if let Err(error) = crate::write::take_back(&root.join(&path)) {
             let error = std::io::Error::other(format!(
-                "clippy did not confirm that the crate still compiles, and its fix could not be taken out: {error}"
+                "clippy did not confirm that the crate still compiles, and {}: {error}",
+                crate::write::NOT_TAKEN_BACK
             ));
             drop(left.insert(path, error));
         }
@@ -1038,7 +1030,7 @@ fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
     let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
         edits
             .iter()
-            .filter(|(path, edit)| guilty(&edit.package, path))
+            .filter(|(path, package)| guilty(package, path))
             .map(|(path, _)| path.clone())
             .collect()
     };
@@ -1091,20 +1083,13 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
             .map_err(std::io::Error::other)
             .and_then(|updated| {
                 if updated != *text {
-                    crate::write::update(&file, text, &updated)?;
+                    crate::write::try_out(&file, text, &updated)?;
                 }
                 Ok(updated)
             });
         match saved {
             Ok(updated) if updated == *text => {}
-            Ok(updated) => {
-                let edit = Edit {
-                    package,
-                    before: text.clone(),
-                    after: updated,
-                };
-                drop(applied.done.insert(path, edit));
-            }
+            Ok(_) => drop(applied.done.insert(path, package)),
             Err(error) => drop(applied.left.insert(path, error)),
         }
     }

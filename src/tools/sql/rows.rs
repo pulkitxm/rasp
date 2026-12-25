@@ -1,10 +1,11 @@
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
-use rayon::prelude::*;
 
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::SeenCases;
+use super::seats::each;
 use super::shapes::{Formatted, starts_an_insert};
 
 const SMALLEST: usize = 2048;
@@ -210,44 +211,54 @@ pub(super) fn format(
     };
     let last = rows.rows.len() - 1;
     let places: Vec<_> = (sample + 1..rows.rows.len()).collect();
-    let parts = places
-        .par_chunks(AT_ONCE)
-        .map(|places| {
-            let mut made = String::new();
-            let mut all = SeenCases::default();
-            let mut piece = lead.clone();
-            for place in places {
-                piece.truncate(lead.len());
-                let ends = *place == last;
-                let to = if ends { text.len() } else { rows.end(*place) };
-                let own = text.get(rows.end(place - 1)..to).unwrap_or("");
-                piece.push_str(own);
-                if !ends {
-                    piece.push_str(&after);
-                }
-                let Some((output, seen)) = run(&piece)? else {
-                    return Ok(None);
-                };
-                let after = if ends { 0 } else { after_count };
-                let count = Lexer::new(own, syntax).count();
-                let Some(start) = last_tokens(&output, count + after, syntax) else {
-                    return Ok(None);
-                };
-                let end = if ends {
-                    Some(output.len())
-                } else {
-                    last_tokens(&output, after, syntax)
-                };
-                let Some(part) = end.and_then(|end| output.get(start..end)) else {
-                    return Ok(None);
-                };
-                made.push_str(part);
-                all.add(&seen);
+    let places: Vec<_> = places.chunks(AT_ONCE).collect();
+    let format = |places: &[usize]| -> Result<Option<(String, SeenCases)>> {
+        let mut made = String::new();
+        let mut all = SeenCases::default();
+        let mut piece = lead.clone();
+        for place in places {
+            piece.truncate(lead.len());
+            let ends = *place == last;
+            let to = if ends { text.len() } else { rows.end(*place) };
+            let own = text.get(rows.end(place - 1)..to).unwrap_or("");
+            piece.push_str(own);
+            if !ends {
+                piece.push_str(&after);
             }
-            Ok(Some((made, all)))
-        })
-        .collect::<Result<Option<Vec<_>>>>()?;
-    let Some(parts) = parts else {
+            let Some((output, seen)) = run(&piece)? else {
+                return Ok(None);
+            };
+            let after = if ends { 0 } else { after_count };
+            let count = Lexer::new(own, syntax).count();
+            let Some(start) = last_tokens(&output, count + after, syntax) else {
+                return Ok(None);
+            };
+            let end = if ends {
+                Some(output.len())
+            } else {
+                last_tokens(&output, after, syntax)
+            };
+            let Some(part) = end.and_then(|end| output.get(start..end)) else {
+                return Ok(None);
+            };
+            made.push_str(part);
+            all.add(&seen);
+        }
+        Ok(Some((made, all)))
+    };
+    let stopped = AtomicBool::new(false);
+    let parts = each(places.len(), true, |index| {
+        if stopped.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let part = places.get(index).map(|places| format(places));
+        let part = part.transpose()?.flatten();
+        if part.is_none() {
+            stopped.store(true, Ordering::Relaxed);
+        }
+        Ok(part)
+    })?;
+    let Some(parts) = parts.into_iter().collect::<Option<Vec<_>>>() else {
         return Ok(None);
     };
     let mut made = String::with_capacity(text.len());

@@ -50,7 +50,7 @@ fn check_fails_for(files: &[(&str, &[u8])], rel: &str, reason: &str) {
     let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
     assert_eq!(code, Some(2), "{rel}: {text}");
     assert!(
-        text.contains(&format!("failed {rel}  ")),
+        text.contains(&format!("  {rel}: ")),
         "{rel} is not named: {text}"
     );
     assert!(text.contains(reason), "{rel}: {text}");
@@ -112,7 +112,7 @@ fn check_fails_for_a_svelte_file_with_code_that_does_not_parse() {
         check_fails_for(
             &[(name, page.as_bytes())],
             name,
-            "holds code that does not parse, so it was not checked",
+            "holds code that does not parse",
         );
         let dir = project();
         let (code, text) = piped(dir.path(), name, page.as_bytes());
@@ -128,9 +128,9 @@ fn a_svelte_file_with_code_that_does_not_parse_is_formatted_around_it() {
     let page = b"<p   class='a'>b</p>\n<input {1a} />\n";
     write(dir.path(), "a.svelte", page);
     let (code, text) = piped(dir.path(), "a.svelte", page);
-    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(code, Some(2), "{text}");
     let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
-    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("a.svelte holds code"), "{text}");
     let (code, text) = code_and_text(command(dir.path(), &["fmt"]));
     assert_eq!(code, Some(0), "{text}");
@@ -212,7 +212,7 @@ fn check_of_piped_text_fails_when_it_was_not_checked() {
     let (code, text) = piped(dir.path(), "latin.js", b"const a = '\xe9';\n");
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("latin.js: the file could not be read as UTF-8 text"),
+        text.contains("latin.js could not be read as UTF-8 text"),
         "{text}"
     );
     let (code, text) = piped(dir.path(), "page.html", b"<p>  a  </p>\n");
@@ -241,7 +241,7 @@ fn check_of_piped_text_fails_when_its_formatter_never_settles() {
     let (code, text) = code_and_text(run);
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("still changed by its own formatter"),
+        text.contains("still changes after 16 runs of its formatter"),
         "{text}"
     );
 }
@@ -263,7 +263,7 @@ fn a_file_that_its_own_formatter_leaves_out_does_not_fail_the_check() {
     _ = run.env("RASP_SHFMT", tool(tools.path(), body));
     let (code, text) = code_and_text(run);
     assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("failed checked.sh  "), "{text}");
+    assert!(text.contains("  checked.sh: "), "{text}");
     assert!(!text.contains("skipped.sh"), "{text}");
 }
 
@@ -281,7 +281,7 @@ fn a_formatter_that_keeps_the_layout_does_not_count_as_leaving_the_file_out() {
     _ = run.env("RASP_SHFMT", tool(tools.path(), body));
     let (code, text) = code_and_text(run);
     assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("failed latin.sh  "), "{text}");
+    assert!(text.contains("  latin.sh: "), "{text}");
 }
 
 #[cfg(unix)]
@@ -373,7 +373,7 @@ fn check_fails_for_a_file_whose_formatter_never_settles() {
     let (code, text, script) = with_tool(body, "", &["fmt", "--check"]);
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("failed deploy.sh  the file is still changed by its own formatter"),
+        text.contains("failed deploy.sh  the file still changes after 16 runs of its formatter"),
         "{text}"
     );
     assert_eq!(script, "echo hi\n");
@@ -433,7 +433,7 @@ fn a_file_that_the_formatter_config_leaves_out_does_not_fail_the_check() {
         write(dir.path(), "src/a.js", latin);
         let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
         assert_eq!(code, Some(2), "{config}: {text}");
-        assert!(text.contains("failed src/a.js  "), "{config}: {text}");
+        assert!(text.contains("  src/a.js: "), "{config}: {text}");
         assert!(!text.contains("old code/a.js"), "{config}: {text}");
         let (code, text) = piped(dir.path(), "src/a.js", latin);
         assert_eq!(code, Some(2), "{config}: {text}");

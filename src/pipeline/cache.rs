@@ -94,7 +94,7 @@ pub(crate) fn hash_inputs(
     dir: &Path,
     inputs: &[String],
     outputs: &[String],
-) -> Result<(String, usize)> {
+) -> Result<(String, Vec<String>)> {
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
     let files: Vec<(String, PathBuf)> = walk(dir, true)
@@ -121,7 +121,6 @@ pub(crate) fn hash_inputs(
         })
         .collect();
     let mut hasher = Sha256::new();
-    let count = digests.len();
     for digest in digests {
         let (relative, content) = digest?;
         hasher.update(relative.as_bytes());
@@ -129,7 +128,8 @@ pub(crate) fn hash_inputs(
         hasher.update(content.as_bytes());
         hasher.update([0]);
     }
-    Ok((hex(&hasher.finalize()), count))
+    let names = files.into_iter().map(|(relative, _)| relative).collect();
+    Ok((hex(&hasher.finalize()), names))
 }
 
 #[derive(Debug)]

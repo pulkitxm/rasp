@@ -52,6 +52,10 @@ impl Mode {
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one ruff command line"
+)]
 pub(crate) struct Invocation {
     args: Args,
     mode: Mode,
@@ -62,6 +66,7 @@ pub(crate) struct Invocation {
     pub(crate) stdin: bool,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
+    pub(crate) only_shows: bool,
 }
 
 static MAPPED_EXTENSIONS: OnceLock<Vec<String>> = OnceLock::new();
@@ -870,6 +875,7 @@ pub(crate) fn parse(
         stdin,
         range,
         standalone,
+        only_shows: mode == Mode::Check && (flag("show_files") || flag("show_settings")),
     })
 }
 

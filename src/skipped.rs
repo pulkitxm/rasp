@@ -48,6 +48,8 @@ pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
 pub(crate) const TURNED_OFF: &str = "turned off in the config";
 pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
 
+pub(crate) const OWNED: &str = "belongs to ";
+
 const BY_DESIGN: [&str; 8] = [
     "lock file",
     "minified",
@@ -69,6 +71,10 @@ impl Skipped {
             said: false,
             by_design,
         }
+    }
+
+    pub(crate) fn has_its_own_formatter(&self) -> bool {
+        self.reason.starts_with(OWNED)
     }
 
     pub(crate) fn by_design(path: &str, reason: impl Into<String>) -> Self {

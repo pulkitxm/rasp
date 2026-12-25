@@ -2,22 +2,38 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
+use super::super::fixed::UNCLEAR_HASH;
+use super::hash::misreads_a_hash;
 use super::proof::is_of_a_database;
 
-pub(crate) fn misread(
-    dialect: DialectKind,
-    tree: &ErasedSegment,
-    reads_more: bool,
-    only_the_parser_chose: bool,
-) -> Option<&'static str> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hash {
+    Unknown,
+    StartsAComment,
+    StartsNoComment,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Guess {
+    pub(crate) dialect: DialectKind,
+    pub(crate) reads_more: bool,
+    pub(crate) only_the_parser_chose: bool,
+    pub(crate) shown: Option<DialectKind>,
+    pub(crate) hash: Hash,
+}
+
+pub(crate) fn misread(guess: Guess, tree: &ErasedSegment) -> Option<&'static str> {
+    if misreads_a_hash(guess, tree) {
+        return Some(UNCLEAR_HASH);
+    }
     if splits_a_name(tree) {
         return Some("sqruff reads a name with a quote in it as two names");
     }
-    if only_the_parser_chose && !is_of_a_database(tree) {
+    if guess.only_the_parser_chose && !is_of_a_database(tree) {
         return Some("only a dialect that nothing points to reads it, and that can be a slip");
     }
-    if dialect == DialectKind::Tsql {
-        if calls_without_exec(tree, reads_more) {
+    if guess.dialect == DialectKind::Tsql {
+        if calls_without_exec(tree, guess.reads_more) {
             return Some(
                 "it calls a procedure without `EXEC`, so rasp does not choose tsql for it",
             );
@@ -69,11 +85,15 @@ fn splits_a_name(tree: &ErasedSegment) -> bool {
     let quoted = words
         .iter()
         .filter(|word| !word.raw().is_empty())
-        .map(|word| word.raw().starts_with('"'));
-    let mut before = false;
-    quoted.into_iter().any(|is_quoted| {
-        let after_another = before && is_quoted;
-        before = is_quoted;
+        .map(|word| {
+            ['"', '`']
+                .into_iter()
+                .find(|quote| word.raw().starts_with(*quote))
+        });
+    let mut before = None;
+    quoted.into_iter().any(|quote| {
+        let after_another = quote.is_some() && before == quote;
+        before = quote;
         after_another
     })
 }

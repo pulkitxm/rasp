@@ -70,6 +70,7 @@ mod style;
 mod survey;
 mod timings;
 mod tools;
+mod watch;
 mod workspaces;
 mod write;
 
@@ -96,7 +97,10 @@ fn main() -> ExitCode {
         return cli::grep(args.collect());
     }
     #[cfg(feature = "php")]
-    if command.is_some_and(|command| command == tools::php_format::CHILD) {
+    if command
+        .as_ref()
+        .is_some_and(|command| command == tools::php_format::CHILD)
+    {
         return match tools::php_format::serve() {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -105,10 +109,16 @@ fn main() -> ExitCode {
             }
         };
     }
+    #[cfg(feature = "sql")]
+    if command.is_some_and(|command| command == tools::SQL_HELPER) {
+        return tools::serve_sql();
+    }
     if cfg!(windows) {
         enter_real_folder();
     }
     let ran = cli::run();
+    #[cfg(feature = "sql")]
+    tools::end_sql_helpers();
     write::name_left_texts();
     match ran {
         Ok(finished) => {

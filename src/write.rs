@@ -1,10 +1,85 @@
+use std::collections::BTreeMap;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 pub(crate) use rasp_write::{Writers, changed};
 
 const MARK: &str = "\u{feff}";
+
+pub(crate) const NOT_TAKEN_BACK: &str = "its fix could not be taken out";
+
+const BETWEEN_TRIES: Duration = Duration::from_millis(50);
+const PATIENCE: Duration = Duration::from_secs(10);
+#[cfg(unix)]
+const PATIENCE_AT_THE_END: Duration = Duration::from_secs(1);
+
+static TRIALS: Mutex<BTreeMap<PathBuf, Trial>> = Mutex::new(BTreeMap::new());
+
+pub(crate) struct Trial {
+    before: String,
+    after: String,
+}
+
+fn trials() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
+    TRIALS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn try_out(path: &Path, before: &str, after: &str) -> io::Result<()> {
+    let mut trials = trials();
+    update(path, before, after)?;
+    let trial = Trial {
+        before: before.to_owned(),
+        after: after.to_owned(),
+    };
+    drop(trials.insert(path.to_path_buf(), trial));
+    drop(trials);
+    Ok(())
+}
+
+pub(crate) fn keep(path: &Path) {
+    drop(trials().remove(path));
+}
+
+pub(crate) fn take_back(path: &Path) -> io::Result<()> {
+    let started = Instant::now();
+    loop {
+        let mut trials = trials();
+        let undone = trials.get(path).map_or(Ok(()), |trial| undo(path, trial));
+        let is_held = undone
+            .as_ref()
+            .is_err_and(|error| error.to_string() == rasp_write::HELD);
+        if !is_held || started.elapsed() > PATIENCE {
+            drop(trials.remove(path));
+            drop(trials);
+            return undone;
+        }
+        drop(trials);
+        std::thread::sleep(BETWEEN_TRIES);
+    }
+}
+
+fn undo(path: &Path, trial: &Trial) -> io::Result<()> {
+    rasp_write::update(path, &trial.after, &trial.before)
+}
+
+#[cfg(unix)]
+pub(crate) fn no_more_trials() -> impl FnOnce() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
+    let trials = trials();
+    move || {
+        let started = Instant::now();
+        for (path, trial) in trials.iter() {
+            while undo(path, trial).is_err_and(|error| error.to_string() == rasp_write::HELD)
+                && started.elapsed() < PATIENCE_AT_THE_END
+            {
+                std::thread::sleep(BETWEEN_TRIES);
+            }
+        }
+        trials
+    }
+}
 
 pub(crate) fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     crate::child::watch_signals();
