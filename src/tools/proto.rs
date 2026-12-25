@@ -509,6 +509,7 @@ fn stands_without_imports(message: &str, text: &str) -> bool {
     STARTS.iter().any(|start| message.starts_with(start))
         || (message.starts_with("expected ") && !message.contains(" type"))
         || message.ends_with(" declared multiple times")
+        || (message.starts_with("missing ") && message.ends_with(" in declaration"))
         || message == "field number out of range"
         || (message.ends_with(" used more than once") && !extends(text))
 }
