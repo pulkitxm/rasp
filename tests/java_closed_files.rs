@@ -7,7 +7,7 @@ use std::process::Command;
 const JAVA: &str = r#"#!/bin/sh
 case "$*" in
 *-version*) exit 0 ;;
-*rulesets*)
+*pmd.xml*)
   for file in "$@"; do
     case "$file" in *Lost*.java) echo "[ERROR] No such file $file" >&2 ;; esac
   done
@@ -20,6 +20,17 @@ case "$*" in
 esac
 "#;
 
+const OWN_RULES: [(&str, &str); 2] = [
+    (
+        "checkstyle.xml",
+        r#"<module name="Checker"><module name="TreeWalker"><module name="org.example.OwnCheck"/></module></module>"#,
+    ),
+    (
+        "pmd.xml",
+        r#"<ruleset name="own"><rule name="Own" language="java" class="com.example.OwnRule" message="own"/></ruleset>"#,
+    ),
+];
+
 fn closed(prepare: impl Fn(&Path)) -> Vec<Vec<String>> {
     ["checkstyle", "pmd"]
         .map(|engine| {
@@ -30,6 +41,9 @@ fn closed(prepare: impl Fn(&Path)) -> Vec<Vec<String>> {
                 format!("[lint.java]\nengine = \"{engine}\"\n"),
             )
             .unwrap();
+            for (name, rules) in OWN_RULES {
+                std::fs::write(dir.path().join(name), rules).unwrap();
+            }
             std::fs::write(dir.path().join("Good.java"), "class Good {}\n").unwrap();
             prepare(dir.path());
             let tools = tempfile::tempdir().unwrap();

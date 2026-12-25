@@ -591,17 +591,19 @@ fn check_older(root: &Path, options: &JavaLint, linted: &mut Linted) -> Result<(
         return Ok(());
     }
     let rules = prepared(root, options)?;
+    let tool = pmd_tool(&rules);
+    let ruleset = one_ruleset(root, rules.config);
+    let files: Vec<PathBuf> = older.iter().map(|path| root.join(path)).collect();
+    let Ok(checked) = run_chunks(PMD.name, &batches(root, &files), |sources| {
+        pmd(root, sources, &ruleset, tool)
+    }) else {
+        return Ok(());
+    };
     super::java_rules::note(
         options.engine,
         &super::first_of(&older),
         "rasp reads the newest Java only",
     );
-    let tool = pmd_tool(&rules);
-    let ruleset = one_ruleset(root, rules.config);
-    let files: Vec<PathBuf> = older.iter().map(|path| root.join(path)).collect();
-    let checked = run_chunks(PMD.name, &batches(root, &files), |sources| {
-        pmd(root, sources, &ruleset, tool)
-    })?;
     linted.failed.retain(|failed| !older.contains(&failed.path));
     linted.found.retain(|found| !older.contains(&found.path));
     linted.append(checked);
