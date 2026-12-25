@@ -242,6 +242,7 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
             };
         }
     }
+    let named = inside_working_folder(job);
     if job.fix.is_empty() {
         details::want();
         if is_foreign {
@@ -249,7 +250,7 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
                 "on disk it is not valid UTF-8, so the command line may find something else";
             details::unchecked(reason.to_owned(), false);
         }
-        let refused = command(kind, &job.file, false);
+        let refused = command(kind, &named, false);
         let recorded = details::take();
         return Trailer {
             refused,
@@ -269,7 +270,7 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
         .iter()
         .filter(|kind| **kind != Kind::Lint || !is_external(&job.file))
         .filter(|kind| !is_outside(**kind, job))
-        .filter_map(|kind| command(*kind, &job.file, true))
+        .filter_map(|kind| command(*kind, &named, true))
         .fold(None, |first: Option<String>, next| first.or(Some(next)));
     let after = rasp_write::held(&job.file);
     Trailer {
@@ -279,6 +280,14 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
             .map(|text| text.strip_prefix(MARK).map(str::to_owned).unwrap_or(text)),
         ..Trailer::default()
     }
+}
+
+fn inside_working_folder(job: &Job) -> PathBuf {
+    job.file
+        .strip_prefix(&job.folder)
+        .ok()
+        .zip(std::env::current_dir().ok())
+        .map_or_else(|| job.file.clone(), |(rest, here)| here.join(rest))
 }
 
 fn command(kind: Kind, file: &Path, fix: bool) -> Option<String> {

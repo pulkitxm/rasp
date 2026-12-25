@@ -1032,12 +1032,14 @@ impl Setup {
     }
 
     fn languages(&self, targets: &[PathBuf]) -> Languages {
-        if targets.iter().all(|target| target.exists())
-            && let Some(found) = self.survey(targets).languages()
-        {
-            return found;
-        }
-        languages(targets)
+        let known = if targets.iter().all(|target| target.exists()) {
+            self.survey(targets).languages()
+        } else {
+            None
+        };
+        let mut found = known.unwrap_or_else(|| languages(targets));
+        found.python |= targets.iter().any(|target| is_stream(target));
+        found
     }
 
     fn flag(&self, name: &str) -> bool {
@@ -1470,7 +1472,7 @@ const NAMED_AT_ONCE: usize = 3;
 fn tell_unlintable(setup: &Setup) -> Result<()> {
     let unlintable: BTreeSet<PathBuf> = named(&setup.extras.rest, &setup.cwd)
         .into_iter()
-        .filter(|path| path.is_file())
+        .filter(|path| path.is_file() && !is_stream(path))
         .filter(|path| {
             tools::linter(path).is_none()
                 && !oxlint::is_lintable(path)

@@ -2038,8 +2038,10 @@ fn type_aware_rules_read_and_fix_the_unsaved_text() {
     let saved = "export async function f() {\n  await 1;\n}\n";
     let typed = "export const kept = 'unsaved';\nexport async function f() {\n  await 1;\n}\n";
     let dir = project(&[(".oxlintrc.json", config), ("a.ts", saved)]);
-    let path = dir.path().join("a.ts");
+    let path = dir.path().join("a.ts").canonicalize().unwrap();
     let tools = tempfile::tempdir().unwrap();
+    let link = tools.path().join("link");
+    std::os::unix::fs::symlink(dir.path(), &link).unwrap();
     let start = typed.find("await 1").unwrap();
     let range = json!({ "pos": start, "end": start + 7 });
     let reply = framed(
@@ -2063,23 +2065,26 @@ fn type_aware_rules_read_and_fix_the_unsaved_text() {
     )
     .unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("OXLINT_TSGOLINT_PATH", &tool)]);
-    client.open(&path, typed);
-    let found = client.published(&path, 1);
-    let found = found.iter().find(|item| {
-        item["message"]
-            .as_str()
-            .unwrap()
-            .contains("Unexpected await")
-    });
-    assert_eq!(slice(typed, &found.unwrap()["range"]), "await 1");
-    let asked: Value =
-        serde_json::from_slice(&std::fs::read(tools.path().join("asked")).unwrap()).unwrap();
-    let overrides = asked["source_overrides"].as_object().unwrap();
-    assert_eq!(overrides.values().collect::<Vec<_>>(), [&json!(typed)]);
-    let actions = client.actions(&path, &everywhere(), &["source.fixAll"]);
-    let edits = &actions[0]["edit"]["changes"][uri(&path)];
-    assert_eq!(apply(typed, edits), typed.replace("await 1", "1"));
+    for root in [dir.path(), &link] {
+        let path = root.join("a.ts");
+        let mut client = Client::start_with(root, &json!({}), &[("OXLINT_TSGOLINT_PATH", &tool)]);
+        client.open(&path, typed);
+        let found = client.published(&path, 1);
+        let found = found.iter().find(|item| {
+            item["message"]
+                .as_str()
+                .unwrap()
+                .contains("Unexpected await")
+        });
+        assert_eq!(slice(typed, &found.unwrap()["range"]), "await 1");
+        let asked: Value =
+            serde_json::from_slice(&std::fs::read(tools.path().join("asked")).unwrap()).unwrap();
+        let overrides = asked["source_overrides"].as_object().unwrap();
+        assert_eq!(overrides.values().collect::<Vec<_>>(), [&json!(typed)]);
+        let actions = client.actions(&path, &everywhere(), &["source.fixAll"]);
+        let edits = &actions[0]["edit"]["changes"][uri(&path)];
+        assert_eq!(apply(typed, edits), typed.replace("await 1", "1"));
+    }
 }
 
 #[test]

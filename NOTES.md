@@ -47,4 +47,6 @@
 - The table of the wide benchmark has a page of its own, `/benchmarks/wide/`. With it the benchmarks page scored 94 on mobile, below the budget of 95.
 - The scripts of one workflow or Dockerfile share a limit of four times `timeout`. It counts the processor time of shellcheck, as every other limit of rasp does, so a busy machine does not change the result.
 - `rasp lint --fix` leaves a Swift file alone that was edited while rasp fixed it. The port of main wrote over the edit.
+- `rasp lint /dev/stdin` always goes to ruff, also beside files of another language, and rasp does not open the stream before ruff does. On macOS every open shares one read position, so a look at the first line made the lint pass without reading anything.
+- The editor names a file as seen from the real folder of the project, because oxlint refuses the main config of a project that is reached through a link.
 - `rasp-ci` and `rasp-swift` ask for Rust 1.100, like rasp itself.

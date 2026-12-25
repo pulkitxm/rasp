@@ -100,6 +100,13 @@ pub(super) fn send(mut stream: &UnixStream, message: &impl Serialize) -> Result<
     Ok(())
 }
 
+pub(super) fn wait_at_most(stream: &UnixStream, left: Option<Duration>) -> std::io::Result<()> {
+    match stream.set_read_timeout(left) {
+        Err(error) if error.raw_os_error() == Some(Errno::EINVAL as i32) => Ok(()),
+        set => set,
+    }
+}
+
 pub(super) fn receive<T: DeserializeOwned>(mut stream: &UnixStream, within: Duration) -> Result<T> {
     let begun = Instant::now();
     let mut line = Vec::new();
@@ -109,7 +116,7 @@ pub(super) fn receive<T: DeserializeOwned>(mut stream: &UnixStream, within: Dura
         if left.is_zero() || line.len() > MOST_BYTES {
             bail!("the message took too long");
         }
-        stream.set_read_timeout(Some(left))?;
+        wait_at_most(stream, Some(left))?;
         let read = stream.read(&mut part)?;
         if read == 0 {
             bail!("the message was cut short");
