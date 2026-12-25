@@ -355,13 +355,15 @@ const MIXED: &[(&str, &[u8])] = &[
 
 #[cfg(all(unix, feature = "python"))]
 #[test]
-fn a_python_link_that_leads_nowhere_does_not_fail_lint() {
+fn a_python_link_that_leads_to_no_file_does_not_fail_lint() {
     let project = Project::new(&[
         ("a.py", b"a = 1\n"),
         ("ruff.toml", b"[lint]\nselect = [\"F401\"]\n"),
     ]);
     std::os::unix::fs::symlink("gone.py", project.root().join("dangling.py")).unwrap();
     std::os::unix::fs::symlink("a.py/gone.py", project.root().join("inside.py")).unwrap();
+    std::fs::create_dir_all(project.root().join("package")).unwrap();
+    std::os::unix::fs::symlink("package", project.root().join("plugin.py")).unwrap();
     for args in [&["lint"][..], &["lint", "--fix"], &["lint", "--fix-only"]] {
         let ran = project.rasp(args);
         assert_eq!(ran.code, Some(0), "{args:?} {}", ran.both());

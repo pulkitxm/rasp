@@ -539,7 +539,7 @@ pub(crate) fn mark_unread() {
 static UNREAD: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
 
 pub(crate) fn note_unread(path: &Path, reason: &dyn std::fmt::Display) {
-    if leads_nowhere(path) {
+    if leads_to_no_file(path) {
         return;
     }
     mark_unread();
@@ -550,9 +550,12 @@ pub(crate) fn note_unread(path: &Path, reason: &dyn std::fmt::Display) {
     }
 }
 
-fn leads_nowhere(path: &Path) -> bool {
+fn leads_to_no_file(path: &Path) -> bool {
     use std::io::ErrorKind::{NotADirectory, NotFound};
-    std::fs::metadata(path).is_err_and(|error| matches!(error.kind(), NotFound | NotADirectory))
+    match std::fs::metadata(path) {
+        Ok(target) => target.is_dir(),
+        Err(error) => matches!(error.kind(), NotFound | NotADirectory),
+    }
 }
 
 pub fn unread() -> Vec<(PathBuf, String)> {
