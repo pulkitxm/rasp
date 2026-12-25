@@ -699,9 +699,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         Engine::Pmd => {
             let pmd_tool = pmd_tool(&rules);
             let ruleset = one_ruleset(root, rules.config);
-            run_chunks(tool, &chunks, |sources| {
-                pmd(root, sources, &ruleset, pmd_tool)
-            })
+            run_chunks(
+                tool,
+                &chunks,
+                |sources| pmd(root, sources, &ruleset, pmd_tool),
+                |sources| run_pmd(root, sources, &ruleset, Level::Newest, pmd_tool).is_ok(),
+            )
         }
     }?;
     let mut config = HashSet::new();
@@ -773,9 +776,10 @@ fn run_chunks(
     tool: &'static str,
     chunks: &[Vec<String>],
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
+    ends: impl Fn(&[String]) -> bool + Sync,
 ) -> Result<Linted> {
     let probe = std::sync::OnceLock::new();
-    let works = || *probe.get_or_init(|| can_run(&run));
+    let works = || *probe.get_or_init(|| can_run(&ends));
     let runs = super::run_bounded(chunks.iter().collect(), super::cores(), |sources| {
         run_halves(tool, sources, &run, &works)
     });
@@ -788,14 +792,14 @@ fn run_chunks(
     Ok(linted)
 }
 
-fn can_run(run: &impl Fn(&[String]) -> Result<Linted>) -> bool {
-    let probe = || -> Result<Linted> {
+fn can_run(run: &impl Fn(&[String]) -> bool) -> bool {
+    let probe = || -> Result<bool> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("Probe.java");
         std::fs::write(&path, "class Probe {}\n")?;
-        run(&[path.to_string_lossy().into_owned()])
+        Ok(run(&[path.to_string_lossy().into_owned()]))
     };
-    probe().is_ok_and(|linted| linted.failed.is_empty())
+    probe().unwrap_or(false)
 }
 
 fn run_halves(
@@ -895,9 +899,12 @@ fn uncaught(stderr: &str) -> Option<Crashed> {
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
-    let failed = match run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &rules)
-    }) {
+    let failed = match run_chunks(
+        CHECKSTYLE.name,
+        chunks,
+        |sources| checkstyle(root, sources, &rules),
+        |sources| checkstyle(root, sources, &rules).is_ok(),
+    ) {
         Ok(linted) => return Ok(linted),
         Err(error) => error,
     };
@@ -913,9 +920,12 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> R
     };
     rules.config = adapted.config.to_string_lossy().into_owned();
     let path = crate::engine::relative(root, &rules.source);
-    let mut linted = run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &rules)
-    })?;
+    let mut linted = run_chunks(
+        CHECKSTYLE.name,
+        chunks,
+        |sources| checkstyle(root, sources, &rules),
+        |sources| checkstyle(root, sources, &rules).is_ok(),
+    )?;
     linted.found.extend(
         adapted
             .left_out

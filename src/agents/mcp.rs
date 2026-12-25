@@ -499,11 +499,11 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             return Err(ToolError(CANCELLED.to_owned()));
         }
         let rel = engine::relative(&root, &path);
-        let (before, after) = match engine::preview_fix(&path, &home.rel(&path), &plan) {
+        let (before, after) = match engine::preview_fix(&path, (&rel, &home.rel(&path)), &plan) {
             Ok(Some(fix)) => fix,
             Ok(None) => continue,
             Err(error) => {
-                failed.push(format!("{rel}: {error:#}"));
+                failed.push(format!("{error:#}"));
                 continue;
             }
         };

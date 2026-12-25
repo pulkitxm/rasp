@@ -1450,7 +1450,7 @@ fn cached_check(
     };
     if fix
         && found.iter().any(|d| d.fixable)
-        && let Some(fixed) = file.fix(path, rel, analyzed)
+        && let Some(fixed) = file.fix(path, (slot, rel), analyzed)
     {
         return Checked::File(fixed);
     }
@@ -1489,7 +1489,7 @@ impl FilePlan<'_> {
     fn fix(
         &self,
         path: &Path,
-        rel: &str,
+        (shown, rel): (&str, &str),
         analyzed: Option<(String, Vec<Hit>)>,
     ) -> Option<FileResult> {
         let (text, found) = if let Some(analyzed) = analyzed {
@@ -1500,10 +1500,12 @@ impl FilePlan<'_> {
             (text, found)
         };
         let mut failure = None;
-        let fixed = self.fixed(rel, &text, &found).unwrap_or_else(|error| {
-            failure = Some(ToolFailure::new("check", &error));
-            None
-        });
+        let fixed = self
+            .fixed((shown, rel), &text, &found)
+            .unwrap_or_else(|error| {
+                failure = Some(ToolFailure::new("check", &error));
+                None
+            });
         if let Some(Fixed {
             text: updated,
             left,
@@ -1535,14 +1537,19 @@ impl FilePlan<'_> {
         })
     }
 
-    fn fixed(&self, rel: &str, text: &str, found: &[Hit]) -> Result<Option<Fixed>> {
+    fn fixed(
+        &self,
+        (shown, rel): (&str, &str),
+        text: &str,
+        found: &[Hit],
+    ) -> Result<Option<Fixed>> {
         if wanted_fixes(text, found).is_empty() {
             return Ok(None);
         }
         let lang = Lang::detect(rel);
         let check = |text: &str| self.built_in(rel, text, lang);
         let built_in = found.iter().filter(|(rule, ..)| !rule.starts_with(CUSTOM));
-        let mut fixed = settled(rel, text.to_owned(), built_in.cloned().collect(), check)?;
+        let mut fixed = settled(shown, text.to_owned(), built_in.cloned().collect(), check)?;
         let mut is_changed = false;
         for custom in self.custom_rules(rel) {
             let found: Vec<_> = self.custom_findings(custom, &fixed.text).collect();
@@ -1555,7 +1562,7 @@ impl FilePlan<'_> {
         }
         if is_changed {
             let found = check(&fixed.text);
-            let again = settled(rel, fixed.text, found, check)?;
+            let again = settled(shown, fixed.text, found, check)?;
             fixed = Fixed {
                 fixes: fixed.fixes + again.fixes,
                 ..again
@@ -1578,7 +1585,7 @@ struct Fixed {
 }
 
 fn settled(
-    rel: &str,
+    shown: &str,
     mut text: String,
     mut found: Vec<Hit>,
     check: impl Fn(&str) -> Vec<Hit>,
@@ -1598,7 +1605,7 @@ fn settled(
     }
     Err(FixFailure::new(
         "check",
-        format!("{rel} still changes after {MOST_PASSES} passes and was left as it was"),
+        format!("{shown} still changes after {MOST_PASSES} passes and was left as it was"),
     )
     .into())
 }
@@ -1749,7 +1756,11 @@ impl FilePlan<'_> {
     }
 }
 
-pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Result<Option<(String, String)>> {
+pub(crate) fn preview_fix(
+    path: &Path,
+    (shown, rel): (&str, &str),
+    plan: &Plan,
+) -> Result<Option<(String, String)>> {
     if skip_by_name(rel) {
         return Ok(None);
     }
@@ -1761,7 +1772,7 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Result<Option<
         return Ok(None);
     }
     let found = plan.analyze(rel, &text);
-    let fixed = plan.fixed(rel, &text, &found)?;
+    let fixed = plan.fixed((shown, rel), &text, &found)?;
     Ok(fixed.map(|fixed| (text, fixed.text)))
 }
 

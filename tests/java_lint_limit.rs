@@ -31,6 +31,14 @@ case "$*" in *PmdCli*)
     code=1
     echo 'Exception in thread "main" java.lang.NoClassDefFoundError: a/B' >&2 ;;
   esac
+  case "$*" in *Strict.java*) touch "$LOG.strict" ;; esac
+  if [ -e "$LOG.strict" ]; then
+    for file in "$@"; do
+      case "$file" in *.java)
+        bad="$bad${bad:+,}{\"filename\": \"$file\", \"message\": \"IllegalStateException: a rule broke\"}" ;;
+      esac
+    done
+  fi
   echo "{\"files\": [], \"processingErrors\": [$bad]}"; exit "$code" ;;
 esac
 case "$*" in *Broken.java*) touch "$LOG.broken" ;; esac
@@ -312,6 +320,32 @@ fn a_file_that_ends_pmd_is_not_called_clean() {
         failed.starts_with("pmd could not lint Worker.java: java ran into"),
         "{value}"
     );
+}
+
+#[test]
+fn a_rule_that_fails_on_every_file_does_not_hide_which_file_ends_pmd() {
+    let (value, _) = lint_with(
+        "[lint.java]\nengine = \"pmd\"\n",
+        &[
+            ("A.java", "class A {}\n"),
+            ("Strict.java", "class Strict {}\n"),
+            ("Worker.java", "class Worker {}\n"),
+        ],
+    );
+    let failed: Vec<&str> = value["failed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|failed| failed["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(failed.len(), 3, "{value}");
+    for (message, start) in failed.iter().zip([
+        "pmd could not lint A.java: IllegalStateException",
+        "pmd could not lint Strict.java: IllegalStateException",
+        "pmd could not lint Worker.java: java ran into java.lang.NoClassDefFoundError",
+    ]) {
+        assert!(message.starts_with(start), "{value}");
+    }
 }
 
 #[test]
