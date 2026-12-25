@@ -19,6 +19,7 @@ use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -28,6 +29,7 @@ use self::config::FailOn;
 use self::merge::Effective;
 use self::pack::Category;
 use self::report::{BaseReport, Finding, Gate, PackRef, Report, Summary};
+use crate::config::Home;
 use crate::diagnostic::Severity;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -382,16 +384,54 @@ fn effective(
     merge::merge(packs, |loaded| pack::applies(loaded, &project), &user)
 }
 
+struct Excluded<'a> {
+    root: &'a Path,
+    tree: &'a crate::config::Tree,
+}
+
+impl Excluded<'_> {
+    fn holds(&self, path: &Path) -> Result<bool> {
+        let home = self.tree.home(path.parent().unwrap_or(self.root))?;
+        Ok(home.excludes(path))
+    }
+
+    fn drop_from(&self, root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+        let mut kept = Vec::with_capacity(files.len());
+        for file in std::mem::take(files) {
+            let (seen, home) = self.home_of(root, &file)?;
+            if !home.excludes(&seen) {
+                kept.push(file);
+            }
+        }
+        *files = kept;
+        Ok(())
+    }
+
+    fn home_of(&self, root: &Path, file: &Path) -> Result<(PathBuf, Arc<Home>)> {
+        let seen = file
+            .strip_prefix(root)
+            .map_or_else(|_| file.to_path_buf(), |rel| self.root.join(rel));
+        let home = self.tree.home(seen.parent().unwrap_or(self.root))?;
+        Ok((seen, home))
+    }
+}
+
 fn evaluate(
     root: &Path,
     paths: &[PathBuf],
     effective: &Effective,
-    project_config: &crate::config::Config,
+    excluded: &Excluded<'_>,
 ) -> Result<Evaluated> {
-    let mut files =
-        engines::Files::collect(root, paths, engines::ignored(effective, project_config))?;
-    files.turn_off(root, project_config)?;
-    let collected = engines::run(root, paths, &files, effective);
+    let project = excluded.tree.home(excluded.root)?;
+    let ignored = engines::ignored(effective, &project.config);
+    let mut files = engines::Files::collect(root, paths, ignored, excluded)?;
+    files.turn_off(root, excluded)?;
+    let mut collected = engines::run(root, paths, &files, effective);
+    collected.diagnostics.retain(|found| {
+        !excluded
+            .holds(&excluded.root.join(&found.path))
+            .unwrap_or(false)
+    });
     let all = findings(root, collected.diagnostics, effective);
     let size = kloc(&files.all);
     let counted: Vec<score::Counted<'_>> = all
@@ -417,6 +457,7 @@ struct Scope<'a> {
     paths: &'a [PathBuf],
     effective: &'a Effective,
     config: &'a crate::config::Config,
+    excluded: &'a Excluded<'a>,
 }
 
 fn ran(engines: &[engines::EngineRun]) -> BTreeSet<&'static str> {
@@ -441,7 +482,7 @@ fn against_base(
                 .join(path.strip_prefix(scope.root).unwrap_or(path))
         })
         .collect();
-    let base = evaluate(&tree.root, &paths, scope.effective, scope.config)?;
+    let base = evaluate(&tree.root, &paths, scope.effective, scope.excluded)?;
     let fixed = base::compare(&mut head.all, &base.all);
     let comparable = ran(&head.engines) == ran(&base.engines);
     let note = (!comparable).then(|| {
@@ -582,13 +623,18 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         args.locked,
     )?;
     let effective = effective(&root, &packs, &project_config);
+    let excluded = Excluded {
+        root: &root,
+        tree: &crate::config::Tree::new(&root, args.config.as_deref())?,
+    };
     let scope = Scope {
         root: &root,
         paths: &paths,
         effective: &effective,
         config: &project_config,
+        excluded: &excluded,
     };
-    let mut head = evaluate(&root, &paths, &effective, &project_config)?;
+    let mut head = evaluate(&root, &paths, &effective, &excluded)?;
     let mut notes = Vec::new();
     let compared = match base_commit(args, &root, &mut notes)? {
         Some(commit) => match against_base(&scope, &commit, &mut head) {

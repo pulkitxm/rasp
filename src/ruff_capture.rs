@@ -7,10 +7,81 @@ use anyhow::Result;
 use crate::python::{Invocation, PythonFiles, Session};
 
 pub(crate) const CHILD: &str = "RASP_RUFF_CHILD";
+
+pub(crate) fn merge(runs: Vec<Captured>, format: Option<&str>) -> Option<Captured> {
+    if runs.len() < 2 {
+        return runs.into_iter().next();
+    }
+    let texts: Vec<&str> = runs.iter().map(|run| run.stdout.as_str()).collect();
+    let summaries: Vec<String> = runs
+        .iter()
+        .map(|run| String::from_utf8_lossy(&run.summary).into_owned())
+        .collect();
+    let summaries: Vec<&str> = summaries.iter().map(String::as_str).collect();
+    let tally = runs.iter().filter_map(|run| run.tally).reduce(Tally::plus);
+    Some(Captured {
+        code: runs.iter().map(|run| run.code).max().unwrap_or_default(),
+        stdout: format
+            .and_then(|format| crate::ruff_reports::join(format, &texts))
+            .unwrap_or_else(|| with_one_summary(&texts)),
+        summary: with_one_summary(&summaries).into_bytes(),
+        tally,
+        failed: runs.iter().map(|run| run.failed).sum(),
+        duration: runs.iter().map(|run| run.duration).sum(),
+        terse: runs.iter().any(|run| run.terse),
+        repeatable: runs.iter().all(|run| run.repeatable),
+    })
+}
+
+fn with_one_summary(texts: &[&str]) -> String {
+    let mut joined = String::new();
+    let mut total: Option<Tally> = None;
+    let mut dry = false;
+    for line in texts.iter().flat_map(|text| text.split_inclusive('\n')) {
+        if let Some(tally) = summary(line.trim_end()) {
+            dry |= line.contains("would be reformatted") || line.contains("already formatted");
+            total = Some(total.map_or(tally, |total| total.plus(tally)));
+        } else {
+            joined.push_str(line);
+        }
+    }
+    if let Some(total) = total {
+        joined.push_str(&summary_line(total, dry));
+        joined.push('\n');
+    }
+    joined
+}
+
+fn summary_line(tally: Tally, dry: bool) -> String {
+    let (changed, unchanged) = if dry {
+        ("would be reformatted", "already formatted")
+    } else {
+        ("reformatted", "left unchanged")
+    };
+    let count = |files: usize, phrase: &str| {
+        let noun = if files == 1 { "file" } else { "files" };
+        format!("{files} {noun} {phrase}")
+    };
+    match (tally.changed, tally.unchanged) {
+        (0, kept) => count(kept, unchanged),
+        (fixed, 0) => count(fixed, changed),
+        (fixed, kept) => format!("{}, {}", count(fixed, changed), count(kept, unchanged)),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Tally {
     pub(crate) changed: usize,
     pub(crate) unchanged: usize,
+}
+
+impl Tally {
+    const fn plus(self, other: Self) -> Self {
+        Self {
+            changed: self.changed + other.changed,
+            unchanged: self.unchanged + other.unchanged,
+        }
+    }
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -173,7 +244,54 @@ fn summary(line: &str) -> Option<Tally> {
 
 #[cfg(test)]
 mod summary_tests {
-    use super::{Tally, summary};
+    use super::{Captured, Tally, merge, summary};
+
+    fn run(code: u8, stdout: &str) -> Captured {
+        Captured {
+            code,
+            stdout: stdout.to_owned(),
+            summary: Vec::new(),
+            tally: stdout.lines().rev().find_map(summary),
+            failed: 0,
+            duration: std::time::Duration::from_millis(5),
+            terse: false,
+            repeatable: true,
+        }
+    }
+
+    #[test]
+    fn merging_runs_keeps_their_lines_and_writes_one_summary() {
+        let merged = merge(vec![
+            run(
+                1,
+                "Would reformat: web/a.py\n1 file would be reformatted, 1 file already formatted\n",
+            ),
+            run(0, "2 files already formatted\n"),
+        ], None)
+        .unwrap();
+        assert_eq!(
+            merged.stdout,
+            "Would reformat: web/a.py\n1 file would be reformatted, 3 files already formatted\n"
+        );
+        assert_eq!(merged.code, 1);
+        assert_eq!(
+            merged.tally,
+            Some(Tally {
+                changed: 1,
+                unchanged: 3
+            })
+        );
+        assert_eq!(merged.duration, std::time::Duration::from_millis(10));
+        let written = merge(
+            vec![
+                run(0, "1 file reformatted\n"),
+                run(0, "1 file reformatted\n"),
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(written.stdout, "2 files reformatted\n");
+    }
 
     #[test]
     fn reads_every_summary_ruff_writes() {

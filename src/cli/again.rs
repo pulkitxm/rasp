@@ -42,7 +42,7 @@ pub(super) fn lint(raw: &[OsString], whole: bool) -> Result<ControlFlow<ExitCode
     let opened = open(raw.to_vec())?;
     let memory = memory_of(&opened, memory::Command::Lint, raw).filter(|_| whole);
     if let Some(answer) = memory.as_ref().and_then(Memory::recall) {
-        return repeat_lint(&opened.known(), answer).map(ControlFlow::Break);
+        return repeat_lint(&opened.known()?, answer).map(ControlFlow::Break);
     }
     set_up(opened, Gone::Lint, memory).map(ControlFlow::Continue)
 }
@@ -56,7 +56,7 @@ pub(super) fn format(
     let opened = open(rest)?;
     let memory = memory_of(&opened, memory::Command::Format, command);
     if let Some(answer) = memory.as_ref().and_then(Memory::recall) {
-        return repeat_format(opened.known(), flags, answer, started).map(ControlFlow::Break);
+        return repeat_format(opened.known()?, flags, answer, started).map(ControlFlow::Break);
     }
     set_up(opened, Gone::Format, memory).map(ControlFlow::Continue)
 }
@@ -96,7 +96,7 @@ pub(super) fn say(said: &[String]) -> Result<()> {
 
 fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
     let started = Instant::now();
-    if !setup.config.files.vendored {
+    if !setup.home.config.files.vendored {
         oxlint::skip_vendored();
     }
     let script = if answer.scripts {
@@ -115,8 +115,9 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
         checked: answer.checked,
         python: answer.python_files,
         scripts: answer.script_files,
+        nested: false,
     };
-    let reports = engine_reports(setup, &scan.external, python, script)?;
+    let reports = engine_reports(setup, &scan, python, script)?;
     show_lint(setup, started, &scan, Vec::new(), reports)
 }
 
@@ -173,7 +174,8 @@ fn repeat_format(
     };
     let prepared = Prepared {
         root: setup.root,
-        config: setup.config,
+        tree: setup.tree,
+        home: setup.home,
         paths: answer.paths,
         only: None,
         invocation: None,

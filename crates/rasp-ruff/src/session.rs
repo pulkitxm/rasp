@@ -122,6 +122,15 @@ impl Found<'_> {
         })
     }
 
+    pub fn lintable(&self) -> impl Iterator<Item = &Path> {
+        self.paths.iter().flatten().filter_map(|file| {
+            let settings = self.resolver.resolve(file.path());
+            let excluded = (settings.file_resolver.force_exclude || !file.is_root())
+                && match_exclusion(file.path(), file.file_name(), &settings.linter.exclude);
+            (!excluded).then_some(file.path())
+        })
+    }
+
     pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
         self.paths
             .retain(|file| file.as_ref().map_or(true, |file| keep(file.path())));

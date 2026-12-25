@@ -152,7 +152,6 @@ pub struct Hooks<'a> {
 }
 
 pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
-    set_up(&args)?;
     match args.command {
         Command::Check(command) => check_with(command, args.global_options, hooks),
         command => run_command(Args { command, ..args }),

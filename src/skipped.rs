@@ -23,7 +23,8 @@ static LEFT_OUT: Ledger = Mutex::new(BTreeMap::new());
 static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
 static UNSAVED: Ledger = Mutex::new(BTreeMap::new());
-static EXCLUDED: Mutex<BTreeMap<PathBuf, globset::GlobSet>> = Mutex::new(BTreeMap::new());
+static EXCLUDED: Mutex<BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>> =
+    Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -164,13 +165,13 @@ pub(crate) fn unread_so_far() -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn exclude(root: &Path, globs: globset::GlobSet) {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+pub(crate) fn exclude(folder: &Path, base: &Path, globs: globset::GlobSet) {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     drop(
         EXCLUDED
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(root, globs),
+            .insert(real(folder), (real(base), globs)),
     );
 }
 
@@ -198,11 +199,11 @@ fn is_excluded(path: &Path) -> bool {
     if configs.is_empty() {
         return false;
     }
-    let by_config = configs
-        .iter()
-        .filter(|(root, _)| path.starts_with(root))
-        .any(|(root, globs)| {
-            let rel = crate::engine::relative(root, path);
+    let by_config = path
+        .ancestors()
+        .find_map(|folder| configs.get(folder))
+        .is_some_and(|(base, globs)| {
+            let rel = crate::engine::relative(base, path);
             globs.is_match(&rel) || globs.is_match(format!("{rel}/any-file-of-this-folder"))
         });
     drop(configs);

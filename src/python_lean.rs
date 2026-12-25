@@ -17,10 +17,12 @@ pub(crate) enum Mode {
 #[derive(Debug)]
 pub(crate) struct Invocation {
     pub(crate) user_args: Vec<OsString>,
+    pub(crate) overrides: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
+    pub(crate) one_config: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -39,6 +41,12 @@ impl Blocks {
     pub(crate) fn key(&self, _: &Path) -> String {
         String::new()
     }
+
+    pub(crate) const fn files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    pub(crate) const fn extend(&mut self, _: Self) {}
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -69,6 +77,14 @@ pub(crate) struct Linted {
     pub(crate) code: u8,
     pub(crate) found: Option<crate::engine::Found>,
     pub(crate) reach: Option<Reach>,
+}
+
+impl Linted {
+    pub(crate) fn add(&mut self, more: Self) {
+        self.code = self.code.max(more.code);
+        self.found = self.found.take().or(more.found);
+        self.reach = self.reach.take().or(more.reach);
+    }
 }
 
 pub(crate) const fn repeatable_warnings() -> Option<Vec<String>> {
@@ -112,6 +128,10 @@ impl PythonFiles<'_> {
         Reach::default()
     }
 
+    pub(crate) const fn files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
     pub(crate) fn format(self, _: &mut (dyn std::io::Write + Send)) -> Result<Formatted> {
         Ok(Formatted::default())
     }
@@ -141,6 +161,26 @@ impl Unreadable {
     }
 }
 
+pub(crate) const fn settings(_: &Config) -> Vec<String> {
+    Vec::new()
+}
+
+pub(crate) const fn forces_excludes(_: &[OsString]) -> bool {
+    false
+}
+
+pub(crate) const fn may_list_ignored(_: &Path, _: &Config, _: &[OsString]) -> bool {
+    false
+}
+
+pub(crate) const fn sets_excludes(_: &Config) -> bool {
+    false
+}
+
+pub(crate) const fn cache_dir(_: &Config, _: &Path) -> Option<String> {
+    None
+}
+
 pub(crate) fn overrides(
     _: &Config,
     _: &Path,
@@ -158,6 +198,7 @@ pub(crate) fn parse(
 ) -> Result<Invocation, clap::Error> {
     Ok(Invocation {
         user_args: user_args.to_vec(),
+        overrides: Vec::new(),
         files: user_args
             .iter()
             .filter(|arg| !arg.to_string_lossy().starts_with('-'))
@@ -166,7 +207,16 @@ pub(crate) fn parse(
         stdin: false,
         range: None,
         standalone: false,
+        one_config: false,
     })
+}
+
+pub(crate) fn without_files(_: Mode, invocation: &Invocation) -> Vec<OsString> {
+    invocation.user_args.clone()
+}
+
+pub(crate) fn resolved(_: Mode, _: &Invocation) -> Result<Vec<PathBuf>> {
+    Ok(Vec::new())
 }
 
 pub(crate) fn run(_: Invocation) -> Result<u8> {
@@ -185,10 +235,12 @@ impl Invocation {
     pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
         Ok(Self {
             user_args: user_args.to_vec(),
+            overrides: self.overrides.clone(),
             files: self.files.clone(),
             stdin: self.stdin,
             range: self.range.clone(),
             standalone: self.standalone,
+            one_config: self.one_config,
         })
     }
 }

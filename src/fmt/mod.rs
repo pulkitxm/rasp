@@ -40,8 +40,8 @@ mod yaml_quotes;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -810,22 +810,23 @@ pub(crate) fn format_file(
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
         match crate::tools::missing::formatter(path, Some(text)) {
-            Some(Unavailable::Missing(missing)) if !is_off(resolver, missing.formatter) => {
+            Some(Unavailable::Missing(missing)) if !is_off(resolver, path, missing.formatter) => {
                 bail!("{missing}")
             }
-            Some(Unavailable::Owned(formatter, owner)) if !is_off(resolver, formatter) => {
+            Some(Unavailable::Owned(formatter, owner)) if !is_off(resolver, path, formatter) => {
                 return Err(owner.into());
             }
             Some(_) => return Ok(None),
             None => bail!("no formatter handles {rel}"),
         }
     };
-    if matches!(kind, Kind::External(tool) if is_off(resolver, tool)) {
+    if matches!(kind, Kind::External(tool) if is_off(resolver, path, tool)) {
         return Ok(None);
     }
     if let Kind::External(formatter) = kind {
-        let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        let printer = external_printer(formatter, path, resolver.external());
+        let home = resolver.home(path)?;
+        let settled = settle_external(root, formatter, path, rel, text, &home)?;
+        let printer = external_printer(formatter, path, &home.config.fmt);
         return settled_text(resolver, rel, text, settled, |formatted| {
             chosen_lines(path, text, formatted, range, &printer)
         })
@@ -917,19 +918,20 @@ fn settle_external(
     path: &Path,
     rel: &str,
     text: &str,
-    config: &crate::config::FmtConfig,
+    home: &Arc<crate::config::Home>,
 ) -> Result<Settled> {
-    let format = |text: &str| crate::tools::format(tool, path, text, config);
+    let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
     let first = match stable::first(text, format)? {
         Ok(first) => first,
         Err(settled) => return Ok(settled),
     };
-    let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);
-    match caches.lookup_text(tool, rel, text) {
+    let caches =
+        external_cache::Caches::open(root, vec![(tool, path.to_path_buf(), Arc::clone(home))]);
+    match caches.lookup_text(tool, path, rel, text) {
         external_cache::Cached::Known(settled) => Ok(settled),
         external_cache::Cached::Miss(pending) => {
             let settled = stable::resume(text, first, format)?;
-            caches.store(tool, pending, &settled);
+            caches.store(tool, path, pending, &settled);
             Ok(settled)
         }
     }
@@ -957,6 +959,14 @@ impl Report {
         self.failed.sort_by(|a, b| a.path.cmp(&b.path));
         self.sources.sort();
     }
+}
+
+pub(crate) fn select(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<PathBuf>> {
+    let groups = engine::select_groups(request)?;
+    if let [only] = groups.as_slice() {
+        resolver.share(Arc::clone(&only.home));
+    }
+    Ok(engine::flattened(groups))
 }
 
 pub(crate) fn run(
@@ -995,7 +1005,7 @@ pub(crate) fn run(
         let rel = engine::relative(request.root, &path);
         match Kind::detect(&rel) {
             Some(kind) if !engine::skip_by_name(&rel) => {
-                if matches!(kind, Kind::External(tool) if is_off(resolver, tool)) {
+                if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
                 } else if kind.native() {
                     files.push((path, rel, kind));
@@ -1022,7 +1032,7 @@ pub(crate) fn run(
         let handles: Vec<_> = batched
             .iter()
             .map(|(tool, batch)| {
-                scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver.external()))
+                scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver))
             })
             .collect();
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
@@ -1034,7 +1044,7 @@ pub(crate) fn run(
                         progress(count);
                     }
                     if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), view)
+                        return external_with(&caches, *formatter, path, rel, resolver, view)
                             .map(|outcome| (outcome, None));
                     }
                     if let Some(results) = &results {
@@ -1079,8 +1089,10 @@ fn is_text(path: &Path) -> bool {
     std::fs::read(path).ok().and_then(engine::decode).is_some()
 }
 
-fn is_off(resolver: &Resolver, formatter: crate::tools::Formatter) -> bool {
-    resolver.external().off.contains(&formatter)
+fn is_off(resolver: &Resolver, path: &Path, formatter: crate::tools::Formatter) -> bool {
+    resolver
+        .home(path)
+        .is_ok_and(|home| home.config.fmt.off.contains(&formatter))
 }
 
 fn by_config(rel: &str, reason: impl Into<String>) -> Skipped {
@@ -1108,7 +1120,7 @@ impl Unformattable {
     ) -> Result<Option<Skipped>, Failed> {
         let (message, missing) = match self {
             Self::Skipped(file) => return Ok(Some(file)),
-            Self::Owned(formatter, _) if is_off(resolver, formatter) => {
+            Self::Owned(formatter, _) if is_off(resolver, path, formatter) => {
                 return Ok(Some(by_config(&rel, OFF)));
             }
             Self::Owned(_, LeftAlone(reason)) => return Ok(Some(Skipped::new(&rel, reason))),
@@ -1118,7 +1130,7 @@ impl Unformattable {
                     "is kept from this formatter by the project",
                 )));
             }
-            Self::Missing(missing) if is_off(resolver, missing.formatter) => {
+            Self::Missing(missing) if is_off(resolver, path, missing.formatter) => {
                 return Ok(Some(by_config(&rel, OFF)));
             }
             Self::Missing(_) if !is_text(path) => {
@@ -1422,11 +1434,30 @@ fn external_caches(
     let external = files
         .iter()
         .filter_map(|(path, _, kind)| match kind {
-            Kind::External(tool) => Some((*tool, path.clone())),
+            Kind::External(tool) => Some((*tool, path.clone(), resolver.home(path).ok()?)),
             _ => None,
         })
         .collect();
-    external_cache::Caches::open(root, external, resolver.external())
+    external_cache::Caches::open(root, external)
+}
+
+fn external_with(
+    caches: &external_cache::Caches,
+    tool: crate::tools::Formatter,
+    path: &Path,
+    rel: &str,
+    resolver: &Resolver,
+    mode: &Mode,
+) -> Option<FileOutcome> {
+    match resolver.home(path) {
+        Ok(home) => external(caches, tool, path, rel, &home.config.fmt, mode),
+        Err(error) => Some(FileOutcome::Failed(Failed {
+            path: rel.to_owned(),
+            message: format!("{error:#}"),
+            missing: None,
+            unread: false,
+        })),
+    }
 }
 
 fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Caches) {
@@ -1497,7 +1528,7 @@ fn external(
     let settled = stable::settle(&text, &printer.format).or_else(LeftAlone::settled);
     Some(match settled {
         Ok(settled) => {
-            caches.store(tool, pending, &settled);
+            caches.store(tool, path, pending, &settled);
             finish(path, rel, &text, &settled, mode, &printer)
         }
         Err(error) => FileOutcome::external_error(rel, tool, &error),
@@ -1528,6 +1559,44 @@ fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>)
 }
 
 fn format_batch(
+    tool: crate::tools::Formatter,
+    files: &[(PathBuf, String, Kind)],
+    mode: &Mode,
+    caches: &external_cache::Caches,
+    resolver: &Resolver,
+) -> Outcomes {
+    let mut outcomes = Vec::new();
+    let mut homes: Vec<(Arc<crate::config::Home>, Files)> = Vec::new();
+    for file in files {
+        match resolver.home(&file.0) {
+            Ok(home) => match homes.iter_mut().find(|(seen, _)| Arc::ptr_eq(seen, &home)) {
+                Some((_, batch)) => batch.push(file.clone()),
+                None => homes.push((home, vec![file.clone()])),
+            },
+            Err(error) => outcomes.push((
+                FileOutcome::Failed(Failed {
+                    path: file.1.clone(),
+                    message: format!("{error:#}"),
+                    missing: None,
+                    unread: false,
+                }),
+                None,
+            )),
+        }
+    }
+    for (home, batch) in &homes {
+        outcomes.extend(format_home_batch(
+            tool,
+            batch,
+            mode,
+            caches,
+            &home.config.fmt,
+        ));
+    }
+    outcomes
+}
+
+fn format_home_batch(
     tool: crate::tools::Formatter,
     files: &[(PathBuf, String, Kind)],
     mode: &Mode,
@@ -1576,7 +1645,7 @@ fn format_batch(
                     .or_else(|error| LeftAlone::settled(error).map(Some));
                 match settled {
                     Ok(Some(settled)) => {
-                        caches.store(tool, file.pending, &settled);
+                        caches.store(tool, file.path, file.pending, &settled);
                         let text = file.passes.original();
                         Looked::Known(finish(
                             file.path,
