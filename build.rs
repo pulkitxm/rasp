@@ -208,7 +208,14 @@ fn write_licenses(target: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn drop_unused_frameworks() {
+    if std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "apple") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-dead_strip_dylibs");
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
+    drop_unused_frameworks();
     println!("cargo:rerun-if-changed={SOURCE}");
     println!("cargo:rerun-if-changed=src/spell/hash.rs");
     let text = std::fs::read_to_string(SOURCE)?;
