@@ -79,7 +79,7 @@ pub(super) struct Findings {
     failures: BTreeMap<Source, Vec<Failure>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Difference {
     before: Vec<Diagnostic>,
     after: Vec<Diagnostic>,
@@ -93,7 +93,7 @@ impl Difference {
     }
 
     pub(super) fn changes_nothing(&self) -> bool {
-        self.failures.is_empty() && self.changes() == Changes::default()
+        self.failures.is_empty() && self.clone().changes() == Changes::default()
     }
 }
 
