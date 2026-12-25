@@ -2,6 +2,7 @@ pub(crate) mod hooks;
 pub(crate) use self::hooks::PUSH_CHECK;
 pub(crate) mod import;
 mod push;
+mod record;
 mod settings;
 
 use std::fs::{File, TryLockError};
@@ -34,6 +35,12 @@ pub(crate) struct CiArgs {
         help = "Check what a push would send: the ci pipeline for what changed since the remote has it, and the release pipeline for a tag. Reads the refs git gives a pre-push hook, or compares with the upstream branch"
     )]
     push: bool,
+    #[arg(
+        long,
+        conflicts_with_all = ["jobs", "affected"],
+        help = "When the whole pipeline passes on a clean commit, record that on GitHub as a commit status, so hosted CI can skip the work; needs a token"
+    )]
+    record: bool,
     #[command(flatten)]
     selection: SelectionOptions,
     #[command(flatten)]
@@ -51,6 +58,12 @@ enum CiCommand {
         about = "Read the CI a project already has (GitHub Actions, GitLab CI, Makefile, justfile, Taskfile, package.json scripts) into rasp.toml tasks and a ci pipeline"
     )]
     Import(import::ImportArgs),
+    #[command(
+        about = "Exit 0 when someone recorded a passing `rasp ci` for exactly the files checked out here, so hosted CI can skip the work"
+    )]
+    Verify(record::VerifyArgs),
+    #[command(hide = true)]
+    Post(record::PostArgs),
 }
 
 pub(crate) fn repository_of(url: &str) -> Option<(String, String)> {
@@ -73,13 +86,16 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
     args.options.outside_git_hook = true;
     match &args.command {
         Some(CiCommand::Import(args)) => import::run(args),
+        Some(CiCommand::Verify(args)) => record::verify(args),
+        Some(CiCommand::Post(args)) => record::send(args),
         None => {
             let (loaded, _turn) = in_turn(&args)?;
             if args.push {
                 return before_push(&loaded, &mut args);
             }
             hint(&loaded)?;
-            local(&loaded, DEFAULT_PIPELINE, &args)
+            let records = record::is_wanted(&loaded, args.record);
+            local(&loaded, DEFAULT_PIPELINE, &args, records)
         }
     }
 }
@@ -108,8 +124,11 @@ pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
 
 fn before_push(loaded: &Loaded, args: &mut CiArgs) -> Result<ExitCode> {
     for wanted in push::wanted(loaded)? {
-        args.selection.affected = wanted.base;
-        let code = local(loaded, wanted.target, args)?;
+        let records = wanted.target == DEFAULT_PIPELINE
+            && record::is_wanted(loaded, args.record)
+            && record::can_record(loaded, args.selection.config.as_deref())?;
+        args.selection.affected = wanted.base.filter(|_| !records);
+        let code = local(loaded, wanted.target, args, records)?;
         if code != ExitCode::SUCCESS {
             if std::env::var_os("RASP_HOOK").is_some() {
                 writeln!(
@@ -166,7 +185,7 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
     Ok(names)
 }
 
-fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
+fn local(loaded: &Loaded, target: &str, args: &CiArgs, records: bool) -> Result<ExitCode> {
     let only = chosen(loaded, &args.jobs)?;
     let graph = pipeline::build(
         loaded,
@@ -191,7 +210,20 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
     } else {
         Detail::Failures
     };
+    let config = args.selection.config.as_deref();
+    let pipeline = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE);
+    let is_of_it = target == DEFAULT_PIPELINE && only.iter().all(|name| pipeline.contains(name));
+    let is_whole = is_of_it && only.is_empty() && args.selection.affected.is_none();
+    let before = (is_of_it && (records || record::has_any(&loaded.root)))
+        .then(|| record::Snapshot::take(loaded, config));
     let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
+    match before {
+        Some(Ok(before)) if !done.passed() => record::take_back(&before, loaded, records)?,
+        Some(before) if records && is_whole && done.passed() => {
+            record::keep(before, loaded, config, args.push)?;
+        }
+        _ => {}
+    }
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())

@@ -17,6 +17,7 @@ use super::graph::Node;
 use crate::diagnostic::Diagnostic;
 use crate::output::hex;
 
+pub(crate) const RECORDED: &str = "ci-recorded";
 pub(crate) const DIR: &str = ".rasp/cache";
 
 pub(crate) const LOCK: &str = "ci.lock";
@@ -391,10 +392,12 @@ impl Cache {
             .as_ref()
             .is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
         let mut removed = false;
+        let has_marks = self.dir.join(RECORDED).is_dir();
         for entry in entries {
             let path = entry?.path();
             if path.file_name().is_some_and(|name| {
                 name == "results"
+                    || has_marks && (name == RECORDED || name == ".gitignore")
                     || name == crate::cache::CARGO_TARGET
                     || is_busy && (name == LOCK || name == ".gitignore")
             }) {

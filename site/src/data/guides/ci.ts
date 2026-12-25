@@ -35,6 +35,10 @@ const guide: CommandGuide = {
               text: "Check what a push sends: read git's refs from stdin, or compare with the upstream branch, and limit the run to what changed since then. A pushed tag runs the `release` pipeline when there is one, and the whole `ci` pipeline otherwise. The pre-push hook runs this.",
             },
             {
+              flag: "--record",
+              text: "After a pass of the whole pipeline on a clean commit, write a commit status on GitHub that hosted CI can trust. It needs a token in `RASP_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN`. `record = true` under `[ci]` does the same on every run. [Read this first](/docs/local-ci/#record).",
+            },
+            {
               flag: "--verbose",
               text: "Print the output of every task, not only of those that fail.",
             },
@@ -79,6 +83,21 @@ const guide: CommandGuide = {
               text: "Read only these: `github`, `gitlab`, `make`, `just`, `task` or `npm`.",
               default:
                 "GitHub Actions and GitLab CI, or the first task runner file when there is no hosted CI",
+            },
+          ],
+        },
+        { h3: "rasp ci verify" },
+        "Exits 0 when someone recorded a pass for exactly the files checked out here, with the same pipeline and rasp version, and 1 otherwise. The rasp action runs it when `trust-local` is set.",
+        {
+          options: [
+            {
+              flag: "--trusted <LOGIN,...>",
+              text: "Count only results these GitHub users recorded.",
+              default: "every person who may write to the repository",
+            },
+            {
+              flag: "--same-os",
+              text: "Count only results from the operating system and processor this runs on.",
             },
           ],
         },
@@ -127,6 +146,10 @@ const guide: CommandGuide = {
             {
               command: "rasp ci --affected origin/main",
               text: "Narrow tasks with `workspaces` and the built-in steps to what the branch touches. Imported tasks run whole until you give them `workspaces`.",
+            },
+            {
+              command: "rasp ci --record",
+              text: "Let hosted CI skip the pipeline for this commit when it passes here.",
             },
           ],
         },

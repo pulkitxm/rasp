@@ -65,6 +65,7 @@ fn does(command: &str, verb: &str) -> bool {
         "--no-fail-fast",
         "--parallel",
         "--push",
+        "--record",
         "--staged",
         "--verbose",
         "-j",

@@ -31,6 +31,14 @@ on:
         description: Restore and save the task cache, rasp's per-file results and ruff's cache between runs
         type: boolean
         default: true
+      trust-local:
+        description: Skip the pipeline when `rasp ci --record` recorded a pass for exactly these files; true, same-os or false
+        type: string
+        default: "false"
+      trusted-users:
+        description: With trust-local, accept only results from these GitHub users, separated by commas
+        type: string
+        default: ""
       app-client-id:
         description: Client id of a GitHub App that writes the check run with every finding
         type: string
@@ -59,5 +67,7 @@ jobs:
           args: ${{ inputs.args }}
           working-directory: ${{ inputs.working-directory }}
           cache: ${{ inputs.cache }}
+          trust-local: ${{ inputs.trust-local }}
+          trusted-users: ${{ inputs.trusted-users }}
           app-client-id: ${{ inputs.app-client-id }}
           app-private-key: ${{ secrets.app-private-key }}

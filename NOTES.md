@@ -75,3 +75,16 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - The section is found by its two comments. Undo compares the words between them, so a formatter may rewrap it, and an edited section is kept and named.
 - The bytes around the section stay as they are, with line endings, BOM and a missing final newline.
 - The `ci` tool of the MCP server starts `rasp ci` as a child process, in a process group of its own, so a cancelled call stops every task it started. It takes no lock: a run can take minutes, and the agent must be able to format meanwhile. A pass over files that changed during the run is not cached.
+
+## Trusting a local result (`rasp ci --record`, `rasp ci verify`)
+
+- Off by default on both sides. Recording needs `--record` or `record = true` under `[ci]`, and hosted CI skips nothing unless the workflow sets `trust-local`.
+- The trust trade-off: GitHub knows who wrote the status, not what ran. Whoever may write to the repository can write a passing status without running anything. So it is for repositories where those people are trusted already, it speaks for one machine only, and it should not be the only gate before a release. `trusted-users` narrows it.
+- It is a commit status and not a check run: only a GitHub App can write check runs, and a status needs one permission (commit statuses, write).
+- The status holds the git tree, a hash of `rasp.toml`, the rasp version and the system. All of them must match, so a merge commit that brings in other files is checked as usual. The tree already covers every file, the hash covers a config given with `--config`.
+- Only a whole pass of the `ci` pipeline on a clean commit is recorded. `--job` and `--affected` never record. A later failure of the same files turns every earlier success into a failure, on this commit and on others with the same tree (before and after a merge), with or without `--record`: `.rasp/cache/ci-recorded` holds a folder for each tree with one mark for each commit. The mark stays until GitHub confirms, so a failure without a token is made good by the next one with it, and `rasp cache clean` keeps the marks. With recording on and a token, a failure asks GitHub about its own commit even without a mark. Known limit: when `.rasp` was deleted, nothing knows of other commits with the same tree, and without recording on not even of this one. The process that posts after a push reads the same mark and posts nothing once a later run failed.
+- With `record = true` and a token the pre-push hook runs the whole pipeline instead of the changed part. The commit is not on GitHub before the push is over, so a separate process posts it afterwards and gives up after two minutes; `.rasp/cache/ci-record.log` says how that went.
+- While verifying, a failure recorded for the same files and pipeline on any of the commits it looks at outweighs a pass on another one.
+- Known limit: a client that goes away without cancelling leaves the `ci` tool running to its end.
+- Known limit: on Windows the process that posts after a push may keep the output of the hook open until it is done, at most two minutes, when the hook is set to `parallel = true`.
+- Whatever goes wrong while verifying (no token, an API error, an unknown author, a bot) means that hosted CI runs the work.

@@ -302,7 +302,7 @@ fn hooks_of_a_project_in_a_subfolder_run_its_pipeline() {
 
 #[test]
 fn a_change_outside_the_packages_runs_every_package() {
-    let config = "[tasks.test]\nrun = \"echo ran >> ../../ran.log\"\nworkspaces = [\"packages/*\"]\n\n[pipelines.ci]\ntasks = [\"test\"]\n";
+    let config = "[ci]\nrecord = true\n\n[tasks.test]\nrun = \"echo ran >> ../../ran.log\"\nworkspaces = [\"packages/*\"]\n\n[pipelines.ci]\ntasks = [\"test\"]\n";
     let dir = shop(config);
     let root = dir.path().join("shop");
     write(
@@ -322,7 +322,8 @@ fn a_change_outside_the_packages_runs_every_package() {
     commit(&root, "start");
     drop(rasp(&root, &["hooks", "install", "--local-ci"]));
     commit(&root, "hooks");
-    drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
+    let out = git(&root, &["push", "-q", "-u", "origin", "main"]);
+    assert!(out.contains("not recorded: set RASP_GITHUB_TOKEN"), "{out}");
     let mut before = runs(&root);
     assert_eq!(before, 2, "both packages");
     for (path, more) in [

@@ -332,6 +332,75 @@ allow = ["grove", "cargo frobnicate", "./tools/report"]`}</code></pre>
     virtual environment first.
   </p>
 
+  <h2 id="record">Let hosted CI skip what passed here</h2>
+  <p>
+    After a pass, rasp can write a commit status that says so. The rasp action
+    then skips the pipeline when that status is for exactly the files it checked
+    out, and says so in the job summary. Both sides are off until you turn them
+    on.
+  </p>
+  <p>
+    On your machine, turn it on, install the hooks and export a token that may
+    write commit statuses:
+  </p>
+  <pre data-title="rasp.toml"><code>{`[ci]
+record = true`}</code></pre>
+  <pre><code>{`rasp hooks install --local-ci
+export GITHUB_TOKEN=...`}</code></pre>
+  <p>
+    The pre-push hook then runs the whole pipeline instead of what changed, and
+    writes the status as soon as GitHub has the commit;{" "}
+    <code>.rasp/cache/ci-record.log</code> says how that went. By hand,{" "}
+    <code>rasp ci --record</code> does the same for a commit you already pushed.
+    That helps only workflows that start later, such as a second run.
+  </p>
+  <p>In the workflow:</p>
+  <pre data-title=".github/workflows/rasp.yml"><code>{trustStep}</code></pre>
+  <p>
+    <strong>Decide whether you trust it first.</strong> GitHub can tell who
+    wrote the status, not whether the tests ran. Everyone who may write to the
+    repository can record a pass without running anything, and a pass is only as
+    good as the machine it comes from: its system, its tool versions, its
+    leftover files. Use this where you trust those people anyway, list them in{" "}
+    <code>trusted-users</code>, and keep a full hosted run for releases and for
+    pull requests from outside.
+  </p>
+  <ul>
+    <li>
+      rasp records only a pass of the whole <code>ci</code> pipeline on a commit
+      without other changes in the work tree, never one of <code>--job</code> or{" "}
+      <code>--affected</code>. When <code>rasp ci</code> later fails on the same
+      files in the same folder, for the whole pipeline or one job, it takes the
+      pass back, also without the flag. It needs the token for that, and says so
+      when it cannot. What it recorded is kept in <code>.rasp</code>, so it
+      forgets when you delete that folder.
+    </li>
+    <li>
+      The files (the git tree), the pipeline and the rasp version must match.{" "}
+      <code>trust-local: same-os</code> also wants the same system and
+      processor. A merge commit with other files is run as usual.
+    </li>
+    <li>
+      Set <code>RASP_GITHUB_TOKEN</code>, <code>GITHUB_TOKEN</code> or{" "}
+      <code>GH_TOKEN</code>. Without a token nothing is recorded, and the
+      pre-push hook runs only what changed.
+    </li>
+    <li>
+      When the status cannot be read, anything in it does not fit, or{" "}
+      <code>args</code> names another <code>--config</code>, the action runs the
+      pipeline.
+    </li>
+  </ul>
+  <p>
+    The job itself still starts, checks out and installs rasp. What you save is
+    the time of the pipeline. To skip steps of your own job, run the action with{" "}
+    <code>run: false</code> and test its output <code>passed-locally</code>, or
+    call <code>rasp ci verify</code>, which exits 0 when there is a matching
+    pass. It takes <code>--trusted mira,jonas</code>, <code>--same-os</code> and{" "}
+    <code>--config</code>. A skipped pipeline writes no <code>--report</code>{" "}
+    file, so a step that uploads one needs the same test.
+  </p>
+
   <h2>Limits</h2>
   <ul>
     <li>

@@ -34,6 +34,14 @@ inputs:
     description: Run the pipeline; set to false to only install rasp
     required: false
     default: "true"
+  trust-local:
+    description: Skip the pipeline when `rasp ci --record` recorded a pass for exactly the files checked out here; true accepts any system, same-os only results from this one. Off by default, because such a result is only as trustworthy as the machine it came from
+    required: false
+    default: "false"
+  trusted-users:
+    description: With trust-local, accept only results from these GitHub users, separated by commas or line breaks; empty accepts every person who may write to the repository
+    required: false
+    default: ""
   binary:
     description: Use this rasp binary instead of downloading a release
     required: false
@@ -78,6 +86,9 @@ outputs:
   path:
     description: Path to the installed rasp binary
     value: ${{ steps.install.outputs.path }}
+  passed-locally:
+    description: true when trust-local found a passing local result, so the pipeline was skipped; use it with `run` set to false to skip the steps of your own job
+    value: ${{ steps.local.outputs.passed || 'false' }}
 
 runs:
   using: composite
@@ -158,9 +169,37 @@ runs:
         echo "path=$bin/$exe" >> "$GITHUB_OUTPUT"
         echo "installed rasp $version"
 
+    - name: Look for a local CI result
+      id: local
+      if: inputs.trust-local == 'true' || inputs.trust-local == 'same-os'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        RASP_ARGS: ${{ inputs.args }}
+        RASP_PIPELINE: ${{ inputs.pipeline }}
+        RASP_RUNS: ${{ inputs.run }}
+        RASP_TRUST: ${{ inputs.trust-local }}
+        RASP_TRUSTED: ${{ inputs.trusted-users }}
+        RASP_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+        passed=false
+        args=()
+        if [ "$RASP_TRUST" != true ]; then args+=(--same-os); fi
+        trusted=${RASP_TRUSTED//$'\n'/,}
+        if [ -n "$trusted" ]; then args+=("--trusted=${trusted// /}"); fi
+        if [ "$RASP_RUNS" != false ] && [ "$RASP_PIPELINE" != ci ]; then
+          echo "local results are for the ci pipeline, this runs $RASP_PIPELINE"
+        elif [[ "$RASP_ARGS" == *--config* ]]; then
+          echo "local results are for the usual rasp.toml, args names another config"
+        elif rasp ci verify ${args[@]+"${args[@]}"}; then
+          passed=true
+        fi
+        echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
     - name: Locate the rasp cache
       id: cache-dir
-      if: inputs.cache == 'true' && inputs.run == 'true'
+      if: inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -211,7 +250,7 @@ runs:
 
     - name: Restore the rasp cache
       id: cache-restore
-      if: inputs.cache == 'true' && inputs.run == 'true'
+      if: inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -234,7 +273,7 @@ runs:
 
     - name: Create a GitHub App token for rasp run
       id: run-token
-      if: inputs.run == 'true' && inputs.app-client-id != '' && inputs.app-private-key != ''
+      if: inputs.run == 'true' && steps.local.outputs.passed != 'true' && inputs.app-client-id != '' && inputs.app-private-key != ''
       continue-on-error: true
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
@@ -243,7 +282,7 @@ runs:
         permission-checks: write
 
     - name: rasp run ${{ inputs.pipeline }}
-      if: inputs.run == 'true'
+      if: inputs.run == 'true' && steps.local.outputs.passed != 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -256,7 +295,7 @@ runs:
         rasp run "$RASP_PIPELINE" ${extra[@]+"${extra[@]}"}
 
     - name: Prepare the rasp cache for saving
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}
+      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}
       shell: bash
       env:
         RASP_TASKS: ${{ steps.cache-dir.outputs.tasks }}
@@ -291,7 +330,7 @@ runs:
         key: ${{ steps.tools-list.outputs.key }}
 
     - name: Save the rasp cache
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}
+      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
