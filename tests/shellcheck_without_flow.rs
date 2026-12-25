@@ -72,7 +72,7 @@ fn a_script_whose_data_flow_is_too_large_is_linted_without_it() {
             ],
             "run {run}"
         );
-        assert_eq!(output.status.code(), Some(1), "run {run}");
+        assert_eq!(output.status.code(), Some(2), "run {run}");
     }
 }
 
@@ -207,7 +207,7 @@ exec "{}" "$@"
             .env_remove("GITHUB_ACTIONS")
             .output()
             .unwrap();
-        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.status.code(), Some(2));
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         let texts = |list: &str, keys: [&str; 2]| -> Vec<String> {
             let items = report[list].as_array().unwrap().iter();
