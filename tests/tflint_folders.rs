@@ -48,7 +48,11 @@ fn lint(root: &Path, project: &Path) -> (serde_json::Value, Vec<String>) {
     let log = std::fs::read_to_string(root.join("calls.log")).unwrap();
     let mut calls: Vec<String> = log.lines().map(ToOwned::to_owned).collect();
     calls.sort_unstable();
-    (serde_json::from_slice(&output.stdout).unwrap(), calls)
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let is_complete = report["summary"]["complete"] == true;
+    let expected = if is_complete { 0 } else { 2 };
+    assert_eq!(output.status.code(), Some(expected), "{report}");
+    (report, calls)
 }
 
 fn seen_by_the_plugin(report: &serde_json::Value) -> Vec<&str> {

@@ -977,8 +977,9 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
         }
         drop(prepared.insert(share, ready));
     }
-    managed::prefetch(work.iter().flat_map(|((linter, _), home, files, _)| {
-        linter_tools(*linter, root, &home.config, files, lintable)
+    managed::prefetch(work.iter().flat_map(|(share, home, files, _)| {
+        let rules = java_rules.get(share);
+        linter_tools(share.0, root, &home.config, files, lintable, rules)
     }));
     let engines: Vec<_> = work
         .iter()
@@ -1316,11 +1317,10 @@ fn run_linter(
         Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => return php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee | Linter::Actionlint => Ok(Vec::new()),
+        Linter::Lychee | Linter::Actionlint | Linter::Java => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => return java::lint(root, files, &config.lint.java, None),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
     }?;
@@ -1333,6 +1333,7 @@ fn linter_tools(
     config: &Config,
     files: &[PathBuf],
     lintable: &Lintable<'_>,
+    java_rules: Option<&checkstyle_config::Prepared>,
 ) -> Vec<&'static managed::Tool> {
     match linter {
         Linter::Shellcheck
@@ -1354,7 +1355,8 @@ fn linter_tools(
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
-        Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
+        Linter::Java if kotlin::available() => java_rules
+            .map(|rules| java::linter_tool(&config.lint.java, rules))
             .into_iter()
             .collect(),
         _ => Vec::new(),

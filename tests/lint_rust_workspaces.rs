@@ -134,4 +134,5 @@ fn a_workspace_that_cargo_cannot_read_is_named_and_the_others_are_linted() {
     assert!(failed.contains("two"), "{report}");
     assert!(failed.contains("no lock"), "{report}");
     assert_eq!(report["summary"]["complete"], false, "{report}");
+    assert_eq!(output.status.code(), Some(2), "{report}");
 }

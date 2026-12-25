@@ -1,6 +1,6 @@
 # Notes on linting speed
 
-- One walk of the tree serves every part of `rasp lint`. The survey in `src/survey.rs` does it. An earlier version of this work had its own walk, and only its tests are kept: `tests/lint_locked_folder.rs` holds that a folder that cannot be opened is named and hides no finding of another folder.
+- One walk of the tree serves every part of `rasp lint`. The survey in `src/survey.rs` does it. An earlier version of this work had its own walk, and only its tests are kept: `tests/lint_locked_folder.rs` holds that a folder that cannot be opened is named and hides no finding of another folder. The survey left the files of such a folder out without a word, and now the folder is named and the run is incomplete.
 - The JSON that rasp reads back from oxlint is written by rasp's own renderer, because the one in `oxc_diagnostics` counts lines from the start of the file for every finding. `tests/lint_json_positions.rs` compares both.
 - Three oxlint rules build their default patterns on first use. Before, every start built them, also when no rule needed them.
 - `seize` is a direct dependency only to register its memory barrier while the process has one thread. Later the kernel has to wait for every thread, which costs milliseconds.

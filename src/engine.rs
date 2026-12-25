@@ -16,7 +16,7 @@ use globset::GlobSet;
 use rayon::prelude::*;
 use regex::Regex;
 
-use crate::cache::{self, Computed, FileState, ResultCache};
+use crate::cache::{self, FileState, ResultCache};
 use crate::config::{self, Config, Group, Home, RuleSetting, Tree};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 pub(crate) use crate::jvm_package::is_jvm_package;
@@ -1366,11 +1366,11 @@ fn cached_check(
             let bytes = bytes?;
             let utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
             let binary = !utf16 && is_binary(&bytes);
-            Some(Computed::keep(
+            Some(
                 decode(bytes)
                     .map(|text| file.check(rel, &text))
                     .ok_or(binary),
-            ))
+            )
         });
         match read {
             Some(Ok(found)) => found,

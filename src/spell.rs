@@ -32,7 +32,6 @@ mod checker {
     use anyhow::Result;
     use rayon::prelude::*;
 
-    use crate::cache::Computed;
     use crate::config::Group;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, IgnoreRules, Outcome, Request};
@@ -448,10 +447,10 @@ mod checker {
                                 || (lost(path, &unread), None),
                                 |bytes| readable(bytes, &rel, &resolved),
                             );
-                            Some(Computed::keep((
+                            Some((
                                 left.map(str::to_owned),
                                 diagnose(path, &rel, level, &resolved, source),
-                            )))
+                            ))
                         })
                         .unwrap_or_default();
                     if let Some(reason) = left {

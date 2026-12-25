@@ -1333,12 +1333,11 @@ fn reads_java(ruleset: &str) -> bool {
         && all("language=", &["\"java\""])
 }
 
-pub(super) fn linter_tool(root: &Path, options: &JavaLint) -> Option<&'static Tool> {
-    let rules = rules(root, options).ok()?;
-    Some(match options.engine {
+pub(super) fn linter_tool(options: &JavaLint, rules: &Prepared) -> &'static Tool {
+    match options.engine {
         Engine::Checkstyle => &CHECKSTYLE,
-        Engine::Pmd => pmd_tool(&rules),
-    })
+        Engine::Pmd => pmd_tool(rules),
+    }
 }
 
 pub(super) fn pmd_tool(rules: &Prepared) -> &'static Tool {
