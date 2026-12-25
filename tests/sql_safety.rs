@@ -321,8 +321,7 @@ fn a_size_limit_that_is_no_number_is_an_error_of_its_folder() {
         let shown = shown(&output);
         assert!(shown.contains(message), "{shown}");
         assert!(shown.contains("bad/a.sql"), "{shown}");
-        let walked = args == ["lint", "."];
-        assert_eq!(output.status.code() == Some(2), !walked, "{output:?}");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
     }
     assert_eq!(read(dir.path(), "bad/a.sql"), messy);
     assert_eq!(read(dir.path(), "good/a.sql"), "SELECT a FROM t;\n");
@@ -1368,12 +1367,7 @@ fn a_wrong_value_of_an_option_is_an_error_and_no_crash() {
             let key = setting.split(' ').next().unwrap();
             let name = section.rsplit(':').next().unwrap();
             let expected = format!("the config of sqruff sets {key} in {name} to ");
-            let code = output.status.code();
-            assert_eq!(
-                code,
-                Some(if args[0] == "fmt" { 2 } else { 1 }),
-                "{setting}"
-            );
+            assert_eq!(output.status.code(), Some(2), "{setting} {args:?}");
             assert!(
                 shown(&output).contains(&expected),
                 "{expected}: {}",

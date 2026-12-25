@@ -15,6 +15,7 @@ fn fmt_with_notes(name: &str, text: &str) -> (String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "--no-cache", name])
         .current_dir(project.path())
+        .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
     assert!(

@@ -10,6 +10,7 @@ use super::lint_cache::Linted;
 use super::{FileFailure, Found};
 use crate::child::Limits;
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -97,7 +98,6 @@ const fn lost(path: String, reason: String) -> FileFailure {
         tool: NAME,
         path,
         reason,
-        stopped: false,
     }
 }
 
@@ -133,6 +133,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         .partition(|file| {
             in_hidden_dir(file) && (is_downloaded(file) || !has_config(folder_of(file)))
         });
+    let hidden_files: Vec<Skipped> = hidden
+        .iter()
+        .map(|file| Skipped::new(file, "in a folder that tflint skips"))
+        .collect();
     for file in hidden {
         note(format!(
             "{file} is not linted: tflint skips folders whose name starts with a dot"
@@ -156,12 +160,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let folders: Vec<String> = folders.into_iter().collect();
     let runs = super::run_bounded(folders, cores, |folder| project.folder(&folder));
-    let mut linted = Linted::default();
+    let mut linted = Linted {
+        skipped: hidden_files,
+        ..Linted::default()
+    };
     let mut plugins: BTreeMap<String, Plugins> = BTreeMap::new();
     for run in runs {
         let run = run.map_err(|_| anyhow!("the Terraform linter panicked"))?;
         linted.found.extend(run.linted.found);
-        linted.lost.extend(run.linted.lost);
+        linted.failed.extend(run.linted.failed);
+        linted.skipped.extend(run.linted.skipped);
+        linted.unlinted.extend(run.linted.unlinted);
         for plugin in run.plugins {
             let known = plugins.entry(plugin.config).or_default();
             _ = known.names.insert(plugin.name);
@@ -178,7 +187,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     }
     let mut named = HashSet::new();
     linted
-        .lost
+        .failed
         .retain(|failure| named.insert((failure.path.clone(), failure.reason.clone())));
     let mut seen = HashSet::new();
     linted.found.retain(|finding| {
@@ -219,13 +228,19 @@ impl Project<'_> {
                 "{} is not linted, because its folder has no `.tf` files",
                 self.name_of(folder)
             ));
+            run.linted.skipped = self
+                .files_in(folder)
+                .iter()
+                .map(|file| Skipped::new(file, "in a folder without `.tf` files"))
+                .collect();
             return run;
         }
         let shared =
             self.for_all || folder.is_empty() || own_config(&self.root.join(folder)).is_none();
         if let Some(failure) = self.unread.as_ref().filter(|_| shared) {
             run.broken = true;
-            run.linted.lost.push(failure.clone());
+            run.linted.unlinted = self.files_in(folder);
+            run.linted.failed.push(failure.clone());
             return run;
         }
         let config = self.config.as_ref().filter(|_| shared);
@@ -238,7 +253,8 @@ impl Project<'_> {
             Ok(Err(error)) => {
                 run.broken = true;
                 let name = shown(&self.config_name).to_owned();
-                run.linted.lost.push(lost(name, error.to_string()));
+                run.linted.unlinted = self.files_in(folder);
+                run.linted.failed.push(lost(name, error.to_string()));
                 return run;
             }
             Err(over) => {
@@ -248,7 +264,8 @@ impl Project<'_> {
                     over.path
                 };
                 run.broken = true;
-                run.linted.lost.push(lost(path, over.reason));
+                run.linted.unlinted = self.files_in(folder);
+                run.linted.failed.push(lost(path, over.reason));
                 return run;
             }
         };
@@ -271,7 +288,8 @@ impl Project<'_> {
                 ));
                 continue;
             }
-            run.linted.lost.push(lost(
+            run.linted.unlinted.extend(self.files_in(&unchecked.dir));
+            run.linted.failed.push(lost(
                 self.name_of(&unchecked.dir),
                 format!(
                     "it needs {}, which has an error in line {}: {}",
@@ -291,6 +309,14 @@ impl Project<'_> {
                     .flatten()
                     .any(|entry| is_code(&entry.file_name().to_string_lossy()))
             })
+    }
+
+    fn files_in(&self, folder: &str) -> Vec<String> {
+        self.selected
+            .iter()
+            .filter(|file| folder_of(file) == folder)
+            .cloned()
+            .collect()
     }
 
     fn name_of(&self, folder: &str) -> String {
@@ -348,7 +374,13 @@ impl Project<'_> {
             return Ok(());
         }
         let Some(binary) = TFLINT.find() else {
-            linted.lost.push(lost(
+            linted.unlinted.extend(
+                enabled
+                    .folders
+                    .iter()
+                    .flat_map(|folder| self.files_in(folder)),
+            );
+            linted.failed.push(lost(
                 config.to_owned(),
                 format!(
                     "the rules of its plugins {names} did not run, because rasp does not have them and tflint is not installed. Install tflint or set RASP_TFLINT, or accept this with `skip_plugins = true` under `[lint.terraform]` in rasp.toml"
@@ -373,7 +405,8 @@ impl Project<'_> {
                     let reason = format!(
                         "the rules of the plugins {names} in {config} did not run: {error}"
                     );
-                    linted.lost.push(lost(self.name_of(folder), reason));
+                    linted.unlinted.extend(self.files_in(folder));
+                    linted.failed.push(lost(self.name_of(folder), reason));
                 }
             }
         }

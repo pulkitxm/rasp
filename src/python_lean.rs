@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -25,11 +26,6 @@ pub(crate) struct Invocation {
     pub(crate) one_config: bool,
 }
 
-pub(crate) struct Formattable {
-    pub(crate) files: Vec<PathBuf>,
-    pub(crate) too_deep: Vec<PathBuf>,
-}
-
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Blocks;
 
@@ -39,8 +35,8 @@ impl Blocks {
         _: &Path,
         _: &str,
         _: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
-    ) -> Option<String> {
-        None
+    ) -> Result<Option<String>> {
+        Ok(None)
     }
 
     pub(crate) fn key(&self, _: &Path) -> String {
@@ -54,39 +50,92 @@ impl Blocks {
     pub(crate) const fn extend(&mut self, _: Self) {}
 }
 
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct BlockKeys;
+
+impl Blocks {
+    pub(crate) const fn known(_: BlockKeys, _: &[OsString], _: &[String]) -> Self {
+        Self
+    }
+
+    pub(crate) const fn keys(&self) -> BlockKeys {
+        BlockKeys
+    }
+}
+
 #[derive(Debug, Default)]
-pub(crate) struct Discovered {
-    pub(crate) blocks: Blocks,
-    pub(crate) others: Option<Others>,
+pub(crate) struct Reach {
+    pub(crate) ignores_like_git: bool,
+    pub(crate) enters_git: bool,
+    pub(crate) files: Vec<PathBuf>,
+    pub(crate) modules: BTreeSet<PathBuf>,
+    pub(crate) links: BTreeSet<PathBuf>,
+    pub(crate) sources: BTreeSet<PathBuf>,
 }
 
-#[derive(Debug)]
-pub(crate) struct Others;
-
-pub(crate) const fn discovered(_: &[OsString], _: &[String]) -> Result<Discovered> {
-    Ok(Discovered {
-        blocks: Blocks,
-        others: None,
-    })
+#[derive(Default)]
+pub(crate) struct Linted {
+    pub(crate) code: u8,
+    pub(crate) found: Option<crate::engine::Found>,
+    pub(crate) reach: Option<Reach>,
 }
 
-pub(crate) const fn without_markdown(
-    invocation: Invocation,
-    _: &[String],
-) -> Result<Invocation, clap::Error> {
-    Ok(invocation)
+impl Linted {
+    pub(crate) fn add(&mut self, more: Self) {
+        self.code = self.code.max(more.code);
+        self.found = self.found.take().or(more.found);
+        self.reach = self.reach.take().or(more.reach);
+    }
 }
 
-pub(crate) const fn formattable(
-    _: &Path,
-    _: &[OsString],
-    _: &[String],
-    _: Option<Others>,
-) -> Result<Formattable> {
-    Ok(Formattable {
-        files: Vec::new(),
-        too_deep: Vec::new(),
-    })
+pub(crate) const fn repeatable_warnings() -> Option<Vec<String>> {
+    None
+}
+
+pub(crate) const fn blocks(_: &[OsString], _: &[String]) -> Result<Blocks> {
+    Ok(Blocks)
+}
+
+pub(crate) struct Session;
+
+pub(crate) struct PythonFiles<'a>(std::marker::PhantomData<&'a Session>);
+
+#[derive(Default)]
+pub(crate) struct Formatted {
+    pub(crate) code: u8,
+    pub(crate) attempted: usize,
+    pub(crate) failed: usize,
+    pub(crate) too_deep: Vec<PathBuf>,
+    pub(crate) summary: Vec<u8>,
+    pub(crate) repeatable: bool,
+}
+
+impl Session {
+    pub(crate) fn start(_: Invocation) -> Result<Self> {
+        Ok(Self)
+    }
+
+    pub(crate) const fn find(&self) -> Result<PythonFiles<'_>> {
+        Ok(PythonFiles(std::marker::PhantomData))
+    }
+}
+
+impl PythonFiles<'_> {
+    pub(crate) const fn blocks(&self) -> Blocks {
+        Blocks
+    }
+
+    pub(crate) fn reach(&self) -> Reach {
+        Reach::default()
+    }
+
+    pub(crate) const fn files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    pub(crate) fn format(self, _: &mut (dyn std::io::Write + Send)) -> Result<Formatted> {
+        Ok(Formatted::default())
+    }
 }
 
 pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {
@@ -117,7 +166,7 @@ pub(crate) const fn settings(_: &Config) -> Vec<String> {
     Vec::new()
 }
 
-pub(crate) const fn forces_excludes(_: &Invocation) -> bool {
+pub(crate) const fn forces_excludes(_: &[OsString]) -> bool {
     false
 }
 
@@ -138,6 +187,7 @@ pub(crate) fn overrides(
     _: &Path,
     _: &[PathBuf],
     _: &[OsString],
+    _: &crate::survey::Surveys,
 ) -> Result<(Vec<String>, Vec<Unreadable>)> {
     Ok((Vec::new(), Vec::new()))
 }
@@ -191,6 +241,10 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
         bail!("this build of rasp has no Python, so it cannot read Python from stdin");
     }
     Ok(0)
+}
+
+pub(crate) fn lint(_: Invocation, _: &Path) -> Result<Linted> {
+    Ok(Linted::default())
 }
 
 pub(crate) fn run_here(_: Invocation) -> Result<u8> {

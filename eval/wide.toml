@@ -6426,3 +6426,30 @@ repo = "swiftlang/swift"
 class = "gate error"
 command = "lint"
 reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repos = [
+  "apache/spark",
+  "AppFlowy-IO/AppFlowy",
+  "calcom/cal.com",
+  "dbeaver/dbeaver",
+  "denoland/deno",
+  "duckdb/duckdb",
+  "ente/ente",
+  "github-linguist/linguist",
+  "gkd-kit/gkd",
+  "immich-app/immich",
+  "jeecgboot/JeecgBoot",
+  "matomo-org/matomo",
+  "netdata/netdata",
+  "playframework/playframework",
+  "snowplow/snowplow",
+  "spring-projects/spring-boot",
+  "spring-projects/spring-framework",
+  "syncthing/syncthing",
+  "twitter/the-algorithm",
+  "xkcoding/spring-boot-demo",
+]
+class = "error exit"
+command = "lint"
+reason = "These repos hold the SQL files listed above, which cannot be checked, so the run exits 2"
