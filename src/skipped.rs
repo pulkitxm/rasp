@@ -92,6 +92,8 @@ pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
 pub(crate) const TURNED_OFF: &str = "turned off in the config";
 pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
 
+pub(crate) const NAME: &str = "its name is not UTF-8";
+pub(crate) const LEADS_NOWHERE: &str = "it is a link that leads nowhere";
 pub(crate) const IGNORED: &str = "is listed in an ignore file";
 pub(crate) const IGNORED_BY_RUSTFMT: &str = "is left out by `ignore` in the rustfmt config";
 pub(crate) const LEFT_OUT_BY_SWIFTLINT: &str = "left out by .swiftlint.yml";

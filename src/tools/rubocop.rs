@@ -663,22 +663,20 @@ impl Report {
 }
 
 fn broken_cops(root: &Path, dir: &Path, output: &Output) -> Vec<FileFailure> {
-    let errors = String::from_utf8_lossy(&output.stderr);
+    let errors = crate::cli::without_colors(&String::from_utf8_lossy(&output.stderr));
     let mut broken: Vec<FileFailure> = Vec::new();
     for line in errors.lines() {
         let Some(rest) = line.strip_prefix("An error occurred while ") else {
             continue;
         };
-        let place = rest.trim_end_matches('.').rsplit_once(" inspecting ");
-        let file = place.map_or("", |(_, place)| {
-            let is_position = |c: char| c == ':' || c.is_ascii_digit();
-            place.trim_end_matches(is_position)
-        });
-        let path = if file.is_empty() {
-            ".".to_owned()
-        } else {
-            crate::engine::relative(root, &dir.join(file))
-        };
+        let place = rest.split_once(" cop was inspecting ");
+        let path = place.map_or_else(
+            || ".".to_owned(),
+            |(_, place)| {
+                let file = without_position(without_position(place.trim_end_matches('.')));
+                crate::engine::relative(root, &dir.join(file))
+            },
+        );
         let reason = format!("RuboCop says that an error occurred while {rest}");
         if !broken.iter().any(|known| known.reason == reason) {
             broken.push(FileFailure {
@@ -689,6 +687,28 @@ fn broken_cops(root: &Path, dir: &Path, output: &Output) -> Vec<FileFailure> {
         }
     }
     broken
+}
+
+fn without_position(place: &str) -> &str {
+    place
+        .rsplit_once(':')
+        .filter(|(_, number)| number.bytes().all(|byte| byte.is_ascii_digit()))
+        .map_or(place, |(file, _)| file)
+}
+
+fn endless(root: &Path, dir: &Path, output: &Output) -> BTreeMap<String, String> {
+    let said = [&output.stderr[..], &output.stdout[..]].concat();
+    let said = crate::cli::without_colors(&String::from_utf8_lossy(&said));
+    said.lines()
+        .filter_map(|line| line.strip_prefix("Infinite loop detected in "))
+        .filter_map(|rest| rest.split_once(" and caused by "))
+        .map(|(file, cops)| {
+            (
+                crate::engine::relative(root, &dir.join(file)),
+                format!("the corrections undo each other: {cops}"),
+            )
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -862,18 +882,22 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
         })
         .collect();
     let output = run_correction(&args, None, folder, limits)?;
+    let endless = endless(root, folder, &output);
     let mut corrections = Vec::new();
     for report in std::fs::read_dir(&reports)? {
         let report = report?.path();
         if report.extension().is_none() {
             match corrected(&report, &mut texts) {
-                Ok(correction) => match other_encoding(&correction.before) {
-                    Some(encoding) => fixed.fail(not_fixed(
-                        crate::engine::relative(root, &correction.path),
-                        &format!("it is written in {encoding} and RuboCop would save it as UTF-8"),
-                    )),
-                    None => corrections.push(correction),
-                },
+                Ok(correction) => {
+                    let path = crate::engine::relative(root, &correction.path);
+                    let encoding = other_encoding(&correction.before).map(|encoding| {
+                        format!("it is written in {encoding} and RuboCop would save it as UTF-8")
+                    });
+                    match encoding.or_else(|| endless.get(&path).cloned()) {
+                        Some(reason) => fixed.fail(not_fixed(path, &reason, BTreeSet::new())),
+                        None => corrections.push(correction),
+                    }
+                }
                 Err(error) => fixed.fail(error),
             }
         }

@@ -272,12 +272,34 @@ impl std::error::Error for FixFailure {}
 struct NotFixed {
     path: String,
     reason: String,
+    rules: BTreeSet<String>,
 }
 
-fn not_fixed(path: String, reason: &impl std::fmt::Display) -> anyhow::Error {
+impl NotFixed {
+    fn is_shown(&self, shown: &[Diagnostic], fixable: &HashSet<(String, String)>) -> bool {
+        shown.iter().any(|item| {
+            let rule = item.rule.clone();
+            item.path == self.path
+                && if self.rules.is_empty() {
+                    fixable.contains(&(self.path.clone(), rule))
+                } else {
+                    self.rules.contains(&rule)
+                }
+        })
+    }
+}
+
+fn not_fixed(
+    path: String,
+    reason: &impl std::fmt::Display,
+    rules: BTreeSet<String>,
+) -> anyhow::Error {
+    let reason = format!("{reason:#}");
+    let reason = reason.trim_start_matches("left unchanged, because ");
     anyhow::Error::new(NotFixed {
         path,
-        reason: format!("{reason:#}"),
+        reason: reason.to_owned(),
+        rules,
     })
 }
 
@@ -1734,6 +1756,30 @@ fn run_fixers(
     (fixed, notes)
 }
 
+fn fixable_of(failures: &[EngineFailure], found: &[Found]) -> HashSet<(String, String)> {
+    let left: HashSet<&str> = failures
+        .iter()
+        .filter_map(|(_, error)| error.downcast_ref::<NotFixed>())
+        .map(|left| left.path.as_str())
+        .collect();
+    found
+        .iter()
+        .filter(|item| item.has_fix && left.contains(item.path.as_str()))
+        .map(|item| (item.path.clone(), item.rule.clone()))
+        .collect()
+}
+
+fn keep_shown(
+    failures: &mut Vec<EngineFailure>,
+    shown: &[Diagnostic],
+    fixable: &HashSet<(String, String)>,
+) {
+    failures.retain(|(_, error)| {
+        let left = error.downcast_ref::<NotFixed>();
+        left.is_none_or(|left| left.is_shown(shown, fixable))
+    });
+}
+
 fn add_unfixed(unfixed: Vec<EngineFailure>, failures: &mut Vec<EngineFailure>) {
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
@@ -1935,7 +1981,9 @@ pub(crate) fn lint(
             .and_then(|(path, home)| levels.level(tool, &path, &home))
             .map_or(true, |level| level != Severity::Off)
     });
+    let fixable = fixable_of(&failures, &found);
     outcome.diagnostics = levels.diagnostics(found)?;
+    keep_shown(&mut failures, &outcome.diagnostics, &fixable);
     outcome.diagnostics.sort();
     skipped.extend(lintable.turned_off);
     skipped.sort();

@@ -1310,6 +1310,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         None => (None, raw),
     };
     refuse_names_like_options(&raw)?;
+    let raw = without_dead_links(raw)?;
     let setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
@@ -1474,15 +1475,12 @@ fn refuse_missing_names(
     let left_to_oxlint = nothing_given
         || setup.flag("--no-error-on-unmatched-pattern")
         || script.is_some_and(oxlint::Invocation::standalone);
-    for path in given
+    if let Some(path) = given
         .iter()
-        .filter(|path| missing(path) && !(left_to_oxlint && oxlint::is_lintable(path)))
+        .filter(|path| !left_to_oxlint || !oxlint::is_lintable(path))
+        .find(|path| missing(path))
     {
-        let full = setup.cwd.join(path);
-        if nothing_given || !full.is_symlink() {
-            bail!("no such path {}", path.display());
-        }
-        crate::skipped::report(&full, &"it is a link that leads nowhere");
+        bail!("no such path {}", path.display());
     }
     Ok(())
 }
@@ -1530,6 +1528,32 @@ fn names_and_options(rest: &[OsString]) -> (Vec<&OsString>, Vec<&str>) {
     (names, options)
 }
 
+fn without_dead_links(raw: Vec<OsString>) -> Result<Vec<OsString>> {
+    let cwd = crate::canonical::working_folder()?;
+    let (names, _) = names_and_options(&raw);
+    let leads_nowhere = |name: &&&OsString| {
+        let path = cwd.join(name);
+        path.is_symlink() && !path.exists()
+    };
+    let dead: Vec<&OsString> = names.iter().filter(leads_nowhere).copied().collect();
+    if dead.is_empty() || dead.len() == names.len() {
+        return Ok(raw);
+    }
+    let is_dead: Vec<bool> = raw
+        .iter()
+        .map(|arg| dead.iter().any(|name| std::ptr::eq(*name, arg)))
+        .collect();
+    for name in dead {
+        let path = engine::without_parents(&cwd.join(name));
+        crate::skipped::report(&path, &crate::skipped::LEADS_NOWHERE);
+    }
+    let kept = raw.into_iter().zip(is_dead);
+    Ok(kept
+        .filter(|(_, is_dead)| !is_dead)
+        .map(|(arg, _)| arg)
+        .collect())
+}
+
 fn refuse_names_like_options(rest: &[OsString]) -> Result<()> {
     let (_, options) = names_and_options(rest);
     let is_name = |option: &&str| {
@@ -1564,7 +1588,11 @@ impl Scan {
                 .iter()
                 .any(|failure| failure.tool == tool && failure.problem == engine::Problem::Failed)
         };
-        let mut left = found.skipped.len() + found.files_failed + unread;
+        let was_counted = |file: &&Skipped| {
+            file.reason != crate::skipped::NAME && file.reason != crate::skipped::LEADS_NOWHERE
+        };
+        let skipped = found.skipped.iter().filter(was_counted).count();
+        let mut left = skipped + found.files_failed + unread;
         if did_not_run("oxlint") {
             left += self.scripts;
         }
@@ -1675,9 +1703,6 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let walks = targets.iter().any(|target| target.is_dir());
     let survey = setup.survey(&targets);
     let named: HashSet<PathBuf> = targets.iter().cloned().collect();
-    let written = self::named(&setup.extras.rest, &setup.cwd);
-    let leads_nowhere = |path: &PathBuf| path.is_symlink() && !path.exists();
-    let mut unread = written.into_iter().filter(leads_nowhere).count();
     let found = survey
         .files_within_reach()
         .filter(|path| !tools::is_left_out(&named, path))
@@ -1709,8 +1734,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             continue;
         }
         if has_unusable_name {
-            crate::skipped::report(&path, &"its name is not UTF-8");
-            unread += 1;
+            crate::skipped::report(&path, &crate::skipped::NAME);
             continue;
         }
         let renamed =
@@ -1739,7 +1763,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked.len() + unread,
+        checked: checked.len(),
         python: python_files,
         scripts: script_files,
         nested,
@@ -2452,7 +2476,7 @@ fn has_flag(arg: &str, flag: char) -> bool {
     flags.contains(flag) && flags.chars().all(|flag| SHORT_FLAGS.contains(flag))
 }
 
-fn without_colors(text: &str) -> String {
+pub(crate) fn without_colors(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {

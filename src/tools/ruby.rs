@@ -1092,12 +1092,13 @@ pub(crate) fn would_correct(
 fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Corrected>> {
     let rel = crate::engine::relative(root, file);
     let path = Path::new(&rel);
-    let (text, is_utf8) = match String::from_utf8(std::fs::read(file)?) {
+    let bytes = std::fs::read(file)?;
+    let Ok(source) = Source::decode(&rel, bytes.clone()) else {
+        return Ok(None);
+    };
+    let (text, is_utf8) = match String::from_utf8(bytes) {
         Ok(text) => (text, true),
-        Err(error) => match Source::decode(&rel, error.into_bytes()) {
-            Ok(source) => (source.raw, false),
-            Err(_) => return Ok(None),
-        },
+        Err(_) => (source.raw, false),
     };
     _ = take_given_up();
     let outcome = match run(&rel, &text, config, corrections()) {
@@ -1112,17 +1113,23 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Correcte
     if outcome.make_executable {
         make_executable(file)?;
     }
+    let left_out = |reason: &str| {
+        let made = outcome.offenses.iter();
+        let made = made.filter(|offense| offense.status == Status::Corrected);
+        let rules = made.map(|offense| format!("rubocop/{}", offense.cop));
+        Err(not_fixed(rel.clone(), &reason, rules.collect()))
+    };
     let Some(output) = outcome.output.as_ref().filter(|output| **output != text) else {
         return Ok(None);
     };
     if !is_utf8 {
-        bail!("it is not UTF-8 text");
+        return left_out("it is not UTF-8 text");
     }
-    if output.trim().is_empty() {
-        bail!("the corrections would empty it");
+    if output.trim().is_empty() && !text.trim().is_empty() {
+        return left_out("the corrections would empty it");
     }
     if encoding::changes(&text, output) {
-        bail!("the corrections would change the encoding of its text");
+        return left_out("the corrections would change the encoding of its text");
     }
     let output = with_data(&text, output.clone());
     if output == text {
@@ -1291,8 +1298,10 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], settings: RubySettings) -> Fix
     }) {
         match result {
             Ok(made) => corrected.extend(made),
+            Err(error) if error.is::<super::NotFixed>() => fixed.fail(error),
             Err(error) => {
-                fixed.fail(not_fixed(crate::engine::relative(root, file), &error));
+                let path = crate::engine::relative(root, file);
+                fixed.fail(not_fixed(path, &error, BTreeSet::new()));
             }
         }
     }

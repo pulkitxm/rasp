@@ -898,13 +898,21 @@ fn a_name_that_leads_nowhere_does_not_fix_other_files() {
 #[test]
 fn a_link_that_leads_nowhere_is_named_and_fixes_no_other_file() {
     let text = "let abc = 1  \n";
+    let fixed = "let abc = 1\n";
     for (name, more, status, wanted) in [
         ("gone.py", &[][..], 2, text),
         ("gone.swift", &[], 2, text),
-        ("gone.py", &["a.swift"], 0, "let abc = 1\n"),
-        ("gone.py", &["a.swift", "a.py"], 2, "let abc = 1\n"),
-        ("gone.swift", &["a.swift"], 0, "let abc = 1\n"),
-        ("gone.swift", &["a.swift", "--strict"], 2, "let abc = 1\n"),
+        ("gone.py", &["a.swift"], 0, fixed),
+        ("gone.py", &["a.swift", "a.py"], 0, fixed),
+        ("gone.js", &["a.swift", "a.py"], 0, fixed),
+        ("gone.swift", &["./gone.swift", "a.swift"], 0, fixed),
+        ("gone.swift", &["a.swift", "--strict"], 2, fixed),
+        (
+            "gone.js",
+            &["a.swift", "--no-error-on-unmatched-pattern"],
+            0,
+            fixed,
+        ),
     ] {
         let dir = project(&[
             ("a.py", b"A = 1\n"),
@@ -916,8 +924,17 @@ fn a_link_that_leads_nowhere_is_named_and_fixes_no_other_file() {
         expect(dir.path(), &arguments, status, name);
         let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
         assert_eq!(read("a.swift"), wanted, "{arguments:?}");
-        if status != 2 {
-            expect(dir.path(), &arguments, status, "Linted 1 file");
+        if wanted != text {
+            let count = arguments
+                .iter()
+                .filter(|name| name.starts_with("a."))
+                .count();
+            expect(
+                dir.path(),
+                &arguments,
+                status,
+                &format!("Linted {count} file"),
+            );
         }
         assert_eq!(read("b.swift"), text, "{arguments:?}");
     }

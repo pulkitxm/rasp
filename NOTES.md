@@ -63,6 +63,9 @@ Choices made where the task left room.
   and changes no mode, and rasp writes nothing back. An edit made then is kept.
 - `rasp lint --fix` fails for a Ruby file whose fixes were left out, such as a file
   in Latin-1 with a finding that has a fix. It was a warning on main.
+  A finding that `rasp.toml` turns off does not count.
+- A Ruby file whose corrections undo each other in an installed RuboCop is left alone
+  and named, as with the built-in cops.
 - `rasp lint` with a broken link and other names checks the other names and names
   the link in a warning, so `--strict` fails. Alone, the link is no such path.
 - A script over 128 KB, one with more than 1,000 levels of brackets, one with a syntax error,

@@ -537,12 +537,18 @@ fn asking_rubocop_about_a_generated_file_keeps_an_edit_and_the_mode() {
 
 #[test]
 fn a_file_in_another_encoding_fails_only_when_a_fix_was_left_out() {
-    for (code, status) in [("puts '\u{e9}', 'a'\n", 0), ("puts  \"\u{e9}\"\n", 2)] {
+    let off = "[rules]\n\"rubocop/Layout/SpaceBeforeFirstArg\" = \"off\"\n\"rubocop/Layout/ExtraSpacing\" = \"off\"\n";
+    for (code, config, status) in [
+        ("puts '\u{e9}', 'a'\n", "", 0),
+        ("puts  '\u{e9}'\n", "", 2),
+        ("puts  '\u{e9}'\n", off, 0),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".git")).unwrap();
         let text = format!("# encoding: iso-8859-1\n# frozen_string_literal: true\n\n{code}");
         let latin: Vec<u8> = text.chars().map(|c| c as u8).collect();
         std::fs::write(dir.path().join("a.rb"), &latin).unwrap();
+        std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["lint", "--fix", "a.rb"])
             .current_dir(dir.path())
@@ -571,18 +577,80 @@ fn a_cop_that_breaks_in_rubocop_fails_the_run_and_names_the_file() {
     std::fs::create_dir_all(dir.path().join("lib")).unwrap();
     std::fs::write(dir.path().join("lib/a.rb"), "x = 1\nputs x\n").unwrap();
     std::fs::write(dir.path().join("lib/b.rb"), "B = 1\n").unwrap();
+    std::fs::write(dir.path().join("lib/run7"), "#!/usr/bin/env ruby\nputs 1\n").unwrap();
+    for has_color in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        if has_color {
+            _ = command.env("RUBOCOP_OPTS", "--color");
+        }
+        let output = command
+            .args(["lint", "lib"])
+            .current_dir(dir.path())
+            .env("RASP_RUBOCOP", &rubocop)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let shown =
+            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("could not lint lib/a.rb"), "{shown}");
+        assert!(shown.contains("could not lint lib/run7:"), "{shown}");
+        assert!(shown.contains("Style/Bad cop"), "{shown}");
+        assert!(!shown.contains("could not lint lib/b.rb"), "{shown}");
+        assert!(shown.contains("frozen string literal"), "{shown}");
+    }
+}
+
+#[test]
+fn a_blank_file_loses_its_spare_lines_and_an_unknown_encoding_is_left_alone() {
+    let unknown = "# encoding: latin1\n# frozen_string_literal: true\n\nputs \"a \u{e9}\"\n";
+    for (before, after, status) in [("\n\n", "\n", 0), (unknown, unknown, 1)] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::write(dir.path().join("a.rb"), before).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "a.rb"])
+            .current_dir(dir.path())
+            .env_remove("RASP_RUBOCOP")
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let said =
+            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(status), "{said}");
+        let left = std::fs::read_to_string(dir.path().join("a.rb")).unwrap();
+        assert_eq!(left, after, "{said}");
+    }
+}
+
+#[test]
+fn a_file_whose_corrections_undo_each_other_is_left_alone_and_named() {
+    let Some(rubocop) = rubocop() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let cop = "module RuboCop\n  module Cop\n    module Style\n      class Flip < Base\n        extend AutoCorrector\n        def on_int(node)\n          add_offense(node, message: 'Flip.') { |c| c.replace(node, (3 - node.value).to_s) }\n        end\n      end\n    end\n  end\nend\n";
+    std::fs::write(dir.path().join("cop.rb"), cop).unwrap();
+    let config = "require: ./cop.rb\nAllCops:\n  Exclude: [cop.rb]\nStyle/Flip:\n  Enabled: true\n";
+    std::fs::write(dir.path().join(".rubocop.yml"), config).unwrap();
+    std::fs::write(dir.path().join("a.rb"), "puts  1\n").unwrap();
+    std::fs::write(dir.path().join("b.rb"), "puts  'a'\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "lib"])
+        .args(["lint", "--fix", "."])
         .current_dir(dir.path())
         .env("RASP_RUBOCOP", &rubocop)
         .env("RASP_NO_CACHE", "1")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
-    let shown = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(2), "{shown}");
-    assert!(shown.contains("could not lint lib/a.rb"), "{shown}");
-    assert!(shown.contains("Style/Bad cop"), "{shown}");
-    assert!(!shown.contains("could not lint lib/b.rb"), "{shown}");
-    assert!(shown.contains("frozen string literal"), "{shown}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains("a.rb was not fixed: the corrections undo each other"),
+        "{said}"
+    );
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+    assert_eq!(read("a.rb"), "puts  1\n");
+    assert_eq!(read("b.rb"), "puts 'a'\n");
 }
