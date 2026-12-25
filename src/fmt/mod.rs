@@ -445,7 +445,8 @@ fn format_or_leave(
                 kept.set(Kept::Page);
                 text.to_owned()
             };
-            if matches!(group, Group::Html) && server_tags::has(text) {
+            if matches!(language, oxc::Language::Html(variant) if server_tags::has_in(variant, text))
+            {
                 return Ok(leave());
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
@@ -458,9 +459,12 @@ fn format_or_leave(
             }
             let format = |text: &str| oxc::format(options, language, text);
             match language {
-                oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
-                    template::format_html(&name, text, format)
-                        .map(|formatted| formatted.unwrap_or_else(leave))
+                oxc::Language::Html(variant @ (HtmlishVariant::Html | HtmlishVariant::Xhtml)) => {
+                    template::format_html(&name, text, format).map(|formatted| {
+                        formatted
+                            .filter(|formatted| !server_tags::is_cms_page(variant, formatted))
+                            .unwrap_or_else(leave)
+                    })
                 }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 oxc::Language::Yaml => erb::format_yaml(text, format),

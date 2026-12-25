@@ -1368,7 +1368,7 @@ Prettier prints the following, and rasp prints the source:
 
 ## HTML: pages of October CMS and Winter CMS stay as written
 
-A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`.
+A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`, or would get one where a long line breaks.
 
 With the source:
 
@@ -1500,6 +1500,7 @@ Prettier 3.10.3 removes a comma at the end of a value. rasp keeps it where the r
 
 - A custom property can hold the first part of a list, comma included. Without the comma, the values that `var()` joins are no longer a list.
 - In SCSS, `$list: a,` is a list of one item, and `append()` joins the next item with a comma only then.
+- In SCSS, `@each $item in $list, {` runs once, with the whole list as the item. Without the comma it runs once per item. `@if $flag, {` always holds, because a list with an item is never false, and `@while` and `@return` read the comma the same way.
 - In a CSS or Less property, the browser rejects a declaration such as `font-family: Inter,` as a whole. Without the comma it would start to apply.
 
 In an SCSS property, in an SCSS variable with two or more items and in a Less variable the comma changes nothing, so rasp removes it too.
@@ -2245,6 +2246,10 @@ rasp applies only the fixes on a tested list, so a fix of a new or rarely used r
 
 In CSS and Less, Prettier 3.10.3 prints a space after the sign of a percentage that follows another value: `background-position: left +50%` becomes `left + 50%`, which is not valid CSS. rasp keeps the source. In SCSS the sign is an addition, and rasp prints `$a + 50%` like Prettier.
 
+## CSS: a dot with a minus behind it stays in a number
+
+No CSS value holds `.-` before a digit outside a string, a `url()` or a comment. For `calc(1.-2px + 3px)`, Prettier 3.10.3 prints `calc(1-2px + 3px)`. rasp keeps the dot and does not break a list for it. Before a letter, as in `1.-x`, it removes the dot like Prettier. In SCSS it prints the value like Prettier, and in Less it reports a syntax error.
+
 ## Svelte: a comment after an expression is kept
 
 prettier-plugin-svelte 4.2.0 removes a comment that follows the last token of an expression. rasp keeps it. After a `//` comment it also keeps the line break, as the closing `}` would otherwise be part of the comment. A comment after the last attribute stays inside the tag, where Prettier can move it into the text of the page.
@@ -2920,6 +2925,123 @@ type Id =
   Brand<string>;
 ```
 
+## TypeScript: a comment before a long union goes behind the first `|` in one run
+
+```text
+type Status = // from the API
+  /* v2 */ (FirstVeryLongTypeName | SecondVeryLongTypeName | ThirdVeryLongTypeName);
+```
+
+Prettier 3.10.3 needs two runs. The first one removes the parentheses and keeps the comment before the `|`, and the second one moves it behind. The same happens without parentheses when the comment stands before the `=`. rasp prints the result of the second run at once:
+
+```ts
+type Status =
+  // from the API
+  | /* v2 */ FirstVeryLongTypeName
+  | SecondVeryLongTypeName
+  | ThirdVeryLongTypeName;
+```
+
+In `A // a` followed by `& // b` and a union in parentheses, Prettier prints `// b` at the start of the line in its first run and indents it in the second. rasp indents it at once.
+
+## TypeScript: a comment before a union inside a union of one member stays on the line before
+
+With the source:
+
+```text
+type Status = Known | (|
+  // from the API
+  (First | Second));
+```
+
+Prettier 3.10.3 prints the comment on a line of its own above `| (First | Second)`. rasp prints it behind `Known`. Without the second `|`, both print it on its own line.
+
+## TypeScript: a line comment between two objects of an intersection stays on its line
+
+```ts
+type Options = { name: string } &
+  // set by the server
+  { id: number };
+```
+
+The first run of Prettier 3.10.3 prints `} & // set by the server`, and the second one moves the comment behind the last `;`, away from the object it describes. rasp keeps it on its own line above that object.
+
+## TypeScript: a comment of several lines at the end of `(X | null)[]` stays in the parentheses
+
+```ts
+type Rows = (
+  | Row
+  | null /* missing
+  rows */
+)[];
+```
+
+This holds for a comment that starts on the line of the last member. Prettier 3.10.3 moves it behind the `)`. The `[]` then stands on a new line, and TypeScript ends the type before it: the second run of Prettier prints `type Rows = Row | null;` and `[];`. rasp keeps the comment inside and puts every member on its own line, also before `["a"]` and before the `?` of a tuple element.
+
+In two pairs of parentheses, as in `((Row | Cell) /* one`, `two */)[]`, both keep the comment inside, and Prettier leaves `Row | Cell` on one line.
+
+## TypeScript: comments on both sides of the last parenthesis of a union keep their order
+
+```text
+type Rows = (Row | (Cell | Head // the first
+/* the second */) /* the third */)[];
+```
+
+Prettier 3.10.3 prints `/* the third */` before `/* the second */`. rasp prints them in the order of the source.
+
+## TypeScript: a comment of several lines between a type and its `[` goes into the brackets
+
+```ts
+type Name = Row[/* the
+  key */ "name"];
+```
+
+For the same comment between `Row` and the `[`, inside parentheses, Prettier 3.10.3 puts the `[` behind the last line of the comment. TypeScript ends the type before it: the second run of Prettier prints `type Name = Row;` and `["name"];`. rasp moves the comment behind the `[`. Before `extends` and `is` it goes behind the keyword. When a `prettier-ignore` comment also stands before the `[`, the keyword or the `?` of a tuple element, rasp keeps the whole type as written, and before `extends` the whole conditional type with both branches.
+
+## TypeScript: several `//` comments behind `extends`, `is` or `[` stay in order
+
+```ts
+type Last<T> =
+  T extends // the first line
+  // the second line
+  (infer U)[]
+    ? U
+    : never;
+```
+
+Prettier 3.10.3 prints one comment, `// the second line // the first line`, and its second run moves that behind the type. rasp keeps both comments in their order. Behind `is` and `[` it also indents the type below them.
+
+## CSS, SCSS and Less: a comment before the first path of an @import breaks the line
+
+```scss
+@import /* the
+  base */
+  "base";
+```
+
+When the comment spans several lines, Prettier 3.10.3 prints the paths on the line where the comment ends. rasp starts a new line behind the comment. In a list with a `url()`, a media query or an interpolated path it also puts every path on its own line and indents the first one by one more step. It does the same after a `//` comment when a media query follows the first path.
+
+After a `//` comment Prettier keeps a media query on the line of its path and puts every path of a list on its own line. rasp starts a new line before the media query of a single path, and keeps `url(a.css), url(b.css)` on one line. A list of plain paths prints the same in both.
+
+## SCSS: a `//` comment in the `supports()` of an @import opens the parentheses only at the end
+
+```scss
+@import "base" supports(not // old browsers
+  (display: grid));
+```
+
+Prettier 3.10.3 puts the `)` of `supports()` on a line of its own when a `//` comment stands anywhere inside. Sass allows no space before that `)` behind `not (display: grid)`, `selector(a > b)` and `font-format(woff2)`, so the file no longer compiles. rasp opens the parentheses of a condition only when the comment stands right before the `)`.
+
+## TypeScript: a comment between the name of a class or interface and its type parameters goes behind the `<`
+
+```ts
+class Table</* the row */ Row> {}
+```
+
+For `class Table /* the row */ <Row> {}` Prettier 3.10.3 prints `class Table/* the row */ <Row> {}`. The same goes for an interface.
+
+After `interface Table // the row` with `<Row> extends Rows {}` on the next line, Prettier prints the comment behind the `>` and breaks the line there. rasp prints `interface Table<Row> extends Rows {} // the row`, or the comment as the first line of the body when the interface has members. A class prints as in Prettier.
+
 ## JavaScript: a comment in front of an argument list makes no type cast
 
 ```js
@@ -2933,77 +3055,6 @@ node = new Node(/** @type {Options} */ { value });
 ```
 
 rasp leaves the comment in front of the `(`, so formatting adds no cast of the first argument.
-
-## TypeScript: a comment of several lines inside two pairs of parentheses
-
-With the source:
-
-```text
-type A = ((B | C) /* one
- two */)[];
-```
-
-Prettier 3.10.3 prints `B | C` on one line. rasp breaks the union, one member to a line. Both keep the comment behind `C`.
-
-## TypeScript: a block comment on one line inside the parentheses of a later union member stays there
-
-With the source:
-
-```text
-type T = X | (// c
- /* d */ A | B);
-```
-
-Prettier 3.10.3 moves both comments in front of the parentheses:
-
-```text
-type T =
-  | X // c
-  /* d */
-  | (A | B);
-```
-
-rasp moves only the line comment, and leaves the other one next to its type:
-
-```text
-type T =
-  | X // c
-  | (/* d */ A | B);
-```
-
-## TypeScript: a lone comment that starts its line before a later union member stays behind the bar
-
-With the source:
-
-```text
-type T = X |
- /*
-  * d
-  */ A;
-```
-
-Prettier 3.10.3 prints the comment on lines of its own above the `|`:
-
-```text
-type T =
-  | X
-  /*
-   * d
-   */
-  | A;
-```
-
-rasp prints it behind the `|`, next to the member it stands in front of:
-
-```text
-type T =
-  | X
-  | /*
-     * d
-     */ A;
-```
-
-When a comment before it ends its line, rasp prints both above the `|`, as Prettier does.
 
 ## TypeScript: a comment inside a negative number type stays there
 
@@ -3132,6 +3183,52 @@ if (
 ```
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+
+## JavaScript and TypeScript: an ignored expression that starts with an object, a function or a class keeps its parentheses
+
+```js
+const ratio = () =>
+  // prettier-ignore
+  ({}  / total);
+```
+
+Prettier 3.10.3 leaves out the parentheses and prints `{}  / total` behind the arrow. The `{` then opens the body of the function, and the file no longer parses. rasp prints `({}  / total)`. The same holds for an expression that starts a statement, such as `(function () {}  ())` or `(let  [a] = 1)`, and for a called function behind `export default`.
+
+## TypeScript: a function type behind `extends` keeps the parentheses that TypeScript needs
+
+```ts
+type Handles<T> = T extends ((value: T extends string ? 1 : 2) => void)
+  ? true
+  : false;
+```
+
+Prettier 3.10.3 removes the parentheses around the function type. TypeScript then reports a syntax error, because it reads no conditional type in the parameters of a function there, also not in a function type that is the type of such a parameter, or the default or the constraint of a type parameter. The same holds for a function type that is the constraint of an `infer`.
+
+The same holds for a function that returns another one with a constraint at its end, such as `T extends (() => () => infer U extends string) ? U : never`. A conditional type at the end of the function, with such a constraint in its last branch, counts too. Without the parentheses the `?` no longer belongs to the outer type.
+
+## TypeScript: an ignored union of one member keeps its `|`
+
+```ts
+let size: Size<
+  | (
+    | "a"  // one
+    | "bb" // two
+  ) // prettier-ignore
+>;
+```
+
+rasp keeps the ignored type as it is, also in the next run. Prettier 3.10.3 removes the first `|` and the parentheses, so the text below an ignore comment changes. The same holds for an intersection of one member with its `&`.
+
+## TypeScript: a comment on its own line behind a type in a template literal type stays in its braces
+
+```ts
+type Key =
+  `${Name
+  // the name of the key
+  }-${Id}`;
+```
+
+Prettier 3.10.3 moves the comment into the braces of the next type, in front of `Id`. rasp keeps it behind `Name`.
 
 ## Python: stdin follows the config of a parent folder
 

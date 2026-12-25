@@ -1,0 +1,24 @@
+# Notes on the comments around unions and in SCSS at-rules
+
+Choices made while fixing what the fuzz run found:
+
+- Where Prettier 3.10.3 needs two runs to settle, rasp prints the result of the second run at once, unless that result loses the order of the comments or changes the type. Those cases are in DIVERGENCES.md.
+- The Formatters job runs on pull requests for the languages that these crates format, ten minutes each. The jobs for C, Python and SQL stay on the schedule.
+- The fuzz test fails when rasp cannot read the JavaScript or TypeScript that it would write. For CSS, Svelte and Astro this is no failure: their parsers accept some broken files once, and leaving such a file as it is is right.
+- Main holds rules for comments between a method name and its parameters. They are not part of this change.
+
+Known limits:
+
+- A comment of several lines on its own lines between a method name and `(` moves behind the method. The comment then stands above the next member. Prettier does the same for methods of objects and abstract methods, but not for other methods of a class.
+- In `T extends // a`, `U // b`, the second comment moves behind the `?`. Prettier joins both into one.
+- A comment between `new` and `()` of a constructor type in a union moves behind that member.
+- An optional tuple element such as `[(X /* two lines */)?]` is refused and stays as written, because the text of Prettier for it is not valid.
+- The same goes for a comment of several lines at the end of the parentheses around the return type of an arrow function, as in `(): (X | Y /* two lines */) => 1`, because no line break may stand before the `=>`.
+- Of 32,000 random types with many comments each, 27 print like Prettier before this change and no longer do. All of them have several comments around one parenthesis or bracket, or an ignore comment.
+- An ignore comment between `export default` and the decorators of a class is kept, but the class is formatted all the same. Main does this too.
+- An ignored `await using  as X`, with `using` as the name of a variable, is refused and stays as written.
+- An ignored `let  .a` in the head of a loop keeps its parentheses, although Prettier removes them. TypeScript cannot read the loop without them.
+- The search for the dialect of an SQL file and for `<template` in a JavaScript file still reads `/*/` as a whole comment. Neither rewrites the comment.
+- An ignore comment in front of the body of a label (`l: /* prettier-ignore */ foo( 1,2)`) or of the first item of a sequence in parentheses (`x = ((/* prettier-ignore */ a  +b), c)`) is kept, but the code behind it is formatted.
+- `for ((let).a;;)` without an ignore comment loses its parentheses, as in Prettier. JavaScript reads the result, TypeScript does not.
+- Some words that are names in TypeScript only by context, such as `l: (namespace as A)`, are refused and stay as written.

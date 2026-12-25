@@ -614,6 +614,23 @@ pub(super) fn leads_with_paren_block(value: &ComponentValue<'_>) -> bool {
     }
 }
 
+fn write_comma_after<'a>(
+    elements: &[ComponentValue<'a>],
+    comma_spans: Option<&[oxc_css_parser::pos::Span]>,
+    i: usize,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let comma_spans = comma_spans.unwrap_or_default();
+    let comma = comma_spans.get(i).map(|span| span.start);
+    let is_last = i + 1 == elements.len();
+    if !is_last || (i == 0 && comma.is_some()) {
+        value::write_group_comma(comma, f);
+    }
+    if is_last && let Some(last_comma) = comma_spans.last() {
+        value::flush_trailing_value_comments(last_comma.start, f);
+    }
+}
+
 /// Space- or comma-separated SCSS list in a nested position.
 pub(super) fn write_sass_list<'a>(
     list: &SassList<'a>,
@@ -621,7 +638,6 @@ pub(super) fn write_sass_list<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     if list.comma_spans.is_some() {
-        let keep_trailing_comma = is_single_item_list(list);
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             let source = f.context().source_text();
             let own_line: Vec<Span> = f
@@ -633,12 +649,9 @@ pub(super) fn write_sass_list<'a>(
                 .collect();
             let mut filler = f.fill();
             for (i, el) in list.elements.iter().enumerate() {
-                let is_last = i + 1 == list.elements.len();
                 let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     value::write_list_element(el, ctx, f);
-                    if !is_last || keep_trailing_comma {
-                        value::write_group_comma(list_comma_start(list, i), f);
-                    }
+                    write_comma_after(list.elements, list.comma_spans, i, f);
                 });
                 let prev_end =
                     i.checked_sub(1).and_then(|p| list.elements.get(p)).map(|prev| prev.span().end);
@@ -673,8 +686,6 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
         }
         expr => (std::slice::from_ref(expr), None),
     };
-    let expr_comma_start =
-        move |i: usize| expr_comma_spans.and_then(|s| s.get(i)).map(|sp| sp.start);
 
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         let mut filler = f.fill();
@@ -702,9 +713,7 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
                                 ValueContext::default(),
                                 f,
                             );
-                            if expr_elements.len() > 1 {
-                                value::write_group_comma(expr_comma_start(0), f);
-                            }
+                            write_comma_after(expr_elements, expr_comma_spans, 0, f);
                         });
                         inner.entry(&soft_line_break_or_space(), &binding);
                         if span.end == in_span.start {
@@ -724,12 +733,9 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
             filler.entry(&soft_line_break_or_space(), &content);
         }
         for (i, el) in expr_elements.iter().enumerate().skip(1) {
-            let is_last = i + 1 == expr_elements.len();
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 value::write_list_element(el, ValueContext::default(), f);
-                if !is_last {
-                    value::write_group_comma(expr_comma_start(i), f);
-                }
+                write_comma_after(expr_elements, expr_comma_spans, i, f);
             });
             filler.entry(&soft_line_break_or_space(), &content);
         }

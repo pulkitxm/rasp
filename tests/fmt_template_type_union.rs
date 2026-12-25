@@ -85,3 +85,31 @@ fn unions_inside_template_literal_types_print_like_prettier() {
         );
     }
 }
+
+#[test]
+fn two_types_in_one_pair_of_braces_are_a_syntax_error() {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for (source, position) in [
+        ("let x: `${B C}`;\n", "1:13"),
+        ("type A = `a${B /* c */ C | D}b${E}`;\n", "1:24"),
+        ("type A = `${B}${C\n  D}`;\n", "2:3"),
+        ("type A = X | `${`${B C}`}`;\n", "1:22"),
+    ] {
+        let output = format_stdin(rasp, &["fmt"], "braces.ts", source);
+        assert_ne!(output.status.code(), Some(0), "{source}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "", "{source}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!("error: braces.ts: Expected `}}` at {position}\n")
+        );
+    }
+}
+
+#[test]
+fn code_with_two_types_in_one_pair_of_braces_stays_as_written_in_markdown() {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let source = "# Types\n\n```ts\ntype A = `${B  C}`;\n```\n";
+    let output = format_stdin(rasp, &["fmt"], "types.md", source);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), source);
+}
