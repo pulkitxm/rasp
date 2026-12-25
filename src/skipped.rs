@@ -25,6 +25,7 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
 
 pub(crate) fn walk_error(error: &ignore::Error) {
     match error {
+        ignore::Error::WithPath { path, err } if was_removed(path, err) => {}
         ignore::Error::WithPath { path, err } => report(path, &reason(err)),
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
             walk_error(err);
@@ -33,6 +34,13 @@ pub(crate) fn walk_error(error: &ignore::Error) {
         ignore::Error::Loop { child, .. } => report(child, &"it is a symlink loop"),
         other => drop(writeln!(std::io::stderr().lock(), "warning: {other}")),
     }
+}
+
+fn was_removed(path: &Path, error: &ignore::Error) -> bool {
+    let missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    matches!(error, ignore::Error::WithDepth { depth: 1.., .. })
+        && error.io_error().is_some_and(missing)
+        && path.symlink_metadata().is_err_and(|error| missing(&error))
 }
 
 pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
@@ -94,6 +102,26 @@ mod tests {
             ))),
         };
         assert_eq!(reason(&error), "permission denied");
+    }
+
+    #[test]
+    fn only_what_was_removed_during_a_walk_is_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let removed = dir.path().join("removed");
+        let below = |kind: std::io::ErrorKind| ignore::Error::WithDepth {
+            depth: 1,
+            err: Box::new(ignore::Error::Io(kind.into())),
+        };
+        let gone = below(std::io::ErrorKind::NotFound);
+        let refused = below(std::io::ErrorKind::PermissionDenied);
+        assert!(was_removed(&removed, &gone));
+        assert!(!was_removed(&removed, &refused));
+        assert!(!was_removed(dir.path(), &gone), "it is still there");
+        let missing = ignore::Walk::new(&removed).next().unwrap().unwrap_err();
+        let ignore::Error::WithPath { path, err } = &missing else {
+            panic!("{missing:?}");
+        };
+        assert!(!was_removed(path, err), "a missing start is named");
     }
 
     #[test]

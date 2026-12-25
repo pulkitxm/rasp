@@ -125,3 +125,22 @@ fn a_cache_that_is_no_folder_puts_nothing_in_the_project() {
         assert!(!project.path().join(".ruff_cache").exists(), "{output:?}");
     }
 }
+
+#[test]
+fn a_cache_in_the_project_is_not_checked() {
+    let project = tempfile::tempdir().unwrap();
+    let cache = project.path().join("own/cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    std::fs::write(project.path().join("good.py"), "VALUE = 1\n").unwrap();
+    std::fs::write(cache.join(".gitignore"), "").unwrap();
+    std::fs::write(cache.join("left.py"), "import os\nx  =  1\n").unwrap();
+    for args in [&["lint"][..], &["fmt", "--check"]] {
+        for shown in [Path::new("own/cache"), &cache] {
+            let output = rasp(project.path(), shown, args);
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(output.status.code(), Some(0), "{args:?} {output:?}");
+            assert!(!said.contains("left.py"), "{args:?} {output:?}");
+        }
+    }
+}

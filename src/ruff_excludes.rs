@@ -30,6 +30,9 @@ pub(crate) fn excluded(
     {
         excluded.globs.extend(vendored(root, targets, &kept));
     }
+    if let Some(own) = crate::cache::dir_inside(root) {
+        excluded.globs.push(literal(&root.join(own)));
+    }
     Ok(excluded)
 }
 

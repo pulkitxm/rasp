@@ -359,7 +359,7 @@ const INIT_RETRIES: usize = 9;
 fn was_cleaned(err: &io::Error, folder: &Path) -> bool {
     matches!(
         err.kind(),
-        io::ErrorKind::NotFound | io::ErrorKind::InvalidInput
+        io::ErrorKind::NotFound | io::ErrorKind::AlreadyExists | io::ErrorKind::InvalidInput
     ) || fs::symlink_metadata(folder).is_err_and(|err| err.kind() == io::ErrorKind::NotFound)
 }
 

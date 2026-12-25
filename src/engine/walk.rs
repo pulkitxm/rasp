@@ -277,6 +277,7 @@ impl Inside<'_> {
         let names = match self.names(dir) {
             Ok(names) => names,
             Err(_) if is_environment() => return None,
+            Err(error) if !is_start && error.kind() == std::io::ErrorKind::NotFound => return None,
             Err(error) => {
                 crate::skipped::report(dir, &error);
                 Vec::new()
@@ -327,7 +328,7 @@ impl Inside<'_> {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    crate::skipped::report(dir, &error);
+                    crate::skipped::read_error(dir, &error);
                     continue;
                 }
             };
@@ -345,7 +346,7 @@ impl Inside<'_> {
                     hidden: self.walk.rules.hidden && is_hidden(&entry),
                     name,
                 }),
-                Err(error) => crate::skipped::report(&entry.path(), &error),
+                Err(error) => crate::skipped::read_error(&entry.path(), &error),
             }
         }
         names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));
@@ -650,6 +651,36 @@ mod tests {
             inside.contains(&(dir.path().join("env/lib/a.py"), false)),
             "a virtual environment named on the command line is walked"
         );
+    }
+
+    #[test]
+    fn a_folder_removed_during_the_walk_is_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["gone", "kept"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+            std::fs::write(dir.path().join(folder).join("a.py"), "").unwrap();
+        }
+        let walk = Walk {
+            start: dir.path(),
+            rules: IgnoreRules {
+                hidden: false,
+                dot_ignore: true,
+                git: true,
+                parents: false,
+            },
+            raspignore: true,
+            enters: &|folder| {
+                if folder.ends_with("gone") {
+                    std::fs::remove_dir_all(folder).unwrap();
+                }
+                true
+            },
+            wants: &|_| true,
+            configured: &|_| {},
+        };
+        let found: Vec<PathBuf> = walk.run().into_iter().map(|entry| entry.path).collect();
+        let wanted = ["kept", "kept/a.py"].map(|path| dir.path().join(path));
+        assert_eq!(found, wanted);
     }
 
     #[test]
