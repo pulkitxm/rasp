@@ -3675,7 +3675,7 @@ in `.prettierignore` to skip it.
 
 ## GraphQL: a file that holds only comments stays as written
 
-Prettier 3.10.3 stops with `Unexpected <EOF>` on a `.graphql` or `.gql` file in which every line is empty or a comment. Such a file has nothing to format and is often a query that somebody switched off for a while. rasp leaves it as it is, and counts it as skipped with a warning that names it. That fails only a strict run.
+Prettier 3.10.3 stops with `Unexpected <EOF>` on a `.graphql` or `.gql` file in which every line is empty or a comment. Such a file has nothing to format and is often a query that somebody switched off for a while. rasp leaves it as it is, and counts it as skipped with a warning that names it. `rasp fmt --check` and a strict run then exit `2`.
 
 ## JavaScript and TypeScript: an ignored expression that starts with an object, a function or a class keeps its parentheses
 
