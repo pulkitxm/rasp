@@ -82,6 +82,14 @@ impl Project {
         std::fs::read_to_string(self.path(name)).unwrap()
     }
 
+    pub(crate) fn reads(&self, name: &str, wanted: &str) -> bool {
+        let text = std::fs::read_to_string(self.path(name));
+        if cfg!(windows) && text.is_err() {
+            return false;
+        }
+        text.unwrap() == wanted
+    }
+
     pub(crate) fn rename(&self, from: &str, to: &str) {
         std::fs::rename(self.path(from), self.path(to)).unwrap();
     }

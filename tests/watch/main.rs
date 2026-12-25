@@ -451,14 +451,7 @@ fn a_file_that_is_written_slowly_keeps_all_of_its_text() {
 
 fn until_it_reads(project: &Project, watch: &mut watching::Watch, name: &str, wanted: &str) {
     let end = std::time::Instant::now() + Duration::from_secs(20);
-    let reads = || {
-        if cfg!(windows) {
-            std::fs::read_to_string(project.path(name)).unwrap_or_default()
-        } else {
-            project.read(name)
-        }
-    };
-    while reads() != wanted {
+    while !project.reads(name, wanted) {
         if std::time::Instant::now() > end {
             drop(watch.quiet(SILENCE));
             panic!("{}\n{}", project.read(name), watch.seen.join("\n"));
@@ -634,25 +627,53 @@ fn a_file_that_is_gone_before_it_was_seen_has_no_findings() {
     assert!(last.names("a.py:1:8"));
 }
 
-#[test]
-fn output_that_comes_back_changed_does_not_keep_a_processor_busy() {
-    let project = Project::new(&[("a.js", "let a;\n")]);
-    let mut watch = ready(&project, CHECK);
+fn runs_of_an_echo(project: &Project, watch: &mut watching::Watch, echo: impl Fn(&str)) -> usize {
     let end = std::time::Instant::now() + Duration::from_secs(6);
     let before = watch.seen.len();
     project.write("out.txt", "0\n");
     while std::time::Instant::now() < end {
         if watch.within(Duration::from_millis(50)).is_some() {
-            project.write_in_place("out.txt", &format!("{}\n", watch.seen.len()));
+            echo(&format!("{}\n", watch.seen.len()));
         }
     }
-    let runs = watch.seen.len() - before;
-    assert!((1..=40).contains(&runs), "{runs} runs");
+    watch.seen.len() - before
+}
+
+#[test]
+fn output_that_comes_back_changed_does_not_keep_a_processor_busy() {
+    let project = Project::new(&[("a.js", "let a;\n")]);
+    let mut watch = ready(&project, CHECK);
+    let runs = runs_of_an_echo(&project, &mut watch, |text| {
+        project.write_in_place("out.txt", text);
+    });
+    let said = watch.seen.join("\n");
+    assert!((1..=40).contains(&runs), "{runs} runs\n{said}");
     project.write("a.js", "debugger;\n");
     drop(watch.until(|summary| summary.names("a.js:1:1")));
     drop(watch.quiet(Duration::from_millis(1200)));
     project.write("out.txt", "<<<<<<< a\n=======\n>>>>>>> b\n");
     drop(watch.until(|summary| summary.names("out.txt:1:1")));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_folder_that_changes_with_a_file_does_not_make_an_echo_faster() {
+    let project = Project::new(&[("a.js", "let a;\n"), ("sub/b.js", "let b;\n")]);
+    let mut watch = ready(&project, CHECK);
+    let touch = |folder: &str| {
+        let folder = std::fs::File::open(project.path(folder)).unwrap();
+        folder.set_modified(std::time::SystemTime::now()).unwrap();
+    };
+    for pause in [0, 60] {
+        let runs = runs_of_an_echo(&project, &mut watch, |text| {
+            project.write_in_place("out.txt", text);
+            std::thread::sleep(Duration::from_millis(pause));
+            touch("sub");
+            touch("");
+        });
+        let said = watch.seen.join("\n");
+        assert!((1..=40).contains(&runs), "{runs} runs\n{said}");
+    }
 }
 
 #[test]
@@ -716,7 +737,7 @@ fn a_noisy_folder_does_not_hold_up_a_file_that_waits() {
     assert_eq!(project.read("a.js"), "let  b;\n");
     std::fs::remove_file(&lock).unwrap();
     let end = std::time::Instant::now() + Duration::from_secs(10);
-    while project.read("a.js") != "let b;\n" {
+    while !project.reads("a.js", "let b;\n") {
         assert!(std::time::Instant::now() < end, "{}", watch.seen.join("\n"));
         project.write_in_place("noise.log", "noise\n");
         std::thread::sleep(Duration::from_millis(3));

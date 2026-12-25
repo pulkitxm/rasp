@@ -133,9 +133,12 @@ struct Echo {
 
 impl Echo {
     fn holds_back(&mut self, path: Option<&PathBuf>, idle: Duration) -> bool {
-        if path.is_none() || path != self.path.as_ref() {
+        let Some(path) = path else {
+            return false;
+        };
+        if self.path.as_ref() != Some(path) {
             *self = Self {
-                path: path.cloned(),
+                path: Some(path.clone()),
                 ..Self::default()
             };
             return false;
@@ -425,10 +428,13 @@ impl<'a> Session<'a> {
     }
 
     fn is_an_echo(&mut self, batch: &Batch) -> bool {
-        let mut paths = batch.paths.iter();
-        let only = paths
-            .next()
-            .filter(|_| paths.next().is_none() && !batch.lost);
+        let mut paths = batch.paths.iter().filter(|path| !path.is_dir());
+        let first = paths.next();
+        if first.is_none() && !batch.lost && self.echo.waited && !self.again.is_empty() {
+            self.again.paths.extend(batch.paths.iter().cloned());
+            return true;
+        }
+        let only = first.filter(|_| paths.next().is_none() && !batch.lost);
         let idle = self.last_run.map(|last| last.elapsed());
         if !self.echo.holds_back(only, idle.unwrap_or_default()) {
             return false;
@@ -968,7 +974,17 @@ mod tests {
         echo.waited = false;
         assert!(!echo.holds_back(Some(&path), Duration::from_secs(10)));
         assert_eq!(echo.times, 1);
-        assert!(!echo.holds_back(None, Duration::ZERO));
-        assert_eq!(echo.times, 0);
+    }
+
+    #[test]
+    fn another_change_does_not_give_an_echo_all_of_its_runs_again() {
+        let (mut echo, path) = (Echo::default(), PathBuf::from("a"));
+        let runs = (0..60)
+            .filter(|round| {
+                assert!(round % 7 != 0 || !echo.holds_back(None, Duration::ZERO));
+                !echo.holds_back(Some(&path), Duration::ZERO)
+            })
+            .count();
+        assert_eq!(runs, 40);
     }
 }
