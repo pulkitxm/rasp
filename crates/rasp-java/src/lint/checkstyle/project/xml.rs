@@ -115,11 +115,9 @@ pub fn expanded(text: &str, values: Values<'_>) -> Option<Option<String>> {
             rest = after;
         } else if let Some(after) = after.strip_prefix('{') {
             let (name, after) = after.split_once('}')?;
-            if OF_THE_JVM.iter().any(|start| name.starts_with(start)) {
-                return None;
-            }
             let Some(value) = values(name) else {
-                return Some(None);
+                let is_of_jvm = OF_THE_JVM.iter().any(|start| name.starts_with(start));
+                return (!is_of_jvm).then_some(None);
             };
             out.push_str(&value);
             rest = after;
@@ -144,4 +142,20 @@ pub(super) fn attribute(tag: &BytesStart<'_>, name: &str) -> Option<String> {
     let value = tag.try_get_attribute(name).ok()??;
     let value = value.normalized_value(XmlVersion::Implicit1_0).ok()?;
     Some(value.into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expanded;
+
+    #[test]
+    fn a_property_of_the_build_may_start_like_one_of_the_jvm() {
+        let values = |name: &str| (name == "line.max").then(|| "30".to_owned());
+        assert_eq!(
+            expanded("${line.max}", &values),
+            Some(Some("30".to_owned()))
+        );
+        assert_eq!(expanded("${line.separator}", &values), None);
+        assert_eq!(expanded("${max}", &values), Some(None));
+    }
 }
