@@ -706,7 +706,7 @@ impl Run {
     fn errors(&self) -> usize {
         self.found
             .iter()
-            .filter(|item| item.rule == COMPILE_ERROR || item.rule == REGISTER)
+            .filter(|item| item.rule == COMPILE_ERROR || REGISTER.contains(&item.rule.as_str()))
             .count()
     }
 
@@ -1574,7 +1574,10 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-system-header-outside-header",
 ];
 
-const REGISTER: &str = "clang-tidy/clang-diagnostic-register";
+const REGISTER: [&str; 2] = [
+    "clang-tidy/clang-diagnostic-register",
+    "clang-tidy/clang-diagnostic-deprecated-register",
+];
 
 fn is_doubtful(rule: &str) -> bool {
     matches!(
