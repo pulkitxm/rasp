@@ -368,10 +368,13 @@ impl Settings {
         }
         settings.check_pin()?;
         settings.check_php_version()?;
-        settings.source.workspace = root
-            .join(&settings.source.workspace)
-            .canonicalize()
-            .with_context(|| format!("cannot open {}", settings.source.workspace.display()))?;
+        settings.source.workspace = if config.is_none() && !root.exists() {
+            root.to_path_buf()
+        } else {
+            root.join(&settings.source.workspace)
+                .canonicalize()
+                .with_context(|| format!("cannot open {}", settings.source.workspace.display()))?
+        };
         Ok(settings)
     }
 
@@ -624,9 +627,12 @@ fn misread_node(node: Node<'_, '_>) -> Option<&'static str> {
             );
         }
         Node::FunctionCall(call) => call.function,
+        Node::FunctionPartialApplication(call) => call.function,
         Node::MethodCall(call) => call.object,
+        Node::MethodPartialApplication(call) => call.object,
         Node::NullSafeMethodCall(call) => call.object,
         Node::StaticMethodCall(call) => call.class,
+        Node::StaticMethodPartialApplication(call) => call.class,
         Node::PropertyAccess(access) => access.object,
         Node::NullSafePropertyAccess(access) => access.object,
         Node::StaticPropertyAccess(access) => access.class,
@@ -641,9 +647,17 @@ fn misread_node(node: Node<'_, '_>) -> Option<&'static str> {
     matches!(
         bare,
         Expression::Literal(Literal::Integer(_) | Literal::Float(_))
-            | Expression::Construct(Construct::Exit(_) | Construct::Die(_))
+            | Expression::Construct(
+                Construct::Isset(_)
+                    | Construct::Empty(_)
+                    | Construct::Eval(_)
+                    | Construct::Exit(_)
+                    | Construct::Die(_)
+            )
     )
-    .then_some("mago would remove parentheses that PHP needs around a number or an `exit`")
+    .then_some(
+        "mago would remove parentheses that PHP needs around a number, an `isset`, an `empty`, an `eval` or an `exit`",
+    )
 }
 
 fn format_here(path: &Path, text: &str) -> Result<String> {

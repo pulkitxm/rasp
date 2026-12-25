@@ -503,6 +503,32 @@ fn piped_php_does_not_need_a_large_stack() {
 }
 
 #[test]
+fn piped_php_may_name_a_folder_that_does_not_exist() {
+    use std::io::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filepath", "new/deep/a.php"])
+        .current_dir(dir.path())
+        .env("HOME", dir.path())
+        .env("USERPROFILE", dir.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(MESSY.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), TIDY);
+}
+
+#[test]
 fn plain_calls_inside_each_other_are_formatted() {
     let source = format!("<?php\n$a={}1{};\n", "f(".repeat(200), ")".repeat(200));
     let dir = tempfile::tempdir().unwrap();
@@ -651,6 +677,12 @@ fn code_that_mago_reads_wrong_is_not_changed() {
         ("power.php", "<?php\n$a=$b instanceof $c ** $d;\n"),
         ("number.php", "<?php\n(1.5)->a();\n"),
         ("exit.php", "<?php\n(exit)(1);\n"),
+        ("isset.php", "<?php\n(isset($a))->b;\n"),
+        ("empty.php", "<?php\n((empty($a)))::B;\n"),
+        ("eval.php", "<?php\n(eval('return 1;'))('x');\n"),
+        ("function.php", "<?php\n$a=(eval('1'))(...);\n"),
+        ("method.php", "<?php\n$a=(eval('1'))->b(...);\n"),
+        ("static.php", "<?php\n$a=(eval('1'))::b(...);\n"),
     ];
     let dir = tempfile::tempdir().unwrap();
     write(
