@@ -44,9 +44,12 @@ fn anywhere(program: PathBuf) -> PathBuf {
 }
 
 pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
-    let rubocop = rubocop()?;
-    key.binary(rubocop)?;
-    key.probe(rubocop, &["--version"], root)
+    key.binary(rubocop()?)?;
+    let limits = crate::child::Limits::per_file(1);
+    let output = run(&["--version".to_owned()], None, root, &[], limits)
+        .ok()
+        .filter(|output| output.status.success())?;
+    key.part(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
 }
 
 pub(crate) fn available() -> bool {
