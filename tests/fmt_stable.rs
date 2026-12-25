@@ -164,14 +164,30 @@ fn a_file_that_never_settles_is_left_alone_with_a_warning() {
     for cached in [false, true] {
         let project = Project::new(GROWING, cached);
         project.write("x\n");
-        for args in [&["--check", "."][..], &["."], &["."]] {
+        for args in [&["--check", "."][..], &["."], &["."], &["--check", "."]] {
             let (code, text) = project.fmt(args);
-            assert_eq!(code, Some(0), "{args:?}: {text}");
-            assert!(text.contains("a.sh was left as it was"), "{args:?}: {text}");
+            let (expected_code, expected) = if args.contains(&"--check") {
+                (
+                    Some(2),
+                    "still changes after 16 runs of its formatter, so it was not checked",
+                )
+            } else {
+                (
+                    Some(0),
+                    "a.sh still changes after 16 runs of its formatter, so it was left unformatted",
+                )
+            };
+            assert_eq!(code, expected_code, "{args:?}: {text}");
+            assert!(text.contains(expected), "{args:?}: {text}");
             assert_eq!(project.read(), "x\n");
         }
         let (out, err) = project.stdin("x\n");
         assert_eq!(out, "x\n");
-        assert!(err.contains("a.sh was left as it was"), "{err}");
+        assert!(
+            err.contains(
+                "a.sh still changes after 16 runs of its formatter, so it was left unformatted"
+            ),
+            "{err}"
+        );
     }
 }

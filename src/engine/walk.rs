@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::{IgnoreRules, WalkEntry, is_regular_file};
 
-pub(super) const VIRTUALENV: &str = "pyvenv.cfg";
+pub(crate) const VIRTUALENV: &str = "pyvenv.cfg";
 const VIRTUALENV_PARTS: &[&str] = &[
     "bin/python",
     "bin/python3",
@@ -21,7 +21,7 @@ const VIRTUALENV_PARTS: &[&str] = &[
     "Lib/site-packages",
 ];
 
-pub(super) fn is_virtualenv(dir: &Path) -> bool {
+pub(crate) fn is_virtualenv(dir: &Path) -> bool {
     dir.join(VIRTUALENV).is_file()
         && (VIRTUALENV_PARTS
             .iter()
@@ -278,7 +278,7 @@ impl Inside<'_> {
             Ok(names) => names,
             Err(_) if is_environment() => return None,
             Err(error) => {
-                crate::skipped::report(dir, &error);
+                crate::skipped::read_error(dir, &error);
                 Vec::new()
             }
         };
@@ -327,7 +327,7 @@ impl Inside<'_> {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    crate::skipped::report(dir, &error);
+                    crate::skipped::read_error(dir, &error);
                     continue;
                 }
             };
@@ -345,7 +345,7 @@ impl Inside<'_> {
                     hidden: self.walk.rules.hidden && is_hidden(&entry),
                     name,
                 }),
-                Err(error) => crate::skipped::report(&entry.path(), &error),
+                Err(error) => crate::skipped::read_error(&entry.path(), &error),
             }
         }
         names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));

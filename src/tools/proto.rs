@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{Result, anyhow, bail};
 use etcetera::BaseStrategy as _;
-use rasp_infra::buf::{self, Disk, Inputs, Report};
+use rasp_infra::buf::{self, Disk, Inputs, Memory, Report};
 use serde::Deserialize;
 
 use super::infra::{Official, note, within};
@@ -14,6 +14,7 @@ use super::proto_roots::{self, Group, Roots};
 use super::{FileFailure, Found};
 use crate::child::Limits;
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -145,7 +146,6 @@ struct Project<'a> {
     root: &'a Path,
     roots: Roots,
     shown: Arc<HashSet<String>>,
-    asked: BTreeSet<String>,
     whole: OnceLock<Modules>,
     options: &'a ProtobufLint,
 }
@@ -172,7 +172,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         Ok(modules) => modules,
         Err(over) => {
             return Ok(Linted {
-                lost: vec![lost(over.path, over.reason)],
+                failed: vec![lost(over.path, over.reason)],
                 ..Linted::default()
             });
         }
@@ -181,7 +181,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         root,
         roots,
         shown: Arc::new(shown(root, &modules)),
-        asked: modules.values().flatten().cloned().collect(),
         whole: OnceLock::new(),
         options,
     };
@@ -194,8 +193,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         let run = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))?;
         linted.found.extend(run.linted.found);
         linted.failed.extend(run.linted.failed);
-        linted.lost.extend(run.linted.lost);
+        linted.skipped.extend(run.linted.skipped);
+        linted.unlinted.extend(run.linted.unlinted);
         plugins |= run.plugins;
+    }
+    let waiting: Vec<&Skipped> = linted.skipped.iter().filter(|file| file.waits()).collect();
+    if let [first, ..] = &waiting[..] {
+        note(format!(
+            "buf did not lint {}, for example {}, which is {}",
+            crate::style::plural(waiting.len(), "file"),
+            first.path,
+            first.reason
+        ));
     }
     if !plugins {
         BUF.unused("rasp runs the rules of buf itself, and no buf.yaml has plugins or policies");
@@ -226,7 +235,6 @@ const fn lost(path: String, reason: String) -> FileFailure {
         tool: NAME,
         path,
         reason,
-        stopped: false,
     }
 }
 
@@ -252,7 +260,6 @@ impl Run {
     fn settle(
         &mut self,
         report: Report,
-        asked: &BTreeSet<String>,
         wanted: &BTreeSet<String>,
         unsure: &BTreeSet<String>,
         real: impl Fn(String) -> String,
@@ -282,20 +289,45 @@ impl Run {
             let (line, message) = (unchecked.line, unchecked.message);
             if path == cause {
                 let reason = format!("line {line}: {message}");
-                self.linted.lost.push(lost(path, reason));
+                self.linted.failed.push(lost(path, reason));
             } else if wanted.contains(&cause) && !unsure.contains(&cause) {
+                self.skip(
+                    &path,
+                    format!("not reached, because it imports a file with an error ({cause})"),
+                );
                 *self.waiting.entry(cause).or_default() += 1;
             } else {
                 let reason =
                     format!("it needs {cause}, which has an error in line {line}: {message}");
-                let list = if asked.contains(&cause) {
-                    &mut self.linted.failed
-                } else {
-                    &mut self.linted.lost
-                };
-                list.push(lost(path, reason));
+                self.linted.failed.push(lost(path, reason));
             }
         }
+    }
+
+    fn skip(&mut self, path: &str, reason: String) {
+        self.linted.skipped.push(Skipped::new(path, reason));
+    }
+
+    fn lint_alone(&mut self, file: &Path, path: &str) -> bool {
+        let Ok(text) = std::fs::read(file) else {
+            return false;
+        };
+        let source = String::from_utf8_lossy(&text).into_owned();
+        let mut memory = Memory::default();
+        memory.add(path, text);
+        let folder = path.rsplit_once('/').map_or(".", |(folder, _)| folder);
+        let report = within(NAME, Limits::per_file(1), || buf::lint(&memory, folder));
+        let Ok(Ok(mut report)) = report else {
+            return false;
+        };
+        report.findings.retain(|finding| {
+            finding.path == path && stands_without_imports(&finding.message, &source)
+        });
+        report.unchecked.clear();
+        let is_wrong = !report.findings.is_empty();
+        let wanted = BTreeSet::from([path.to_owned()]);
+        self.settle(report, &wanted, &BTreeSet::new(), |path| path);
+        is_wrong
     }
 
     fn lint_with_the_project(
@@ -312,9 +344,8 @@ impl Run {
             let needs = match roots.needs(&module.dir, &target, !module.build_adds_imports) {
                 Ok(needs) => needs,
                 Err(missing) => {
-                    if wanted.contains(path) {
-                        let reason = missing.reason(root, &file);
-                        self.linted.failed.push(lost(path.clone(), reason));
+                    if wanted.contains(path) && !self.lint_alone(&file, path) {
+                        self.skip(path, missing.waits(root, &file));
                     }
                     continue;
                 }
@@ -325,7 +356,7 @@ impl Run {
                     let reason = format!(
                         "it needs two files that declare the same names, {one} and {other}"
                     );
-                    self.linted.failed.push(lost(path.clone(), reason));
+                    self.skip(path, reason);
                 }
                 continue;
             }
@@ -335,8 +366,16 @@ impl Run {
             let is_wanted = |target: &String| {
                 wanted.contains(&crate::engine::relative(root, &module.dir.join(target)))
             };
-            if group.targets().iter().any(is_wanted) {
-                self.lint_group(project, module, wanted, &group);
+            if group.targets().iter().any(is_wanted)
+                && let Err(failure) = self.lint_group(project, module, wanted, &group)
+            {
+                let targets = group.targets().iter();
+                let paths =
+                    targets.map(|target| crate::engine::relative(root, &module.dir.join(target)));
+                self.linted
+                    .unlinted
+                    .extend(paths.filter(|path| wanted.contains(path)));
+                self.linted.failed.push(failure);
             }
         }
     }
@@ -347,7 +386,7 @@ impl Run {
         module: &Module,
         wanted: &BTreeSet<String>,
         group: &Group,
-    ) {
+    ) -> Result<(), FileFailure> {
         let root = project.root;
         let real = |staged: String| {
             group.original(&staged).map_or_else(
@@ -359,20 +398,13 @@ impl Run {
             Ok(staged) => staged,
             Err((file, error)) => {
                 let path = crate::engine::relative(root, file);
-                self.linted.lost.push(lost(path, error.to_string()));
-                return;
+                return Err(lost(path, error.to_string()));
             }
         };
         let report = match within(NAME, Limits::per_file(1), || buf::lint(&memory, input)) {
             Ok(Ok(report)) => report,
-            Ok(Err(reason)) => {
-                self.linted.lost.push(lost(real(String::new()), reason));
-                return;
-            }
-            Err(over) => {
-                self.linted.lost.push(lost(real(over.path), over.reason));
-                return;
-            }
+            Ok(Err(reason)) => return Err(lost(real(String::new()), reason)),
+            Err(over) => return Err(lost(real(over.path), over.reason)),
         };
         for notice in &report.notices {
             note(format!("{}: {}", real(notice.path.clone()), notice.message));
@@ -395,12 +427,13 @@ impl Run {
                         "with the imports found in the project, line {} has an error ({}), and the build may add others",
                         found.range.start_line, found.message
                     );
-                    self.linted.failed.push(lost(path.clone(), reason));
+                    self.skip(&path, reason);
                 }
                 _ = unsure.insert(path);
             }
         }
-        self.settle(report, &project.asked, wanted, &unsure, real);
+        self.settle(report, wanted, &unsure, real);
+        Ok(())
     }
 }
 
@@ -437,6 +470,33 @@ fn note_waiting((cause, count): (String, usize)) {
     ));
 }
 
+fn extends(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("extend")
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace) || rest.is_empty())
+            || line.contains("{ extend ")
+            || line.contains("; extend ")
+            || line.contains("*/ extend ")
+    })
+}
+
+fn stands_without_imports(message: &str, text: &str) -> bool {
+    const STARTS: [&str; 6] = [
+        "unexpected ",
+        "encountered unmatched ",
+        "syntax error",
+        "enum type must define at least one value",
+        "first value of open enum must be zero",
+        "use of reserved ",
+    ];
+    STARTS.iter().any(|start| message.starts_with(start))
+        || (message.starts_with("expected ") && !message.contains(" type"))
+        || message.ends_with(" declared multiple times")
+        || message == "field number out of range"
+        || (message.ends_with(" used more than once") && !extends(text))
+}
+
 fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>) -> Run {
     let root = project.root;
     let folder = crate::engine::relative(root, &module.dir);
@@ -445,17 +505,18 @@ fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>
     let mut run = Run::default();
     let shown = Arc::clone(&project.shown);
     let disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
-    let limits = Limits::per_file(wanted.len());
     let mut report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
         Ok(Ok(report)) => report,
         Ok(Err(reason)) => {
-            run.linted.lost.push(lost(folder, reason));
+            run.linted.unlinted.extend(wanted.iter().cloned());
+            run.linted.failed.push(lost(folder, reason));
             return run;
         }
         Err(over) => {
             let path = Some(over.path).filter(|path| !path.is_empty());
             let path = path.unwrap_or(folder);
-            run.linted.lost.push(lost(path, over.reason));
+            run.linted.unlinted.extend(wanted.iter().cloned());
+            run.linted.failed.push(lost(path, over.reason));
             return run;
         }
     };
@@ -467,16 +528,38 @@ fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>
             note(format!("{}: {}", notice.path, notice.message));
         }
         note_outside(wanted, &report.checked, &folder);
-        run.settle(report, &project.asked, wanted, &BTreeSet::new(), |path| {
-            path
-        });
+        run.linted.skipped.extend(
+            wanted
+                .difference(&report.checked)
+                .map(|path| Skipped::new(path, "in no module of buf.yaml")),
+        );
+        run.settle(report, wanted, &BTreeSet::new(), |path| path);
     }
     std::mem::take(&mut run.waiting)
         .into_iter()
         .for_each(note_waiting);
-    for config in &plugins {
-        run.plugins = true;
-        if project.options.skip_plugins {
+    run_plugins(
+        root,
+        module,
+        wanted,
+        project.options,
+        &plugins,
+        &mut run.linted,
+    );
+    run.plugins = !plugins.is_empty();
+    run
+}
+
+fn run_plugins(
+    root: &Path,
+    module: &Module,
+    wanted: &BTreeSet<String>,
+    options: &ProtobufLint,
+    plugins: &[String],
+    linted: &mut Linted,
+) {
+    for config in plugins {
+        if options.skip_plugins {
             note(format!(
                 "the plugins and policies in {config} did not run, because `skip_plugins` is set"
             ));
@@ -488,22 +571,20 @@ fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>
                     "its plugins and policies did not run, because rasp does not have them and buf is not installed. Install buf or set RASP_BUF, or accept this with `skip_plugins = true` under `[lint.protobuf]` in rasp.toml"
                 ))
             },
-            |binary| official(root, &module.dir, &binary, limits),
+            |binary| official(root, &module.dir, &binary, Limits::per_file(wanted.len())),
         );
         match outcome {
-            Ok(found) => run.linted.found.extend(
+            Ok(found) => linted.found.extend(
                 found
                     .into_iter()
                     .filter(|found| wanted.contains(&found.path)),
             ),
-            Err(error) => run
-                .linted
-                .lost
+            Err(error) => linted
+                .failed
                 .push(lost(config.clone(), format!("{error:#}"))),
         }
         break;
     }
-    run
 }
 
 #[derive(Deserialize)]

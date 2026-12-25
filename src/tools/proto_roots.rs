@@ -25,7 +25,17 @@ pub(super) struct Lost {
 }
 
 impl Lost {
-    pub(super) fn reason(&self, root: &Path, target: &Path) -> String {
+    pub(super) fn waits(&self, root: &Path, target: &Path) -> String {
+        let reason = self.reason(root, target);
+        match self.missing {
+            Missing::Nowhere | Missing::Outside => {
+                format!("waiting for an import that its build adds ({reason})")
+            }
+            Missing::Several(_) => reason,
+        }
+    }
+
+    fn reason(&self, root: &Path, target: &Path) -> String {
         let (line, import) = (self.line, &self.import);
         let place = if self.file == target {
             format!("line {line} imports {import}")
