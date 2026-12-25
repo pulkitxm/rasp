@@ -125,6 +125,9 @@ impl Session {
 #[cfg(unix)]
 fn end_sessions(sessions: &[u32]) -> bool {
     use nix::sys::signal::Signal::{SIGCONT, SIGKILL, SIGSTOP, SIGTERM};
+    if sessions.is_empty() {
+        return false;
+    }
     let mut members = members_of(sessions);
     if members.is_empty() {
         return false;
