@@ -298,6 +298,47 @@ fi
 }
 
 #[test]
+fn a_syntax_error_does_not_hide_that_the_other_packages_were_not_vetted() {
+    let (_dir, root) = project(&[
+        ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+        ("a/a.go", "package a\n\nfunc size( {\n"),
+        ("b/b.go", "package b\n\nfunc Size() int { return 1 }\n"),
+    ]);
+    let go = script(
+        &root,
+        "fake-go",
+        "echo 'b/b.go:3:2: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
+    );
+    let env = [("RASP_GO", go.as_path())];
+    for (level, found) in [("error", 1), ("off", 0)] {
+        let rules = format!("[rules]\n\"govet/compile\" = \"{level}\"\n");
+        std::fs::write(root.join("rasp.toml"), rules).unwrap();
+        let (code, stdout, stderr) = lint(&root, &["--output-format", "json", "."], &env);
+        assert_eq!(code, Some(i32::from(found == 1)), "{stdout}{stderr}");
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        let paths: Vec<_> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(paths, vec!["a/a.go"; found], "{report}");
+        let skipped = report["skipped"].as_array().unwrap();
+        let is_named = |path: &str| {
+            skipped.iter().any(|file| {
+                file["path"] == path && file["reason"] == "waiting for `go mod download`"
+            })
+        };
+        assert!(is_named("b/b.go"), "{report}");
+        assert!(is_named("a/a.go"), "{report}");
+        assert!(
+            stderr.contains("could not load the modules that go.mod needs"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn go_vet_findings_survive_a_go_mod_tidy_that_cannot_run() {
     let (_dir, root, _) = go_project();
     let offline = r#"if [ "$1" = mod ]; then
