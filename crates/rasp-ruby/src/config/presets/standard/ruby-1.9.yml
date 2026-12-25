@@ -1,0 +1,9 @@
+inherit_from: ./ruby-2.0.yml
+Style/Encoding:
+  Enabled: false
+Style/HashConversion:
+  Enabled: false
+Style/PercentLiteralDelimiters:
+  Enabled: false
+Style/FileNull:
+  Enabled: false

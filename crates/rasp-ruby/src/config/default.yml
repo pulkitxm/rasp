@@ -1,0 +1,4183 @@
+AllCops:
+  RubyInterpreters:
+    - ruby
+    - rake
+    - jruby
+  Include:
+    - "**/*.rb"
+    - "**/*.arb"
+    - "**/*.axlsx"
+    - "**/*.builder"
+    - "**/*.gemfile"
+    - "**/*.gemspec"
+    - "**/*.jb"
+    - "**/*.jbuilder"
+    - "**/*.mspec"
+    - "**/*.opal"
+    - "**/*.pluginspec"
+    - "**/*.podspec"
+    - "**/*.rabl"
+    - "**/*.rake"
+    - "**/*.rbw"
+    - "**/*.ru"
+    - "**/*.ruby"
+    - "**/*.schema"
+    - "**/*.spec"
+    - "**/*.thor"
+    - "**/.irbrc"
+    - "**/.pryrc"
+    - "**/.simplecov"
+    - "**/buildfile"
+    - "**/Appraisals"
+    - "**/Berksfile"
+    - "**/Brewfile"
+    - "**/Buildfile"
+    - "**/Capfile"
+    - "**/Dangerfile"
+    - "**/Deliverfile"
+    - "**/Fastfile"
+    - "**/*Fastfile"
+    - "**/Gemfile"
+    - "**/Guardfile"
+    - "**/Jarfile"
+    - "**/Mavenfile"
+    - "**/Podfile"
+    - "**/Puppetfile"
+    - "**/Rakefile"
+    - "**/rakefile"
+    - "**/Schemafile"
+    - "**/Snapfile"
+    - "**/Steepfile"
+    - "**/Thorfile"
+    - "**/Vagrantfile"
+  Exclude:
+    - node_modules/**/*
+    - tmp/**/*
+    - vendor/**/*
+    - ".git/**/*"
+  DefaultFormatter: progress
+  FailLevel: refactor
+  DisplayCopNames: true
+  DisplayStyleGuide: false
+  StyleGuideBaseURL: https://rubystyle.guide
+  DocumentationBaseURL: https://docs.rubocop.org/rubocop
+  DocumentationExtension: ".html"
+  ExtraDetails: false
+  StyleGuideCopsOnly: false
+  EnabledByDefault: false
+  DisabledByDefault: false
+  NewCops: pending
+  UseProjectIndex: false
+  ProjectIndexIncludesGems: false
+  Preview:
+    FailLevel: warning
+  UseCache: true
+  MaxFilesInCache: 20000
+  CacheRootDirectory:
+  AllowSymlinksInCacheRootDirectory: false
+  TargetRubyVersion:
+  ParserEngine: default
+  SuggestExtensions:
+    rubocop-rails:
+      - rails
+    rubocop-rspec:
+      - rspec
+      - rspec-rails
+    rubocop-minitest:
+      - minitest
+    rubocop-sequel:
+      - sequel
+    rubocop-rake:
+      - rake
+    rubocop-graphql:
+      - graphql
+    rubocop-capybara:
+      - capybara
+    rubocop-factory_bot:
+      - factory_bot
+      - factory_bot_rails
+    rubocop-rspec_rails:
+      - rspec-rails
+    rubocop-i18n:
+      - i18n
+      - gettext
+  ActiveSupportExtensionsEnabled: false
+  StringLiteralsFrozenByDefault:
+Bundler/DuplicatedGem:
+  Enabled: true
+  Severity: warning
+  VersionAdded: "0.46"
+  VersionChanged: "1.40"
+  Include:
+    - "**/*.gemfile"
+    - "**/Gemfile"
+    - "**/gems.rb"
+Bundler/DuplicatedGroup:
+  Enabled: true
+  Severity: warning
+  VersionAdded: "1.56"
+  Include:
+    - "**/*.gemfile"
+    - "**/Gemfile"
+    - "**/gems.rb"
+Bundler/GemComment:
+  Enabled: false
+  VersionAdded: "0.59"
+  VersionChanged: "1.88"
+  Include:
+    - "**/*.gemfile"
+    - "**/Gemfile"
+    - "**/gems.rb"
+  AllowedGems: []
+  OnlyFor: []
+Bundler/GemFilename:
+  Enabled: true
+  VersionAdded: "1.20"
+  EnforcedStyle: Gemfile
+  SupportedStyles:
+    - Gemfile
+    - gems.rb
+  Include:
+    - "**/Gemfile"
+    - "**/gems.rb"
+    - "**/Gemfile.lock"
+    - "**/gems.locked"
+Bundler/GemVersion:
+  Enabled: false
+  VersionAdded: "1.14"
+  EnforcedStyle: required
+  SupportedStyles:
+    - required
+    - forbidden
+  Include:
+    - "**/*.gemfile"
+    - "**/Gemfile"
+    - "**/gems.rb"
+  AllowedGems: []
+Bundler/InsecureProtocolSource:
+  Enabled: true
+  Severity: warning
+  VersionAdded: "0.50"
+  VersionChanged: "1.40"
+  AllowHttpProtocol: true
+  Include:
+    - "**/*.gemfile"
+    - "**/Gemfile"
+    - "**/gems.rb"
+Bundler/OrderedGems:
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.46"
+  VersionChanged: "0.47"
+  TreatCommentsAsGroupSeparators: true
+  ConsiderPunctuation: false
+  Include:
+    - "**/*.gemfile"
+    - "**/Gemfile"
+    - "**/gems.rb"
+Gemspec/AddRuntimeDependency:
+  StyleGuide: "#add_dependency_vs_add_runtime_dependency"
+  References:
+    - https://github.com/ruby/rubygems/issues/7799#issuecomment-2192720316
+  Enabled: pending
+  VersionAdded: "1.65"
+  Include:
+    - "**/*.gemspec"
+Gemspec/AttributeAssignment:
+  Enabled: pending
+  VersionAdded: "1.77"
+  Include:
+    - "**/*.gemspec"
+Gemspec/DependencyVersion:
+  Enabled: false
+  VersionAdded: "1.29"
+  EnforcedStyle: required
+  SupportedStyles:
+    - required
+    - forbidden
+  Include:
+    - "**/*.gemspec"
+  AllowedGems: []
+Gemspec/DeprecatedAttributeAssignment:
+  Enabled: pending
+  Severity: warning
+  VersionAdded: "1.30"
+  VersionChanged: "1.40"
+  Include:
+    - "**/*.gemspec"
+Gemspec/DevelopmentDependencies:
+  Enabled: pending
+  VersionAdded: "1.44"
+  EnforcedStyle: Gemfile
+  SupportedStyles:
+    - Gemfile
+    - gems.rb
+    - gemspec
+  AllowedGems: []
+  Include:
+    - "**/*.gemspec"
+    - "**/Gemfile"
+    - "**/gems.rb"
+Gemspec/DuplicatedAssignment:
+  Enabled: true
+  Severity: warning
+  VersionAdded: "0.52"
+  VersionChanged: "1.40"
+  Include:
+    - "**/*.gemspec"
+Gemspec/OrderedDependencies:
+  Enabled: true
+  VersionAdded: "0.51"
+  TreatCommentsAsGroupSeparators: true
+  ConsiderPunctuation: false
+  Include:
+    - "**/*.gemspec"
+Gemspec/RequireMFA:
+  Enabled: pending
+  Severity: warning
+  VersionAdded: "1.23"
+  VersionChanged: "1.40"
+  References:
+    - https://guides.rubygems.org/mfa-requirement-opt-in/
+  Include:
+    - "**/*.gemspec"
+Gemspec/RequiredRubyVersion:
+  Enabled: true
+  Severity: warning
+  VersionAdded: "0.52"
+  VersionChanged: "1.40"
+  Include:
+    - "**/*.gemspec"
+Gemspec/RubyVersionGlobalsUsage:
+  StyleGuide: "#no-ruby-version-in-the-gemspec"
+  Enabled: true
+  Severity: warning
+  VersionAdded: "0.72"
+  VersionChanged: "1.40"
+  Include:
+    - "**/*.gemspec"
+Layout/AccessModifierIndentation:
+  StyleGuide: "#indent-public-private-protected"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: indent
+  SupportedStyles:
+    - outdent
+    - indent
+  IndentationWidth:
+Layout/ArgumentAlignment:
+  StyleGuide: "#no-double-indent"
+  Enabled: true
+  VersionAdded: "0.68"
+  VersionChanged: "0.77"
+  EnforcedStyle: with_first_argument
+  Preview:
+    EnforcedStyle: with_fixed_indentation
+  SupportedStyles:
+    - with_first_argument
+    - with_fixed_indentation
+  IndentationWidth:
+Layout/ArrayAlignment:
+  StyleGuide: "#align-multiline-arrays"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.77"
+  EnforcedStyle: with_first_element
+  SupportedStyles:
+    - with_first_element
+    - with_fixed_indentation
+  IndentationWidth:
+Layout/AssignmentIndentation:
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.45"
+  IndentationWidth:
+Layout/BeginEndAlignment:
+  Enabled: true
+  VersionAdded: "0.91"
+  EnforcedStyleAlignWith: start_of_line
+  SupportedStylesAlignWith:
+    - start_of_line
+    - begin
+  Severity: warning
+Layout/BlockAlignment:
+  Enabled: true
+  VersionAdded: "0.53"
+  EnforcedStyleAlignWith: either
+  SupportedStylesAlignWith:
+    - either
+    - start_of_block
+    - start_of_line
+Layout/BlockEndNewline:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/CaseIndentation:
+  StyleGuide: "#indent-when-to-case"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.16"
+  EnforcedStyle: case
+  Preview:
+    EnforcedStyle: end
+  SupportedStyles:
+    - case
+    - end
+  IndentOneStep: false
+  IndentationWidth:
+Layout/ClassStructure:
+  StyleGuide: "#consistent-classes"
+  Enabled: false
+  SafeAutoCorrect: false
+  VersionAdded: "0.52"
+  VersionChanged: "1.89"
+  Categories:
+    module_inclusion:
+      - include
+      - prepend
+      - extend
+  ExpectedOrder:
+    - module_inclusion
+    - constants
+    - public_class_methods
+    - initializer
+    - public_methods
+    - protected_methods
+    - private_class_methods
+    - private_methods
+Layout/ClosingHeredocIndentation:
+  Enabled: true
+  VersionAdded: "0.57"
+Layout/ClosingParenthesisIndentation:
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.86"
+  IndentationWidth:
+Layout/CommentIndentation:
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.86"
+  AllowForAlignment: false
+  IndentationWidth:
+Layout/ConditionPosition:
+  StyleGuide: "#same-line-condition"
+  Enabled: true
+  VersionAdded: "0.53"
+  VersionChanged: "0.83"
+Layout/DefEndAlignment:
+  Enabled: true
+  VersionAdded: "0.53"
+  EnforcedStyleAlignWith: start_of_line
+  SupportedStylesAlignWith:
+    - start_of_line
+    - def
+  Severity: warning
+Layout/DotPosition:
+  StyleGuide: "#consistent-multi-line-chains"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: leading
+  SupportedStyles:
+    - leading
+    - trailing
+Layout/ElseAlignment:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/EmptyComment:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.53"
+  VersionChanged: "1.61"
+  AllowBorderComment: true
+  AllowMarginComment: true
+Layout/EmptyLineAfterGuardClause:
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.56"
+  VersionChanged: "0.59"
+Layout/EmptyLineAfterMagicComment:
+  StyleGuide: "#separate-magic-comments-from-code"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.91"
+  NumberOfEmptyLines: 1
+Layout/EmptyLineAfterMultilineCondition:
+  Enabled: false
+  VersionAdded: "0.90"
+  References:
+    - https://github.com/airbnb/ruby#multiline-if-newline
+Layout/EmptyLineBetweenDefs:
+  StyleGuide: "#empty-lines-between-methods"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.23"
+  EmptyLineBetweenMethodDefs: true
+  EmptyLineBetweenClassDefs: true
+  EmptyLineBetweenModuleDefs: true
+  DefLikeMacros: []
+  AllowAdjacentOneLineDefs: true
+  NumberOfEmptyLines: 1
+Layout/EmptyLines:
+  StyleGuide: "#two-or-more-empty-lines"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/EmptyLinesAfterModuleInclusion:
+  StyleGuide: "#empty-lines-after-module-inclusion"
+  Enabled: pending
+  VersionAdded: "1.79"
+Layout/EmptyLinesAroundAccessModifier:
+  StyleGuide: "#empty-lines-around-access-modifier"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: around
+  SupportedStyles:
+    - around
+    - only_before
+  References:
+    - https://edgeguides.rubyonrails.org/contributing_to_ruby_on_rails.html#follow-the-coding-conventions
+Layout/EmptyLinesAroundArguments:
+  Enabled: true
+  VersionAdded: "0.52"
+Layout/EmptyLinesAroundAttributeAccessor:
+  StyleGuide: "#empty-lines-around-attribute-accessor"
+  Enabled: true
+  VersionAdded: "0.83"
+  VersionChanged: "0.84"
+  AllowAliasSyntax: true
+  AllowedMethods:
+    - alias_method
+    - public
+    - protected
+    - private
+Layout/EmptyLinesAroundBeginBody:
+  StyleGuide: "#empty-lines-around-bodies"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/EmptyLinesAroundBlockBody:
+  StyleGuide: "#empty-lines-around-bodies"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: no_empty_lines
+  SupportedStyles:
+    - empty_lines
+    - no_empty_lines
+Layout/EmptyLinesAroundClassBody:
+  StyleGuide: "#empty-lines-around-bodies"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.53"
+  EnforcedStyle: no_empty_lines
+  SupportedStyles:
+    - empty_lines
+    - empty_lines_except_namespace
+    - empty_lines_special
+    - no_empty_lines
+    - beginning_only
+    - ending_only
+Layout/EmptyLinesAroundExceptionHandlingKeywords:
+  StyleGuide: "#empty-lines-around-bodies"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/EmptyLinesAroundMethodBody:
+  StyleGuide: "#empty-lines-around-bodies"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/EmptyLinesAroundModuleBody:
+  StyleGuide: "#empty-lines-around-bodies"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: no_empty_lines
+  SupportedStyles:
+    - empty_lines
+    - empty_lines_except_namespace
+    - empty_lines_special
+    - no_empty_lines
+Layout/EndAlignment:
+  Enabled: true
+  VersionAdded: "0.53"
+  EnforcedStyleAlignWith: keyword
+  Preview:
+    EnforcedStyleAlignWith: variable
+  SupportedStylesAlignWith:
+    - keyword
+    - variable
+    - start_of_line
+  Severity: warning
+Layout/EndOfLine:
+  StyleGuide: "#crlf"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: native
+  SupportedStyles:
+    - native
+    - lf
+    - crlf
+Layout/ExtraSpacing:
+  Enabled: true
+  VersionAdded: "0.49"
+  AllowForAlignment: true
+  AllowBeforeTrailingComments: false
+  ForceEqualSignAlignment: false
+Layout/FirstArgumentIndentation:
+  Enabled: true
+  VersionAdded: "0.68"
+  VersionChanged: "0.77"
+  EnforcedStyle: special_for_inner_method_call_in_parentheses
+  SupportedStyles:
+    - consistent
+    - consistent_relative_to_receiver
+    - special_for_inner_method_call
+    - special_for_inner_method_call_in_parentheses
+  IndentationWidth:
+Layout/FirstArrayElementIndentation:
+  Enabled: true
+  VersionAdded: "0.68"
+  VersionChanged: "0.77"
+  EnforcedStyle: special_inside_parentheses
+  Preview:
+    EnforcedStyle: consistent
+  SupportedStyles:
+    - special_inside_parentheses
+    - consistent
+    - align_brackets
+  IndentationWidth:
+Layout/FirstArrayElementLineBreak:
+  Enabled: false
+  VersionAdded: "0.49"
+  AllowImplicitArrayLiterals: false
+  AllowMultilineFinalElement: false
+Layout/FirstHashElementIndentation:
+  Enabled: true
+  VersionAdded: "0.68"
+  VersionChanged: "0.77"
+  EnforcedStyle: special_inside_parentheses
+  Preview:
+    EnforcedStyle: consistent
+  SupportedStyles:
+    - special_inside_parentheses
+    - consistent
+    - align_braces
+  IndentationWidth:
+Layout/FirstHashElementLineBreak:
+  Enabled: false
+  VersionAdded: "0.49"
+  AllowMultilineFinalElement: false
+Layout/FirstMethodArgumentLineBreak:
+  Enabled: false
+  VersionAdded: "0.49"
+  AllowMultilineFinalElement: false
+  AllowedMethods: []
+Layout/FirstMethodParameterLineBreak:
+  Enabled: false
+  VersionAdded: "0.49"
+  AllowMultilineFinalElement: false
+Layout/FirstParameterIndentation:
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.77"
+  EnforcedStyle: consistent
+  SupportedStyles:
+    - consistent
+    - align_parentheses
+  IndentationWidth:
+Layout/HashAlignment:
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.16"
+  AllowMultipleStyles: true
+  EnforcedHashRocketStyle: key
+  SupportedHashRocketStyles:
+    - key
+    - separator
+    - table
+  EnforcedColonStyle: key
+  SupportedColonStyles:
+    - key
+    - separator
+    - table
+  EnforcedLastArgumentHashStyle: always_inspect
+  SupportedLastArgumentHashStyles:
+    - always_inspect
+    - always_ignore
+    - ignore_implicit
+    - ignore_explicit
+Layout/HeredocArgumentClosingParenthesis:
+  StyleGuide: "#heredoc-argument-closing-parentheses"
+  Enabled: false
+  VersionAdded: "0.68"
+Layout/HeredocIndentation:
+  StyleGuide: "#squiggly-heredocs"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.85"
+Layout/IndentationConsistency:
+  StyleGuide: "#spaces-indentation"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: normal
+  SupportedStyles:
+    - normal
+    - indented_internal_methods
+  References:
+    - https://edgeguides.rubyonrails.org/contributing_to_ruby_on_rails.html#follow-the-coding-conventions
+Layout/IndentationStyle:
+  StyleGuide: "#spaces-indentation"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.82"
+  IndentationWidth:
+  EnforcedStyle: spaces
+  SupportedStyles:
+    - spaces
+    - tabs
+Layout/IndentationWidth:
+  StyleGuide: "#spaces-indentation"
+  Enabled: true
+  VersionAdded: "0.49"
+  Width: 2
+  EnforcedStyleAlignWith: start_of_line
+  SupportedStylesAlignWith:
+    - start_of_line
+    - relative_to_receiver
+  AllowedPatterns: []
+Layout/InitialIndentation:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/LeadingCommentSpace:
+  StyleGuide: "#hash-space"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.73"
+  AllowDoxygenCommentStyle: false
+  AllowGemfileRubyComment: false
+  AllowRBSInlineAnnotation: false
+  AllowSteepAnnotation: false
+  AllowYARDCommentBlockSeparator: false
+Layout/LeadingEmptyLines:
+  Enabled: true
+  VersionAdded: "0.57"
+  VersionChanged: "0.77"
+Layout/LineContinuationLeadingSpace:
+  Enabled: pending
+  VersionAdded: "1.31"
+  VersionChanged: "1.45"
+  EnforcedStyle: trailing
+  SupportedStyles:
+    - leading
+    - trailing
+Layout/LineContinuationSpacing:
+  Enabled: pending
+  VersionAdded: "1.31"
+  EnforcedStyle: space
+  SupportedStyles:
+    - space
+    - no_space
+Layout/LineEndStringConcatenationIndentation:
+  Enabled: pending
+  VersionAdded: "1.18"
+  EnforcedStyle: aligned
+  SupportedStyles:
+    - aligned
+    - indented
+  IndentationWidth:
+Layout/LineLength:
+  StyleGuide: "#max-line-length"
+  Enabled: true
+  VersionAdded: "0.25"
+  VersionChanged: "1.82"
+  Max: 120
+  AllowHeredoc: true
+  AllowURI: true
+  AllowQualifiedName: true
+  URISchemes:
+    - http
+    - https
+  AllowRBSInlineAnnotation: false
+  AllowCopDirectives: true
+  AllowedPatterns: []
+  SplitStrings: false
+Layout/MultilineArrayBraceLayout:
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: symmetrical
+  SupportedStyles:
+    - symmetrical
+    - new_line
+    - same_line
+Layout/MultilineArrayLineBreaks:
+  Enabled: false
+  VersionAdded: "0.67"
+  AllowMultilineFinalElement: false
+Layout/MultilineAssignmentLayout:
+  StyleGuide: "#indent-conditional-assignment"
+  Enabled: false
+  VersionAdded: "0.49"
+  SupportedTypes:
+    - block
+    - case
+    - class
+    - if
+    - kwbegin
+    - module
+  EnforcedStyle: new_line
+  SupportedStyles:
+    - same_line
+    - new_line
+Layout/MultilineBlockLayout:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/MultilineHashBraceLayout:
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: symmetrical
+  SupportedStyles:
+    - symmetrical
+    - new_line
+    - same_line
+Layout/MultilineHashKeyLineBreaks:
+  Enabled: false
+  VersionAdded: "0.67"
+  AllowMultilineFinalElement: false
+Layout/MultilineMethodArgumentLineBreaks:
+  Enabled: false
+  VersionAdded: "0.67"
+  AllowMultilineFinalElement: false
+Layout/MultilineMethodCallBraceLayout:
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: symmetrical
+  SupportedStyles:
+    - symmetrical
+    - new_line
+    - same_line
+Layout/MultilineMethodCallIndentation:
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: aligned
+  Preview:
+    EnforcedStyle: indented
+  SupportedStyles:
+    - aligned
+    - indented
+    - indented_relative_to_receiver
+  IndentationWidth:
+Layout/MultilineMethodDefinitionBraceLayout:
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: symmetrical
+  SupportedStyles:
+    - symmetrical
+    - new_line
+    - same_line
+Layout/MultilineMethodParameterLineBreaks:
+  Enabled: false
+  VersionAdded: "1.32"
+  AllowMultilineFinalElement: false
+Layout/MultilineOperationIndentation:
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: aligned
+  Preview:
+    EnforcedStyle: indented
+  SupportedStyles:
+    - aligned
+    - indented
+  IndentationWidth:
+Layout/ParameterAlignment:
+  StyleGuide: "#no-double-indent"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.77"
+  EnforcedStyle: with_first_parameter
+  Preview:
+    EnforcedStyle: with_fixed_indentation
+  SupportedStyles:
+    - with_first_parameter
+    - with_fixed_indentation
+  IndentationWidth:
+Layout/RedundantLineBreak:
+  Enabled: false
+  InspectBlocks: false
+  VersionAdded: "1.13"
+Layout/RescueEnsureAlignment:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SingleLineBlockChain:
+  Enabled: false
+  VersionAdded: "1.14"
+Layout/SpaceAfterColon:
+  StyleGuide: "#spaces-operators"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceAfterComma:
+  StyleGuide: "#spaces-operators"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceAfterMethodName:
+  StyleGuide: "#parens-no-spaces"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceAfterNot:
+  StyleGuide: "#no-space-bang"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceAfterSemicolon:
+  StyleGuide: "#spaces-operators"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceAroundBlockParameters:
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyleInsidePipes: no_space
+  SupportedStylesInsidePipes:
+    - space
+    - no_space
+Layout/SpaceAroundEqualsInParameterDefault:
+  StyleGuide: "#spaces-around-equals"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: space
+  SupportedStyles:
+    - space
+    - no_space
+Layout/SpaceAroundKeyword:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceAroundMethodCallOperator:
+  Enabled: true
+  VersionAdded: "0.82"
+Layout/SpaceAroundOperators:
+  StyleGuide: "#spaces-operators"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.90"
+  AllowForAlignment: true
+  EnforcedStyleForExponentOperator: no_space
+  SupportedStylesForExponentOperator:
+    - space
+    - no_space
+  EnforcedStyleForRationalLiterals: no_space
+  SupportedStylesForRationalLiterals:
+    - space
+    - no_space
+Layout/SpaceBeforeBlockBraces:
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.52"
+  EnforcedStyle: space
+  SupportedStyles:
+    - space
+    - no_space
+  EnforcedStyleForEmptyBraces: space
+  SupportedStylesForEmptyBraces:
+    - space
+    - no_space
+Layout/SpaceBeforeBrackets:
+  StyleGuide: "#space-in-brackets-access"
+  Enabled: pending
+  VersionAdded: "1.7"
+Layout/SpaceBeforeComma:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceBeforeComment:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceBeforeFirstArg:
+  Enabled: true
+  VersionAdded: "0.49"
+  AllowForAlignment: true
+Layout/SpaceBeforeSemicolon:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceInLambdaLiteral:
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: require_no_space
+  SupportedStyles:
+    - require_no_space
+    - require_space
+Layout/SpaceInsideArrayLiteralBrackets:
+  Enabled: true
+  VersionAdded: "0.52"
+  EnforcedStyle: no_space
+  SupportedStyles:
+    - space
+    - no_space
+    - compact
+  EnforcedStyleForEmptyBrackets: no_space
+  SupportedStylesForEmptyBrackets:
+    - space
+    - no_space
+Layout/SpaceInsideArrayPercentLiteral:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceInsideBlockBraces:
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: space
+  SupportedStyles:
+    - space
+    - no_space
+  EnforcedStyleForEmptyBraces: no_space
+  SupportedStylesForEmptyBraces:
+    - space
+    - no_space
+  SpaceBeforeBlockParameters: true
+Layout/SpaceInsideHashLiteralBraces:
+  StyleGuide: "#spaces-braces"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: space
+  SupportedStyles:
+    - space
+    - no_space
+    - compact
+  EnforcedStyleForEmptyBraces: no_space
+  SupportedStylesForEmptyBraces:
+    - space
+    - no_space
+Layout/SpaceInsideParens:
+  StyleGuide: "#spaces-braces"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.22"
+  EnforcedStyle: no_space
+  SupportedStyles:
+    - space
+    - compact
+    - no_space
+Layout/SpaceInsidePercentLiteralDelimiters:
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceInsideRangeLiteral:
+  StyleGuide: "#no-space-inside-range-literals"
+  Enabled: true
+  VersionAdded: "0.49"
+Layout/SpaceInsideReferenceBrackets:
+  Enabled: true
+  VersionAdded: "0.52"
+  VersionChanged: "0.53"
+  EnforcedStyle: no_space
+  SupportedStyles:
+    - space
+    - no_space
+  EnforcedStyleForEmptyBrackets: no_space
+  SupportedStylesForEmptyBrackets:
+    - space
+    - no_space
+Layout/SpaceInsideStringInterpolation:
+  StyleGuide: "#string-interpolation"
+  Enabled: true
+  VersionAdded: "0.49"
+  EnforcedStyle: no_space
+  SupportedStyles:
+    - space
+    - no_space
+Layout/TrailingEmptyLines:
+  StyleGuide: "#newline-eof"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.77"
+  EnforcedStyle: final_newline
+  SupportedStyles:
+    - final_newline
+    - final_blank_line
+Layout/TrailingWhitespace:
+  StyleGuide: "#no-trailing-whitespace"
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.0"
+  AllowInHeredoc: false
+Lint/AmbiguousAssignment:
+  Enabled: pending
+  VersionAdded: "1.7"
+Lint/AmbiguousBlockAssociation:
+  Enabled: true
+  VersionAdded: "0.48"
+  VersionChanged: "1.89"
+  AllowedMethods: []
+  AllowedPatterns: []
+Lint/AmbiguousOperator:
+  StyleGuide: "#method-invocation-parens"
+  Enabled: true
+  VersionAdded: "0.17"
+  VersionChanged: "0.83"
+Lint/AmbiguousOperatorPrecedence:
+  Enabled: pending
+  VersionAdded: "1.21"
+Lint/AmbiguousRange:
+  Enabled: pending
+  VersionAdded: "1.19"
+  SafeAutoCorrect: false
+  RequireParenthesesForMethodChains: false
+Lint/AmbiguousRegexpLiteral:
+  Enabled: true
+  VersionAdded: "0.17"
+  VersionChanged: "0.83"
+Lint/ArgumentMismatch:
+  Enabled: pending
+  VersionAdded: "1.90"
+Lint/ArrayLiteralInRegexp:
+  Enabled: pending
+  VersionAdded: "1.71"
+  SafeAutoCorrect: false
+Lint/AssignmentInCondition:
+  StyleGuide: "#safe-assignment-in-condition"
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.9"
+  VersionChanged: "1.45"
+  AllowSafeAssignment: true
+Lint/BigDecimalNew:
+  Enabled: true
+  VersionAdded: "0.53"
+Lint/BinaryOperatorWithIdenticalOperands:
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.89"
+  VersionChanged: "1.69"
+Lint/BooleanSymbol:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.50"
+  VersionChanged: "1.22"
+Lint/CircularArgumentReference:
+  Enabled: true
+  VersionAdded: "0.33"
+Lint/ConstantDefinitionInBlock:
+  StyleGuide: "#no-constant-definition-in-block"
+  Enabled: true
+  VersionAdded: "0.91"
+  VersionChanged: "1.3"
+  AllowedMethods:
+    - enums
+Lint/ConstantOverwrittenInRescue:
+  Enabled: pending
+  VersionAdded: "1.31"
+Lint/ConstantReassignment:
+  Enabled: pending
+  VersionAdded: "1.70"
+  VersionChanged: "1.87"
+Lint/ConstantResolution:
+  VersionChanged: "1.89"
+  Enabled: false
+  VersionAdded: "0.86"
+  Only: []
+  Ignore: []
+Lint/CopDirectiveSyntax:
+  Enabled: true
+  VersionAdded: "1.72"
+  VersionChanged: "1.91"
+Lint/DataDefineOverride:
+  Enabled: pending
+  VersionAdded: "1.85"
+Lint/Debugger:
+  Enabled: true
+  VersionAdded: "0.14"
+  VersionChanged: "1.63"
+  DebuggerMethods:
+    Kernel:
+      - binding.irb
+      - Kernel.binding.irb
+    Byebug:
+      - byebug
+      - remote_byebug
+      - Kernel.byebug
+      - Kernel.remote_byebug
+    Capybara:
+      - page.save_and_open_page
+      - page.save_and_open_screenshot
+      - page.save_page
+      - page.save_screenshot
+      - save_and_open_page
+      - save_and_open_screenshot
+      - save_page
+      - save_screenshot
+    debug.rb:
+      - binding.b
+      - binding.break
+      - Kernel.binding.b
+      - Kernel.binding.break
+    Pry:
+      - binding.pry
+      - binding.remote_pry
+      - binding.pry_remote
+      - Kernel.binding.pry
+      - Kernel.binding.remote_pry
+      - Kernel.binding.pry_remote
+      - Pry.rescue
+      - pry
+    Rails:
+      - debugger
+      - Kernel.debugger
+    RubyJard:
+      - jard
+    WebConsole:
+      - binding.console
+  DebuggerRequires:
+    debug.rb:
+      - debug/open
+      - debug/start
+Lint/DeprecatedClassMethods:
+  Enabled: true
+  VersionAdded: "0.19"
+Lint/DeprecatedConstants:
+  Enabled: pending
+  VersionAdded: "1.8"
+  VersionChanged: "1.40"
+  DeprecatedConstants:
+    NIL:
+      Alternative: nil
+      DeprecatedVersion: "2.4"
+    "TRUE":
+      Alternative: "true"
+      DeprecatedVersion: "2.4"
+    "FALSE":
+      Alternative: "false"
+      DeprecatedVersion: "2.4"
+    Net::HTTPServerException:
+      Alternative: Net::HTTPClientException
+      DeprecatedVersion: "2.6"
+    Random::DEFAULT:
+      Alternative: Random.new
+      DeprecatedVersion: "3.0"
+    Struct::Group:
+      Alternative: Etc::Group
+      DeprecatedVersion: "3.0"
+    Struct::Passwd:
+      Alternative: Etc::Passwd
+      DeprecatedVersion: "3.0"
+Lint/DeprecatedOpenSSLConstant:
+  Enabled: true
+  VersionAdded: "0.84"
+Lint/DeprecatedReference:
+  Enabled: pending
+  VersionAdded: "1.89"
+Lint/DisjunctiveAssignmentInConstructor:
+  StyleGuide: "#disjunctive-assignment-in-constructor"
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.62"
+  VersionChanged: "0.88"
+Lint/DuplicateBranch:
+  Enabled: pending
+  VersionAdded: "1.3"
+  VersionChanged: "1.7"
+  IgnoreLiteralBranches: false
+  IgnoreConstantBranches: false
+  IgnoreDuplicateElseBranch: false
+Lint/DuplicateCaseCondition:
+  Enabled: true
+  VersionAdded: "0.45"
+Lint/DuplicateElsifCondition:
+  Enabled: true
+  VersionAdded: "0.88"
+Lint/DuplicateHashKey:
+  Enabled: true
+  VersionAdded: "0.34"
+  VersionChanged: "0.77"
+Lint/DuplicateMagicComment:
+  Enabled: pending
+  VersionAdded: "1.37"
+Lint/DuplicateMatchPattern:
+  Enabled: pending
+  VersionAdded: "1.50"
+Lint/DuplicateMethods:
+  Enabled: true
+  VersionAdded: "0.29"
+  VersionChanged: "1.90"
+  DelegatingMethods:
+    - delegate
+  AllowedCrossFilePaths: []
+Lint/DuplicateRegexpCharacterClassElement:
+  Enabled: pending
+  VersionAdded: "1.1"
+Lint/DuplicateRequire:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.90"
+  VersionChanged: "1.28"
+Lint/DuplicateRescueException:
+  Enabled: true
+  VersionAdded: "0.89"
+Lint/DuplicateSetElement:
+  Enabled: pending
+  VersionAdded: "1.67"
+Lint/EachWithObjectArgument:
+  Enabled: true
+  VersionAdded: "0.31"
+Lint/ElseLayout:
+  Enabled: true
+  VersionAdded: "0.17"
+  VersionChanged: "1.2"
+Lint/EmptyBlock:
+  Enabled: pending
+  VersionAdded: "1.1"
+  VersionChanged: "1.15"
+  AllowComments: true
+  AllowEmptyLambdas: true
+Lint/EmptyClass:
+  Enabled: pending
+  VersionAdded: "1.3"
+  AllowComments: false
+Lint/EmptyConditionalBody:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.89"
+  VersionChanged: "1.73"
+  AllowComments: true
+Lint/EmptyEnsure:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.10"
+  VersionChanged: "1.61"
+Lint/EmptyExpression:
+  Enabled: true
+  VersionAdded: "0.45"
+Lint/EmptyFile:
+  Enabled: true
+  AllowComments: true
+  VersionAdded: "0.90"
+Lint/EmptyInPattern:
+  Enabled: pending
+  AllowComments: true
+  VersionAdded: "1.16"
+Lint/EmptyInterpolation:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.20"
+  VersionChanged: "1.76"
+Lint/EmptyWhen:
+  Enabled: true
+  VersionAdded: "0.45"
+  VersionChanged: "0.83"
+  AllowComments: true
+Lint/EnsureReturn:
+  StyleGuide: "#no-return-ensure"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.83"
+Lint/ErbNewArguments:
+  Enabled: true
+  VersionAdded: "0.56"
+Lint/FlipFlop:
+  StyleGuide: "#no-flip-flops"
+  Enabled: true
+  VersionAdded: "0.16"
+Lint/FloatComparison:
+  StyleGuide: "#float-comparison"
+  Enabled: true
+  VersionAdded: "0.89"
+Lint/FloatOutOfRange:
+  Enabled: true
+  VersionAdded: "0.36"
+Lint/FormatParameterMismatch:
+  Enabled: true
+  VersionAdded: "0.33"
+Lint/HashCompareByIdentity:
+  StyleGuide: "#identity-comparison"
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.93"
+Lint/HashNewWithKeywordArgumentsAsDefault:
+  Enabled: pending
+  VersionAdded: "1.69"
+Lint/HeredocMethodCallPosition:
+  StyleGuide: "#heredoc-method-calls"
+  Enabled: false
+  VersionAdded: "0.68"
+Lint/IdentityComparison:
+  StyleGuide: "#identity-comparison"
+  Enabled: true
+  VersionAdded: "0.91"
+Lint/ImplicitStringConcatenation:
+  Enabled: true
+  VersionAdded: "0.36"
+Lint/IncompatibleIoSelectWithFiberScheduler:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.21"
+  VersionChanged: "1.24"
+Lint/IneffectiveAccessModifier:
+  Enabled: true
+  VersionAdded: "0.36"
+Lint/InheritException:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.41"
+  VersionChanged: "1.89"
+  EnforcedStyle: standard_error
+  SupportedStyles:
+    - standard_error
+    - runtime_error
+Lint/InterpolationCheck:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.50"
+  VersionChanged: "1.40"
+Lint/ItWithoutArgumentsInBlock:
+  References:
+    - https://bugs.ruby-lang.org/issues/18980
+  Enabled: pending
+  VersionAdded: "1.59"
+Lint/LambdaWithoutLiteralBlock:
+  Enabled: pending
+  VersionAdded: "1.8"
+Lint/LiteralAsCondition:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.51"
+Lint/LiteralAssignmentInCondition:
+  Enabled: pending
+  VersionAdded: "1.58"
+Lint/LiteralInInterpolation:
+  Enabled: true
+  VersionAdded: "0.19"
+  VersionChanged: "0.32"
+Lint/Loop:
+  StyleGuide: "#loop-with-break"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "1.3"
+  Safe: false
+Lint/MisplacedMagicComment:
+  StyleGuide: "#magic-comments-first"
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.91"
+Lint/MissingCopEnableDirective:
+  Enabled: true
+  VersionAdded: "0.52"
+  VersionChanged: "1.90"
+  MaxRangeSize: .inf
+Lint/MissingSuper:
+  Enabled: true
+  VersionAdded: "0.89"
+  VersionChanged: "1.89"
+  AllowedParentClasses: []
+Lint/MixedCaseRange:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.53"
+Lint/MixedRegexpCaptureTypes:
+  StyleGuide: "#do-not-mix-named-and-numbered-captures"
+  Enabled: true
+  VersionAdded: "0.85"
+Lint/MultipleComparison:
+  Enabled: true
+  VersionAdded: "0.47"
+  VersionChanged: "1.1"
+Lint/NameTypo:
+  Enabled: pending
+  CheckConstants: true
+  CheckMethods: true
+  AllowedNames: []
+  VersionAdded: "1.89"
+Lint/NestedMethodDefinition:
+  StyleGuide: "#no-nested-methods"
+  Enabled: true
+  AllowedMethods: []
+  AllowedPatterns: []
+  VersionAdded: "0.32"
+Lint/NestedPercentLiteral:
+  Enabled: true
+  VersionAdded: "0.52"
+Lint/NextWithoutAccumulator:
+  Enabled: true
+  VersionAdded: "0.36"
+Lint/NoReturnInBeginEndBlocks:
+  Enabled: pending
+  VersionAdded: "1.2"
+Lint/NonAtomicFileOperation:
+  StyleGuide: "#atomic-file-operations"
+  Enabled: pending
+  VersionAdded: "1.31"
+  SafeAutoCorrect: false
+Lint/NonDeterministicRequireOrder:
+  Enabled: true
+  VersionAdded: "0.78"
+  Safe: false
+Lint/NonLocalExitFromIterator:
+  Enabled: true
+  VersionAdded: "0.30"
+Lint/NumberConversion:
+  Enabled: false
+  VersionAdded: "0.53"
+  VersionChanged: "1.88"
+  SafeAutoCorrect: false
+  AllowedMethods: []
+  AllowedPatterns: []
+  AllowedClasses:
+    - Time
+    - DateTime
+Lint/NumberedParameterAssignment:
+  Enabled: pending
+  VersionAdded: "1.9"
+Lint/NumericOperationWithConstantResult:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.69"
+  VersionChanged: "1.88"
+Lint/OrAssignmentToConstant:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.9"
+Lint/OrderedMagicComments:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.53"
+  VersionChanged: "1.91"
+Lint/OutOfRangeRegexpRef:
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.89"
+Lint/ParenthesesAsGroupedExpression:
+  StyleGuide: "#parens-no-spaces"
+  Enabled: true
+  VersionAdded: "0.12"
+  VersionChanged: "0.83"
+Lint/PercentStringArray:
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.41"
+Lint/PercentSymbolArray:
+  Enabled: true
+  VersionAdded: "0.41"
+Lint/RaiseException:
+  StyleGuide: "#raise-exception"
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.81"
+  VersionChanged: "0.86"
+  AllowedImplicitNamespaces:
+    - Gem
+Lint/RandOne:
+  Enabled: true
+  VersionAdded: "0.36"
+Lint/RedundantCopDisableDirective:
+  Enabled: true
+  VersionAdded: "0.76"
+Lint/RedundantCopEnableDirective:
+  Enabled: true
+  VersionAdded: "0.76"
+  VersionChanged: "1.90"
+Lint/RedundantDirGlobSort:
+  Enabled: pending
+  VersionAdded: "1.8"
+  VersionChanged: "1.26"
+  SafeAutoCorrect: false
+Lint/RedundantRegexpQuantifiers:
+  Enabled: pending
+  VersionAdded: "1.53"
+Lint/RedundantRequireStatement:
+  Enabled: true
+  VersionAdded: "0.76"
+  VersionChanged: "1.73"
+Lint/RedundantSafeNavigation:
+  Enabled: true
+  VersionAdded: "0.93"
+  VersionChanged: "1.79"
+  AllowedMethods:
+    - instance_of?
+    - kind_of?
+    - is_a?
+    - eql?
+    - respond_to?
+    - equal?
+  InferNonNilReceiver: false
+  AdditionalNilMethods:
+    - present?
+    - blank?
+    - try
+    - try!
+  Safe: false
+Lint/RedundantSplatExpansion:
+  Enabled: true
+  VersionAdded: "0.76"
+  VersionChanged: "1.7"
+  AllowPercentLiteralArrayArgument: true
+Lint/RedundantStringCoercion:
+  StyleGuide: "#no-to-s"
+  Enabled: true
+  VersionAdded: "0.19"
+  VersionChanged: "0.77"
+Lint/RedundantTypeConversion:
+  Enabled: pending
+  VersionAdded: "1.72"
+Lint/RedundantWithIndex:
+  Enabled: true
+  VersionAdded: "0.50"
+Lint/RedundantWithObject:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.51"
+  VersionChanged: "1.88"
+Lint/RefinementImportMethods:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.27"
+  VersionChanged: "1.88"
+Lint/RegexpAsCondition:
+  Enabled: true
+  VersionAdded: "0.51"
+  VersionChanged: "0.86"
+Lint/RequireParentheses:
+  Enabled: true
+  VersionAdded: "0.18"
+Lint/RequireRangeParentheses:
+  Enabled: pending
+  VersionAdded: "1.32"
+Lint/RequireRelativeSelfPath:
+  Enabled: pending
+  VersionAdded: "1.22"
+Lint/RescueException:
+  StyleGuide: "#no-blind-rescues"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.27"
+Lint/RescueType:
+  Enabled: true
+  VersionAdded: "0.49"
+Lint/ReturnInVoidContext:
+  Enabled: true
+  VersionAdded: "0.50"
+Lint/SafeNavigationChain:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.47"
+  VersionChanged: "1.89"
+  AllowedMethods:
+    - present?
+    - blank?
+    - presence
+    - try
+    - try!
+    - in?
+Lint/SafeNavigationConsistency:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.55"
+  VersionChanged: "1.85"
+  AllowedMethods:
+    - present?
+    - blank?
+    - presence
+    - try
+    - try!
+Lint/SafeNavigationWithEmpty:
+  Enabled: true
+  VersionAdded: "0.62"
+  VersionChanged: "0.87"
+Lint/ScriptPermission:
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "0.50"
+Lint/SelfAssignment:
+  Enabled: true
+  VersionAdded: "0.89"
+  AllowRBSInlineAnnotation: false
+Lint/SendWithMixinArgument:
+  Enabled: true
+  VersionAdded: "0.75"
+Lint/ShadowedArgument:
+  Enabled: true
+  VersionAdded: "0.52"
+  IgnoreImplicitReferences: false
+Lint/ShadowedException:
+  StyleGuide: "#exception-ordering"
+  Enabled: true
+  VersionAdded: "0.41"
+Lint/ShadowingOuterLocalVariable:
+  Enabled: false
+  VersionAdded: "0.9"
+  VersionChanged: "1.76"
+Lint/SharedMutableDefault:
+  StyleGuide: "#no-mutable-defaults"
+  Enabled: pending
+  VersionAdded: "1.70"
+Lint/StructNewOverride:
+  Enabled: true
+  VersionAdded: "0.81"
+Lint/SuperArgumentMismatch:
+  Enabled: pending
+  VersionAdded: "1.90"
+Lint/SuppressedException:
+  StyleGuide: "#dont-hide-exceptions"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "1.12"
+  AllowComments: true
+  AllowNil: true
+Lint/SuppressedExceptionInNumberConversion:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.72"
+Lint/SymbolConversion:
+  Enabled: pending
+  VersionAdded: "1.9"
+  VersionChanged: "1.16"
+  EnforcedStyle: strict
+  SupportedStyles:
+    - strict
+    - consistent
+Lint/Syntax:
+  Enabled: true
+  VersionAdded: "0.9"
+Lint/ToEnumArguments:
+  Enabled: pending
+  VersionAdded: "1.1"
+Lint/ToJSON:
+  Enabled: true
+  VersionAdded: "0.66"
+Lint/TopLevelReturnWithArgument:
+  Enabled: true
+  VersionAdded: "0.89"
+  Exclude:
+    - "**/*.jb"
+Lint/TrailingCommaInAttributeDeclaration:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.90"
+  VersionChanged: "1.61"
+Lint/TripleQuotes:
+  Enabled: pending
+  VersionAdded: "1.9"
+Lint/UnderscorePrefixedVariableName:
+  Enabled: true
+  VersionAdded: "0.21"
+  AllowKeywordBlockArguments: false
+Lint/UnescapedBracketInRegexp:
+  Enabled: pending
+  VersionAdded: "1.68"
+Lint/UnexpectedBlockArity:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.5"
+  Methods:
+    chunk_while: 2
+    each_with_index: 2
+    each_with_object: 2
+    inject: 2
+    max: 2
+    min: 2
+    minmax: 2
+    reduce: 2
+    slice_when: 2
+    sort: 2
+Lint/UnifiedInteger:
+  StyleGuide: "#integer-type-checking"
+  Enabled: true
+  VersionAdded: "0.43"
+Lint/UnmodifiedReduceAccumulator:
+  Enabled: pending
+  VersionAdded: "1.1"
+  VersionChanged: "1.5"
+Lint/UnreachableCode:
+  Enabled: true
+  VersionAdded: "0.9"
+Lint/UnreachableLoop:
+  Enabled: true
+  VersionAdded: "0.89"
+  VersionChanged: "1.7"
+  AllowedPatterns:
+    - !ruby/regexp /(exactly|at_least|at_most)\(\d+\)\.times/
+Lint/UnreachablePatternBranch:
+  Enabled: pending
+  VersionAdded: "1.85"
+Lint/UnusedBlockArgument:
+  StyleGuide: "#underscore-unused-vars"
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.21"
+  VersionChanged: "1.61"
+  IgnoreEmptyBlocks: true
+  AllowUnusedKeywordArguments: false
+Lint/UnusedMethodArgument:
+  StyleGuide: "#underscore-unused-vars"
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.21"
+  VersionChanged: "1.69"
+  AllowUnusedKeywordArguments: false
+  IgnoreEmptyMethods: true
+  IgnoreNotImplementedMethods: true
+  NotImplementedExceptions:
+    - NotImplementedError
+Lint/UnusedPrivateMethod:
+  Enabled: false
+  AllowedNames: []
+  AllowedPatterns: []
+  VersionAdded: "1.89"
+  VersionChanged: "1.90"
+Lint/UriEscapeUnescape:
+  Enabled: true
+  VersionAdded: "0.50"
+Lint/UriRegexp:
+  Enabled: true
+  VersionAdded: "0.50"
+Lint/UselessAccessModifier:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.20"
+  VersionChanged: "1.61"
+  ContextCreatingMethods: []
+  MethodCreatingMethods: []
+Lint/UselessAssignment:
+  StyleGuide: "#underscore-unused-vars"
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.11"
+  VersionChanged: "1.66"
+Lint/UselessConstantScoping:
+  Enabled: pending
+  VersionAdded: "1.72"
+  VersionChanged: "1.90"
+Lint/UselessDefaultValueArgument:
+  Enabled: pending
+  VersionAdded: "1.76"
+  Safe: false
+  AllowedReceivers: []
+Lint/UselessDefined:
+  Enabled: pending
+  VersionAdded: "1.69"
+Lint/UselessElseWithoutRescue:
+  Enabled: true
+  VersionAdded: "0.17"
+  VersionChanged: "1.31"
+Lint/UselessMethodDefinition:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.90"
+  VersionChanged: "1.61"
+  Safe: false
+Lint/UselessNumericOperation:
+  Enabled: pending
+  VersionAdded: "1.66"
+Lint/UselessOr:
+  Enabled: pending
+  SafeAutoCorrect: false
+  AutoCorrect: contextual
+  VersionAdded: "1.76"
+  VersionChanged: "1.82"
+Lint/UselessRescue:
+  Enabled: pending
+  VersionAdded: "1.43"
+Lint/UselessRuby2Keywords:
+  Enabled: pending
+  VersionAdded: "1.23"
+Lint/UselessSetterCall:
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.13"
+  VersionChanged: "1.2"
+Lint/UselessTimes:
+  Enabled: true
+  Safe: false
+  AutoCorrect: contextual
+  VersionAdded: "0.91"
+  VersionChanged: "1.61"
+Lint/Void:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.9"
+  VersionChanged: "1.61"
+  CheckForMethodsWithNoSideEffects: false
+Metrics/AbcSize:
+  References:
+    - https://wiki.c2.com/?AbcMetric
+    - https://en.wikipedia.org/wiki/ABC_Software_Metric
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.27"
+  VersionChanged: "1.5"
+  AllowedMethods: []
+  AllowedPatterns: []
+  CountRepeatedAttributes: true
+  Max: 17
+Metrics/BlockLength:
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.44"
+  VersionChanged: "1.5"
+  CountComments: false
+  Max: 25
+  CountAsOne: []
+  AllowedMethods:
+    - refine
+  AllowedPatterns: []
+  Exclude:
+    - "**/*.gemspec"
+Metrics/BlockNesting:
+  StyleGuide: "#three-is-the-number-thou-shalt-count"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.25"
+  VersionChanged: "1.65"
+  CountBlocks: false
+  CountModifierForms: false
+  Max: 3
+Metrics/ClassLength:
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.25"
+  VersionChanged: "0.87"
+  CountComments: false
+  Max: 100
+  CountAsOne: []
+Metrics/CollectionLiteralLength:
+  Enabled: pending
+  VersionAdded: "1.47"
+  VersionChanged: "1.88"
+  Max: 250
+Metrics/CyclomaticComplexity:
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.25"
+  VersionChanged: "0.81"
+  AllowedMethods: []
+  AllowedPatterns: []
+  Max: 7
+Metrics/MethodLength:
+  StyleGuide: "#short-methods"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.25"
+  VersionChanged: "1.5"
+  CountComments: false
+  Max: 10
+  CountAsOne: []
+  AllowedMethods: []
+  AllowedPatterns: []
+Metrics/ModuleLength:
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.31"
+  VersionChanged: "0.87"
+  CountComments: false
+  Max: 100
+  CountAsOne: []
+Metrics/ParameterLists:
+  StyleGuide: "#too-many-params"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.25"
+  VersionChanged: "1.5"
+  Max: 5
+  CountKeywordArgs: true
+  MaxOptionalParameters: 3
+Metrics/PerceivedComplexity:
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.25"
+  VersionChanged: "1.88"
+  AllowedMethods: []
+  AllowedPatterns: []
+  Max: 8
+Migration/DepartmentName:
+  Enabled: true
+  VersionAdded: "0.75"
+Naming/AccessorMethodName:
+  StyleGuide: "#accessor_mutator_method_names"
+  VersionChanged: "1.89"
+  Enabled: true
+  VersionAdded: "0.50"
+Naming/AsciiIdentifiers:
+  StyleGuide: "#english-identifiers"
+  Enabled: true
+  VersionAdded: "0.50"
+  VersionChanged: "0.87"
+  AsciiConstants: true
+Naming/BinaryOperatorParameterName:
+  StyleGuide: "#other-arg"
+  Enabled: true
+  VersionAdded: "0.50"
+  VersionChanged: "1.2"
+Naming/BlockForwarding:
+  StyleGuide: "#block-forwarding"
+  Enabled: pending
+  VersionAdded: "1.24"
+  EnforcedStyle: anonymous
+  SupportedStyles:
+    - anonymous
+    - explicit
+  BlockForwardingName: block
+Naming/BlockParameterName:
+  Enabled: true
+  VersionAdded: "0.53"
+  VersionChanged: "0.77"
+  MinNameLength: 1
+  AllowNamesEndingInNumbers: true
+  AllowedNames: []
+  ForbiddenNames: []
+Naming/ClassAndModuleCamelCase:
+  StyleGuide: "#camelcase-classes"
+  Enabled: true
+  VersionAdded: "0.50"
+  VersionChanged: "0.85"
+  AllowedNames:
+    - module_parent
+Naming/ConstantName:
+  StyleGuide: "#screaming-snake-case"
+  Enabled: true
+  VersionAdded: "0.50"
+Naming/FileName:
+  StyleGuide: "#snake-case-files"
+  Enabled: true
+  VersionAdded: "0.50"
+  VersionChanged: "1.23"
+  Exclude:
+    - Rakefile.rb
+  ExpectMatchingDefinition: false
+  CheckDefinitionPathHierarchy: true
+  CheckDefinitionPathHierarchyRoots:
+    - lib
+    - spec
+    - test
+    - src
+  Regex:
+  IgnoreExecutableScripts: true
+  AllowedAcronyms:
+    - CLI
+    - DSL
+    - ACL
+    - API
+    - ASCII
+    - CPU
+    - CSS
+    - DNS
+    - EOF
+    - GUID
+    - HTML
+    - HTTP
+    - HTTPS
+    - ID
+    - IP
+    - JSON
+    - LHS
+    - QPS
+    - RAM
+    - RHS
+    - RPC
+    - SLA
+    - SMTP
+    - SQL
+    - SSH
+    - TCP
+    - TLS
+    - TTL
+    - UDP
+    - UI
+    - UID
+    - UUID
+    - URI
+    - URL
+    - UTF8
+    - VM
+    - XML
+    - XMPP
+    - XSRF
+    - XSS
+Naming/HeredocDelimiterCase:
+  StyleGuide: "#heredoc-delimiters"
+  Enabled: true
+  VersionAdded: "0.50"
+  VersionChanged: "1.2"
+  EnforcedStyle: uppercase
+  SupportedStyles:
+    - lowercase
+    - uppercase
+Naming/HeredocDelimiterNaming:
+  StyleGuide: "#heredoc-delimiters"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.50"
+  ForbiddenDelimiters:
+    - !ruby/regexp /(^|\s)(EO[A-Z]{1}|END)(\s|$)/i
+Naming/InclusiveLanguage:
+  Enabled: false
+  VersionAdded: "1.18"
+  VersionChanged: "1.49"
+  CheckIdentifiers: true
+  CheckConstants: true
+  CheckVariables: true
+  CheckStrings: false
+  CheckSymbols: true
+  CheckComments: true
+  CheckFilepaths: true
+  FlaggedTerms:
+    whitelist:
+      Regex: !ruby/regexp /white[-_\s]?list/
+      Suggestions:
+        - allowlist
+        - permit
+    blacklist:
+      Regex: !ruby/regexp /black[-_\s]?list/
+      Suggestions:
+        - denylist
+        - block
+    slave:
+      WholeWord: true
+      Suggestions:
+        - replica
+        - secondary
+        - follower
+Naming/MemoizedInstanceVariableName:
+  Enabled: true
+  VersionAdded: "0.53"
+  VersionChanged: "1.2"
+  EnforcedStyleForLeadingUnderscores: disallowed
+  SupportedStylesForLeadingUnderscores:
+    - disallowed
+    - required
+    - optional
+  Safe: false
+Naming/MethodName:
+  StyleGuide: "#snake-case-symbols-methods-vars"
+  Enabled: true
+  VersionAdded: "0.50"
+  VersionChanged: "1.75"
+  EnforcedStyle: snake_case
+  SupportedStyles:
+    - snake_case
+    - camelCase
+  AllowedPatterns: []
+  ForbiddenIdentifiers:
+    - __id__
+    - __send__
+  ForbiddenPatterns: []
+Naming/MethodParameterName:
+  Enabled: true
+  VersionAdded: "0.53"
+  VersionChanged: "0.77"
+  MinNameLength: 3
+  AllowNamesEndingInNumbers: true
+  AllowedNames:
+    - as
+    - at
+    - by
+    - cc
+    - db
+    - id
+    - if
+    - in
+    - io
+    - ip
+    - of
+    - "on"
+    - os
+    - pp
+    - to
+  ForbiddenNames: []
+Naming/PredicateMethod:
+  Enabled: pending
+  VersionAdded: "1.76"
+  VersionChanged: "1.78"
+  Mode: conservative
+  AllowedMethods:
+    - call
+  AllowedPatterns: []
+  AllowBangMethods: false
+  WaywardPredicates:
+    - infinite?
+    - nonzero?
+Naming/PredicatePrefix:
+  StyleGuide: "#bool-methods-qmark"
+  Enabled: true
+  VersionAdded: "0.50"
+  VersionChanged: "1.89"
+  NamePrefix:
+    - is_
+    - has_
+    - have_
+    - does_
+  ForbiddenPrefixes:
+    - is_
+    - has_
+    - have_
+    - does_
+  AllowedMethods:
+    - is_a?
+  MethodDefinitionMacros:
+    - define_method
+    - define_singleton_method
+  UseSorbetSigs: false
+  Exclude:
+    - spec/**/*
+Naming/RescuedExceptionsVariableName:
+  Enabled: true
+  VersionAdded: "0.67"
+  VersionChanged: "0.68"
+  PreferredName: e
+Naming/VariableName:
+  StyleGuide: "#snake-case-symbols-methods-vars"
+  Enabled: true
+  VersionAdded: "0.50"
+  VersionChanged: "1.73"
+  EnforcedStyle: snake_case
+  SupportedStyles:
+    - snake_case
+    - camelCase
+  AllowedIdentifiers: []
+  AllowedPatterns: []
+  ForbiddenIdentifiers: []
+  ForbiddenPatterns: []
+Naming/VariableNumber:
+  StyleGuide: "#snake-case-symbols-methods-vars-with-numbers"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.50"
+  VersionChanged: "1.4"
+  EnforcedStyle: normalcase
+  SupportedStyles:
+    - snake_case
+    - normalcase
+    - non_integer
+  CheckMethodNames: true
+  CheckSymbols: true
+  AllowedIdentifiers:
+    - TLS1_1
+    - TLS1_2
+    - capture3
+    - iso8601
+    - rfc1123_date
+    - rfc822
+    - rfc2822
+    - rfc3339
+    - x86_64
+  AllowedPatterns: []
+Security/CompoundHash:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.28"
+  VersionChanged: "1.51"
+Security/Eval:
+  Enabled: true
+  VersionAdded: "0.47"
+Security/IoMethods:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.22"
+Security/JSONLoad:
+  References:
+    - https://ruby-doc.org/stdlib-2.7.0/libdoc/json/rdoc/JSON.html#method-i-load
+    - https://bugs.ruby-lang.org/issues/19528
+  Enabled: true
+  VersionAdded: "0.43"
+  VersionChanged: "1.22"
+  SafeAutoCorrect: false
+Security/MarshalLoad:
+  References:
+    - https://ruby-doc.org/core-2.7.0/Marshal.html#module-Marshal-label-Security+considerations
+  Enabled: true
+  VersionAdded: "0.47"
+Security/Open:
+  Enabled: true
+  VersionAdded: "0.53"
+  VersionChanged: "1.0"
+  Safe: false
+Security/YAMLLoad:
+  References:
+    - https://ruby-doc.org/stdlib-2.7.0/libdoc/yaml/rdoc/YAML.html#module-YAML-label-Security
+  Enabled: true
+  VersionAdded: "0.47"
+  SafeAutoCorrect: false
+Style/AccessModifierDeclarations:
+  Enabled: true
+  VersionAdded: "0.57"
+  VersionChanged: "1.70"
+  EnforcedStyle: group
+  SupportedStyles:
+    - inline
+    - group
+  AllowModifiersOnSymbols: true
+  AllowModifiersOnAttrs: true
+  AllowModifiersOnAliasMethod: true
+  SafeAutoCorrect: false
+Style/AccessorGrouping:
+  Enabled: true
+  VersionAdded: "0.87"
+  EnforcedStyle: grouped
+  SupportedStyles:
+    - separated
+    - grouped
+Style/Alias:
+  StyleGuide: "#alias-method-lexically"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.36"
+  EnforcedStyle: prefer_alias
+  Preview:
+    EnforcedStyle: prefer_alias_method
+  SupportedStyles:
+    - prefer_alias
+    - prefer_alias_method
+Style/AmbiguousEndlessMethodDefinition:
+  StyleGuide: "#ambiguous-endless-method-definitions"
+  Enabled: pending
+  VersionAdded: "1.68"
+Style/AndOr:
+  StyleGuide: "#no-and-or-or"
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.9"
+  VersionChanged: "1.21"
+  EnforcedStyle: conditionals
+  SupportedStyles:
+    - always
+    - conditionals
+Style/ArgumentsForwarding:
+  StyleGuide: "#arguments-forwarding"
+  Enabled: pending
+  VersionAdded: "1.1"
+  VersionChanged: "1.58"
+  AllowOnlyRestArgument: true
+  UseAnonymousForwarding: true
+  RedundantRestArgumentNames:
+    - args
+    - arguments
+  RedundantKeywordRestArgumentNames:
+    - kwargs
+    - options
+    - opts
+  RedundantBlockArgumentNames:
+    - blk
+    - block
+    - proc
+Style/ArrayCoercion:
+  StyleGuide: "#array-coercion"
+  Safe: false
+  Enabled: false
+  VersionAdded: "0.88"
+Style/ArrayFirstLast:
+  StyleGuide: "#first-and-last"
+  References:
+    - "#first-and-last"
+  Enabled: false
+  VersionAdded: "1.58"
+  Safe: false
+Style/ArrayIntersect:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.40"
+Style/ArrayIntersectWithSingleElement:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.81"
+Style/ArrayJoin:
+  StyleGuide: "#array-join"
+  Enabled: true
+  VersionAdded: "0.20"
+  VersionChanged: "0.31"
+Style/AsciiComments:
+  StyleGuide: "#english-comments"
+  Enabled: false
+  VersionAdded: "0.9"
+  VersionChanged: "1.21"
+  AllowedChars:
+    - "©"
+Style/Attr:
+  StyleGuide: "#attr"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.12"
+Style/AutoResourceCleanup:
+  Enabled: false
+  VersionAdded: "0.30"
+Style/BarePercentLiterals:
+  StyleGuide: "#percent-q-shorthand"
+  Enabled: true
+  VersionAdded: "0.25"
+  EnforcedStyle: bare_percent
+  SupportedStyles:
+    - percent_q
+    - bare_percent
+Style/BeginBlock:
+  StyleGuide: "#no-BEGIN-blocks"
+  Enabled: true
+  VersionAdded: "0.9"
+Style/BisectedAttrAccessor:
+  Enabled: true
+  VersionAdded: "0.87"
+Style/BitwisePredicate:
+  StyleGuide: "#bitwise-predicate-methods"
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.68"
+Style/BlockComments:
+  StyleGuide: "#no-block-comments"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.23"
+Style/BlockDelimiters:
+  StyleGuide: "#single-line-blocks"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.30"
+  VersionChanged: "0.35"
+  EnforcedStyle: line_count_based
+  SupportedStyles:
+    - line_count_based
+    - semantic
+    - braces_for_chaining
+    - always_braces
+  ProceduralMethods:
+    - benchmark
+    - bm
+    - bmbm
+    - create
+    - each_with_object
+    - measure
+    - new
+    - realtime
+    - tap
+    - with_object
+  FunctionalMethods:
+    - let
+    - let!
+    - subject
+    - watch
+  AllowedMethods:
+    - lambda
+    - proc
+    - it
+  AllowedPatterns: []
+  AllowBracesOnProceduralOneLiners: false
+  BracesRequiredMethods: []
+Style/CaseEquality:
+  StyleGuide: "#no-case-equality"
+  Enabled: true
+  References:
+    - https://docs.rubocop.org/rubocop-performance/cops_performance.html#performanceregexpmatch
+  VersionAdded: "0.9"
+  VersionChanged: "0.89"
+  AllowOnConstant: false
+  AllowOnSelfClass: false
+Style/CaseLikeIf:
+  StyleGuide: "#case-vs-if-else"
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.88"
+  VersionChanged: "1.48"
+  MinBranchesCount: 3
+Style/CharacterLiteral:
+  StyleGuide: "#no-character-literals"
+  Enabled: true
+  VersionAdded: "0.9"
+Style/ClassAndModuleChildren:
+  StyleGuide: "#namespace-definition"
+  SafeAutoCorrect: false
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.19"
+  VersionChanged: "1.89"
+  EnforcedStyle: nested
+  SupportedStyles:
+    - nested
+    - compact
+  EnforcedStyleForClasses:
+  SupportedStylesForClasses:
+    -
+    - nested
+    - compact
+  EnforcedStyleForModules:
+  SupportedStylesForModules:
+    -
+    - nested
+    - compact
+Style/ClassCheck:
+  StyleGuide: "#is-a-vs-kind-of"
+  Enabled: true
+  VersionAdded: "0.24"
+  EnforcedStyle: is_a?
+  SupportedStyles:
+    - is_a?
+    - kind_of?
+Style/ClassEqualityComparison:
+  StyleGuide: "#instance-of-vs-class-comparison"
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.93"
+  VersionChanged: "1.57"
+  AllowedMethods:
+    - "=="
+    - equal?
+    - eql?
+  AllowedPatterns: []
+Style/ClassMethods:
+  StyleGuide: "#def-self-class-methods"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.20"
+Style/ClassMethodsDefinitions:
+  StyleGuide: "#def-self-class-methods"
+  Enabled: false
+  VersionAdded: "0.89"
+  EnforcedStyle: def_self
+  SupportedStyles:
+    - def_self
+    - self_class
+Style/ClassVars:
+  StyleGuide: "#no-class-vars"
+  Enabled: true
+  VersionAdded: "0.13"
+Style/CollectionCompact:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.2"
+  VersionChanged: "1.3"
+  AllowedReceivers: []
+Style/CollectionMethods:
+  StyleGuide: "#map-find-select-reduce-include-size"
+  Enabled: false
+  VersionAdded: "0.9"
+  VersionChanged: "1.7"
+  Safe: false
+  PreferredMethods:
+    collect: map
+    collect!: map!
+    collect_concat: flat_map
+    inject: reduce
+    detect: find
+    find_all: select
+    member?: include?
+  MethodsAcceptingSymbol:
+    - inject
+    - reduce
+Style/CollectionQuerying:
+  StyleGuide: "#collection-querying"
+  Enabled: pending
+  VersionAdded: "1.77"
+  VersionChanged: "1.92"
+  Safe: false
+Style/ColonMethodCall:
+  StyleGuide: "#double-colons"
+  Enabled: true
+  VersionAdded: "0.9"
+Style/ColonMethodDefinition:
+  StyleGuide: "#colon-method-definition"
+  Enabled: true
+  VersionAdded: "0.52"
+Style/CombinableDefined:
+  Enabled: pending
+  VersionAdded: "1.68"
+Style/CombinableLoops:
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.90"
+Style/CommandLiteral:
+  StyleGuide: "#percent-x"
+  Enabled: true
+  VersionAdded: "0.30"
+  EnforcedStyle: backticks
+  SupportedStyles:
+    - backticks
+    - percent_x
+    - mixed
+  AllowInnerBackticks: false
+Style/CommentAnnotation:
+  StyleGuide: "#annotate-keywords"
+  Enabled: true
+  VersionAdded: "0.10"
+  VersionChanged: "1.20"
+  Keywords:
+    - TODO
+    - FIXME
+    - OPTIMIZE
+    - HACK
+    - REVIEW
+    - NOTE
+  RequireColon: true
+Style/CommentedKeyword:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.51"
+  VersionChanged: "1.19"
+Style/ComparableBetween:
+  StyleGuide: "#ranges-or-between"
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.74"
+  VersionChanged: "1.75"
+Style/ComparableClamp:
+  Enabled: pending
+  VersionAdded: "1.44"
+Style/ConcatArrayLiterals:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.41"
+Style/ConditionalAssignment:
+  StyleGuide: "#use-if-case-returns"
+  Enabled: true
+  VersionAdded: "0.36"
+  VersionChanged: "0.47"
+  EnforcedStyle: assign_to_condition
+  SupportedStyles:
+    - assign_to_condition
+    - assign_inside_condition
+  SingleLineConditionsOnly: true
+  IncludeTernaryExpressions: true
+Style/ConstantVisibility:
+  Enabled: false
+  VersionAdded: "0.66"
+  VersionChanged: "1.10"
+  IgnoreModules: false
+Style/Copyright:
+  Enabled: false
+  VersionAdded: "0.30"
+  Notice: "^Copyright (\\(c\\) )?2[0-9]{3} .+"
+  AutocorrectNotice: ""
+Style/DataInheritance:
+  StyleGuide: "#no-extend-data-define"
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.49"
+  VersionChanged: "1.51"
+Style/DateTime:
+  StyleGuide: "#no-datetime"
+  Enabled: false
+  VersionAdded: "0.51"
+  VersionChanged: "0.92"
+  SafeAutoCorrect: false
+  AllowCoercion: false
+Style/DefWithParentheses:
+  StyleGuide: "#method-parens"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.12"
+Style/DigChain:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.69"
+Style/Dir:
+  Enabled: true
+  VersionAdded: "0.50"
+Style/DirEmpty:
+  Enabled: pending
+  VersionAdded: "1.48"
+Style/DirectiveScope:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.90"
+  VersionChanged: "1.91"
+Style/DisableCopsWithinSourceCodeDirective:
+  Enabled: false
+  VersionAdded: "0.82"
+  VersionChanged: "1.92"
+  AllowedCops: []
+  DisallowedCops: []
+  AllowWithReason: false
+  AllowedDirectives: []
+Style/DocumentDynamicEvalDefinition:
+  StyleGuide: "#eval-comment-docs"
+  Enabled: pending
+  VersionAdded: "1.1"
+  VersionChanged: "1.3"
+Style/Documentation:
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.9"
+  VersionChanged: "1.89"
+  AllowedConstants: []
+  Exclude:
+    - spec/**/*
+    - test/**/*
+Style/DocumentationMethod:
+  Enabled: false
+  VersionAdded: "0.43"
+  AllowedMethods: []
+  Exclude:
+    - spec/**/*
+    - test/**/*
+  RequireForNonPublicMethods: false
+Style/DoubleNegation:
+  StyleGuide: "#no-bang-bang"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.19"
+  VersionChanged: "1.2"
+  EnforcedStyle: allowed_in_returns
+  SafeAutoCorrect: false
+  SupportedStyles:
+    - allowed_in_returns
+    - forbidden
+Style/EachForSimpleLoop:
+  Enabled: true
+  VersionAdded: "0.41"
+Style/EachWithObject:
+  Enabled: true
+  VersionAdded: "0.22"
+  VersionChanged: "0.42"
+Style/EmptyBlockParameter:
+  Enabled: true
+  VersionAdded: "0.52"
+Style/EmptyCaseCondition:
+  Enabled: true
+  VersionAdded: "0.40"
+Style/EmptyClassDefinition:
+  StyleGuide: "#single-line-classes"
+  Enabled: pending
+  VersionAdded: "1.84"
+  VersionChanged: "1.86"
+  EnforcedStyle: class_keyword
+  SupportedStyles:
+    - class_keyword
+    - class_new
+    - class_definition
+  AllowedParentClasses: []
+Style/EmptyElse:
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.28"
+  VersionChanged: "1.61"
+  EnforcedStyle: both
+  SupportedStyles:
+    - empty
+    - nil
+    - both
+  AllowComments: false
+Style/EmptyHeredoc:
+  Enabled: pending
+  AutoCorrect: contextual
+  VersionAdded: "1.32"
+  VersionChanged: "1.61"
+Style/EmptyLambdaParameter:
+  Enabled: true
+  VersionAdded: "0.52"
+Style/EmptyLiteral:
+  StyleGuide: "#literal-array-hash"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.12"
+Style/EmptyMethod:
+  StyleGuide: "#no-single-line-methods"
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.46"
+  VersionChanged: "1.61"
+  EnforcedStyle: compact
+  Preview:
+    EnforcedStyle: expanded
+  SupportedStyles:
+    - compact
+    - expanded
+Style/EmptyStringInsideInterpolation:
+  StyleGuide: "#empty-strings-in-interpolation"
+  Enabled: pending
+  EnforcedStyle: trailing_conditional
+  SupportedStyles:
+    - trailing_conditional
+    - ternary
+  VersionAdded: "1.76"
+Style/Encoding:
+  StyleGuide: "#utf-8"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.50"
+Style/EndBlock:
+  StyleGuide: "#no-END-blocks"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.81"
+Style/EndlessMethod:
+  StyleGuide: "#endless-methods"
+  Enabled: pending
+  VersionAdded: "1.8"
+  EnforcedStyle: allow_single_line
+  SupportedStyles:
+    - allow_single_line
+    - allow_always
+    - disallow
+    - require_single_line
+    - require_always
+Style/EnvHome:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.29"
+Style/EvalWithLocation:
+  Enabled: true
+  VersionAdded: "0.52"
+Style/EvenOdd:
+  StyleGuide: "#predicate-methods"
+  Enabled: true
+  VersionAdded: "0.12"
+  VersionChanged: "0.29"
+Style/ExactRegexpMatch:
+  Enabled: pending
+  VersionAdded: "1.51"
+Style/ExpandPathArguments:
+  Enabled: true
+  VersionAdded: "0.53"
+Style/ExplicitBlockArgument:
+  StyleGuide: "#block-argument"
+  Enabled: true
+  VersionAdded: "0.89"
+  VersionChanged: "1.8"
+Style/ExponentialNotation:
+  StyleGuide: "#exponential-notation"
+  Enabled: true
+  VersionAdded: "0.82"
+  EnforcedStyle: scientific
+  SupportedStyles:
+    - scientific
+    - engineering
+    - integral
+Style/FetchEnvVar:
+  References:
+    - https://rubystyle.guide/#hash-fetch-defaults
+  Enabled: pending
+  VersionAdded: "1.28"
+  VersionChanged: "1.88"
+  AllowedVariables: []
+  DefaultToNil: true
+Style/FileEmpty:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.48"
+Style/FileNull:
+  StyleGuide: "#null-devices"
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.69"
+Style/FileOpen:
+  StyleGuide: "#auto-release-resources"
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.85"
+Style/FileRead:
+  StyleGuide: "#file-read"
+  Enabled: pending
+  VersionAdded: "1.24"
+Style/FileTouch:
+  Enabled: pending
+  VersionAdded: "1.69"
+  SafeAutoCorrect: false
+Style/FileWrite:
+  StyleGuide: "#file-write"
+  Enabled: pending
+  VersionAdded: "1.24"
+Style/FloatDivision:
+  StyleGuide: "#float-division"
+  References:
+    - https://blog.rubystyle.guide/ruby/2019/06/21/float-division.html
+  Enabled: true
+  VersionAdded: "0.72"
+  VersionChanged: "1.9"
+  Safe: false
+  EnforcedStyle: single_coerce
+  SupportedStyles:
+    - left_coerce
+    - right_coerce
+    - single_coerce
+    - fdiv
+Style/For:
+  StyleGuide: "#no-for-loops"
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.13"
+  VersionChanged: "1.26"
+  EnforcedStyle: each
+  SupportedStyles:
+    - each
+    - for
+Style/FormatString:
+  StyleGuide: "#sprintf"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.19"
+  VersionChanged: "0.49"
+  EnforcedStyle: format
+  SupportedStyles:
+    - format
+    - sprintf
+    - percent
+Style/FormatStringToken:
+  StyleGuide: "#named-format-tokens"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.49"
+  VersionChanged: "1.74"
+  EnforcedStyle: annotated
+  SupportedStyles:
+    - annotated
+    - template
+    - unannotated
+  MaxUnannotatedPlaceholdersAllowed: 1
+  Mode: aggressive
+  AllowedMethods: []
+  AllowedPatterns: []
+Style/FrozenStringLiteralComment:
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.36"
+  VersionChanged: "0.79"
+  EnforcedStyle: always
+  SupportedStyles:
+    - always
+    - always_true
+    - never
+  SafeAutoCorrect: false
+  Exclude:
+    - "**/*.arb"
+Style/GlobalStdStream:
+  StyleGuide: "#global-stdout"
+  Enabled: true
+  VersionAdded: "0.89"
+  SafeAutoCorrect: false
+Style/GlobalVars:
+  StyleGuide: "#instance-vars"
+  References:
+    - https://www.zenspider.com/ruby/quickref.html
+  Enabled: true
+  VersionAdded: "0.13"
+  AllowedVariables: []
+Style/GuardClause:
+  StyleGuide: "#no-nested-conditionals"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.20"
+  VersionChanged: "1.31"
+  MinBodyLength: 1
+  AllowConsecutiveConditionals: false
+Style/HashAsLastArrayItem:
+  StyleGuide: "#hash-literal-as-last-array-item"
+  Enabled: true
+  VersionAdded: "0.88"
+  EnforcedStyle: braces
+  SupportedStyles:
+    - braces
+    - no_braces
+Style/HashConversion:
+  StyleGuide: "#avoid-hash-constructor"
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.10"
+  VersionChanged: "1.55"
+  AllowSplatArgument: true
+Style/HashEachMethods:
+  StyleGuide: "#hash-each"
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.80"
+  VersionChanged: "1.16"
+  AllowedReceivers:
+    - Thread.current
+Style/HashExcept:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.7"
+  VersionChanged: "1.39"
+Style/HashFetchChain:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.75"
+Style/HashLikeCase:
+  Enabled: true
+  VersionAdded: "0.88"
+  MinBranchesCount: 3
+Style/HashLookupMethod:
+  Enabled: false
+  Safe: false
+  VersionAdded: "1.84"
+  EnforcedStyle: brackets
+  SupportedStyles:
+    - brackets
+    - fetch
+Style/HashSlice:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.71"
+Style/HashSyntax:
+  StyleGuide: "#hash-literals"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "1.67"
+  EnforcedStyle: ruby19
+  SupportedStyles:
+    - ruby19
+    - hash_rockets
+    - no_mixed_keys
+    - ruby19_no_mixed_keys
+  EnforcedShorthandSyntax: either
+  SupportedShorthandSyntax:
+    - always
+    - never
+    - either
+    - consistent
+    - either_consistent
+  UseHashRocketsWithSymbolValues: false
+  PreferHashRocketsForNonAlnumEndingSymbols: false
+Style/HashTransformKeys:
+  StyleGuide: "#hash-transform-methods"
+  Enabled: true
+  VersionAdded: "0.80"
+  VersionChanged: "0.90"
+  Safe: false
+Style/HashTransformValues:
+  StyleGuide: "#hash-transform-methods"
+  Enabled: true
+  VersionAdded: "0.80"
+  VersionChanged: "0.90"
+  Safe: false
+Style/IdenticalConditionalBranches:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.36"
+  VersionChanged: "1.19"
+Style/IfInsideElse:
+  Enabled: true
+  VersionAdded: "0.36"
+  VersionChanged: "1.3"
+  AllowIfModifier: false
+Style/IfUnlessModifier:
+  StyleGuide: "#if-as-a-modifier"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.9"
+  VersionChanged: "0.30"
+Style/IfUnlessModifierOfIfUnless:
+  Enabled: true
+  VersionAdded: "0.39"
+  VersionChanged: "0.87"
+Style/IfWithBooleanLiteralBranches:
+  Enabled: pending
+  VersionAdded: "1.9"
+  SafeAutoCorrect: false
+  AllowedMethods:
+    - infinite?
+    - nonzero?
+Style/IfWithSemicolon:
+  StyleGuide: "#no-semicolon-ifs"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.83"
+Style/ImplicitRuntimeError:
+  Enabled: false
+  VersionAdded: "0.41"
+Style/InPatternThen:
+  StyleGuide: "#no-in-pattern-semicolons"
+  Enabled: pending
+  VersionAdded: "1.16"
+Style/InfiniteLoop:
+  Safe: false
+  StyleGuide: "#infinite-loop"
+  Enabled: true
+  VersionAdded: "0.26"
+  VersionChanged: "0.61"
+Style/InlineComment:
+  Enabled: false
+  VersionAdded: "0.23"
+Style/InverseMethods:
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.48"
+  InverseMethods:
+    :any?: :none?
+    :even?: :odd?
+    :==: :!=
+    :=~: :!~
+    :<: :>=
+    :>: :<=
+  InverseBlocks:
+    :select: :reject
+    :select!: :reject!
+Style/InvertibleUnlessCondition:
+  Enabled: false
+  Safe: false
+  VersionAdded: "1.44"
+  VersionChanged: "1.50"
+  InverseMethods:
+    :!=: :==
+    :>: :<=
+    :<=: :>
+    :<: :>=
+    :>=: :<
+    :!~: :=~
+    :zero?: :nonzero?
+    :nonzero?: :zero?
+    :any?: :none?
+    :none?: :any?
+    :even?: :odd?
+    :odd?: :even?
+Style/IpAddresses:
+  Enabled: false
+  VersionAdded: "0.58"
+  VersionChanged: "0.91"
+  AllowedAddresses:
+    - "::"
+  Exclude:
+    - "**/*.gemfile"
+    - "**/Gemfile"
+    - "**/gems.rb"
+    - "**/*.gemspec"
+Style/ItAssignment:
+  Enabled: pending
+  VersionAdded: "1.70"
+Style/ItBlockParameter:
+  Enabled: pending
+  VersionAdded: "1.75"
+  VersionChanged: "1.76"
+  EnforcedStyle: allow_single_line
+  SupportedStyles:
+    - allow_single_line
+    - only_numbered_parameters
+    - always
+    - disallow
+Style/KeywordArgumentsMerging:
+  StyleGuide: "#merging-keyword-arguments"
+  Enabled: pending
+  VersionAdded: "1.68"
+Style/KeywordParametersOrder:
+  StyleGuide: "#keyword-arguments-order"
+  Enabled: true
+  VersionAdded: "0.90"
+  VersionChanged: "1.7"
+Style/Lambda:
+  StyleGuide: "#lambda-multi-line"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.9"
+  VersionChanged: "0.40"
+  EnforcedStyle: line_count_dependent
+  SupportedStyles:
+    - line_count_dependent
+    - lambda
+    - literal
+Style/LambdaCall:
+  StyleGuide: "#proc-call"
+  Enabled: true
+  AutoCorrect: contextual
+  VersionAdded: "0.13"
+  VersionChanged: "1.81"
+  EnforcedStyle: call
+  SupportedStyles:
+    - call
+    - braces
+Style/LineEndConcatenation:
+  StyleGuide: "#heredoc-long-strings"
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.18"
+  VersionChanged: "0.64"
+Style/MagicCommentFormat:
+  Enabled: pending
+  VersionAdded: "1.35"
+  VersionChanged: "1.91"
+  EnforcedStyle: snake_case
+  SupportedStyles:
+    - snake_case
+    - kebab_case
+  DirectiveCapitalization: lowercase
+  ValueCapitalization:
+  SupportedCapitalizations:
+    - lowercase
+    - uppercase
+Style/MapCompactWithConditionalBlock:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.30"
+  VersionChanged: "1.88"
+Style/MapIntoArray:
+  StyleGuide: "#functional-code"
+  Enabled: pending
+  VersionAdded: "1.63"
+  VersionChanged: "1.67"
+  Safe: false
+Style/MapJoin:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.85"
+Style/MapToHash:
+  Enabled: pending
+  VersionAdded: "1.24"
+  Safe: false
+Style/MapToSet:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.42"
+Style/MethodCallWithArgsParentheses:
+  StyleGuide: "#method-invocation-parens"
+  Enabled: false
+  VersionAdded: "0.47"
+  VersionChanged: "1.7"
+  IgnoreMacros: true
+  AllowedMethods: []
+  AllowedPatterns: []
+  IncludedMacros: []
+  IncludedMacroPatterns: []
+  AllowParenthesesInMultilineCall: false
+  AllowParenthesesInChaining: false
+  AllowParenthesesInCamelCaseMethod: false
+  AllowParenthesesInStringInterpolation: false
+  EnforcedStyle: require_parentheses
+  SupportedStyles:
+    - require_parentheses
+    - omit_parentheses
+Style/MethodCallWithoutArgsParentheses:
+  StyleGuide: "#method-invocation-parens"
+  Enabled: true
+  VersionAdded: "0.47"
+  VersionChanged: "0.55"
+  AllowedMethods: []
+  AllowedPatterns: []
+Style/MethodCalledOnDoEndBlock:
+  StyleGuide: "#single-line-blocks"
+  Enabled: false
+  VersionAdded: "0.14"
+Style/MethodDefParentheses:
+  StyleGuide: "#method-parens"
+  Enabled: true
+  VersionAdded: "0.16"
+  VersionChanged: "1.7"
+  EnforcedStyle: require_parentheses
+  SupportedStyles:
+    - require_parentheses
+    - require_no_parentheses
+    - require_no_parentheses_except_multiline
+Style/MinMax:
+  Enabled: true
+  VersionAdded: "0.50"
+Style/MinMaxComparison:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.42"
+Style/MissingElse:
+  Enabled: false
+  VersionAdded: "0.30"
+  VersionChanged: "0.38"
+  EnforcedStyle: both
+  SupportedStyles:
+    - if
+    - case
+    - both
+Style/MissingRespondToMissing:
+  StyleGuide: "#no-method-missing"
+  Enabled: true
+  VersionAdded: "0.56"
+  VersionChanged: "1.89"
+Style/MixinGrouping:
+  StyleGuide: "#mixin-grouping"
+  Enabled: true
+  VersionAdded: "0.48"
+  VersionChanged: "0.49"
+  EnforcedStyle: separated
+  SupportedStyles:
+    - separated
+    - grouped
+Style/MixinUsage:
+  Enabled: true
+  VersionAdded: "0.51"
+Style/ModuleFunction:
+  StyleGuide: "#module-function"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.11"
+  VersionChanged: "0.65"
+  EnforcedStyle: module_function
+  SupportedStyles:
+    - module_function
+    - extend_self
+    - forbidden
+  Autocorrect: false
+  SafeAutoCorrect: false
+Style/ModuleMemberExistenceCheck:
+  Enabled: pending
+  VersionAdded: "1.82"
+Style/MultilineBlockChain:
+  StyleGuide: "#single-line-blocks"
+  Enabled: true
+  VersionAdded: "0.13"
+Style/MultilineIfModifier:
+  StyleGuide: "#no-multiline-if-modifiers"
+  Enabled: true
+  VersionAdded: "0.45"
+Style/MultilineIfThen:
+  StyleGuide: "#no-then"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.26"
+Style/MultilineInPatternThen:
+  StyleGuide: "#no-then"
+  Enabled: pending
+  VersionAdded: "1.16"
+Style/MultilineMemoization:
+  Enabled: true
+  VersionAdded: "0.44"
+  VersionChanged: "0.48"
+  EnforcedStyle: keyword
+  SupportedStyles:
+    - keyword
+    - braces
+Style/MultilineMethodSignature:
+  Enabled: false
+  VersionAdded: "0.59"
+  VersionChanged: "1.7"
+Style/MultilineTernaryOperator:
+  StyleGuide: "#no-multiline-ternary"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.86"
+Style/MultilineWhenThen:
+  StyleGuide: "#no-then"
+  Enabled: true
+  VersionAdded: "0.73"
+Style/MultipleComparison:
+  Enabled: true
+  VersionAdded: "0.49"
+  VersionChanged: "1.1"
+  AllowMethodComparison: true
+  ComparisonsThreshold: 2
+Style/MutableConstant:
+  Enabled: true
+  VersionAdded: "0.34"
+  VersionChanged: "1.88"
+  SafeAutoCorrect: false
+  EnforcedStyle: literals
+  SupportedStyles:
+    - literals
+    - strict
+  Recursive: false
+Style/NegatedIf:
+  StyleGuide: "#unless-for-negatives"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.20"
+  VersionChanged: "0.48"
+  EnforcedStyle: both
+  SupportedStyles:
+    - both
+    - prefix
+    - postfix
+Style/NegatedIfElseCondition:
+  Enabled: pending
+  VersionAdded: "1.2"
+Style/NegatedUnless:
+  StyleGuide: "#unless-for-negatives"
+  Enabled: true
+  VersionAdded: "0.69"
+  EnforcedStyle: both
+  SupportedStyles:
+    - both
+    - prefix
+    - postfix
+Style/NegatedWhile:
+  StyleGuide: "#until-for-negatives"
+  Enabled: true
+  VersionAdded: "0.20"
+Style/NegativeArrayIndex:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.84"
+  VersionChanged: "1.92"
+Style/NestedFileDirname:
+  Enabled: pending
+  VersionAdded: "1.26"
+Style/NestedModifier:
+  StyleGuide: "#no-nested-modifiers"
+  Enabled: true
+  VersionAdded: "0.35"
+Style/NestedParenthesizedCalls:
+  Enabled: true
+  VersionAdded: "0.36"
+  VersionChanged: "0.77"
+  AllowedMethods:
+    - be
+    - be_a
+    - be_an
+    - be_between
+    - be_falsey
+    - be_kind_of
+    - be_instance_of
+    - be_truthy
+    - be_within
+    - eq
+    - eql
+    - end_with
+    - include
+    - match
+    - raise_error
+    - respond_to
+    - start_with
+Style/NestedTernaryOperator:
+  StyleGuide: "#no-nested-ternary"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.86"
+Style/Next:
+  StyleGuide: "#no-nested-conditionals"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.22"
+  VersionChanged: "1.75"
+  EnforcedStyle: skip_modifier_ifs
+  MinBodyLength: 3
+  AllowConsecutiveConditionals: false
+  SupportedStyles:
+    - skip_modifier_ifs
+    - always
+Style/NilComparison:
+  StyleGuide: "#predicate-methods"
+  Enabled: true
+  VersionAdded: "0.12"
+  VersionChanged: "0.59"
+  EnforcedStyle: predicate
+  SupportedStyles:
+    - predicate
+    - comparison
+Style/NilLambda:
+  Enabled: pending
+  VersionAdded: "1.3"
+  VersionChanged: "1.15"
+Style/NonNilCheck:
+  StyleGuide: "#no-non-nil-checks"
+  Enabled: true
+  VersionAdded: "0.20"
+  VersionChanged: "0.22"
+  IncludeSemanticChanges: false
+Style/Not:
+  StyleGuide: "#bang-not-not"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.20"
+Style/NumberedParameters:
+  Enabled: pending
+  VersionAdded: "1.22"
+  EnforcedStyle: allow_single_line
+  SupportedStyles:
+    - allow_single_line
+    - disallow
+Style/NumberedParametersLimit:
+  Enabled: pending
+  VersionAdded: "1.22"
+  Max: 1
+Style/NumericLiteralPrefix:
+  StyleGuide: "#numeric-literal-prefixes"
+  Enabled: true
+  VersionAdded: "0.41"
+  EnforcedOctalStyle: zero_with_o
+  SupportedOctalStyles:
+    - zero_with_o
+    - zero_only
+Style/NumericLiterals:
+  StyleGuide: "#underscores-in-numerics"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.9"
+  VersionChanged: "0.48"
+  MinDigits: 5
+  Strict: false
+  AllowedNumbers: []
+  AllowedPatterns: []
+Style/NumericPredicate:
+  StyleGuide: "#predicate-methods"
+  Safe: false
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.42"
+  VersionChanged: "0.59"
+  EnforcedStyle: predicate
+  SupportedStyles:
+    - predicate
+    - comparison
+  AllowedMethods: []
+  AllowedPatterns: []
+  Exclude:
+    - spec/**/*
+Style/ObjectThen:
+  StyleGuide: "#object-yield-self-vs-object-then"
+  Enabled: pending
+  VersionAdded: "1.28"
+  EnforcedStyle: then
+  SupportedStyles:
+    - then
+    - yield_self
+Style/OneClassPerFile:
+  StyleGuide: "#one-class-per-file"
+  Enabled: pending
+  VersionAdded: "1.85"
+  VersionChanged: "1.86"
+  AllowedClasses: []
+  Exclude:
+    - spec/**/*
+    - test/**/*
+Style/OneLineConditional:
+  StyleGuide: "#ternary-operator"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.90"
+  AlwaysCorrectToMultiline: false
+Style/OpenStructUse:
+  References:
+    - https://docs.ruby-lang.org/en/3.0/OpenStruct.html#class-OpenStruct-label-Caveats
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.23"
+  VersionChanged: "1.51"
+Style/OperatorMethodCall:
+  StyleGuide: "#operator-method-call"
+  Enabled: pending
+  VersionAdded: "1.37"
+Style/OptionHash:
+  StyleGuide: "#keyword-arguments-vs-option-hashes"
+  Enabled: false
+  VersionAdded: "0.33"
+  VersionChanged: "0.34"
+  SuspiciousParamNames:
+    - options
+    - opts
+    - args
+    - params
+    - parameters
+  Allowlist: []
+Style/OptionalArguments:
+  StyleGuide: "#optional-arguments"
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.33"
+  VersionChanged: "0.83"
+Style/OptionalBooleanParameter:
+  StyleGuide: "#boolean-keyword-arguments"
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.89"
+  AllowedMethods:
+    - respond_to_missing?
+Style/OrAssignment:
+  StyleGuide: "#double-pipe-for-uninit"
+  Enabled: true
+  VersionAdded: "0.50"
+Style/ParallelAssignment:
+  StyleGuide: "#parallel-assignment"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.32"
+Style/ParenthesesAroundCondition:
+  StyleGuide: "#no-parens-around-condition"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.56"
+  AllowSafeAssignment: true
+  AllowInMultilineConditions: false
+Style/PartitionInsteadOfDoubleSelect:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.85"
+Style/PercentLiteralDelimiters:
+  StyleGuide: "#percent-literal-braces"
+  Enabled: true
+  VersionAdded: "0.19"
+  VersionChanged: "0.48"
+  PreferredDelimiters:
+    default: "()"
+    "%i": "[]"
+    "%I": "[]"
+    "%r": "{}"
+    "%w": "[]"
+    "%W": "[]"
+Style/PercentQLiterals:
+  Enabled: true
+  VersionAdded: "0.25"
+  EnforcedStyle: lower_case_q
+  SupportedStyles:
+    - lower_case_q
+    - upper_case_q
+Style/PerlBackrefs:
+  StyleGuide: "#no-perl-regexp-last-matchers"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.13"
+Style/PredicateWithKind:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.85"
+Style/PreferredHashMethods:
+  StyleGuide: "#hash-key"
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.41"
+  VersionChanged: "0.70"
+  EnforcedStyle: short
+  SupportedStyles:
+    - short
+    - verbose
+Style/Proc:
+  StyleGuide: "#proc"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.18"
+Style/QuotedSymbols:
+  Enabled: pending
+  VersionAdded: "1.16"
+  EnforcedStyle: same_as_string_literals
+  SupportedStyles:
+    - same_as_string_literals
+    - single_quotes
+    - double_quotes
+Style/RaiseArgs:
+  StyleGuide: "#exception-class-messages"
+  Enabled: true
+  Preview:
+    Enabled: false
+  Safe: false
+  VersionAdded: "0.14"
+  VersionChanged: "1.61"
+  EnforcedStyle: exploded
+  SupportedStyles:
+    - compact
+    - exploded
+  AllowedCompactTypes: []
+Style/RandomWithOffset:
+  StyleGuide: "#random-numbers"
+  Enabled: true
+  VersionAdded: "0.52"
+Style/ReduceToHash:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.85"
+Style/RedundantArgument:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.4"
+  VersionChanged: "1.55"
+  Methods:
+    join: ""
+    sum: 0
+    exit: true
+    exit!: false
+    to_i: 10
+    split: " "
+    chomp: "\n"
+    chomp!: "\n"
+Style/RedundantArrayConstructor:
+  Enabled: pending
+  VersionAdded: "1.52"
+Style/RedundantArrayFlatten:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.76"
+Style/RedundantAssignment:
+  Enabled: true
+  VersionAdded: "0.87"
+Style/RedundantBegin:
+  StyleGuide: "#begin-implicit"
+  Enabled: true
+  VersionAdded: "0.10"
+  VersionChanged: "0.21"
+Style/RedundantCapitalW:
+  Enabled: true
+  VersionAdded: "0.76"
+Style/RedundantCondition:
+  Enabled: true
+  VersionAdded: "0.76"
+  VersionChanged: "1.73"
+  AllowedMethods:
+    - infinite?
+    - nonzero?
+Style/RedundantConditional:
+  Enabled: true
+  VersionAdded: "0.50"
+Style/RedundantConstantBase:
+  VersionChanged: "1.89"
+  Enabled: pending
+  VersionAdded: "1.40"
+Style/RedundantCurrentDirectoryInPath:
+  Enabled: pending
+  VersionAdded: "1.53"
+Style/RedundantDoubleSplatHashBraces:
+  Enabled: pending
+  VersionAdded: "1.41"
+Style/RedundantEach:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.38"
+Style/RedundantException:
+  StyleGuide: "#no-explicit-runtimeerror"
+  Enabled: true
+  VersionAdded: "0.14"
+  VersionChanged: "0.29"
+Style/RedundantFetchBlock:
+  References:
+    - https://github.com/fastruby/fast-ruby#hashfetch-with-argument-vs-hashfetch--block-code
+  Enabled: true
+  Safe: false
+  SafeForConstants: false
+  VersionAdded: "0.86"
+Style/RedundantFileExtensionInRequire:
+  StyleGuide: "#no-explicit-rb-to-require"
+  Enabled: true
+  VersionAdded: "0.88"
+Style/RedundantFilterChain:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.52"
+  VersionChanged: "1.57"
+Style/RedundantFormat:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.72"
+  VersionChanged: "1.72"
+Style/RedundantFreeze:
+  Enabled: true
+  VersionAdded: "0.34"
+  VersionChanged: "0.66"
+Style/RedundantHeredocDelimiterQuotes:
+  Enabled: pending
+  VersionAdded: "1.45"
+Style/RedundantInitialize:
+  Enabled: pending
+  AutoCorrect: contextual
+  Safe: false
+  VersionAdded: "1.27"
+  VersionChanged: "1.61"
+  AllowComments: true
+Style/RedundantInterpolation:
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.76"
+  VersionChanged: "1.30"
+Style/RedundantInterpolationUnfreeze:
+  Enabled: pending
+  VersionAdded: "1.66"
+Style/RedundantLineContinuation:
+  StyleGuide: "#no-trailing-backslash"
+  Enabled: pending
+  VersionAdded: "1.49"
+Style/RedundantMinMaxBy:
+  Enabled: pending
+  VersionAdded: "1.85"
+Style/RedundantParentheses:
+  Enabled: true
+  VersionAdded: "0.36"
+Style/RedundantPercentQ:
+  StyleGuide: "#percent-q"
+  Enabled: true
+  VersionAdded: "0.76"
+Style/RedundantRegexpArgument:
+  Enabled: pending
+  VersionAdded: "1.53"
+Style/RedundantRegexpCharacterClass:
+  Enabled: true
+  VersionAdded: "0.85"
+Style/RedundantRegexpConstructor:
+  Enabled: pending
+  VersionAdded: "1.52"
+Style/RedundantRegexpEscape:
+  StyleGuide: "#limit-escapes"
+  Enabled: true
+  VersionAdded: "0.85"
+Style/RedundantReturn:
+  StyleGuide: "#no-explicit-return"
+  Enabled: true
+  VersionAdded: "0.10"
+  VersionChanged: "0.14"
+  AllowMultipleReturnValues: false
+Style/RedundantSelf:
+  StyleGuide: "#no-self-unless-required"
+  Enabled: true
+  VersionAdded: "0.10"
+  VersionChanged: "0.13"
+Style/RedundantSelfAssignment:
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.90"
+Style/RedundantSelfAssignmentBranch:
+  Enabled: pending
+  VersionAdded: "1.19"
+Style/RedundantSort:
+  Enabled: true
+  VersionAdded: "0.76"
+  VersionChanged: "1.22"
+  Safe: false
+Style/RedundantSortBy:
+  Enabled: true
+  VersionAdded: "0.36"
+Style/RedundantStringEscape:
+  Enabled: pending
+  VersionAdded: "1.37"
+Style/RedundantStructKeywordInit:
+  Enabled: false
+  SafeAutoCorrect: false
+  VersionAdded: "1.85"
+  VersionChanged: "1.86"
+Style/RegexpLiteral:
+  StyleGuide: "#percent-r"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.9"
+  VersionChanged: "0.30"
+  EnforcedStyle: slashes
+  SupportedStyles:
+    - slashes
+    - percent_r
+    - mixed
+  AllowInnerSlashes: false
+Style/RequireOrder:
+  Enabled: false
+  SafeAutoCorrect: false
+  VersionAdded: "1.40"
+Style/RescueModifier:
+  StyleGuide: "#no-rescue-modifiers"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.34"
+Style/RescueStandardError:
+  Enabled: true
+  VersionAdded: "0.52"
+  EnforcedStyle: explicit
+  Preview:
+    EnforcedStyle: implicit
+  SupportedStyles:
+    - implicit
+    - explicit
+Style/ReturnNil:
+  Enabled: false
+  EnforcedStyle: return
+  SupportedStyles:
+    - return
+    - return_nil
+  VersionAdded: "0.50"
+Style/ReturnNilInPredicateMethodDefinition:
+  StyleGuide: "#bool-methods-qmark"
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.53"
+  VersionChanged: "1.67"
+  AllowedMethods: []
+  AllowedPatterns: []
+Style/ReverseFind:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.84"
+Style/SafeNavigation:
+  Enabled: true
+  VersionAdded: "0.43"
+  VersionChanged: "1.67"
+  ConvertCodeThatCanStartToReturnNil: false
+  AllowedMethods:
+    - present?
+    - blank?
+    - presence
+    - try
+    - try!
+  SafeAutoCorrect: false
+  MaxChainLength: 2
+Style/SafeNavigationChainLength:
+  StyleGuide: "#safe-navigation"
+  Enabled: pending
+  VersionAdded: "1.68"
+  Max: 2
+Style/Sample:
+  References:
+    - https://github.com/fastruby/fast-ruby#arrayshufflefirst-vs-arraysample-code
+  Enabled: true
+  VersionAdded: "0.30"
+Style/SelectByKind:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.85"
+Style/SelectByRange:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.85"
+Style/SelectByRegexp:
+  Enabled: pending
+  SafeAutoCorrect: false
+  VersionAdded: "1.22"
+Style/SelfAssignment:
+  StyleGuide: "#self-assignment"
+  Enabled: true
+  VersionAdded: "0.19"
+  VersionChanged: "0.29"
+Style/Semicolon:
+  StyleGuide: "#no-semicolon"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.19"
+  AllowAsExpressionSeparator: false
+Style/Send:
+  StyleGuide: "#prefer-public-send"
+  Enabled: false
+  VersionAdded: "0.33"
+Style/SendWithLiteralMethodName:
+  Enabled: pending
+  Safe: false
+  AllowSend: true
+  VersionAdded: "1.64"
+Style/SignalException:
+  StyleGuide: "#prefer-raise-over-fail"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.11"
+  VersionChanged: "0.37"
+  EnforcedStyle: only_raise
+  SupportedStyles:
+    - only_raise
+    - only_fail
+    - semantic
+Style/SingleArgumentDig:
+  Enabled: true
+  VersionAdded: "0.89"
+  Safe: false
+Style/SingleLineBlockParams:
+  Enabled: false
+  VersionAdded: "0.16"
+  VersionChanged: "1.6"
+  Methods:
+    - reduce:
+        - acc
+        - elem
+    - inject:
+        - acc
+        - elem
+Style/SingleLineDoEndBlock:
+  StyleGuide: "#single-line-do-end-block"
+  Enabled: pending
+  VersionAdded: "1.57"
+Style/SingleLineMethods:
+  StyleGuide: "#no-single-line-methods"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "1.8"
+  AllowIfMethodIsEmpty: true
+Style/SlicingWithRange:
+  StyleGuide: "#slicing-with-ranges"
+  Enabled: true
+  VersionAdded: "0.83"
+  Safe: false
+Style/SoleNestedConditional:
+  Enabled: true
+  VersionAdded: "0.89"
+  VersionChanged: "1.5"
+  AllowModifier: false
+Style/SpecialGlobalVars:
+  StyleGuide: "#no-cryptic-perlisms"
+  Enabled: true
+  Preview:
+    Enabled: false
+  VersionAdded: "0.13"
+  VersionChanged: "0.36"
+  SafeAutoCorrect: false
+  RequireEnglish: true
+  EnforcedStyle: use_english_names
+  SupportedStyles:
+    - use_perl_names
+    - use_english_names
+    - use_builtin_english_names
+Style/StabbyLambdaParentheses:
+  StyleGuide: "#stabby-lambda-with-args"
+  Enabled: true
+  VersionAdded: "0.35"
+  EnforcedStyle: require_parentheses
+  SupportedStyles:
+    - require_parentheses
+    - require_no_parentheses
+Style/StaticClass:
+  StyleGuide: "#modules-vs-classes"
+  VersionChanged: "1.89"
+  Enabled: false
+  Safe: false
+  VersionAdded: "1.3"
+Style/StderrPuts:
+  StyleGuide: "#warn"
+  Enabled: true
+  VersionAdded: "0.51"
+Style/StringChars:
+  StyleGuide: "#string-chars"
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.12"
+Style/StringConcatenation:
+  StyleGuide: "#string-interpolation"
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.89"
+  VersionChanged: "1.18"
+  Mode: aggressive
+Style/StringHashKeys:
+  StyleGuide: "#symbols-as-keys"
+  Enabled: false
+  VersionAdded: "0.52"
+  VersionChanged: "0.75"
+  Safe: false
+Style/StringLiterals:
+  StyleGuide: "#consistent-string-literals"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.36"
+  EnforcedStyle: single_quotes
+  Preview:
+    EnforcedStyle: double_quotes
+  SupportedStyles:
+    - single_quotes
+    - double_quotes
+  ConsistentQuotesInMultiline: false
+Style/StringLiteralsInInterpolation:
+  Enabled: true
+  VersionAdded: "0.27"
+  EnforcedStyle: single_quotes
+  Preview:
+    EnforcedStyle: double_quotes
+  SupportedStyles:
+    - single_quotes
+    - double_quotes
+Style/StringMethods:
+  Enabled: false
+  VersionAdded: "0.34"
+  VersionChanged: "0.34"
+  PreferredMethods:
+    intern: to_sym
+Style/Strip:
+  Enabled: true
+  VersionAdded: "0.36"
+Style/StructInheritance:
+  StyleGuide: "#no-extend-struct-new"
+  Enabled: true
+  SafeAutoCorrect: false
+  VersionAdded: "0.29"
+  VersionChanged: "1.20"
+Style/SuperArguments:
+  Enabled: pending
+  VersionAdded: "1.64"
+Style/SuperWithArgsParentheses:
+  StyleGuide: "#super-with-args"
+  Enabled: pending
+  VersionAdded: "1.58"
+Style/SwapValues:
+  StyleGuide: "#values-swapping"
+  Enabled: pending
+  VersionAdded: "1.1"
+  SafeAutoCorrect: false
+Style/SymbolArray:
+  StyleGuide: "#percent-i"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.49"
+  EnforcedStyle: percent
+  Preview:
+    EnforcedStyle: brackets
+  MinSize: 2
+  SupportedStyles:
+    - percent
+    - brackets
+Style/SymbolLiteral:
+  Enabled: true
+  VersionAdded: "0.30"
+Style/SymbolProc:
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.26"
+  VersionChanged: "1.64"
+  AllowMethodsWithArguments: false
+  AllowedMethods:
+    - define_method
+  AllowedPatterns: []
+  AllowComments: false
+Style/TallyMethod:
+  Enabled: pending
+  Safe: false
+  VersionAdded: "1.85"
+Style/TernaryParentheses:
+  Enabled: true
+  VersionAdded: "0.42"
+  VersionChanged: "0.46"
+  EnforcedStyle: require_no_parentheses
+  Preview:
+    EnforcedStyle: require_parentheses_when_complex
+  SupportedStyles:
+    - require_parentheses
+    - require_no_parentheses
+    - require_parentheses_when_complex
+  AllowSafeAssignment: true
+Style/TimeNow:
+  StyleGuide: "#time-now"
+  Enabled: pending
+  VersionAdded: "1.90"
+Style/TopLevelMethodDefinition:
+  StyleGuide: "#top-level-methods"
+  Enabled: false
+  VersionAdded: "1.15"
+Style/TrailingBodyOnClass:
+  Enabled: true
+  VersionAdded: "0.53"
+Style/TrailingBodyOnMethodDefinition:
+  Enabled: true
+  VersionAdded: "0.52"
+Style/TrailingBodyOnModule:
+  Enabled: true
+  VersionAdded: "0.53"
+Style/TrailingCommaInArguments:
+  StyleGuide: "#no-trailing-params-comma"
+  Enabled: true
+  VersionAdded: "0.36"
+  EnforcedStyleForMultiline: no_comma
+  SupportedStylesForMultiline:
+    - comma
+    - consistent_comma
+    - diff_comma
+    - no_comma
+Style/TrailingCommaInArrayLiteral:
+  StyleGuide: "#no-trailing-array-commas"
+  Enabled: true
+  VersionAdded: "0.53"
+  EnforcedStyleForMultiline: no_comma
+  SupportedStylesForMultiline:
+    - comma
+    - consistent_comma
+    - diff_comma
+    - no_comma
+Style/TrailingCommaInBlockArgs:
+  Enabled: false
+  Safe: false
+  VersionAdded: "0.81"
+Style/TrailingCommaInHashLiteral:
+  Enabled: true
+  EnforcedStyleForMultiline: no_comma
+  SupportedStylesForMultiline:
+    - comma
+    - consistent_comma
+    - diff_comma
+    - no_comma
+  VersionAdded: "0.53"
+Style/TrailingMethodEndStatement:
+  Enabled: true
+  VersionAdded: "0.52"
+Style/TrailingUnderscoreVariable:
+  StyleGuide: "#trailing-underscore-variables"
+  Enabled: true
+  VersionAdded: "0.31"
+  VersionChanged: "0.35"
+  AllowNamedUnderscoreVariables: true
+Style/TrivialAccessors:
+  StyleGuide: "#attr_family"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "1.15"
+  ExactNameMatch: true
+  AllowPredicates: true
+  AllowDSLWriters: true
+  IgnoreClassMethods: false
+  AllowedMethods:
+    - to_ary
+    - to_a
+    - to_c
+    - to_enum
+    - to_h
+    - to_hash
+    - to_i
+    - to_int
+    - to_io
+    - to_open
+    - to_path
+    - to_proc
+    - to_r
+    - to_regexp
+    - to_str
+    - to_s
+    - to_sym
+Style/UnlessElse:
+  StyleGuide: "#no-else-with-unless"
+  Enabled: true
+  VersionAdded: "0.9"
+Style/UnlessLogicalOperators:
+  Enabled: false
+  VersionAdded: "1.11"
+  EnforcedStyle: forbid_mixed_logical_operators
+  SupportedStyles:
+    - forbid_mixed_logical_operators
+    - forbid_logical_operators
+Style/UnpackFirst:
+  Enabled: true
+  VersionAdded: "0.54"
+Style/VariableInterpolation:
+  StyleGuide: "#curlies-interpolate"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.20"
+Style/WhenThen:
+  StyleGuide: "#no-when-semicolons"
+  Enabled: true
+  VersionAdded: "0.9"
+Style/WhileUntilDo:
+  StyleGuide: "#no-multiline-while-do"
+  Enabled: true
+  VersionAdded: "0.9"
+Style/WhileUntilModifier:
+  StyleGuide: "#while-as-a-modifier"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "0.30"
+Style/WordArray:
+  StyleGuide: "#percent-w"
+  Enabled: true
+  VersionAdded: "0.9"
+  VersionChanged: "1.19"
+  EnforcedStyle: percent
+  Preview:
+    EnforcedStyle: brackets
+  SupportedStyles:
+    - percent
+    - brackets
+  MinSize: 2
+  WordRegex: !ruby/regexp /\A(?:\p{Word}|\p{Word}-\p{Word}|\n|\t)+\z/
+Style/YAMLFileRead:
+  Enabled: pending
+  VersionAdded: "1.53"
+Style/YodaCondition:
+  References:
+    - https://en.wikipedia.org/wiki/Yoda_conditions
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.49"
+  VersionChanged: "0.75"
+  EnforcedStyle: forbid_for_all_comparison_operators
+  SupportedStyles:
+    - forbid_for_all_comparison_operators
+    - forbid_for_equality_operators_only
+    - require_for_all_comparison_operators
+    - require_for_equality_operators_only
+Style/YodaExpression:
+  Enabled: false
+  Safe: false
+  VersionAdded: "1.42"
+  VersionChanged: "1.43"
+  SupportedOperators:
+    - "*"
+    - "+"
+    - "&"
+    - "|"
+    - "^"
+Style/ZeroLengthPredicate:
+  Enabled: true
+  Safe: false
+  VersionAdded: "0.37"
+  VersionChanged: "0.39"
