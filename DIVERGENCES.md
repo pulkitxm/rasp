@@ -3512,7 +3512,7 @@ Prettier 3.10.3 leaves out the parentheses and prints `{}  / total` behind the a
 ## JSX: an element in front of a `<` keeps its parentheses behind another operator
 
 ```jsx
-x = (a + (<div />)) < b;
+x = a + (<div />) < b;
 ```
 
 Prettier 3.10.3 prints `a + <div /> < b`, which reads as two elements in a row and no longer parses. rasp prints `a + (<div />) < b`. For `(<div />) < b` both keep the parentheses.
