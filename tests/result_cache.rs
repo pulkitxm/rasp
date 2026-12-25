@@ -127,6 +127,34 @@ fn fix_still_applies_after_a_cached_run() {
 }
 
 #[test]
+fn a_cached_run_does_not_decide_whether_a_folder_is_recorded() {
+    let top = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let app = top.path().join("fixtures/app");
+    let git = top.path().join(".git");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(app.join("rasp.toml"), "").unwrap();
+    std::fs::write(app.join("a.py"), "x = 1  \n").unwrap();
+    let is_fixable = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["check", "--format", "json"])
+            .current_dir(&app)
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        value["diagnostics"][0]["fixable"].as_bool().unwrap()
+    };
+    assert!(!is_fixable(), "recorded");
+    std::fs::remove_dir(&git).unwrap();
+    assert!(is_fixable(), "not recorded");
+    std::fs::create_dir_all(&git).unwrap();
+    assert!(!is_fixable(), "recorded again");
+}
+
+#[test]
 fn spell_cache_follows_config_changes() {
     let project = Project::new();
     let word = ["t", "eh"].concat();

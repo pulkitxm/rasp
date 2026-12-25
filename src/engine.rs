@@ -1182,10 +1182,11 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-pub(crate) fn result_cache(
+fn result_cache(
     request: &Request<'_>,
     home: &Home,
     tool: &str,
+    plan: &Plan,
     shared: &ResultCache,
 ) -> ResultCache {
     shared.fork(cache::namespace(
@@ -1194,6 +1195,7 @@ pub(crate) fn result_cache(
             &home.base.to_string_lossy(),
             &format!("{:?}", home.config),
             &request.rule_filter.join("\n"),
+            &plan.is_recorded.to_string(),
         ],
     ))
 }
@@ -1221,12 +1223,13 @@ pub(crate) fn scopes<'a>(
     groups
         .iter()
         .map(|group| {
+            let plan = Plan::new(&group.home.config, &request.rule_filter)?
+                .inside(request.root, &group.home.base);
             Ok(Planned {
                 group,
                 at_root: group.home.base == request.root,
-                plan: Plan::new(&group.home.config, &request.rule_filter)?
-                    .inside(request.root, &group.home.base),
-                results: result_cache(request, &group.home, tool, shared),
+                results: result_cache(request, &group.home, tool, &plan, shared),
+                plan,
             })
         })
         .collect()
