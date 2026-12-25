@@ -7,8 +7,9 @@ use crate::ast::{Decl, Expr, Spec};
 use crate::error::FormatError;
 use crate::parser::ParseFailure;
 
+use super::names::Package;
 use super::platform::is_never_built;
-use super::{Finding, Parsed, Platform, Source, check_package, parse};
+use super::{Finding, Parsed, Platform, Source, check_file, check_package, parse};
 
 const NAME: &str = "compile";
 
@@ -55,9 +56,11 @@ fn declared<'s>(files: &[Parsed<'s>]) -> Vec<&'s str> {
         .collect()
 }
 
-fn is_declared_once(files: &[Parsed<'_>]) -> bool {
+fn repeated<'s>(files: &[Parsed<'s>]) -> HashSet<&'s str> {
     let mut seen = HashSet::new();
-    declared(files).into_iter().all(|name| seen.insert(name))
+    let mut names = declared(files);
+    names.retain(|name| !seen.insert(*name));
+    names.into_iter().collect()
 }
 
 pub(super) fn check(platform: &Platform, sources: &[Source<'_>], findings: &mut Vec<Finding>) {
@@ -86,10 +89,15 @@ pub(super) fn check(platform: &Platform, sources: &[Source<'_>], findings: &mut 
         .flat_map(|files| declared(files))
         .collect();
     for files in packages.into_values() {
-        if is_declared_once(&files) {
+        let repeated = repeated(&files);
+        if repeated.is_empty() {
             check_package(&files, (!is_whole).then_some(&elsewhere), findings);
-        } else {
-            alone.extend(files);
+            continue;
+        }
+        let shared = Package::new(&files, Some(&elsewhere)).without(&repeated);
+        for index in 0..files.len() {
+            let package = Package::beside(&files, index, &shared);
+            check_file(&files, index, &package, findings);
         }
     }
     for file in &alone {

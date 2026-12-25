@@ -104,17 +104,27 @@ fn check_package<'s>(
     findings: &mut Vec<Finding>,
 ) {
     let package = Package::new(files, elsewhere);
-    for (index, source) in files.iter().enumerate() {
-        check_comments(source, findings);
-        let names = Names::new(&source.file, &package);
-        let mut report = Report { source, findings };
-        unreachable::check(&names, &mut report);
-        structtag::check(files, index, &package, &mut report);
-        tests::check(&package, &mut report);
-        calls::check(&names, &mut report);
-        operands::check(&names, &mut report);
-        methods::check(&names, &mut report);
+    for index in 0..files.len() {
+        check_file(files, index, &package, findings);
     }
+}
+
+fn check_file<'p, 's>(
+    files: &'p [Parsed<'s>],
+    index: usize,
+    package: &Package<'p, 's>,
+    findings: &mut Vec<Finding>,
+) {
+    let source = &files[index];
+    check_comments(source, findings);
+    let names = Names::new(&source.file, package);
+    let mut report = Report { source, findings };
+    unreachable::check(&names, &mut report);
+    structtag::check(files, index, package, &mut report);
+    tests::check(package, &mut report);
+    calls::check(&names, &mut report);
+    operands::check(&names, &mut report);
+    methods::check(&names, &mut report);
 }
 
 fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Result<Parsed<'s>, ParseFailure> {

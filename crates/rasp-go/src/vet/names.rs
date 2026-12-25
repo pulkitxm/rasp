@@ -47,6 +47,7 @@ pub(super) struct Package<'p, 's> {
     error_receivers: Vec<Receiver<'s>>,
     methods: HashSet<(&'s str, &'s str)>,
     elsewhere: Option<&'p HashSet<&'s str>>,
+    siblings: Option<&'p Self>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -135,12 +136,38 @@ fn method<'s>(decl: &FuncDecl<'s>) -> Option<(&'s str, &'s str)> {
 
 impl<'p, 's> Package<'p, 's> {
     pub(super) fn new(files: &'p [Parsed<'s>], elsewhere: Option<&'p HashSet<&'s str>>) -> Self {
+        Self::of(files.iter().enumerate(), elsewhere)
+    }
+
+    pub(super) fn without(mut self, repeated: &HashSet<&'s str>) -> Self {
+        self.declared.retain(|name, _| !repeated.contains(name));
+        self.error_receivers
+            .retain(|receiver| !repeated.contains(receiver.name));
+        self.methods
+            .retain(|(receiver, _)| !repeated.contains(receiver));
+        self
+    }
+
+    pub(super) fn beside(files: &'p [Parsed<'s>], file: usize, siblings: &'p Self) -> Self {
+        Self {
+            siblings: Some(siblings),
+            ..Self::of(
+                files.iter().enumerate().skip(file).take(1),
+                siblings.elsewhere,
+            )
+        }
+    }
+
+    fn of(
+        files: impl Iterator<Item = (usize, &'p Parsed<'s>)>,
+        elsewhere: Option<&'p HashSet<&'s str>>,
+    ) -> Self {
         let mut declared = HashMap::new();
         let mut hidden_types = HashSet::new();
         let mut error_receivers = Vec::new();
         let mut methods = HashSet::new();
         let mut hidden = HiddenTypes(&mut hidden_types);
-        for (file, source) in files.iter().enumerate() {
+        for (file, source) in files {
             for decl in &source.file.decls {
                 crate::walk::walk_decl(&mut hidden, decl);
                 for params in type_parameters(decl) {
@@ -166,11 +193,20 @@ impl<'p, 's> Package<'p, 's> {
             error_receivers,
             methods,
             elsewhere,
+            siblings: None,
         }
     }
 
+    fn layers(&self) -> impl Iterator<Item = &Self> {
+        [self].into_iter().chain(self.siblings)
+    }
+
+    fn declaration(&self, name: &str) -> Option<&Declared<'p, 's>> {
+        self.layers().find_map(|layer| layer.declared.get(name))
+    }
+
     pub(super) fn lacks_member(&self, name: &str, member: &str) -> bool {
-        let Some(declared) = self.declared.get(name).filter(|_| self.elsewhere.is_none()) else {
+        let Some(declared) = self.declaration(name).filter(|_| self.elsewhere.is_none()) else {
             return false;
         };
         let fields = match (declared.kind, declared.typ) {
@@ -190,10 +226,10 @@ impl<'p, 's> Package<'p, 's> {
     }
 
     pub(super) fn declared_type(&self, name: &str) -> Option<(usize, &'p Expr<'s>)> {
-        if self.hidden_types.contains(name) {
+        if self.layers().any(|layer| layer.hidden_types.contains(name)) {
             return None;
         }
-        self.declared.get(name)?.typ
+        self.declaration(name)?.typ
     }
 }
 
@@ -461,7 +497,7 @@ impl<'a, 'p, 's> Names<'a, 'p, 's> {
         !self.is_local(ident)
             && !self.has_dot_import
             && !self.imports.contains_key(ident.name)
-            && !self.package.declared.contains_key(ident.name)
+            && self.package.declaration(ident.name).is_none()
             && !self
                 .package
                 .elsewhere
@@ -469,7 +505,7 @@ impl<'a, 'p, 's> Names<'a, 'p, 's> {
     }
 
     pub(super) fn kind(&self, ident: &Ident<'s>) -> Option<Kind> {
-        let declared = || Some(self.package.declared.get(ident.name)?.kind);
+        let declared = || Some(self.package.declaration(ident.name)?.kind);
         self.local_uses.get(&ident.pos).copied().or_else(declared)
     }
 
@@ -496,8 +532,8 @@ impl<'a, 'p, 's> Names<'a, 'p, 's> {
     pub(super) fn is_error_receiver(&self, recv: &FieldList<'s>) -> bool {
         receiver(recv).is_some_and(|recv| {
             self.package
-                .error_receivers
-                .iter()
+                .layers()
+                .flat_map(|layer| &layer.error_receivers)
                 .any(|error| error.name == recv.name && (recv.is_pointer || !error.is_pointer))
         })
     }
