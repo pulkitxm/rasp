@@ -1247,6 +1247,25 @@ fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
 }
 
 #[test]
+fn a_file_that_a_finished_fixer_skipped_is_still_named_after_a_crash() {
+    let project = Project::new(&[
+        ("a.py", "import os\n"),
+        ("b.sql", "SELECT (((\n"),
+        ("c.py", "x = 1\n"),
+    ]);
+    let arguments = ["lint", "--fix", "--output-format", "json", "."];
+    let skipped = |output: &Output| json(output)["skipped"].clone();
+    let output = project.rasp(&arguments, "ruff=a.py");
+    assert_left_out(&output, "ruff", "a.py");
+    let after_a_crash = skipped(&output);
+    assert!(
+        after_a_crash.to_string().contains("b.sql"),
+        "{after_a_crash}"
+    );
+    assert_eq!(after_a_crash, skipped(&project.rasp(&arguments, "")));
+}
+
+#[test]
 fn a_crash_inside_clang_format_leaves_the_other_files_formatted() {
     let project = Project::new(&[("bad.c", "int  a;\n"), ("good.c", "int  a;\n")]);
     let output = project.rasp(&["fmt", "."], "inside clang-format=bad.c");

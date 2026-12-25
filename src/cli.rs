@@ -2524,10 +2524,7 @@ fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
             .into_iter()
             .enumerate()
             .try_fold(0, |worst, (place, run)| {
-                let (code, undone) = crash::once(&format!("ruff {place}"), || {
-                    Ok((python::run(run)?, crate::skipped::undone()))
-                })?;
-                crate::skipped::note(undone);
+                let code = crash::once(&format!("ruff {place}"), || python::run(run))?;
                 Ok(worst.max(code))
             });
     };

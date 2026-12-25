@@ -140,16 +140,23 @@ pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
     _ = enter(&UNSAVED, path, error);
 }
 
-pub(crate) type Undone = [Vec<(PathBuf, String)>; 2];
+pub(crate) type Noted = [Vec<(String, String)>; 4];
 
-pub(crate) fn undone() -> Undone {
-    [entries(&UNREAD), entries(&UNSAVED)]
+const NOTED: [&Ledger; 4] = [&REPORTED, &LEFT_OUT, &UNREAD, &UNSAVED];
+
+pub(crate) fn noted() -> Noted {
+    NOTED.map(|ledger| {
+        entries(ledger)
+            .into_iter()
+            .map(|(path, reason)| (path.to_string_lossy().into_owned(), reason))
+            .collect()
+    })
 }
 
-pub(crate) fn note([unread, unsaved]: Undone) {
-    for (ledger, undone) in [(&UNREAD, unread), (&UNSAVED, unsaved)] {
-        for (path, reason) in undone {
-            _ = enter(ledger, &path, &reason);
+pub(crate) fn note_again(noted: Noted) {
+    for (ledger, noted) in NOTED.into_iter().zip(noted) {
+        for (path, reason) in noted {
+            _ = enter(ledger, Path::new(&path), &reason);
         }
     }
 }

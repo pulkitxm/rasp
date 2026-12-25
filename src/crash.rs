@@ -358,13 +358,16 @@ pub(crate) fn once<T: Serialize + DeserializeOwned>(
 }
 
 pub(crate) fn done<T: DeserializeOwned>(name: &str) -> Option<T> {
-    serde_json::from_str(rasp_crash::kept(SECTION, Path::new(name))?).ok()
+    let kept = rasp_crash::kept(SECTION, Path::new(name))?;
+    let (result, noted) = serde_json::from_str(kept).ok()?;
+    crate::skipped::note_again(noted);
+    Some(result)
 }
 
 pub(crate) fn finish<T: Serialize>(name: &str, result: &T) {
     drop(std::io::stdout().flush());
     rasp_crash::keep_told();
-    if let Ok(result) = serde_json::to_string(result) {
+    if let Ok(result) = serde_json::to_string(&(result, crate::skipped::noted())) {
         rasp_crash::keep(SECTION, Path::new(name), result);
     }
 }
