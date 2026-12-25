@@ -542,6 +542,16 @@ pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str
 }
 
 #[cfg(feature = "sql")]
+pub(crate) fn reads_neighbours(path: &Path) -> bool {
+    sql::is_sql(&path.to_string_lossy())
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn reads_neighbours(_: &Path) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
 pub(crate) fn settle(path: &Path, text: &str) -> Result<Settled> {
     sql::settle(path, text)
 }

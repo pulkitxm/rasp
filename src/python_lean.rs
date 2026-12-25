@@ -305,7 +305,13 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
     })
 }
 
-pub(crate) fn is_left_out(_: Mode, _: &Path, _: &Path, _: impl FnOnce() -> bool) -> bool {
+pub(crate) fn is_left_out(
+    _: Mode,
+    _: &Path,
+    _: &Path,
+    _: &Config,
+    _: impl FnOnce() -> bool,
+) -> bool {
     false
 }
 

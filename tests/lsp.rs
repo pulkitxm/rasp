@@ -315,8 +315,14 @@ fn every_fix_is_offered_and_fix_all_matches_the_command_line() {
             "const a = 1;\nif (!!a) {\n  debugger;\n}\n\u{200b}\n",
         ),
         ("d.sql", "select a from t where a = 1 \n"),
+        ("web/a.py", "import os\nx = 1 \n"),
+        (
+            "web/b.ts",
+            "const a = 1;\nif (!!a) {\n  debugger;\n}\n\u{200b}\n",
+        ),
     ];
-    let dir = project(&files);
+    let own = [("web/rasp.toml", "[rules]\ntodo-comments = \"off\"\n")];
+    let dir = project(&[&files[..], &own[..]].concat());
     let mut client = Client::start(dir.path(), &modern());
     for (name, text) in files {
         let path = dir.path().join(name);
@@ -2413,4 +2419,146 @@ fn a_byte_order_mark_goes_where_the_command_line_removes_it() {
             &json!({ "textDocument": { "uri": uri(&path) } }),
         );
     }
+}
+
+#[test]
+fn a_file_follows_the_config_of_its_own_folder() {
+    let python = "import os \nx = \"a\"\n";
+    let script = "let a  = \"1\"; \ndebugger;\n";
+    let notes = "# Notes\n\n```python\nx  = \"a\"\n```\n";
+    let quotes = "[fmt]\nsingle_quote = true\n[rules]\ntrailing-whitespace = \"off\"\n";
+    let own = format!("{quotes}[files]\nexclude = [\"gen/**\"]\n");
+    let ruff = "[lint.python]\nexclude = [\"old\"]\nextend-select = [\"E\", \"W\"]\n";
+    let files = [
+        ("a.py", python),
+        ("a.ts", script),
+        ("a.md", notes),
+        ("web/a.py", python),
+        ("web/a.ts", script),
+        ("web/a.md", notes),
+        ("web/gen/a.py", python),
+        ("web/gen/a.ts", script),
+        ("web/gen/a.md", notes),
+        ("py/a.py", python),
+        ("py/old/a.py", python),
+        ("py/old/a.md", notes),
+        ("gen/a.py", python),
+        ("top/a.py", python),
+        ("top/py/a.py", python),
+        ("top/py/a.md", notes),
+    ];
+    let configs = [
+        ("rasp.toml", "[lint.python]\nexclude = [\"top\"]\n"),
+        ("web/rasp.toml", own.as_str()),
+        ("py/rasp.toml", ruff),
+        ("top/py/rasp.toml", "[lint.python]\nexclude = []\n"),
+    ];
+    let dir = project(&[&files[..], &configs[..]].concat());
+    let mut client = Client::start(dir.path(), &json!({}));
+    let formatted: Vec<String> = files
+        .iter()
+        .map(|(name, text)| {
+            let path = dir.path().join(name);
+            client.open(&path, text);
+            assert_eq!(
+                from_server(&client.published(&path, 1)),
+                from_project_runs(dir.path(), name),
+                "{name}"
+            );
+            let edits = client.format(&path).unwrap();
+            apply_lines(text, &edits)
+        })
+        .collect();
+    assert!(cli(dir.path(), &["fmt"]).status.success());
+    for ((name, _), formatted) in files.iter().zip(&formatted) {
+        let expected = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(formatted, &expected, "{name}");
+    }
+    let path = dir.path().join("web/new.md");
+    client.open(&path, notes);
+    let edits = client.format(&path).unwrap();
+    assert_eq!(
+        apply_lines(notes, &edits),
+        notes.replace("x  = \"a\"", "x = 'a'")
+    );
+}
+
+#[test]
+fn a_nested_config_hides_only_what_the_command_line_leaves_out() {
+    let python = "import os \nx = \"a\"\n";
+    let notes = "# Notes\n\n```python\nx  = \"a\"\n```\n";
+    let root = "[files]\nexclude = [\"**/made/**\"]\n[lint.python]\nexclude = [\"zzz\"]\n";
+    let own = "root = true\n[lint.python]\nextend-select = [\"W\"]\n";
+    let files = [
+        ("own/made/a.py", python),
+        ("own/made/a.md", notes),
+        ("own/venv/a.py", python),
+        ("own/old/a.py", python),
+        ("vendor/x/a.py", python),
+        ("vendor/x/a.ts", "let a  = 1;\ndebugger;\n"),
+        ("vendor/x/a.md", notes),
+        ("web/gen/a.py", python),
+        ("b.py", python),
+    ];
+    let configs = [
+        ("rasp.toml", root),
+        ("own/rasp.toml", own),
+        ("own/ruff.toml", "exclude = [\"old\"]\n"),
+        ("vendor/x/rasp.toml", "[fmt"),
+        ("web/rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+    ];
+    let dir = project(&[&files[..], &configs[..]].concat());
+    let mut client = Client::start(dir.path(), &json!({}));
+    let links: &[(&str, &str)] = if cfg!(unix) {
+        &[
+            ("../web/gen/a.py", "k/l.py"),
+            ("../../b.py", "web/gen/o.py"),
+        ]
+    } else {
+        &[]
+    };
+    std::fs::create_dir_all(dir.path().join("k")).unwrap();
+    #[cfg(unix)]
+    for (target, link) in links {
+        std::os::unix::fs::symlink(target, dir.path().join(link)).unwrap();
+    }
+    let linked = links.iter().map(|(_, link)| (*link, python));
+    let ruff_only = |found: Vec<(String, u64, u64, String, u64)>| -> Vec<_> {
+        let is_ruff = |item: &(String, u64, u64, String, u64)| item.0.starts_with("ruff/");
+        found.into_iter().filter(is_ruff).collect()
+    };
+    for (name, text) in files.into_iter().chain(linked) {
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        let found = from_server(&client.published(&path, 1));
+        let expected = from_project_runs(dir.path(), name);
+        if path.is_symlink() {
+            assert_eq!(ruff_only(found), ruff_only(expected), "{name}");
+        } else {
+            assert_eq!(found, expected, "{name}");
+        }
+    }
+    let formatted: Vec<String> = files
+        .iter()
+        .map(|(name, text)| apply_lines(text, &client.format(&dir.path().join(name)).unwrap()))
+        .collect();
+    assert!(cli(dir.path(), &["fmt"]).status.success());
+    for ((name, _), formatted) in files.iter().zip(&formatted) {
+        let expected = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(formatted, &expected, "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_in_a_new_folder_is_formatted_through_a_link_too() {
+    let home = project(&[("work/web/rasp.toml", "[fmt]\nsingle_quote = true\n")]);
+    let link = home.path().join("link");
+    std::os::unix::fs::symlink(home.path().join("work"), &link).unwrap();
+    let mut client = Client::start(&link, &json!({}));
+    let path = link.join("web/fresh/a.py");
+    let text = "x  = \"a\"\n";
+    client.open(&path, text);
+    let edits = client.format(&path).unwrap();
+    assert_eq!(apply_lines(text, &edits), "x = 'a'\n");
 }

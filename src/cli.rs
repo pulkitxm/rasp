@@ -3622,7 +3622,9 @@ fn format_stdin(
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = crate::canonical::named(path)?;
-    rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
+    if tools::reads_neighbours(&absolute) {
+        rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
+    }
     let rel = engine::relative(root, &absolute);
     let written = engine::without_parents(&crate::canonical::as_written(root, path)?);
     let ignored = is_left_out(resolver, root, &absolute, &bytes)?

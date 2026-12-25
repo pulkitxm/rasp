@@ -840,10 +840,11 @@ pub(crate) fn is_left_out(
     mode: Mode,
     base: &Path,
     file: &Path,
+    config: &Config,
     is_ignored: impl FnOnce() -> bool,
 ) -> bool {
     let left_out = || -> Result<bool> {
-        let project = project(&[file.into()], &[])?;
+        let project = project(&[file.into()], &settings(config))?;
         let found = project.find()?;
         let formats = mode == Mode::Format;
         Ok(found.leaves_out(base, file, formats, is_ignored))
