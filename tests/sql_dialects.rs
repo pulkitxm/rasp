@@ -2200,11 +2200,19 @@ fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
         "SELECT * EXCLUDE (a) FROM t;\n",
         "ALTER TABLE t ADD COLUMN b INT DEFAULT 1 NULL, DROP CONSTRAINT c;\n",
     ];
-    for text in texts {
-        let dir = project(&[("db/a.sql", text)]);
-        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
-        assert!(note(dir.path()).contains("the first that can read them"));
-    }
+    let projects: Vec<_> = texts.iter().map(|text| [("db/a.sql", *text)]).collect();
+    let dir = apart(&projects);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    let note = note(dir.path());
+    let chosen = note.matches(" for ").count();
+    let reasons = note.matches("(the first that can read them)").count();
+    assert_eq!(chosen, reasons, "{note}");
+    let read: usize = note
+        .split(" for ")
+        .skip(1)
+        .filter_map(|rest| rest.split(' ').next()?.parse::<usize>().ok())
+        .sum();
+    assert_eq!(read, texts.len(), "{note}");
 }
 
 #[test]
@@ -3487,7 +3495,7 @@ fn signs_of_mysql_let_a_hash_start_a_comment_in_a_folder_named_otherwise() {
 #[test]
 fn a_name_in_the_sql_does_not_speak_against_the_project() {
     let both = "{\"dependencies\": {\"pg\": \"8\", \"mysql2\": \"3\"}}\n";
-    for (manifest, text) in [
+    let broken = [
         (
             MYSQL2,
             "INSERT INTO codec (name) SELECT name FROM t WHERE x == 1;\n",
@@ -3524,10 +3532,11 @@ fn a_name_in_the_sql_does_not_speak_against_the_project() {
             "SELECT a::text FROM t WHERE x = $1 AND a IN (1, 2,);\n",
         ),
         (both, "SELECT a FROM cars WHERE engine = 'v8' AND x == 1;\n"),
-    ] {
-        let dir = project(&[("package.json", manifest), ("db/a.sql", text)]);
-        assert_eq!(unread(dir.path()).len(), 1, "{text}");
-    }
+    ];
+    let projects = broken.map(|(manifest, text)| [("package.json", manifest), ("db/a.sql", text)]);
+    let dir = apart(&projects);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), broken.len(), "{found:#?}");
     let mergetree = "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n";
     let dir = project(&[("package.json", PG), ("db/a.sql", mergetree)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
@@ -3575,6 +3584,19 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
     let dir = project(&[("db/a.sql", &large)]);
     let output = rasp(dir.path(), &["fmt", "--check"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+fn apart<const FILES: usize>(projects: &[[(&str, &str); FILES]]) -> tempfile::TempDir {
+    let mut files = Vec::new();
+    for (at, project) in projects.iter().enumerate() {
+        files.push((format!("{at}/.git/HEAD"), ""));
+        files.extend(project.map(|(name, text)| (format!("{at}/{name}"), text)));
+    }
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    project(&files)
 }
 
 fn contents(root: &Path) -> Vec<String> {
@@ -3888,25 +3910,33 @@ fn an_escaped_quote_before_a_sign_of_a_comment_leaves_a_file_readable() {
 fn a_script_of_psql_keeps_its_strings_whatever_its_folder() {
     let insert = "INSERT INTO t VALUES ('C:\\', '  ,  a  -- '\n);\n";
     let glued = "select id from t where a = 'x'and b = 1;\n";
-    for command in [
+    let commands = [
         "\\c app",
         "\\x",
         "\\q",
         "\\set ON_ERROR_STOP on",
         "select 1 \\g",
-    ] {
-        for name in ["a.sql", "mysql/a.sql", "mariadb/a.sql", "bigquery/a.sql"] {
-            for text in [
-                format!("{command}\n{insert}"),
+    ];
+    let mut files = Vec::new();
+    for (at, command) in commands.iter().enumerate() {
+        for folder in ["", "mysql/", "mariadb/", "bigquery/"] {
+            files.push((format!("{folder}{at}.sql"), format!("{command}\n{insert}")));
+            files.push((
+                format!("{folder}{at}g.sql"),
                 format!("{command}\n{glued}{insert}"),
-            ] {
-                let dir = project(&[(name, &text)]);
-                for run in [&["fmt", "."][..], &["lint", "--fix", "."]] {
-                    drop(rasp(dir.path(), run));
-                    let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
-                    assert!(after.contains("'  ,  a  -- '"), "{name} {run:?}: {after}");
-                }
-            }
+            ));
+        }
+    }
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    for run in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        let dir = project(&files);
+        drop(rasp(dir.path(), run));
+        for (name, _) in &files {
+            let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            assert!(after.contains("'  ,  a  -- '"), "{name} {run:?}: {after}");
         }
     }
 }
