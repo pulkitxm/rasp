@@ -124,11 +124,11 @@ type Pass = fn(&Parsed, &Options) -> Result<Vec<Replacement>, SyntaxError>;
 
 const PASSES: [Pass; 4] = [
     |parsed, options| {
-        Ok(if options.remove_unused_imports {
+        if options.remove_unused_imports {
             unused::find(parsed)
         } else {
-            Vec::new()
-        })
+            Ok(Vec::new())
+        }
     },
     |parsed, _| Ok(cleanup::find(parsed)),
     |parsed, _| Ok(modifiers::find(&parsed.input)),

@@ -1614,8 +1614,12 @@ fn a_file_that_only_checkstyle_reads_is_linted_and_the_others_keep_their_finding
             (names[3], "class permits {\n  permits me;\n}\n"),
         ],
     );
-    let named = names.map(str::to_owned);
-    let mut want = checkstyle(&official, &root, "/google_checks.xml", &named);
+    let mut want = checkstyle(
+        &official,
+        &root,
+        "/google_checks.xml",
+        &names.map(str::to_owned),
+    );
     let paths: BTreeSet<&str> = want.iter().map(|key| key.0.as_str()).collect();
     assert_eq!(paths, names.into_iter().collect());
     want.extend(before);

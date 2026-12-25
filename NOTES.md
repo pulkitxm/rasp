@@ -13,6 +13,11 @@ main and this branch both changed how rasp handles Java. main made every missing
 - `[fmt.java] runtime` and the variables `RASP_GOOGLE_JAVA_FORMAT` and `RASP_GOOGLE_JAVA_FORMAT_JAR` are gone, because nothing is left for them to choose.
 - `rasp init` names Java for `.java` files only when the rules file needs it, and then downloads the official linter ahead, as on main.
 
+## Smaller choices
+
+- An unused import with a comment inside it (`import a./* c */B;`) is refused by name, like a used one. google-java-format removes such an import together with its comment.
+- `rasp init` looks only at the rules files of the root to decide whether to fetch Checkstyle or PMD. A nested rules file fetches them on the first lint.
+
 ## Tests
 
 - `tests/fmt_java_batches.rs` is removed: it tested how files are split over runs of the google-java-format program, which rasp no longer starts. The batches of ktlint and dart are still tested in `tests/fmt_stuck_file.rs` and `tests/child_limits.rs`.
@@ -22,3 +27,4 @@ main and this branch both changed how rasp handles Java. main made every missing
 ## Licenses
 
 - `packaging/licenses/components.toml` lists google-java-format, PMD, commonmark-java and the Unicode data for `crates/rasp-java`. The Unicode version, 16.0.0, comes from comparing the tables with the assignments of each version. No upstream commit ids are recorded.
+- `crates/rasp-java/tests/notices.rs` reads the license texts from `THIRD-PARTY-LICENSES.txt` and the acknowledgement from `licenses.json`, because the licenses page of main is made from them.

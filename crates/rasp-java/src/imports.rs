@@ -87,6 +87,8 @@ impl Import {
     }
 }
 
+pub const UNSUPPORTED: &str = "an import with a comment or a line break inside it is not supported";
+
 struct Scanner<'s> {
     source: &'s str,
     toks: Vec<Tok>,
@@ -160,9 +162,7 @@ impl<'s> Scanner<'s> {
         let name = self.scan_name()?;
         self.skip_spaces();
         if self.text() != ";" {
-            return Err(
-                self.error("an import with a comment or a line break inside it is not supported")
-            );
+            return Err(self.error(UNSUPPORTED));
         }
         self.skip_semicolons();
         let mut trailing = String::new();
@@ -184,8 +184,7 @@ impl<'s> Scanner<'s> {
         let mut name = String::new();
         loop {
             if !self.is_identifier(self.at) {
-                return Err(self
-                    .error("an import with a comment or a line break inside it is not supported"));
+                return Err(self.error(UNSUPPORTED));
             }
             name.push_str(self.text());
             self.at += 1;
