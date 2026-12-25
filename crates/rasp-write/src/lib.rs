@@ -54,12 +54,17 @@ pub struct Blocked {
 }
 
 impl Blocked {
-    pub fn replace(&self, path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    pub fn update(
+        &self,
+        path: &Path,
+        read: impl AsRef<[u8]>,
+        contents: impl AsRef<[u8]>,
+    ) -> io::Result<()> {
         let rooms = Rooms::default();
-        if let Ok(target) = std::fs::canonicalize(path) {
+        if let Some(target) = resolve(path)? {
             rooms.avoid(parent(&target));
         }
-        put_locked(&rooms, path, None, contents.as_ref(), true)
+        put_locked(&rooms, path, Some(read.as_ref()), contents.as_ref(), false)
     }
 }
 
