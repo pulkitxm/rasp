@@ -74,13 +74,11 @@ const NAMES: &[&str] = &[
     "rakefile",
 ];
 
-fn is_russian_document(name: &str) -> bool {
-    name.starts_with(char::is_uppercase) && name.ends_with(".ru")
-}
-
 pub(crate) fn is_ruby(name: &str) -> bool {
+    let is_russian_document =
+        |stem: &str, ext: &str| ext == "ru" && stem.starts_with(char::is_uppercase);
     name.rsplit_once('.')
-        .is_some_and(|(_, ext)| EXTENSIONS.contains(&ext) && !is_russian_document(name))
+        .is_some_and(|(stem, ext)| EXTENSIONS.contains(&ext) && !is_russian_document(stem, ext))
         || NAMES.contains(&name)
         || name.ends_with("Fastfile")
 }

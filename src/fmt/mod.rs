@@ -973,6 +973,14 @@ pub(crate) fn select(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<P
     Ok(engine::flattened(groups))
 }
 
+fn note_skipped_links(request: &Request<'_>, files: &[(PathBuf, String, Kind)]) -> Result<()> {
+    if request.only.is_some() {
+        return Ok(());
+    }
+    let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
+    crate::tools::ruby::note_skipped_links(request.root, &request.paths, &checked, request.tree)
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     selected: Vec<PathBuf>,
@@ -1027,15 +1035,7 @@ pub(crate) fn run(
             }
         }
     }
-    if request.only.is_none() {
-        let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
-        crate::tools::ruby::note_skipped_links(
-            request.root,
-            &request.paths,
-            &checked,
-            request.tree,
-        )?;
-    }
+    note_skipped_links(request, &files)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
