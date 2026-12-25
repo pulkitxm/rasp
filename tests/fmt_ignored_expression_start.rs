@@ -113,6 +113,43 @@ fn an_ignored_expression_that_starts_a_declaration_keeps_its_parentheses() {
 }
 
 #[test]
+fn an_ignored_default_export_stays_a_declaration() {
+    for text in [
+        "function  foo() {}",
+        "function  () {}",
+        "function*  foo() {}",
+        "async  function foo() {}",
+        "async  /* c */ function foo() {}",
+        "class  Foo {}",
+        "class  {}",
+    ] {
+        let source = format!("export default /* prettier-ignore */ {text}\nfoo;\n");
+        assert_formats_once("export.js", &source, &source);
+    }
+    for text in [
+        "function  foo<T>(a: T) {}",
+        "abstract  class Foo<T> {}",
+        "interface  Foo {}",
+    ] {
+        let source = format!("export default /* prettier-ignore */ {text}\nfoo;\n");
+        assert_formats_once("export.ts", &source, &source);
+    }
+}
+
+#[test]
+fn an_ignored_arrow_function_with_a_parameter_named_like_a_keyword_gets_no_parentheses() {
+    for text in ["async  functionName => 1", "async  function$ => 1"] {
+        for before in ["", "export default "] {
+            assert_formats_once(
+                "arrow.js",
+                &format!("{before}(/* prettier-ignore */ {text})"),
+                &format!("{before}/* prettier-ignore */ {text};\n"),
+            );
+        }
+    }
+}
+
+#[test]
 fn an_ignored_expression_behind_other_tokens_gets_no_parentheses() {
     for text in [
         "a  /c",
@@ -189,20 +226,26 @@ fn an_ignored_start_of_a_statement_leaves_the_rest_to_the_formatter() {
 
 #[test]
 fn an_ignored_variable_named_let_in_a_loop_head_declares_nothing() {
-    for text in [
-        "let  [a]",
-        "let  .a",
-        "let  /* c */ [a]",
-        "let  /*/ .b */ [a]",
+    for (text, keyword) in [
+        ("let  [a]", "of"),
+        ("let  [a]", "in"),
+        ("let  /* c */ [a]", "of"),
+        ("let  /* c */ [a]", "in"),
+        ("let  /*/ .b */ [a]", "of"),
+        ("let  /*/ .b */ [a]", "in"),
+        ("let  .a", "of"),
     ] {
-        for keyword in ["of", "in"] {
-            assert_formats_once(
-                "loop.js",
-                &format!("for ((/* prettier-ignore */ {text}) {keyword} b);"),
-                &format!("for (/* prettier-ignore */ ({text}) {keyword} b);\n"),
-            );
-        }
+        assert_formats_once(
+            "loop.js",
+            &format!("for ((/* prettier-ignore */ {text}) {keyword} b);"),
+            &format!("for (/* prettier-ignore */ ({text}) {keyword} b);\n"),
+        );
     }
+    assert_formats_once(
+        "loop.js",
+        "for ((/* prettier-ignore */ let  .a) in b);",
+        "for (/* prettier-ignore */ let  .a in b);\n",
+    );
 }
 
 #[test]

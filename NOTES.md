@@ -14,3 +14,4 @@ Known limits:
 - A comment between `new` and `()` of a constructor type in a union moves behind that member.
 - An optional tuple element such as `[(X /* two lines */)?]` is refused and stays as written, because the text of Prettier for it is not valid.
 - Of 32,000 random types with many comments each, 27 print like Prettier before this change and no longer do. All of them have several comments around one parenthesis or bracket, or an ignore comment.
+- An ignore comment between `export default` and the decorators of a class is kept, but the class is formatted all the same. Main does this too.

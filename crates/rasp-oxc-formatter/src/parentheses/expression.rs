@@ -1265,28 +1265,25 @@ fn suppressed_text_starts_other_syntax(
         node if starts_statement(node, f) => start != StatementStart::Let,
         AstNodes::ArrowFunctionExpression(_) => start == StatementStart::Brace,
         AstNodes::ExportDefaultDeclaration(export) => {
+            // A declaration is no expression, parentheses would take its name out of the scope
             start == StatementStart::Declaration
-                && !export
-                    .declaration
-                    .as_expression()
-                    .is_some_and(crate::print::export_default_needs_wrapping_parens)
+                && export.declaration.as_expression().is_some_and(|expression| {
+                    !crate::print::export_default_needs_wrapping_parens(expression)
+                })
         }
         AstNodes::ForStatement(statement) => {
             start == StatementStart::LetDeclaration
                 && statement.init.as_ref().is_some_and(|init| init.span() == child_span)
         }
         AstNodes::ForOfStatement(statement) => {
-            starts_with_let(start) && statement.left.span() == child_span
+            matches!(start, StatementStart::LetDeclaration | StatementStart::Let)
+                && statement.left.span() == child_span
         }
         AstNodes::ForInStatement(statement) => {
-            starts_with_let(start) && statement.left.span() == child_span
+            start == StatementStart::LetDeclaration && statement.left.span() == child_span
         }
         _ => false,
     }
-}
-
-fn starts_with_let(start: StatementStart) -> bool {
-    matches!(start, StatementStart::LetDeclaration | StatementStart::Let)
 }
 
 fn skip_comments(text: &str) -> &str {
@@ -1303,6 +1300,13 @@ fn skip_comments(text: &str) -> &str {
     }
 }
 
+fn split_first_word(text: &str) -> (&str, &str) {
+    let end = text
+        .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '$' | '\\'))
+        .unwrap_or(text.len());
+    text.split_at(end)
+}
+
 /// What the text of an expression reads as where it starts a statement.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StatementStart {
@@ -1311,7 +1315,7 @@ enum StatementStart {
     Declaration,
     /// `let [a]`, also in the head of a `for`
     LetDeclaration,
-    /// `let.a`, which only the head of a `for`-`of` or `for`-`in` can't start with
+    /// `let.a`, which only the head of a `for`-`of` can't start with
     Let,
     /// `type as X`
     TypeDeclaration,
@@ -1322,16 +1326,14 @@ impl StatementStart {
         if text.starts_with('{') {
             return Some(Self::Brace);
         }
-        let word_end = text
-            .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '$' | '\\'))
-            .unwrap_or(text.len());
-        let (word, rest) = text.split_at(word_end);
+        let (word, rest) = split_first_word(text);
         let rest = skip_comments(rest);
-        let casts = rest.starts_with("as") || rest.starts_with("satisfies");
+        let (next_word, _) = split_first_word(rest);
+        let casts = matches!(next_word, "as" | "satisfies");
         match word {
             "" if rest.starts_with('@') => Some(Self::Declaration),
             "function" | "class" => Some(Self::Declaration),
-            "async" if rest.starts_with("function") => Some(Self::Declaration),
+            "async" if next_word == "function" => Some(Self::Declaration),
             "interface" if casts => Some(Self::Declaration),
             "let" if casts || rest.starts_with('[') => Some(Self::LetDeclaration),
             "let" => Some(Self::Let),

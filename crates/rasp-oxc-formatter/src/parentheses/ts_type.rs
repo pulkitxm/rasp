@@ -84,11 +84,11 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSFunctionType<'_>> {
 
         function_like_type_needs_parentheses(self.span(), parent, Some(&self.return_type))
             || (is_extends_type(self.span(), parent)
-                && (self
-                    .this_param
-                    .as_ref()
-                    .is_some_and(|this| is_conditional(this.type_annotation.as_deref()))
-                    || holds_bare_conditional(&self.params, self.type_parameters.as_deref())))
+                && holds_bare_conditional(
+                    self.this_param.as_deref(),
+                    &self.params,
+                    self.type_parameters.as_deref(),
+                ))
     }
 }
 
@@ -113,7 +113,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSConstructorType<'_>> {
             effective_parent(self.parent()),
             Some(&self.return_type),
         ) || (is_extends_type(self.span(), effective_parent(self.parent()))
-            && holds_bare_conditional(&self.params, self.type_parameters.as_deref()))
+            && holds_bare_conditional(None, &self.params, self.type_parameters.as_deref()))
     }
 }
 
@@ -137,29 +137,57 @@ fn is_extends_type(span: Span, parent: &AstNodes<'_, '_>) -> bool {
         if conditional.extends_type.span().contains_inclusive(span))
 }
 
-/// Whether a conditional type stands right in the parameters of a function type.
+/// Whether a conditional type stands right in the parameters of a function type, or of a function type that is
+/// the type of a parameter itself.
 /// TypeScript reads none there behind `extends`: `A extends ((a: B extends C ? 1 : 2) => D) ? 1 : 2` needs its parentheses.
 fn holds_bare_conditional(
+    this_param: Option<&TSThisParameter<'_>>,
     parameters: &FormalParameters<'_>,
     type_parameters: Option<&TSTypeParameterDeclaration<'_>>,
 ) -> bool {
-    parameters.items.iter().any(|item| is_conditional(item.type_annotation.as_deref()))
+    let is_annotated = |annotation: Option<&TSTypeAnnotation<'_>>| {
+        annotation.is_some_and(|annotation| reads_bare_conditional(&annotation.type_annotation))
+    };
+    this_param.is_some_and(|this| is_annotated(this.type_annotation.as_deref()))
+        || parameters.items.iter().any(|item| is_annotated(item.type_annotation.as_deref()))
         || parameters
             .rest
             .as_ref()
-            .is_some_and(|rest| is_conditional(rest.type_annotation.as_deref()))
+            .is_some_and(|rest| is_annotated(rest.type_annotation.as_deref()))
         || type_parameters.is_some_and(|declaration| {
-            declaration
-                .params
-                .iter()
-                .any(|parameter| matches!(parameter.default, Some(TSType::TSConditionalType(_))))
+            declaration.params.iter().any(|parameter| {
+                parameter.default.as_ref().is_some_and(reads_bare_conditional)
+                    // A conditional type as the constraint itself is fine
+                    || parameter.constraint.as_ref().is_some_and(|constraint| {
+                        !matches!(constraint, TSType::TSConditionalType(_))
+                            && reads_bare_conditional(constraint)
+                    })
+            })
         })
 }
 
-fn is_conditional(annotation: Option<&TSTypeAnnotation<'_>>) -> bool {
-    annotation.is_some_and(|annotation| {
-        matches!(annotation.type_annotation, TSType::TSConditionalType(_))
-    })
+fn reads_bare_conditional(ty: &TSType<'_>) -> bool {
+    match ty {
+        TSType::TSConditionalType(_) => true,
+        TSType::TSFunctionType(function) => holds_bare_conditional(
+            function.this_param.as_deref(),
+            &function.params,
+            function.type_parameters.as_deref(),
+        ),
+        TSType::TSConstructorType(constructor) => holds_bare_conditional(
+            None,
+            &constructor.params,
+            constructor.type_parameters.as_deref(),
+        ),
+        // Prints as its only member
+        TSType::TSUnionType(union) if union.types.len() == 1 => {
+            reads_bare_conditional(&union.types[0])
+        }
+        TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
+            reads_bare_conditional(&intersection.types[0])
+        }
+        _ => false,
+    }
 }
 
 /// Returns `true` if a function-like TS type (TSFunctionType, TSConstructorType)

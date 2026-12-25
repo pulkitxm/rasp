@@ -38,6 +38,13 @@ fn a_function_type_with_a_conditional_parameter_keeps_its_parentheses_behind_ext
         "(this: X extends Y ? 1 : 2) => B",
         "new (a: X extends Y ? 1 : 2) => B",
         "<T = X extends Y ? 1 : 2>(a: T) => B",
+        "(a: (b: X extends Y ? 1 : 2) => D) => B",
+        "(a: (b: (c: X extends Y ? 1 : 2) => D) => D) => B",
+        "(a: new (b: X extends Y ? 1 : 2) => D) => B",
+        "new (a: (b: X extends Y ? 1 : 2) => D) => B",
+        "(this: (b: X extends Y ? 1 : 2) => D) => B",
+        "<T = (b: X extends Y ? 1 : 2) => D>(a: T) => B",
+        "<T extends (b: X extends Y ? 1 : 2) => D>() => B",
     ] {
         let source = format!("type Z = A extends ({function}) ? C : D;\n");
         let output = prettier::format_stdin(rasp, &["fmt"], "extends.ts", &source);
@@ -54,6 +61,11 @@ fn a_function_type_whose_conditional_is_enclosed_loses_its_parentheses_behind_ex
         "(a: { x: X extends Y ? 1 : 2 }) => B",
         "(a: () => X extends Y ? 1 : 2) => B",
         "(x: Q) => (a: X extends Y ? 1 : 2) => B",
+        "(a: () => (b: X extends Y ? 1 : 2) => D) => B",
+        "(a: ((b: X extends Y ? 1 : 2) => D)[]) => B",
+        "(a: X | ((b: X extends Y ? 1 : 2) => D)) => B",
+        "(a: (b: [X extends Y ? 1 : 2]) => D) => B",
+        "(a: (b: X) => D) => B",
     ] {
         assert_matches_prettier(
             "extends.ts",
