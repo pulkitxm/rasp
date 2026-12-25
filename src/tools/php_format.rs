@@ -103,11 +103,28 @@ fn crash(output: &Output) -> String {
     }
 }
 
+enum Ending {
+    Ended(String),
+    Stopped(Stopped),
+}
+
+impl Ending {
+    fn error(&self) -> Error {
+        match self {
+            Self::Ended(problem) => Error::msg(problem.clone()),
+            Self::Stopped(stopped) => stopped.clone().into(),
+        }
+    }
+
+    const fn is_worth_a_retry(&self) -> bool {
+        matches!(self, Self::Stopped(stopped) if !stopped.ran_out_of_time())
+    }
+}
+
 struct Attempt {
     started: Option<usize>,
     finished: BTreeMap<usize, Result<String, Problem>>,
-    problem: String,
-    worth_a_retry: bool,
+    ending: Ending,
 }
 
 fn attempt(files: &[Text<'_>]) -> Result<Attempt> {
@@ -120,23 +137,21 @@ fn attempt(files: &[Text<'_>]) -> Result<Attempt> {
         Some(&serde_json::to_string(&sources)?),
         crate::child::Limits::since_output(),
     );
-    let (said, problem, worth_a_retry) = match ended {
+    let (said, ending) = match ended {
         Ok(output) => {
             let problem = crash(&output);
-            (output.stdout, problem, false)
+            (output.stdout, Ending::Ended(problem))
         }
         Err(error) => {
             let mut stopped = error.downcast::<Stopped>()?;
             let said = stopped.take_stdout();
-            let of_memory = !stopped.ran_out_of_time();
-            (said, stopped.of("mago's formatter").to_string(), of_memory)
+            (said, Ending::Stopped(stopped.of("mago's formatter")))
         }
     };
     let mut attempt = Attempt {
         started: None,
         finished: BTreeMap::new(),
-        problem,
-        worth_a_retry,
+        ending,
     };
     for line in said.split(|byte| *byte == b'\n') {
         match serde_json::from_slice(line) {
@@ -172,13 +187,20 @@ fn batches<'a>(files: &'a [Text<'a>]) -> Vec<&'a [Text<'a>]> {
     batches
 }
 
-pub(crate) fn format_all(files: &[Text<'_>]) -> Result<Results> {
-    let batches: Vec<Results> = batches(files)
+pub(crate) fn format_all(files: &[Text<'_>]) -> Results {
+    batches(files)
         .into_par_iter()
         .with_max_len(1)
-        .map(format_batch)
-        .collect::<Result<_>>()?;
-    Ok(batches.into_iter().flatten().collect())
+        .flat_map_iter(|batch| {
+            format_batch(batch).unwrap_or_else(|error| {
+                let problem = format!("{error:#}");
+                batch
+                    .iter()
+                    .map(|_| Err(Error::msg(problem.clone())))
+                    .collect()
+            })
+        })
+        .collect()
 }
 
 fn format_batch(files: &[Text<'_>]) -> Result<Results> {
@@ -198,8 +220,10 @@ fn format_batch(files: &[Text<'_>]) -> Result<Results> {
             let guilty = tried.started == Some(place);
             if let Some(result) = tried.finished.remove(&place) {
                 drop(results.insert(at, result.map_err(Error::from)));
-            } else if batch.len() == 1 || (guilty && (place == 0 || !tried.worth_a_retry)) {
-                drop(results.insert(at, Err(Error::msg(tried.problem.clone()))));
+            } else if batch.len() == 1
+                || (guilty && (place == 0 || !tried.ending.is_worth_a_retry()))
+            {
+                drop(results.insert(at, Err(tried.ending.error())));
             } else {
                 again.push(at);
             }

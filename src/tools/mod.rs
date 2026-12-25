@@ -558,7 +558,7 @@ pub(crate) fn format_all(
     let output = match formatter {
         Formatter::Shfmt => shell::format_all(files, &config.shell),
         #[cfg(feature = "php")]
-        Formatter::Mago => unsettled(php_format::format_all(files)?),
+        Formatter::Mago => unsettled(php_format::format_all(files)),
         Formatter::Ktlint => unsettled(kotlin::format_all(files)?),
         Formatter::GoogleJavaFormat => unsettled(java::format_all(files, &config.java)?),
         Formatter::Rubocop => ruby::format_all(files),
