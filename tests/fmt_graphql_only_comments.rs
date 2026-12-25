@@ -86,6 +86,22 @@ fn a_definition_after_a_comment_that_a_carriage_return_ends_is_formatted() {
 }
 
 #[test]
+fn a_space_that_graphql_does_not_know_before_a_comment_still_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for text in ["# a\n\u{3000}# b\n", "\u{a0}# a\n"] {
+        std::fs::write(root.join("wide.graphql"), text).unwrap();
+        for args in [&["fmt", "--check"][..], &["fmt"]] {
+            let output = rasp(root, args);
+            assert_eq!(output.status.code(), Some(2), "{text:?} {output:?}");
+        }
+        let kept = std::fs::read_to_string(root.join("wide.graphql")).unwrap();
+        assert_eq!(kept, text);
+    }
+}
+
+#[test]
 fn a_graphql_file_that_ends_too_early_still_fails() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
