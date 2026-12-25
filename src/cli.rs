@@ -3383,6 +3383,28 @@ fn all_blocks(prepared: &Prepared) -> python::Blocks {
         .unwrap_or_else(|error| python::blocks_of_each(&error, paths, ruff_args, overrides))
 }
 
+fn are_plain_files(paths: &[PathBuf]) -> bool {
+    !paths.is_empty()
+        && paths
+            .iter()
+            .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"))
+}
+
+fn format_python(
+    run: &ruff_capture::Run,
+    found: python::PythonFiles<'_>,
+    runs: Option<Vec<python::Invocation>>,
+    printed: (bool, bool),
+    format: Option<&str>,
+) -> Result<(Option<ruff_capture::Captured>, Vec<PathBuf>)> {
+    crash::once("ruff format", || {
+        runs.map_or_else(
+            || run.format(found),
+            |runs| format_homes(runs, printed, format),
+        )
+    })
+}
+
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     crash::may_restart(true);
     let command = raw.clone();
@@ -3407,11 +3429,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         ..
     } = &mut prepared;
     unreadable.retain(|config| stdin || python::is_reached(config, ruff_args, overrides));
-    let only_plain_files = !prepared.paths.is_empty()
-        && prepared
-            .paths
-            .iter()
-            .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
+    let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
     let mut codes = Vec::new();
     let unreadable = prepared.unreadable.clone();
@@ -3487,16 +3505,9 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         _ => HashSet::new(),
     };
     let ruff = if let Some(found) = found {
-        let formatted = found.and_then(|(run, found)| {
-            crash::once("ruff format", || match runs {
-                Some(runs) => format_homes(
-                    runs,
-                    (summarized, terse),
-                    output_format(&prepared.ruff_args),
-                ),
-                None => run.format(found),
-            })
-        });
+        let format = output_format(&prepared.ruff_args);
+        let formatted = found
+            .and_then(|(run, found)| format_python(run, found, runs, (summarized, terse), format));
         ruff_report(formatted, flags.level(), summarized, &mut codes)?
     } else {
         None

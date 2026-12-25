@@ -570,24 +570,25 @@ fn choose(root: &Path, engine: Engine, prepared: &Prepared) -> Choice {
         (Engine::Checkstyle, GOOGLE) => {
             let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
             let [plain, xpath] = GOOGLE_SUPPRESSIONS;
-            match sets_for(prepared, "org.checkstyle.google.") {
-                Some(reason) => Err(reason),
-                None => google_suppressions(root)
-                    .map(|_| checkstyle::project::Suppressions::new(plain, xpath, &read))
-                    .transpose()
-                    .map(|hidden| (Rules::Google(hidden), Vec::new()))
-                    .map_err(lacks),
-            }
+            sets_for(prepared, "org.checkstyle.google.")
+                .map_or(Ok(()), Err)
+                .and_then(|()| {
+                    google_suppressions(root)
+                        .map(|_| checkstyle::project::Suppressions::new(plain, xpath, &read))
+                        .transpose()
+                        .map(|hidden| (Rules::Google(hidden), Vec::new()))
+                        .map_err(lacks)
+                })
         }
         (Engine::Pmd, QUICKSTART) => Ok((Rules::Quickstart, Vec::new())),
-        (Engine::Checkstyle, config) => {
-            match sets_for(prepared, "org.checkstyle.sun.").filter(|_| config == SUN) {
-                Some(reason) => Err(reason),
-                None => checkstyle_rules(root, prepared)
+        (Engine::Checkstyle, config) => sets_for(prepared, "org.checkstyle.sun.")
+            .filter(|_| config == SUN)
+            .map_or(Ok(()), Err)
+            .and_then(|()| {
+                checkstyle_rules(root, prepared)
                     .map(|(rules, notes)| (Rules::Checkstyle(rules), notes))
-                    .map_err(lacks),
-            }
-        }
+                    .map_err(lacks)
+            }),
         (Engine::Pmd, _) => {
             pmd_rules(root, prepared).map(|(rules, notes)| (Rules::Pmd(rules), notes))
         }

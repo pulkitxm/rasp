@@ -2281,7 +2281,7 @@ mod tests {
                 _ => Err(stopped()),
             }
         });
-        assert!(split.lint(&names(1)).unwrap().failed.is_empty());
+        assert_eq!(split.lint(&names(1)).unwrap().failed.len(), 0);
         let linted = split.lint(&names(40).split_off(1)).unwrap();
         assert_eq!(alone.load(Ordering::Relaxed), 40);
         assert_eq!(linted.failed.len(), 39);

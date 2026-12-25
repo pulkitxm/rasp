@@ -970,6 +970,38 @@ pub(crate) fn select(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<P
     Ok(engine::flattened(groups))
 }
 
+fn kept_by_size(
+    root: &Path,
+    selected: Vec<PathBuf>,
+    resolver: &Resolver,
+    named: &HashSet<&PathBuf>,
+    skipped: &mut Vec<Skipped>,
+) -> Result<Vec<PathBuf>> {
+    let size = |path: &PathBuf| {
+        (!resolver.ignored(path)).then(|| {
+            if crate::python::is_python(path) {
+                return 0;
+            }
+            std::fs::metadata(path).map_or(0, |meta| meta.len())
+        })
+    };
+    let sizes: Vec<Option<u64>> = on_large_stacks(|| selected.par_iter().map(size).collect())?;
+    Ok(selected
+        .into_iter()
+        .zip(sizes)
+        .filter(|(path, size)| {
+            if size.is_none() && named.contains(path) {
+                skipped.push(Skipped::by_design(
+                    &engine::relative(root, path),
+                    "is listed in an ignore file",
+                ));
+            }
+            size.is_some_and(|size| !crate::skipped::too_large(path, size))
+        })
+        .map(|(path, _)| path)
+        .collect())
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     selected: Vec<PathBuf>,
@@ -981,29 +1013,7 @@ pub(crate) fn run(
     let view = &mode;
     let named: HashSet<&PathBuf> = request.paths.iter().collect();
     let mut skipped = Vec::new();
-    let size = |path: &PathBuf| {
-        (!resolver.ignored(path)).then(|| {
-            if crate::python::is_python(path) {
-                return 0;
-            }
-            std::fs::metadata(path).map_or(0, |meta| meta.len())
-        })
-    };
-    let sizes: Vec<Option<u64>> = on_large_stacks(|| selected.par_iter().map(size).collect())?;
-    let selected: Vec<PathBuf> = selected
-        .into_iter()
-        .zip(sizes)
-        .filter(|(path, size)| {
-            if size.is_none() && named.contains(path) {
-                skipped.push(Skipped::by_design(
-                    &engine::relative(request.root, path),
-                    "is listed in an ignore file",
-                ));
-            }
-            size.is_some_and(|size| !crate::skipped::too_large(path, size))
-        })
-        .map(|(path, _)| path)
-        .collect();
+    let selected = kept_by_size(request.root, selected, resolver, &named, &mut skipped)?;
     let scoped = crate::tools::in_scope(request.root, selected, true, None)?;
     let mut files = Vec::with_capacity(scoped.len());
     let mut unhandled = Vec::new();
