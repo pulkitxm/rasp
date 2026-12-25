@@ -76,21 +76,21 @@ fn text(output: &Output) -> String {
 }
 
 #[test]
-fn a_formatter_past_the_time_limit_fails_the_run_after_the_other_files() {
+fn a_formatter_past_the_time_limit_fails_its_file_and_the_run_finishes() {
     let dir = project("[limits]\ntimeout = 1\n");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
     let output = output_before_the_tool_ends(&mut rasp(dir.path(), &slow));
     let text = text(&output);
     assert!(
-        text.contains("deploy.sh  slow timed out after 1s"),
+        text.contains("failed deploy.sh  slow timed out after 1s"),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[test]
-fn a_batched_format_past_the_time_limit_fails_the_run() {
+fn a_batched_format_past_the_time_limit_fails_its_files() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
         std::fs::write(dir.path().join(format!("{name}.swift")), "let a = 1\n")
@@ -104,7 +104,7 @@ fn a_batched_format_past_the_time_limit_fails_the_run() {
     let text = text(&output);
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!("{name}.swift  slow timed out after 1s")),
+            text.contains(&format!("failed {name}.swift  slow timed out after 1s")),
             "{text}"
         );
     }
@@ -113,7 +113,7 @@ fn a_batched_format_past_the_time_limit_fails_the_run() {
 
 #[cfg(unix)]
 #[test]
-fn a_formatter_past_the_memory_limit_fails_the_run() {
+fn a_formatter_past_the_memory_limit_fails_its_file() {
     if Command::new("python3").arg("--version").output().is_err() {
         return;
     }
@@ -127,7 +127,7 @@ fn a_formatter_past_the_memory_limit_fails_the_run() {
     let output = output_before_the_tool_ends(&mut rasp(dir.path(), &hungry));
     let text = text(&output);
     assert!(
-        text.contains("deploy.sh  hungry used more than 100 MiB of memory"),
+        text.contains("failed deploy.sh  hungry used more than 100 MiB of memory"),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(2), "{text}");

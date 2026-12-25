@@ -40,9 +40,7 @@ fn reason(failure: Failure) -> anyhow::Error {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if !super::project_formatter::formats_kotlin(path) {
-        return Ok(text.to_owned());
-    }
+    super::project_formatter::kotlin_by_ktlint(path)?;
     let config = load(path).map_err(|error| ConfigError::new(error.path, error.message))?;
     rasp_kotlin::format(text, &path.to_string_lossy(), &config).map_err(|failure| {
         if failure.limit.is_some() {
@@ -65,7 +63,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
             let rel = crate::engine::relative(root, path);
             match result {
                 Ok(file) => fixed.save(file),
-                Err(error) if super::hit_a_limit(&error) => fixed.fail(error.context(rel)),
+                Err(error) if error.is::<Stopped>() => fixed.fail(error.context(rel)),
                 Err(error) => fixed.note(format!("Kotlin fixes left {rel} as it was: {error}")),
             }
         }
@@ -74,7 +72,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 }
 
 fn corrected(path: &Path) -> Result<Option<Corrected>> {
-    if !super::project_formatter::formats_kotlin(path) {
+    if super::project_formatter::kotlin_by_ktlint(path).is_err() {
         return Ok(None);
     }
     let (Ok(text), Ok(config)) = (std::fs::read_to_string(path), load(path)) else {

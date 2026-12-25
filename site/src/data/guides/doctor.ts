@@ -124,7 +124,7 @@ const guide: CommandGuide = {
         "Every rule, its level in each pack and its category is listed under [Doctor rules](/docs/doctor/rules/).",
         { h3: "Engines" },
         "Each engine runs only when the project has files for it: oxlint for JavaScript and TypeScript, ruff for Python and the managed SwiftLint for Swift. The native rules always run. The footer of the report names the engines that ran and why the others were skipped.",
-        "When a tool has no build for your platform, such as SwiftLint on Windows on Arm, doctor skips it and marks the score as partial: a line under the score in the pretty and markdown output, and `partial: true` with the engine's status `unavailable` in JSON. The exit code still comes from the findings that were checked. When a tool fails or crashes, the engine's status is `failed`, the run does not pass, and the exit code is `2`.",
+        'When a tool has no build for your platform, such as SwiftLint on Windows on Arm, or cannot be installed or run, doctor goes on without it and marks the score as partial: a line under the score in the pretty and markdown output, and `partial: true` with the engine\'s status `unavailable` or `failed` in JSON. The exit code is `2`, as in `rasp lint`, and a check run posted to GitHub fails, because its files were not checked. A tool that fails or crashes has the status `failed`. `swiftlint = "off"` under `[rules]` turns SwiftLint off here too.',
         "Doctor uses the packs, not the project's own `.oxlintrc.json`, `ruff.toml` or `.swiftlint.yml`, so two projects with the same packs are scored the same way. `.gitignore`, [`.raspignore`](/docs/raspignore/) and `files.exclude` still apply, and so do the packs' `ignorePatterns`: `rasp/strict` leaves out build output, `vendor`, `coverage` and `generated` folders, generated files and minified files.",
       ],
     },
@@ -277,7 +277,7 @@ const guide: CommandGuide = {
             ],
             [
               "`2`",
-              "A usage error, a pack that cannot be read, does not match the schema or extends itself, a lock that is missing or does not match, a pack index that cannot be fetched or verified, or an installed engine that failed to run.",
+              "A usage error, a pack that cannot be read, does not match the schema or extends itself, a lock that is missing or does not match, a pack index that cannot be fetched or verified, or an engine that has no build for your platform, could not be installed or failed to run.",
             ],
           ],
         },

@@ -96,7 +96,7 @@ pub(crate) fn remove_state(folder: &Path) {
 }
 
 pub(crate) fn folder() -> std::io::Result<tempfile::TempDir> {
-    let folder = tempfile::tempdir()?;
+    let folder = crate::child::private_temp_folder()?;
     FOLDERS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -159,8 +159,6 @@ fn crashed(info: &PanicHookInfo<'_>) {
     crate::progress::stop();
     crate::child::end_all();
     remove_folders();
-    #[cfg(feature = "python")]
-    crate::ruff_capture::restore_stdout();
     if std::io::stderr().is_terminal() {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }

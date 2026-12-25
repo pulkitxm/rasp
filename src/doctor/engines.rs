@@ -68,12 +68,16 @@ impl EngineRun {
         Self::not_run(name, Status::Failed, format!("{error:#}"))
     }
 
+    pub(crate) const fn did_not_run(&self) -> bool {
+        matches!(self.status, Status::Failed | Status::Unavailable)
+    }
+
     pub(crate) fn unavailable(name: &'static str) -> Self {
         Self::not_run(
             name,
             Status::Unavailable,
             format!(
-                "unavailable on this platform: no {name} build for {}",
+                "unavailable on this platform: no {name} build for {}; to do without it, turn it off with `{name} = \"off\"` under [rules]",
                 crate::tools::managed::target()
             ),
         )
@@ -85,6 +89,7 @@ pub(crate) struct Files {
     pub(crate) all: Vec<PathBuf>,
     python: Vec<PathBuf>,
     swift: Vec<PathBuf>,
+    swift_is_off: bool,
     scripts: usize,
     ignored: Vec<String>,
 }
@@ -129,6 +134,28 @@ impl Files {
         }
         files.all = all;
         Ok(files)
+    }
+
+    pub(crate) fn turn_off(&mut self, root: &Path, excluded: &Excluded<'_>) -> Result<()> {
+        let project = excluded.tree.home(excluded.root)?;
+        let turned_off = crate::engine::Plan::new(&project.config, &[])?
+            .switch(&["swiftlint"])
+            .is_some();
+        let any = turned_off || !self.swift.is_empty();
+        let mut kept = Vec::with_capacity(self.swift.len());
+        for file in std::mem::take(&mut self.swift) {
+            let (seen, home) = excluded.home_of(root, &file)?;
+            let plan = crate::engine::Plan::new(&home.config, &[])?;
+            let is_off = plan
+                .switch(&["swiftlint"])
+                .is_some_and(|swiftlint| swiftlint.is_off(&home.rel(&seen)));
+            if !is_off {
+                kept.push(file);
+            }
+        }
+        self.swift = kept;
+        self.swift_is_off = any && self.swift.is_empty();
+        Ok(())
     }
 }
 
@@ -185,6 +212,9 @@ pub(crate) fn run(
         None => {}
     }
     match &effective.swiftlint {
+        Some(_) if files.swift_is_off => collected
+            .engines
+            .push(EngineRun::skipped("swiftlint", crate::skipped::TURNED_OFF)),
         Some(_) if files.swift.is_empty() => collected
             .engines
             .push(EngineRun::skipped("swiftlint", "no Swift files")),
@@ -194,7 +224,7 @@ pub(crate) fn run(
         Some(config) => collected.record(
             "swiftlint",
             Some(crate::tools::swift::SWIFTLINT.version.to_owned()),
-            swiftlint(root, &files.swift, config),
+            swiftlint(root, &files.swift, config).map_err(crate::tools::missing::without_swiftlint),
         ),
         None => {}
     }
@@ -279,6 +309,7 @@ fn native(
         },
         &|_| {},
     )?;
+    crate::agents::warn_unchecked(&outcome);
     Ok(outcome
         .diagnostics
         .into_iter()

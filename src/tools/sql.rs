@@ -145,6 +145,7 @@ fn within_limits(
         }
         check_ignore_files(root, &file, &mut readable)?;
         if ignored(root, &ignore, &file) {
+            crate::skipped::leave_out(&file, "is listed in .sqruffignore");
             continue;
         }
         let parent = file.parent().map(Path::to_path_buf);
@@ -405,7 +406,6 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         tool: ENGINE,
         path: rel.to_owned(),
         reason: format!("it {reason}"),
-        stopped: false,
     }));
     let misfires = |rule: &str| {
         chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))

@@ -35,11 +35,18 @@ pub(super) fn is_source(name: &[u8]) -> bool {
 
 fn known(dir: &Path) -> Option<(Paths, String)> {
     let dir = std::path::absolute(dir).ok()?;
-    let top = dir
-        .ancestors()
-        .skip(1)
-        .find(|ancestor| ancestor.join(".git").exists())?;
+    let top = repository_of(&dir)?;
     Some((tracked_paths(&index_file(top)?)?, relative(top, &dir)))
+}
+
+fn repository_of(dir: &Path) -> Option<&Path> {
+    dir.ancestors()
+        .skip(1)
+        .find(|ancestor| ancestor.join(".git").exists())
+}
+
+pub(crate) fn index_asked_for(dir: &Path) -> Option<PathBuf> {
+    repository_of(dir).and_then(index_file)
 }
 
 fn index_file(top: &Path) -> Option<PathBuf> {

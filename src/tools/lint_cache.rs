@@ -24,8 +24,12 @@ fn policy(linter: Linter) -> Option<Policy> {
     match linter {
         Linter::Shellcheck => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
+            configs: &[".shellcheckrc", "shellcheckrc", ".editorconfig"],
+            home_configs: &[
+                ".shellcheckrc",
+                ".config/shellcheckrc",
+                ".config/editorconfig.ini",
+            ],
             env_prefixes: &["SHELLCHECK_"],
             whole_run: true,
         }),
@@ -110,9 +114,11 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
+    pub(crate) skipped: Vec<crate::skipped::Skipped>,
+    pub(crate) unlinted: Vec<String>,
+    pub(crate) absent: Vec<super::missing::Absent>,
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
-    pub(crate) lost: Vec<super::FileFailure>,
 }
 
 impl Linted {
@@ -120,9 +126,22 @@ impl Linted {
         self.found.extend(other.found);
         self.deps.extend(other.deps);
         self.failed.extend(other.failed);
+        self.skipped.extend(other.skipped);
+        self.unlinted.extend(other.unlinted);
+        self.absent.extend(other.absent);
         self.unusable.extend(other.unusable);
         self.lasting.extend(other.lasting);
-        self.lost.extend(other.lost);
+    }
+
+    pub(crate) fn fail(
+        &mut self,
+        tool: &'static str,
+        name: &str,
+        rels: &[String],
+        error: &anyhow::Error,
+    ) {
+        self.failed.push(super::FileFailure::new(tool, name, error));
+        self.unlinted.extend_from_slice(rels);
     }
 }
 
@@ -199,7 +218,9 @@ impl Prepared {
         }
         for (rel, pending) in self.pending {
             let failure = fresh.failed.iter().find(|failure| failure.path == rel);
-            if failure.is_some() && !fresh.lasting.contains(&rel) {
+            if failure.is_some() && !fresh.lasting.contains(&rel)
+                || fresh.skipped.iter().any(|file| file.path == rel)
+            {
                 continue;
             }
             let failed = failure.map(|failure| failure.reason.as_str());
@@ -254,7 +275,6 @@ pub(crate) fn prepare(
                     tool: linter.tool(),
                     path: rel,
                     reason,
-                    stopped: true,
                 }));
             }
             Lookup::Miss(Some(mut miss)) => {
@@ -311,7 +331,7 @@ fn namespace(
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with("shellcheckrc"))
+        .is_some_and(|name| name.ends_with("shellcheckrc") || name.contains("editorconfig"))
         && String::from_utf8_lossy(bytes).contains("external-sources")
 }
 

@@ -168,3 +168,65 @@ fn staged_files_do_not_depend_on_an_unreadable_config_elsewhere() {
     );
     assert!(!errors.contains("under unknown"), "{errors}");
 }
+
+#[test]
+fn an_option_value_that_reads_like_a_skipped_path_is_kept() {
+    let dir = project(&[
+        ("a.py", "import os\n"),
+        (
+            "sub/pyproject.toml",
+            "[tool.ruff]\nrequired-version = \"==0.0.1\"\n",
+        ),
+        ("sub/b.py", "import os\n"),
+    ]);
+    for format in ["concise", "json"] {
+        let args = [
+            "lint",
+            "--exclude",
+            "sub",
+            "--output-format",
+            format,
+            "sub",
+            ".",
+        ];
+        let out = rasp(dir.path(), &args);
+        assert!(text(&out.stdout).contains("F401"), "{out:?}");
+    }
+}
+
+#[test]
+fn an_option_value_that_reads_like_a_staged_path_is_kept() {
+    let dir = project(&[("sub/a.py", "import os\n"), ("full/a.py", "import os\n")]);
+    std::fs::remove_dir(dir.path().join(".git")).unwrap();
+    for args in [&["init", "-q"][..], &["add", "."]] {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let args = ["lint", "--staged", "--exclude", "sub", "sub", "full"];
+    let out = rasp(dir.path(), &args);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(text(&out.stdout).contains("full/a.py"), "{out:?}");
+}
+
+#[test]
+fn an_option_value_that_reads_like_a_file_of_another_language_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("a.json"), "{ \"a\": 1 }\n").unwrap();
+    std::fs::write(dir.path().join("b.py"), "x  = 1\n").unwrap();
+    std::fs::write(dir.path().join("sub/other.py"), "x  = 1\n").unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--check", "--exclude", "a.json", "a.json", "b.py"])
+        .current_dir(dir.path())
+        .env("RASP_CACHE_DIR", dir.path().join(".cache"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
+    assert!(said.contains("b.py"), "{said}");
+    assert!(!said.contains("other.py"), "{said}");
+}

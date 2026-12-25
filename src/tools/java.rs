@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Output;
@@ -17,7 +16,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::pmd_level::{Level, Problem};
 use super::tool_key::Key;
-use super::{FileFailure, Found};
+use super::{FileFailure, Found, Ran, Split};
 
 #[derive(
     Debug,
@@ -237,17 +236,28 @@ pub(crate) enum Engine {
     Pmd,
 }
 
+impl JavaLint {
+    pub(super) const fn families(&self) -> &'static [&'static str] {
+        match self.engine {
+            Engine::Checkstyle => &["checkstyle"],
+            Engine::Pmd => &["pmd"],
+        }
+    }
+}
+
 fn run_java(
+    tool: &str,
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let java = super::jvm::java()
-        .context("Java linting needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
+        .context("Java is not installed; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let mut command = super::jvm::jvm(java);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
+        .map_err(|error| crate::child::blame(error, tool, java))
 }
 
 pub(crate) fn is_java(name: &str) -> bool {
@@ -282,9 +292,7 @@ pub(crate) fn format_identity(
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    let Some(style) = super::project_formatter::java_style(path, options.style) else {
-        return Ok(text.to_owned());
-    };
+    let style = super::project_formatter::java_style(path, options.style)?;
     let options = options.options(style);
     let formatted = crate::fmt::on_large_stacks(|| rasp_java::format(text, &options))?;
     formatted.map_err(|error| place(path, text, &error))
@@ -654,12 +662,7 @@ fn without_closed(
                 Err(error) => format!("the file cannot be opened: {error}"),
             }
         };
-        Either::Left(FileFailure {
-            tool,
-            path,
-            reason,
-            stopped: false,
-        })
+        Either::Left(FileFailure { tool, path, reason })
     })
 }
 
@@ -701,70 +704,16 @@ fn run_chunks(
     chunks: &[Vec<String>],
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
 ) -> Result<Linted> {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
-        let halving = Halving {
-            tool,
-            run: &run,
-            is_any_done: Cell::new(false),
-            stops: Cell::new(0),
-        };
-        halving.lint(sources)
+    let runs = super::run_bounded(chunks.iter().collect(), super::cores(), |sources| {
+        Split::new(tool, &run).lint(sources)
     });
-    let runs = runs.into_iter().map(|run| super::unpanicked(tool, run));
     super::gather(
         tool,
-        chunks.iter().map(|chunk| super::first_of(chunk)).zip(runs),
+        chunks
+            .iter()
+            .zip(runs)
+            .map(|(chunk, run)| Ran::new(chunk.clone(), super::unpanicked(tool, run))),
     )
-}
-
-struct Halving<R> {
-    tool: &'static str,
-    run: R,
-    is_any_done: Cell<bool>,
-    stops: Cell<usize>,
-}
-
-impl<R: Fn(&[String]) -> Result<Linted>> Halving<R> {
-    fn lint(&self, sources: &[String]) -> Result<Linted> {
-        let error = match (self.run)(sources) {
-            Err(error) if error.is::<Crashed>() || error.is::<crate::child::Stopped>() => error,
-            done => {
-                self.is_any_done.set(self.is_any_done.get() || done.is_ok());
-                return done;
-            }
-        };
-        let mut linted = Linted::default();
-        if let [path] = sources {
-            if error.is::<crate::child::Stopped>() {
-                self.stops.set(self.stops.get() + 1);
-            }
-            linted
-                .failed
-                .push(FileFailure::new(self.tool, path, &error));
-            return Ok(linted);
-        }
-        for half in sources.chunks(sources.len().div_ceil(2)) {
-            if !self.is_any_done.get() && self.stops.get() >= super::GIVES_UP_AFTER {
-                let left = half
-                    .iter()
-                    .map(|path| FileFailure::new(self.tool, path, &error));
-                linted.failed.extend(left);
-                continue;
-            }
-            match self.lint(half) {
-                Ok(half) => linted.append(half),
-                Err(error) if error.is::<super::managed::NotInstalled>() => return Err(error),
-                Err(error) => {
-                    let first = super::first_of(half);
-                    linted
-                        .failed
-                        .push(FileFailure::new(self.tool, &first, &error));
-                }
-            }
-        }
-        Ok(linted)
-    }
 }
 
 #[derive(Debug)]
@@ -885,13 +834,12 @@ fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
                 match check(root, file, rules, is_first) {
                     Ok(found) => linted.found = found,
                     Err(problem) if tool == PMD.name => {
-                        leave_unfinished(&mut linted, path, &problem, false);
+                        leave_unfinished(&mut linted, path, &problem);
                     }
                     Err(problem) => linted.failed.push(FileFailure {
                         tool,
                         path,
                         reason: problem.to_string(),
-                        stopped: false,
                     }),
                 }
                 linted
@@ -1023,7 +971,6 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
             tool: "checkstyle",
             path: path.clone(),
             reason,
-            stopped: false,
         }));
         if after.is_empty() {
             return Ok(linted);
@@ -1090,6 +1037,7 @@ fn run_checkstyle(
     ]);
     args.extend(sources.iter().map(|path| argument(path)));
     run_java(
+        "checkstyle",
         &args,
         None,
         root,
@@ -1152,7 +1100,6 @@ fn checkstyle_until_stopped(
                 tool: CHECKSTYLE.name,
                 path,
                 reason: violation.message,
-                stopped: false,
             });
         }
     }
@@ -1217,7 +1164,6 @@ fn never_opened(
             tool: CHECKSTYLE.name,
             path,
             reason: "checkstyle did not open it".to_owned(),
-            stopped: false,
         })
         .collect())
 }
@@ -1263,13 +1209,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, tool: &Tool) -> Result<Li
             let ([path], Some(reason)) = (sources, gave_up(&error)) else {
                 return Err(error);
             };
-            let is_limit = error.is::<crate::child::Stopped>();
-            leave_unfinished(
-                &mut linted,
-                path.clone(),
-                &Problem::stopped(reason),
-                is_limit,
-            );
+            leave_unfinished(&mut linted, path.clone(), &Problem::stopped(reason));
         }
     }
     while let Some((level, files)) = waiting.pop_last() {
@@ -1322,7 +1262,7 @@ fn run_again(
     }
     for (path, problem) in files {
         let problem = gave_up(&error).map_or_else(|| problem.followed_by(&error), Problem::stopped);
-        leave_unfinished(linted, path, &problem, error.is::<crate::child::Stopped>());
+        leave_unfinished(linted, path, &problem);
     }
 }
 
@@ -1362,11 +1302,11 @@ fn take(
             .find(|(known, _)| *known == path)
             .filter(|(_, first)| first.may_be_an_old_name() || problem.only_needs_newer_java())
             .map_or(&problem, |(_, first)| first);
-        leave_unfinished(linted, path.clone(), first, false);
+        leave_unfinished(linted, path.clone(), first);
     }
 }
 
-fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem, stopped: bool) {
+fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem) {
     let reason = problem.to_string();
     if linted
         .failed
@@ -1379,7 +1319,6 @@ fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem, stoppe
         tool: PMD.name,
         path: path.clone(),
         reason,
-        stopped,
     });
     let (line, column) = problem.place.unwrap_or((1, 1));
     linted.found.push(Found {
@@ -1479,6 +1418,7 @@ fn run_pmd(
     args.push("--".to_owned());
     args.extend(sources.iter().map(|path| argument(path)));
     let output = run_java(
+        "pmd",
         &args,
         None,
         root,
@@ -1486,16 +1426,16 @@ fn run_pmd(
     )?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     let crash = crashed(&stderr);
-    let Ok(mut report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        let died = output.status.code().is_none();
-        let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
-        if let Some(crash) = crash
-            .or_else(thrown)
-            .or_else(|| died.then_some(ENDED_EARLY))
-        {
-            return Err(crash.into());
+    let mut report: PmdReport = match super::report("pmd", &output) {
+        Ok(report) => report,
+        Err(error) => {
+            let died = output.status.code().is_none();
+            let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
+            let crash = crash
+                .or_else(thrown)
+                .or_else(|| died.then_some(ENDED_EARLY));
+            return Err(crash.map_or(error, Into::into));
         }
-        bail!("pmd failed: {}", super::reason(&output));
     };
     if (sources.len() > 1 || report.processing_errors.is_empty())
         && let Some(crash) = crash.or_else(|| uncaught(&stderr))

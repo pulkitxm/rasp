@@ -271,7 +271,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
     pick_locales(&mut ctx, &args.locales)?;
     let format = default_format(args.format);
-    let report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
+    let mut report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
     let mut out = std::io::stdout().lock();
     let style = Style::stdout();
     if report.bundles.is_empty() && format == Format::Pretty {
@@ -282,6 +282,10 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         )?;
         crate::footer::say("Found no locale files");
         return Ok(ExitCode::SUCCESS);
+    }
+    report.outcome.failed = crate::skipped::failures("i18n");
+    for failure in &report.outcome.failed {
+        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
     }
     if args.quiet {
         output::render_quiet(
@@ -304,7 +308,9 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     }
     let failed = report.outcome.count(Severity::Error) > 0
         || (args.deny_warnings && report.outcome.count(Severity::Warn) > 0);
-    Ok(if failed {
+    Ok(if !report.outcome.failed.is_empty() {
+        ExitCode::from(2)
+    } else if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

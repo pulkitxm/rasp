@@ -11,8 +11,8 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::confined::Confined;
 mod listen;
-use anyhow::Context as _;
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
@@ -88,7 +88,7 @@ pub(crate) fn ask(script: &str, command: impl FnOnce(&str) -> Command, limit: Du
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
-    let mut child = match start(&mut command, slot) {
+    let mut child = match start(&mut command, None, slot) {
         Ok(child) => child,
         Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
         Err(error) => return Outcome::Failed(error.to_string()),
@@ -138,6 +138,54 @@ struct Running {
 }
 
 static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
+
+#[cfg(unix)]
+pub(crate) fn private_temp_folder() -> std::io::Result<tempfile::TempDir> {
+    use std::os::unix::fs::PermissionsExt as _;
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+}
+
+#[cfg(not(unix))]
+pub(crate) fn private_temp_folder() -> std::io::Result<tempfile::TempDir> {
+    tempfile::tempdir()
+}
+
+#[cfg(target_os = "linux")]
+static SCRATCH: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+#[cfg(target_os = "linux")]
+pub(crate) struct Scratch(tempfile::TempDir);
+
+#[cfg(target_os = "linux")]
+impl Scratch {
+    pub(crate) fn new() -> std::io::Result<Self> {
+        watch_signals();
+        let mut folders = SCRATCH.lock().unwrap_or_else(PoisonError::into_inner);
+        if rasp_ends() {
+            drop(folders);
+            crate::crash::stay_here();
+        }
+        let folder = private_temp_folder()?;
+        _ = folders.insert(folder.path().to_path_buf());
+        drop(folders);
+        Ok(Self(folder))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let mut folders = SCRATCH.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(std::fs::remove_dir_all(self.0.path()));
+        _ = folders.remove(self.0.path());
+    }
+}
 
 static UNLIMITED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
@@ -341,6 +389,14 @@ impl std::fmt::Display for Stopped {
 
 impl std::error::Error for Stopped {}
 
+pub(crate) fn blame(error: anyhow::Error, tool: &str, program: &Path) -> anyhow::Error {
+    if error.is::<Stopped>() {
+        error.context(format!("{tool} did not finish"))
+    } else {
+        error.context(format!("cannot run {}", program.display()))
+    }
+}
+
 pub(crate) fn output(
     command: &mut Command,
     stdin: Option<&str>,
@@ -354,15 +410,35 @@ pub(crate) fn output(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    run_within(command, stdin, None, limits)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn output_confined(
+    command: &mut Command,
+    confined: &Confined,
+    limits: Limits,
+) -> anyhow::Result<Output> {
+    _ = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    run_within(command, None, Some(confined), limits)
+}
+
+fn run_within(
+    command: &mut Command,
+    stdin: Option<&str>,
+    confined: Option<&Confined>,
+    limits: Limits,
+) -> anyhow::Result<Output> {
     crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
-        let ended = attempt(command, stdin, limits, slot, &tool)
-            .with_context(|| format!("cannot run {}", command.get_program().display()))?;
-        match ended {
+        let timer = crate::timings::Timer::start();
+        let run = attempt(command, stdin, confined, limits, slot, &tool)?;
+        timer.tool(&tool, command);
+        match run {
             Ok(output) => return Ok(output),
             Err(End::Crowded(rss)) => needed = needed.max(rss),
             Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
@@ -405,7 +481,7 @@ pub(crate) fn converse<T: Send>(
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
-    let mut child = start(command, slot)?;
+    let mut child = start(command, None, slot)?;
     let pipes = child.take_stdin().zip(child.take_stdout());
     let stderr = drain(child.take_stderr());
     let answered = AtomicBool::new(false);
@@ -441,9 +517,18 @@ pub(crate) fn converse<T: Send>(
     }
 }
 
-fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+fn start(
+    command: &mut Command,
+    confined: Option<&Confined>,
+    slot: u64,
+) -> std::io::Result<ProcessTree> {
     let _starting = STARTING.pass();
-    let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
+    let mut spawn = || crate::tools::managed::spawn(command);
+    let child = match confined {
+        Some(confined) => confined.run(spawn),
+        None => spawn(),
+    }
+    .inspect_err(|_| release(slot))?;
     if let Some(running) = RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -460,11 +545,12 @@ fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
 fn attempt(
     command: &mut Command,
     stdin: Option<&str>,
+    confined: Option<&Confined>,
     limits: Limits,
     slot: u64,
     tool: &str,
 ) -> std::io::Result<Result<Output, End>> {
-    let mut child = start(command, slot)?;
+    let mut child = start(command, confined, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
         thread::spawn(move || {
@@ -1087,6 +1173,10 @@ pub(crate) fn end_all() {
     if let Ok(running) = UNLIMITED.lock() {
         kill_families(&running);
     }
+    #[cfg(target_os = "linux")]
+    if let Ok(folders) = SCRATCH.try_lock() {
+        clear(&folders.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+    }
     let Some(mut companions) = companions_within(LONGEST_END) else {
         return;
     };
@@ -1133,10 +1223,11 @@ pub(crate) const fn let_signals_through() {}
 #[cfg(unix)]
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 #[cfg(unix)]
-const ENDING: [i32; 3] = [
+const ENDING: [i32; 4] = [
     signal_hook::consts::SIGINT,
     signal_hook::consts::SIGTERM,
     signal_hook::consts::SIGHUP,
+    signal_hook::consts::SIGQUIT,
 ];
 
 #[cfg(unix)]

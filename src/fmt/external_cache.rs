@@ -158,12 +158,13 @@ fn namespace(
             key.ancestors(files, &["composer.json"])?;
             key.file(root.join("mago.toml"));
             key.file(root.join("composer.json"));
+            key.files(tools::php::user_configs());
             key.env(&["MAGO_"]);
         }
         Formatter::Ktlint => {
             key.ancestors(files, &[".editorconfig"])?;
             key.part(Some(project_formatter::identity(files, |path| {
-                project_formatter::formats_kotlin(path).to_string()
+                format!("{:?}", project_formatter::kotlin_by_ktlint(path))
             })))?;
         }
         Formatter::Java => {
@@ -229,5 +230,7 @@ fn namespace(
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
     }
-    key.finish(&name(formatter), |_, _| false)
+    key.finish(&name(formatter), |path, text| {
+        formatter == Formatter::Mago && tools::php::has_a_base(path, text)
+    })
 }
