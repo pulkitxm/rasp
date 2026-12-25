@@ -511,14 +511,6 @@ thread_local (https://github.com/Amanieu/thread_local-rs)
 matchit (https://github.com/ibraheemdev/matchit)
     Copyright (c) 2025 Ibraheem Ahmed
 
-md-5 (https://github.com/RustCrypto/hashes)
-sha1 (https://github.com/RustCrypto/hashes)
-sha2 (https://github.com/RustCrypto/hashes)
-    Copyright (c) 2016-2026 The RustCrypto Project Developers
-    Copyright (c) 2016 Artyom Pavlov
-    Copyright (c) 2009-2013 Mozilla Foundation
-    Copyright (c) 2006-2009 Graydon Hoare
-
 memmap2 (https://github.com/RazrFalcon/memmap2-rs)
     Copyright (c) 2020 Yevhenii Reizner
     Copyright (c) 2015 Dan Burkert
@@ -691,6 +683,12 @@ seize (https://github.com/ibraheemdev/seize)
 
 serde-sarif (https://github.com/psastras/sarif-rs)
     Copyright (c) 2021 Paul Sastrasinh
+
+sha2 (https://github.com/RustCrypto/hashes)
+    Copyright (c) 2016-2026 The RustCrypto Project Developers
+    Copyright (c) 2016 Artyom Pavlov
+    Copyright (c) 2009-2013 Mozilla Foundation
+    Copyright (c) 2006-2009 Graydon Hoare
 
 sharded-slab (https://github.com/hawkw/sharded-slab)
     Copyright (c) 2019 Eliza Weisman

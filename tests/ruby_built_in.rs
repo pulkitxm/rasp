@@ -607,7 +607,7 @@ fn a_range_that_ends_at_a_line_start_ends_in_column_1() {
 }
 
 #[test]
-fn templates_and_newer_ruby_are_left_alone_and_fail() {
+fn templates_fail_and_newer_ruby_is_left_alone() {
     let template = "class <%= name %>\n  x  =  1\nend\n";
     let newer = "def area(w, h)  =  { w:, h: }\n";
     let project = Project::new(&[
@@ -625,9 +625,15 @@ fn templates_and_newer_ruby_are_left_alone_and_fail() {
         assert_eq!(output.status.code(), Some(2), "{text}");
         assert!(text.contains("lib/templates/model.rb"), "{text}");
         assert!(text.contains("is a template"), "{text}");
-        assert!(text.contains("lib/newer.rb"), "{text}");
-        assert!(text.contains("needs a newer Ruby than 2.7"), "{text}");
+        assert!(
+            text.contains("lib/newer.rb is written for Ruby 3.1"),
+            "{text}"
+        );
     }
+    let alone = project.rasp(&["fmt", "--check", "lib/newer.rb"]);
+    assert_eq!(alone.status.code(), Some(0), "{}", shown(&alone));
+    let strict = project.rasp(&["fmt", "--check", "--strict", "lib/newer.rb"]);
+    assert_eq!(strict.status.code(), Some(2), "{}", shown(&strict));
     assert_eq!(project.read("lib/templates/model.rb"), template);
     assert_eq!(project.read("lib/newer.rb"), newer);
     assert_eq!(project.rasp(&["fmt", "."]).status.code(), Some(2));
