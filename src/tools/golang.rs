@@ -263,6 +263,24 @@ fn vet_without_types(root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
     );
 }
 
+fn found_without_types(
+    root: &Path,
+    sources: &[&PathBuf],
+    wanted: impl Fn(&str, &Path) -> bool,
+) -> Vec<Found> {
+    let relative = |file: &Path| crate::engine::relative(root, file);
+    let sources: Vec<&PathBuf> = sources
+        .iter()
+        .filter(|file| wanted(&relative(file), file))
+        .copied()
+        .collect();
+    let paths: HashSet<String> = sources.iter().map(|file| relative(file)).collect();
+    let mut linted = Linted::default();
+    vet_without_types(root, &sources, &mut linted);
+    linted.found.retain(|item| paths.contains(&item.path));
+    linted.found
+}
+
 fn note_missing(manifest: &str, missing: Missing, line: &str) {
     super::note(match missing {
         Missing::Module => format!(
@@ -325,20 +343,25 @@ fn lint_module(
     }
     let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
     linted.found.extend(vetted.found);
+    let not_loaded = |file: &Path| {
+        let folder = || Some(dunce::simplified(file.parent()?));
+        vetted
+            .all_left
+            .or_else(|| vetted.left.get(folder()?).copied())
+    };
+    linted
+        .found
+        .extend(found_without_types(root, sources, |path, file| {
+            not_loaded(file).is_some() && !with_error.contains(path)
+        }));
     let with_cgo = built
         .as_ref()
         .map(|built| WithCgo::of(module, sources, built));
     linted.skipped.extend(sources.iter().filter_map(|file| {
-        let why = vetted
-            .all_left
-            .or_else(|| {
-                let folder = dunce::simplified(file.parent()?);
-                vetted.left.get(folder).copied()
-            })
-            .or_else(|| {
-                let is_built = built.as_ref()?.contains(dunce::simplified(file));
-                (!is_built).then(|| Some(with_cgo.as_ref()?.why_not(file)))?
-            })?;
+        let why = not_loaded(file).or_else(|| {
+            let is_built = built.as_ref()?.contains(dunce::simplified(file));
+            (!is_built).then(|| Some(with_cgo.as_ref()?.why_not(file)))?
+        })?;
         let skipped = skip(root, file, why);
         (!with_error.contains(&skipped.path)).then_some(skipped)
     }));

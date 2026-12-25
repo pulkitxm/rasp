@@ -124,10 +124,9 @@ impl Key {
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
-            if text.contains("<%") {
-                return None;
-            }
-            let Ok(serde_yaml_ng::Value::Mapping(map)) = serde_yaml_ng::from_str(&text) else {
+            let read = serde_yaml_ng::from_str(&text).ok();
+            let read = read.filter(|_| !text.contains("<%"))?;
+            let serde_yaml_ng::Value::Mapping(map) = read else {
                 continue;
             };
             let dir = path.parent().unwrap_or_else(|| Path::new("."));
