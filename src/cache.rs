@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
@@ -399,14 +399,19 @@ impl Stored {
 type FreshShard = Mutex<HashMap<String, Fresh>>;
 
 #[derive(Debug)]
-pub(crate) struct ResultCache {
-    dir: Option<PathBuf>,
-    root: PathBuf,
-    namespace: u128,
+struct Shared {
     stored: OnceLock<Stored>,
     fresh: Box<[FreshShard]>,
     any_fresh: AtomicBool,
     dirty: AtomicBool,
+}
+
+#[derive(Debug)]
+pub(crate) struct ResultCache {
+    dir: Option<PathBuf>,
+    root: PathBuf,
+    namespace: u128,
+    shared: Arc<Shared>,
 }
 
 pub(crate) enum Lookup<T> {
@@ -459,15 +464,26 @@ impl ResultCache {
             dir,
             root,
             namespace,
-            stored: OnceLock::new(),
-            fresh: (0..FRESH_SHARDS).map(|_| Mutex::default()).collect(),
-            any_fresh: AtomicBool::new(false),
-            dirty: AtomicBool::new(false),
+            shared: Arc::new(Shared {
+                stored: OnceLock::new(),
+                fresh: (0..FRESH_SHARDS).map(|_| Mutex::default()).collect(),
+                any_fresh: AtomicBool::new(false),
+                dirty: AtomicBool::new(false),
+            }),
         }
     }
 
     pub(crate) fn off() -> Self {
         Self::new(None, PathBuf::new(), 0)
+    }
+
+    pub(crate) fn fork(&self, namespace: u128) -> Self {
+        Self {
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            namespace,
+            shared: Arc::clone(&self.shared),
+        }
     }
 
     pub(crate) fn open(root: &Path, tool: &str, namespace: u128) -> Self {
@@ -490,7 +506,8 @@ impl ResultCache {
     }
 
     fn stored(&self) -> &Stored {
-        self.stored
+        self.shared
+            .stored
             .get_or_init(|| self.dir.as_deref().map_or_default(Stored::open))
     }
 
@@ -499,7 +516,8 @@ impl ResultCache {
     }
 
     fn fresh_shard(&self, hash: u64) -> Option<MutexGuard<'_, HashMap<String, Fresh>>> {
-        self.fresh
+        self.shared
+            .fresh
             .get(shard_of(hash))
             .map(|shard| shard.lock().unwrap_or_else(PoisonError::into_inner))
     }
@@ -507,8 +525,8 @@ impl ResultCache {
     fn remember(&self, hash: u64, rel: String, entry: Fresh) {
         if let Some(mut shard) = self.fresh_shard(hash) {
             drop(shard.insert(rel, entry));
-            self.any_fresh.store(true, Ordering::Release);
-            self.dirty.store(true, Ordering::Release);
+            self.shared.any_fresh.store(true, Ordering::Release);
+            self.shared.dirty.store(true, Ordering::Release);
         }
     }
 
@@ -518,7 +536,7 @@ impl ResultCache {
         rel: &str,
         read: impl FnOnce(Entry<'_>) -> Option<R>,
     ) -> Option<R> {
-        if self.any_fresh.load(Ordering::Acquire) {
+        if self.shared.any_fresh.load(Ordering::Acquire) {
             let shard = self.fresh_shard(hash)?;
             if let Some(entry) = shard.get(rel) {
                 return read(entry.entry());
@@ -740,9 +758,9 @@ impl ResultCache {
         let Some(dir) = &self.dir else {
             return Ok(());
         };
-        let wrote = self.dirty.swap(false, Ordering::AcqRel);
+        let wrote = self.shared.dirty.swap(false, Ordering::AcqRel);
         if wrote && let Err(error) = self.write(dir) {
-            self.dirty.store(true, Ordering::Release);
+            self.shared.dirty.store(true, Ordering::Release);
             return Err(error);
         }
         if let Some(repo) = dir.parent() {
@@ -757,6 +775,7 @@ impl ResultCache {
     fn write(&self, dir: &Path) -> Result<()> {
         self.prepare(dir)?;
         let shards: Vec<MutexGuard<'_, HashMap<String, Fresh>>> = self
+            .shared
             .fresh
             .iter()
             .map(|shard| shard.lock().unwrap_or_else(PoisonError::into_inner))
@@ -820,7 +839,8 @@ impl ResultCache {
             .chain(stored.recent.iter())
             .map(|(_, rel, _)| rel.to_owned())
             .chain(
-                self.fresh
+                self.shared
+                    .fresh
                     .iter()
                     .flat_map(|shard| shard.lock().unwrap().keys().cloned().collect::<Vec<_>>()),
             )
@@ -883,7 +903,9 @@ fn lost_race(error: &std::io::Error, file: &Path) -> bool {
 
 impl Drop for ResultCache {
     fn drop(&mut self) {
-        drop(self.save());
+        if Arc::strong_count(&self.shared) == 1 {
+            drop(self.save());
+        }
     }
 }
 

@@ -2,13 +2,14 @@ use std::ffi::OsString;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use super::details::{self, Recorded, Unchecked};
 use super::text::MARK;
-use crate::config::Loaded;
+use crate::config::{Home, Tree};
 use crate::python::Mode;
 
 #[derive(
@@ -119,7 +120,7 @@ pub(super) fn format(job: &Job, rest: Vec<OsString>) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let leaves_blocks = place.file.extension().is_some_and(|ext| ext == "md")
-        && place.is_excluded_by_ruff(Mode::Format, || false);
+        && place.has_blocks_excluded_by_ruff();
     let args = ["rasp", "fmt", "--stdin-filepath"]
         .into_iter()
         .map(OsString::from)
@@ -315,7 +316,33 @@ struct Place {
     folder: PathBuf,
     file: PathBuf,
     base: PathBuf,
-    loaded: Option<Loaded>,
+    project: Option<Project>,
+}
+
+struct Project {
+    root: PathBuf,
+    at_root: Arc<Home>,
+    home: Arc<Home>,
+}
+
+impl Project {
+    fn of(folder: &Path, file: &Path) -> Result<Self> {
+        let root = crate::config::load(folder, None)?.root;
+        let tree = Tree::new(&root, None)?;
+        Ok(Self {
+            at_root: tree.home(&root)?,
+            home: tree.home(file.parent().unwrap_or(&root))?,
+            root,
+        })
+    }
+
+    fn vendored(&self) -> bool {
+        self.at_root.config.files.vendored
+    }
+
+    fn excludes(&self, file: &Path) -> bool {
+        crate::engine::is_excluded(&self.root, file, &self.home)
+    }
 }
 
 impl Place {
@@ -332,30 +359,30 @@ impl Place {
         if inside && !is_inside {
             folder = file.parent().unwrap_or(&folder).to_path_buf();
         }
-        let loaded = crate::config::load(&folder, None).ok();
-        let base = match &loaded {
-            Some(loaded) if !is_inside => loaded.root.clone(),
+        let project = Project::of(&folder, &file).ok();
+        let base = match &project {
+            Some(project) if !is_inside => project.root.clone(),
             _ => folder.clone(),
         };
         Self {
             folder,
             file,
             base,
-            loaded,
+            project,
         }
     }
 
     fn is_unformatted(&self) -> bool {
-        let Some(loaded) = &self.loaded else {
+        let Some(project) = &self.project else {
             return false;
         };
         if crate::cli::formats_as_python(&self.file) {
-            return self.is_python_skipped(loaded, Mode::Format, true);
+            return self.is_python_skipped(project, Mode::Format, true);
         }
-        let vendored = loaded.config.files.vendored;
-        crate::engine::is_in_pruned_dir(&loaded.root, &self.file, vendored)
-            || crate::engine::is_excluded(&loaded.root, &self.file, &loaded.config)
-            || crate::engine::is_left_out(&loaded.root, &self.file, |builder| {
+        let vendored = project.vendored();
+        crate::engine::is_in_pruned_dir(&project.root, &self.file, vendored)
+            || project.excludes(&self.file)
+            || crate::engine::is_left_out(&project.root, &self.file, |builder| {
                 _ = builder
                     .hidden(false)
                     .git_global(false)
@@ -365,15 +392,15 @@ impl Place {
     }
 
     fn is_outside(&self, kind: Kind) -> bool {
-        let Some(loaded) = &self.loaded else {
+        let Some(project) = &self.project else {
             return false;
         };
         let (base, file) = (self.base.as_path(), self.file.as_path());
-        let vendored = loaded.config.files.vendored;
+        let vendored = project.vendored();
         let by_git = crate::engine::is_in_pruned_dir(base, file, vendored);
         if kind != Kind::Lint {
             return by_git
-                || crate::engine::is_excluded(&loaded.root, file, &loaded.config)
+                || project.excludes(file)
                 || crate::engine::is_left_out(base, file, |builder| {
                     _ = builder
                         .standard_filters(false)
@@ -383,7 +410,7 @@ impl Place {
                 });
         }
         if crate::cli::formats_as_python(file) {
-            return self.is_python_skipped(loaded, Mode::Check, by_git);
+            return self.is_python_skipped(project, Mode::Check, by_git);
         }
         if is_vendored(base, file, vendored) {
             return true;
@@ -405,20 +432,33 @@ impl Place {
         self.is_ignored(by_git)
     }
 
-    fn is_python_skipped(&self, loaded: &Loaded, mode: Mode, by_git: bool) -> bool {
-        is_vendored(&self.base, &self.file, loaded.config.files.vendored)
-            || crate::engine::is_excluded(&loaded.root, &self.file, &loaded.config)
+    fn is_python_skipped(&self, project: &Project, mode: Mode, by_git: bool) -> bool {
+        is_vendored(&self.base, &self.file, project.vendored())
+            || project.excludes(&self.file)
             || crate::engine::is_left_out(&self.base, &self.file, |builder| {
                 _ = builder
                     .standard_filters(false)
                     .parents(true)
                     .add_custom_ignore_filename(RASPIGNORE);
             })
-            || self.is_excluded_by_ruff(mode, || self.is_ignored(by_git))
+            || self.is_excluded_by_ruff(mode, &project.at_root, || self.is_ignored(by_git))
+            || !Arc::ptr_eq(&project.at_root, &project.home)
+                && self.is_excluded_by_ruff(mode, &project.home, || false)
     }
 
-    fn is_excluded_by_ruff(&self, mode: Mode, is_ignored: impl FnOnce() -> bool) -> bool {
-        crate::python::is_left_out(mode, &self.base, &self.file, is_ignored)
+    fn has_blocks_excluded_by_ruff(&self) -> bool {
+        self.project.as_ref().is_some_and(|project| {
+            self.is_excluded_by_ruff(Mode::Format, &project.at_root, || false)
+        })
+    }
+
+    fn is_excluded_by_ruff(
+        &self,
+        mode: Mode,
+        home: &Home,
+        is_ignored: impl FnOnce() -> bool,
+    ) -> bool {
+        crate::python::is_left_out(mode, &self.base, &self.file, &home.config, is_ignored)
     }
 
     fn is_ignored(&self, by_git: bool) -> bool {

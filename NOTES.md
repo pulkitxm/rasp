@@ -13,6 +13,7 @@ Choices made while finishing `rasp lsp`:
 - On Windows `rasp lint` starts itself once more to write its paths with slashes. The server skips that step, because the second process would not know the unsaved text.
 - A clippy or go vet run that is under way outlives an editor and a server that are both killed on macOS, which has no signal for the death of a parent. It ends when the tool is done.
 - The server shows for a file what a run on the whole project finds in it. Naming an excluded file on the command line can find more, for example in files that `.eslintignore` lists.
+- An open file goes by the `rasp.toml` nearest to it, as on the command line. The same config decides what the server skips, for text on stdin too.
 
 Known limits:
 
@@ -21,6 +22,7 @@ Known limits:
 - Formatting a very large C header can take minutes, as with `rasp fmt`: the `xxhash.h` of zstd (262 KB) was not done after 100 seconds.
 - The rules for Terraform and Protobuf are part of rasp but still read files from disk, so the server shows them on open and after a save only.
 - `rasp lint` counts bytes instead of characters in the column of a syntax error in a script. The server's place is right.
+- `rasp fmt` formats the Python in Markdown files that `[lint.python] exclude` of a `rasp.toml` in a subfolder names. Python files there are left alone. The server does what `rasp fmt` does.
 
 Next steps:
 
