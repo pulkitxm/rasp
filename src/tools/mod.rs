@@ -1317,7 +1317,7 @@ fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 pub(crate) fn takes_a_name(file: &Path) -> Option<Linter> {
-    linter(file).filter(|linter| !(cfg!(feature = "sql") && *linter == Linter::Sqruff))
+    linter(file).filter(|linter| linter.tool() != "sqruff")
 }
 
 pub(crate) fn readable(root: &Path, file: &Path, tool: impl std::fmt::Display) -> bool {
