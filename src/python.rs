@@ -1016,6 +1016,10 @@ impl Invocation {
         parse(self.mode, user_args, &self.overrides)
     }
 
+    pub(crate) fn may_write(&self) -> bool {
+        set_up(&self.args).is_err() || self.args.may_write()
+    }
+
     fn relays(&self) -> bool {
         self.notebook_stdout && std::env::var_os(CHILD).is_none()
     }
@@ -1026,6 +1030,19 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
         return relay(invocation.mode, &invocation.user_args);
     }
     run_here(invocation)
+}
+
+pub(crate) fn rehearse(runs: Vec<Invocation>) {
+    ruff::rehearse(|| {
+        for mut run in runs {
+            run.args.leave_cache();
+            drop(match run.mode {
+                Mode::Check => check(run, None, None).map(drop),
+                Mode::Format => Session::start(run)
+                    .and_then(|session| session.find()?.format(&mut std::io::sink()).map(drop)),
+            });
+        }
+    });
 }
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {

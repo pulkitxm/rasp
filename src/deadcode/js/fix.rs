@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, bail};
 
 use super::super::report::{Issue, Kind};
-use crate::write::Seen;
+use super::super::save;
+use crate::write::{Fix, Seen};
 
 type Export<'a> = ((u32, u32), &'a str);
 
@@ -24,6 +25,7 @@ pub(crate) struct Removal {
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
     pub(crate) files: Vec<(PathBuf, Seen)>,
+    pub(crate) checked: Vec<PathBuf>,
     pub(crate) exports: Vec<Removal>,
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
     pub(crate) kept: Vec<&'static str>,
@@ -35,10 +37,30 @@ pub(crate) struct Applied {
     pub(crate) dependencies: usize,
     pub(crate) files: usize,
     pub(crate) left: Vec<String>,
+    pub(crate) unsaved: Vec<String>,
     pub(crate) kept: usize,
 }
 
 impl Plan {
+    pub(crate) fn join(&mut self, other: Self) {
+        self.files.extend(other.files);
+        self.checked.extend(other.checked);
+        self.exports.extend(other.exports);
+        self.dependencies.extend(other.dependencies);
+        self.kept.extend(other.kept);
+    }
+
+    fn save(&self, fixes: Vec<(Fix, usize)>, deletes: bool, unsaved: &mut Vec<String>) -> usize {
+        let gone: BTreeSet<_> = self
+            .files
+            .iter()
+            .filter(|_| deletes)
+            .map(|(path, _)| path)
+            .collect();
+        let checked = self.checked.iter().filter(|path| !gone.contains(path));
+        save(fixes, checked.map(PathBuf::as_path), unsaved)
+    }
+
     pub(crate) fn retain(&mut self, issues: &[Issue]) {
         let kinds: BTreeSet<Kind> = issues.iter().map(|i| i.kind).collect();
         if !kinds.contains(&Kind::Files) {
@@ -55,10 +77,12 @@ impl Plan {
 
     pub(crate) fn apply(&self, types: &BTreeSet<String>, remove_files: bool) -> Result<Applied> {
         let wants = |key: &str| types.is_empty() || types.contains(key);
+        let deletes = remove_files && wants("files");
         let mut applied = Applied {
             kept: self.kept.iter().filter(|section| wants(section)).count(),
             ..Applied::default()
         };
+        let mut sources = Vec::new();
         if wants("exports") || wants("types") {
             let mut by_file: BTreeMap<&PathBuf, BTreeSet<Export<'_>>> = BTreeMap::new();
             for removal in &self.exports {
@@ -76,6 +100,7 @@ impl Plan {
             let empty = regex::Regex::new(r"(?m)^\s*export\s+(type\s+)?\{\s*,?\s*\};?[ \t]*\n?")?;
             let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
             for (path, removals) in by_file {
+                let mut removed = 0;
                 let source = std::fs::read_to_string(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
                 let exports = super::parse::parse(path, &source, false).exports;
@@ -107,17 +132,17 @@ impl Plan {
                     }
                     if let (Some(head), Some(rest)) = (out.get(..start), out.get(end..)) {
                         out = format!("{head}{rest}");
-                        applied.exports += 1;
+                        removed += 1;
                     }
                 }
                 let out = empty.replace_all(&out, "").into_owned();
                 let out = dangling.replace_all(&out, "$1$2}").into_owned();
                 if out != source {
-                    crate::write::update(path, &source, out)
-                        .with_context(|| format!("cannot write {}", path.display()))?;
+                    sources.push((Fix::new(path, source, out), removed));
                 }
             }
         }
+        let mut manifests = Vec::new();
         let wants_deps = wants("dependencies") || wants("devDependencies");
         if wants_deps {
             let mut by_file: BTreeMap<&PathBuf, Vec<(&str, &str)>> = BTreeMap::new();
@@ -127,6 +152,7 @@ impl Plan {
                 }
             }
             for (path, removals) in by_file {
+                let mut removed = 0;
                 let source = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
                 let mut value: serde_json::Value = serde_json::from_str(&source)?;
@@ -136,7 +162,7 @@ impl Plan {
                         .and_then(serde_json::Value::as_object_mut)
                         && map.shift_remove(name).is_some()
                     {
-                        applied.dependencies += 1;
+                        removed += 1;
                     }
                 }
                 let indent = source
@@ -156,16 +182,19 @@ impl Plan {
                 let mut serializer = serde_json::Serializer::with_formatter(&mut buffer, formatter);
                 serde::Serialize::serialize(&value, &mut serializer)?;
                 buffer.push(b'\n');
-                crate::write::amend(path, Some(&source), &String::from_utf8(buffer)?)
-                    .with_context(|| format!("cannot write {}", path.display()))?;
+                let fix = crate::write::amended(path, &source, &String::from_utf8(buffer)?)
+                    .with_context(|| format!("cannot read {}", path.display()))?;
+                manifests.push((fix, removed));
             }
         }
-        for (file, seen) in self.files.iter().filter(|_| remove_files && wants("files")) {
+        for (file, seen) in self.files.iter().filter(|_| deletes) {
             match seen.remove(file) {
                 Ok(()) => applied.files += 1,
                 Err(error) => applied.left.push(format!("{} ({error})", file.display())),
             }
         }
+        applied.exports = self.save(sources, deletes, &mut applied.unsaved);
+        applied.dependencies = self.save(manifests, deletes, &mut applied.unsaved);
         Ok(applied)
     }
 }

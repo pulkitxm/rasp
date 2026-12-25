@@ -22,7 +22,7 @@ use super::{AllowWarnDeny, ConfigStore, DisableDirectives, ResolvedLinterState, 
 
 use crate::{
     CompositeFix, FixKind, Fixer, Message, PossibleFixes, RuleTimingRecord, RuleTimingSource,
-    RuleTimingStore, WEBSITE_BASE_RULES_URL, suppression::DiffManager,
+    RuleTimingStore, WEBSITE_BASE_RULES_URL, service::not_written, suppression::DiffManager,
 };
 
 /// State required to initialize the `tsgolint` linter.
@@ -222,6 +222,7 @@ impl TsGoLintRun {
         };
 
         let should_fix = state.fix || state.fix_suggestions;
+        let checked = if should_fix { all_paths.clone() } else { Vec::new() };
         let cwd = state.cwd.clone();
         let sender_for_fixes = error_sender.clone();
 
@@ -354,55 +355,63 @@ impl TsGoLintRun {
                     }));
                 }
 
+                let report = |path: &Path, source_text: &str, messages: Vec<Message>| {
+                    if messages.is_empty() {
+                        diff_manager.collect_empty_file(path, &cwd);
+                        return;
+                    }
+                    let messages = if diff_manager.skip() {
+                        messages
+                    } else {
+                        diff_manager.collect_file(path, &cwd, messages)
+                    };
+                    let messages = messages.into_iter().map(Into::into).collect();
+                    let diagnostics =
+                        DiagnosticService::wrap_diagnostics(&cwd, path, source_text, messages);
+                    sender_for_fixes.send(diagnostics).expect("Failed to send diagnostics");
+                };
+                let failed = |path: &Path, error: &std::io::Error| {
+                    sender_for_fixes
+                        .send(vec![not_written(path, error)])
+                        .expect("Failed to send diagnostics");
+                };
+
+                let mut fixes = Vec::new();
+                let mut held = Vec::new();
                 for (path, source_text, messages) in messages_requiring_fixes {
                     let source_type = SourceType::from_path(&path)
                         .ok()
                         .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });
+                    let unfixed = messages.clone();
                     let fix_result = Fixer::new(&source_text, messages, source_type).fix();
-
-                    if fix_result.fixed
-                        && let Err(error) =
-                            file_system.write_file(&path, &source_text, &fix_result.fixed_code)
-                    {
-                        sender_for_fixes
-                            .send(vec![
-                                OxcDiagnostic::error(format!(
-                                    "Failed to write file {} with error \"{error}\"",
-                                    path.display()
-                                ))
-                                .into(),
-                            ])
-                            .expect("Failed to send diagnostics");
+                    if !fix_result.fixed {
+                        report(&path, &source_text, fix_result.messages);
+                        continue;
                     }
-
-                    if fix_result.messages.is_empty() {
-                        diff_manager.collect_empty_file(path.as_path(), &cwd);
-                    } else {
-                        let source_for_diagnostics: &str =
-                            if fix_result.fixed { &fix_result.fixed_code } else { &source_text };
-
-                        let filtered_messages: Vec<OxcDiagnostic> = if diff_manager.skip() {
-                            fix_result.messages.into_iter().map(Into::into).collect()
-                        } else {
-                            diff_manager
-                                .collect_file(
-                                    path.as_path(),
-                                    &cwd,
-                                    fix_result.messages.into_iter().collect(),
-                                )
-                                .into_iter()
-                                .map(Into::into)
-                                .collect()
-                        };
-
-                        let diagnostics = DiagnosticService::wrap_diagnostics(
-                            &cwd,
-                            &path,
-                            source_for_diagnostics,
-                            filtered_messages,
-                        );
-                        sender_for_fixes.send(diagnostics).expect("Failed to send diagnostics");
+                    let fixed_code = &*fix_result.fixed_code;
+                    match file_system.write_unless_linked(&path, &source_text, fixed_code) {
+                        Ok(true) => report(&path, fixed_code, fix_result.messages),
+                        Ok(false) => {
+                            fixes.push(rasp_write::Fix::new(path, &*source_text, fixed_code));
+                            held.push((unfixed, fix_result.messages));
+                        }
+                        Err(error) => {
+                            failed(&path, &error);
+                            report(&path, &source_text, unfixed);
+                        }
                     }
+                }
+                let checked = checked.iter().map(PathBuf::as_path);
+                let written = rasp_write::update_linked(&fixes, checked);
+                for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
+                    let (text, messages) = match written {
+                        Ok(()) => (&fix.contents, left),
+                        Err(error) => {
+                            failed(&fix.path, &error);
+                            (&fix.read, unfixed)
+                        }
+                    };
+                    report(&fix.path, &String::from_utf8_lossy(text), messages);
                 }
                 Ok(())
             }

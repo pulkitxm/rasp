@@ -273,6 +273,19 @@ fn walk(
     (seen, left_out)
 }
 
+fn set_aside_kept_texts(files: &mut Vec<Entry>) -> bool {
+    let mut has_kept_texts = false;
+    files.retain(|entry| {
+        let is_ours = entry.path.file_name().is_some_and(rasp_write::is_staged);
+        if is_ours {
+            rasp_write::forget(&entry.path);
+            has_kept_texts |= entry.path.symlink_metadata().is_ok();
+        }
+        !is_ours
+    });
+    has_kept_texts
+}
+
 impl Survey {
     fn take(targets: &[PathBuf], vendored: bool, follow: Follow) -> Self {
         let (named, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
@@ -281,6 +294,7 @@ impl Survey {
             && !ignore::gitignore::Gitignore::global().0.is_empty();
         let followed = !matches!(follow, Follow::Nothing);
         let (mut seen, mut left_out) = walk(&dirs, vendored, followed && !wider, true);
+        let has_kept_texts = set_aside_kept_texts(&mut seen.files);
         seen.errors.sort_by_cached_key(ToString::to_string);
         for error in &seen.errors {
             crate::skipped::walk_error(error);
@@ -293,7 +307,7 @@ impl Survey {
         }
         let trail = seen
             .trail
-            .filter(|_| seen.errors.is_empty() && named.is_empty())
+            .filter(|_| seen.errors.is_empty() && named.is_empty() && !has_kept_texts)
             .map(|mut trail| {
                 trail
                     .packages

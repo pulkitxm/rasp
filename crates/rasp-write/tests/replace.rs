@@ -57,13 +57,15 @@ fn a_file_with_a_very_long_path_is_created_and_saved() {
 }
 
 #[test]
-fn a_second_hard_link_keeps_the_old_text() {
+fn only_a_name_that_gets_a_file_of_its_own_leaves_a_hard_link() {
     let (directory, path) = file("a.txt");
     let link = directory.path().join("b.txt");
     fs::hard_link(&path, &link).unwrap();
-    rasp_write::replace(&path, "new").unwrap();
+    rasp_write::replace(&path, "both").unwrap();
+    assert_eq!(fs::read_to_string(&link).unwrap(), "both");
+    rasp_write::replace_this_name(&path, "new").unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
-    assert_eq!(fs::read_to_string(&link).unwrap(), "a long original text");
+    assert_eq!(fs::read_to_string(&link).unwrap(), "both");
     assert_eq!(names(directory.path()), ["a.txt", "b.txt"]);
 }
 

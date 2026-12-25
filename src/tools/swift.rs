@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -13,7 +13,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::relative::Relative;
 use super::tool_key::Key;
-use super::{Crashed, Found, run_tool};
+use super::{Corrected, Crashed, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
 
 pub(crate) static SWIFTLINT: Tool = Tool {
@@ -368,20 +368,67 @@ fn nothing_to_lint(output: &Output) -> bool {
         && String::from_utf8_lossy(&output.stderr).contains("No lintable files found")
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for chunk in in_scope(root, files).chunks(256) {
-        let rels: Vec<String> = chunk
-            .iter()
-            .map(|file| crate::engine::relative(root, file))
-            .collect();
-        fix_files(root, &rels)?;
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    let mut fixed = Fixed::default();
+    let (linked, alone): (Vec<_>, Vec<_>) = in_scope(root, files)
+        .into_iter()
+        .partition(|file| rasp_write::is_linked(file));
+    let before: Vec<_> = alone.iter().map(|f| std::fs::read(f).ok()).collect();
+    for chunk in alone.chunks(256) {
+        if let Err(error) = fix_files(root, &names(root, chunk)) {
+            fixed.fail(error);
+            break;
+        }
     }
-    Ok(files
+    let changed = |(file, old): &(&PathBuf, _)| std::fs::read(file).ok() != *old;
+    fixed.files = alone.iter().zip(before).filter(changed).count();
+    match fix_linked(root, &linked) {
+        Ok(corrected) => fixed.save(corrected),
+        Err(error) => fixed.fail(error),
+    }
+    fixed
+}
+
+fn names(root: &Path, files: &[PathBuf]) -> Vec<String> {
+    files
         .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+        .map(|file| crate::engine::relative(root, file))
+        .collect()
+}
+
+fn fix_linked(root: &Path, files: &[PathBuf]) -> Result<Vec<Corrected>> {
+    let mut corrected = Vec::new();
+    for chunk in files.chunks(256) {
+        let found = check(root, &names(root, chunk), None)?;
+        let found: BTreeSet<_> = found.into_iter().map(|found| found.path).collect();
+        let mut copies = Vec::new();
+        for path in chunk {
+            if !found.contains(&crate::engine::relative(root, path)) {
+                continue;
+            }
+            let before = std::fs::read(path)?;
+            let copy = tempfile::Builder::new()
+                .prefix(".rasp-")
+                .suffix(".swift")
+                .tempfile_in(path.parent().unwrap_or(root))?
+                .into_temp_path();
+            std::fs::write(&copy, &before)?;
+            copies.push((path, before, copy));
+        }
+        if copies.is_empty() {
+            continue;
+        }
+        let paths: Vec<_> = copies.iter().map(|(.., copy)| copy.to_path_buf()).collect();
+        fix_files(root, &names(root, &paths))?;
+        for (path, before, copy) in copies {
+            corrected.push(Corrected {
+                path: path.clone(),
+                before,
+                after: std::fs::read(&copy)?,
+            });
+        }
+    }
+    Ok(corrected)
 }
 
 fn fix_files(root: &Path, rels: &[String]) -> Result<()> {
