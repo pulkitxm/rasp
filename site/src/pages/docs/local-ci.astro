@@ -267,7 +267,8 @@ jobs:
     A job is written as a task but kept out of the pipeline when it needs a
     service container or another system, when it is allowed to fail, when a step
     that had to be left out decides whether it passes, or when that step builds
-    what a later one tests. Run it with{" "}
+    what a later one tests. The same goes for a job that downloads what such a
+    job makes, or that only says that it passed. Run it with{" "}
     <code>rasp ci --job integration</code> once its service is up. Workflows
     that run only on a schedule, a tag or by hand are not imported.
   </p>
@@ -431,7 +432,8 @@ export GITHUB_TOKEN=...`}</code></pre>
       Before the first imported task runs, rasp copies your uncommitted and new
       files, up to 64 MB and 2000 new files. When one of them changed by the
       end, it names the file and the copy in <code>.rasp/cache/ci-work</code>. A
-      committed file that changed is named, too.
+      committed file that changed is named, too. When no copy can be kept, for
+      example outside a git repository, it says so before the first job starts.
     </li>
     <li>
       GitLab stages set the order only between jobs that hand over files with{" "}
