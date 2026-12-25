@@ -272,6 +272,10 @@ def count(options: argparse.Namespace) -> int:
     return 1 if slower or broken else 0
 
 
+def wall_times(result: dict) -> list[float]:
+    return [run["time_wall_clock"]["value"] for run in result["measurements"]]
+
+
 def hyperfine(
     folder: Path, runs: int, commands: dict[str, str], extra: list[str]
 ) -> None:
@@ -299,12 +303,7 @@ def hyperfine(
             capture_output=True,
         )
         results = json.loads(report.read_text())["results"]
-    times = {
-        result["command"]: [
-            run["time_wall_clock"]["value"] for run in result["measurements"]
-        ]
-        for result in results
-    }
+    times = {result["command"]: wall_times(result) for result in results}
     fastest = min(statistics.median(found) for found in times.values())
     for command, found in times.items():
         name = next(
@@ -378,7 +377,9 @@ def python(options: argparse.Namespace) -> int:
                     call += [*extra, command]
                 subprocess.run(call, cwd=folder, check=True, capture_output=True)
                 results = json.loads(report.read_text())["results"]
-            ours, theirs = (1000 * result["median"] for result in results)
+            ours, theirs = (
+                1000 * statistics.median(wall_times(result)) for result in results
+            )
             run_name = f"{name} {'warm' if warm else 'cold'}"
             print(
                 f"{folder.resolve().name:<20} {run_name:<10} {ours:>9.1f} {theirs:>9.1f} {ours / theirs:>10.2f}"
