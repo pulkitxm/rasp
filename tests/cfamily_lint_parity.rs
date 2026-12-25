@@ -76,12 +76,23 @@ fn project(database: bool) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn tidy_findings(tidy: &Path, root: &Path, database: bool, checks: &str) -> BTreeSet<Key> {
+    let files: Vec<&str> = FILES.iter().map(|(rel, _)| *rel).collect();
+    tidy_findings_in(tidy, root, database, checks, &files)
+}
+
+fn tidy_findings_in(
+    tidy: &Path,
+    root: &Path,
+    database: bool,
+    checks: &str,
+    files: &[&str],
+) -> BTreeSet<Key> {
     let mut command = Command::new(tidy);
     _ = command.args(["--quiet", &format!("--checks={checks}")]);
     if database {
         _ = command.arg("-p").arg(root.join("build"));
     }
-    _ = command.args(FILES.iter().map(|(rel, _)| *rel));
+    _ = command.args(files);
     if !database {
         _ = command.arg("--");
         if cfg!(target_os = "macos") {
@@ -678,24 +689,754 @@ fn headers_are_linted_in_the_language_of_their_project() {
     for cached in [true, true, false] {
         let value = lint_json(&root, &tidy, cached);
         assert_eq!(value["summary"]["complete"], true, "{value}");
-        let found: BTreeSet<(&str, u64, &str)> = value["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| {
-                (
-                    d["path"].as_str().unwrap(),
-                    d["line"].as_u64().unwrap(),
-                    d["rule"].as_str().unwrap(),
-                )
-            })
-            .collect();
         let want: BTreeSet<(&str, u64, &str)> = files
             .iter()
             .map(|(rel, _, line)| (*rel, *line, "clang-tidy/bugprone-sizeof-expression"))
             .collect();
-        assert_eq!(found, want, "cached {cached}: {value}");
+        assert_eq!(found_lines(&value), want, "cached {cached}: {value}");
     }
+}
+
+fn found_lines(value: &serde_json::Value) -> BTreeSet<(&str, u64, &str)> {
+    value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["path"].as_str().unwrap(),
+                d["line"].as_u64().unwrap(),
+                d["rule"].as_str().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_cpp_header_keeps_its_findings_when_warnings_are_errors() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "WarningsAsErrors: '*'\nChecks: 'clang-diagnostic-*,bugprone-*'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("vec.h"),
+        "namespace demo {\ninline int size(int *p) { return sizeof(p) / sizeof(int *); }\n}\n",
+    )
+    .unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(
+        found_lines(&value),
+        [("vec.h", 2, "clang-tidy/bugprone-sizeof-expression")].into(),
+        "{value}"
+    );
+}
+
+#[test]
+fn flags_that_c_does_not_allow_make_every_header_cpp() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "ExtraArgs: ['-std=c++20']\nChecks: 'clang-diagnostic-*,bugprone-*'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("vec.h"),
+        "struct Vec {\n  int size(int *p) { return sizeof(p) / sizeof(int *); }\n};\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("plain.h"), "namespace demo {\nint size();\n}\n").unwrap();
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        assert_eq!(
+            found_lines(&value),
+            [("vec.h", 2, "clang-tidy/bugprone-sizeof-expression")].into(),
+            "cached {cached}: {value}"
+        );
+    }
+}
+
+#[test]
+fn flags_that_c_does_not_allow_count_beside_other_findings() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "ExtraArgs: ['-std=c++20']\nChecks: 'clang-diagnostic-*,bugprone-*'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("api.h"),
+        "#pragma once\n#ifdef __cplusplus\n#include <cstddef>\nextern \"C\" {\n#endif\nint f(int v);\n#ifdef __cplusplus\n}\n#endif\nnamespace demo {}\n",
+    )
+    .unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(found_lines(&value), BTreeSet::new(), "{value}");
+}
+
+#[test]
+fn flags_that_cpp_does_not_allow_keep_the_c_reading() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "ExtraArgs: ['-std=c11']\nChecks: '-*,bugprone-*'\n",
+    )
+    .unwrap();
+    for (rel, text) in [
+        (
+            "vec.h",
+            "#pragma once\n#include <vector>\nnamespace demo {\nint f(std::vector<int> v);\n}\n",
+        ),
+        ("space.h", "#pragma once\nnamespace demo {}\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    let mut want = tidy_findings_in(&tidy, &root, false, "-*,bugprone-*", &["space.h"]);
+    want.extend(tidy_findings_in(
+        &tidy,
+        &root,
+        false,
+        "-*,bugprone-*",
+        &["vec.h"],
+    ));
+    assert!(want.iter().any(|(path, ..)| path == "space.h"), "{want:?}");
+    assert_eq!(by_file_name(&value), names_of(&want), "{value}");
+}
+
+#[test]
+fn a_header_read_twice_notices_what_appears_and_changes_around_it() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let write = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
+    std::fs::create_dir_all(root.join("parts")).unwrap();
+    write(
+        "vec.h",
+        "#pragma once\n#include <cstddef>\n#include \"parts/dep.h\"\nnamespace demo {}\n",
+    );
+    let check = |step: &str, want: &[(&str, u64)]| {
+        for cached in [true, true, false] {
+            let value = lint_json(&root, &tidy, cached);
+            assert_eq!(
+                compile_errors(&value),
+                want.iter().copied().collect(),
+                "{step}, cached {cached}: {value}"
+            );
+        }
+    };
+    check("the include is missing", &[("vec.h", 3)]);
+    write("parts/dep.h", "#pragma once\nnamespace part {}\n");
+    check("the include appears", &[]);
+    write("parts/dep.h", "#pragma once\nnamespace part { broken }\n");
+    check("the include breaks", &[("parts/dep.h", 2)]);
+    write("parts/dep.h", "#pragma once\nnamespace part {}\n");
+    check("the include is mended", &[]);
+    write("vec.c", "int one(void) { return 1; }\n");
+    check("a C file of the same name appears", &[]);
+    write("vec.c", "#include \"vec.h\"\n");
+    let as_c = tidy_findings_in(&tidy, &root, false, DEFAULT_CHECKS, &["vec.c"]);
+    assert!(!as_c.is_empty());
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(
+            by_file_name(&value),
+            names_of(&as_c),
+            "a C file includes it, cached {cached}: {value}"
+        );
+    }
+    std::fs::remove_file(root.join("vec.c")).unwrap();
+    check("the C file is gone", &[]);
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap()
+}
+
+fn by_file_name(value: &serde_json::Value) -> BTreeSet<(&str, u64, &str)> {
+    found_lines(value)
+        .into_iter()
+        .map(|(path, line, rule)| (file_name(path), line, rule))
+        .collect()
+}
+
+fn names_of(findings: &BTreeSet<Key>) -> BTreeSet<(&str, u64, &str)> {
+    findings
+        .iter()
+        .map(|(path, line, _, rule)| (file_name(path), *line, rule.as_str()))
+        .collect()
+}
+
+fn compile_errors(value: &serde_json::Value) -> BTreeSet<(&str, u64)> {
+    found_lines(value)
+        .into_iter()
+        .filter(|(_, _, rule)| *rule == "clang-tidy/clang-diagnostic-error")
+        .map(|(path, line, _)| (path, line))
+        .collect()
+}
+
+fn project_with_library(dir: &Path, library: &str, header: &str) -> PathBuf {
+    let root = dir.join("project");
+    let include = dir.join("library");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&include).unwrap();
+    std::fs::write(include.join("library"), library).unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        format!(
+            "ExtraArgs: ['-isystem{}']\nChecks: 'clang-diagnostic-*,bugprone-*'\n",
+            include.display().to_string().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    std::fs::write(root.join("vec.h"), header).unwrap();
+    root.canonicalize().unwrap()
+}
+
+#[test]
+fn a_library_that_only_cpp_can_read_makes_its_header_cpp() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = project_with_library(
+        dir.path(),
+        "#pragma once\n#ifndef __cplusplus\n#error only for C++\n#endif\nnamespace library {}\n",
+        "#pragma once\n#include <library>\nnamespace demo { broken }\n",
+    );
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        assert_eq!(
+            compile_errors(&value),
+            [("vec.h", 3)].into(),
+            "cached {cached}: {value}"
+        );
+    }
+}
+
+#[test]
+fn a_c_library_that_needs_another_include_keeps_its_header_c() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = project_with_library(
+        dir.path(),
+        "#pragma once\n#ifndef HAVE_BOOL\nbool ready(void);\n#endif\n",
+        "#pragma once\n#include <library>\nstruct opts { int explicit; int virtual; };\nstruct pt { int x; };\nstatic inline int use(const struct pt *p) { return p->x; }\nstatic inline int go(void) { return use(&(struct pt){1}); }\n",
+    );
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found = compile_errors(&value);
+        assert!(
+            found.len() == 1
+                && found
+                    .iter()
+                    .all(|(path, line)| path.ends_with("/library/library") && *line == 3),
+            "cached {cached}: {value}"
+        );
+    }
+}
+
+#[test]
+fn a_c_header_that_only_looks_like_cpp_is_read_as_c() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "lib.h",
+            "#pragma once\nvoid copy(char *restrict to, const char *restrict from);\n",
+        ),
+        ("lib.hpp", "#pragma once\n"),
+        (
+            "guard.h",
+            "#pragma once\n#include <stdlib.h>\n#ifdef c_plusplus\nextern \"C\" {\n#endif\nstatic inline char *room(void) { char *at = malloc(8); return at; }\n#ifdef c_plusplus\n}\n#endif\n",
+        ),
+        (
+            "text.h",
+            "#pragma once\n#include <stdlib.h>\nstatic const char *const name = \"std::string\";\nstatic inline char *room(void) { char *at = malloc(8); return at; }\n",
+        ),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["errors"], 0, "{value}");
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+    }
+}
+
+#[test]
+fn a_header_that_promises_c_shows_its_c_errors_when_c_includes_it() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let guarded = |body: &str| {
+        format!(
+            "#pragma once\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n{body}#ifdef __cplusplus\n}}\n#endif\n"
+        )
+    };
+    for (rel, text) in [
+        ("api.h", guarded("bool api_ready(void);\n")),
+        ("api.cpp", "#include \"api.h\"\n".to_owned()),
+        (
+            "z.h",
+            guarded("struct z_ctx {\n  int fd;\n};\nint z_open(z_ctx *ctx);\n"),
+        ),
+        ("z.hpp", "#pragma once\n#include \"z.h\"\n".to_owned()),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(compile_errors(&value), BTreeSet::new(), "{value}");
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+    }
+    std::fs::write(
+        root.join("user.c"),
+        "#include \"api.h\"\n#include \"z.h\"\n",
+    )
+    .unwrap();
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found = compile_errors(&value);
+        assert!(
+            found.contains(&("api.h", 5)) && found.contains(&("z.h", 8)),
+            "cached {cached}: {value}"
+        );
+    }
+}
+
+#[test]
+fn a_cpp_reading_that_brings_a_new_error_is_dropped() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("temp.h"),
+        "#pragma once\nstruct pt { int x; };\nstatic inline void use(const struct pt *p);\nbool ready(void);\nstatic inline void go(void) { use(&(struct pt){1}); }\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("main.cpp"), "int main() { return 0; }\n").unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(
+        found_lines(&value),
+        [("temp.h", 4, "clang-tidy/clang-diagnostic-error")].into(),
+        "{value}"
+    );
+}
+
+#[test]
+fn a_c_header_with_words_of_cpp_gets_no_errors_of_cpp() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let use_it = "struct pt { int x; };\nstatic inline int use(const struct pt *p) { return p->x; }\nstatic inline int go(void) { return use(&(struct pt){1}); }\n";
+    for (rel, start) in [
+        (
+            "null.h",
+            "#ifndef nullptr\n#define nullptr ((void *)0)\n#endif\n",
+        ),
+        (
+            "text.h",
+            "#ifdef NEVER\n#error virtual memory is required\n#endif\n",
+        ),
+        ("bool.h", "#include <stdbool.h>\n"),
+    ] {
+        std::fs::write(root.join(rel), format!("#pragma once\n{start}{use_it}")).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(found_lines(&value), BTreeSet::new(), "{value}");
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+    }
+    let lost = format!("static const int *const none = nullptr;\nint f(pt *p);\n{use_it}");
+    std::fs::write(root.join("compile_flags.txt"), "-std=c23\n").unwrap();
+    std::fs::write(root.join("lost.h"), lost).unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(compile_errors(&value), [("lost.h", 2)].into(), "{value}");
+}
+
+#[test]
+fn a_cpp_header_with_its_cpp_in_an_else_branch_is_read_as_cpp() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("api.h"),
+        "#pragma once\n#ifdef IMPORT\n#define API\n#else\nextern \"C\" int start(int argc);\n#endif\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("two.h"),
+        "#pragma once\n#ifdef USE_BOOST\n#include <boost/shared_ptr.hpp>\n#else\n#include <memory>\n#endif\nstruct V {\n  int size() const;\n  Missing a;\n  AlsoMissing b;\n};\n",
+    )
+    .unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(
+        compile_errors(&value),
+        [("two.h", 9), ("two.h", 10)].into(),
+        "{value}"
+    );
+}
+
+#[test]
+fn a_cpp_header_that_looks_like_c_keeps_an_error_that_only_cpp_has() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("size.h"),
+        "#pragma once\nstruct Size { int width() const { return w; } int &ref() { return w; } int w = 0; };\ninline int round_it(double v) { int out{v}; return out; }\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("main.cpp"), "int main() { return 0; }\n").unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(
+        found_lines(&value),
+        [
+            ("size.h", 3, "clang-tidy/bugprone-narrowing-conversions"),
+            ("size.h", 3, "clang-tidy/clang-diagnostic-c++11-narrowing")
+        ]
+        .into(),
+        "{value}"
+    );
+}
+
+#[test]
+fn an_error_in_text_that_c_does_not_see_is_kept() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let narrow = "inline int raw(int v) { unsigned char b[] = {v}; return b[0]; }\n";
+    let guard =
+        "#ifdef __cplusplus\nextern \"C\" {\n#endif\nbool ready(int v);\n#ifdef __cplusplus\n}\n";
+    for (rel, text) in [
+        ("twin.h", format!("#pragma once\n{narrow}")),
+        ("twin.cpp", "int twin() { return 1; }\n".to_owned()),
+        ("block.h", format!("{guard}{narrow}#endif\n")),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let value = lint_json(&root, &tidy, false);
+    let rule = "clang-tidy/clang-diagnostic-c++11-narrowing";
+    let errors: BTreeSet<(&str, u64, &str)> = found_lines(&value)
+        .into_iter()
+        .filter(|(_, _, found)| found.starts_with("clang-tidy/clang-diagnostic-"))
+        .collect();
+    assert_eq!(
+        errors,
+        [("block.h", 7, rule), ("twin.h", 2, rule)].into(),
+        "{value}"
+    );
+}
+
+#[test]
+fn a_library_that_refuses_c_does_not_hide_the_cpp_text_of_its_header() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = project_with_library(
+        dir.path(),
+        "#ifndef __cplusplus\n#error only for C++\n#endif\n",
+        "#pragma once\n#include <library>\n#ifdef __cplusplus\nnamespace demo { broken }\n#endif\n",
+    );
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(compile_errors(&value), [("vec.h", 4)].into(), "{value}");
+}
+
+#[test]
+fn a_library_with_many_errors_in_c_does_not_hide_the_errors_of_its_cpp_header() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let library: Vec<String> = (0..30)
+        .map(|number| format!("class C{number} {{ public: int a; }};\n"))
+        .collect();
+    let header: Vec<String> = (0..22)
+        .map(|number| format!("Missing{number} make{number}();\n"))
+        .collect();
+    let root = project_with_library(
+        dir.path(),
+        &format!("#pragma once\n{}", library.concat()),
+        &format!("#include <library>\n{}", header.concat()),
+    );
+    let value = lint_json(&root, &tidy, false);
+    let found = compile_errors(&value);
+    assert!(
+        found.contains(&("vec.h", 2)) && found.iter().all(|(path, _)| *path == "vec.h"),
+        "{value}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cpp_reading_that_stops_is_reported_and_tried_again() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("vec.h"), "#pragma once\nnamespace demo {}\n").unwrap();
+    let flag = dir.path().join("stop");
+    let wrapper = dir.path().join("clang-tidy");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nif [ -f '{}' ]; then for a in \"$@\"; do [ \"$a\" = c++-header ] && exit 9; done; fi\nexec '{}' \"$@\"\n",
+            flag.display(),
+            tidy.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &wrapper,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    std::fs::write(&flag, "").unwrap();
+    let stopped = lint_json(&root, &wrapper, true);
+    assert_eq!(stopped["summary"]["complete"], false, "{stopped}");
+    std::fs::remove_file(&flag).unwrap();
+    let value = lint_json(&root, &wrapper, true);
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(value["summary"]["errors"], 0, "{value}");
+}
+
+#[cfg(unix)]
+fn crashing_on(dir: &Path, tidy: &Path, cases: &str) -> (PathBuf, PathBuf) {
+    let flag = dir.join("stop");
+    let wrapper = dir.join("clang-tidy");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nif [ -f '{}' ]; then\n  case \"$*\" in\n{cases}  esac\n  if [ -n \"$stop\" ]; then\n    '{}' \"$@\" > /dev/null\n    echo 'Stack dump:' >&2\n    exit 9\n  fi\nfi\nexec '{}' \"$@\"\n",
+            flag.display(),
+            tidy.display(),
+            tidy.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &wrapper,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    (wrapper, flag)
+}
+
+#[cfg(unix)]
+fn is_unchecked_while_it_stops(root: &Path, wrapper: &Path, flag: &Path, rel: &str, errors: usize) {
+    std::fs::write(flag, "").unwrap();
+    for _ in 0..2 {
+        let stopped = lint_json(root, wrapper, true);
+        assert_eq!(stopped["summary"]["complete"], false, "{stopped}");
+        let failed = stopped["failed"].as_array().unwrap();
+        assert!(
+            failed
+                .iter()
+                .any(|item| item["message"].as_str().unwrap().contains(rel)),
+            "{rel}: {stopped}"
+        );
+    }
+    std::fs::remove_file(flag).unwrap();
+    let value = lint_json(root, wrapper, true);
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(compile_errors(&value).len(), errors, "{value}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_reading_that_stops_leaves_the_header_unchecked() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("main.cpp"), "int main() { return 0; }\n").unwrap();
+    let (wrapper, flag) = crashing_on(
+        dir.path(),
+        &tidy,
+        "    *cpp.h*c++-header*) stop=1 ;;\n    *c++-header*) ;;\n    *c.h*) stop=1 ;;\n",
+    );
+    for (rel, text, errors) in [
+        ("cpp.h", "constexpr int size = 1;\n", 0),
+        (
+            "c.h",
+            "#include <stdlib.h>\nextern \"C\" int start(int argc);\nMissing broken(void);\n",
+            1,
+        ),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+        is_unchecked_while_it_stops(&root, &wrapper, &flag, rel, errors);
+        std::fs::remove_file(root.join(rel)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_header_is_unchecked_while_the_source_that_includes_it_stops() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    for (rel, text) in [
+        ("part.h", "#ifndef READY\n#error need READY\n#endif\n"),
+        ("user.c", "#define READY\n#include \"part.h\"\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let (wrapper, flag) = crashing_on(dir.path(), &tidy, "    *user.c*) stop=1 ;;\n");
+    is_unchecked_while_it_stops(&root, &wrapper, &flag, "part.h", 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_header_beside_a_database_is_unchecked_while_its_cpp_reading_stops() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    for (rel, text) in [
+        ("size.h", "constexpr int size = 1;\n"),
+        ("size.c", "int size_of(void) { return 1; }\n"),
+        ("main.cpp", "int main() { return 0; }\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let commands: Vec<serde_json::Value> = [("size.c", "clang"), ("main.cpp", "clang++")]
+        .into_iter()
+        .map(|(rel, compiler)| {
+            serde_json::json!({
+                "directory": root.to_string_lossy(),
+                "file": rel,
+                "arguments": [compiler, "-c", rel],
+            })
+        })
+        .collect();
+    std::fs::write(
+        root.join("compile_commands.json"),
+        serde_json::to_string(&commands).unwrap(),
+    )
+    .unwrap();
+    let (wrapper, flag) = crashing_on(dir.path(), &tidy, "    *size.h*c++-header*) stop=1 ;;\n");
+    is_unchecked_while_it_stops(&root, &wrapper, &flag, "size.h", 0);
+}
+
+#[test]
+fn a_header_that_cpp_includes_keeps_an_error_that_only_cpp_has() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "table.h",
+            "#pragma once\n#ifdef USE_STL\n#include <vector>\n#endif\nstatic const unsigned char table[] = {300, 1};\n",
+        ),
+        ("main.cpp", "int main() { return 0; }\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let narrowing = ("table.h", 5, "clang-tidy/clang-diagnostic-c++11-narrowing");
+    let is_reported = || {
+        [true, true, false].map(|cached| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+            _ = command.args(["lint", "--output-format", "json"]);
+            if !cached {
+                _ = command.arg("--no-cache");
+            }
+            let output = command
+                .arg("table.h")
+                .current_dir(&root)
+                .env("RASP_CLANG_TIDY", &tidy)
+                .env("RASP_CACHE_DIR", root.join(".rasp-test-cache"))
+                .env_remove("RASP_NO_CACHE")
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            found_lines(&value).contains(&narrowing)
+        })
+    };
+    assert_eq!(is_reported(), [false; 3]);
+    std::fs::write(
+        root.join("main.cpp"),
+        "#include \"table.h\"\nint main() { return table[0]; }\n",
+    )
+    .unwrap();
+    assert_eq!(is_reported(), [true; 3]);
+}
+
+#[test]
+fn a_fragment_of_a_header_is_not_linted_on_its_own() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("vec.h"),
+        "#pragma once\nnamespace demo {\nstruct Vec {\n  int size() const;\n};\n} // namespace demo\n#include \"vec.ipp\"\n",
+    )
+    .unwrap();
+    for fragment in ["vec.ipp", "vec.inl"] {
+        std::fs::write(
+            root.join(fragment),
+            "inline int demo::Vec::size() const { return 0; }\n",
+        )
+        .unwrap();
+    }
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(value["diagnostics"].as_array().unwrap().len(), 0, "{value}");
+    assert_eq!(value["failed"].as_array().map_or(0, Vec::len), 0, "{value}");
+    assert_eq!(value["summary"]["complete"], true, "{value}");
 }
 
 #[test]

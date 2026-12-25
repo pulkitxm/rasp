@@ -16,8 +16,8 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, is_a_system_header, is_header,
-    other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
+    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, is_a_system_header, is_all_seen_by_c,
+    is_header, other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
@@ -670,6 +670,7 @@ struct Run {
     failure: Option<String>,
     partial: bool,
     settled: bool,
+    refused: bool,
     cuda: Cuda,
 }
 
@@ -695,6 +696,7 @@ impl Run {
             failure: Some(reason),
             partial: false,
             settled: false,
+            refused: false,
             cuda: Cuda::Found,
         }
     }
@@ -746,6 +748,29 @@ impl Run {
         }
     }
 
+    fn is_c_with_a_broken_library(&self, cpp: &Self) -> bool {
+        let in_the_project = |run: &Self| {
+            let mut found = run.found.iter();
+            found.any(|item| item.rule == COMPILE_ERROR && Path::new(&item.path).is_relative())
+        };
+        self.errors() > 0
+            && self.errors() < cpp.errors()
+            && self.missing().is_none()
+            && !in_the_project(self)
+            && in_the_project(cpp)
+            && !self
+                .found
+                .iter()
+                .any(|item| item.message == "unknown type name 'namespace'")
+    }
+
+    fn errors_only_in_cpp(&self) -> usize {
+        self.found
+            .iter()
+            .filter(|item| item.severity == Severity::Error && is_an_error_only_in_cpp(&item.rule))
+            .count()
+    }
+
     fn compile_error(&self) -> Option<&str> {
         self.error
             .as_deref()
@@ -755,6 +780,23 @@ impl Run {
     fn reads(&self) -> Result<(), &str> {
         let failed = self.failure.as_deref().filter(|_| !self.partial);
         failed.or(self.error.as_deref()).map_or(Ok(()), Err)
+    }
+
+    fn stopped(&self) -> Option<String> {
+        self.failure
+            .clone()
+            .filter(|_| !self.partial && self.error.is_none())
+    }
+
+    fn left_open(mut self, stopped: Option<&str>) -> Self {
+        if let Some(reason) = stopped {
+            self.first = self
+                .first
+                .map(|first| Box::new(first.left_open(Some(reason))));
+            self.failure = Some(reason.to_owned());
+            self.partial = true;
+        }
+        self
     }
 
     fn missing(&self) -> Option<&str> {
@@ -887,7 +929,10 @@ impl Tidy<'_> {
         run.cpp = run.cpp.or(alone.cpp);
         run.includers = run.includers.or_else(|| alone.includers.take());
         let consulted = alone.consulted();
-        Ok(run.after(consulted))
+        let stopped = alone
+            .failure
+            .filter(|_| run.failure.is_none() && (alone.partial || alone.error.is_none()));
+        Ok(run.after(consulted).left_open(stopped.as_deref()))
     }
 
     fn has_the_same_includes(&self, rel: &str, cached: &Cached) -> bool {
@@ -932,26 +977,61 @@ impl Tidy<'_> {
             own.includers = Some(self.includers.of(self.root, rel));
             own.cpp = Some(self.includers.cpp(self.root, rel));
         }
-        if own.compile_error().is_none() || own.refusal.is_some() {
+        if own.refused && alone && !part {
+            let others: Vec<Option<&'static str>> = if first_as_cpp {
+                vec![None]
+            } else {
+                other_languages(&path).0.iter().copied().map(Some).collect()
+            };
+            for language in others {
+                let mut run = self.reaching(Request {
+                    language,
+                    ..request
+                })?;
+                if run.refused {
+                    own = own.after(run.consulted());
+                    continue;
+                }
+                own = run.after(own.consulted());
+                own.cpp = cpp;
+                return self.read_in_a_source(own, rel, flags).map(Run::or_first);
+            }
+        }
+        let includers = (first_as_cpp && own.errors_only_in_cpp() > 0)
+            .then(|| self.includers.of(self.root, rel));
+        let is_free_of_cpp = |all: &Vec<String>| {
+            all.iter()
+                .filter_map(|source| Path::new(source).extension())
+                .all(|ext| ext == "c" || ext == "h")
+        };
+        let may_be_c = includers.as_ref().is_some_and(is_free_of_cpp) && is_all_seen_by_c(&path);
+        own.includers = own.includers.or_else(|| includers.clone());
+        if own.compile_error().is_none() && !may_be_c || own.refusal.is_some() {
             return Ok(own.or_first());
         }
+        let mut stopped = None;
         if first_as_cpp {
             let mut run = self.reaching(Request {
                 language: None,
                 ..request
             })?;
-            let is_better =
-                run.reads().is_ok() || run.compile_error().is_some() && run.is_part_of(&own);
+            stopped = run.stopped();
+            let is_better = !run.refused
+                && (run.reads().is_ok()
+                    || run.compile_error().is_some()
+                        && (run.is_part_of(&own)
+                            || run.is_c_with_a_broken_library(&own) && is_all_seen_by_c(&path)));
             if is_better {
                 std::mem::swap(&mut run, &mut own);
             }
             own = own.after(run.consulted());
             own.cpp = cpp;
+            own.includers = includers;
             if own.reads().is_ok() {
-                return Ok(own);
+                return Ok(own.left_open(stopped.as_deref()));
             }
         } else if alone && !part {
-            let (mut languages, likely) = other_languages(&self.root.join(rel));
+            let (mut languages, likely) = other_languages(&path);
             if !likely && !languages.is_empty() {
                 let cpp = self.includers.cpp(self.root, rel);
                 own.cpp = Some(cpp);
@@ -965,22 +1045,30 @@ impl Tidy<'_> {
                     language: Some(language),
                     ..request
                 })?;
-                if run.reads().is_ok() {
+                let clean = run.reads().is_ok();
+                let new_errors = run.errors_only_in_cpp();
+                if clean
+                    && (new_errors == 0 || new_errors < own.errors() || !is_all_seen_by_c(&path))
+                {
                     run.cpp = cpp;
                     return Ok(run.after(own.consulted()));
                 }
-                if run.compile_error().is_some()
+                if !clean
+                    && !run.refused
+                    && run.compile_error().is_some()
                     && cpp != Some(Cpp::WhenClean)
                     && !run.is_worse(&own, likely)
                 {
                     own = run.after(own.consulted());
                     own.cpp = cpp;
                 } else {
+                    stopped = stopped.or_else(|| run.stopped());
                     let consulted = run.consulted();
                     own = own.after(consulted);
                 }
             }
         }
+        let own = own.left_open(stopped.as_deref());
         self.read_in_a_source(own, rel, flags).map(Run::or_first)
     }
 
@@ -1031,6 +1119,7 @@ impl Tidy<'_> {
             own.includers = Some(sources.clone());
         }
         let mut tried = None;
+        let mut stopped = None;
         let mut failures = 0;
         for source in &sources {
             let whole = self.whole(source, rel, flags)?;
@@ -1059,6 +1148,7 @@ impl Tidy<'_> {
                     _ = tried.get_or_insert_with(|| (source, "it is left out there".to_owned()));
                 }
                 Err(reason) => {
+                    stopped = stopped.or_else(|| whole.stopped());
                     if failures == 0 {
                         tried = Some((source, reason.to_owned()));
                     }
@@ -1077,9 +1167,9 @@ impl Tidy<'_> {
             return Ok(own);
         }
         if !part {
-            return Ok(own);
+            return Ok(own.left_open(stopped.as_deref()));
         }
-        own.settled = flags == Flags::Alone;
+        own.settled = flags == Flags::Alone && stopped.is_none();
         own.found.clear();
         own.failure = Some(match tried {
             Some((source, reason)) => {
@@ -1316,6 +1406,10 @@ impl Tidy<'_> {
                 learned.many_errors = true;
                 continue;
             }
+            run.refused = [&stdout, &stderr]
+                .into_iter()
+                .flat_map(|text| unknown_flags(text))
+                .any(|flag| flag.starts_with("-std=") && !self.given.passes(&flag, &stderr));
             if run.failure.is_none() && !learned.crashed.is_empty() {
                 run.partial = true;
                 run.failure = Some(left_out(&learned.crashed));
@@ -1413,6 +1507,7 @@ impl Tidy<'_> {
             error: placed.or_else(unplaced),
             partial: failure.is_some() && !found.is_empty(),
             settled: false,
+            refused: false,
             cuda: if learned.no_cuda {
                 Cuda::Missing
             } else {
@@ -1490,6 +1585,13 @@ fn is_doubtful(rule: &str) -> bool {
                 | "incompatible-function-pointer-types"
                 | "return-mismatch"
         )
+    )
+}
+
+fn is_an_error_only_in_cpp(rule: &str) -> bool {
+    matches!(
+        rule.strip_prefix("clang-tidy/clang-diagnostic-"),
+        Some("address-of-temporary" | "c++11-narrowing" | "reserved-user-defined-literal")
     )
 }
 
