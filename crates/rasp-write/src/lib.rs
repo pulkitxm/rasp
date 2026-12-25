@@ -32,7 +32,7 @@ use crate::platform::Seen;
 use crate::room::Rooms;
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
-pub use crate::writers::{Unsaved, Writers};
+pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 
 pub const HELD: &str = "another program is still writing it, so it was left alone";
 pub const KEPT: &str = "a text that rasp took out is in";

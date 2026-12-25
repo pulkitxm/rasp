@@ -170,7 +170,17 @@ fn is_full(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
-    )
+    ) || has_too_many_open_files(error)
+}
+
+#[cfg(unix)]
+pub fn has_too_many_open_files(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(nix::errno::Errno::EMFILE as i32)
+}
+
+#[cfg(not(unix))]
+pub const fn has_too_many_open_files(_: &io::Error) -> bool {
+    false
 }
 
 #[cfg(unix)]
