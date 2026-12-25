@@ -183,6 +183,13 @@ pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) 
     }
 }
 
+pub(super) fn has_a_cpp_twin(header: &Path) -> bool {
+    let has = |ext: &str| header.with_extension(ext).is_file();
+    header.extension().is_some_and(|ext| ext == "h")
+        && !has("c")
+        && ["cc", "cpp", "cxx", "c++"].into_iter().any(has)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Cpp {
     Never,

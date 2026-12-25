@@ -16,8 +16,8 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Cpp, Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
-    unescaped, unknown_to_clang, utf16_sources,
+    Cpp, Includers, Reach, Utf8Views, cleaned, has_a_cpp_twin, is_a_system_header, is_header,
+    other_languages, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
@@ -474,6 +474,7 @@ struct Cached {
     cpp: Option<Cpp>,
     reach: BTreeMap<String, Reach>,
     refusal: Option<Refusal>,
+    failure: Option<String>,
     tree: Option<String>,
     digest: String,
 }
@@ -487,6 +488,7 @@ fn lint_cached(
     let root = tidy.root;
     let stamps = Stamps::default();
     let mut misses = Vec::new();
+    let mut failures = Vec::new();
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
         let name = if tidy.searching {
@@ -503,6 +505,7 @@ fn lint_cached(
                     tidy.database.refuse(&rel, refusal, false);
                 }
                 merged.add(at, cached.found);
+                failures.push(cached.failure.map(|reason| Failed::from(reason).of(rel)));
             }
             Lookup::Miss(pending) => misses.push((
                 at,
@@ -514,11 +517,11 @@ fn lint_cached(
             )),
         }
     }
-    let failures = bounded(misses, |(at, rel, pending)| {
+    failures.extend(bounded(misses, |(at, rel, pending)| {
         let run = tidy.check(&rel)?;
-        if let Some(failure) = run.failure {
+        if let Some(failure) = run.failure.as_ref().filter(|failure| !failure.lasts) {
             merged.add(at, run.found);
-            return Ok(Some(failure.of(rel)));
+            return Ok(Some(failure.clone().of(rel)));
         }
         let found = match (pending, run.watched) {
             (Some(pending), Some(watched)) => {
@@ -532,6 +535,7 @@ fn lint_cached(
                     cpp: run.cpp,
                     reach: run.reach,
                     refusal: run.refusal,
+                    failure: run.failure.as_ref().map(|failure| failure.reason.clone()),
                 };
                 results.store(pending, &cached);
                 cached.found
@@ -539,8 +543,8 @@ fn lint_cached(
             _ => run.found,
         };
         merged.add(at, found);
-        Ok(None)
-    })?;
+        Ok(run.failure.map(|failure| failure.of(rel)))
+    })?);
     drop(results.save());
     Ok(failures)
 }
@@ -678,6 +682,7 @@ struct Run {
 struct Failed {
     reason: String,
     hit_a_limit: bool,
+    lasts: bool,
 }
 
 impl From<String> for Failed {
@@ -685,6 +690,7 @@ impl From<String> for Failed {
         Self {
             reason,
             hit_a_limit: false,
+            lasts: false,
         }
     }
 }
@@ -727,6 +733,10 @@ impl Run {
     }
 
     fn is_worse(&self, other: &Self, likely: bool) -> bool {
+        let (missing, other_missing) = (self.missing().is_some(), other.missing().is_some());
+        if missing != other_missing {
+            return missing;
+        }
         match self.errors().cmp(&other.errors()) {
             std::cmp::Ordering::Less => false,
             std::cmp::Ordering::Equal => !likely,
@@ -921,12 +931,14 @@ impl Tidy<'_> {
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
         let alone = flags == Flags::Alone;
+        let has_twin = alone && !part && has_a_cpp_twin(&self.root.join(rel));
         let request = Request {
             rel,
             flags,
             language: (alone && part)
                 .then(|| self.includers.language(self.root, rel))
-                .flatten(),
+                .flatten()
+                .or(has_twin.then_some("c++-header")),
             config_of: None,
             headers: false,
             reach: None,
@@ -941,7 +953,9 @@ impl Tidy<'_> {
         }
         if alone && !part {
             let (mut languages, likely) = other_languages(&self.root.join(rel));
-            if !likely && !languages.is_empty() {
+            if has_twin && !likely {
+                languages = &["c-header"];
+            } else if !likely && !languages.is_empty() {
                 let cpp = self.includers.cpp(self.root, rel);
                 own.cpp = Some(cpp);
                 if cpp == Cpp::Never {
@@ -1021,11 +1035,16 @@ impl Tidy<'_> {
         }
         let mut tried = None;
         let mut failures = 0;
+        let mut lasts = true;
         for source in &sources {
             let whole = self.whole(source, rel, flags)?;
             let Some(whole) = whole.whole.get() else {
                 continue;
             };
+            lasts &= whole
+                .failure
+                .as_ref()
+                .is_none_or(|failure| !failure.hit_a_limit);
             own = own.after(Consulted {
                 watched: whole.watched.clone(),
                 reach: whole.reach.clone(),
@@ -1073,7 +1092,10 @@ impl Tidy<'_> {
                 )
             }
         };
-        own.failure = Some(reason.into());
+        own.failure = Some(Failed {
+            lasts,
+            ..reason.into()
+        });
         Ok(own)
     }
 
@@ -1240,6 +1262,7 @@ impl Tidy<'_> {
                     return Ok(Run::stopped(Failed {
                         reason: stopped.to_string(),
                         hit_a_limit: true,
+                        lasts: false,
                     }));
                 }
             };

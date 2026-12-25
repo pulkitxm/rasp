@@ -926,8 +926,7 @@ fn a_correct_header_gets_no_compile_error_from_its_neighbours() {
             .collect();
         assert_eq!(failed.len(), 1, "{value}");
         assert!(
-            failed[0].contains("table.h++")
-                && failed[0].contains("without the file that includes it"),
+            failed[0].contains("table.h++") && failed[0].contains("it does not compile on its own"),
             "{failed:?}"
         );
     }
