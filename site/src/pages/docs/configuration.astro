@@ -455,10 +455,11 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     its own, with the same <code>timeout</code> and <code>memory</code> for each
     file. A SQL file that passes a limit or crashes sqruff is named, stays as it
     was and makes <code>rasp fmt</code> and <code>rasp lint</code> end with exit
-    code 2. This process does not count towards <code>total_memory</code>. When
-    rasp itself is interrupted or terminated, it stops these processes and their
-    children first. Only <code>go vet</code> and <code>cargo clippy</code> run
-    without these limits, because they build whole projects.
+    code 2. This process does not count towards <code>total_memory</code>, and
+    it ends when rasp ends. When rasp itself is interrupted or terminated, it
+    stops the other processes and their children first. Only <code>go vet</code>{" "}
+    and <code>cargo clippy</code> run without these limits, because they build
+    whole projects.
   </p>
   <p>
     A shell script that takes ShellCheck past a limit is linted once more

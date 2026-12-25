@@ -331,6 +331,47 @@ fn a_helper_reads_each_question_with_the_latest_project() {
 }
 
 #[test]
+fn a_helper_that_runs_on_hears_of_a_new_dialect() {
+    let set = |dir: &Path, dialect: &str| {
+        let config = format!("[sql]\ndialect = \"{dialect}\"\n");
+        std::fs::write(dir.join("rasp.toml"), config).unwrap();
+    };
+    let dir = project(&[("a.sql", "SELECT a b c FROM t;\n")]);
+    std::fs::remove_file(dir.path().join(".sqruff")).unwrap();
+    set(dir.path(), "mysql");
+    let mut child = rasp(dir.path(), &["mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+    let mut ask = |id: u32, method: &str, params: serde_json::Value| {
+        let question =
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(stdin, "{question}").unwrap();
+        lines.next().unwrap().unwrap()
+    };
+    let hello = serde_json::json!({
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    });
+    _ = ask(0, "initialize", hello);
+    for (id, dialect) in (1..).zip(["mysql", "mysql", "oracle", "sqlite"]) {
+        set(dir.path(), dialect);
+        let lint = serde_json::json!({"name": "lint", "arguments": {}});
+        let answer = ask(id, "tools/call", lint);
+        let expected = format!("could not be parsed as {dialect} SQL");
+        assert!(answer.contains(&expected), "{expected}: {answer}");
+    }
+    drop(ask);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
 fn a_file_that_was_asked_for_and_crashes_fails_the_run() {
     let dir = project(&[("crash/a.sql", UNFORMATTED)]);
     for args in [

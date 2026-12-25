@@ -1,5 +1,5 @@
-mod astro;
 #[cfg(feature = "js")]
+mod astro;
 mod beside;
 #[cfg(feature = "js")]
 mod biome;

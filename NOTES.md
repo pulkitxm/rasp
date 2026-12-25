@@ -3,7 +3,7 @@
 Choices made when `main` was merged into this branch.
 
 - SQL that is not UTF-8 stays a skip that names the file, as on `main`. The branch had made it an error for `rasp lint`.
-- The branch's advice to set the right dialect after a failure is gone, because `main` prints its own note about the dialect.
+- The branch's advice to set the right dialect after a failure is gone, because the message is the one of `main`. When no dialect is set, `main` prints a note that says how to set one. When the configured dialect is the wrong one, the message names that dialect and the line, and gives no advice.
 - Every SQL file that cannot be checked ends the run with exit code 2, as on `main`, so the branch's separate list of lost files is gone.
 - `Plan::switch` of `main` decides which engines are off. The branch's `engine_is_off` did the same and is gone. A file with sqruff off never reaches the helper process.
 - The branch's batches for clang-format are gone, because `main` replaced that code.
