@@ -6117,7 +6117,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed && self.types.len() == 1 {
-            write_suppressed_types(&self.types(), self.leading_comments_start(), f);
+            write_suppressed_types(&self.types(), self.span.end, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -6168,7 +6168,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSIntersectionType<
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed && self.types.len() == 1 {
-            write_suppressed_types(&self.types(), self.leading_comments_start(), f);
+            write_suppressed_types(&self.types(), self.span.end, f);
             self.format_trailing_comments(f);
             return;
         }

@@ -809,7 +809,7 @@ fn format_union_types<'a>(
         if suppressed_node_span == element_span
             || f.comments().has_trailing_suppression_comment(element_span.end)
         {
-            write_suppressed_type(&element, element_span.start, f);
+            write_suppressed_type(&element, f);
         } else if should_hug {
             write!(f, [element]);
         } else {

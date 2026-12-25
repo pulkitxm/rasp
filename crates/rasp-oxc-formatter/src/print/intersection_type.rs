@@ -115,33 +115,32 @@ pub fn sole_member<'b, 'a>(mut ty: &'b TSType<'a>) -> &'b TSType<'a> {
     }
 }
 
-pub fn write_suppressed_type<'a>(
-    ty: &AstNode<'_, 'a, TSType<'a>>,
-    leading_comments_start: u32,
-    f: &mut JsFormatter<'_, 'a>,
-) {
+pub fn write_suppressed_type<'a>(ty: &AstNode<'_, 'a, TSType<'a>>, f: &mut JsFormatter<'_, 'a>) {
+    let span = ty.span();
     match ty.as_kind() {
         AstNodeKind::TSUnionType(union) if union.types.len() == 1 => {
-            write_suppressed_types(&union.types(), leading_comments_start, f);
+            write_suppressed_types(&union.types(), span.end, f);
         }
         AstNodeKind::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
-            write_suppressed_types(&intersection.types(), leading_comments_start, f);
+            write_suppressed_types(&intersection.types(), span.end, f);
         }
         _ => {
             let needs_parentheses = ty.needs_parentheses(f);
-            write_suppressed_expression(ty.span(), leading_comments_start, needs_parentheses, f);
+            write_suppressed_expression(span, span.start, needs_parentheses, f);
         }
     }
 }
 
 pub fn write_suppressed_types<'a>(
     types: &AstNode<'_, 'a, ArenaVec<'a, TSType<'a>>>,
-    leading_comments_start: u32,
+    end: u32,
     f: &mut JsFormatter<'_, 'a>,
 ) {
     for ty in types {
-        write_suppressed_type(&ty, leading_comments_start, f);
+        write_suppressed_type(&ty, f);
     }
+    let comments = f.context().comments().comments_before(end);
+    write!(f, [FormatTrailingComments::Comments(comments)]);
 }
 
 fn write_line_ending_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
