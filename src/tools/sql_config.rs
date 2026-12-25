@@ -104,3 +104,8 @@ pub(crate) fn signs_of_sql_dialects(folder: &Path, files: &[String]) -> Option<S
 pub(crate) const fn signs_of_sql_dialects(_: &Path, _: &[String]) -> Option<String> {
     None
 }
+
+#[cfg(feature = "sql")]
+pub(crate) fn may_choose_sql_dialect(path: &Path) -> bool {
+    super::sql::may_choose(path)
+}

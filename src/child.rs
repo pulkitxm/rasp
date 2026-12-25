@@ -15,11 +15,28 @@ use crate::process_tree::ProcessTree;
 #[cfg(unix)]
 use crate::process_tree::{ask_to_end, kill_group};
 
+#[cfg(feature = "sql")]
+mod served;
+#[cfg(feature = "sql")]
+pub(crate) use served::{Question, Served};
+
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
 pub(crate) fn rasp() -> std::io::Result<Command> {
     let mut command = Command::new(std::env::current_exe()?);
     _ = command.env(SPAWNED, "1");
+    Ok(command)
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn rasp_for_all_threads() -> std::io::Result<Command> {
+    let program = if cfg!(target_os = "linux") {
+        PathBuf::from("/proc/self/exe")
+    } else {
+        std::env::current_exe()?
+    };
+    let mut command = Command::new(program);
+    _ = command.env_remove(SPAWNED);
     Ok(command)
 }
 
@@ -957,12 +974,14 @@ pub(crate) fn watch_signals() {
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
                         let starting = STARTING.write().unwrap_or_else(PoisonError::into_inner);
+                        let take_trials_back = crate::write::no_more_trials();
                         if let Ok(running) = RUNNING.lock() {
                             running
                                 .values()
                                 .filter_map(|running| running.pid)
                                 .for_each(kill_group);
                         }
+                        let trials = take_trials_back();
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions
@@ -984,6 +1003,7 @@ pub(crate) fn watch_signals() {
                         #[cfg(target_os = "linux")]
                         drop(scratch);
                         drop(companions);
+                        drop(trials);
                         drop(starting);
                     }
                 }),

@@ -854,6 +854,49 @@ fn names_in(folder: &Path) -> BTreeSet<String> {
         .collect()
 }
 
+pub(super) fn may_be_read(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let ends = |endings: &[&str]| endings.iter().any(|ending| name.ends_with(ending));
+    let is_in = |folder: &str| path.parent().is_some_and(|parent| parent.ends_with(folder));
+    matches!(
+        name,
+        "migration_lock.toml"
+            | "snapshot.json"
+            | "sqlc.yaml"
+            | "sqlc.yml"
+            | "sqlc.json"
+            | "dbt_project.yml"
+            | "profiles.yml"
+            | "pyproject.toml"
+            | "Pipfile"
+            | "flyway.conf"
+            | "flyway.toml"
+            | "liquibase.properties"
+            | "pom.xml"
+            | "build.gradle"
+            | "build.gradle.kts"
+            | "go.mod"
+            | "package.json"
+            | "Gemfile"
+            | "Cargo.toml"
+            | "alembic.ini"
+            | "manage.py"
+            | "Makefile"
+            | "GNUmakefile"
+            | "makefile"
+    ) || ends(&[".prisma", ".control"])
+        || name.starts_with("requirements")
+        || (name.starts_with("drizzle") && name.contains(".config."))
+        || (name.starts_with("application") && ends(&[".properties", ".yml", ".yaml"]))
+        || (name.starts_with("database") && name.contains(".yml") && is_in("config"))
+        || (name == "_journal.json" && is_in("meta"))
+        || (name == "config.toml" && is_in("supabase"))
+        || SETTINGS.contains(&name)
+        || (ends(&[".py"]) && path.to_string_lossy().contains("settings"))
+}
+
 pub(super) fn evidence(folder: &Path) -> Vec<Evidence> {
     let names = names_in(folder);
     let mut folder = Folder {

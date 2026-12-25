@@ -344,8 +344,8 @@ pub(crate) fn format_path(
                 let reads_the_same = matches!(script_mode, ScriptCacheMode::MetadataDisabled)
                     || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none());
                 if let Some((cache, relative_path, _)) = caching.filter(|_| reads_the_same)
-                    && let Ok(key) =
-                        FileCacheKey::from_path(path, script_mode, &project.settings, cache)
+                    && let Some(key) =
+                        FileCacheKey::of_text(path, &text, script_mode, &project.settings, cache)
                 {
                     cache.set_written(relative_path.to_path_buf(), &key, &text);
                 }

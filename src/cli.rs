@@ -215,6 +215,10 @@ enum Command {
         args_conflicts_with_subcommands = true
     )]
     Doctor(Box<crate::doctor::DoctorArgs>),
+    #[command(
+        about = "Watch the project and check what changed, and what depends on it, after every save"
+    )]
+    Watch(crate::watch::WatchArgs),
     #[command(about = "Inspect or clear the task cache and the per-file result cache")]
     Cache {
         #[command(subcommand)]
@@ -248,6 +252,8 @@ enum CacheCommand {
 pub(crate) struct CheckArgs {
     #[arg(help = "Files or directories to check, defaults to the project root")]
     paths: Vec<PathBuf>,
+    #[arg(long, hide = true, value_name = "LIST", conflicts_with = "paths")]
+    files_from: Option<PathBuf>,
     #[arg(long, help = "Apply safe fixes in place")]
     fix: bool,
     #[arg(
@@ -308,10 +314,11 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
         Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
         Some(Command::Lint { args }) => {
+            let args = crate::watch::expand(args)?;
             crate::slash::relay("lint", &args)?.map_or_else(|| lint_files(args), Ok)
         }
         Some(Command::Spell(args)) => diagnose(&args, "spell checking", Gone::Spell, spell::run),
-        Some(Command::Fmt { args }) => format_files(args),
+        Some(Command::Fmt { args }) => format_files(crate::watch::expand(args)?),
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
         Some(Command::Licenses) => print_licenses(),
@@ -362,6 +369,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Tasks) => pipeline::list(),
         Some(Command::Deadcode(args)) => crate::deadcode::run(&args),
         Some(Command::Doctor(args)) => crate::doctor::run(&args),
+        Some(Command::Watch(args)) => crate::watch::run(&args),
         Some(Command::Cache {
             command: CacheCommand::Clean { all },
         }) => cache_clean(all),
@@ -625,6 +633,10 @@ impl Gone {
     }
 }
 
+pub(crate) fn is_formattable(path: &Path) -> bool {
+    Gone::Format.covers(path)
+}
+
 fn is_file_of(top: &Path, file: &Path) -> bool {
     file.symlink_metadata().is_ok_and(|found| found.is_file())
         && !file
@@ -791,10 +803,15 @@ type Engine = fn(&Request<'_>, &(dyn Fn(usize) + Sync)) -> Result<engine::Outcom
 
 fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<ExitCode> {
     refuse_special(&args.paths)?;
+    let listed = args
+        .files_from
+        .as_deref()
+        .map(crate::watch::read)
+        .transpose()?;
     let scope = scope(
         gone,
         args.config.as_deref(),
-        &args.paths,
+        listed.as_ref().unwrap_or(&args.paths),
         args.staged,
         args.changed.as_deref(),
         args.affected.as_deref(),
@@ -2187,8 +2204,10 @@ fn lint_with(
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
+    let only_shows = ruff.as_ref().is_some_and(|python| python.only_shows);
+    let script = script.filter(|_| !only_shows);
     let is_piped = ruff.as_ref().is_some_and(|python| python.stdin);
-    let (external, incomplete) = if is_piped {
+    let (external, incomplete) = if only_shows || is_piped {
         (0, None)
     } else {
         lint_external(&setup)?

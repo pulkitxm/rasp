@@ -68,6 +68,7 @@ mod style;
 mod survey;
 mod timings;
 mod tools;
+mod watch;
 mod workspaces;
 mod write;
 
@@ -89,13 +90,20 @@ fn main() -> ExitCode {
     }
     footer::start();
     let mut args = std::env::args_os();
-    if args.nth(1).is_some_and(|command| command == "grep") {
+    let command = args.nth(1);
+    if command.as_ref().is_some_and(|command| command == "grep") {
         return cli::grep(args.collect());
+    }
+    #[cfg(feature = "sql")]
+    if command.is_some_and(|command| command == tools::SQL_HELPER) {
+        return tools::serve_sql();
     }
     if cfg!(windows) {
         enter_real_folder();
     }
     let ran = cli::run();
+    #[cfg(feature = "sql")]
+    tools::end_sql_helpers();
     write::name_left_texts();
     match ran {
         Ok(finished) => {

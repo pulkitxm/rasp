@@ -1653,6 +1653,39 @@ fn quiet_flags_hide_the_note() {
 }
 
 #[test]
+fn a_crash_of_one_file_does_not_lose_the_dialects_chosen_for_the_others() {
+    let crash = "[tool.sqlfluff.core]\nlarge_file_skip_byte_limit = 3000000000\n";
+    let mut files = vec![("crash/pyproject.toml", crash), ("crash/a.sql", PLAIN)];
+    let names: Vec<_> = (0..12).map(|number| format!("m{number}.sql")).collect();
+    files.extend(names.iter().map(|name| (name.as_str(), MYSQL)));
+    for args in [&["lint", "."][..], &["fmt", "--check", "."]] {
+        let dir = project(&files);
+        let output = rasp(dir.path(), args);
+        let said = [stdout(&output), stderr(&output)].concat();
+        assert!(said.contains("sqruff crashed"), "{args:?}: {said}");
+        assert!(
+            said.contains("chose mysql for 12 files"),
+            "{args:?}: {said}"
+        );
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {said}");
+    }
+}
+
+#[test]
+fn chosen_lines_are_formatted_in_the_dialect_that_rasp_chose() {
+    let text = "ALTER TABLE `t`  MODIFY COLUMN `a` int NOT NULL;\nSELECT  `b` FROM t;\n";
+    let dir = project(&[("a.sql", text)]);
+    let output = rasp(dir.path(), &["fmt", "--range", "1-1", "a.sql"]);
+    let after = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    assert_eq!(
+        after,
+        "ALTER TABLE `t` MODIFY COLUMN `a` int NOT NULL;\nSELECT  `b` FROM t;\n",
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
 fn an_unread_file_fails_the_run_even_without_a_finding() {
     let dir = project(&[
         ("a.sql", "ALTER TYPE t SET (a = b);\n"),

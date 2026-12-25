@@ -6,6 +6,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Result, anyhow};
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
@@ -54,7 +55,7 @@ const MANIFESTS: &[&str] = &[
     "dbt_project.yml",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Sign {
     Proof,
     Driver,
@@ -62,7 +63,53 @@ pub(super) enum Sign {
     Parser,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub(super) struct Named(pub(super) DialectKind);
+
+impl From<Named> for String {
+    fn from(Named(dialect): Named) -> Self {
+        dialect.as_ref().to_owned()
+    }
+}
+
+impl TryFrom<String> for Named {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        DialectKind::from_str(&name).map_or(Err(name), |dialect| Ok(Self(dialect)))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Sent {
+    dialect: Named,
+    sign: Sign,
+    why: String,
+}
+
+impl From<Choice> for Sent {
+    fn from(choice: Choice) -> Self {
+        Self {
+            dialect: Named(choice.dialect),
+            sign: choice.sign,
+            why: choice.why,
+        }
+    }
+}
+
+impl From<Sent> for Choice {
+    fn from(sent: Sent) -> Self {
+        Self {
+            dialect: sent.dialect.0,
+            sign: sent.sign,
+            why: sent.why,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Sent", into = "Sent")]
 pub(super) struct Choice {
     pub(super) dialect: DialectKind,
     pub(super) sign: Sign,
@@ -103,8 +150,21 @@ type Lazy<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
 
 type SetDialect = Result<Option<DialectKind>, String>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Told {
+    run: u64,
+    configured: Option<Named>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct Learned {
+    chosen: Option<Choice>,
+    tried: Option<Choice>,
+}
+
 #[derive(Default)]
 struct Run {
+    number: u64,
     configured: Option<DialectKind>,
     sqlfluff: HashMap<PathBuf, SetDialect>,
     folders: HashMap<PathBuf, Arc<Folder>>,
@@ -123,10 +183,50 @@ fn known(dialect: Option<&str>) -> Option<DialectKind> {
 }
 
 pub(crate) fn configure(dialect: Option<&str>) {
-    *run() = Run {
+    let mut run = run();
+    *run = Run {
+        number: run.number + 1,
         configured: known(dialect),
         ..Run::default()
     };
+}
+
+pub(super) fn told() -> Told {
+    let run = run();
+    Told {
+        run: run.number,
+        configured: run.configured.map(Named),
+    }
+}
+
+pub(super) fn follow(told: Told) {
+    let mut run = run();
+    if run.number != told.run {
+        *run = Run {
+            number: told.run,
+            configured: told.configured.map(|Named(dialect)| dialect),
+            ..Run::default()
+        };
+    }
+}
+
+pub(super) fn learned(file: &Path) -> Learned {
+    let run = run();
+    Learned {
+        chosen: run.chosen.get(file).cloned(),
+        tried: run.tried.get(file).cloned(),
+    }
+}
+
+pub(super) fn learn(file: &Path, learned: Learned) {
+    forget(file);
+    let mut run = run();
+    if let Some(choice) = learned.chosen {
+        drop(run.chosen.insert(file.to_path_buf(), choice));
+    }
+    if let Some(choice) = learned.tried {
+        drop(run.tried.insert(file.to_path_buf(), choice));
+    }
 }
 
 pub(super) fn configured() -> Option<DialectKind> {
@@ -134,6 +234,14 @@ pub(super) fn configured() -> Option<DialectKind> {
 }
 
 const CONFIGS_OF_SQLFLUFF: [&str; 5] = [".sqruff", ".sqlfluff", "pep8.ini", "tox.ini", "setup.cfg"];
+
+pub(crate) fn may_choose(path: &Path) -> bool {
+    let is_named = path.file_name().is_some_and(|name| {
+        let mut names = MANIFESTS.iter().chain(&CONFIGS_OF_SQLFLUFF);
+        names.any(|known| name == *known)
+    });
+    is_named || project::may_be_read(path)
+}
 
 fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {
     let mut paths = CONFIGS_OF_SQLFLUFF.iter().map(|name| folder.join(name));

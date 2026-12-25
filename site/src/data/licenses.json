@@ -1,5 +1,5 @@
 {
-  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
+  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
   "acknowledgements": [
     {
       "name": "VarCon",
@@ -1740,6 +1740,11 @@
       "url": "https://github.com/notify-rs/notify.git"
     },
     {
+      "name": "notify-debouncer-mini",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/notify-rs/notify.git"
+    },
+    {
       "name": "notify-types",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/notify-rs/notify.git"
@@ -3278,6 +3283,11 @@
       "name": "xattr",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/Stebalien/xattr"
+    },
+    {
+      "name": "xxhash-rust",
+      "license": "BSL-1.0",
+      "url": "https://github.com/DoumanAsh/xxhash-rust"
     },
     {
       "name": "yansi",

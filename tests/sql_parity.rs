@@ -453,6 +453,30 @@ fn a_bracketed_query_after_with_is_read() {
         std::fs::read_to_string(root.join("queries/q.sql")).unwrap(),
         spaced
     );
+    for (before, after) in [
+        (
+            "WITH a AS (SELECT 1 AS x) (SELECT x FROM a)\n",
+            "WITH a AS (SELECT 1 AS x)\n\n(SELECT x FROM a)\n",
+        ),
+        (
+            "WITH a AS (SELECT 1 AS x)\n((SELECT x FROM a))\n",
+            "WITH a AS (SELECT 1 AS x)\n\n((SELECT x FROM a))\n",
+        ),
+        (
+            "WITH a AS (SELECT 1 AS x)\n-- c\n(SELECT x FROM a)\n",
+            "WITH a AS (SELECT 1 AS x)\n\n-- c\n(SELECT x FROM a)\n",
+        ),
+    ] {
+        std::fs::write(root.join("queries/q.sql"), before).unwrap();
+        for _ in 0..2 {
+            let output = rasp(&root, &["fmt", "--no-cache", "queries/q.sql"]);
+            assert!(output.status.success(), "{before}: {output:?}");
+            assert_eq!(
+                std::fs::read_to_string(root.join("queries/q.sql")).unwrap(),
+                after
+            );
+        }
+    }
 }
 
 #[test]

@@ -21,6 +21,7 @@ pub(crate) struct Invocation {
     pub(crate) stdin: bool,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
+    pub(crate) only_shows: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -166,6 +167,7 @@ pub(crate) fn parse(
         stdin: false,
         range: None,
         standalone: false,
+        only_shows: false,
     })
 }
 
@@ -189,6 +191,7 @@ impl Invocation {
             stdin: self.stdin,
             range: self.range.clone(),
             standalone: self.standalone,
+            only_shows: self.only_shows,
         })
     }
 }
