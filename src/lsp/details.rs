@@ -238,7 +238,7 @@ pub(crate) fn script(offset: Option<usize>, length: usize, message: &str) -> Det
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "python"))]
 mod tests {
     use super::Lines;
 
