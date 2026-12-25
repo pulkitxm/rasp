@@ -1,0 +1,13 @@
+[
+{"config": "only_rules:\n  - toggle_bool\n", "examples": [
+{"path": "1.swift", "source": "isHidden.toggle()", "findings": []},
+{"path": "2.swift", "source": "view.clipsToBounds.toggle()", "findings": []},
+{"path": "3.swift", "source": "func foo() { abc.toggle() }", "findings": []},
+{"path": "4.swift", "source": "view.clipsToBounds = !clipsToBounds", "findings": []},
+{"path": "5.swift", "source": "disconnected = !connected", "findings": []},
+{"path": "6.swift", "source": "result = !result.toggle()", "findings": []},
+{"path": "7.swift", "source": "isHidden = !isHidden", "findings": ["1:1 warning: Prefer `someBool.toggle()` over `someBool = !someBool`"], "fixed": "isHidden.toggle()"},
+{"path": "8.swift", "source": "view.clipsToBounds = !view.clipsToBounds", "findings": ["1:1 warning: Prefer `someBool.toggle()` over `someBool = !someBool`"], "fixed": "view.clipsToBounds.toggle()"},
+{"path": "9.swift", "source": "func foo() { abc = !abc }", "findings": ["1:14 warning: Prefer `someBool.toggle()` over `someBool = !someBool`"], "fixed": "func foo() { abc.toggle() }"}
+]}
+]

@@ -1,0 +1,19 @@
+[
+{"config": "only_rules:\n  - unowned_variable_capture\n", "examples": [
+{"path": "1.swift", "source": "foo { [weak self] in _ }", "findings": []},
+{"path": "2.swift", "source": "foo { [weak self] param in _ }", "findings": []},
+{"path": "3.swift", "source": "foo { [weak bar] in _ }", "findings": []},
+{"path": "4.swift", "source": "foo { [weak bar] param in _ }", "findings": []},
+{"path": "6.swift", "source": "foo { bar in _ }", "findings": []},
+{"path": "7.swift", "source": "foo { $0 }", "findings": []},
+{"path": "8.swift", "source": "final class First {}\nfinal class Second {\n    unowned var value: First\n    init(value: First) {\n        self.value = value\n    }\n}", "findings": []},
+{"path": "9.swift", "source": "foo { [unowned self] in _ }", "findings": ["1:8 warning: Prefer capturing references as weak to avoid potential crashes"]},
+{"path": "10.swift", "source": "foo { [unowned bar] in _ }", "findings": ["1:8 warning: Prefer capturing references as weak to avoid potential crashes"]},
+{"path": "11.swift", "source": "foo { [unowned(safe) self] in _ }", "findings": ["1:8 warning: Prefer capturing references as weak to avoid potential crashes"]},
+{"path": "12.swift", "source": "foo { [bar, unowned self] in _ }", "findings": ["1:13 warning: Prefer capturing references as weak to avoid potential crashes"]},
+{"path": "13.swift", "source": "foo { [unowned(unsafe) self] in _ }", "findings": ["1:8 warning: Prefer capturing references as weak to avoid potential crashes"]}
+]},
+{"config": "only_rules:\n  - unowned_variable_capture\nunowned_variable_capture:\n  allow_explicit_unsafe_unowned: true\n", "examples": [
+{"path": "5.swift", "source": "//\n// allow_explicit_unsafe_unowned: true\n//\n\nfoo { [unowned(unsafe) self] in _ }\n", "findings": []}
+]}
+]

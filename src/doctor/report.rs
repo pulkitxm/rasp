@@ -143,26 +143,16 @@ pub(crate) struct Report {
 
 impl Report {
     pub(crate) fn partial_note(&self) -> Option<String> {
-        let named = |status: Status| -> Vec<&str> {
-            self.engines
-                .iter()
-                .filter(|engine| engine.status == status)
-                .map(|engine| engine.name)
-                .collect()
-        };
-        let reasons: Vec<String> = [
-            (Status::Unavailable, "unavailable on this platform"),
-            (Status::Failed, "did not run"),
-        ]
-        .into_iter()
-        .map(|(status, why)| (named(status).join(" and "), why))
-        .filter(|(names, _)| !names.is_empty())
-        .map(|(names, why)| format!("{names} {why}"))
-        .collect();
-        (!reasons.is_empty()).then(|| {
+        let failed: Vec<&str> = self
+            .engines
+            .iter()
+            .filter(|engine| engine.did_not_run())
+            .map(|engine| engine.name)
+            .collect();
+        (!failed.is_empty()).then(|| {
             format!(
-                "partial score: {}, so its files were not checked",
-                reasons.join(" and ")
+                "partial score: {} did not run, so its files were not checked",
+                failed.join(" and ")
             )
         })
     }
@@ -536,7 +526,6 @@ fn footer(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
         .iter()
         .map(|engine| match (engine.status, &engine.reason) {
             (Status::Ran, _) => engine.name.to_owned(),
-            (Status::Unavailable, _) => format!("{} unavailable on this platform", engine.name),
             (Status::Failed, _) => format!("{} failed", engine.name),
             (Status::Skipped, Some(reason)) => format!("{} skipped ({reason})", engine.name),
             (Status::Skipped, None) => format!("{} skipped", engine.name),
@@ -587,7 +576,10 @@ mod tests {
             scope: "full",
             base: None,
             packs: Vec::new(),
-            engines: vec![EngineRun::unavailable("swiftlint")],
+            engines: vec![EngineRun::failed(
+                "swiftlint",
+                &anyhow::anyhow!("the cache folder is full"),
+            )],
             projects: Vec::new(),
             score: 100,
             label: "Great",
@@ -618,27 +610,22 @@ mod tests {
     }
 
     #[test]
-    fn an_unavailable_engine_marks_the_score_partial_in_every_format() {
+    fn a_failed_engine_marks_the_score_partial_in_every_format() {
         let pretty = render(|out, report| pretty(out, report, false));
-        assert!(pretty.contains("partial score: swiftlint unavailable on this platform, so its files were not checked"), "{pretty}");
         assert!(
-            pretty.contains("engines swiftlint unavailable on this platform"),
+            pretty.contains("partial score: swiftlint did not run, so its files were not checked"),
             "{pretty}"
         );
+        assert!(pretty.contains("engines swiftlint failed"), "{pretty}");
         let markdown = render(markdown);
         assert!(
-            markdown.contains("**Partial score: swiftlint unavailable on this platform"),
+            markdown.contains("**Partial score: swiftlint did not run"),
             "{markdown}"
         );
         let json: Value = serde_json::from_str(&render(json)).unwrap();
         assert_eq!(json["partial"], true);
-        assert_eq!(json["engines"][0]["status"], "unavailable");
-        assert!(
-            json["engines"][0]["reason"]
-                .as_str()
-                .unwrap()
-                .starts_with("unavailable on this platform: no swiftlint build for ")
-        );
+        assert_eq!(json["engines"][0]["status"], "failed");
+        assert_eq!(json["engines"][0]["reason"], "the cache folder is full");
         let sarif: Value = serde_json::from_str(&render(sarif)).unwrap();
         assert_eq!(sarif["runs"][0]["properties"]["partial"], true);
     }

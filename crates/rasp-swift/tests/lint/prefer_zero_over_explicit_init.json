@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - prefer_zero_over_explicit_init\n", "examples": [
+{"path": "1.swift", "source": "CGRect(x: 0, y: 0, width: 0, height: 1)", "findings": []},
+{"path": "2.swift", "source": "CGPoint(x: 0, y: -1)", "findings": []},
+{"path": "3.swift", "source": "CGSize(width: 2, height: 4)", "findings": []},
+{"path": "4.swift", "source": "CGVector(dx: -5, dy: 0)", "findings": []},
+{"path": "5.swift", "source": "UIEdgeInsets(top: 0, left: 1, bottom: 0, right: 1)", "findings": []},
+{"path": "6.swift", "source": "CGPoint(x: 0, y: 0)", "findings": ["1:1 warning: Prefer `.zero` over explicit init with zero parameters (e.g. `CGPoint(x: 0, y: 0)`)"], "fixed": "CGPoint.zero"},
+{"path": "7.swift", "source": "CGPoint(x: 0.000000, y: 0)", "findings": ["1:1 warning: Prefer `.zero` over explicit init with zero parameters (e.g. `CGPoint(x: 0, y: 0)`)"], "fixed": "CGPoint.zero"},
+{"path": "8.swift", "source": "CGPoint(x: 0.000000, y: 0.000)", "findings": ["1:1 warning: Prefer `.zero` over explicit init with zero parameters (e.g. `CGPoint(x: 0, y: 0)`)"], "fixed": "CGPoint.zero"},
+{"path": "9.swift", "source": "CGRect(x: 0, y: 0, width: 0, height: 0)", "findings": ["1:1 warning: Prefer `.zero` over explicit init with zero parameters (e.g. `CGPoint(x: 0, y: 0)`)"], "fixed": "CGRect.zero"},
+{"path": "10.swift", "source": "CGSize(width: 0, height: 0)", "findings": ["1:1 warning: Prefer `.zero` over explicit init with zero parameters (e.g. `CGPoint(x: 0, y: 0)`)"], "fixed": "CGSize.zero"},
+{"path": "11.swift", "source": "CGVector(dx: 0, dy: 0)", "findings": ["1:1 warning: Prefer `.zero` over explicit init with zero parameters (e.g. `CGPoint(x: 0, y: 0)`)"], "fixed": "CGVector.zero"},
+{"path": "12.swift", "source": "UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)", "findings": ["1:1 warning: Prefer `.zero` over explicit init with zero parameters (e.g. `CGPoint(x: 0, y: 0)`)"], "fixed": "UIEdgeInsets.zero"}
+]}
+]

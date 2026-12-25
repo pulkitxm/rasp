@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - vertical_whitespace\n", "examples": [
+{"path": "1.swift", "source": "let abc = 0\n", "findings": []},
+{"path": "2.swift", "source": "let abc = 0\n\n", "findings": []},
+{"path": "3.swift", "source": "/* bcs \n\n\n\n*/", "findings": []},
+{"path": "4.swift", "source": "// bca \n\n", "findings": []},
+{"path": "5.swift", "source": "class CCCC {\n  \n}", "findings": []},
+{"path": "6.swift", "source": "// comment\n\nimport Foundation", "findings": []},
+{"path": "7.swift", "source": "\n// comment\n\nimport Foundation", "findings": []},
+{"path": "8.swift", "source": "let aaaa = 0\n\n\n", "findings": ["3:1 warning: Limit vertical whitespace to a single empty line; currently 2"], "fixed": "let aaaa = 0\n\n"},
+{"path": "9.swift", "source": "struct AAAA {}\n\n\n\n", "findings": ["3:1 warning: Limit vertical whitespace to a single empty line; currently 3"], "fixed": "struct AAAA {}\n\n"},
+{"path": "10.swift", "source": "class BBBB {}\n\n\n", "findings": ["3:1 warning: Limit vertical whitespace to a single empty line; currently 2"], "fixed": "class BBBB {}\n\n"},
+{"path": "11.swift", "source": "class CCCC {\n  \n  \n}", "findings": ["3:3 warning: Limit vertical whitespace to a single empty line; currently 2"], "fixed": "class CCCC {\n  \n}"},
+{"path": "12.swift", "source": "\n\nimport Foundation", "findings": ["3:1 warning: Limit vertical whitespace to a single empty line; currently 2"]}
+]}
+]

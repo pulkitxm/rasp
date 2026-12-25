@@ -1,0 +1,25 @@
+[
+{"config": "only_rules:\n  - vertical_whitespace_closing_braces\n", "examples": [
+{"path": "1.swift", "source": "[\n1,\n2,\n3\n]", "findings": []},
+{"path": "2.swift", "source": "do {\n  print(\"x is 5\")\n}", "findings": []},
+{"path": "3.swift", "source": "do {\n  print(\"x is 5\")\n}", "findings": []},
+{"path": "4.swift", "source": "do {\n  print(\"x is 5\")\n}", "findings": []},
+{"path": "5.swift", "source": "foo(\n    x: 5,\n    y:6\n)", "findings": []},
+{"path": "6.swift", "source": "func foo() {\n  run(5) { x in\n    print(x)\n  }\n}", "findings": []},
+{"path": "9.swift", "source": "[1, 2].map { $0 }.filter { true }", "findings": []},
+{"path": "10.swift", "source": "[1, 2].map { $0 }.filter { num in true }", "findings": []},
+{"path": "11.swift", "source": "/*\n    class X {\n\n        let x = 5\n\n    }\n*/", "findings": []},
+{"path": "12.swift", "source": "[\n1,\n2,\n3\n\n]", "findings": ["5:1 warning: Don't include vertical whitespace (empty line) before closing braces"], "fixed": "[\n1,\n2,\n3\n]"},
+{"path": "13.swift", "source": "do {\n  print(\"x is 5\")\n\n\n}", "findings": ["3:1 warning: Don't include vertical whitespace (empty line) before closing braces"], "fixed": "do {\n  print(\"x is 5\")\n}"},
+{"path": "14.swift", "source": "do {\n  print(\"x is 5\")\n\n  \n}", "findings": ["3:1 warning: Don't include vertical whitespace (empty line) before closing braces"], "fixed": "do {\n  print(\"x is 5\")\n}"},
+{"path": "15.swift", "source": "do {\n  print(\"x is 5\")\n\n}", "findings": ["3:1 warning: Don't include vertical whitespace (empty line) before closing braces"], "fixed": "do {\n  print(\"x is 5\")\n}"},
+{"path": "16.swift", "source": "foo(\n    x: 5,\n    y:6\n\n)", "findings": ["4:1 warning: Don't include vertical whitespace (empty line) before closing braces"], "fixed": "foo(\n    x: 5,\n    y:6\n)"},
+{"path": "17.swift", "source": "func foo() {\n  run(5) { x in\n    print(x)\n  }\n\n}", "findings": ["5:1 warning: Don't include vertical whitespace (empty line) before closing braces"], "fixed": "func foo() {\n  run(5) { x in\n    print(x)\n  }\n}"}
+]},
+{"config": "only_rules:\n  - vertical_whitespace_closing_braces\nvertical_whitespace_closing_braces:\n  only_enforce_before_trivial_lines: true\n", "examples": [
+{"path": "7.swift", "source": "//\n// only_enforce_before_trivial_lines: true\n//\n\nprint([\n  1\n])\n", "findings": []},
+{"path": "8.swift", "source": "//\n// only_enforce_before_trivial_lines: true\n//\n\nprint([foo {\n  var sum = 0\n  for i in 1...5 { sum += i }\n  return sum\n\n}, foo {\n  var mul = 1\n  for i in 1...5 { mul *= i }\n  return mul\n}])\n", "findings": []},
+{"path": "18.swift", "source": "//\n// only_enforce_before_trivial_lines: true\n//\n\nprint([\n  1\n\n])\n", "findings": ["7:1 warning: Don't include vertical whitespace (empty line) before closing braces"], "fixed": "//\n// only_enforce_before_trivial_lines: true\n//\n\nprint([\n  1\n])\n"},
+{"path": "19.swift", "source": "//\n// only_enforce_before_trivial_lines: true\n//\n\nprint([foo {\n  var sum = 0\n  for i in 1...5 { sum += i }\n  return sum\n\n}, foo {\n  var mul = 1\n  for i in 1...5 { mul *= i }\n  return mul\n\n}])\n", "findings": ["14:1 warning: Don't include vertical whitespace (empty line) before closing braces"], "fixed": "//\n// only_enforce_before_trivial_lines: true\n//\n\nprint([foo {\n  var sum = 0\n  for i in 1...5 { sum += i }\n  return sum\n\n}, foo {\n  var mul = 1\n  for i in 1...5 { mul *= i }\n  return mul\n}])\n"}
+]}
+]

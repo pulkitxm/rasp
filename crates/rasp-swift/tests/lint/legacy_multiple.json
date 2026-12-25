@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - legacy_multiple\n", "examples": [
+{"path": "1.swift", "source": "cell.contentView.backgroundColor = indexPath.row.isMultiple(of: 2) ? .gray : .white", "findings": []},
+{"path": "2.swift", "source": "guard count.isMultiple(of: 2) else { throw DecodingError.dataCorrupted(...) }", "findings": []},
+{"path": "3.swift", "source": "sanityCheck(bytes > 0 && bytes.isMultiple(of: 4), \"capacity must be multiple of 4 bytes\")", "findings": []},
+{"path": "4.swift", "source": "guard let i = reversedNumbers.firstIndex(where: { $0.isMultiple(of: 2) }) else { return }", "findings": []},
+{"path": "5.swift", "source": "let constant = 56\nlet isMultiple = value.isMultiple(of: constant)", "findings": []},
+{"path": "6.swift", "source": "let constant = 56\nlet secret = value % constant == 5", "findings": []},
+{"path": "7.swift", "source": "let secretValue = (value % 3) + 2", "findings": []},
+{"path": "8.swift", "source": "cell.contentView.backgroundColor = indexPath.row % 2 == 0 ? .gray : .white", "findings": ["1:50 warning: Prefer using the `isMultiple(of:)` function instead of using the remainder operator (`%`)"]},
+{"path": "9.swift", "source": "cell.contentView.backgroundColor = 0 == indexPath.row % 2 ? .gray : .white", "findings": ["1:55 warning: Prefer using the `isMultiple(of:)` function instead of using the remainder operator (`%`)"]},
+{"path": "10.swift", "source": "cell.contentView.backgroundColor = indexPath.row % 2 != 0 ? .gray : .white", "findings": ["1:50 warning: Prefer using the `isMultiple(of:)` function instead of using the remainder operator (`%`)"]},
+{"path": "11.swift", "source": "guard count % 2 == 0 else { throw DecodingError.dataCorrupted(...) }", "findings": ["1:13 warning: Prefer using the `isMultiple(of:)` function instead of using the remainder operator (`%`)"]},
+{"path": "12.swift", "source": "sanityCheck(bytes > 0 && bytes % 4 == 0, \"capacity must be multiple of 4 bytes\")", "findings": ["1:32 warning: Prefer using the `isMultiple(of:)` function instead of using the remainder operator (`%`)"]},
+{"path": "13.swift", "source": "guard let i = reversedNumbers.firstIndex(where: { $0 % 2 == 0 }) else { return }", "findings": ["1:54 warning: Prefer using the `isMultiple(of:)` function instead of using the remainder operator (`%`)"]},
+{"path": "14.swift", "source": "let constant = 56\nlet isMultiple = value % constant == 0", "findings": ["2:24 warning: Prefer using the `isMultiple(of:)` function instead of using the remainder operator (`%`)"]}
+]}
+]
