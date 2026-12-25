@@ -179,7 +179,116 @@ fn rules_that_need_every_name_do_not_judge_a_template() {
     let (good, output) = linted("ansi", "all", text);
     assert!(good, "{output}");
     for rule in ["ST03", "AL05", "ST10", "RF02", "AL02"] {
-        assert!(!output.contains(rule), "{output}");
+        assert!(!output.contains(&["sqruff/", rule].concat()), "{output}");
+    }
+}
+
+#[test]
+fn rules_that_read_one_column_judge_the_columns_without_a_template_value() {
+    let rest = ", {b} AS e\nFROM t\nWHERE f = '{d}' AND g = {h}\n";
+    for (rule, place, column) in [
+        ("AL02", "1:17 ", "count(a) c"),
+        ("AL09", "1:8 ", "a AS a"),
+        ("ST08", "1:16 ", "DISTINCT(a)"),
+    ] {
+        let text = [
+            "SELECT ",
+            column,
+            if rule == "ST08" { "\nFROM {t}\n" } else { rest },
+        ]
+        .concat();
+        let (good, output) = linted("bigquery", rule, &text);
+        assert!(!good && output.contains(place), "{text}{output}");
+        assert!(output.contains(&["sqruff/", rule].concat()), "{output}");
+        assert_eq!(fixed("bigquery", rule, &text), text);
+    }
+    for text in [
+        "SELECT '{b}' AS c, f({d}) AS e, 1 + {f} AS g, a d\n",
+        "SELECT {b} AS c, a d FROM t\n",
+        "SELECT b {{ c }}, a d FROM t\n",
+        "WITH q AS (SELECT a FROM t WHERE {b}) SELECT a d\n",
+        "SELECT a {{ from_t }};\nSELECT a d\n",
+    ] {
+        let (good, output) = linted("ansi", "AL02", text);
+        assert!(!good && output.contains("sqruff/AL02"), "{text}{output}");
+    }
+    for text in [
+        "SELECT\n    a,\n    b,\nFROM {t}\n",
+        "WITH q AS (SELECT {a} AS b, 1 AS c,) SELECT b FROM q\n",
+    ] {
+        let (good, output) = linted("bigquery", "CV03", text);
+        assert!(!good && output.contains("sqruff/CV03"), "{text}{output}");
+    }
+}
+
+#[test]
+fn a_column_with_a_template_value_is_not_judged_by_what_stands_in_its_place() {
+    for (rule, text) in [
+        ("AL02", "SELECT a {{ sign }} b FROM t\n"),
+        ("AL02", "SELECT a, {{ b }} c FROM t\n"),
+        ("AL02", "SELECT a, {% if b %} c {% endif %} d FROM t\n"),
+        ("AL02", "SELECT {b} c, d AS e FROM t\n"),
+        ("AL09", "SELECT {{ a }} AS {{ a }}, b AS c FROM t\n"),
+        ("AL02", "SELECT a, b {{ from_t }}, other o\n"),
+        ("AL09", "SELECT a, b {{ from_t }}, other AS other\n"),
+        (
+            "AL09",
+            "SELECT {{ a }} {from}, f(b) AS c, d AS d WHERE c = 1;\nSELECT a FROM t\n",
+        ),
+        (
+            "AL02",
+            "SELECT a {{ from_t }}, (SELECT b FROM t) AS c, other o\n",
+        ),
+        (
+            "AL02",
+            "SELECT a {{ from_t }}, other o UNION SELECT b FROM t\n",
+        ),
+        (
+            "AL02",
+            "SELECT a, b {{ from_t }}, other o WHERE EXTRACT(YEAR FROM o.d) = 2020\n",
+        ),
+        (
+            "AL09",
+            "SELECT a, b {{ from_t }}, other AS other WHERE a IS DISTINCT FROM b\n",
+        ),
+        (
+            "AL02",
+            "SELECT a, (SELECT max(b) {{ from_t }}, other o) AS c FROM t\n",
+        ),
+        (
+            "AL02",
+            "WITH q AS (SELECT a, b {{ from_t }}, other o) SELECT a FROM q\n",
+        ),
+        ("AL02", "SELECT * {{ from_t }}, other o\n"),
+        ("AL02", "SELECT a, ? {{ from_t }}, other o\n"),
+        ("AL02", "SELECT a,\n{{ from_t }}, other o\n"),
+        ("AL02", "SELECT {{ a_from_t }}, other o\n"),
+        ("AL02", "SELECT a {{ from_t }}, other o\nDELETE FROM t\n"),
+        (
+            "AL02",
+            "SELECT a {{ from_t }}, other o\nUPDATE t SET a = 1 FROM u\n",
+        ),
+        ("AL02", "SELECT {{ a }} {{ from_t }}, other o\n"),
+        ("AL02", "SELECT f(a, {{ b }}) {{ from_t }}, other o\n"),
+        ("CV03", "SELECT a, {{ b }} FROM t\n"),
+        ("CV03", "SELECT a, {% if b %} b {% endif %} FROM t\n"),
+        ("ST08", "SELECT DISTINCT({{ columns }}) FROM t\n"),
+        ("ST08", "SELECT DISTINCT(coalesce(a, {{ b }})) FROM t\n"),
+        ("ST08", "SELECT DISTINCT (coalesce(a, b)) {{ op }} FROM t\n"),
+        (
+            "ST08",
+            "SELECT DISTINCT (a, (SELECT b FROM t)) {{ op }} FROM t\n",
+        ),
+    ] {
+        let (good, output) = linted("ansi", rule, text);
+        assert!(
+            !output.contains(&["sqruff/", rule].concat()),
+            "{text}{output}"
+        );
+        assert!(
+            output.contains("sqruff/unread") || !good && output.contains("could not be parsed"),
+            "{text}{output}"
+        );
     }
 }
 
