@@ -1509,6 +1509,15 @@ fn tell_unlintable(setup: &Setup) -> Result<()> {
                 && matches!(python_script(path), Ok(false))
         })
         .collect();
+    let (unlintable, unreadable): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) =
+        unlintable.into_iter().partition(|path| {
+            path.to_str().is_some()
+                || tools::linter(Path::new(path.to_string_lossy().as_ref())).is_none()
+        });
+    for path in &unreadable {
+        let error = std::io::Error::other("its name is not valid UTF-8");
+        crate::skipped::unread(path, &error);
+    }
     for path in &unlintable {
         crate::skipped::asked(path, crate::skipped::NO_LINTER);
     }
@@ -1612,6 +1621,7 @@ fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
+    let mut only_names = false;
     for arg in rest {
         if std::mem::take(&mut skip_value) {
             continue;
@@ -1620,10 +1630,11 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
             targets.push(cwd.join(arg));
             continue;
         };
-        if text == "--" {
+        if text == "--" && !only_names {
+            only_names = true;
             continue;
         }
-        if text.starts_with('-') {
+        if text.starts_with('-') && !only_names {
             skip_value = !text.contains('=')
                 && (FORMAT_FLAGS.contains(&text)
                     || python::flag_takes_value(text)

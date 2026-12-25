@@ -78,5 +78,20 @@ fn a_fix_of_a_name_that_is_not_utf_8_leaves_the_rest_of_the_project_alone() {
             .output()
             .unwrap();
         assert_eq!(library(dir.path()), LIBRARY, "{output:?}");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
     }
+}
+
+#[test]
+fn a_name_after_two_dashes_that_starts_with_a_dash_is_the_only_one_fixed() {
+    let query = "SELECT a  from t\n";
+    let dir = package();
+    for name in ["-y.sql", "other.sql"] {
+        std::fs::write(dir.path().join(name), query).unwrap();
+    }
+    let output = lint(dir.path(), &["--fix", "--", "-y.sql"]);
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+    assert_ne!(read("-y.sql"), query, "{output:?}");
+    assert_eq!(read("other.sql"), query, "{output:?}");
+    assert_eq!(library(dir.path()), LIBRARY, "{output:?}");
 }
