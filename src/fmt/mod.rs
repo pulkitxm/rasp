@@ -1127,6 +1127,13 @@ pub(crate) fn run(
             .map(|(_, outcome)| outcome)
             .chain(batched_outcomes),
     );
+    let named: HashSet<String> = named
+        .iter()
+        .map(|path| engine::relative(request.root, path))
+        .collect();
+    for file in &mut report.skipped {
+        file.said |= crate::skipped::is_left_out_by_project(file) && !named.contains(&file.path);
+    }
     report.close(request.root, mode.saves);
     report.duration = started.elapsed();
     Ok(report)

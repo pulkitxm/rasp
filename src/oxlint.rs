@@ -47,19 +47,21 @@ pub(crate) fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
         .map_err(Rejected)
 }
 
+fn paths_in(args: &[&str]) -> Option<Vec<PathBuf>> {
+    lint_command()
+        .run_inner(bpaf::Args::from(args))
+        .map(|command| command.paths)
+        .ok()
+}
+
 pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
-    let parses = |args: &[&str]| {
-        lint_command()
-            .run_inner(bpaf::Args::from(args))
-            .map(|command| command.paths)
-    };
-    if parses(&[flag]).is_ok() {
+    if paths_in(&[flag]).is_some() {
         return Some(false);
     }
     let probe = "rasp-flag-probe";
-    parses(&[flag, probe]).map_or_else(
-        |_| {
-            let takes = |value: &&str| parses(&[flag, value]).is_ok();
+    paths_in(&[flag, probe]).map_or_else(
+        || {
+            let takes = |value: &&str| paths_in(&[flag, value]).is_some();
             ["1", "warn", "json", "timings"]
                 .iter()
                 .any(takes)
@@ -67,6 +69,10 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
         },
         |paths| Some(!paths.iter().any(|path| path == Path::new(probe))),
     )
+}
+
+pub(crate) fn is_name(text: &str) -> bool {
+    paths_in(&[text]).is_some_and(|paths| paths.iter().any(|path| path == Path::new(text)))
 }
 
 impl Invocation {

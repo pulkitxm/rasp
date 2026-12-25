@@ -210,14 +210,20 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
                 let corrected = corrected(file, relative, text, config).transpose();
                 return Ok(corrected.map_or(Read::Skipped, Read::Done));
             }
-            let at_root = Path::new(CONFIG_FILE_NAME).to_owned();
-            let config = Path::new(relative)
-                .ancestors()
-                .skip(1)
-                .map(|folder| folder.join(CONFIG_FILE_NAME))
-                .find(|config| root.join(config).is_file());
+            let file = Path::new(relative);
+            let contradicts = |folder: &&Path| {
+                let below = folder.join(file.file_name().unwrap_or_default());
+                project
+                    .folder(&below)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|folder| folder.configuration.replaces_contradiction())
+            };
+            let folders = file.ancestors().skip(1).take_while(contradicts);
+            let source = folders.last().unwrap_or_else(|| Path::new(""));
+            let config = root.join(source).join(CONFIG_FILE_NAME);
             Ok(failed_file(
-                crate::engine::relative(root, &root.join(config.unwrap_or(at_root))),
+                crate::engine::relative(root, &config),
                 CONTRADICTION.to_owned(),
             ))
         })

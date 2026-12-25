@@ -1309,6 +1309,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         None => (None, raw),
     };
+    refuse_names_like_options(&raw)?;
     let setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
@@ -1387,7 +1388,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         script = None;
     }
     let found = setup.languages(&lint_targets(&setup));
-    if !found.python && !found.scripts && has_other_files(&setup)? {
+    if !found.python && !found.scripts && !external_files(&setup)?.is_empty() {
         return finish_lint(setup, None, None, to_file);
     }
     if ruff_parsed && let Some(scripts) = &script {
@@ -1485,35 +1486,50 @@ fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 }
 
 fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
-    let mut targets = Vec::new();
+    let (names, _) = names_and_options(rest);
+    if names.is_empty() {
+        return vec![cwd.to_path_buf()];
+    }
+    names.into_iter().map(|name| cwd.join(name)).collect()
+}
+
+fn names_and_options(rest: &[OsString]) -> (Vec<&OsString>, Vec<&str>) {
+    let mut names = Vec::new();
+    let mut options = Vec::new();
     let mut skip_value = false;
     let mut rest = rest.iter();
     while let Some(arg) = rest.next() {
         if skip_value {
             skip_value = false;
         } else if arg == "--" {
-            targets.extend(rest.by_ref().map(|name| cwd.join(name)));
+            names.extend(rest.by_ref());
         } else if arg.as_encoded_bytes().starts_with(b"-") {
-            skip_value = arg.to_str().is_some_and(|text| {
-                !text.contains('=')
-                    && (FORMAT_FLAGS.contains(&text)
-                        || python::flag_takes_value(text)
-                            .or_else(|| oxlint::flag_takes_value(text))
-                            .unwrap_or(false))
-            });
+            let Some(text) = arg.to_str() else { continue };
+            options.push(text);
+            skip_value = !text.contains('=')
+                && (FORMAT_FLAGS.contains(&text)
+                    || python::flag_takes_value(text)
+                        .or_else(|| oxlint::flag_takes_value(text))
+                        .unwrap_or(false));
         } else {
-            targets.push(cwd.join(arg));
+            names.push(arg);
         }
     }
-    if targets.is_empty() {
-        targets.push(cwd.to_path_buf());
-    }
-    targets
+    (names, options)
 }
 
-fn has_other_files(setup: &Setup) -> Result<bool> {
-    let files = external_files(setup)?;
-    Ok(!files.is_empty() || !crate::skipped::reported(&setup.root).is_empty())
+fn refuse_names_like_options(rest: &[OsString]) -> Result<()> {
+    let (_, options) = names_and_options(rest);
+    let is_name = |option: &&str| {
+        oxlint::is_name(option)
+            && (python::flag_takes_value(option).is_none() || Path::new(option).exists())
+    };
+    if let Some(name) = options.into_iter().find(is_name) {
+        bail!(
+            "cannot read {name}: write ./{name} to name a file, or give each one-letter option on its own"
+        );
+    }
+    Ok(())
 }
 
 fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
@@ -1659,10 +1675,8 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         let linted = tools::linter(&path).is_some();
         let is_python = python && python::is_python(&path);
         let lintable = linted || is_python || (scripts && oxlint::is_lintable(&path));
-        if !lintable && tools::has_unusable_name(&path) && path.is_file() {
-            crate::skipped::report(&path, &"its name is not UTF-8");
-        }
-        if !lintable || !path.is_file() {
+        let has_unusable_name = !lintable && tools::has_unusable_name(&path);
+        if !(lintable || has_unusable_name) || !path.is_file() {
             continue;
         }
         let real = if linted || resolve {
@@ -1674,6 +1688,10 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             .as_ref()
             .is_some_and(|selected| !selected.contains(&real))
         {
+            continue;
+        }
+        if has_unusable_name {
+            crate::skipped::report(&path, &"its name is not UTF-8");
             continue;
         }
         let renamed =
@@ -2728,10 +2746,34 @@ fn parse_offset(flag: &str, value: &str) -> Result<usize> {
         .with_context(|| format!("{flag} takes a byte offset, not `{value}`"))
 }
 
+fn one_by_one(raw: Vec<OsString>) -> Vec<OsString> {
+    let mut is_name = false;
+    raw.into_iter()
+        .flat_map(|arg| {
+            is_name |= arg == "--";
+            let cluster = arg.to_str().and_then(|text| text.strip_prefix('-'));
+            let cluster = cluster.filter(|flags| {
+                flags.len() > 1
+                    && flags.contains(['l', 'u'])
+                    && flags.chars().all(|flag| "lunqsv".contains(flag))
+            });
+            cluster.filter(|_| !is_name).map_or_else(
+                || vec![arg.clone()],
+                |flags| {
+                    flags
+                        .chars()
+                        .map(|flag| format!("-{flag}").into())
+                        .collect()
+                },
+            )
+        })
+        .collect()
+}
+
 fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
     let mut flags = WebFlags::default();
     let mut rest = Vec::with_capacity(raw.len());
-    let mut args = raw.into_iter();
+    let mut args = one_by_one(raw).into_iter();
     while let Some(arg) = args.next() {
         let Some(text) = arg.to_str().map(str::to_owned) else {
             rest.push(arg);
@@ -3510,7 +3552,6 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
             .skipped
             .iter()
             .filter(|file| !file.said && !fmt::is_partly_formatted(file))
-            .filter(|file| !crate::skipped::is_left_out_by_project(file))
         {
             let kind = file
                 .reason

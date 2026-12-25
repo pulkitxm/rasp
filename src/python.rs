@@ -320,28 +320,31 @@ static CHECK_COMMAND: std::sync::LazyLock<clap::Command> =
 
 pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
     let check = CHECK_COMMAND.find_subcommand("check")?;
-    let short = flag
-        .strip_prefix('-')
-        .filter(|rest| !rest.starts_with('-'))
-        .and_then(|rest| {
-            let mut chars = rest.chars();
-            chars.next().filter(|_| chars.next().is_none())
+    let takes_value = |is_flag: &dyn Fn(&clap::Arg) -> bool| {
+        check
+            .get_arguments()
+            .chain(CHECK_COMMAND.get_arguments())
+            .find(|arg| is_flag(arg))
+            .map(|arg| arg.get_action().takes_values() && !arg.is_require_equals_set())
+    };
+    if let Some(long) = flag.strip_prefix("--") {
+        return takes_value(&|arg| {
+            arg.get_long() == Some(long)
+                || arg
+                    .get_all_aliases()
+                    .is_some_and(|aliases| aliases.contains(&long))
         });
-    let long = flag.strip_prefix("--");
-    check
-        .get_arguments()
-        .chain(CHECK_COMMAND.get_arguments())
-        .find(|arg| match (long, short) {
-            (Some(long), _) => {
-                arg.get_long() == Some(long)
-                    || arg
-                        .get_all_aliases()
-                        .is_some_and(|aliases| aliases.contains(&long))
-            }
-            (None, Some(short)) => arg.get_short() == Some(short),
-            (None, None) => false,
-        })
-        .map(|arg| arg.get_action().takes_values())
+    }
+    let mut flags = flag.strip_prefix('-')?.chars();
+    let mut found = None;
+    while let Some(flag) = flags.next() {
+        let is_open = takes_value(&|arg| arg.get_short() == Some(flag))?;
+        if is_open {
+            return Some(flags.as_str().is_empty());
+        }
+        found = Some(false);
+    }
+    found
 }
 
 fn command(mode: Mode) -> clap::Command {

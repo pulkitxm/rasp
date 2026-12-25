@@ -63,6 +63,9 @@ Choices made where the task left room.
   their own exit code when nobody reads their output to the end. On main most of
   them stopped there with `0`, also after an error. `i18n translate` still stops,
   so that it asks for no more translations, and so do the other commands.
+- `rasp lint` refuses a name such as `-b.swift` and asks for `./-b.swift`. It read
+  the name as an option and linted, or fixed, the whole project.
+- `rasp fmt -ql` lists files as `-l -q` does. It wrote them.
 - `rasp lint --fix` with only names that lead nowhere fixes nothing. On main a
   missing `.js` file, a broken link, a name that is not UTF-8 or a name after `--`
   that starts with a dash made it fix the whole project.
@@ -74,6 +77,14 @@ Choices made where the task left room.
 
 Not done, and the same on main:
 
+- `--` directly after `rasp lint` or `rasp fmt` is lost, so `rasp fmt -- -b.js`
+  is refused. `./-b.js` works, and so does `--` after another option or name.
+- `rasp lint --fix --diff` and `--fix --no-fix` write fixes to files that ruff does
+  not read, and `--exclude` of `rasp lint` applies to Python only.
+- `rasp lint` with only a named file that no linter reads, such as `x.txt`, prints
+  nothing and passes, also with `--strict`.
+- A file whose name is not UTF-8 counts as skipped also when the config of its
+  linter leaves it out, so `--strict` fails for it.
 - `rasp lint` counts a Swift file that is not UTF-8 text as skipped and passes.
 - A Swift file with an `#if compiler` branch for a newer compiler is checked
   without some rules. rasp names the file and the rules, and `--strict` passes.

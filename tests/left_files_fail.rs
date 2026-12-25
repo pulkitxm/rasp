@@ -979,7 +979,13 @@ fn files_that_the_config_of_a_tool_leaves_out_are_counted() {
         let printed = said(&output);
         assert_eq!(output.status.code(), Some(0), "{printed}");
         assert!(printed.contains("1 file skipped"), "{printed}");
-        assert!(!printed.contains("warning"), "{printed}");
+        assert!(
+            printed.contains("left out") || printed.contains("is listed"),
+            "{printed}"
+        );
+        let output = run(dir.path(), &["fmt", "--check", "--strict"], b"");
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        assert!(output.stderr.is_empty(), "{}", said(&output));
         let text = std::fs::read(dir.path().join(name)).unwrap();
         let output = run(dir.path(), &["fmt", "--stdin-filepath", name], &text);
         assert_eq!(output.stdout, text);
@@ -1057,4 +1063,66 @@ fn a_run_that_adds_comments_ends_the_same_without_a_reader() {
         let text = std::fs::read_to_string(dir.path().join("a.py")).unwrap();
         assert!(text.contains("noqa"), "{text}");
     }
+}
+
+#[test]
+fn a_name_that_looks_like_an_option_is_refused() {
+    let text = "let a = 1  \n";
+    for name in ["-b.swift", "-nope.swift", "-qA", "-1.swift"] {
+        let dir = project(&[("a.swift", text.as_bytes()), (name, text.as_bytes())]);
+        for more in [&[][..], &["a.swift"]] {
+            let arguments = [&["lint", "--fix", name], more].concat();
+            expect(dir.path(), &arguments, 2, &format!("write ./{name}"));
+            let left = std::fs::read_to_string(dir.path().join("a.swift")).unwrap();
+            assert_eq!(left, text, "{name}");
+        }
+    }
+}
+
+#[test]
+fn an_option_that_takes_no_word_does_not_hide_a_name() {
+    let text = "let a = 1  \n";
+    let files = [("a.swift", text.as_bytes()), ("b.swift", text.as_bytes())];
+    for option in ["--add-noqa", "--add-ignore", "-qe"] {
+        let dir = project(&files);
+        drop(run(dir.path(), &["lint", "--fix", option, "a.swift"], b""));
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(read("a.swift"), "let a = 1\n", "{option}");
+        assert_eq!(read("b.swift"), text, "{option}");
+    }
+}
+
+#[test]
+fn a_list_of_files_writes_nothing_when_the_flags_are_written_together() {
+    for flags in ["-l", "-ql", "-lq", "-nl", "-lu"] {
+        let dir = project(&[("a.js", b"let a  = 1\n")]);
+        expect(dir.path(), &["fmt", flags, "a.js"], 1, "a.js");
+        let left = std::fs::read(dir.path().join("a.js")).unwrap();
+        assert_eq!(left, b"let a  = 1\n", "{flags}");
+    }
+}
+
+#[test]
+fn a_config_that_contradicts_itself_is_the_one_that_is_named() {
+    let text = b"let a = 1  \n";
+    let broken = b"only_rules: [todo]\ndisabled_rules: [colon]\n";
+    let sound = b"disabled_rules: [colon]\n";
+    let dir = project(&[
+        ("n/b.swift", text),
+        ("o/b.swift", text),
+        (".swiftlint.yml", broken),
+        ("n/.swiftlint.yml", sound),
+        ("o/.swiftlint.yml", sound),
+    ]);
+    let output = run(dir.path(), &["lint", "--fix"], b"");
+    let printed = said(&output);
+    assert_eq!(output.status.code(), Some(2), "{printed}");
+    for folder in ["n", "o"] {
+        let wrong = format!("could not lint {folder}/");
+        assert!(!printed.contains(&wrong), "{printed}");
+    }
+    assert!(
+        printed.contains("could not lint .swiftlint.yml"),
+        "{printed}"
+    );
 }
