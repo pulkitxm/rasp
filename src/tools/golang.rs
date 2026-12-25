@@ -690,6 +690,7 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                 tool: Linter::Govet.tool(),
                 path: partial::shown(root, &dir),
                 reason: "its Go files cannot be read as one package".to_owned(),
+                stopped: false,
             })
             .chain(failed)
             .collect();
@@ -758,6 +759,7 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         move |(module, error): (PathBuf, anyhow::Error)| FileFailure {
             tool,
             path: crate::engine::relative(root, &module.join("go.mod")),
+            stopped: false,
             reason: format!("{error:#}"),
         }
     };

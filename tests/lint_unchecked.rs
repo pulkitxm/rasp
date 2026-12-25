@@ -1975,6 +1975,7 @@ fn a_config_whose_rubocop_never_ends_leaves_the_others_checked() {
         assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
         told(&report, "rubocop could not lint p/.rubocop.yml: ");
         told(&report, "timed out");
+        assert_eq!(report.code, Some(2), "{}", report.stderr);
     }
 }
 

@@ -1087,6 +1087,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         tool: Linter::Clippy.tool(),
         path: crate::engine::relative(root, manifest),
         reason,
+        stopped: false,
     };
     let mut linted = Linted::default();
     let Located {
