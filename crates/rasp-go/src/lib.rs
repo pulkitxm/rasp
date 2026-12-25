@@ -78,7 +78,10 @@ fn settle_on_deep_stack(source: &str, options: Options) -> Result<String, ParseF
     thread::scope(|scope| {
         thread::Builder::new()
             .stack_size(DEEP_STACK)
-            .spawn_scoped(scope, || settle(source, options, DEEPEST_NESTING))
+            .spawn_scoped(
+                scope,
+                rasp_crash::carried(|| settle(source, options, DEEPEST_NESTING)),
+            )
             .ok()
             .and_then(|worker| worker.join().ok())
             .unwrap_or_else(|| Err(FormatError::TooDeep.into()))

@@ -369,6 +369,12 @@ pub(crate) fn finish<T: Serialize>(name: &str, result: &T) {
     }
 }
 
+pub(crate) fn say_once(line: &str) {
+    if first_time("said", Path::new(line)) {
+        say(line);
+    }
+}
+
 pub(crate) fn first_time(what: &'static str, path: &Path) -> bool {
     let first = rasp_crash::kept(what, path).is_none();
     if first {
@@ -378,8 +384,13 @@ pub(crate) fn first_time(what: &'static str, path: &Path) -> bool {
 }
 
 fn line(crash: &Crash) -> String {
+    let what = if crash.path.is_dir() {
+        "folder"
+    } else {
+        "file"
+    };
     format!(
-        "{} crashed on {}, so it left that file out: {}",
+        "{} crashed on {}, so it left that {what} out: {}",
         crash.engine,
         shown(&crash.path),
         crash.reason

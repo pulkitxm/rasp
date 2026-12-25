@@ -1982,7 +1982,7 @@ fn lint_python(
         match python::lint(run, &setup.root) {
             Ok(linted) => all.add(linted),
             Err(error) => {
-                writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+                crash::say_once(&format!("rasp: {error:#}"));
                 let failed = vec![engine::ToolFailure::new("ruff", &error)];
                 all.add(python::Linted {
                     code: 2,
@@ -2017,7 +2017,7 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
         }
         Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
     };
-    writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+    crash::say_once(&format!("rasp: {error:#}"));
     let mut failure = engine::ToolFailure::new("oxlint", &error);
     if is_partial {
         failure.problem = engine::Problem::RulesLeftOut;
@@ -2524,7 +2524,10 @@ fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
             .into_iter()
             .enumerate()
             .try_fold(0, |worst, (place, run)| {
-                let code = crash::once(&format!("ruff {place}"), || python::run(run))?;
+                let (code, undone) = crash::once(&format!("ruff {place}"), || {
+                    Ok((python::run(run)?, crate::skipped::undone()))
+                })?;
+                crate::skipped::note(undone);
                 Ok(worst.max(code))
             });
     };
@@ -3274,7 +3277,7 @@ fn ruff_report(
         Err(error) => {
             codes.push(2);
             if level >= LogLevel::Error {
-                writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+                crash::say_once(&format!("error: {error:#}"));
             }
             summarized.then_some(Ruff {
                 captured: None,

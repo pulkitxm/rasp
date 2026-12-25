@@ -158,13 +158,14 @@ fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
 pub fn vet(sources: &[Source<'_>]) -> Vec<Finding> {
     let mut findings = Vec::new();
     thread::scope(|scope| {
-        let worker = thread::Builder::new()
-            .stack_size(DEEP_STACK)
-            .spawn_scoped(scope, || {
+        let worker = thread::Builder::new().stack_size(DEEP_STACK).spawn_scoped(
+            scope,
+            rasp_crash::carried(|| {
                 let mut findings = Vec::new();
                 check_directory(sources, &mut findings);
                 findings
-            });
+            }),
+        );
         if let Ok(Ok(found)) = worker.map(thread::ScopedJoinHandle::join) {
             findings = found;
         }

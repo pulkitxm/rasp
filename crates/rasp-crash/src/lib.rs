@@ -214,15 +214,28 @@ pub fn wait_if_stopped() {
     }
 }
 
-fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
+fn enter(engine: &'static str, path: &Path, optional: bool) -> Working {
     wait_if_stopped();
     _ = WORK.try_with(|work| {
         if let Ok(mut work) = work.try_borrow_mut() {
             work.start(engine, path, optional);
         }
     });
-    rehearse(engine, path);
     Working(())
+}
+
+fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
+    let working = enter(engine, path, optional);
+    rehearse(engine, path);
+    working
+}
+
+pub fn carried<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let current = current();
+    move || {
+        let _working = current.map(|work| enter(work.engine, &work.path, work.optional));
+        work()
+    }
 }
 
 #[cfg_attr(
@@ -500,6 +513,18 @@ mod tests {
         assert_eq!(current().unwrap().engine, "fmt");
         drop(outer);
         assert_eq!(current(), None);
+    }
+
+    #[test]
+    fn a_helper_thread_carries_the_work_of_its_thread() {
+        let on_a_helper = || {
+            let helper = carried(current);
+            std::thread::scope(|scope| scope.spawn(helper).join().unwrap())
+        };
+        assert_eq!(on_a_helper(), None);
+        let _working = working("tflint", Path::new("modules/a")).unwrap();
+        assert_eq!(on_a_helper(), current());
+        assert!(current().is_some_and(|work| work.optional));
     }
 
     #[cfg(unix)]

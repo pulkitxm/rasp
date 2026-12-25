@@ -1203,16 +1203,56 @@ fn a_signal_that_rasp_heeds_ends_a_run_that_is_not_crashing() {
     for signal in [Signal::SIGHUP, Signal::SIGINT, Signal::SIGTERM] {
         let mut child = project
             .command(&["lint", "--watch", "."])
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let mut said = child.stderr.take().unwrap();
+        let mut said = child.stdout.take().unwrap();
         said.read_exact(&mut [0]).unwrap();
         send(&child, signal);
         let status = child.wait().unwrap();
         assert_eq!(status.signal(), Some(signal as i32), "{status}");
     }
+}
+
+#[test]
+fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
+    let variable = "variable \"x\" {}\n";
+    let message = "syntax = \"proto3\";\npackage a.b;\nmessage x {}\n";
+    let broken = "package a\n\nfunc f() {\n";
+    for (engine, bad, good, text_of_both) in [
+        ("tflint", "bad/main.tf", "good/main.tf", variable),
+        ("buf lint", "bad/a.proto", "good/b.proto", message),
+        ("go vet", "bad/a.go", "good/a.go", broken),
+    ] {
+        let project = Project::new(&[
+            ("bad/buf.yaml", "version: v1\n"),
+            ("good/buf.yaml", "version: v1\n"),
+            (bad, text_of_both),
+            (good, text_of_both),
+        ]);
+        let output = project.rasp(
+            &["lint", "--output-format", "json", "."],
+            &format!("{engine}=bad"),
+        );
+        assert_left_out(&output, engine, "bad");
+        let report = json(&output);
+        let found = findings(&report);
+        let is_found = |file| found.iter().any(|(path, _)| path == file);
+        assert!(is_found(good), "{engine}: {found:?}");
+        assert!(engine == "go vet" || !is_found(bad), "{engine}: {found:?}");
+        assert_eq!(report["summary"]["complete"], false, "{report}");
+        assert_eq!(report["filesChecked"], 1, "{engine}: {report}");
+    }
+}
+
+#[test]
+fn a_crash_inside_clang_format_leaves_the_other_files_formatted() {
+    let project = Project::new(&[("bad.c", "int  a;\n"), ("good.c", "int  a;\n")]);
+    let output = project.rasp(&["fmt", "."], "inside clang-format=bad.c");
+    assert_left_out(&output, "clang-format", "bad.c");
+    assert_eq!(project.read("bad.c"), "int  a;\n");
+    assert_eq!(project.read("good.c"), "int a;\n");
 }
 
 #[cfg(unix)]
@@ -1298,7 +1338,8 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
                 &tools,
                 "cargo",
                 "case $1 in\n\
-                 locate-project) echo \"$PWD/Cargo.toml\" ;;\n\
+                 metadata) printf '{\"packages\":[],\"workspace_root\":\"%s\",\
+                 \"target_directory\":\"%s/target\"}' \"$PWD\" \"$PWD\" ;;\n\
                  clippy)\n\
                  if test -s \"$TOOL_LOG\"; then wait=0; else wait=8; fi\n\
                  echo $$ >> \"$TOOL_LOG\"; echo > Cargo.lock\n\
