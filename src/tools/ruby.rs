@@ -1112,7 +1112,7 @@ fn first_of(files: &BTreeSet<String>) -> String {
 }
 
 #[derive(Default)]
-struct Spans<'a> {
+struct Failed<'a> {
     spans: Vec<&'a str>,
     files: usize,
     hit_a_limit: bool,
@@ -1126,7 +1126,7 @@ struct Left {
 
 fn left_out(groups: &mut [Group]) -> BTreeMap<String, Left> {
     let mut runs: BTreeMap<Option<String>, usize> = BTreeMap::new();
-    let mut failed: BTreeMap<(Option<String>, String), Spans<'_>> = BTreeMap::new();
+    let mut failed: BTreeMap<(Option<String>, String), Failed<'_>> = BTreeMap::new();
     let mut missing: BTreeMap<Why, (BTreeSet<Option<String>>, usize)> = BTreeMap::new();
     for group in groups {
         *runs.entry(group.config.clone()).or_default() += 1;
@@ -1149,7 +1149,7 @@ fn left_out(groups: &mut [Group]) -> BTreeMap<String, Left> {
         told.configs.extend(configs);
     }
     for ((config, reason), told) in failed {
-        let Spans {
+        let Failed {
             spans,
             files,
             hit_a_limit,
