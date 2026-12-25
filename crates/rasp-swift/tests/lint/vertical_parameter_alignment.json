@@ -1,0 +1,23 @@
+[
+{"config": "only_rules:\n  - vertical_parameter_alignment\n", "examples": [
+{"path": "1.swift", "source": "func validateFunction(_ file: SwiftLintFile, kind: SwiftDeclarationKind,\n                      dictionary: SourceKittenDictionary) { }", "findings": []},
+{"path": "2.swift", "source": "func validateFunction(_ file: SwiftLintFile, kind: SwiftDeclarationKind,\n                      dictionary: SourceKittenDictionary) -> [StyleViolation]", "findings": []},
+{"path": "3.swift", "source": "func foo(bar: Int)", "findings": []},
+{"path": "4.swift", "source": "func foo(bar: Int) -> String", "findings": []},
+{"path": "5.swift", "source": "func validateFunction(_ file: SwiftLintFile, kind: SwiftDeclarationKind,\n                      dictionary: SourceKittenDictionary)\n                      -> [StyleViolation]", "findings": []},
+{"path": "6.swift", "source": "func validateFunction(\n   _ file: SwiftLintFile, kind: SwiftDeclarationKind,\n   dictionary: SourceKittenDictionary) -> [StyleViolation]", "findings": []},
+{"path": "7.swift", "source": "func validateFunction(\n   _ file: SwiftLintFile, kind: SwiftDeclarationKind,\n   dictionary: SourceKittenDictionary\n) -> [StyleViolation]", "findings": []},
+{"path": "8.swift", "source": "func regex(_ pattern: String,\n           options: NSRegularExpression.Options = [.anchorsMatchLines,\n                                                   .dotMatchesLineSeparators]) -> NSRegularExpression", "findings": []},
+{"path": "9.swift", "source": "func foo(a: Void,\n         b: [String: String] =\n         [:]) {\n}", "findings": []},
+{"path": "10.swift", "source": "func foo(data: (size: CGSize,\n                identifier: String)) {}", "findings": []},
+{"path": "11.swift", "source": "func foo(data: Data,\n         @ViewBuilder content: @escaping (Data.Element.IdentifiedValue) -> Content) {}", "findings": []},
+{"path": "12.swift", "source": "class A {\n    init(bar: Int)\n}", "findings": []},
+{"path": "13.swift", "source": "class A {\n    init(foo: Int,\n         bar: String)\n}", "findings": []},
+{"path": "14.swift", "source": "func résuméBuilder(_ name: String,\n                   title: String,\n                   summary: String) -> String {\n    return name\n}", "findings": []},
+{"path": "15.swift", "source": "func validateFunction(_ file: SwiftLintFile, kind: SwiftDeclarationKind,\n                  dictionary: SourceKittenDictionary) { }", "findings": ["2:19 warning: Function parameters should be aligned vertically if they're in multiple lines in a declaration"]},
+{"path": "16.swift", "source": "func validateFunction(_ file: SwiftLintFile, kind: SwiftDeclarationKind,\n                       dictionary: SourceKittenDictionary) { }", "findings": ["2:24 warning: Function parameters should be aligned vertically if they're in multiple lines in a declaration"]},
+{"path": "17.swift", "source": "func validateFunction(_ file: SwiftLintFile,\n                  kind: SwiftDeclarationKind,\n                  dictionary: SourceKittenDictionary) { }", "findings": ["2:19 warning: Function parameters should be aligned vertically if they're in multiple lines in a declaration", "3:19 warning: Function parameters should be aligned vertically if they're in multiple lines in a declaration"]},
+{"path": "18.swift", "source": "func foo(data: Data,\n            @ViewBuilder content: @escaping (Data.Element.IdentifiedValue) -> Content) {}", "findings": ["2:13 warning: Function parameters should be aligned vertically if they're in multiple lines in a declaration"]},
+{"path": "19.swift", "source": "class A {\n    init(data: Data,\n                @ViewBuilder content: @escaping (Data.Element.IdentifiedValue) -> Content) {}\n}", "findings": ["3:17 warning: Function parameters should be aligned vertically if they're in multiple lines in a declaration"]}
+]}
+]

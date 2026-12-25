@@ -1,56 +1,14 @@
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
-use serde::Deserialize;
+use anyhow::Result;
+use rasp_ci::docker::{Analysis, Config, Environment, Locations, analyse};
 
 use super::lint_cache::Linted;
-use super::managed::{Archive, Asset, Tool};
-use super::{Crashed, Found, run_tool};
+use super::shell_scripts::{Embedded, Shellcheck};
+use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 use crate::lang::Lang;
-
-pub(crate) static HADOLINT: Tool = Tool {
-    name: "hadolint",
-    version: "2.16.1",
-    env: "RASP_HADOLINT",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-x86_64",
-            sha256: "a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-arm64",
-            sha256: "1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-macos-x86_64",
-            sha256: "a92fe0bfefe1d4aa5082c54ad051f1e9c8b5b21f0a9cfa475867ee1cd5882672",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-macos-arm64",
-            sha256: "9c04539bd0eb6306b07bb42431013ddc2099f3d3e2363449df11709008d61712",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-windows-x86_64.exe",
-            sha256: "5a6143afe4def7cab2d0f7deb1038171ee16095c2a020df648fdb75d541301da",
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
-};
 
 pub(crate) fn is_dockerfile(name: &str) -> bool {
     Lang::detect(name) == Lang::Dockerfile
@@ -77,77 +35,110 @@ pub(crate) fn is_image(path: &Path, text: &str) -> bool {
             })
 }
 
-#[derive(Debug, Deserialize)]
-struct Finding {
-    code: String,
-    column: usize,
-    file: String,
-    level: String,
-    line: usize,
-    message: String,
+pub(crate) fn holds_image(path: &Path) -> bool {
+    path.is_file()
+        && std::fs::read(path).map_or_else(
+            |error| error.kind() != ErrorKind::NotFound,
+            |bytes| is_image(path, &String::from_utf8_lossy(&bytes)),
+        )
+}
+
+pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
+    let config_home = if cfg!(windows) {
+        "LOCALAPPDATA"
+    } else {
+        "XDG_CONFIG_HOME"
+    };
+    let locations = Locations {
+        config_home: std::env::var_os(config_home).map(PathBuf::from),
+        home: std::env::home_dir(),
+    };
+    Config::find(root, &locations)
+}
+
+fn config(root: &Path) -> Result<Config> {
+    let config = match config_file(root) {
+        Some(path) => std::fs::read_to_string(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|text| Config::parse(&text))
+            .map_err(|reason| anyhow::anyhow!("hadolint failed: {}: {reason}", path.display()))?,
+        None => Config::default(),
+    };
+    let variable = |name: &str| std::env::var(format!("HADOLINT_{name}")).ok();
+    Ok(config.with_environment(&Environment {
+        ignore: variable("IGNORE"),
+        override_error: variable("OVERRIDE_ERROR"),
+        override_warning: variable("OVERRIDE_WARNING"),
+        override_info: variable("OVERRIDE_INFO"),
+        override_style: variable("OVERRIDE_STYLE"),
+        trusted_registries: variable("TRUSTED_REGISTRIES"),
+        require_labels: variable("REQUIRE_LABELS"),
+        strict_labels: variable("STRICT_LABELS"),
+        disable_ignore_pragma: variable("DISABLE_IGNORE_PRAGMA"),
+        no_fail: variable("NOFAIL"),
+        failure_threshold: variable("FAILURE_THRESHOLD"),
+    }))
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    super::lint_batches(HADOLINT.name, root, files, |rels| check(root, rels))
-}
-
-fn report(stdout: &[u8]) -> Result<Vec<Finding>> {
-    let whole = serde_json::from_slice(stdout);
-    let last = || {
-        let start = stdout
-            .trim_ascii_end()
-            .iter()
-            .rposition(|byte| *byte == b'\n')?;
-        serde_json::from_slice(stdout.get(start..)?).ok()
-    };
-    match whole {
-        Ok(findings) => Ok(findings),
-        Err(error) => last().ok_or_else(|| error.into()),
-    }
-}
-
-fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
-    let mut args = ["--format=json", "--no-color", "--"]
-        .map(str::to_owned)
-        .to_vec();
-    args.extend_from_slice(rels);
-    let output = run_tool(
-        &HADOLINT,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(rels.len()),
-    )?;
-    if output.stdout.is_empty() && !output.status.success() {
-        let reason = super::reason(&output);
-        let crashed = String::from_utf8_lossy(&output.stderr).contains("HasCallStack");
-        if crashed || output.status.code().is_none() {
-            let first = reason.lines().next().unwrap_or_default();
-            let message = match first.split_once(": ") {
-                Some(("hadolint" | "hadolint.exe", message)) => message,
-                _ => first,
-            };
-            return Err(Crashed(message.to_owned()).into());
+    let config = config(root)?;
+    let mut failed = Vec::new();
+    let mut checked: Vec<(String, Analysis)> = Vec::new();
+    for file in files {
+        let path = crate::engine::relative(root, file);
+        match std::fs::read(file) {
+            Ok(source) => {
+                checked.push((path, analyse(&String::from_utf8_lossy(&source), &config)));
+            }
+            Err(error) => failed.push(FileFailure {
+                tool: Linter::Hadolint.tool(),
+                path,
+                reason: error.to_string(),
+            }),
         }
-        bail!("hadolint failed: {reason}");
     }
-    let findings = report(&output.stdout).context("hadolint printed no report rasp can read")?;
-    Ok(findings
-        .into_iter()
-        .map(|finding| Found {
-            rule: format!("hadolint/{}", finding.code),
-            severity: match finding.level.as_str() {
-                "error" | "warning" => Severity::Error,
-                _ => Severity::Warn,
+    let shellcheck = Shellcheck {
+        root,
+        follow_sources: false,
+    };
+    let scripts: Vec<Embedded<'_>> = checked
+        .iter()
+        .map(|(path, analysis)| Embedded {
+            path,
+            scripts: analysis.scripts(),
+            lines: analysis.script_lines().collect(),
+        })
+        .collect();
+    let results = shellcheck.check_files(&scripts);
+    failed.extend(results.failed);
+    let mut found = Vec::new();
+    for ((path, analysis), issues) in checked.into_iter().zip(results.issues) {
+        let checked = analysis.finish(&issues);
+        failed.extend(checked.unchecked.iter().map(|unchecked| FileFailure {
+            tool: Linter::Hadolint.tool(),
+            path: path.clone(),
+            reason: unchecked.to_string(),
+        }));
+        found.extend(checked.findings.into_iter().map(|finding| Found {
+            rule: format!("hadolint/{}", finding.rule),
+            severity: match finding.severity {
+                rasp_ci::Severity::Error | rasp_ci::Severity::Warning => Severity::Error,
+                rasp_ci::Severity::Info | rasp_ci::Severity::Style => Severity::Warn,
             },
-            path: finding.file,
+            path: path.clone(),
             line: finding.line,
             column: finding.column,
             end_line: finding.line,
-            end_column: finding.column,
+            end_column: finding.end_column,
             message: finding.message,
             has_fix: false,
             fixes: Vec::new(),
-        })
-        .collect())
+        }));
+    }
+    Ok(Linted {
+        found,
+        failed,
+        unchecked: results.unchecked,
+        ..Linted::default()
+    })
 }
