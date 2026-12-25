@@ -1688,7 +1688,7 @@ fn lint_names_a_file_that_only_looks_held_by_a_checked_crate() {
 }
 
 #[test]
-fn lint_fix_says_why_it_could_not_save_a_file() {
+fn lint_fix_says_why_it_could_not_save_a_file_and_fixes_the_others() {
     if cargo().is_none() {
         return;
     }
@@ -1722,9 +1722,13 @@ fn lint_fix_says_why_it_could_not_save_a_file() {
         said.contains("locked.rs") && !said.contains("changed while"),
         "{said}"
     );
-    for rel in ["src/first.rs", "src/locked.rs"] {
-        assert_eq!(std::fs::read_to_string(root.join(rel)).unwrap(), UNTIDY);
-    }
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("src/locked.rs"), UNTIDY, "{said}");
+    assert_eq!(
+        read("src/first.rs"),
+        "pub fn owned(name: &str) -> String {\n    name.to_owned()\n}\n",
+        "{said}"
+    );
 }
 
 #[test]
