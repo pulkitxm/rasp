@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::cli::real_toplevel;
-use crate::config::Config;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Outcome, Request};
 use crate::selection;
@@ -30,14 +29,14 @@ pub(crate) fn changed_files(root: &Path) -> Result<HashSet<PathBuf>> {
 
 pub(crate) fn check(
     root: &Path,
-    config: &Config,
     paths: Vec<PathBuf>,
     only: Option<HashSet<PathBuf>>,
     fix: bool,
 ) -> Result<Outcome> {
+    let tree = crate::config::Tree::new(root, None)?;
     let request = Request {
         root,
-        config,
+        tree: &tree,
         paths,
         only,
         fix,
