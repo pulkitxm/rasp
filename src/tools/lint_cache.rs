@@ -137,6 +137,7 @@ pub(crate) struct Linted {
     pub(crate) absent: Vec<super::missing::Absent>,
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
+    pub(crate) refused: Vec<crate::fmt::discover::ConfigError>,
     pub(crate) uncacheable: BTreeSet<String>,
     pub(crate) unchecked: Option<anyhow::Error>,
 }

@@ -44,6 +44,19 @@ struct Shown {
     code: Option<i32>,
 }
 
+impl Shown {
+    fn of(command: &mut Command) -> Self {
+        let output = command.output().unwrap();
+        let text = [&output.stdout, &output.stderr]
+            .map(|part| String::from_utf8_lossy(part))
+            .concat();
+        Self {
+            text,
+            code: output.status.code(),
+        }
+    }
+}
+
 impl Project {
     fn new(files: &[Files<'_>]) -> Option<Self> {
         let rubocop = official()?;
@@ -65,25 +78,33 @@ impl Project {
     }
 
     fn rasp_with(&self, args: &[&str], variables: &[(&str, &str)]) -> Shown {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        let mut command = self.command(args);
+        Shown::of(
+            command
+                .env("RASP_RUBOCOP", &self.rubocop)
+                .envs(variables.iter().copied()),
+        )
+    }
+
+    fn rasp_with_rubocop_on_path(&self, args: &[&str]) -> Shown {
+        let mut paths = vec![self.rubocop.parent().unwrap().to_path_buf()];
+        paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+        let paths = std::env::join_paths(paths).unwrap();
+        let mut command = self.command(args);
+        Shown::of(command.env("PATH", paths).env_remove("RASP_RUBOCOP"))
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
             .args(args)
             .current_dir(&self.root)
-            .env("RASP_RUBOCOP", &self.rubocop)
             .env("RASP_NO_CACHE", "1")
             .env("NO_COLOR", "1")
             .env("RAYON_NUM_THREADS", "1")
             .env_remove("BUNDLE_GEMFILE")
-            .env_remove("GITHUB_ACTIONS")
-            .envs(variables.iter().copied())
-            .output()
-            .unwrap();
-        let text = [&output.stdout, &output.stderr]
-            .map(|part| String::from_utf8_lossy(part))
-            .concat();
-        Shown {
-            text,
-            code: output.status.code(),
-        }
+            .env_remove("GITHUB_ACTIONS");
+        command
     }
 
     fn piped(&self, args: &[&str], text: &str) -> Shown {
@@ -244,13 +265,13 @@ fn an_option_that_asks_for_corrections_never_makes_lint_write() {
 
 #[test]
 fn an_option_that_changes_what_rubocop_does_leaves_fmt_and_fix_as_they_are() {
-    for option in [
-        "-A",
-        "--diff",
-        "-L",
-        "--disable-uncorrectable",
-        "--display-only-correctable",
-        "--display-only-safe-correctable",
+    for (option, runs) in [
+        ("-A", false),
+        ("--diff", true),
+        ("-L", false),
+        ("--disable-uncorrectable", false),
+        ("--display-only-correctable", false),
+        ("--display-only-safe-correctable", false),
     ] {
         for command in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
             let Some(project) = Project::new(&[&[
@@ -261,6 +282,13 @@ fn an_option_that_changes_what_rubocop_does_leaves_fmt_and_fix_as_they_are() {
                 return;
             };
             let shown = project.rasp(command);
+            let (code, text) = if runs { (0, NEAT) } else { (2, UGLY) };
+            assert_eq!(shown.code, Some(code), "{option} {command:?}{}", shown.text);
+            let is_named = shown.text.contains("rasp does not run with");
+            assert_eq!(is_named, !runs, "{option}");
+            assert_eq!(project.read("a.rb"), text, "{option} {command:?}");
+            write(&project.root.join("a.rb"), UGLY);
+            let shown = project.rasp_with_rubocop_on_path(command);
             assert_eq!(shown.code, Some(0), "{option} {command:?}{}", shown.text);
             assert_eq!(project.read("a.rb"), NEAT, "{option} {command:?}");
         }
@@ -269,13 +297,10 @@ fn an_option_that_changes_what_rubocop_does_leaves_fmt_and_fix_as_they_are() {
 
 #[test]
 fn a_named_cop_that_is_not_about_layout_never_runs_in_fmt() {
-    for (option, wanted) in [
-        ("--only Style/StringLiterals", "p \"a\"\n"),
-        (
-            "--only Style/StringLiterals,Layout/ExtraSpacing",
-            "p \"a\"\n",
-        ),
-        ("--only Layout/EmptyLines", "p  \"a\"\n"),
+    for option in [
+        "--only Style/StringLiterals",
+        "--only Style/StringLiterals,Layout/ExtraSpacing",
+        "--only Layout/EmptyLines",
     ] {
         let Some(project) = Project::new(&[&[
             (".rubocop.yml", QUIET),
@@ -284,9 +309,123 @@ fn a_named_cop_that_is_not_about_layout_never_runs_in_fmt() {
         ]]) else {
             return;
         };
-        let shown = project.rasp(&["fmt", "."]);
-        assert_eq!(shown.code, Some(0), "{option}{}", shown.text);
-        assert_eq!(project.read("a.rb"), wanted, "{option}");
+        for shown in [
+            project.rasp(&["fmt", "."]),
+            project.rasp_with_rubocop_on_path(&["fmt", "."]),
+        ] {
+            assert_eq!(shown.code, Some(2), "{option}{}", shown.text);
+            assert!(shown.text.contains("--only"), "{option}{}", shown.text);
+            assert_eq!(project.read("a.rb"), "p  \"a\"\n", "{option}");
+        }
+    }
+}
+
+const ACCEPTS: (&str, &str) = ("rasp.toml", "[ruby]\nallow_unfollowed_settings = true\n");
+
+#[test]
+fn a_run_that_dies_keeps_its_findings_and_the_built_in_cops_read_the_rest() {
+    let config = format!("require: ./die.rb\n{QUIET}");
+    let die = "module RuboCop
+  module Cop
+    module My
+      class Die < Base
+        MSG = 'found'
+        def on_send(node)
+          raise Interrupt if node.method?(:die)
+
+          add_offense(node) if node.method?(:found)
+        end
+      end
+    end
+  end
+end
+RuboCop::Runner.prepend(Module.new do
+  def inspect_files(files)
+    @options[:parallel] = false
+    super
+  end
+end)
+";
+    let files = [
+        (".rubocop.yml", &*config),
+        ("die.rb", die),
+        ("a.rb", "found(1)\n"),
+        ("b.rb", "die(1)  \n"),
+        ("c.rb", "puts 1  \n"),
+    ];
+    for more in [&[][..], &[ACCEPTS]] {
+        let Some(project) = Project::new(&[&files, more]) else {
+            return;
+        };
+        let shown = project.rasp_with_rubocop_on_path(&["lint", "."]);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
+        for told in [
+            "RuboCop stopped after 1 of 4 files",
+            "rubocop/My/Die",
+            "Layout/TrailingWhitespace",
+            "b.rb",
+            "c.rb",
+        ] {
+            assert!(shown.text.contains(told), "{told}: {}", shown.text);
+        }
+    }
+}
+
+#[test]
+fn fmt_names_every_file_that_does_not_parse_beside_a_missing_plugin() {
+    let config = format!("plugins: rubocop-graphql\n{QUIET}");
+    let Some(project) = Project::new(&[&[
+        (".rubocop.yml", &config),
+        ("a.rb", UGLY),
+        ("bad.rb", "def a(\n"),
+        ("worse.rb", "x = = 1\n"),
+    ]]) else {
+        return;
+    };
+    let shown = project.rasp_with_rubocop_on_path(&["fmt", "."]);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
+    for told in ["failed bad.rb", "failed worse.rb", "cannot parse it"] {
+        assert!(shown.text.contains(told), "{told}: {}", shown.text);
+    }
+    assert_eq!(project.read("a.rb"), NEAT);
+}
+
+#[test]
+fn an_accepted_gap_leaves_no_finding_that_fix_cannot_reach() {
+    let config = format!("plugins: rubocop-graphql\n{QUIET}");
+    let text = "# frozen_string_literal: true\n\n# rubocop:disable Style/AndOr\nputs  1\n# rubocop:enable Style/AndOr\n";
+    let Some(project) = Project::new(&[&[(".rubocop.yml", &config), ("a.rb", text), ACCEPTS]])
+    else {
+        return;
+    };
+    let shown = project.rasp_with_rubocop_on_path(&["lint", "--fix", "."]);
+    assert_eq!(shown.code, Some(0), "{}", shown.text);
+    assert!(!project.read("a.rb").contains("rubocop:"));
+    assert!(project.read("a.rb").contains("puts 1\n"));
+}
+
+#[test]
+fn the_built_in_cops_take_over_only_when_the_gap_is_accepted() {
+    let config = format!("plugins: rubocop-graphql\n{QUIET}");
+    let Some(project) = with(&config) else {
+        return;
+    };
+    let layout = "rubocop/Layout/SpaceAroundOperators";
+    let shown = project.rasp_with_rubocop_on_path(&["lint", "."]);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
+    for told in [
+        "rubocop-graphql did not load, so ",
+        "gem install rubocop-graphql",
+        layout,
+    ] {
+        assert!(shown.text.contains(told), "{told}: {}", shown.text);
+    }
+    write(&project.root.join(ACCEPTS.0), ACCEPTS.1);
+    let shown = project.rasp_with_rubocop_on_path(&["lint", "."]);
+    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert!(!shown.text.contains("did not load"), "{}", shown.text);
+    for told in ["allow_unfollowed_settings accepts that", layout] {
+        assert!(shown.text.contains(told), "{told}: {}", shown.text);
     }
 }
 
@@ -403,8 +542,8 @@ fn a_config_that_rubocop_refuses_for_another_reason_is_not_bypassed_by_fmt() {
 #[test]
 fn a_shared_config_of_a_missing_plugin_is_not_taken_for_its_cops() {
     for keys in [
-        "inherit_gem:\n  rubocop-performance: config/style.yml\n",
-        "plugins: rubocop-performance\ninherit_gem:\n  rubocop-performance: config/style.yml\n",
+        "inherit_gem:\n  rubocop-rake: config/style.yml\n",
+        "plugins: rubocop-rake\ninherit_gem:\n  rubocop-rake: config/style.yml\n",
     ] {
         let Some(project) = with(&format!("{keys}{QUIET}")) else {
             return;
@@ -996,7 +1135,7 @@ fn a_local_plugin_with_the_name_of_a_gem_can_change_the_layout() {
         ("rubocop-rake", "./lib/mine"),
         ("rubocop-rails", "./lib/mine"),
         ("rubocop-rake", "lib/mine"),
-        ("rubocop-performance", "~/acme/plugin"),
+        ("rubocop-graphql", "~/acme/plugin"),
     ] {
         let config = format!("plugins:\n  - {name}:\n      require_path: {path}\n{QUIET}");
         for mine in [None, Some("require 'acme_core'\n")] {
@@ -1118,7 +1257,7 @@ fn a_missing_style_is_told_when_the_config_turns_every_cop_off() {
         let shown = project.rasp(args);
         assert_eq!(shown.code, Some(2), "{}", shown.text);
         assert!(
-            shown.text.contains("acme-style did not load"),
+            shown.text.contains("Unable to find gem acme-style"),
             "{}",
             shown.text
         );

@@ -120,10 +120,15 @@ fn a_ruby_file_that_rubocop_excludes_does_not_count_as_checked() {
     let Some(rubocop) = official() else {
         return;
     };
-    let env = [("RASP_RUBOCOP", &*rubocop)];
+    let chosen = [("RASP_RUBOCOP", &*rubocop)];
     let clean = "# frozen_string_literal: true\n\nputs 1\n";
     let own = "AllCops:\n  Exclude:\n    - gen/**/*\n";
-    for (config, path) in [("", "tmp/a.rb"), (own, "gen/é [1].rb")] {
+    for (config, path, env) in [
+        ("", "tmp/a.rb", &chosen[..]),
+        (own, "gen/é [1].rb", &chosen),
+        ("", "tmp/a.rb", &[]),
+        (own, "gen/é [1].rb", &[]),
+    ] {
         let project = Project::new(&[
             (".rubocop.yml", config),
             (path, "def a(\r\n"),
@@ -132,7 +137,7 @@ fn a_ruby_file_that_rubocop_excludes_does_not_count_as_checked() {
         let folder = path.split('/').next().unwrap();
         for asked in [path, folder, ".", "."] {
             let args = ["--output-format", "json", asked];
-            let output = Project::command(&project.root(), &args, &env);
+            let output = Project::command(&project.root(), &args, env);
             let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
             assert_eq!(
                 report["skipped"],
@@ -146,21 +151,30 @@ fn a_ruby_file_that_rubocop_excludes_does_not_count_as_checked() {
             );
             assert_eq!(output.status.code(), Some(0), "{report}");
         }
-        let output = Project::command(&project.root(), &[folder], &env);
+        let output = Project::command(&project.root(), &[folder], env);
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(text.contains("no file was checked"), "{text}");
     }
 }
 
+const STOP: &str = "RuboCop::Runner.prepend(Module.new do
+  def inspect_files(files)
+    @options.merge!(fail_fast: true, parallel: false)
+    super
+  end
+end)
+";
+
 #[test]
 fn files_that_rubocop_never_got_to_are_told() {
     for config in [QUIET, "AllCops:\n  SuggestExtensions: false\n"] {
-        let configs = [(".rubocop", "--fail-fast\n"), (".rubocop.yml", config)];
+        let config = format!("require: ./stop.rb\n{config}");
+        let configs = [("stop.rb", STOP), (".rubocop.yml", &*config)];
         let Some(report) = ruby_with(&configs) else {
             return;
         };
         assert!(
-            report.failed[0].contains("RuboCop stopped after 1 of 5 files; 4 files not checked"),
+            report.failed[0].contains("RuboCop stopped after 1 of 6 files; 5 files not checked"),
             "{:?}",
             report.failed
         );
@@ -308,8 +322,8 @@ fn a_missing_plugin_invents_nothing_and_a_misspelled_cop_is_still_told() {
 fn a_local_cop_file_that_needs_a_missing_plugin_leaves_only_the_syntax_check() {
     for (text, told) in [
         (
-            "require 'rubocop-performance'\n",
-            "rubocop-performance and ./lib/cops.rb (cannot load such file -- rubocop-performance)",
+            "require 'rubocop-rspec'\n",
+            "rubocop-rspec and ./lib/cops.rb (cannot load such file -- rubocop-rspec)",
         ),
         ("raise 'boom'\n", "rubocop-graphql and ./lib/cops.rb (boom)"),
     ] {
@@ -458,8 +472,8 @@ fn a_plugin_that_is_not_listed_excludes_nothing() {
 
 #[test]
 fn a_run_that_stops_early_still_names_the_missing_plugin() {
-    let config = format!("plugins: rubocop-graphql\n{QUIET}");
-    let configs = [(".rubocop", "--fail-fast\n"), (".rubocop.yml", &*config)];
+    let config = format!("plugins: rubocop-graphql\nrequire: ./stop.rb\n{QUIET}");
+    let configs = [("stop.rb", STOP), (".rubocop.yml", &*config)];
     let Some(report) = ruby_with(&configs) else {
         return;
     };
@@ -478,9 +492,9 @@ fn a_run_that_stops_early_says_so_when_the_temporary_folder_is_a_link() {
     let link = link.path().join("tmp");
     std::os::unix::fs::symlink(real.path(), &link).unwrap();
     for plugin in ["", "plugins: rubocop-graphql\n"] {
-        let config = format!("{plugin}{QUIET}");
+        let config = format!("{plugin}require: ./stop.rb\n{QUIET}");
         let project = Project::new(&[
-            (".rubocop", "--fail-fast\n"),
+            ("stop.rb", STOP),
             (".rubocop.yml", &config),
             ("a.rb", "puts 1  \n"),
             ("b.rb", "puts 1  \n"),
@@ -532,7 +546,7 @@ fn a_nested_config_that_needs_a_missing_gem_leaves_the_other_folders_checked() {
         ),
         (
             "Style/NoSuchCop:\n  Enabled: true\n",
-            "failed: Error: unrecognized cop or department Style/NoSuchCop found in",
+            "unrecognized cop or department Style/NoSuchCop found in",
         ),
     ] {
         let nested = format!("{config}{QUIET}");
@@ -549,7 +563,7 @@ fn a_nested_config_that_needs_a_missing_gem_leaves_the_other_folders_checked() {
         );
         assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
         assert!(
-            report.failed[0].starts_with(&format!("rubocop could not lint {ENGINE}: {reason}")),
+            report.failed[0].contains(&format!("{ENGINE}: {reason}")),
             "{:?}",
             report.failed
         );

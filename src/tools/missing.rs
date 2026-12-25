@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{Formatter, Linter, dart, golang, kotlin, managed, needed, ruby, rust};
+use super::{Formatter, Linter, dart, golang, kotlin, managed, needed, rust};
 use crate::engine::KeptOn;
 use crate::fmt::LeftAlone;
 use crate::style::plural;
@@ -23,12 +23,6 @@ const DART: Program = Program {
     available: dart::available,
 };
 
-const RUBOCOP: Program = Program {
-    name: "RuboCop",
-    install: "run `gem install rubocop` or set RASP_RUBOCOP",
-    available: ruby::available,
-};
-
 const GO: Program = Program {
     name: "Go",
     install: "install Go or set RASP_GO",
@@ -45,7 +39,6 @@ pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
     let needed = match linter {
         Linter::Ktlint | Linter::Java => &JAVA,
         Linter::Dart => &DART,
-        Linter::Rubocop => &RUBOCOP,
         Linter::Clippy => &CARGO,
         _ => return None,
     };
@@ -95,12 +88,7 @@ pub(crate) enum Unavailable {
 pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
     let name = path.file_name()?.to_string_lossy();
     let name = name.as_ref();
-    let (formatter, program) = if ruby::is_ruby(name) {
-        if is_russian_document(name) {
-            return None;
-        }
-        (Formatter::Rubocop, &RUBOCOP)
-    } else if dart::is_dart(name) {
+    let (formatter, program) = if dart::is_dart(name) {
         (Formatter::Dart, &DART)
     } else if kotlin::is_kotlin(name) {
         (Formatter::Ktlint, &JAVA)
@@ -124,11 +112,6 @@ pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
     })
 }
 
-fn is_russian_document(name: &str) -> bool {
-    name.starts_with(char::is_uppercase)
-        && Path::new(name).extension().is_some_and(|ext| ext == "ru")
-}
-
 pub(super) fn skipped_as(program: &str) -> String {
     format!("not linted without {program}")
 }
@@ -139,7 +122,6 @@ pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {
         "kotlin" | "java" => &JAVA,
         "dart" => &DART,
         "rust" => &CARGO,
-        "ruby" => &RUBOCOP,
         _ => return None,
     };
     (!(needed.available)()).then_some(needed)

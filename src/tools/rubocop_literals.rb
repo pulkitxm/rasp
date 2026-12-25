@@ -454,6 +454,16 @@ module KeepAssertions
   end
 end
 
+module KeepReturnedCalls
+  VALUES = %i[array const dstr dsym false float hash int ivar lvar nil pair str sym true].freeze
+
+  def add_offense(node, **options, &correction)
+    return super if !correction || node.each_descendant.all? { |part| VALUES.include?(part.type) }
+
+    super(node, **options) { |corrector| corrector }
+  end
+end
+
 module KeepCode
   WRONG = %w[
     Lint/LiteralInInterpolation
@@ -600,9 +610,7 @@ module KeepValidSyntax
 
   def kept_data(source)
     kept = data(source)
-    return kept unless @options[:fix_layout]
-
-    SourceOnly.data ||= kept
+    SourceOnly.data ||= kept if @options[:fix_layout]
     kept.gsub("\r\n", "\n")
   end
 
@@ -621,6 +629,7 @@ module KeepValidSyntax
 end
 
 RuboCop::Cop::Base.prepend(KeepCode)
+RuboCop::Cop::Lint::TopLevelReturnWithArgument.prepend(KeepReturnedCalls)
 RuboCop::Cop::Style::NilComparison.prepend(KeepAssertions)
 RuboCop::Cop::Style::NonNilCheck.prepend(KeepAssertions)
 RuboCop::Cop::Style::RedundantRegexpEscape.prepend(KeepEscapedInterpolation)
