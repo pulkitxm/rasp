@@ -983,24 +983,28 @@ impl Run {
         None
     }
 
-    fn errors_without_a_file<'a>(
+    fn hidden_errors<'a>(
         &self,
         workspace: &'a Workspace,
         sources: &[PathBuf],
+        wanted: &BTreeSet<String>,
     ) -> Vec<(&'a Package, String)> {
-        if self.failure.is_none() {
+        if self.failure.is_none() || self.trouble.is_some() {
             return Vec::new();
         }
         let manifests = manifests_of(sources);
-        let in_a_file = |path: &str| !path.is_empty() && !Path::new(path).is_absolute();
+        let asked: BTreeSet<PathBuf> = sources.iter().map(|file| canonical(file)).collect();
         workspace
             .packages
             .iter()
             .filter(|package| manifests.contains(&canonical(&package.manifest_path)))
             .filter_map(|package| {
-                let own = |error: &&CrateError| error.unit.0 == package.id;
-                let mut errors = self.errors.iter().filter(own);
-                let error = errors.find(|error| error.stops && !in_a_file(&error.path))?;
+                let error = self.errors.iter().find(|error| {
+                    error.stops
+                        && error.unit.0 == package.id
+                        && !wanted.contains(&error.path)
+                        && !super::rust_modules::may_hold(&error.unit.1).is_disjoint(&asked)
+                })?;
                 Some((package, error.text.clone()))
             })
             .collect()
@@ -1974,12 +1978,20 @@ impl Lint<'_> {
             .found
             .iter()
             .any(|item| item.severity == Severity::Error && self.wanted.contains(&item.path));
+        let mut hidden = run.hidden_errors(workspace, sources, &self.wanted);
+        hidden.retain(|(package, _)| {
+            affected
+                .iter()
+                .all(|(manifest, _)| *manifest != package.manifest_path)
+        });
         let is_unexplained = affected.is_empty()
+            && hidden.is_empty()
             && !is_told
             && left
                 .iter()
                 .any(|file| ![NO_TARGET, NO_HARNESS, AS_TEXT].contains(&&*file.reason));
         if affected.is_empty()
+            && hidden.is_empty()
             && !is_unexplained
             && run.trouble.is_none()
             && let Some((package, reason)) = run.crashed_in(workspace, sources)
@@ -1987,11 +1999,9 @@ impl Lint<'_> {
             let manifest = self.relative(&package.manifest_path);
             self.fail(manifest, reason);
         }
-        if affected.is_empty() && !is_unexplained && run.trouble.is_none() {
-            for (package, reason) in run.errors_without_a_file(workspace, sources) {
-                let manifest = self.relative(&package.manifest_path);
-                self.fail(manifest, reason);
-            }
+        for (package, reason) in hidden {
+            let manifest = self.relative(&package.manifest_path);
+            self.fail(manifest, reason);
         }
         for (manifest, reason) in affected {
             let manifest = self.relative(&manifest);

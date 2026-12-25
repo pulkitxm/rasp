@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 use anyhow::{Result, anyhow};
 use rayon::prelude::*;
@@ -141,10 +140,10 @@ fn is_disabled(file: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().starts_with(['_', '.']))
 }
 
-fn platform(go: Option<&Path>) -> rasp_go::Platform {
+fn platform(module: Option<&Module<'_>>) -> rasp_go::Platform {
     const NAMES: [&str; 4] = ["GOOS", "GOARCH", "CGO_ENABLED", "GOFLAGS"];
-    let written = go
-        .and_then(|go| Command::new(go).arg("env").args(NAMES).output().ok())
+    let written = module
+        .and_then(|module| module.run(&[&["env"][..], &NAMES].concat()).ok())
         .filter(|output| output.status.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
     rasp_go::Platform::named(|name| match &written {
@@ -211,6 +210,7 @@ fn place(item: &Found) -> (String, usize, usize) {
     (item.path.clone(), item.line, item.column)
 }
 
+const OUTSIDE: &str = "outside a Go module, so checked without types";
 const TEMPLATE: &str = "in the template of a module";
 
 fn is_template(path: &Path) -> bool {
@@ -253,7 +253,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         }
     }
     let go = go_binary();
-    vet_without_types(go.as_deref(), root, &outside, &mut linted);
+    let here = go.as_deref().map(|go| Module::new(go, root, online));
+    vet_without_types(here.as_ref(), root, &outside, &mut linted);
+    linted
+        .skipped
+        .extend(outside.iter().map(|file| skip(root, file, OUTSIDE)));
     let mut without_go = Vec::new();
     for (dir, sources) in modules {
         let manifest = dir.join("go.mod");
@@ -265,12 +269,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                 .skipped
                 .extend(sources.iter().map(|file| skip(root, file, TEMPLATE)));
         } else if let Some(go) = &go {
-            let module = Module {
-                go,
-                dir: &dir,
-                online,
-                outside_workspace: AtomicBool::new(false),
-            };
+            let module = Module::new(go, &dir, online);
             lint_module(&module, root, &sources, manifest, &mut linted);
         } else {
             vet_without_types(None, root, &sources, &mut linted);
@@ -301,11 +300,16 @@ fn skip(root: &Path, file: &Path, reason: &str) -> Skipped {
     Skipped::new(&crate::engine::relative(root, file), reason)
 }
 
-fn vet_without_types(go: Option<&Path>, root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
+fn vet_without_types(
+    module: Option<&Module<'_>>,
+    root: &Path,
+    sources: &[&PathBuf],
+    linted: &mut Linted,
+) {
     if sources.is_empty() {
         return;
     }
-    let platform = platform(go);
+    let platform = platform(module);
     let mut dirs: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
     for file in sources {
         if let Some(dir) = file.parent() {
@@ -378,7 +382,7 @@ fn lint_module(
             linted
                 .unlinted
                 .extend(sources.iter().map(|file| skip(root, file, "").path));
-            vet_without_types(Some(module.go), root, sources, linted);
+            vet_without_types(Some(module), root, sources, linted);
             return;
         }
     };
@@ -400,7 +404,12 @@ fn lint_module(
             .extend(sources.iter().map(|file| skip(root, file, "").path));
         unchecked.extend(sources);
     }
-    let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
+    let with_error: HashSet<String> = vetted
+        .found
+        .iter()
+        .filter(|item| item.rule == COMPILE)
+        .map(|item| item.path.clone())
+        .collect();
     let is_current = is_current(root, sources, built.as_ref());
     linted
         .found
@@ -434,7 +443,7 @@ fn lint_module(
         let folder = file.parent().unwrap_or(module.dir);
         !is_disabled(file) && !is_ignored(module.dir, folder, &ignored)
     });
-    vet_without_types(Some(module.go), root, &unchecked, linted);
+    vet_without_types(Some(module), root, &unchecked, linted);
     let is_loaded = vetted.problems.is_empty()
         && !vetted.missing.contains_key(&Missing::Module)
         && !vetted.missing.contains_key(&Missing::Toolchain);

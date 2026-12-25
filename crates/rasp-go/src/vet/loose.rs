@@ -7,6 +7,7 @@ use crate::ast::{Decl, Expr, Spec};
 use crate::error::FormatError;
 use crate::parser::ParseFailure;
 
+use super::platform::is_never_built;
 use super::{Finding, Parsed, Platform, Source, check_package, parse};
 
 const NAME: &str = "compile";
@@ -73,7 +74,9 @@ pub(super) fn check(platform: &Platform, sources: &[Source<'_>], findings: &mut 
             Ok(parsed) => alone.push(parsed),
             Err(failure) => {
                 is_whole = false;
-                findings.push(refused(source, failure));
+                if !is_never_built(source) {
+                    findings.push(refused(source, failure));
+                }
             }
         }
     }

@@ -25,7 +25,7 @@ Found on the way and not changed:
 ## Files that Go, Rust and Ruby tools do not read
 
 - `main` got its own model for files that a linter did not check while this work was open: a linter that fails exits 2, and a file that no linter reached is in the `skipped` list with a reason and leaves the exit code alone. This branch follows it. A project with one Windows module would otherwise always fail on Linux.
-- A Go file that go leaves out of the build, or whose package go cannot load, gets the checks of go vet that need no types. It stays in the `skipped` list, because the other checks did not run.
+- A Go file outside every module, one that go leaves out of the build, or one whose package go cannot load gets the checks of go vet that need no types. It stays in the `skipped` list, because the other checks did not run. A syntax error in a file with `//go:build ignore` is not reported, because no build reads it and it may be a template.
 - When only the tests of a Go package cannot be loaded, rasp runs `go vet` again with an overlay without them, so the rest of the package gets every check.
 - A crate that clippy stopped with an error that has no place in a file of the project, such as a missing `#[panic_handler]`, is a failure and never clean.
 - A file counts as read when a crate that clippy linted in the run read it, so a file that two workspaces share is never called unchecked. A crate that was only built as a dependency does not count.

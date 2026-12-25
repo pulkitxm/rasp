@@ -130,6 +130,25 @@ fn header(text: &str) -> Header<'_> {
     }
 }
 
+pub(super) fn is_never_built(source: &Source<'_>) -> bool {
+    let header = header(source.text);
+    let names_ignore = |line: &str| {
+        line.split(|part: char| !(part.is_alphanumeric() || part == '_'))
+            .any(|word| word == "ignore")
+    };
+    let is_constraint = |line: &&str| constraint::is_plus_build(line.trim());
+    header.go_build.map_or_else(
+        || {
+            header
+                .leading
+                .lines()
+                .filter(is_constraint)
+                .any(names_ignore)
+        },
+        names_ignore,
+    )
+}
+
 fn tags(flags: &str) -> Vec<String> {
     let mut flags = flags.split_whitespace().filter_map(|flag| {
         let flag = flag.trim_matches(['\'', '"']).trim_start_matches('-');

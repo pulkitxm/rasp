@@ -445,6 +445,19 @@ fn a_module_with_nothing_to_build_here_is_checked_file_by_file() {
     assert!(report.failed.is_empty(), "{:?}", report.failed);
 }
 
+const LOOSE: [&str; 10] = [
+    "broken/_c.go",
+    "broken/a.go",
+    "broken/b.go",
+    "empty/a.go",
+    "scripts one/a.go",
+    "scripts one/b.go",
+    "testdata/a.go",
+    "whole/a.go",
+    "whole/b.go",
+    "whole/b_test.go",
+];
+
 fn loose_files() -> Vec<(&'static str, String)> {
     let assign = |name: &str| format!("func {name}(x int) {{\n\tx = x\n}}\n");
     vec![
@@ -507,7 +520,14 @@ fn go_files_outside_every_module_are_checked_without_types_and_told() {
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(
         report.skipped,
-        ["testdata/a.go: in a folder that go vet leaves out",]
+        LOOSE.map(|file| {
+            let why = if file.starts_with("testdata") {
+                "in a folder that go vet leaves out"
+            } else {
+                "outside a Go module, so checked without types"
+            };
+            format!("{file}: {why}")
+        })
     );
     assert_eq!(report.code, Some(1));
 }
@@ -559,15 +579,14 @@ fn loose_go_files_that_a_constraint_or_a_folder_hides_are_checked() {
     ]);
     let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
     let report = project.lint_paths(&["gen", ".ci/a.go", "_t/a.go"], &env);
-    assert_eq!(
-        report.rules,
-        ["gen/a.go:7 govet/assign", "gen/b.go:5 govet/compile",]
-    );
+    assert_eq!(report.rules, ["gen/a.go:7 govet/assign"]);
     assert_eq!(
         report.skipped,
         [
             ".ci/a.go: in a folder that go vet leaves out",
             "_t/a.go: in a folder that go vet leaves out",
+            "gen/a.go: outside a Go module, so checked without types",
+            "gen/b.go: outside a Go module, so checked without types",
         ]
     );
     std::fs::write(project.dir.path().join("out.go"), assign).unwrap();
@@ -1213,7 +1232,7 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
             "t/t.go: not reached, because a package it imports does not compile",
             "t/t_test.go: not reached, because a package it imports does not compile",
             "u/u.go: in a package that does not compile",
-            "u/x_test.go: in a package that does not compile",
+            "u/x_test.go: not reached, because a package it imports does not compile",
         ]
     );
     assert_eq!(report.code, Some(1));
@@ -2489,4 +2508,137 @@ fn a_rust_fix_is_taken_back_when_only_another_crate_was_checked_with_the_file() 
     let report = project.lint_paths(&["--fix", "."], &[]);
     let kept = std::fs::read_to_string(project.root().join("b/src/x.rs")).unwrap();
     assert_eq!(kept, code, "{}", report.stderr);
+}
+
+#[test]
+fn an_external_test_package_with_a_type_error_names_its_other_files() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let assign = "func x(x int, s []int) {\n\tx, s[0] = x, s[0]\n}\n";
+    let project = go_project(&[
+        ("go.mod", "module example.com/m\n\ngo 1.21\n".to_owned()),
+        ("k/a.go", "package k\n\nfunc F() {}\n".to_owned()),
+        (
+            "k/a_test.go",
+            "package k_test\n\nimport \"example.com/m/k\"\n\nvar _ = k.Gone\n".to_owned(),
+        ),
+        ("k/b_test.go", format!("package k_test\n\n{PRINTF}")),
+        ("r/a.go", "package r\n".to_owned()),
+        ("r/a_test.go", "package r\n\nvar _ = gone\n".to_owned()),
+        ("r/b_test.go", format!("package r_test\n\n{assign}")),
+        ("r/c_test.go", "package r_test\n".to_owned()),
+    ]);
+    let report = project.lint(&[("RASP_GO", &go)]);
+    assert_eq!(
+        report.rules,
+        [
+            "k/a_test.go:5 govet/compile",
+            "r/a_test.go:3 govet/compile",
+            "r/b_test.go:4 govet/assign",
+        ]
+    );
+    assert_eq!(report.findings, 3);
+    let why = "in a package that does not compile";
+    assert_eq!(
+        report.skipped,
+        [format!("k/b_test.go: {why}"), format!("r/a.go: {why}")]
+    );
+}
+
+#[test]
+fn a_left_out_go_file_stays_named_when_its_comment_is_fixed() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let head = "//go:build ignore\n\npackage a\n";
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a.go", "package a\n"),
+        ("b.go", &format!("{head}\n//go:build linux\n")),
+        (
+            "text.go",
+            "//go:build ignore\n\npackage {{.Name}}\n\nfunc F() {}\n",
+        ),
+    ]);
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let named = ["b.go", "text.go"].map(|file| format!("{file}: left out of the Go build here"));
+    let report = project.lint(&env);
+    assert_eq!(report.rules, ["b.go:5 govet/buildtag"]);
+    assert_eq!(report.skipped, named);
+    std::fs::write(project.root().join("b.go"), head).unwrap();
+    let report = project.lint(&env);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.skipped, named);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+}
+
+#[cfg(unix)]
+#[test]
+fn no_go_command_may_download_without_being_asked() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("a/go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a/a.go", "package a\n"),
+        ("a/a_plan9.go", "package a\n"),
+        ("loose/a.go", "package a\n"),
+    ]);
+    let tools = empty();
+    let (fake, log) = (tools.path().join("go"), tools.path().join("log"));
+    let script = format!(
+        "#!/bin/sh\necho \"$1 $GOPROXY $GOTOOLCHAIN\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        go.display(),
+    );
+    std::fs::write(&fake, script).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let report = project.lint(&[("RASP_GO", &fake)]);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+    let told = std::fs::read_to_string(&log).unwrap();
+    assert!(told.contains("env "), "{told}");
+    assert!(
+        told.lines().all(|line| line.ends_with(" off local")),
+        "{told}"
+    );
+}
+
+#[test]
+fn an_error_that_no_finding_shows_names_its_crate() {
+    let bare = package("b", "[lib]\ncrate-type = [\"cdylib\"]\n");
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\", \"c\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        ("a/src/lib.rs", GONE),
+        ("b/Cargo.toml", &bare),
+        ("b/src/lib.rs", "#![no_std]\n"),
+        (
+            "c/Cargo.toml",
+            &package("c", "[dependencies]\na = { path = \"../a\" }\n"),
+        ),
+        ("c/src/lib.rs", ""),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.unchecked(), ["b", "c"], "{:?}", report.failed);
+    let alone = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        (
+            "src/lib.rs",
+            "#[cfg(not(test))]\ninclude!(\"x.inc\");\npub fn a() {}\n",
+        ),
+        ("src/x.inc", GONE),
+    ]);
+    let report = alone.lint(&[]);
+    assert!(
+        report.failed[0].starts_with("clippy could not lint Cargo.toml: src/x.inc:"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(2));
 }

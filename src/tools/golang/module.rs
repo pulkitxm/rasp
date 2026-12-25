@@ -11,13 +11,22 @@ use super::vet_output::{self, Missing, Placed, place};
 use crate::diagnostic::Severity;
 
 pub(super) struct Module<'a> {
-    pub(super) go: &'a Path,
+    go: &'a Path,
     pub(super) dir: &'a Path,
     pub(super) online: bool,
     pub(super) outside_workspace: AtomicBool,
 }
 
-impl Module<'_> {
+impl<'a> Module<'a> {
+    pub(super) const fn new(go: &'a Path, dir: &'a Path, online: bool) -> Self {
+        Self {
+            go,
+            dir,
+            online,
+            outside_workspace: AtomicBool::new(false),
+        }
+    }
+
     pub(super) fn run(&self, args: &[&str]) -> Result<Output> {
         self.run_with(&[], args)
     }
