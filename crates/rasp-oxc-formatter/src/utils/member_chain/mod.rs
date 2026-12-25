@@ -319,7 +319,12 @@ fn get_split_index_of_head_and_tail_groups(
 
 fn has_directive_before_property(member: &ChainMember<'_, '_>, comments: &Comments<'_>) -> bool {
     member.as_non_computed_member().is_some_and(|(object, property_span, _)| {
-        let end = comments.end_including_source_parens(object.span().end, property_span.start);
+        // An object printed as written keeps the comments in its parentheses
+        let end = if comments.is_span_suppressed(object.span()) {
+            comments.end_including_source_parens(object.span().end, property_span.start)
+        } else {
+            object.span().end
+        };
         comments
             .comments_in_range(end, property_span.start)
             .iter()

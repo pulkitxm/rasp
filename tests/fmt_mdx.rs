@@ -799,6 +799,15 @@ fn an_admonition_that_would_move_or_break_leaves_the_file_alone() {
 }
 
 #[test]
+fn html_code_with_comments_is_formatted() {
+    let code = "```html\n<div>\n    <!-- a -->\n\n    <!-- b -->\n</div>\n```\n";
+    let expected = "```html\n<div>\n  <!-- a -->\n\n  <!-- b -->\n</div>\n```\n";
+    assert_eq!(formatted(code), expected);
+    let around = |code: &str| format!(":::note\n\n{code}\n:::\n");
+    assert_eq!(formatted(&around(code)), around(expected));
+}
+
+#[test]
 fn an_admonition_that_stays_in_its_block_is_formatted() {
     for (config, text, expected) in [
         (

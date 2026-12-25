@@ -72,20 +72,14 @@ impl<'l> Place<'l> {
             indent: width_from(start, inside) - start,
         }
     }
-}
 
-impl Place<'_> {
     fn indent_in(&self, quotes: usize) -> usize {
         if quotes == self.quotes {
             return self.indent;
         }
-        let blank = self.prefix.split('>').nth(quotes).unwrap_or_default();
-        let blank = if quotes == 0 {
-            blank
-        } else {
-            blank.strip_prefix(' ').unwrap_or(blank)
-        };
-        width_from(0, blank)
+        let end = self.prefix.match_indices('>').nth(quotes);
+        let outer = end.and_then(|(end, _)| self.prefix.get(..end));
+        outer.map_or(self.indent, |outer| Self::of(outer, quotes).indent)
     }
 }
 

@@ -167,22 +167,27 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
     }
     match (expected, found) {
         (
-            Item::Fence { lang, meta, code },
+            Item::Fence {
+                lang, meta, code, ..
+            },
             Item::Fence {
                 lang: found_lang,
                 meta: found_meta,
                 code: found_code,
+                lost_columns,
             },
         ) => {
             lang == found_lang
                 && meta == found_meta
-                && fence_language(lang.as_deref()).is_some_and(|language| {
-                    format_code(language, code)
-                        .zip(format_code(language, found_code))
-                        .is_some_and(|(expected, found)| {
-                            expected == found && indents(&found).eq(indents(found_code))
-                        })
-                })
+                && (code == found_code
+                    || fence_language(lang.as_deref()).is_some_and(|language| {
+                        format_code(language, code)
+                            .zip(format_code(language, found_code))
+                            .is_some_and(|(expected, found)| {
+                                expected == found
+                                    && (!lost_columns || indents(&found).eq(indents(found_code)))
+                            })
+                    }))
         }
         (Item::Code(kind, expected), Item::Code(found_kind, found)) => {
             kind == found_kind && same_code(*kind, expected, found, format_code)
@@ -459,6 +464,13 @@ impl Marks {
         }
     }
 
+    fn with_lost_columns(self, line: &str) -> Cow<'static, str> {
+        let text = line.trim_end();
+        let end = line.strip_prefix(text).unwrap_or_default();
+        let mark = (!text.is_empty()).then_some(self.blank_line);
+        Cow::Owned(text.chars().chain(mark).chain(end.chars()).collect())
+    }
+
     fn prepared(self, body: &str) -> Result<String, String> {
         let mut out = String::with_capacity(body.len());
         let mut admonitions = Admonitions::default();
@@ -486,8 +498,14 @@ impl Marks {
             }
             let (line, after) = rest.split_at(rest.find('\n').map_or(rest.len(), |at| at + 1));
             starts = line.trim().is_empty();
+            let was_in_code = admonitions.is_in_code();
             let read = admonitions.read(line)?;
-            let line = &*admonitions.dedented(line);
+            let is_code = was_in_code && admonitions.is_in_code();
+            let line = match admonitions.dedented(line) {
+                Cow::Owned(line) if is_code => self.with_lost_columns(&line),
+                line => line,
+            };
+            let line = &*line;
             match read {
                 Line::Marker { before, text } => {
                     out.extend([&*admonitions.dedented(&before), "###### "]);
@@ -542,6 +560,7 @@ enum Item {
         lang: Option<String>,
         meta: Option<String>,
         code: String,
+        lost_columns: bool,
     },
     Leaf(String),
     Text(String),
@@ -561,7 +580,12 @@ impl Item {
         };
         match self {
             Self::Close => {}
-            Self::Fence { code, .. } => clean(code),
+            Self::Fence {
+                code, lost_columns, ..
+            } => {
+                *lost_columns = marks.is_some_and(|marks| code.contains(marks.blank_line));
+                clean(code);
+            }
             Self::Open(text) | Self::Leaf(text) | Self::Text(text) | Self::Code(_, text) => {
                 clean(text);
             }
@@ -855,6 +879,7 @@ impl Outline {
             lang: lang.map(str::to_owned),
             meta: meta.map(str::to_owned),
             code: code.to_owned(),
+            lost_columns: false,
         });
     }
 
