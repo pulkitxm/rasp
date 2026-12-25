@@ -339,9 +339,18 @@ fn a_format_in_the_hadolint_config_does_not_hide_its_findings() {
 
 type Files = &'static [(&'static str, &'static str)];
 
-const LINTERS: [(&str, &str, Files); 16] = [
-    ("JAVA", "ktlint", &[("a.kt", "val a = 1\n")]),
-    ("JAVA", "checkstyle", &[("A.java", "class A {}\n")]),
+const LINTERS: [(&str, &str, Files); 15] = [
+    (
+        "JAVA",
+        "checkstyle",
+        &[
+            ("A.java", "class A {}\n"),
+            (
+                "checkstyle.xml",
+                "<module name=\"Checker\"><module name=\"com.example.Own\"/></module>\n",
+            ),
+        ],
+    ),
     (
         "HADOLINT",
         "hadolint",

@@ -1225,11 +1225,11 @@ fn a_signal_that_rasp_heeds_ends_a_run_that_is_not_crashing() {
     for signal in [Signal::SIGHUP, Signal::SIGINT, Signal::SIGTERM] {
         let mut child = project
             .command(&["lint", "--watch", "."])
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let mut said = child.stderr.take().unwrap();
+        let mut said = child.stdout.take().unwrap();
         said.read_exact(&mut [0]).unwrap();
         send(&child, signal);
         let status = child.wait().unwrap();
