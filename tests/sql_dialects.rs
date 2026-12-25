@@ -3161,7 +3161,6 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
     let replaced = "SELECT a::text, REPLACE(REPLACE(b, '\\', '\\\\'), '/', '\\/') AS c\nFROM t;\n";
     let schema = "datasource db {\n  provider = \"mysql\"\n}\n";
     let dump = format!("-- MySQL dump 10.13\n{mysql}");
-    let large = insert.repeat(1200);
     let patterns = [
         "SELECT a::text FROM t WHERE c LIKE $1 ESCAPE '\\' AND d ~ '^\\d+$';\n",
         "SELECT a::text FROM t WHERE b = 'C:\\' AND c LIKE '%\\_%';\n",
@@ -3169,6 +3168,7 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
         "SELECT a::text, string_to_array(b, '\\') AS c, replace(d, '_', '\\_') AS e\nFROM t;\n",
     ];
     let insert = "INSERT INTO `t` VALUES (1, 'it\\'s');\n\n-- don't remove\nSELECT 1;\n";
+    let large = insert.repeat(1200);
     for files in [
         &[
             ("prisma/schema.prisma", schema),
