@@ -1411,20 +1411,32 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         if !lintable || !path.is_file() {
             continue;
         }
-        let path = if linted || resolve {
-            canonical.path(&path).unwrap_or(path)
+        let real = if linted || resolve {
+            canonical.path(&path).unwrap_or_else(|_| path.clone())
         } else {
-            path
+            path.clone()
         };
         if only
             .as_ref()
-            .is_none_or(|selected| selected.contains(&path))
+            .is_some_and(|selected| !selected.contains(&real))
         {
-            if linted {
-                external.push(path.clone());
-            }
-            _ = checked.insert(path);
+            continue;
         }
+        let renamed =
+            linted && real != path && tools::is_built_in(&path) && !tools::is_built_in(&real);
+        let path = match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) if renamed => canonical
+                .path(folder)
+                .map(|folder| folder.join(name))
+                .ok()
+                .filter(|link| tools::is_built_in(link))
+                .unwrap_or(path),
+            _ => real,
+        };
+        if linted {
+            external.push(path.clone());
+        }
+        _ = checked.insert(path);
     }
     external.sort();
     external.dedup();
@@ -1950,6 +1962,7 @@ impl External {
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
+                    || linter.is_built_in()
                     || error.is::<engine::Unsaved>()
                     || error
                         .downcast_ref::<tools::Unusable>()

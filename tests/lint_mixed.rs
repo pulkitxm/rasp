@@ -41,22 +41,22 @@ fn a_failing_engine_does_not_hide_the_others() {
         .status()
         .unwrap();
     std::fs::write(root.join("app.py"), "import os\n").unwrap();
-    std::fs::write(root.join("Dockerfile"), "FROM alpine\n").unwrap();
-    let broken = root.join("broken-hadolint");
-    std::fs::write(&broken, "#!/bin/sh\necho 'config is invalid' >&2\nexit 1\n").unwrap();
+    std::fs::write(root.join("deploy.sh"), "echo hi\n").unwrap();
+    let broken = root.join("broken-shellcheck");
+    std::fs::write(&broken, "#!/bin/sh\necho 'config is invalid' >&2\nexit 2\n").unwrap();
     std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "."])
         .current_dir(&root)
         .env_remove("GITHUB_ACTIONS")
-        .env("RASP_HADOLINT", &broken)
+        .env("RASP_SHELLCHECK", &broken)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stdout.contains("F401"), "ruff still ran: {stdout}{stderr}");
     assert!(
-        stderr.contains("hadolint failed: config is invalid"),
+        stderr.contains("shellcheck failed: config is invalid"),
         "{stderr}"
     );
     assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
@@ -133,15 +133,15 @@ fn external_engines_and_oxlint_run_in_one_process() {
         .status()
         .unwrap();
     std::fs::write(root.join("index.js"), "debugger;\n").unwrap();
-    std::fs::write(root.join("Dockerfile"), "FROM alpine:3.20\n").unwrap();
-    let clean = root.join("clean-hadolint");
-    std::fs::write(&clean, "#!/bin/sh\necho '[]'\n").unwrap();
+    std::fs::write(root.join("deploy.sh"), "echo hi\n").unwrap();
+    let clean = root.join("clean-shellcheck");
+    std::fs::write(&clean, "#!/bin/sh\necho '{\"comments\":[]}'\n").unwrap();
     std::fs::set_permissions(&clean, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "."])
         .current_dir(&root)
         .env_remove("GITHUB_ACTIONS")
-        .env("RASP_HADOLINT", &clean)
+        .env("RASP_SHELLCHECK", &clean)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -166,7 +166,7 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         .unwrap();
     std::fs::write(root.join("app.py"), "import os\n").unwrap();
     std::fs::write(root.join("index.js"), "debugger;\n").unwrap();
-    std::fs::write(root.join("Dockerfile"), "FROM alpine\n").unwrap();
+    std::fs::write(root.join("Dockerfile"), "FROM alpine\nRUN echo hi\n").unwrap();
     std::fs::write(root.join("run.sh"), "#!/bin/sh\necho hi\n").unwrap();
     std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
     std::fs::write(
@@ -174,31 +174,17 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n",
     )
     .unwrap();
-    let broken = |name: &str| {
-        let path = root.join(format!("broken-{name}"));
-        std::fs::write(
-            &path,
-            format!("#!/bin/sh\necho '{name} is broken' >&2\nexit 1\n"),
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
-    };
-    let engines = [
-        ("RASP_HADOLINT", broken("hadolint")),
-        ("RASP_SHELLCHECK", broken("shellcheck")),
-        ("RASP_ACTIONLINT", broken("actionlint")),
-    ];
+    let broken = root.join("broken-shellcheck");
+    std::fs::write(&broken, "#!/bin/sh\necho 'it is broken' >&2\nexit 2\n").unwrap();
+    std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
     let lint = |jobs: &str| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         _ = command
             .args(["lint", "."])
             .current_dir(&root)
             .env_remove("GITHUB_ACTIONS")
+            .env("RASP_SHELLCHECK", &broken)
             .env("RASP_LINT_JOBS", jobs);
-        for (key, path) in &engines {
-            _ = command.env(key, path);
-        }
         let output = command.output().unwrap();
         (
             output.status.code(),
@@ -208,17 +194,22 @@ fn engine_results_do_not_depend_on_lint_jobs() {
     };
     let serial = lint("1");
     let (code, stdout, stderr) = &serial;
-    assert_eq!(*code, Some(1), "{stdout}{stderr}");
+    assert_eq!(*code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "ruff ran: {stdout}{stderr}");
     assert!(
         stdout.contains("no-debugger"),
         "oxlint ran: {stdout}{stderr}"
     );
-    for name in ["hadolint", "shellcheck", "actionlint"] {
-        assert!(
-            stderr.contains(&format!("warning: {name} could not run")),
-            "{name}: {stderr}"
-        );
+    assert!(
+        stdout.contains("hadolint/DL3006"),
+        "the Dockerfile linter ran: {stdout}{stderr}"
+    );
+    for message in [
+        "warning: shellcheck could not run",
+        "rasp: shellcheck could not check the scripts in Dockerfile: ",
+        "rasp: shellcheck could not check the scripts in .github/workflows/ci.yml: ",
+    ] {
+        assert!(stderr.contains(message), "{message}: {stderr}");
     }
     let parallel = lint("3");
     let lines = |text: &str| {

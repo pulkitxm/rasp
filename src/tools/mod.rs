@@ -26,12 +26,18 @@ pub(crate) mod project_formatter;
 pub(crate) mod proto;
 mod proto_names;
 mod proto_roots;
+#[cfg(feature = "python")]
+mod python_steps;
+#[cfg(not(feature = "python"))]
+#[path = "python_steps_lean.rs"]
+mod python_steps;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
 mod rust_modules;
 pub(crate) mod shell;
+mod shell_scripts;
 mod shell_sources;
 #[cfg(feature = "sql")]
 mod sql;
@@ -42,7 +48,6 @@ mod tidy_commands;
 mod tidy_sources;
 pub(crate) mod tool_key;
 mod unchecked;
-mod workflow_uses;
 
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
@@ -164,8 +169,7 @@ const UNINSTALLED: &str = "dart/include_file_not_found";
 pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
     matches!(
         linter,
-        Linter::Actionlint
-            | Linter::Buf
+        Linter::Buf
             | Linter::ClangTidy
             | Linter::Dart
             | Linter::Java
@@ -212,6 +216,12 @@ pub(crate) struct FixFailure {
     stopped: bool,
 }
 
+impl Linter {
+    pub(crate) const fn is_built_in(self) -> bool {
+        matches!(self, Self::Hadolint | Self::Actionlint)
+    }
+}
+
 impl std::fmt::Display for FixFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} could not fix its files: {}", self.tool, self.reason)
@@ -240,6 +250,25 @@ impl std::fmt::Display for Crashed {
 }
 
 impl std::error::Error for Crashed {}
+
+#[derive(Debug)]
+pub(crate) struct ScriptsUnchecked {
+    pub(crate) tool: &'static str,
+    paths: Vec<String>,
+}
+
+impl std::fmt::Display for ScriptsUnchecked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} could not check the scripts in {}",
+            self.tool,
+            self.paths.join(", ")
+        )
+    }
+}
+
+impl std::error::Error for ScriptsUnchecked {}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
@@ -273,7 +302,23 @@ fn run_tool_with(
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let binary = tool.binary()?;
-    let mut command = Command::new(&binary);
+    let mut command = tool_command(&binary, args, settings, cwd);
+    crate::child::output(&mut command, stdin, limits)
+        .with_context(|| cannot_run(&command))
+        .map_err(|error| tool.without_loader(&binary, error))
+}
+
+fn cannot_run(command: &Command) -> String {
+    format!("cannot run {}", Path::new(command.get_program()).display())
+}
+
+fn tool_command(
+    binary: &Path,
+    args: &[String],
+    settings: &[(&str, &Path)],
+    cwd: Option<&Path>,
+) -> Command {
+    let mut command = Command::new(binary);
     _ = command.args(args).envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
@@ -281,9 +326,7 @@ fn run_tool_with(
             _ = command.env("PWD", dir);
         }
     }
-    crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", binary.display()))
-        .map_err(|error| tool.without_loader(&binary, error))
+    command
 }
 
 pub(crate) struct Corrected {
@@ -540,14 +583,16 @@ pub(crate) fn format_all(
         .collect())
 }
 
+pub(crate) fn is_built_in(path: &Path) -> bool {
+    linter(path).is_some_and(Linter::is_built_in)
+}
+
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
     }
     let name = path.file_name()?.to_str()?;
-    if docker::may_be_image(name)
-        && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
-    {
+    if docker::may_be_image(name) && docker::holds_image(path) {
         return Some(Linter::Hadolint);
     }
     if shell::is_shell(name) {
@@ -603,6 +648,16 @@ fn named(config: &Config, key: &str) -> bool {
 fn configured(config: &Config, rule: &str) -> bool {
     let family = rule.split_once('/').map_or(rule, |(family, _)| family);
     named(config, rule) || named(config, family)
+}
+
+impl Found {
+    fn is_unparsed(&self) -> bool {
+        match self.rule.as_str() {
+            "hadolint/DL1000" => true,
+            "actionlint/syntax-check" => self.message.starts_with("could not parse as YAML: "),
+            _ => false,
+        }
+    }
 }
 
 fn reported_rule(config: &Config, rule: String) -> String {
@@ -743,7 +798,9 @@ fn collect(
         let linter = share.0;
         match result {
             Ok(Ok(linted)) => {
-                if let Some(ready) = prepared.remove(share) {
+                if let Some(ready) = prepared.remove(share)
+                    && linted.unchecked.is_none()
+                {
                     ready.finish(&linted);
                 }
                 found.extend(linted.found);
@@ -765,6 +822,7 @@ fn collect(
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(LostCheck(failure)))),
                 );
+                failures.extend(linted.unchecked.map(|error| (linter, error)));
             }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
@@ -822,6 +880,24 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
         .unwrap_or("no message")
 }
 
+fn replaced_tools(files: &[PathBuf]) -> impl Iterator<Item = String> {
+    [
+        ("RASP_ACTIONLINT", Linter::Actionlint, "workflows"),
+        ("RASP_HADOLINT", Linter::Hadolint, "Dockerfiles"),
+    ]
+    .into_iter()
+    .filter(|(variable, replaced, _)| {
+        std::env::var_os(variable).is_some()
+            && files.iter().any(|file| linter(file) == Some(*replaced))
+    })
+    .map(|(variable, replaced, what)| {
+        format!(
+            "{variable} has no effect: rasp checks {what} itself and does not run {}",
+            replaced.tool()
+        )
+    })
+}
+
 fn lint_jobs(value: Option<&str>, cores: usize) -> (usize, Option<String>) {
     let default = cores.div_euclid(4).clamp(1, 4);
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
@@ -836,6 +912,10 @@ fn lint_jobs(value: Option<&str>, cores: usize) -> (usize, Option<String>) {
             )),
         ),
     }
+}
+
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
 }
 
 fn run_bounded<T, R, F>(items: Vec<T>, jobs: usize, work: F) -> Vec<std::thread::Result<R>>
@@ -892,7 +972,6 @@ fn lint_batches(
             stopped,
         })
     };
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut linted = lint_cache::Linted::from(Vec::new());
     for chunk in files.chunks(256) {
         let rels: Vec<String> = chunk
@@ -913,7 +992,7 @@ fn lint_batches(
         if !error.is::<Crashed>() && !error.is::<crate::child::Stopped>() {
             return Err(error);
         }
-        let alone = run_bounded(rels.iter().collect(), cores.div_ceil(2), |rel| {
+        let alone = run_bounded(rels.iter().collect(), cores().div_ceil(2), |rel| {
             check(std::slice::from_ref(rel))
         });
         for (rel, result) in rels.iter().zip(alone) {
@@ -952,7 +1031,7 @@ fn run_linter(
     let found = match linter {
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
-        Linter::Actionlint => return actions::lint(root, files),
+        Linter::Actionlint => return Ok(actions::lint(root, files)),
         Linter::Govet => return golang::lint(root, files, options.online),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
@@ -985,8 +1064,6 @@ fn linter_tools(
         {
             vec![&shell::SHELLCHECK]
         }
-        Linter::Hadolint => vec![&docker::HADOLINT],
-        Linter::Actionlint => vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
         Linter::Swiftlint if !swift::in_scope(root, files).is_empty() => vec![&swift::SWIFTLINT],
         Linter::Ktlint if kotlin::available() => vec![&kotlin::KTLINT],
         Linter::Mago => vec![&php::MAGO],
@@ -1229,6 +1306,32 @@ impl Levels<'_> {
         Ok((rule, severity))
     }
 
+    fn turns_off(&mut self, file: &Path) -> Result<bool> {
+        let Some(tool) = linter(file)
+            .filter(|linter| linter.is_built_in())
+            .map(Linter::tool)
+        else {
+            return Ok(false);
+        };
+        let (path, home) = self.home(&engine::relative(self.root, file))?;
+        let config = &home.config;
+        if !named(config, tool) || self.level(tool, &path, &home)? != Severity::Off {
+            return Ok(false);
+        }
+        let rules = config
+            .rules
+            .keys()
+            .chain(config.overrides.iter().flat_map(|o| o.rules.keys()));
+        for rule in rules {
+            if rule.split_once('/').is_some_and(|(family, _)| family == tool)
+                && self.level(rule, &path, &home)? != Severity::Off
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn uninstalled(&mut self, path: &str) -> Result<dart::Uninstalled> {
         let (path, home) = self.home(path)?;
         if configured(&home.config, UNINSTALLED) {
@@ -1264,12 +1367,18 @@ pub(crate) fn lint(
     let fix = options.fix;
     let started = Instant::now();
     let files = &in_scope(root, files.to_vec(), false, None)?;
-    let shares = shares(root, tree, files)?;
     let mut levels = Levels {
         root,
         tree,
         plans: HashMap::new(),
     };
+    let mut checked = Vec::with_capacity(files.len());
+    for file in files {
+        if !levels.turns_off(file)? {
+            checked.push(file.clone());
+        }
+    }
+    let shares = shares(root, tree, &checked)?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
@@ -1323,8 +1432,10 @@ pub(crate) fn lint(
     });
     let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();
     for mut item in found {
+        let is_unparsed = item.is_unparsed();
         let (rule, severity) = levels.settle(item.rule, &item.path, item.severity)?;
         item.rule = rule;
+        let severity = if is_unparsed { item.severity } else { severity };
         if severity == Severity::Off {
             continue;
         }
@@ -1356,6 +1467,11 @@ pub(crate) fn lint(
         .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
         .count();
     outcome.duration = started.elapsed();
+    let mut reported = BTreeSet::new();
+    failures.retain(|(_, error)| {
+        error.downcast_ref::<managed::NotInstalled>().is_none()
+            || reported.insert(format!("{error:#}"))
+    });
     outcome.failed = failures
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
@@ -1370,6 +1486,7 @@ pub(crate) fn lint(
     ));
     warnings.extend(jobs_warning);
     warnings.extend(infra::take_notes());
+    warnings.extend(replaced_tools(files));
     Ok((outcome, failures, warnings))
 }
 
@@ -1386,7 +1503,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "dockerfile",
-        tools: &[&docker::HADOLINT],
+        tools: &[&shell::SHELLCHECK],
     },
     Ecosystem {
         name: "swift",
@@ -1414,7 +1531,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "github-actions",
-        tools: &[&actions::ACTIONLINT, &shell::SHELLCHECK],
+        tools: &[&shell::SHELLCHECK],
     },
 ];
 

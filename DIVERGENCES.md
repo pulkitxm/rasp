@@ -2776,6 +2776,67 @@ links that work. rasp leaves these links out until `root_dir` is set in
 `links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known` in
 `tests/links_parity.rs`.
 
+## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
+
+actionlint 1.7.12 gives these steps to pyflakes when it is installed and skips them otherwise, so its findings depend on the machine. rasp checks them with the Pyflakes rules that `rasp lint` uses for `.py` files. The finding names the rule and the place in the script:
+
+```text
+.github/workflows/ci.yml:7:9: error [actionlint/pyflakes] this Python script has a problem: F401:1:8: `os` imported but unused
+```
+
+pyflakes has no rule names and other messages, and a few of its messages have no counterpart in ruff. Where the script holds `${{ }}` expressions, which are only known when the workflow runs, rasp reports no syntax errors, and nothing about a name, a text or a value that an expression is part of. When an expression is part of a name in the code, a name that the script defines or imports, or a whole statement, rasp cannot know which names the script defines and uses, so it reports no unused, undefined or repeated names for that script. `# noqa` comments work as in `.py` files. A script longer than 64 KiB or nested more than 1,000 levels deep is named as not checked, and the run fails with exit code 2. A rasp that is built without its `python` feature names every such step that way.
+
+## GitHub Actions: the jobs are checked in the order of the file
+
+actionlint reads the jobs from a Go map, whose order changes from run to run. A broken local action is reported only where it is used first, so its line changes too. rasp takes the jobs in the order of the file.
+
+## GitHub Actions: a workflow that expands without end is reported
+
+YAML anchors can make a small file stand for millions of values. actionlint then runs until the memory is full. rasp stops when the work for one file is far above what its size explains, keeps the findings it has, names the file and fails with exit code 2. No rule setting hides this, and none hides that a workflow is not YAML. YAML nested more than 200 levels deep, expressions nested more than 100 levels deep and JSON text for `fromJSON()` nested more than 200 levels deep are reported and fail the run the same way.
+
+## Dockerfile: a file that stops hadolint is checked
+
+hadolint 2.16.1 ends with an internal error on some valid files, for example `FROM b${A}${B}` below a named stage, and then reports nothing for any file of the run. rasp checks these files.
+
+## Dockerfile: the messages are written for rasp
+
+The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands take too much work to read, for example 30 `$(` inside each other, makes `rasp lint` fail with exit code 2 and name the file, because its commands were not checked. When the scripts of one file, each with an `export` line for every variable of its stage, come to more than 8 MiB, or tens of thousands of stages build on each other, the `RUN` that crosses this limit and every later one are not checked, which fails the run the same way. No rule setting or ignore comment hides this, or that a file cannot be parsed. A script that uses an unknown variable in a stage with more than 500 variables gets no SC2153, the suggestion of a similar name, because shellcheck needs gigabytes for such a list.
+
+## Dockerfile: the value of an option is not taken for a package
+
+```dockerfile
+RUN pip install --no-cache-dir --timeout 100 flask==3.1.0
+RUN dnf install -y --color never bash-5.2.37 && dnf clean all
+```
+
+hadolint 2.16.1 does not know that these options take a value, so it takes `100` and `never` for packages without a version and reports DL3013 and DL3041. rasp takes the options with a value from the help texts of pip 9.0.3 to 26.3.1 and dnf 4.14.0 and 4.24.0, and reports nothing. It also knows the names that pip accepts and leaves out of its help, such as `--default-timeout`. It does not know shortened names such as `--time`. For pip this changes `--all-releases`, `--build-constraint`, `--cache-dir`, `--cert`, `--client-cert`, `--config-settings`, `--download`, `--exists-action`, `--global-option`, `--group`, `--install-option`, `--keyring-provider`, `--log`, `--only-final`, `--refresh-package`, `--report`, `--requirements-from-script`, `--resume-retries`, `--retries`, `--timeout`, `--uploaded-prior-to`, `--use-deprecated`, `--use-feature`, `-C` and `-d`. For dnf it changes `--advisory`, `--bz`, `--color`, `--cve`, `--disableexcludes`, `--excludepkgs`, `--releasever-major`, `--releasever-minor`, `--rpmverbosity`, `--sec-severity` and their other spellings.
+
+When a value is joined to its letter, as in `dnf install -y -d1 bash` or `apt-get install -y -tstable curl`, hadolint takes the package behind it for the value and reports nothing. rasp reports the package without a version. hadolint also reads the letters of such a value as options, so `pip install -t/usr/local/lib flask` has a `-c` for it and `apt-get install -tbullseye curl=1` a `-y`. rasp does not, for apt-get, dnf, gem, microdnf, pip, tar, useradd, wget, yum and zypper. The letters `-C`, `-D`, `-R` and `-r` of zypper mean something else behind the command, so rasp reads what is joined to them like hadolint.
+
+## Dockerfile: `--` ends the options
+
+`pip install -- flask==3.1.0` installs one package with a version. hadolint 2.16.1 takes the `--` for a package without one, and rasp does not. The same is true for the other package managers, except that hadolint reports nothing for `gem install -- a:1` and `composer require -- a/b:1.0`, and neither does rasp.
+
+## Dockerfile: `ADD` unpacks some archives and not others
+
+The Dockerfile reference says that `ADD` unpacks tar archives that are plain or compressed with gzip, bzip2, xz or zstd. hadolint 2.16.1 also recommends `ADD` with DL3010 for `.Z`, `.lz`, `.lzma`, `.tZ`, `.tlz` and `.tpz`, where it would leave the archive packed, and reports DL3020 for an `ADD` of `.zst` and `.tzst`. rasp reports neither.
+
+## Dockerfile: `$all_proxy` is known
+
+`ALL_PROXY` and `all_proxy` are predefined like the other proxy variables, so rasp does not report SC2154 for them.
+
+## Dockerfile: `npm install github:user/repo#v1` is pinned
+
+npm takes the part behind `#` as the commit, tag or branch. hadolint 2.16.1 accepts `git+https://github.com/user/repo#v1` and reports DL3016 for `user/repo#v1` and for the same with `github:`, `gitlab:`, `bitbucket:` or `gist:` in front. rasp accepts all of them. Like hadolint, rasp also accepts `git@github.com:user/repo.git`, although it names no version.
+
+## Dockerfile: more heredoc scripts are checked
+
+hadolint 2.16.1 gives a `RUN` heredoc to shellcheck when it has no `#!` line or names one of a few interpreters, such as `#!/bin/bash`. rasp also checks a script whose `#!` line is only the path of ash, bash, dash, ksh or sh in any folder, such as `#!/bin/ash`, `#!/bin/dash` or `#!/usr/bin/bash`.
+
+## `RASP_ACTIONLINT` and `RASP_HADOLINT` have no effect
+
+These variables named the programs that rasp ran before it had these rules itself. When one of them is set and the project has files it was for, `rasp lint` says once that the variable has no effect.
+
 ## Markdown: the line that opens a code block keeps its backslashes and entities
 
 Tools such as test runners and documentation generators read the text behind the opening fence themselves. Prettier 3.10.3 removes the backslash before a punctuation character there and replaces entities.

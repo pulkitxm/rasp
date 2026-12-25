@@ -86,16 +86,16 @@ const overview: string[][] = [
   [
     "Dockerfile",
     "",
-    "hadolint 2.16.1",
-    "managed",
+    "hadolint 2.16.1 rules, compiled into rasp",
+    "compiled in, ShellCheck managed",
     "`.hadolint.yaml`",
     "`hadolint/DL3008`",
   ],
   [
     "GitHub Actions",
     "",
-    "actionlint 1.7.12",
-    "managed",
+    "actionlint 1.7.12 rules, compiled into rasp",
+    "compiled in, ShellCheck managed",
     "`.github/actionlint.yaml`",
     "`actionlint/expression`",
   ],
@@ -229,7 +229,7 @@ const sections: Section[] = [
               "Never download. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",
+              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",
               "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
             ],
             [
@@ -345,10 +345,10 @@ const sections: Section[] = [
   {
     title: "Dockerfiles and GitHub Actions",
     blocks: [
-      "hadolint 2.16.1 lints `Dockerfile`, `Containerfile`, `Dockerfile.*` and `*.dockerfile`. It reads `.hadolint.yaml` and `# hadolint ignore=` comments. Findings are named `hadolint/DL3008`, and `error` and `warning` are rasp errors.",
-      "actionlint 1.7.12 lints every `.yml` and `.yaml` file in `.github/workflows`, and checks each `run:` script with the managed ShellCheck. actionlint stops for good when a shell script is longer than about 64 KiB, so rasp lints a workflow with such a script without ShellCheck and says so. It reads `.github/actionlint.yaml`. Findings are always errors, named after actionlint's check kind:",
+      "The rules of hadolint 2.16.1 are compiled into rasp, written from its public documentation and the output of the official program. They lint `Dockerfile`, `Containerfile`, `Dockerfile.*` and `*.dockerfile`, and the managed ShellCheck checks each `RUN` script. rasp reads `.hadolint.yaml` and `# hadolint ignore=` comments. Findings are named `hadolint/DL3008`, and `error` and `warning` are rasp errors. `RASP_HADOLINT` and `RASP_ACTIONLINT` have no effect.",
+      "The rules of actionlint 1.7.12 are compiled into rasp. They lint every `.yml` and `.yaml` file in `.github/workflows`, and the managed ShellCheck checks each `run:` script. Steps with `shell: python` are checked with the Pyflakes rules of ruff, so pyflakes does not have to be installed. rasp reads `.github/actionlint.yaml`. Findings are always errors, named after actionlint's check kind:",
       {
-        code: 'Dockerfile:1:1: error [hadolint/DL3006] Always tag the version of an image explicitly\n.github/workflows/ci.yml:6:23: error [actionlint/expression] "github.event.head_commit.message" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details',
+        code: 'Dockerfile:1:1: error [hadolint/DL3006] the base image has no tag\n.github/workflows/ci.yml:6:23: error [actionlint/expression] "github.event.head_commit.message" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details',
       },
     ],
   },

@@ -826,7 +826,7 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
     key holds the runner OS, the pipeline, the rasp version and the commit. It
     falls back to an earlier cache for the same OS, pipeline and version, then
     for the same OS and pipeline. The formatters and linters that rasp
-    downloads, such as ShellCheck or hadolint, have a cache of their own that
+    downloads, such as ShellCheck or shfmt, have a cache of their own that
     all pipelines share, and it is saved again only when a tool was added. On
     another CI, restore <code>~/.cache/rasp/tools</code> or the folder in{" "}
     <code>RASP_TOOLS_DIR</code> from your cache.
