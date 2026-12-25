@@ -96,6 +96,8 @@ const EXCLUDED_NAMES: &[&str] = &[
     "pdm.lock",
 ];
 
+const RUBY: Kind = Kind::External(crate::tools::Formatter::Rubocop);
+
 impl Kind {
     pub(crate) fn detect(rel: &str) -> Option<Self> {
         let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -787,7 +789,8 @@ pub(crate) fn format_file(
     text: &str,
     range: Option<Span>,
 ) -> Result<Option<String>> {
-    let Some(kind) = Kind::detect(rel) else {
+    let script = || crate::tools::ruby::is_script_text(path, text).then_some(RUBY);
+    let Some(kind) = Kind::detect(rel).or_else(script) else {
         match crate::tools::missing::formatter(path) {
             Some(Unavailable::Missing(missing)) if !is_off(resolver, path, missing.formatter) => {
                 bail!("{missing}")
@@ -979,6 +982,14 @@ fn has_readable_name(root: &Path, path: &Path, kind: Kind) -> bool {
     }
 }
 
+fn note_skipped_links(request: &Request<'_>, files: &[(PathBuf, String, Kind)]) -> Result<()> {
+    if request.only.is_some() {
+        return Ok(());
+    }
+    let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
+    crate::tools::ruby::note_skipped_links(request.root, &request.paths, &checked, request.tree)
+}
+
 fn to_format(
     root: &Path,
     selected: Vec<PathBuf>,
@@ -1032,7 +1043,8 @@ pub(crate) fn run(
     let mut unhandled = Vec::new();
     for path in scoped {
         let rel = engine::relative(request.root, &path);
-        match Kind::detect(&rel) {
+        let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
+        match Kind::detect(&rel).or_else(script) {
             Some(kind) if kind == RUST || !engine::skip_by_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
@@ -1051,6 +1063,7 @@ pub(crate) fn run(
             }
         }
     }
+    note_skipped_links(request, &files)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);

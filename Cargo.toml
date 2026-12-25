@@ -36,6 +36,8 @@ members = [
   "crates/rasp-oxc-linter",
   "crates/rasp-oxc-macros",
   "crates/rasp-oxlint",
+  "crates/rasp-ruby",
+  "crates/rasp-ruby-parser",
   "crates/rasp-ruff",
   "crates/rasp-rustfmt",
   "crates/rasp-swift",
@@ -73,6 +75,7 @@ rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
 rasp-diff = { version = "=0.1.6", path = "crates/rasp-diff" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
 rasp-infra = { version = "=0.1.6", path = "crates/rasp-infra" }
+rasp-ruby = { version = "=0.1.6", path = "crates/rasp-ruby" }
 rasp-swift = { version = "=0.1.6", path = "crates/rasp-swift" }
 rasp-write = { version = "=0.1.6", path = "crates/rasp-write" }
 ignore = "0.4"

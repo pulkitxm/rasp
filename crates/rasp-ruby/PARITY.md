@@ -1,0 +1,246 @@
+# Parity with RuboCop
+
+The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
+`.github/actions/parity-tools/action.yml`.
+
+Last update: 2026-12-23, 00:10 UTC. The table is from 2026-12-22, 12:20 UTC.
+
+## State
+
+All 613 cops of RuboCop are ported and wired into `rasp fmt`, `rasp lint` and `rasp lint --fix`. RuboCop
+is only used for what is listed under the known gaps. Every file is identical, except where RuboCop breaks the code.
+
+| Part                                         | Files compared | Identical | Different |
+| -------------------------------------------- | -------------- | --------- | --------- |
+| `--fix-layout` output, whole projects        | 11526          | 11523     | 3         |
+| Offenses of all cops, whole projects         | 11526          | 11526     | 0         |
+| `--autocorrect` output and offenses          | 11526          | 11522     | 4         |
+| A second `--fix-layout` run on the result    | 11526          | 11526     | 0         |
+| A second `--autocorrect` run on the result   | 11525          | 11525     | 0         |
+| Redundant directives in made-up files, below | 885            | 868       | 17        |
+
+The projects are compared with the configuration, options and versions that they really use. RuboCop
+reports 196848 offenses, and with `--autocorrect` it reports 359350. The offenses are compared by cop, line and
+column, and the corrected files byte by byte. 56 offenses of the plugins rubocop-minitest and
+rubocop-rspec are not compared, and neither is the text of the 14 files that they correct.
+
+The 3 files that differ in the first row, the same 3 and 1 more in the third row, and the 17 of the last
+row are bugs of RuboCop, see the causes below.
+
+Other checks:
+
+- The 52 cops of rubocop-performance 1.27.0, each alone, on 40930 files of the source archives below and
+  with 2 sets of options, Ruby 3.1 and 3.4: 12193 results with offenses, 29040 lines of offenses and
+  corrections. 2 files differ, because the plugin stops with an error on them: `EncodingError` in
+  `Performance/StringIdentifierArgument` and `ClobberingError` in `Performance/DeletePrefix`. This compares
+  the corrections of the plugin. `rasp lint --fix` leaves some of them out, as DIVERGENCES.md says.
+- 8 cops with the options of rubocop-rails-omakase 1.1.0 that differ from the defaults, on every fourth
+  of these files: 180925 lines, all identical.
+- The settings of all cops that a `.standard.yml` leads to, in 28 made-up projects with the options of
+  standard 1.57.0, against the code of the gem on RuboCop 1.93.0: all identical.
+- The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
+  same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
+- `rasp lint` against RuboCop on 140 more projects with 24672 files, from the source archives of Ubuntu
+  24.04: 513803 offenses with their messages. 2612 are missing: 2488 behind links to other files or
+  folders, 123 in 3 projects whose
+  configuration comes from a gem or a page that was not there, and 1 syntax error with another text.
+  81 are extra: 80 in one of these 3 projects and the other text.
+- `rasp fmt` on 264 projects from the same place: 8161 files changed, each with the same Prism syntax tree as before when
+  strings are compared by value, and none changed by a second run.
+- `rasp lint --fix` on 263 of these projects: 9949 files changed, each still valid for Prism, and none
+  changed by a second run. The run on google-api-client passed the limit of 100 s and was not compared.
+- 929 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.
+  `tests/ruby_parity.rs` runs the same snippets through RuboCop and rasp, with all cops at once: all
+  offenses are identical, and so are the results of `--fix-layout` and `--autocorrect`. rasp refuses the
+  layout corrections of a few snippets, because they reorder methods or change a string continuation
+  (`Layout/ClassStructure`, `Layout/RedundantLineBreak`), so the code means something else.
+  It also leaves 3 files alone that hold nothing but an empty comment, because rasp never empties a file.
+- Each cop alone, with 8 sets of options, on the snippets of RuboCop's own test suite and on real
+  files: 363697 results identical, 22 different. The 22 are corrections that break the code, see below.
+  154 results of `Lint/ScriptPermission` are not usable, because the reference run changed the mode of
+  the files that the next run read.
+- The resolved configuration of all 306 projects in the test data that have a `.rubocop.yml`: all
+  identical, 103597 cop configurations. This covers `inherit_from`, `inherit_gem`, `inherit_mode`
+  and nested directories.
+- Syntax tree, node locations and tokens of 736 snippets for each of 12 Ruby versions from 2.0 to
+  4.0: all 8832 identical. Two more snippets with a null byte, in `%W[]` and in `<<~`, differ before
+  Ruby 3.3 and are left out of the test.
+- Ranges and messages of all syntax errors of a file, on the files of the test data that Ruby 2.7
+  rejects and that can be decoded: 516 of 529 lists identical, 528 have the same first error.
+- For Ruby 3.3 and later another parser reports the syntax errors, and only the first error of a file
+  is made like its first error. On the 174 files that Ruby 3.4 rejects: 158 have the same position
+  and message, 2 more the same position. On 838 files with one random change: 717 and 44. The later
+  errors of a file differ in most cases.
+- The check for redundant `rubocop:disable` and `rubocop:enable` comments with its extra inspection
+  loop: 885 files with real, tested or random directives, with the Layout cops switched on. In 10 of
+  the identical files the message suggests another cop name of the same similarity (`did you mean`).
+- 16000 lines with four offenses each are corrected in 1.8 s, 64000 lines in 11 s.
+- The variable analysis that the Lint cops need: 1928 files, all identical.
+
+## Test data
+
+39 projects with their own configuration files, from the source archives of Ubuntu at fixed
+versions, so a version is a release and not a commit:
+
+| Project   | Version | Files | Project     | Version | Files | Project          | Version | Files |
+| --------- | ------- | ----- | ----------- | ------- | ----- | ---------------- | ------- | ----- |
+| rails     | 7.2.3   | 3236  | rubygems    | 3.6.7   | 796   | graphql          | 2.5.19  | 692   |
+| nanoc     | 4.14.6  | 672   | sequel      | 5.101.0 | 621   | rspec            | 3.13.0  | 577   |
+| rouge     | 4.7.0   | 533   | faker       | 2.21.0  | 527   | shoulda-matchers | 7.0.1   | 282   |
+| pry       | 0.15.2  | 229   | mail        | 2.8.1   | 205   | nokogiri         | 1.18.10 | 202   |
+| prawn     | 2.5.0   | 201   | puma        | 6.6.0   | 196   | byebug           | 13.0.0  | 194   |
+| gitlab    | 6.1.0   | 170   | octokit     | 10.0.0  | 167   | rspec-rails      | 8.0.3   | 158   |
+| jekyll    | 4.4.1   | 142   | redis       | 5.4.1   | 137   | liquid           | 5.4.0   | 136   |
+| sprockets | 4.2.1   | 131   | simplecov   | 0.22.0  | 110   | capistrano       | 3.20.0  | 108   |
+| rack      | 3.2.4   | 105   | asciidoctor | 2.0.26  | 102   | rake             | 13.3.1  | 96    |
+| i18n      | 1.14.8  | 93    | oj          | 3.16.15 | 89    | devise           | 4.9.3   | 83    |
+| thor      | 1.5.0   | 78    | faraday     | 2.14.1  | 75    | dalli            | 3.2.8   | 73    |
+| listen    | 3.10.0  | 68    | webpacker   | 5.4.3   | 62    | jwt              | 2.7.1   | 62    |
+| sidekiq   | 7.3.2   | 57    | bootsnap    | 1.18.3  | 47    | sinatra          | 4.2.1   | 14    |
+
+Both sides ran with `--ignore-unrecognized-cops`, because cops of plugins are not supported.
+
+## Causes of the differences
+
+RuboCop's result means something else than the input here, or is not valid. rasp-ruby reports the same
+offenses but does not apply these corrections.
+
+- 1 file with `--autocorrect`, `spec/extensions/json_serializer_spec.rb` of sequel: RuboCop leaves code
+  that the Ruby version of the project, 2.0, cannot parse, and stops halfway through its corrections. rasp-ruby leaves the file as it was.
+  `Style/BlockDelimiters` makes `f [a.b({}) do |x| ... end]` from braces, which is an error before Ruby
+  2.4, and RuboCop then reports the syntax error in its own result.
+
+- 1 file with `--fix-layout` and `--autocorrect`, `test/manpage_test.rb` of asciidoctor: `Layout/HeredocIndentation` changes the text of a
+  `<<~` here-document that mixes spaces and tabs. This program prints `"a\n\tb\n"` before and
+  `"     a\nb\n"` after `rubocop -x`, where `\t` stands for a tab:
+
+  ```text
+  x = <<~EOS
+        a
+  \tb
+  \tEOS
+  puts x.inspect
+  ```
+
+- 2 files of sequel with `--fix-layout` and `--autocorrect`, `spec/extensions/provenance_spec.rb` and
+  `spec/extensions/unused_associations_spec.rb`: `Layout/TrailingWhitespace` removes spaces inside a
+  multi-line regular expression and inside a here-document. In the first file a line ends in a
+  backslash and a space, so removing the space also joins two lines of the expression. RuboCop
+  documents this for here-documents with the option `AllowInHeredoc`.
+
+`x { f(it:) }` crashes RuboCop with its default parser, so it reports a syntax error in valid Ruby 3.4.
+rasp-ruby reads it as RuboCop does with `ParserEngine: parser_prism`.
+
+`rasp lint --fix` holds back more corrections, because they change what a program does. They are listed in
+[DIVERGENCES.md](../../DIVERGENCES.md). The comparisons above ran without this rule.
+
+`Lint/RedundantCopEnableDirective` removes a `rubocop:pop` without a `push` together with the line
+break after it, so `a # rubocop:pop` followed by the line `b` becomes `a b`. rasp-ruby keeps the line
+break. This is the cause of all 17 differences in the redundant directives, which are random test
+files. No file of the 39 projects has this.
+
+Some corrections that RuboCop calls safe, or that `--autocorrect-all` applies, break the code. rasp-ruby
+reports the same offense there but does not apply the correction. `tests/safety.rs` has a case for each:
+
+| Cop                                   | Before                                      | RuboCop writes                       |
+| ------------------------------------- | ------------------------------------------- | ------------------------------------ |
+| `Style/RedundantRegexpCharacterClass` | `/[a] +/x`                                  | `/a]+/x`                             |
+| `Style/RedundantRegexpCharacterClass` | `/\u{61 62}+[a]abcdef/`                     | `/\u{61 62}+[a]f`                    |
+| `Style/RedundantRegexpEscape`         | `/\u{61 62}+\:abcdef/`                      | `/\u{61 62}+\:aef/`                  |
+| `Style/RedundantRegexpArgument`       | `split(/"\n/)`                              | `split('"\n')`                       |
+| `Style/RedundantRegexpConstructor`    | `foo if Regexp.new(/a/)`                    | `foo if /a/`                         |
+| `Style/RedundantSelfAssignmentBranch` | `x = if foo then x else return end`         | `x = return unless foo`              |
+| `Style/RedundantStringEscape`         | `"\\#\{x}"`                                 | `"\\#{x}"`                           |
+| `Style/RedundantStructKeywordInit`    | `Struct.new(:a, **x, keyword_init: true)`   | `Struct.new(:a)`                     |
+| `Style/SelectByKind`                  | <code>select { \|y\| y.is_a?(y.z) }</code>  | `grep(y.z)`                          |
+| `Style/SendWithLiteralMethodName`     | `foo.public_send :bar, {a: 1}`              | `foo.bar {a: 1}`                     |
+| `Style/SingleLineBlockParams`         | <code>\|a, b\| a += b</code>                | <code>\|acc, elem\| a += elem</code> |
+| `Style/SingleLineDoEndBlock`          | `foo do bar(<<~A) end.baz`                  | `.baz` inside the block              |
+| `Style/StaticClass`                   | a class that calls its own `new`            | a module                             |
+| `Style/SuperArguments`                | `super(bar, &:baz)` with a parameter `&baz` | `super`                              |
+| `Style/SwapValues`                    | a swap whose `tmp` is read later            | `tmp` is no longer set               |
+| `Style/YodaExpression`                | `2.*(x + y)`                                | `x + y.*(2)`                         |
+
+RuboCop checks a correction of the cops for parentheses and line breaks in the method, class or module alone
+that the code stands in. rasp-ruby also looks at the code around it, and reports nothing where the correction
+would change that:
+
+- A call in the header of a class, a module or `def x.y` that would become a local variable. With `x = 1` above,
+  RuboCop turns `class Foo < x()` into `class Foo < x`, which reads the variable.
+- Code that follows a method without an `end`. In `def c = (a # why`, next line `) if z`, RuboCop removes the
+  parentheses and leaves `if z` alone on its line, which Ruby cannot read.
+
+As in RuboCop, a correction in a method, class or module of more than 64 KB is not checked in this way.
+
+A file that is not UTF-8 is checked but never written. RuboCop encodes the characters of an ISO-8859-1
+file twice.
+
+12 more files have a syntax error for the Ruby version of their project. RuboCop leaves them alone
+too, 6 of them are templates.
+
+## Known gaps
+
+For the cops of plugins, the project index, ERB, remote configurations, another locked version and
+options that change results, rasp runs an installed RuboCop when there is one that fits. Without one
+it follows the rest of the configuration, names what it did not follow, does not rewrite the files
+and exits 2, unless `allow_unfollowed_settings = true` under `[ruby]` in `rasp.toml` accepts that.
+
+- Cops of plugins such as rubocop-rails or standard-rails, except rubocop-performance and standard-custom. The settings that these plugins change for RuboCop's own cops are followed.
+- A plugin with `enabled: false` in a `.standard.yml` is switched off, also standard-base, standard-custom and standard-performance, with which standard 1.57.0 stops with an error.
+- `fix`, `format` and `parallel` in a `.standard.yml`, which are options of the command `standardrb`.
+- The project index (`AllCops/UseProjectIndex`, off by default).
+- ERB in a `.rubocop.yml` that does more than read settings, and a remote configuration that is not in the cache.
+- A `Gemfile.lock` with another version of rubocop-performance, or of RuboCop when there is a
+  configuration or the lockfile lists rubocop under its dependencies.
+- The options of the file `.rubocop` and of the variable `RUBOCOP_OPTS` that change results, such as
+  `--only` or `--config`. Options that only change what RuboCop prints are ignored.
+  rasp never passes on options that would make RuboCop write files or leave out findings, nor
+  `--only` and `--lint` to `rasp fmt`.
+- `AllCops: RubyInterpreters`. A file without an extension is a Ruby script when the name of a command
+  in its first line contains `ruby` or `rake`. RuboCop looks for these names anywhere in the line, and
+  so takes `#!/opt/ruby/bin/python3` for Ruby.
+- A linked folder, and in `rasp fmt` a linked file, that leads out of the folders rasp checks. RuboCop
+  follows the link. rasp names it in a warning.
+- A file with syntax errors whose target version is Ruby 3.3 or later: RuboCop uses another parser there.
+  The first error is the same in 158 of 174 files, the later ones mostly differ. The file is reported and
+  left alone in the same way.
+- Code that is nested more than 12000 levels deep is left as it is, with a message.
+- Regular expressions that Ruby rejects and rasp-ruby accepts: a look-behind of variable length, a
+  group that calls itself without end, and an escape that starts a range backwards (`[b-\u{41}]`).
+- `rasp fmt` and `rasp lint` do not check the files whose configuration inherits from a gem that is not
+  installed, and exit 2.
+- Source files with non-ASCII characters in a rare encoding such as CP437 or ISO-2022-JP: RuboCop
+  converts them, rasp-ruby reports an unsupported encoding.
+
+## Speed and size
+
+Same files, one thread, without cache, processor time on a busy machine:
+
+| Project | Files | RuboCop | rasp-ruby | RuboCop `--autocorrect` | rasp-ruby |
+| ------- | ----- | ------- | --------- | ----------------------- | --------- |
+| puma    | 196   | 4.4 s   | 0.28 s    | 4.4 s                   | 0.32 s    |
+| gitlab  | 170   | 11.2 s  | 0.62 s    | 12.7 s                  | 0.61 s    |
+| rack    | 105   | 4.7 s   | 0.28 s    | 7.1 s                   | 0.41 s    |
+
+This is a build with optimisation level 2, not the release profile. A program with only this crate and
+its dependencies has 10.6 MB without symbols. rasp has some of the dependencies already: at the same
+level and without symbols it grows by 7679 KB, from 124188 to 131867 KB. The release profile was not measured.
+
+Made-up files with one cop at a time, seconds with one thread, on a busy machine:
+
+| Repeated code                    | Cop                                      | 1000 | 10000 | 100000 |
+| -------------------------------- | ---------------------------------------- | ---- | ----- | ------ |
+| `foo()` after `foo = 1`          | `Style/MethodCallWithoutArgsParentheses` | 0.04 | 0.26  | 0.54   |
+| `def a1() = b()`                 | `Style/MethodCallWithoutArgsParentheses` | 0.03 | 0.17  | 1.67   |
+| `a(<<~X)` with a tab             | `Layout/HeredocIndentation`              | 0.06 | 0.38  | 4.79   |
+| `a(b,` and `i)` on the next line | `Layout/RedundantLineBreak`              | 0.10 | 0.36  | 3.66   |
+| `if`, `else` that assign `b`     | `Style/ConditionalAssignment`            | 0.07 | 0.64  | 6.69   |
+| `a \` and `.b` on the next line  | `Style/RedundantLineContinuation`        | 0.02 | 0.11  | 0.88   |
+
+Still slower than linear: 10000 unused variables in one method (1.4 s), and thousands of findings of
+`Layout/HeredocIndentation`, `Layout/RedundantLineBreak`, `Style/SendWithLiteralMethodName` or
+`Style/ConditionalAssignment` inside one array, hash or statement, or in a method that reads `__LINE__`.
+
+## Next
+
+Cops of plugins other than rubocop-performance.

@@ -18,3 +18,9 @@ Choices made where both sides had changed the same code.
 - The formatter for Rust, new on main, starts a thread for each file. It now takes the stack that a memory limit leaves, one thread at a time under such a limit. When no thread can start, `rasp fmt` stops with an error. Before, it took this as "no module is skipped" and formatted files that `#[rustfmt::skip] mod` leaves out.
 - The settings of a Swift file are looked up under its real folder name, also when that name is not UTF-8.
 - Not done: under a tight limit (`ulimit -v`), a run over many files can still run out of memory and abort. The exit code is not 0, each file is either untouched or fully formatted, and a `.rasp-*.tmp` file can stay behind.
+
+## The third merge
+
+- The port of RuboCop, new on main, allows 1000 levels of nesting on the stack of its caller, then starts a larger one. When a memory limit makes that stack smaller, the 1000 levels shrink with it, as for scripts and Python.
+- Ruby files whose names are not UTF-8 are linted, because main reads them inside the process.
+- Under a memory limit rasp now uses one heap of the C library instead of two. The second one took 64 MiB as soon as they were free, so a run could fail under a limit a little above one that was enough.
