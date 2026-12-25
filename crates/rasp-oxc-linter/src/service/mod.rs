@@ -10,6 +10,7 @@ use crate::{DirectivesStore, Linter, RuleTimingStore, suppression::DiffManager};
 
 mod runtime;
 use runtime::Runtime;
+pub use runtime::not_written;
 pub use runtime::{OsFileSystem, RuntimeFileSystem};
 #[derive(Clone)]
 pub struct LintServiceOptions {

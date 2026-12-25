@@ -807,6 +807,41 @@ mod closed {
     }
 
     #[test]
+    fn deadcode_keeps_what_a_crate_with_closed_code_may_use() {
+        let manifest = |name: &str| {
+            format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1\"\n"
+            )
+        };
+        for is_shared in [false, true] {
+            let (one, two) = (manifest("a"), manifest("b"));
+            let project = Project::new(&[
+                ("a/Cargo.toml", one.as_bytes()),
+                ("a/src/main.rs", b"fn main() {}\n"),
+                ("b/Cargo.toml", two.as_bytes()),
+                ("b/src/main.rs", b"mod x;\nfn main() {}\n"),
+                ("b/src/x.rs", b"use serde::de::IgnoredAny;\n"),
+            ]);
+            let [a, b] = ["a/Cargo.toml", "b/Cargo.toml"].map(|name| project.root().join(name));
+            if is_shared {
+                std::fs::remove_file(&b).unwrap();
+                std::fs::hard_link(&a, &b).unwrap();
+            }
+            let before = std::fs::read(&b).unwrap();
+            let closed = project.root().join("b/src/x.rs");
+            if !close(&closed) {
+                return;
+            }
+            let ran = project.rasp(&["deadcode", "--fix"]);
+            open(&closed);
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            assert_eq!(std::fs::read(&b).unwrap(), before, "{}", ran.both());
+            let is_unused = !std::fs::read_to_string(&a).unwrap().contains("serde");
+            assert_eq!(is_unused, !is_shared, "{}", ran.both());
+        }
+    }
+
+    #[test]
     fn a_closed_manifest_or_locale_is_named() {
         let project = Project::new(&[
             ("package.json", br#"{ "name": "a", "main": "a.js" }"#),

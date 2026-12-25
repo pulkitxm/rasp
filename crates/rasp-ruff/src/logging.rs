@@ -87,7 +87,7 @@ pub(crate) fn set_up_logging(level: LogLevel) -> Result<()> {
                 WARNINGS.set(WARNINGS.get() + 1);
                 note(record, shown);
             }
-            if shown {
+            if shown && crate::linked::is_news(record.level(), || record.args().to_string()) {
                 writeln!(io::stderr().lock(), "{}", record.args()).ok();
             }
         }))

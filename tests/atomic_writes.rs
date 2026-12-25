@@ -104,6 +104,19 @@ fn a_file_is_never_seen_half_written() {
 }
 
 #[cfg(unix)]
+fn with_a_size_limit(root: &Path, case: &Case) -> std::process::Output {
+    Command::new("sh")
+        .args(["-c", "ulimit -c 0; ulimit -f 32; exec \"$0\" \"$@\""])
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .args(case.args)
+        .arg(case.name)
+        .env("LLVM_PROFILE_FILE", "/dev/null")
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
 #[test]
 fn a_kill_in_the_middle_of_a_write_keeps_the_original() {
     use std::os::unix::process::ExitStatusExt as _;
@@ -113,14 +126,7 @@ fn a_kill_in_the_middle_of_a_write_keeps_the_original() {
         let project = project(case, 6000);
         let path = project.path().join(case.name);
         let before = fs::read_to_string(&path).unwrap();
-        let output = Command::new("sh")
-            .args(["-c", "ulimit -c 0; ulimit -f 32; exec \"$0\" \"$@\""])
-            .arg(env!("CARGO_BIN_EXE_rasp"))
-            .args(case.args)
-            .arg(case.name)
-            .current_dir(project.path())
-            .output()
-            .unwrap();
+        let output = with_a_size_limit(project.path(), case);
         assert_eq!(output.status.signal(), Some(SIGXFSZ), "{shown}: {output:?}");
         assert!(
             fs::read_to_string(&path).unwrap() == before,
@@ -129,25 +135,24 @@ fn a_kill_in_the_middle_of_a_write_keeps_the_original() {
     }
 }
 
+#[cfg(unix)]
 #[test]
-fn a_file_with_a_second_name_is_fixed_and_the_other_name_keeps_the_old_text() {
-    for case in CASES {
-        let shown = format!("{:?} {}", case.args, case.name);
-        let project = project(case, 3);
-        let path = project.path().join(case.name);
-        let link = project.path().join("link");
-        let before = fs::read_to_string(&path).unwrap();
-        fs::hard_link(&path, &link).unwrap();
-        let output = rasp(project.path())
-            .args(case.args)
-            .arg(case.name)
-            .output()
-            .unwrap();
-        let log = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
-        assert_ne!(fs::read_to_string(&path).unwrap(), before, "{shown}: {log}");
-        assert_eq!(fs::read_to_string(&link).unwrap(), before, "{shown}");
-        assert!(!log.contains("hard link"), "{shown}: {log}");
+fn a_file_with_links_over_the_size_limit_is_named_and_unchanged() {
+    let case = &CASES[0];
+    let project = project(case, 6000);
+    let path = project.path().join(case.name);
+    let link = project.path().join("link");
+    let before = fs::read_to_string(&path).unwrap();
+    fs::hard_link(&path, &link).unwrap();
+    let output = with_a_size_limit(project.path(), case);
+    let said = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(said.contains("allows no file of this size"), "{said}");
+    assert!(said.contains(case.name), "{said}");
+    for name in [&path, &link] {
+        assert!(fs::read_to_string(name).unwrap() == before, "{name:?}");
     }
+    assert_eq!(strays(project.path()), [""; 0]);
 }
 
 #[cfg(unix)]

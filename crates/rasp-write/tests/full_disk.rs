@@ -13,7 +13,12 @@ const BLOCK: usize = 512;
 fn write_the_target() {
     let path = PathBuf::from(std::env::var_os(TARGET).unwrap());
     let size = std::env::var(SIZE).unwrap().parse().unwrap();
-    std::process::exit(match rasp_write::replace(&path, new_text(size)) {
+    let read = fs::read(&path).ok();
+    let written = match read {
+        Some(read) => rasp_write::update(&path, read, new_text(size)),
+        None => rasp_write::replace(&path, new_text(size)),
+    };
+    std::process::exit(match written {
         Ok(()) => 0,
         Err(_) => 3,
     });
@@ -53,13 +58,19 @@ fn a_write_that_fails_at_any_block_leaves_the_old_text() {
     let blocks = 12;
     let mut outcomes = Vec::new();
     for limit in 0..=blocks {
-        for before in [Some(&old), None] {
+        for (before, is_linked) in [(Some(&old), false), (Some(&old), true), (None, false)] {
             let directory = tempfile::tempdir().unwrap();
+            let elsewhere = tempfile::tempdir_in(directory.path().parent().unwrap()).unwrap();
             let path = directory.path().join("a.txt");
+            let link = elsewhere.path().join("link.txt");
             if let Some(before) = before {
                 fs::write(&path, before).unwrap();
             }
-            let setup = format!("trap '' XFSZ; ulimit -f {limit};");
+            if is_linked {
+                fs::hard_link(&path, &link).unwrap();
+            }
+            let trap = if is_linked { "" } else { "trap '' XFSZ;" };
+            let setup = format!("{trap} ulimit -f {limit};");
             let replaced = replace_below(&setup, &path, blocks * BLOCK);
             let expected = if replaced {
                 Some(new_text(blocks * BLOCK))
@@ -70,6 +81,12 @@ fn a_write_that_fails_at_any_block_leaves_the_old_text() {
                 fs::read_to_string(&path).ok() == expected,
                 "replaced: {replaced}, with a limit of {limit} blocks"
             );
+            if is_linked {
+                assert!(
+                    fs::read_to_string(&link).ok() == expected,
+                    "the link differs"
+                );
+            }
             let left: &[&str] = if expected.is_some() { &["a.txt"] } else { &[] };
             assert_eq!(names(directory.path()), left);
             outcomes.push(replaced);
@@ -102,5 +119,66 @@ fn a_kill_at_any_moment_leaves_the_old_or_the_new_text() {
         child.wait().unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text == old || text == new, "{} bytes", text.len());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_kill_in_the_middle_of_a_write_keeps_the_old_text_of_a_file_with_links() {
+    use std::process::{Child, Stdio};
+    use std::time::Instant;
+
+    const STEPS: u32 = 60;
+
+    let old = "old text\n".repeat(100_000);
+    for (size, always_caught) in [(8_000_000, true), (4_000, false)] {
+        let new = new_text(size);
+        let start = || -> (tempfile::TempDir, Child) {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("a.txt");
+            fs::write(&path, &old).unwrap();
+            fs::hard_link(&path, directory.path().join("b.txt")).unwrap();
+            let child = Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "write_the_target"])
+                .env(TARGET, &path)
+                .env(SIZE, size.to_string())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            (directory, child)
+        };
+        let started = Instant::now();
+        let (_directory, mut child) = start();
+        assert!(child.wait().unwrap().success());
+        let whole = started.elapsed();
+        let mut half_written = 0;
+        for step in (0..STEPS).cycle().take(10 * STEPS as usize) {
+            let (directory, mut child) = start();
+            std::thread::sleep(whole * step / STEPS);
+            child.kill().unwrap();
+            child.wait().unwrap();
+            let text = fs::read_to_string(directory.path().join("a.txt")).unwrap();
+            assert!(fs::read_to_string(directory.path().join("b.txt")).unwrap() == text);
+            if text != old && text != new {
+                half_written += 1;
+                assert!(
+                    names(directory.path())
+                        .iter()
+                        .filter(|name| name.starts_with(".rasp-"))
+                        .any(|name| {
+                            fs::read_to_string(directory.path().join(name)).unwrap() == old
+                        }),
+                    "{} bytes and no copy of the old text",
+                    text.len()
+                );
+            }
+            if (half_written > 0 || !always_caught) && step + 1 == STEPS {
+                break;
+            }
+        }
+        assert!(
+            half_written > 0 || !always_caught,
+            "no kill landed in the middle of a write"
+        );
     }
 }

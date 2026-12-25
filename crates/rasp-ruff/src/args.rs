@@ -124,6 +124,28 @@ impl Args {
             _ => {}
         }
     }
+
+    #[must_use]
+    pub fn may_write(&self) -> bool {
+        match &self.command {
+            Command::Format(format) => !format.check && !format.diff,
+            Command::Check(check) if check.add_noqa.is_some() || check.add_ignore.is_some() => true,
+            Command::Check(check) if check.diff => false,
+            Command::Check(check) => check
+                .clone()
+                .may_fix(self.global_options.clone())
+                .unwrap_or(true),
+            _ => false,
+        }
+    }
+}
+
+impl CheckCommand {
+    fn may_fix(self, global_options: GlobalConfigArgs) -> anyhow::Result<bool> {
+        let (cli, config) = self.partition(global_options)?;
+        let root = crate::resolve::resolve(&config, cli.stdin_filename.as_deref())?;
+        Ok(root.project.settings.fix || root.project.settings.fix_only)
+    }
 }
 
 #[expect(clippy::large_enum_variant)]

@@ -1501,6 +1501,47 @@ fn mcp_lint_reports_and_fixes() {
 }
 
 #[test]
+fn mcp_tools_name_the_files_they_could_not_write() {
+    let dir = git_repo();
+    std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+    write_files(
+        dir.path(),
+        &[
+            (
+                "sub/.editorconfig",
+                "[*]\nindent_style = space\nindent_size = 8\n",
+            ),
+            ("a.js", "if (a) {\nb();   \n}\n"),
+            ("c.js", "c( );   \n"),
+            ("d.js", "d();   \n"),
+            ("e.py", "e = \"e\"\n"),
+            ("sub/ruff.toml", "format.quote-style = \"single\"\n"),
+        ],
+    );
+    std::fs::hard_link(dir.path().join("e.py"), dir.path().join("sub/e.py")).unwrap();
+    std::fs::hard_link(dir.path().join("a.js"), dir.path().join("sub/a.js")).unwrap();
+    std::fs::hard_link(dir.path().join("d.js"), dir.path().join("d.min.js")).unwrap();
+    write_files(
+        dir.path(),
+        &[(
+            "rasp.toml",
+            "[[overrides]]\nfiles = [\"sub/**\"]\nrules = { \"trailing-whitespace\" = \"off\" }\n",
+        )],
+    );
+    for (tool, left, done) in [("fix", 1, 2), ("format", 3, 1)] {
+        let reply = call_tool(dir.path(), tool, &json!({}));
+        let report = &reply["structuredContent"];
+        assert_eq!(report["failed"].as_array().unwrap().len(), left, "{reply}");
+        assert!(report["failed"][0].to_string().contains("a.js"), "{reply}");
+        for failed in report["failed"].as_array().unwrap() {
+            let told = failed.to_string();
+            assert!(told.contains("it is the same file as "), "{reply}");
+        }
+        assert_eq!(report["files"].as_array().unwrap().len(), done, "{reply}");
+    }
+}
+
+#[test]
 fn mcp_tools_answer_when_there_is_nothing_for_them_to_do() {
     let dir = git_repo();
     write_files(dir.path(), &[("data.json", "{}\n")]);

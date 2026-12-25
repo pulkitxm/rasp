@@ -15,7 +15,9 @@ fn left() -> MutexGuard<'static, BTreeSet<PathBuf>> {
 }
 
 pub fn left_texts() -> BTreeSet<PathBuf> {
-    std::mem::take(&mut *left())
+    let mut texts = std::mem::take(&mut *left());
+    texts.retain(|text| std::fs::symlink_metadata(text).is_ok());
+    texts
 }
 
 pub(crate) fn name(staged: &Path, read: Option<&[u8]>, contents: &[u8]) -> PathBuf {
@@ -23,6 +25,13 @@ pub(crate) fn name(staged: &Path, read: Option<&[u8]>, contents: &[u8]) -> PathB
     let read = read.map_or_else(|| ANY.to_owned(), signature);
     name.push(format!("-{read}-{}.old", signature(contents)));
     staged.with_file_name(name)
+}
+
+pub(crate) fn copy_ending(target: &Path) -> String {
+    const LONGEST: usize = 40;
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let name: String = name.chars().take(LONGEST).collect();
+    format!("-copy_of_{}.old", name.replace('-', "_"))
 }
 
 fn signature(text: &[u8]) -> String {

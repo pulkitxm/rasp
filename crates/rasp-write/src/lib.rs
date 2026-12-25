@@ -1,4 +1,6 @@
 mod leftover;
+mod linked;
+mod names;
 mod pause;
 mod room;
 mod swap;
@@ -25,6 +27,11 @@ use std::time::Duration;
 use tempfile::{NamedTempFile, TempPath};
 
 pub use crate::leftover::left_texts;
+use crate::linked::{Linked, Written};
+pub use crate::names::{
+    Fix, disputes, is_linked, names_of_linked, refuse, update_all, update_linked,
+    update_unless_linked,
+};
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;
@@ -72,7 +79,17 @@ fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
     if is_fix && !std::fs::symlink_metadata(target)?.is_file() {
         return Err(io::Error::other(CHANGED));
     }
-    let file = platform::patient(|| OpenOptions::new().read(is_fix).write(true).open(target))?;
+    let open = || OpenOptions::new().read(is_fix).write(true).open(target);
+    let file = match open() {
+        Err(error) if platform::is_in_use(&error) => {
+            let seen = Seen::behind(target)?;
+            if seen.has_other_names() {
+                return Ok(Found::Plain(seen, None));
+            }
+            platform::patient(open)
+        }
+        opened => opened,
+    }?;
     let seen = Seen::of(&file)?;
     Ok(if seen.metadata().is_file() {
         Found::Plain(seen, platform::hold(file))
@@ -81,8 +98,41 @@ fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Names {
+    KeepTheirFile,
+    Leave,
+    LoseTheirFile,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Manner {
+    merges: bool,
+    names: Names,
+}
+
+const EVERY_NAME: Manner = Manner {
+    merges: true,
+    names: Names::KeepTheirFile,
+};
+
+#[derive(Debug, PartialEq, Eq)]
+enum Put {
+    Done,
+    Left,
+}
+
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    put(&Rooms::default(), path, None, contents.as_ref(), true)
+    let rooms = Rooms::default();
+    put(&rooms, path, None, contents.as_ref(), EVERY_NAME).map(drop)
+}
+
+pub fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let manner = Manner {
+        names: Names::LoseTheirFile,
+        ..EVERY_NAME
+    };
+    put(&Rooms::default(), path, None, contents.as_ref(), manner).map(drop)
 }
 
 pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -103,7 +153,9 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let read = Some(read.as_ref());
-    put(&Rooms::default(), path, read, contents.as_ref(), true).inspect_err(|_| note_unsaved(path))
+    put(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)
+        .map(drop)
+        .inspect_err(|_| note_unsaved(path))
 }
 
 static UNSAVED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -192,8 +244,8 @@ fn put(
     path: &Path,
     read: Option<&[u8]>,
     contents: &[u8],
-    merges: bool,
-) -> io::Result<()> {
+    manner: Manner,
+) -> io::Result<Put> {
     let _writing = writing();
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {
@@ -201,13 +253,14 @@ fn put(
                 Some(_) => Err(deleted()),
                 None => create(path, contents, |staged, path| {
                     staged.persist(path).map_err(|error| error.error)
-                }),
+                })
+                .map(|()| Put::Done),
             };
         };
         let turn = Turn::take(target);
         let (before, held) = match look(turn.path(), read.is_some()) {
             Ok(Found::Plain(before, held)) => (before, held),
-            Ok(Found::Special(mut file)) => return file.write_all(contents),
+            Ok(Found::Special(mut file)) => return file.write_all(contents).map(|()| Put::Done),
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 if tries < TRIES {
                     continue;
@@ -216,12 +269,22 @@ fn put(
             }
             Err(error) => return Err(error),
         };
+        if manner.names != Names::LoseTheirFile && before.has_other_names() {
+            if manner.names == Names::Leave {
+                return Ok(Put::Left);
+            }
+            drop(held);
+            let turn = turn.of_all_names(before.identity());
+            if write_linked(rooms, &turn, &before, read, contents, manner.merges)? {
+                return Ok(Put::Done);
+            }
+            continue;
+        }
         let (now, new) = match read {
             None => (None, Cow::Borrowed(contents)),
-            Some(read) => match join(&turn, read, contents, merges) {
-                Ok(Some((now, new))) => (Some(now), new),
-                Ok(None) => return Ok(()),
-                Err(error) => return Err(error),
+            Some(read) => match join(&turn, now_in(&turn)?, read, contents, manner.merges)? {
+                Some((now, new)) => (Some(now), new),
+                None => return Ok(Put::Done),
             },
         };
         let swap = Swap {
@@ -239,28 +302,61 @@ fn put(
                 if let (Some(read), Some(now)) = (read, now) {
                     turn.saved(read, &now, &new);
                 }
-                return Ok(());
+                return Ok(Put::Done);
             }
             Ok(Swapped::Touched) => {}
             Ok(Swapped::Displaced(error)) => return Err(error),
-            Err(error) => return already(turn.path(), contents, error),
+            Err(error) => return already(turn.path(), contents, error).map(|()| Put::Done),
         }
     }
-    Err(io::Error::other(CHANGED))
+    Err(changed())
+}
+
+fn write_linked(
+    rooms: &Rooms,
+    turn: &Turn,
+    before: &Seen,
+    read: Option<&[u8]>,
+    contents: &[u8],
+    merges: bool,
+) -> io::Result<bool> {
+    let Some(linked) = Linked::open(turn.path(), before)? else {
+        return Ok(false);
+    };
+    let now = linked.old();
+    let new = match read {
+        None => Cow::Borrowed(contents),
+        Some(read) => match join(turn, now.to_vec(), read, contents, merges)? {
+            Some((_, new)) => new,
+            None => return Ok(true),
+        },
+    };
+    let written = linked.write(rooms, &new, &pause::at)?;
+    if let (Some(read), Written::Done) = (read, &written) {
+        turn.saved(read, now, &new);
+    }
+    Ok(matches!(written, Written::Done))
+}
+
+fn now_in(turn: &Turn) -> io::Result<Vec<u8>> {
+    platform::patient(|| std::fs::read(turn.path())).map_err(|error| {
+        if error.kind() == ErrorKind::NotFound {
+            deleted()
+        } else {
+            error
+        }
+    })
 }
 
 type Joined<'a> = (Vec<u8>, Cow<'a, [u8]>);
 
 fn join<'a>(
     turn: &Turn,
+    now: Vec<u8>,
     read: &[u8],
     contents: &'a [u8],
     merges: bool,
 ) -> io::Result<Option<Joined<'a>>> {
-    let now = match platform::patient(|| std::fs::read(turn.path())) {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Err(deleted()),
-        now => now?,
-    };
     if now == read {
         return Ok(Some((now, Cow::Borrowed(contents))));
     }
@@ -269,7 +365,7 @@ fn join<'a>(
     }
     match turn.join(read, &now, contents, merges) {
         Some(joined) => joined.map(|new| Some((now, Cow::Owned(new)))),
-        None => Err(io::Error::other(CHANGED)),
+        None => Err(changed()),
     }
 }
 
@@ -385,9 +481,17 @@ fn is_old(metadata: &Metadata) -> bool {
 }
 
 fn beside(directory: &Path, prepare: impl Fn(&mut OpenOptions)) -> io::Result<NamedTempFile> {
+    staged_in(directory, SUFFIX, prepare)
+}
+
+fn staged_in(
+    directory: &Path,
+    ending: &str,
+    prepare: impl Fn(&mut OpenOptions),
+) -> io::Result<NamedTempFile> {
     tempfile::Builder::new()
         .prefix(PREFIX)
-        .suffix(SUFFIX)
+        .suffix(ending)
         .make_in(directory, |path| {
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);

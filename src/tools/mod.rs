@@ -1447,8 +1447,8 @@ fn write_fixes(
             .or_default()
             .append(&mut item.fixes);
     }
-    let writers = crate::write::writers();
     let mut unsaved = Vec::new();
+    let mut updates = Vec::new();
     let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
@@ -1470,9 +1470,13 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            writers.update(&absolute, text, updated);
+            updates.push((absolute.clone(), text, updated));
             _ = counts.insert(absolute, count);
         }
+    }
+    let writers = crate::write::writers();
+    for (path, text, updated) in updates {
+        writers.update(&path, text, updated);
     }
     let failed = writers.finish().into_iter();
     unsaved.extend(failed.map(|failed| (failed.path, failed.error)));
