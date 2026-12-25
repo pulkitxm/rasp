@@ -187,10 +187,10 @@ pub(crate) fn check(
             .cmp(&b.rendering_sort_key(&context))
     });
 
-    crate::diffs::print()?;
-
     // Store the caches.
     caches.persist();
+
+    crate::diffs::print()?;
 
     let duration = start.elapsed();
     debug!("Checked {checked_files:?} files in: {duration:?}");

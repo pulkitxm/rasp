@@ -47,3 +47,31 @@ fn a_diff_names_the_files_in_the_same_order_every_time() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_reader_that_stops_early_is_no_error() {
+    use std::io::Read as _;
+
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    let imports: String = (0..200)
+        .map(|at| format!("import sys as a_long_name_for_a_module_{at}\n"))
+        .collect();
+    for at in 0..FILES {
+        std::fs::write(project.path().join(format!("file{at}.py")), &imports).unwrap();
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--diff", "--no-cache"])
+        .current_dir(project.path())
+        .env_remove("GITHUB_ACTIONS")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut start = [0; 4];
+    child.stdout.take().unwrap().read_exact(&mut start).unwrap();
+    assert_eq!(&start, b"--- ");
+    let output = child.wait_with_output().unwrap();
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
