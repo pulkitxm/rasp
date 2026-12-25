@@ -50,7 +50,16 @@ pub(crate) enum CommentStyle {
 
 impl Lang {
     pub(crate) fn detect(path: &str) -> Self {
-        let name = path.rsplit('/').next().unwrap_or(path);
+        let name = memchr::memrchr(b'/', path.as_bytes())
+            .and_then(|at| path.get(at + 1..))
+            .unwrap_or(path);
+        if let Some(lang) = Self::from_plain_name(name) {
+            return lang;
+        }
+        Self::from_any_name(name)
+    }
+
+    fn from_any_name(name: &str) -> Self {
         let lower = name.to_ascii_lowercase();
         let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
         let by_extension = Self::from_extension(ext);
@@ -58,6 +67,14 @@ impl Lang {
             return by_extension;
         }
         Self::from_name(&lower).unwrap_or(by_extension)
+    }
+
+    fn from_plain_name(name: &str) -> Option<Self> {
+        let dot = memchr::memrchr(b'.', name.as_bytes())?;
+        let lang = Self::from_extension(name.get(dot + 1..)?);
+        let may_have_a_name = matches!(lang, Self::Text | Self::Json)
+            || name.starts_with(|first: char| first.eq_ignore_ascii_case(&'d'));
+        (!may_have_a_name).then_some(lang)
     }
 
     fn from_name(lower: &str) -> Option<Self> {
@@ -211,5 +228,78 @@ mod tests {
             Lang::TypeScript,
             "typescript"
         );
+    }
+    #[test]
+    fn the_quick_look_at_a_name_agrees_with_the_careful_one() {
+        let stems = [
+            "a",
+            "",
+            ".",
+            "dockerfile",
+            "Dockerfile",
+            "dockerfile.a",
+            "a.dockerfile",
+            "makefile",
+            "tsconfig",
+            "tsconfig.a",
+            "devcontainer",
+            "D",
+            "data",
+            "Data",
+            ".env",
+            ".gitignore",
+            "a.b.c",
+            "settings",
+        ];
+        let exts = [
+            "rs",
+            "ts",
+            "js",
+            "py",
+            "go",
+            "sh",
+            "ps1",
+            "css",
+            "scss",
+            "html",
+            "xml",
+            "vue",
+            "md",
+            "json",
+            "jsonl",
+            "jsonc",
+            "yaml",
+            "yml",
+            "toml",
+            "sql",
+            "dockerfile",
+            "txt",
+            "TS",
+            "Rs",
+            "",
+            "zz",
+            "tf",
+            "lua",
+            "mk",
+            "svelte",
+            "astro",
+            "java",
+            "json5",
+            "code-workspace",
+            "example",
+        ];
+        for stem in stems {
+            assert_eq!(Lang::detect(stem), Lang::from_any_name(stem), "{stem}");
+            for ext in exts {
+                let name = format!("{stem}.{ext}");
+                let wanted = Lang::from_any_name(&name);
+                assert_eq!(Lang::detect(&name), wanted, "{name}");
+                assert_eq!(
+                    Lang::detect(&format!("dockerfile.a/{name}")),
+                    wanted,
+                    "{name}"
+                );
+            }
+        }
     }
 }
