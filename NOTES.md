@@ -6,7 +6,10 @@ Choices:
 
 - This branch first ran the user's RuboCop a second time without a plugin that was missing. `main` then got RuboCop's own cops built in, which need no gem at all. The merge keeps the built-in cops and drops the second run, so there is one way to handle a missing plugin and not two. A folder whose plugin is missing gets the built-in cops, and one whose shared style is missing gets none. In both cases the gap is named, the files are not counted as checked and are not rewritten, and rasp exits 2.
 - The merge keeps from this branch what the built-in cops do not cover, because an installed RuboCop still runs for settings that rasp cannot follow. The bullets below are about that.
-- A missing plugin in one folder does not stop the others. When RuboCop fails, rasp runs it again without the folders whose setup has a gap. This also holds with `RASP_RUBOCOP`; only when the other folders fail too does the run fail as a whole.
+- A missing plugin in one folder does not stop the others. When RuboCop fails, rasp splits the files by their config and runs RuboCop for each half again until it knows which configs fail, and gives up after 8 of them. The others keep the findings of RuboCop, their own cops included. This also holds with `RASP_RUBOCOP`; only when no config works does the run fail as a whole.
+- When RuboCop leaves out a file for a reason that only it can see, such as a config that `.rubocop` names, rasp compares the files it sent with the files of the report and counts the missing ones as skipped.
+- When the corrections of RuboCop undo each other without end, `rasp lint --fix` leaves the file and says which cops did it, with an installed RuboCop as with the built-in cops.
+- Ruby 3.1 to 3.3 counts a line of only spaces when it removes the indentation of a `<<~` heredoc, and RuboCop's parser does not. The check of `main` that a correction keeps the meaning now reads such a text in both ways, so a correction that changes one of them is left out.
 - An entry for a RuboCop failure in `eval/wide.toml` names the cause in its message, so another RuboCop failure in the same repository is still new.
 - `rasp fmt` keeps no cached result of a Ruby file when it cannot tell what RuboCop reads: a config that is a template, that rasp cannot read or that inherits by a pattern, a `.rubocop` file or `RUBOCOP_OPTS` that names another config or code, and code of the project's own cops that finds other files by itself, unless they are below the folder of the code that the config names. rasp reads that code line by line to tell, so a cop that only looks as if it did is slower, and one that hides the load in an unusual way, such as behind a method of its own or a `send`, can still leave an old result.
 - `rasp lint` puts a Ruby file that RuboCop's config or defaults exclude, such as one in `tmp/`, in the `skipped` list as left out on purpose. It was counted as checked before.
@@ -19,7 +22,7 @@ Choices:
 Found on the way and not changed:
 
 - A cached result of `rasp fmt` does not see an edit in three rare places: code that the config finds only through `RUBYLIB`, code of a gem at a local path outside `lib/rubocop*`, and rules of such a gem outside its root, `config` and `lib`. `RASP_NO_CACHE=1` runs RuboCop again.
-- `rasp lint` checks Ruby files by their name or ending. A Ruby script without an ending, such as `bin/tool`, is not linted, although RuboCop alone would read it.
+- With an installed RuboCop, `allow_unfollowed_settings` does not accept a shared style that is missing: rasp names it and exits 2. Without one it is a warning.
 - RuboCop itself downloads a config that `inherit_from` names by a URL, also when rasp runs without `--online`.
 - When RuboCop dies in the middle of a run, `rasp lint` gives the number of files that it did not reach and not their names, as `main` does for every tool that stops.
 
