@@ -548,27 +548,53 @@ fn mask_nameless_nth_signs<'a>(allocator: &'a Allocator, source: &'a str) -> &'a
         return source;
     }
     let mut masked = None;
-    let mut comments_end = 0;
+    let mut behind_comments = Vec::new();
     for open in memchr_iter(b'(', source.as_bytes()) {
-        if open < comments_end || !ends_with_nth_name(&source.as_bytes()[..open]) {
+        if !ends_with_nth_name(&source.as_bytes()[..open]) {
             continue;
         }
-        let argument = without_leading_comments(&source[open + 1..]);
-        if argument.starts_with("/*") || argument.starts_with("//") {
-            break;
+        if behind_comments.is_empty() {
+            behind_comments = starts_behind_comments(source.as_bytes());
         }
-        comments_end = source.len() - argument.len();
-        let is_nameless = argument.strip_prefix("+-").is_some_and(|behind| {
+        let argument = behind_comments[open + 1];
+        let is_nameless = source[argument..].strip_prefix("+-").is_some_and(|behind| {
             !behind.starts_with(|c: char| {
                 c.is_ascii_alphabetic() || matches!(c, '-' | '_' | '\\') || !c.is_ascii()
             })
         });
         if is_nameless {
-            let hyphen = source.len() - argument.len() + 1;
+            let hyphen = argument + 1;
             masked.get_or_insert_with(|| source.to_owned()).replace_range(hyphen..=hyphen, "_");
         }
     }
     masked.map_or(source, |masked| allocator.alloc_str(&masked))
+}
+
+/// For every position of `source`, where the first text behind the white space and the comments there starts.
+/// It asks nothing about where a string or a comment starts, so text that only looks like one hides nothing behind it.
+fn starts_behind_comments(source: &[u8]) -> Vec<usize> {
+    let mut starts: Vec<usize> = (0..=source.len()).collect();
+    let mut comment_end = None;
+    let mut line_end = None;
+    for at in (0..source.len()).rev() {
+        if source.get(at + 2..at + 4) == Some(b"*/") {
+            comment_end = Some(at + 4);
+        }
+        let behind = match (source[at], source.get(at + 1)) {
+            (b'\n', _) => {
+                line_end = Some(at);
+                Some(at + 1)
+            }
+            (byte, _) if byte.is_ascii_whitespace() => Some(at + 1),
+            (b'/', Some(b'*')) => comment_end,
+            (b'/', Some(b'/')) => line_end,
+            _ => None,
+        };
+        if let Some(behind) = behind {
+            starts[at] = starts[behind];
+        }
+    }
+    starts
 }
 
 fn ends_with_nth_name(before: &[u8]) -> bool {
@@ -619,21 +645,6 @@ fn unescaped(name: &[u8]) -> Vec<u8> {
         }
     }
     plain
-}
-
-fn without_leading_comments(mut text: &str) -> &str {
-    loop {
-        text = text.trim_start();
-        let end = if text.starts_with("/*") {
-            text.find("*/").map(|end| end + 2)
-        } else if text.starts_with("//") {
-            text.find('\n')
-        } else {
-            None
-        };
-        let Some(end) = end else { return text };
-        text = &text[end..];
-    }
 }
 
 /// Parse the (already normalized, front-matter-blanked) source into an AST
