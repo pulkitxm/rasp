@@ -7,6 +7,10 @@ module Shape
   INSIDE = /[^\\\[\]\n]+|#{CONTROL}|\\[^\n]/
 
   class << self
+    def whole(source)
+      [of(source.ast), Dedent.told(source.ast)]
+    end
+
     def of(node)
       return node unless node.is_a?(Parser::AST::Node)
       return :int if node.type == :int
@@ -24,8 +28,8 @@ module Shape
     private
 
     def space_counts?(node)
-      texts = node.children[0...-1].map { |part| part.type == :str ? part.children.first.b : 'x' }
-      text = texts.join
+      parts = node.children[0...-1].flat_map { |part| pieces(part) }
+      text = parts.map { |part| part.is_a?(String) ? part : 'x' }.join
       text.gsub(/\\./m, '').match?(/\(\?[a-z]*-[a-z]*x/) || class_over_lines?(StringScanner.new(text))
     end
 
@@ -74,7 +78,7 @@ module Shape
     end
 
     def squish?(node)
-      node.type == :send && %i[squish squish!].include?(node.children[1]) && TEXTS.key?(node.receiver&.type)
+      node.type == :send && %i[squish squish!].include?(node.children[1]) && %i[str dstr].include?(node.receiver&.type)
     end
 
     def squished(text)
@@ -82,6 +86,69 @@ module Shape
       parts[0] = parts[0].lstrip if parts[0].is_a?(String)
       parts[-1] = parts[-1].rstrip if parts[-1].is_a?(String)
       parts.reject { |part| part == '' }
+    end
+  end
+end
+
+module Dedent
+  CONTINUED = /(?<!\\)(?:\\\\)*\\\z/
+
+  class << self
+    def told(ast)
+      heredocs = ast ? ast.each_node(:str, :dstr, :xstr) : []
+      heredocs.map { |node| skew(node) }.compact
+    end
+
+    def skew(node)
+      return unless node.loc.respond_to?(:heredoc_body) && node.source.match?(/\A<<~[^']/)
+
+      lines = text_lines(node)
+      indents = lines.map { |line| line[/\A[ \t]*/] }
+      return if indents.all?(&:empty?)
+
+      texts = lines.reject { |line| line.strip.empty? }
+      return indents if texts.empty? || texts.any?(CONTINUED)
+
+      old, new = widths(lines)
+      return indents if old > new && texts.any? { |text| text.lstrip.start_with?('\\') }
+
+      cuts = indents.map { |indent| cut(indent, old) - cut(indent, new) }
+      cuts unless cuts.all?(&:zero?)
+    end
+
+    private
+
+    def text_lines(node)
+      code = node.each_descendant(:begin).flat_map { |part| ((part.first_line + 1)..part.last_line).to_a }
+      inner = node.each_descendant(:str, :dstr, :xstr).select(&:heredoc?)
+      code += inner.flat_map { |text| (text.loc.heredoc_body.line..text.loc.heredoc_end.line).to_a }
+      lines = (node.loc.heredoc_body.line...node.loc.heredoc_end.line).to_a - code
+      lines.map { |line| node.source_range.source_buffer.source_line(line) }
+    end
+
+    def widths(lines)
+      carried = 0
+      found = lines.map do |line|
+        indent = line[/\A[ \t]*/]
+        blank = line.strip.empty?
+        whole = width(indent, carried)
+        carried = blank ? whole : 0
+        [whole, width(indent, 0)] unless blank
+      end
+      found.compact.transpose.map(&:min)
+    end
+
+    def width(indent, start)
+      indent.each_char.reduce(start) { |width, char| wider(width, char) }
+    end
+
+    def cut(indent, limit)
+      width = 0
+      indent.each_char.take_while { |char| (width = wider(width, char)) <= limit }.size
+    end
+
+    def wider(width, char)
+      char == "\t" ? ((width / 8) + 1) * 8 : width + 1
     end
   end
 end
@@ -143,7 +210,8 @@ module KeepLiteralText
     end
 
     def blank_text?(range, heredoc)
-      return false if heredoc.source.start_with?('<<~') || !range.source_line.strip.empty?
+      return false unless range.source_line.strip.empty?
+      return !Dedent.skew(heredoc).nil? if heredoc.source.start_with?('<<~')
 
       whitespace_is_indentation?(range, indent_level(heredoc.loc.heredoc_body.source))
     end
@@ -160,13 +228,20 @@ module KeepLiteralText
 
   module HeredocIndentation
     def add_offense(range, **options, &correction)
-      return super unless correction && range.source.match?(/^ *\t/)
+      return super unless correction
 
       super(range, **options) do |corrector|
         attempt = RuboCop::Cop::Corrector.new(processed_source)
         correction.call(attempt)
-        correction.call(corrector) if parse(attempt.process).ast == processed_source.ast
+        correction.call(corrector) if Shape.whole(parse(attempt.process)) == Shape.whole(processed_source)
       end
+    end
+
+    private
+
+    def indented_body(node)
+      lines = super.lines.zip(node.loc.heredoc_body.source.lines)
+      lines.map { |line, before| before.chomp.empty? ? before : line }.join
     end
   end
 end
@@ -355,8 +430,19 @@ module KeepValidSyntax
     return false if corrector.empty?
     return false if corrector.source_buffer.source != source.raw_source.gsub("\r\n", "\n")
 
-    corrected = source.class.new(corrector.rewrite, source.ruby_version, source.path)
-    !corrected.valid_syntax? || (@options[:fix_layout] && Shape.of(corrected.ast) != Shape.of(source.ast))
+    text = corrector.rewrite
+    return true if outside_code(text) != outside_code(source.raw_source)
+
+    corrected = source.class.new(text, source.ruby_version, source.path)
+    !corrected.valid_syntax? || (@options[:fix_layout] && Shape.whole(corrected) != Shape.whole(source))
+  end
+
+  def outside_code(text)
+    bytes = text.b
+    encoding = Parser::Source::Buffer.recognize_encoding(bytes) || Encoding::UTF_8
+    [encoding, bytes[/^__END__\r?\n(.*)\z/m, 1]]
+  rescue ArgumentError
+    [nil, bytes[/^__END__\r?\n(.*)\z/m, 1]]
   end
 end
 

@@ -189,17 +189,16 @@ fn layout_around_literals_is_fixed_and_their_text_is_kept() {
 #[test]
 fn a_class_after_a_control_character_keeps_its_text() {
     let kept = [
-        r"\cc[", r"\cC[", r"\cM-[", r"\C-c[", r"\C-C-[", r"\M-c[", r"\c\M-c[", r"\c\\[", r"[]#]",
-        r"[^]#]",
+        r"\cc[", r"\cC[", r"\cM-[", r"\C-c[", r"\C-C-[", r"\M-c[", r"\c\M-c[", r"\c\\[", "[]#]",
+        "[^]#]",
     ];
     let moved = [r"\c[", r"\C-[", r"[\cc]", r"[\c]]", r"\\c"];
     let text = |inner: &str| {
         let regexps = kept.iter().map(|start| (start, "            a]"));
         let free = moved.iter().map(|start| (start, inner));
-        regexps
-            .chain(free)
-            .map(|(start, rest)| format!("  x = /b{start}\n{rest}/nx\n"))
-            .collect::<String>()
+        let lines = regexps.chain(free);
+        let lines = lines.map(|(start, rest)| format!("  x = /b{start}\n{rest}/nx\n"));
+        lines.collect::<Vec<_>>().concat()
     };
     let before = format!(
         "def f\n{}end\n",
@@ -215,6 +214,86 @@ fn a_class_after_a_control_character_keeps_its_text() {
             project.read("a.rb"),
             format!("def f\n{}end\n", text("      a"))
         );
+    }
+}
+
+const READ_BY_RUBY: [(&str, &str, &str); 14] = [
+    (
+        "plain/deeper.rb",
+        "p <<~A\n      a\n    \n    b\nA\n",
+        "p <<~A\n    a\n  \n  b\nA\n",
+    ),
+    ("plain/least.rb", "p <<~A\n  a\n \nc\nA\n", ""),
+    ("plain/blank.rb", "p <<~A\n  \nA\n", ""),
+    ("plain/escaped.rb", "p <<~A\n    \n    \\ b\nA\n", ""),
+    (
+        "plain/continued.rb",
+        "p <<~A\n      a \\\n        b\nA\n",
+        "",
+    ),
+    (
+        "plain/tab.rb",
+        "p <<~A\n  a\n\t\nA\n\np <<~A\na\n\nc\nA\n",
+        "p <<~A\n  a\n\t\nA\n\np <<~A\n  a\n\n  c\nA\n",
+    ),
+    (
+        "plain/clean.rb",
+        "p <<~A\n  a\n  \n  b\nA\n",
+        "p <<~A\n  a\n\n  b\nA\n",
+    ),
+    (
+        "lenient/a.rb",
+        "p <<~A\n  a\n\nc\nA\n",
+        "p <<~A\n    a\n\n  c\nA\n",
+    ),
+    (
+        "rails/a.rb",
+        "p <<-`A`.squish\n    echo 'a\n    b'\nA\n",
+        "",
+    ),
+    (
+        "plain/encoding.rb",
+        "\n\n# encoding: binary\np 'é'.length\n",
+        "\n\n# encoding: binary\n\np 'é'.length\n",
+    ),
+    (
+        "plain/comment.rb",
+        "#\n\n# encoding: binary\np 'é'.length\n",
+        "\n# encoding: binary\n\np 'é'.length\n",
+    ),
+    ("plain/data.rb", "p  DATA.read\n__END__\na\r\nb\r\n", ""),
+    (
+        "plain/option.rb",
+        "p(1,\n      /#{'(?-x)'}a\n      b/x)\n",
+        "p(1,\n  /#{'(?-x)'}a\n      b/x)\n",
+    ),
+    (
+        "plain/class.rb",
+        "p(1,\n      /#{'['}a\n      ]/x)\n",
+        "p(1,\n  /#{'['}a\n      ]/x)\n",
+    ),
+];
+
+#[test]
+fn layout_never_changes_what_a_ruby_program_reads() {
+    let lenient = format!("{QUIET}Layout/TrailingWhitespace:\n  AllowInHeredoc: true\n");
+    let rails = format!("{QUIET}  ActiveSupportExtensionsEnabled: true\n");
+    let mut files = vec![
+        ("plain/.rubocop.yml", QUIET),
+        ("lenient/.rubocop.yml", &lenient),
+        ("rails/.rubocop.yml", &rails),
+    ];
+    files.extend(READ_BY_RUBY.map(|(path, before, _)| (path, before)));
+    let Some(project) = Project::new(&files) else {
+        return;
+    };
+    for _ in 0..2 {
+        let output = project.fmt(&["."]);
+        assert_eq!(output.status.code(), Some(0), "{}", told(&output));
+        for (path, before, after) in READ_BY_RUBY {
+            let wanted = if after.is_empty() { before } else { after };
+            assert_eq!(project.read(path), wanted, "{path}");
+        }
     }
 }
 
