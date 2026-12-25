@@ -4,7 +4,7 @@
 
 Choices:
 
-- This branch first ran the user's RuboCop a second time without a plugin that was missing. `main` then got RuboCop's own cops built in, which need no gem at all. The merge keeps the built-in cops and drops the second run, so there is one way to handle a missing plugin and not two. A folder whose plugin or shared style is missing gets the built-in cops, the gap is named, its files are not counted as checked and are not rewritten, and rasp exits 2.
+- This branch first ran the user's RuboCop a second time without a plugin that was missing. `main` then got RuboCop's own cops built in, which need no gem at all. The merge keeps the built-in cops and drops the second run, so there is one way to handle a missing plugin and not two. A folder whose plugin is missing gets the built-in cops, and one whose shared style is missing gets none. In both cases the gap is named, the files are not counted as checked and are not rewritten, and rasp exits 2.
 - The merge keeps from this branch what the built-in cops do not cover, because an installed RuboCop still runs for settings that rasp cannot follow. The bullets below are about that.
 - A missing plugin in one folder does not stop the others. When RuboCop fails, rasp runs it again without the folders whose setup has a gap. This also holds with `RASP_RUBOCOP`; only when the other folders fail too does the run fail as a whole.
 - An entry for a RuboCop failure in `eval/wide.toml` names the cause in its message, so another RuboCop failure in the same repository is still new.
@@ -26,7 +26,7 @@ Found on the way and not changed:
 ## Files that Go, Rust and Ruby tools do not read
 
 - A Rust file outside every crate, or in no target that cargo could build here, is counted as skipped with the reason, and the exit code stays 0. `cargo clippy` does not check it either, and a project with one Windows module would otherwise always fail on Linux. A crate that could not be built makes `rasp lint` exit 2, and the files it holds are counted as not reached.
-- A crate that clippy stopped with an error that has no place in a file of the project, such as a missing `#[panic_handler]`, is a failure and never clean. So is a crate that an error stopped in a file whose findings rasp does not print, such as an ignored, vendored or excluded file, or one that does not end in `.rs`.
+- A crate that clippy stopped with an error that has no place in a file of the project, such as a missing `#[panic_handler]`, is a failure and never clean. So is a crate that a compile error stopped in a file whose findings rasp does not print, such as an ignored, vendored or excluded file, or one that does not end in `.rs`.
 - A file counts as read when a crate that clippy linted in the run read it, so a file that two workspaces share is never called unchecked. A crate that was only built as a dependency does not count.
 - Go files outside every module, and files that wait for a download, that go cannot load or that are left out of the build here, still get the checks of `go vet` that need no types, and a syntax error in them is a finding. They stay in the `skipped` list, because the other checks did not run. A syntax error in a file with `//go:build ignore` is not reported, because no build reads it and it may be a template.
 - When only the tests of a Go package cannot be loaded, `go vet` runs on the package without them, and only the test files count as skipped.

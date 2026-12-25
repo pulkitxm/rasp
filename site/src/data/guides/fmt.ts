@@ -301,7 +301,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A file could not be formatted, for example because it does not parse, cannot be read, its formatter is not installed or ran past the limits, a Prettier or Ruff config could not be loaded, a RuboCop config names a gem that is not installed and can change the layout, or a usage error such as `--range` with more than one file. So does a named file that rasp has no formatter for, unless `--ignore-unknown` is set, a named path that is not a regular file, and with `--check` a file whose formatter never settles or a YAML file that only ERB completes. With `--strict`, so does any file that should have been formatted or checked and was not. Prettier exits `2` in most of the same cases.",
+                "A file could not be formatted, for example because it does not parse, cannot be read, its formatter is not installed or ran past the limits, a Prettier or Ruff config could not be loaded, a RuboCop config needs a gem that is not installed, or a usage error such as `--range` with more than one file. So does a named file that rasp has no formatter for, unless `--ignore-unknown` is set, a named path that is not a regular file, and with `--check` a file whose formatter never settles or a YAML file that only ERB completes. With `--strict`, so does any file that should have been formatted or checked and was not. Prettier exits `2` in most of the same cases.",
               ],
             ],
           },

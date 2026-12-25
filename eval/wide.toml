@@ -3,8 +3,8 @@ repo = "junegunn/fzf"
 class = "tool failure"
 command = "lint"
 tools = ["rubocop"]
-message = "rubocop-minitest did not load, so 12 files were not checked by its cops"
-reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
+message = "unrecognized cop or department Minitest/AssertEqual found in .rubocop.yml"
+reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest, so no Ruby file is checked"
 
 [[known]]
 repo = "github-linguist/linguist"
@@ -99,8 +99,8 @@ repo = "Homebrew/brew"
 class = "tool failure"
 command = "lint"
 tools = ["rubocop"]
-message = "HOMEBREW_BUNDLER_VERSION"
-reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs and checks the syntax"
+message = "./Homebrew/rubocops.rb"
+reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs that need it and runs the built-in cops"
 
 [[known]]
 repo = "rogchap/wombat"
@@ -157,6 +157,14 @@ command = "lint"
 tools = ["clippy"]
 message = "was not found in `workspace.dependencies`"
 reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
+
+[[known]]
+repo = "fastlane/fastlane"
+class = "tool failure"
+command = "lint"
+tools = ["rubocop"]
+message = "could not lint bin/console: RuboCop itself failed in Require/MissingRequireStatement"
+reason = "this cop runs the require lines of a file, and bin/console requires bundler/setup, which stops because the sweep installs only the plugins of RuboCop and not the gems of the project; every other cop runs"
 
 [[known]]
 repo = "chatwoot/chatwoot"

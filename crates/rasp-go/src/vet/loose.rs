@@ -92,7 +92,10 @@ pub(super) fn check(platform: &Platform, sources: &[Source<'_>], findings: &mut 
             alone.extend(files);
         }
     }
-    for file in &alone {
+    for file in alone
+        .iter()
+        .filter(|file| !file.name.starts_with(['_', '.']))
+    {
         check_package(slice::from_ref(file), Some(&elsewhere), findings);
     }
 }
