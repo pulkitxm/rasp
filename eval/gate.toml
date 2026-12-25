@@ -299,6 +299,14 @@ rule = "mago/str-starts-with"
 issue = 484
 
 [[known]]
+repo = "ggreer/the_silver_searcher"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+issue = 905
+reason = "False errors of 0.1.6, which read headers alone that take their types from the file that includes them"
+
+[[known]]
 repo = "google/snappy"
 class = "lost finding"
 command = "spell"

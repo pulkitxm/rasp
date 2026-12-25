@@ -226,15 +226,14 @@ fn a_notebook_fixed_because_of_the_config_keeps_its_wide_numbers_and_sorted_keys
 }
 
 #[test]
-fn a_report_file_names_what_fixing_stdin_left_over() {
-    let source = "import os\nprint(missing)\n";
-    let notebook = r#"{"cells":[{"cell_type":"code","execution_count":null,"id":"a","metadata":{"z":1,"wide":123456789012345678901234567890,"a":2},"outputs":[],"source":["import os\n","print(missing)\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
+fn a_report_file_names_every_finding_of_stdin() {
+    let source = "import os\n\nprint(missing)\n";
+    let notebook = r#"{"cells":[{"cell_type":"code","execution_count":null,"id":"a","metadata":{"z":1,"wide":123456789012345678901234567890,"a":2},"outputs":[],"source":["import os\n","\n","print(missing)\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
     for (name, input) in [("a.py", source), ("a.ipynb", notebook)] {
         let dir = project(&[]);
         let args = [
             "--stdin-filename",
             name,
-            "--fix",
             "--output-format",
             "json",
             "-o",
@@ -243,26 +242,17 @@ fn a_report_file_names_what_fixing_stdin_left_over() {
         let output = rasp_stdin(dir.path(), &args, input);
         assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let fixed = rasp_stdin(dir.path(), &args[..3], input);
-        let fixed = String::from_utf8_lossy(&fixed.stdout);
-        assert!(stdout.starts_with(&*fixed), "{name}: {stdout}");
         assert_eq!(stdout.matches("Checked").count(), 1, "{name}: {stdout}");
-        assert!(stdout.contains("print(missing)"), "{name}: {stdout}");
-        assert!(!stdout.contains("import os"), "{name}: {stdout}");
         let written = std::fs::read(dir.path().join("report.json")).unwrap();
         let report: Value = serde_json::from_slice(&written).unwrap();
+        let mut rules: Vec<Value> = places(&report)
+            .iter()
+            .map(|place| json!([place[0], place[1]]))
+            .collect();
+        rules.sort_by_key(Value::to_string);
         assert_eq!(
-            json!(places(&report)),
-            json!([[
-                name,
-                "ruff/F821",
-                1,
-                7,
-                1,
-                14,
-                false,
-                "Undefined name `missing`"
-            ]]),
+            json!(rules),
+            json!([[name, "ruff/F401"], [name, "ruff/F821"]]),
             "{name}"
         );
     }

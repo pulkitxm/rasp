@@ -5,11 +5,12 @@ pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
+mod checkstyle_report;
 pub(crate) mod dart;
 mod dart_fix;
+mod dart_runs;
 mod docker;
 pub(crate) mod golang;
-mod include_stamps;
 mod infra;
 mod install;
 pub(crate) mod java;
@@ -27,12 +28,16 @@ pub(crate) mod php;
 pub(crate) mod php_format;
 #[cfg(feature = "php")]
 mod php_meaning;
+mod pmd_level;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+mod proto_names;
+mod proto_roots;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
+mod rust_modules;
 pub(crate) mod shell;
 mod shell_places;
 mod shell_sources;
@@ -46,9 +51,12 @@ mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 mod threads;
+mod tidy_commands;
+mod tidy_sources;
 pub(crate) use threads::largest_first;
 pub(crate) mod tool_key;
 mod unchecked;
+mod workflow_uses;
 
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::dart::is_left_out;
@@ -241,6 +249,12 @@ pub(crate) struct FileFailure {
     pub(crate) reason: String,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct Behind {
+    failure: FileFailure,
+    rules: Vec<(String, String)>,
+}
+
 impl std::fmt::Display for FileFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -252,6 +266,28 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+const UNINSTALLED: &str = "dart/include_file_not_found";
+
+#[derive(Debug)]
+pub(crate) struct Unusable {
+    pub(crate) tool: &'static str,
+    pub(crate) path: String,
+    pub(crate) reason: String,
+    pub(crate) fatal: bool,
+}
+
+impl std::fmt::Display for Unusable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} could not use {}: {}",
+            self.tool, self.path, self.reason
+        )
+    }
+}
+
+impl std::error::Error for Unusable {}
 
 #[derive(Debug)]
 pub(crate) struct FixFailure {
@@ -278,7 +314,7 @@ impl std::fmt::Display for Crashed {
 
 impl std::error::Error for Crashed {}
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
     pub(crate) rule: String,
     pub(crate) severity: Severity,
@@ -314,6 +350,9 @@ fn run_tool_with(
     _ = command.args(args).envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
+        if cfg!(unix) && dir.is_absolute() {
+            _ = command.env("PWD", dir);
+        }
     }
     crate::child::output(&mut command, stdin, limits)
         .map_err(|error| crate::child::blame(error, tool.name, &binary))
@@ -739,6 +778,7 @@ struct Collected {
     failures: Vec<(Linter, anyhow::Error)>,
     skipped: Vec<Skipped>,
     unlinted: BTreeSet<String>,
+    behind: Vec<(Linter, Behind)>,
 }
 
 impl Collected {
@@ -835,6 +875,15 @@ impl<'a> Plans<'a> {
         let rule = reported_rule(&placed.home.config, rule);
         let severity = placed.plan.set_level(&rule, &placed.rel).unwrap_or(own);
         Ok((rule, severity))
+    }
+
+    fn uninstalled(&self, path: &str) -> dart::Uninstalled {
+        let placed = self.place(&self.root.join(path)).ok();
+        match placed.and_then(|placed| placed.plan.set_level(UNINSTALLED, &placed.rel)) {
+            None => dart::Uninstalled::Notice,
+            Some(Severity::Off) => dart::Uninstalled::Hidden,
+            Some(_) => dart::Uninstalled::Finding,
+        }
     }
 }
 
@@ -957,6 +1006,35 @@ impl<'a> Lintable<'a> {
     }
 }
 
+impl Collected {
+    fn take(&mut self, root: &Path, linter: Linter, linted: lint_cache::Linted) {
+        self.found.extend(linted.found);
+        self.skipped.extend(linted.skipped);
+        self.unlinted.extend(linted.unlinted);
+        self.behind
+            .extend(linted.behind.into_iter().map(|behind| (linter, behind)));
+        self.unlinted.extend(
+            linted
+                .failed
+                .iter()
+                .map(|failure| failure.path.clone())
+                .filter(|path| self::linter(&root.join(path)) == Some(linter)),
+        );
+        self.failures.extend(
+            linted
+                .failed
+                .into_iter()
+                .map(|failure| (linter, anyhow::Error::new(failure))),
+        );
+        self.failures.extend(
+            linted
+                .unusable
+                .into_iter()
+                .map(|unusable| (linter, anyhow::Error::new(unusable))),
+        );
+    }
+}
+
 fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usize) -> Collected {
     let mut collected = Collected::default();
     let shares = selected(root, lintable, &mut collected);
@@ -973,6 +1051,12 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
             lint_cache::prepare(root, *linter, files, &lintable.settings(*linter, settings))
         };
         collected.found.append(&mut ready.hits);
+        for failure in ready.failed.drain(..) {
+            if self::linter(&root.join(&failure.path)) == Some(*linter) {
+                _ = collected.unlinted.insert(failure.path.clone());
+            }
+            collected.failures.push((*linter, failure.into()));
+        }
         let mut misses = std::mem::take(&mut ready.misses);
         let unusable = take_unusable(root, *linter, &mut misses);
         if misses.is_empty() {
@@ -1027,22 +1111,7 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
                 for absent in std::mem::take(&mut linted.absent) {
                     collected.absent(root, linter, &home.config, lintable, &absent);
                 }
-                collected.found.extend(linted.found);
-                collected.skipped.extend(linted.skipped);
-                collected.unlinted.extend(linted.unlinted);
-                collected.unlinted.extend(
-                    linted
-                        .failed
-                        .iter()
-                        .map(|failure| failure.path.clone())
-                        .filter(|path| self::linter(&root.join(path)) == Some(linter)),
-                );
-                collected.failures.extend(
-                    linted
-                        .failed
-                        .into_iter()
-                        .map(|failure| (linter, anyhow::Error::new(failure))),
-                );
+                collected.take(root, linter, linted);
             }
             Ok(Err(error)) => collected.failures.push((linter, error)),
             Err(panic) => collected.failures.push((
@@ -1070,7 +1139,8 @@ const TEXT_ONLY: &[Linter] = &[
 ];
 
 fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
-    let is_text = if TEXT_ONLY.contains(&linter) {
+    let reports_bytes = linter == Linter::Dart && dart::available();
+    let is_text = if TEXT_ONLY.contains(&linter) && !reports_bytes {
         std::fs::read(file).map(|bytes| engine::decode(bytes).is_some())
     } else if linter == Linter::Mago {
         std::fs::read(file).map(|bytes| !engine::is_binary(&bytes))
@@ -1130,6 +1200,12 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(dart::take_notes())
         .chain(infra::take_notes())
+}
+
+fn shown(root: &Path, dir: &Path) -> String {
+    Some(engine::relative(root, dir))
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "the project".to_owned())
 }
 
 fn reason(output: &Output) -> String {
@@ -1294,6 +1370,7 @@ fn lint_parts(
 fn lint_settings(linter: Linter, config: &Config) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
+        Linter::Shellcheck => format!("{:?}", crate::child::Limits::per_file(1)),
         Linter::ClangTidy => format!("{:?}", config.lint.cpp),
         Linter::Java => format!("{:?}", config.lint.java),
         Linter::Tflint => format!("{:?}", config.lint.terraform),
@@ -1511,6 +1588,57 @@ fn add_unfixed(unfixed: Vec<EngineFailure>, failures: &mut Vec<EngineFailure>) {
     }
 }
 
+fn behind_hidden(plans: &Plans<'_>, behind: Vec<(Linter, Behind)>) -> Result<Vec<EngineFailure>> {
+    let mut failures: Vec<EngineFailure> = Vec::new();
+    for (linter, Behind { failure, rules }) in behind {
+        let mut is_shown = false;
+        for (rule, path) in rules {
+            let (_, severity) = plans.settle(rule, &path, Severity::Error)?;
+            is_shown |= severity != Severity::Off;
+        }
+        if !is_shown {
+            failures.push((linter, failure.into()));
+        }
+    }
+    Ok(failures)
+}
+
+fn to_diagnostics(plans: &Plans<'_>, root: &Path, found: Vec<Found>) -> Result<Vec<Diagnostic>> {
+    let mut diagnostics = Vec::new();
+    let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();
+    for mut item in found {
+        let (rule, severity) = plans.settle(item.rule, &item.path, item.severity)?;
+        item.rule = rule;
+        if severity == Severity::Off {
+            continue;
+        }
+        let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
+            let text = rasp_write::read_to_string(&root.join(&item.path)).unwrap_or_default();
+            let index = LineIndex::new(&text);
+            (text, index, BTreeMap::new())
+        });
+        let source = lines
+            .entry(item.line)
+            .or_insert_with(|| crate::rules::shown_line(index.line_text(text, item.line)));
+        let diagnostic = Diagnostic {
+            source: Some(source.clone()),
+            rule: item.rule,
+            severity,
+            path: item.path,
+            line: item.line,
+            column: item.column,
+            end_line: item.end_line,
+            end_column: item.end_column,
+            message: item.message,
+            fixable: !item.fixes.is_empty(),
+        };
+        crate::lsp::details::record(&diagnostic, || Detail::default().with_fix(item.fixes, true));
+        diagnostics.push(diagnostic);
+    }
+    diagnostics.sort();
+    Ok(diagnostics)
+}
+
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -1562,44 +1690,19 @@ pub(crate) fn lint(
         mut failures,
         mut skipped,
         mut unlinted,
+        behind,
     } = collected;
+    failures.extend(behind_hidden(&plans, behind)?);
     add_unfixed(unfixed, &mut failures);
+    warnings.extend(dart::uninstalled_rules(root, &mut found, |path| {
+        plans.uninstalled(path)
+    }));
     let unchecked = unchecked::take(&mut found, |rule, path| {
         let placed = plans.place(&root.join(path)).ok()?;
         placed.plan.set_level(rule, &placed.rel)
     });
     crate::lsp::details::notes(&unchecked);
-    let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();
-    for mut item in found {
-        let (rule, severity) = plans.settle(item.rule, &item.path, item.severity)?;
-        item.rule = rule;
-        if severity == Severity::Off {
-            continue;
-        }
-        let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = rasp_write::read_to_string(&root.join(&item.path)).unwrap_or_default();
-            let index = LineIndex::new(&text);
-            (text, index, BTreeMap::new())
-        });
-        let source = lines
-            .entry(item.line)
-            .or_insert_with(|| crate::rules::shown_line(index.line_text(text, item.line)));
-        let diagnostic = Diagnostic {
-            source: Some(source.clone()),
-            rule: item.rule,
-            severity,
-            path: item.path,
-            line: item.line,
-            column: item.column,
-            end_line: item.end_line,
-            end_column: item.end_column,
-            message: item.message,
-            fixable: !item.fixes.is_empty(),
-        };
-        crate::lsp::details::record(&diagnostic, || Detail::default().with_fix(item.fixes, true));
-        outcome.diagnostics.push(diagnostic);
-    }
-    outcome.diagnostics.sort();
+    outcome.diagnostics = to_diagnostics(&plans, root, found)?;
     skipped.extend(lintable.turned_off);
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);
@@ -1631,6 +1734,7 @@ pub(crate) fn lint(
     warnings.extend(cfamily::missing_headers(
         root,
         |path| Some(plans.place(&root.join(path)).ok()?.home),
+        files,
         &outcome.diagnostics,
     ));
     let notes = dart::take_notes().into_iter().chain(jobs_warning);

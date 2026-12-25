@@ -4787,6 +4787,7 @@ dependencies = [
  "oxc_span",
  "oxc_str",
  "percent-encoding",
+ "petgraph",
  "portable-pty",
  "postcard",
  "process-wrap",

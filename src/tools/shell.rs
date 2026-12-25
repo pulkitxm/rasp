@@ -2,6 +2,7 @@ mod shader;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
@@ -464,6 +465,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             Either::Left(Script::new(rel, &text))
         }
     });
+    if !scripts.is_empty() {
+        drop(SHELLCHECK.binary()?);
+    }
     let library = Library::new(root, scripts);
     let run = Run {
         root,
@@ -471,6 +475,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         stopped: Mutex::default(),
         slow: Mutex::default(),
         broken: Mutex::default(),
+        refused: Mutex::default(),
+        answered: AtomicBool::new(false),
         stage: library
             .can_be_staged()
             .then(|| Stage::new(root, &library))
@@ -499,9 +505,11 @@ struct Run<'a> {
     root: &'a Path,
     library: Library,
     alone: Vec<OnceLock<Option<Linted>>>,
-    stopped: Mutex<BTreeMap<usize, String>>,
-    slow: Mutex<BTreeMap<usize, String>>,
+    stopped: Mutex<Causes>,
+    slow: Mutex<Causes>,
     broken: Mutex<Option<anyhow::Error>>,
+    refused: Mutex<Vec<anyhow::Error>>,
+    answered: AtomicBool,
     stage: Option<Stage>,
 }
 
@@ -524,15 +532,34 @@ impl Batch {
     }
 }
 
-fn reason_of(reasons: &Mutex<BTreeMap<usize, String>>, at: usize) -> Option<String> {
-    let reasons = reasons.lock().unwrap_or_else(PoisonError::into_inner);
-    reasons.get(&at).cloned()
+#[derive(Clone)]
+struct Cause {
+    reason: String,
+    lasting: bool,
 }
 
-fn remember(reasons: &Mutex<BTreeMap<usize, String>>, at: usize, reason: String) {
-    let mut reasons = reasons.lock().unwrap_or_else(PoisonError::into_inner);
-    drop(reasons.insert(at, reason));
+type Causes = BTreeMap<usize, Cause>;
+
+impl Cause {
+    fn of(error: anyhow::Error) -> Result<Self> {
+        let stopped = error.downcast_ref::<crate::child::Stopped>();
+        let lasting = stopped.is_some_and(|stopped| !stopped.ran_out_of_time());
+        let reason = why_stopped(error)?;
+        Ok(Self { reason, lasting })
+    }
 }
+
+fn cause_of(causes: &Mutex<Causes>, at: usize) -> Option<Cause> {
+    let causes = causes.lock().unwrap_or_else(PoisonError::into_inner);
+    causes.get(&at).cloned()
+}
+
+fn remember(causes: &Mutex<Causes>, at: usize, cause: Cause) {
+    let mut causes = causes.lock().unwrap_or_else(PoisonError::into_inner);
+    drop(causes.insert(at, cause));
+}
+
+const REFUSED: usize = 64;
 
 impl Run<'_> {
     fn lint(&self, mut batches: Vec<Vec<usize>>, together: &mut Vec<Found>) {
@@ -561,6 +588,13 @@ impl Run<'_> {
         if let Some(error) = broken.unwrap_or_else(PoisonError::into_inner) {
             return Err(error);
         }
+        let refused = self.refused.into_inner();
+        let mut refused = refused.unwrap_or_else(PoisonError::into_inner);
+        if !self.answered.into_inner()
+            && let Some(error) = refused.pop()
+        {
+            return Err(error);
+        }
         let mut linted = Linted {
             skipped: shaders,
             ..Linted::default()
@@ -571,6 +605,7 @@ impl Run<'_> {
             if let Some(alone) = alone.into_inner().flatten() {
                 linted.found.extend(alone.found);
                 linted.failed.extend(alone.failed);
+                linted.lasting.extend(alone.lasting);
                 _ = settled.insert(script.rel.clone());
             }
         }
@@ -591,7 +626,7 @@ impl Run<'_> {
         Ok(linted)
     }
 
-    fn slow_source(&self, at: usize) -> Option<(usize, String)> {
+    fn slow_source(&self, at: usize) -> Option<(usize, Cause)> {
         let slow = self
             .slow
             .lock()
@@ -623,6 +658,23 @@ impl Run<'_> {
             .get_or_insert(error);
     }
 
+    fn refuse(&self, error: anyhow::Error) -> String {
+        let reason = format!("{error:#}");
+        let too_many = {
+            let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+            refused.push(error);
+            if refused.len() >= REFUSED && !self.answered.load(Ordering::Relaxed) {
+                refused.pop()
+            } else {
+                None
+            }
+        };
+        if let Some(error) = too_many {
+            self.break_off(error);
+        }
+        reason
+    }
+
     fn lint_batch(&self, batch: &[usize]) -> Batch {
         let (slow, members): (BTreeSet<usize>, Vec<usize>) = {
             let pending = batch.iter().copied().filter(|at| !self.is_settled(*at));
@@ -647,16 +699,8 @@ impl Run<'_> {
             Ok(found) => return Batch::of(found, slow),
             Err(error) => error,
         };
-        match why_stopped(error) {
-            Ok(reason) => {
-                if let [at] = members.as_slice() {
-                    remember(&self.stopped, *at, reason);
-                }
-            }
-            Err(error) => {
-                self.break_off(error);
-                return Batch::default();
-            }
+        if let (Ok(cause), [at]) = (Cause::of(error), members.as_slice()) {
+            remember(&self.stopped, *at, cause);
         }
         if members.len() > SMALLER {
             return Batch {
@@ -692,7 +736,7 @@ impl Run<'_> {
             };
             let innermost: Vec<usize> = pending.iter().copied().filter(in_a_circle).collect();
             let known = |at: &usize| {
-                waits_for(at).next().is_none() || reason_of(&self.stopped, *at).is_some()
+                waits_for(at).next().is_none() || cause_of(&self.stopped, *at).is_some()
             };
             let mut ready: Vec<usize> = innermost.iter().copied().filter(known).collect();
             if ready.is_empty() {
@@ -717,28 +761,26 @@ impl Run<'_> {
             return;
         }
         _ = run.get_or_init(|| {
-            if let Some((source, reason)) = self.slow_source(at) {
+            if let Some((source, cause)) = self.slow_source(at) {
                 let rel = self.rel(source);
-                let reason = format!("it sources {rel}, and {reason}");
-                return Some(self.without_data_flow(at, reason));
+                let reason = format!("it sources {rel}, and {}", cause.reason);
+                return Some(self.without_data_flow(at, Cause { reason, ..cause }));
             }
-            let reason = match reason_of(&self.stopped, at) {
-                Some(reason) => Ok(reason),
+            let cause = match cause_of(&self.stopped, at) {
+                Some(cause) => Ok(cause),
                 None => match self.check(&[at], Flow::Followed) {
                     Ok(found) => return Some(found.into()),
-                    Err(error) => why_stopped(error),
+                    Err(error) => Cause::of(error),
                 },
             };
-            match reason {
-                Ok(reason) => {
-                    remember(&self.slow, at, reason.clone());
-                    Some(self.without_data_flow(at, reason))
+            Some(match cause {
+                Ok(cause) => {
+                    self.answered.store(true, Ordering::Relaxed);
+                    remember(&self.slow, at, cause.clone());
+                    self.without_data_flow(at, cause)
                 }
-                Err(error) => {
-                    self.break_off(error);
-                    None
-                }
-            }
+                Err(error) => self.failed(at, self.refuse(error)),
+            })
         });
     }
 
@@ -747,23 +789,31 @@ impl Run<'_> {
         script.map_or_else(String::new, |script| script.rel.clone())
     }
 
-    fn without_data_flow(&self, at: usize, reason: String) -> Linted {
-        let (found, reason) = match self.check(&[at], Flow::Ignored) {
-            Ok(found) => (
-                found,
-                format!(
-                    "{reason} while it followed the data flow, so only the rules that work without it ran; {LEFT_OUT} were left out"
-                ),
-            ),
-            Err(_) => (Vec::new(), reason),
+    fn failed(&self, at: usize, reason: String) -> Linted {
+        Linted {
+            failed: vec![FileFailure {
+                tool: SHELLCHECK.name,
+                path: self.rel(at),
+                reason,
+            }],
+            ..Linted::default()
+        }
+    }
+
+    fn without_data_flow(&self, at: usize, cause: Cause) -> Linted {
+        let Cause { reason, lasting } = cause;
+        let Ok(found) = self.check(&[at], Flow::Ignored) else {
+            return self.failed(at, reason);
         };
-        let mut linted = Linted::from(found);
-        linted.failed.push(FileFailure {
-            tool: SHELLCHECK.name,
-            path: self.rel(at),
-            reason,
-        });
-        linted
+        let reason = format!(
+            "{reason} while it followed the data flow, so only the rules that work without it ran; {LEFT_OUT} were left out"
+        );
+        let lasting = lasting.then(|| self.rel(at));
+        Linted {
+            found,
+            lasting: lasting.into_iter().collect(),
+            ..self.failed(at, reason)
+        }
     }
 
     fn fits_one_command(&self, batch: &[usize]) -> bool {
@@ -844,6 +894,7 @@ impl Run<'_> {
             }
             None => self.check_with_sources(batch, flow)?,
         };
+        self.answered.store(true, Ordering::Relaxed);
         let wanted: BTreeSet<&str> = batch
             .iter()
             .filter_map(|at| Some(library.scripts.get(*at)?.rel.as_str()))

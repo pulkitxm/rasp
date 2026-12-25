@@ -419,10 +419,7 @@ fn a_linter_that_gives_no_answer_never_means_no_problems() {
             }
             let project = Project::new(&files);
             let body = if name == "clippy" {
-                let root = project.root.display();
-                format!(
-                    "if [ \"$1\" = locate-project ]; then echo '{root}/Cargo.toml'; exit 0; fi\n{body}"
-                )
+                format!("if [ \"$1\" = metadata ]; then exec cargo \"$@\"; fi\n{body}")
             } else if variable == "JAVA" {
                 format!(
                     "case \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0;; esac\n{body}"
@@ -436,7 +433,8 @@ fn a_linter_that_gives_no_answer_never_means_no_problems() {
             assert_eq!(ran.code, Some(2), "{context}");
             assert!(
                 ran.failed().iter().any(|failure| {
-                    failure.starts_with(name) && !failure.trim_end().ends_with(':')
+                    failure.starts_with(if name == "cargo" { "clippy" } else { name })
+                        && !failure.trim_end().ends_with(':')
                 }),
                 "{context}"
             );

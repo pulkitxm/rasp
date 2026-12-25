@@ -8,7 +8,10 @@ use serde_json::{Value, json};
 
 const MARK: char = '\u{feff}';
 #[cfg(unix)]
-const FAKE_CARGO: &str = "case \"$1\" in\nlocate-project) echo \"$PWD/Cargo.toml\"; exit ;;\nmetadata) exit 1 ;;\nesac\n";
+const FAKE_CARGO: &str = "case \"$1\" in\nlocate-project) echo \"$PWD/Cargo.toml\"; exit ;;\nmetadata) exec cargo \"$@\" ;;\nesac\n";
+#[cfg(unix)]
+const CARGO_TOML: &str =
+    "[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[lib]\npath = \"src/a.rs\"\n";
 const NOISY_PYTHON: &str = "import os\nx = 1 \nprint(f\"a teh word\")\n";
 
 fn rules(diagnostics: &[Value]) -> Vec<&str> {
@@ -1037,7 +1040,7 @@ fn until(what: &str, is_so: impl Fn() -> bool) {
 #[test]
 fn a_project_without_a_lockfile_is_said_to_be_unchecked_and_gets_none() {
     use std::os::unix::fs::PermissionsExt as _;
-    let dir = project(&[("src/a.rs", ""), ("Cargo.toml", "")]);
+    let dir = project(&[("src/a.rs", ""), ("Cargo.toml", CARGO_TOML)]);
     let path = dir.path().join("src/a.rs");
     let lock = dir.path().join("Cargo.lock");
     let tools = tempfile::tempdir().unwrap();
@@ -1069,7 +1072,7 @@ fn runs_that_make_no_lockfile_do_not_wait_for_each_other() {
     let dir = project(&[
         ("src/a.rs", ""),
         ("src/b.rs", ""),
-        ("Cargo.toml", ""),
+        ("Cargo.toml", CARGO_TOML),
         ("Cargo.lock", "version = 4\n"),
     ]);
     let tools = tempfile::tempdir().unwrap();
@@ -1167,9 +1170,20 @@ fn a_tool_that_reads_the_whole_project_ends_with_its_run_and_leaves_nothing() {
             "go.mod",
             "case \"$1\" in list) exit 1 ;; esac\n",
         ),
-        ("RASP_CARGO", "src/lib.rs", "Cargo.toml", FAKE_CARGO),
+        ("RASP_CARGO", "src/a.rs", "Cargo.toml", FAKE_CARGO),
     ] {
-        let dir = project(&[(name, ""), (manifest, ""), ("Cargo.lock", "version = 4\n")]);
+        let dir = project(&[
+            (name, ""),
+            (
+                manifest,
+                if manifest == "Cargo.toml" {
+                    CARGO_TOML
+                } else {
+                    ""
+                },
+            ),
+            ("Cargo.lock", "version = 4\n"),
+        ]);
         let path = dir.path().join(name);
         let tools = tempfile::tempdir().unwrap();
         let tool = tools.path().join("tool");

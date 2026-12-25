@@ -15,7 +15,7 @@ pub(crate) use ruff::{Reach, repeatable_warnings};
 
 pub(crate) use crate::ruff_excludes::Unreadable;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
-use ruff_python_ast::{Expr, Stmt};
+use ruff_python_ast::{Expr, SourceType, Stmt};
 use ruff_text_size::Ranged;
 use ruff_workspace::FormatterSettings;
 use ruff_workspace::pyproject::find_user_settings_toml;
@@ -67,6 +67,7 @@ pub(crate) struct Invocation {
     pub(crate) overrides: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
+    pub(crate) stdin_name: Option<PathBuf>,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
     pub(crate) only_shows: bool,
@@ -761,6 +762,45 @@ fn place(path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.to_path_buf())
 }
 
+fn format_command(
+    format_args: &[OsString],
+    overrides: &[String],
+) -> Result<(ruff::args::FormatArguments, ruff::args::ConfigArguments)> {
+    let matches = matches(Mode::Format, format_args, overrides)?;
+    let global = ruff::args::GlobalConfigArgs::from_arg_matches(&matches)?;
+    let sub = matches
+        .subcommand_matches(Mode::Format.subcommand())
+        .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;
+    ruff::args::FormatCommand::from_arg_matches(sub)?.partition(global)
+}
+
+fn check_config(
+    check_args: &[OsString],
+    overrides: &[String],
+) -> Result<ruff::args::ConfigArguments> {
+    let matches = matches(Mode::Check, check_args, overrides)?;
+    let global = ruff::args::GlobalConfigArgs::from_arg_matches(&matches)?;
+    let sub = matches
+        .subcommand_matches(Mode::Check.subcommand())
+        .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;
+    ruff::args::CheckCommand::from_arg_matches(sub)?.config_arguments(global)
+}
+
+impl Invocation {
+    pub(crate) fn maps(&self, path: &Path) -> Result<bool> {
+        let config = match self.mode {
+            Mode::Format => format_command(&self.user_args, &self.overrides)?.1,
+            Mode::Check => check_config(&self.user_args, &self.overrides)?,
+        };
+        let project = ruff::resolve::resolve(&config, Some(path))?;
+        let mapping = &project.project.settings.formatter.extension;
+        let is_mapped = path
+            .extension()
+            .is_some_and(|ext| mapping.extensions().any(|known| ext == known.as_str()));
+        Ok(is_mapped && matches!(mapping.get_source_type(path), SourceType::Python(_)))
+    }
+}
+
 pub(crate) fn blocks_for(path: &Path, user_args: &[OsString], overrides: &[String]) -> Blocks {
     settings_of(path, user_args, overrides).map_or_else(
         |error| Blocks(BlocksFrom::Broken(format!("{error:#}"))),
@@ -934,8 +974,8 @@ pub(crate) fn parse(
     let files: Vec<PathBuf> = sub
         .get_many::<PathBuf>("files")
         .map_or_default(|values| values.cloned().collect());
-    let stdin = sub.get_one::<PathBuf>("stdin_filename").is_some()
-        || files.iter().any(|file| file.as_os_str() == "-");
+    let stdin_name = sub.get_one::<PathBuf>("stdin_filename").cloned();
+    let stdin = stdin_name.is_some() || files.iter().any(|file| file.as_os_str() == "-");
     let explicit = |id: &str| {
         matches!(
             sub.value_source(id),
@@ -959,8 +999,8 @@ pub(crate) fn parse(
         Mode::Format => user_args.to_vec(),
         Mode::Check => selection_args(sub, &files),
     };
-    let notebook_stdout = sub
-        .get_one::<PathBuf>("stdin_filename")
+    let notebook_stdout = stdin_name
+        .as_ref()
         .is_some_and(|name| name.extension().is_some_and(|ext| ext == "ipynb"))
         && !diff
         && match mode {
@@ -976,6 +1016,7 @@ pub(crate) fn parse(
         overrides: overrides.to_vec(),
         files,
         stdin,
+        stdin_name,
         range,
         standalone,
         only_shows: mode == Mode::Check && (flag("show_files") || flag("show_settings")),

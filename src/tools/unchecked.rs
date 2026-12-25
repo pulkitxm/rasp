@@ -5,22 +5,12 @@ use crate::diagnostic::Severity;
 use crate::style::plural;
 
 const SITE_ROOT: &str = "unchecked/site-root";
-const DART_RULES: &str = "unchecked/dart-rules";
-const DART_INCLUDE: &str = "dart/include_file_not_found";
 
 pub(super) fn site_link(path: String, line: usize, column: usize) -> Found {
-    marker(SITE_ROOT, path, line, column, String::new())
+    marker(SITE_ROOT, path, line, column)
 }
 
-pub(super) fn dart_rules(path: String, line: usize, column: usize, message: String) -> Found {
-    marker(DART_RULES, path, line, column, message)
-}
-
-pub(super) fn is_marker(item: &Found) -> bool {
-    matches!(item.rule.as_str(), SITE_ROOT | DART_RULES)
-}
-
-fn marker(rule: &str, path: String, line: usize, column: usize, message: String) -> Found {
+fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {
     Found {
         rule: rule.to_owned(),
         severity: Severity::Off,
@@ -29,7 +19,7 @@ fn marker(rule: &str, path: String, line: usize, column: usize, message: String)
         column,
         end_line: line,
         end_column: column,
-        message,
+        message: String::new(),
         fixes: Vec::new(),
     }
 }
@@ -39,8 +29,7 @@ pub(super) fn take(
     mut level: impl FnMut(&str, &str) -> Option<Severity>,
 ) -> Vec<String> {
     let mut links = BTreeSet::new();
-    let mut options = BTreeSet::new();
-    found.retain_mut(|item| match item.rule.as_str() {
+    found.retain(|item| match item.rule.as_str() {
         SITE_ROOT => {
             let rules = [
                 "links/broken",
@@ -55,17 +44,6 @@ pub(super) fn take(
             }
             false
         }
-        DART_RULES => match level(DART_INCLUDE, &item.path) {
-            None => {
-                _ = options.insert(item.path.clone());
-                false
-            }
-            Some(Severity::Off) => false,
-            Some(_) => {
-                DART_INCLUDE.clone_into(&mut item.rule);
-                true
-            }
-        },
         _ => true,
     });
     let mut warnings = Vec::new();
@@ -78,11 +56,6 @@ pub(super) fn take(
         warnings.push(format!(
             "{} {starts} at the root of a website, like the one at {path}:{line}, and {were} not checked; set `root_dir` in lychee.toml to the folder that the website starts from",
             plural(links.len(), "link")
-        ));
-    }
-    if let Some(path) = options.first() {
-        warnings.push(format!(
-            "{path} includes the rules of a package that is not installed, so its Dart files were checked without them; run `dart pub get`"
         ));
     }
     warnings

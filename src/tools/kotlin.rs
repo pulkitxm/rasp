@@ -106,6 +106,15 @@ pub(crate) fn available() -> bool {
 
 const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
 
+const SAME_EVERYWHERE: [&str; 4] = [
+    "-Duser.language=en",
+    "-Dfile.encoding=UTF-8",
+    "-Dstdout.encoding=UTF-8",
+    "-Dstderr.encoding=UTF-8",
+];
+
+const UTF_8_LOCALE: &str = "/usr/lib/locale/C.utf8";
+
 pub(crate) const JVM_OPTIONS: [&str; 3] =
     ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"];
 
@@ -153,14 +162,20 @@ pub(crate) fn jvm(java: &Path, compiler: Compiler) -> Command {
     let mut command = Command::new(java);
     _ = command
         .args(JVM_LOGS_TO_STDERR)
+        .args(SAME_EVERYWHERE)
         .args(flags_for(compiler, options));
-    if cfg!(target_os = "linux") && !utf8_locale() {
+    if let Some(mut options) = std::env::var_os("_JAVA_OPTIONS") {
+        options.push(" ");
+        options.push(SAME_EVERYWHERE.join(" "));
+        _ = command.env("_JAVA_OPTIONS", options);
+    }
+    if cfg!(target_os = "linux") && (Path::new(UTF_8_LOCALE).is_dir() || !names_utf8_locale()) {
         _ = command.env("LC_ALL", "C.UTF-8");
     }
     command
 }
 
-fn utf8_locale() -> bool {
+fn names_utf8_locale() -> bool {
     ["LC_ALL", "LC_CTYPE", "LANG"]
         .iter()
         .filter_map(std::env::var_os)

@@ -5,6 +5,7 @@ use std::time::SystemTime;
 use serde::Deserialize;
 
 use super::as_text;
+use super::canonical;
 use super::harness::{Lacking, has_tests};
 
 #[derive(Deserialize)]
@@ -169,10 +170,6 @@ fn fresh_dep_infos(target: &Path, names: &HashSet<&str>, since: SystemTime) -> V
         .collect()
 }
 
-pub(super) fn resolved(file: &Path) -> PathBuf {
-    dunce::canonicalize(file).unwrap_or_else(|_| file.to_path_buf())
-}
-
 impl Compiled {
     pub(super) fn add(&mut self, workspace: &Path, event: &str) {
         let Ok(artifact) = serde_json::from_str::<Artifact>(event) else {
@@ -183,7 +180,7 @@ impl Compiled {
             return;
         }
         self.insert(&artifact.target.src_path);
-        let source = resolved(&artifact.target.src_path);
+        let source = canonical(&artifact.target.src_path);
         let done = if artifact.profile.test {
             &mut self.tested
         } else {
@@ -201,7 +198,7 @@ impl Compiled {
             match std::fs::read_to_string(info) {
                 Ok(text) => {
                     for file in sources(&text) {
-                        let file = resolved(&workspace.join(file));
+                        let file = canonical(&workspace.join(file));
                         self.read_by
                             .entry(file.clone())
                             .or_default()
@@ -215,14 +212,14 @@ impl Compiled {
     }
 
     fn insert(&mut self, file: &Path) {
-        _ = self.files.insert(resolved(file));
+        _ = self.files.insert(canonical(file));
     }
 
     pub(super) fn stop_at(&mut self, event: &str, stop: Stop) {
         if let Ok(Told { target }) = serde_json::from_str(event) {
             _ = self.stopped.insert(Stopped {
                 is_build_script: target.kind.iter().any(|kind| kind == "custom-build"),
-                source: resolved(&target.src_path),
+                source: canonical(&target.src_path),
                 name: target.name.replace('-', "_"),
                 stop,
             });
@@ -257,7 +254,7 @@ impl Compiled {
         if found.is_empty() {
             return;
         }
-        let targets: HashSet<PathBuf> = targets().iter().map(|file| resolved(file)).collect();
+        let targets: HashSet<PathBuf> = targets().iter().map(|file| canonical(file)).collect();
         for file in found {
             _ = self.files.remove(&file);
             if !targets.contains(&file) {
@@ -273,7 +270,7 @@ impl Compiled {
             .max_by_key(|package| package.folder.components().count())
     }
 
-    fn is_excused(&self, target: &PathBuf) -> bool {
+    pub(super) fn is_excused(&self, target: &PathBuf) -> bool {
         self.lacking.has(target) || self.lacking.excuses_all()
     }
 
@@ -315,7 +312,7 @@ impl Compiled {
     }
 
     pub(super) fn is_untested(&self, file: &Path) -> bool {
-        self.untested(&resolved(file)) == Some(true)
+        self.untested(&canonical(file)) == Some(true)
     }
 
     fn is_complete(&self, package: &Package) -> bool {
@@ -348,7 +345,7 @@ impl Compiled {
             .filter_map(|info| std::fs::read_to_string(info).ok())
         {
             let files: Vec<PathBuf> = sources(&info)
-                .map(|file| resolved(&workspace.join(file)))
+                .map(|file| canonical(&workspace.join(file)))
                 .collect();
             if let Some(root) = files.iter().find(|file| roots.contains(file)).cloned() {
                 proven.extend(files.into_iter().map(|file| (file, root.clone())));
@@ -361,7 +358,7 @@ impl Compiled {
     }
 
     pub(super) fn has(&self, file: &Path) -> bool {
-        self.files.contains(&resolved(file))
+        self.files.contains(&canonical(file))
     }
 
     pub(super) fn refuse(&mut self, packages: &[super::Package], lacking: Lacking) {
@@ -370,13 +367,8 @@ impl Compiled {
         self.packages = packages
             .iter()
             .filter_map(|package| {
-                let enabled = package.enabled();
                 let role = |target: &super::Target| {
-                    let is_enabled = target
-                        .required_features
-                        .iter()
-                        .all(|feature| enabled.contains(&**feature));
-                    if !is_enabled || target.is(&["custom-build", "bench"]) {
+                    if !package.enables(target) || target.is(&["custom-build", "bench"]) {
                         Role::Other
                     } else if target.is(&["test"]) {
                         if target.test { Role::Test } else { Role::Other }
@@ -387,11 +379,11 @@ impl Compiled {
                     }
                 };
                 Some(Package {
-                    folder: resolved(package.manifest_path.parent()?),
+                    folder: canonical(package.manifest_path.parent()?),
                     targets: package
                         .targets
                         .iter()
-                        .map(|target| (role(target), resolved(&target.src_path)))
+                        .map(|target| (role(target), canonical(&target.src_path)))
                         .collect(),
                 })
             })
@@ -399,7 +391,7 @@ impl Compiled {
     }
 
     pub(super) fn why_not(&self, file: &Path) -> Option<&'static str> {
-        let file = resolved(file);
+        let file = canonical(file);
         if self.as_text.contains(&file) {
             return Some(AS_TEXT);
         }

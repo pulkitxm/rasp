@@ -3,6 +3,7 @@ use std::{
     fmt::Debug,
     io::{ErrorKind, Write},
     path::{Path, PathBuf, absolute},
+    sync::{Arc, OnceLock},
     time::Instant,
 };
 
@@ -17,6 +18,7 @@ use oxc_linter::{
     AllowWarnDeny, ConfigBuilderError, ConfigStore, ExternalLinter, ExternalPluginStore, FixKind,
     InvalidFilterKind, LintFilter, LintOptions, LintRunner, LintServiceOptions, Linter,
     OxlintSuppressionFileAction, RuleTimingStore, SuppressionManager, messages_are_seen,
+    try_find_tsgolint_executable,
 };
 
 use crate::js_config::JsConfigLoaderCb;
@@ -37,6 +39,14 @@ pub struct CliRunner {
     /// Callback for loading JavaScript/TypeScript config files.
     /// This is only available when running via Node.js with NAPI.
     js_config_loader: Option<JsConfigLoaderCb>,
+    left_out: Option<Arc<OnceLock<LeftOut>>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct LeftOut {
+    pub rules: Option<usize>,
+    pub type_check: bool,
+    pub unused_directives: bool,
 }
 
 impl Debug for CliRunner {
@@ -49,7 +59,8 @@ impl Debug for CliRunner {
         s.field(
             "js_config_loader",
             if self.js_config_loader.is_some() { &"Some(JsConfigLoaderCb)" } else { &"None" },
-        );
+        )
+        .field("left_out", &self.left_out);
         s.finish()
     }
 }
@@ -62,6 +73,7 @@ impl CliRunner {
             cwd: env::current_dir().expect("Failed to get current working directory"),
             external_linter,
             js_config_loader: None,
+            left_out: None,
         }
     }
 
@@ -366,8 +378,8 @@ impl CliRunner {
 
         let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store);
         let type_check_only = self.options.type_check_only;
-        let type_aware = config_store.type_aware_enabled();
-        let type_check = config_store.type_check_enabled();
+        let mut type_aware = config_store.type_aware_enabled();
+        let mut type_check = config_store.type_check_enabled();
         if type_check && !type_aware {
             print_and_flush_stdout(
                 stdout,
@@ -396,6 +408,31 @@ impl CliRunner {
             return crate::mode::run_print_config(&config_store, stdout);
         }
 
+        let mut left_out = false;
+        if type_aware
+            && !type_check_only
+            && !suppression_options.suppress_all
+            && !suppression_options.prune_suppressions
+            && let Some(slot) = &self.left_out
+            && try_find_tsgolint_executable(&self.cwd).is_err()
+        {
+            let has_typed_rules = config_store.has_tsgolint_rules();
+            let rules = config_store
+                .number_of_rules(true)
+                .zip(config_store.number_of_rules(false))
+                .map(|(all, untyped)| all.saturating_sub(untyped))
+                .filter(|rules| *rules > 0 || !has_typed_rules);
+            if type_check || has_typed_rules {
+                left_out = true;
+                let unused_directives = config_store
+                    .report_unused_disable_directives()
+                    .is_some_and(AllowWarnDeny::is_warn_deny);
+                _ = slot.set(LeftOut { rules, type_check, unused_directives });
+            }
+            type_aware = false;
+            type_check = false;
+        }
+
         // If no external rules, discard `ExternalLinter`
         let mut external_linter = self.external_linter;
         if config_store.external_plugin_store().is_empty() {
@@ -409,7 +446,7 @@ impl CliRunner {
             options.cwd(),
             "oxlint-suppressions.json",
             suppression_options.suppress_all,
-            suppression_options.prune_suppressions || fix_options.is_enabled(),
+            suppression_options.prune_suppressions || (fix_options.is_enabled() && !left_out),
         );
 
         let deny_warnings = config_store.deny_warnings();
@@ -418,7 +455,7 @@ impl CliRunner {
         // Only propagate Warn/Deny; treat Allow (off) as disabling reports.
         let report_unused_directives = config_store
             .report_unused_disable_directives()
-            .filter(|severity| severity.is_warn_deny());
+            .filter(|severity| severity.is_warn_deny() && !left_out);
         let (mut diagnostic_service, tx_error) = Self::get_diagnostic_service(
             &output_formatter,
             &warning_options,
@@ -593,7 +630,7 @@ impl CliRunner {
             return CliRunResult::LintSucceeded;
         }
 
-        if has_unpruned_suppressions {
+        if has_unpruned_suppressions && !left_out {
             return CliRunResult::LintUnprunedSuppressions;
         }
 
@@ -619,6 +656,12 @@ impl CliRunner {
     #[must_use]
     pub fn with_config_loader(mut self, config_loader: Option<JsConfigLoaderCb>) -> Self {
         self.js_config_loader = config_loader;
+        self
+    }
+
+    #[must_use]
+    pub fn without_missing_type_aware(mut self, left_out: Arc<OnceLock<LeftOut>>) -> Self {
+        self.left_out = Some(left_out);
         self
     }
 

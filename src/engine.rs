@@ -157,6 +157,8 @@ pub(crate) enum Problem {
     Failed,
     FileFailed,
     Unread,
+    RulesLeftOut,
+    SetupUnused,
     Unformatted,
     FixFailed,
     Unsaved,
@@ -207,7 +209,13 @@ impl ToolFailure {
             tool: missing.map_or(tool, |(_, missing)| missing).to_owned(),
             problem: if let Some((problem, _)) = missing {
                 problem
-            } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
+            } else if let Some(unusable) = error.downcast_ref::<crate::tools::Unusable>() {
+                if unusable.fatal {
+                    Problem::FileFailed
+                } else {
+                    Problem::SetupUnused
+                }
+            } else if error.is::<crate::tools::FileFailure>() {
                 Problem::FileFailed
             } else if error.is::<crate::tools::FixFailure>() || crate::tools::is_refused_fix(error)
             {
@@ -223,12 +231,14 @@ impl ToolFailure {
 }
 
 impl Problem {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::Missing,
         Self::NotInstalled,
         Self::Failed,
         Self::FileFailed,
         Self::Unread,
+        Self::RulesLeftOut,
+        Self::SetupUnused,
         Self::Unformatted,
         Self::FixFailed,
         Self::Unsaved,
@@ -242,6 +252,8 @@ impl Problem {
             Self::Failed => "could not run",
             Self::FileFailed => "could not lint every file",
             Self::Unread => "could not read every file",
+            Self::RulesLeftOut => "left out some rules",
+            Self::SetupUnused => "could not use its setup",
             Self::Unformatted => "could not format every file",
             Self::FixFailed => "could not fix every file",
             Self::Unsaved => "could not save every fix",

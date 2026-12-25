@@ -62,7 +62,13 @@ pub(crate) fn take_back(path: &Path) -> io::Result<()> {
 }
 
 fn undo(path: &Path, trial: &Trial) -> io::Result<()> {
-    rasp_write::update(path, &trial.after, &trial.before)
+    rasp_write::update(path, &trial.after, &trial.before).or_else(|error| {
+        let is_back = std::fs::read(path).map_or_else(
+            |error| error.kind() == io::ErrorKind::NotFound,
+            |now| now == trial.before.as_bytes(),
+        );
+        if is_back { Ok(()) } else { Err(error) }
+    })
 }
 
 #[cfg(unix)]

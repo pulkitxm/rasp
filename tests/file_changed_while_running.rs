@@ -124,7 +124,7 @@ fn clippy_fixes_leave_a_file_saved_while_cargo_was_running() {
             tools.path(),
             "cargo",
             &format!(
-                "case \"$1\" in\nlocate-project) echo '{}';;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\n{save}\ncat <<'REPORT'\n{report}\nREPORT\nfi;;\nesac",
+                "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\n{save}\ncat <<'REPORT'\n{report}\nREPORT\nfi;;\nesac",
                 root.join("Cargo.toml").display()
             ),
         );
@@ -177,7 +177,7 @@ fn a_clippy_fix_is_taken_back_when_rasp_ends_before_it_is_verified() {
         tools.path(),
         "cargo",
         &format!(
-            "case \"$1\" in\nlocate-project) echo '{}';;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\ncat <<'REPORT'\n{report}\nREPORT\nelse\n: > \"$0.verifies\"\nsleep 60\nfi;;\nesac",
+            "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\ncat <<'REPORT'\n{report}\nREPORT\nelse\n: > \"$0.verifies\"\nsleep 60\nfi;;\nesac",
             root.join("Cargo.toml").display()
         ),
     );
@@ -203,4 +203,85 @@ fn a_clippy_fix_is_taken_back_when_rasp_ends_before_it_is_verified() {
     assert!(sent.success());
     assert!(!child.wait().unwrap().success());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "pub fn a() {}\n");
+}
+
+#[test]
+fn lint_fix_keeps_what_was_saved_while_a_rust_fix_was_being_checked() {
+    let project = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let path = project.path().join("src/lib.rs");
+    std::fs::create_dir_all(project.path().join("src")).unwrap();
+    std::fs::write(
+        project.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    let source = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    for (save, expected) in [
+        ("", source),
+        (
+            "echo '// saved' >> src/lib.rs; ",
+            "pub fn one() -> i32 {\n    1\n}\n// saved\n",
+        ),
+    ] {
+        std::fs::write(&path, source).unwrap();
+        drop(std::fs::remove_file(tools.path().join("cargo.ran")));
+        let cargo = tool(
+            tools.path(),
+            "cargo",
+            &format!(
+                "if [ \"$1\" = clippy ] && ! grep -q return src/lib.rs; then\n[ -e \"$0.ran\" ] || {{ {save}: > \"$0.ran\"; }}\nexit 1\nfi\nexec cargo \"$@\""
+            ),
+        );
+        let output = rasp(project.path(), &["lint", "--fix"], "RASP_CARGO", &cargo);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            expected,
+            "{}",
+            text(&output)
+        );
+    }
+}
+
+#[test]
+fn lint_fix_of_rust_names_a_file_saved_during_the_run_and_fixes_the_other_workspaces() {
+    let project = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let source = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    for name in ["first", "second"] {
+        let dir = project.path().join(name);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), source).unwrap();
+    }
+    let cargo = tool(
+        tools.path(),
+        "cargo",
+        "cargo \"$@\"\ncode=$?\nif [ \"$1\" = clippy ] && [ \"${PWD##*/}\" = first ] && [ ! -e \"$0.ran\" ]; then\n: > \"$0.ran\"\n{ echo '// saved'; cat src/lib.rs; } > saved && mv saved src/lib.rs\nfi\nexit $code",
+    );
+    let output = rasp(project.path(), &["lint", "--fix"], "RASP_CARGO", &cargo);
+    let read =
+        |name: &str| std::fs::read_to_string(project.path().join(name).join("src/lib.rs")).unwrap();
+    assert_eq!(
+        read("first"),
+        format!("// saved\n{source}"),
+        "{}",
+        text(&output)
+    );
+    assert_eq!(
+        read("second"),
+        "pub fn one() -> i32 {\n    1\n}\n",
+        "{}",
+        text(&output)
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(
+        text(&output).contains("the file changed while rasp was running"),
+        "{}",
+        text(&output)
+    );
 }
