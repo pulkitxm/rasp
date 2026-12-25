@@ -287,7 +287,11 @@ impl Memory {
             named.extend(named_by(config, &self.root, &trail)?);
         }
         named.extend(reach.sources.iter().chain(&reach.modules).cloned());
-        let mut late = Vec::new();
+        let mut late: Vec<(PathBuf, Seen)> = trail
+            .configs
+            .iter()
+            .map(|config| (config.clone(), Seen::now(config)))
+            .collect();
         let unseen = unseen_folders(&self.root, &trail, &named, watched.since, &mut late)?;
         for (git, _) in trail.files.iter().filter(|(path, _)| path.ends_with(GIT)) {
             look_into_git(git, reach.enters_git.then_some(watched.since), &mut late)?;

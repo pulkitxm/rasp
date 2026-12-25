@@ -81,6 +81,7 @@ impl Place {
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.at("home"))
             .env("RASP_CACHE_DIR", self.cache.path())
+            .env("RASP_TOOLS_DIR", tools_dir())
             .env("NO_COLOR", "1");
         if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
             _ = command.env("LLVM_PROFILE_FILE", profile);
@@ -124,11 +125,19 @@ impl Place {
     }
 }
 
+fn tools_dir() -> PathBuf {
+    std::env::var_os("RASP_TOOLS_DIR").map_or_else(
+        || Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole-run-memory-tools"),
+        PathBuf::from,
+    )
+}
+
 fn said(output: &Output) -> String {
     let text = |bytes: &[u8]| -> String {
         String::from_utf8_lossy(bytes)
             .lines()
             .filter(|line| !line.contains("debug build"))
+            .filter(|line| !line.starts_with("rasp: retrying download of "))
             .filter(|line| !line.starts_with("Linted") && !line.starts_with("Checked"))
             .map(|line| match line.rsplit_once(" files, ") {
                 Some((counts, _)) if line.contains(" errors, ") => format!("{counts} files\n"),
@@ -600,22 +609,44 @@ const LATE: &[Late] = &[
         name: "a source folder named by the config of rasp",
         remembered: true,
         before: |place| {
-            std::fs::remove_file(place.at("work/linked.py")).unwrap();
             place.write(
                 "work/rasp.toml",
                 "root = true\n[lint.python]\nsrc = [\"../shared\"]\nlint = { extend-select = [\"I\"] }\n",
             );
+            std::fs::remove_file(place.at("work/linked.py")).unwrap();
         },
         edit: |place| place.write("shared/helper.py", ""),
     },
     Late {
-        name: "a config of rasp in a folder below",
+        name: "a config of rasp in a folder of the project",
+        remembered: true,
+        before: |place| place.write("work/app/more.py", "import os\n"),
+        edit: |place| {
+            place.write(
+                "work/app/rasp.toml",
+                "[lint.python]\nlint = { ignore = [\"F401\"] }\n",
+            );
+        },
+    },
+    Late {
+        name: "a config of rasp that is already in a folder of the project",
         remembered: false,
         before: |place| place.write("work/app/rasp.toml", ""),
         edit: |place| {
             place.write(
                 "work/app/rasp.toml",
                 "[lint.python.lint]\nignore = [\"F401\"]\n",
+            );
+        },
+    },
+    Late {
+        name: "a config of rasp beside a file that a link leads to",
+        remembered: true,
+        before: |place| place.write("outside.py", "import os\n"),
+        edit: |place| {
+            place.write(
+                "rasp.toml",
+                "[lint.python]\nlint = { ignore = [\"F401\"] }\n",
             );
         },
     },

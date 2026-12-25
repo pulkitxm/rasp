@@ -142,6 +142,26 @@ fn a_file_that_sqruff_could_not_lint_fails_the_run() {
 }
 
 #[test]
+fn a_config_in_a_folder_switches_sqruff_off_for_the_files_below_it() {
+    for args in [&["lint"][..], &["lint", "--fix"]] {
+        let dir = project(&[
+            ("rasp.toml", "[rules]\nsqruff = \"warn\"\n"),
+            ("on/a.sql", UNFORMATTED),
+            ("off/rasp.toml", "[rules]\nsqruff = \"off\"\n"),
+            ("off/below/bad.sql", "SELECT a FROM t WHERE;\n"),
+            ("off/fine.sql", UNFORMATTED),
+            ("off/crash/a.sql", UNFORMATTED),
+            ("off/crash/pyproject.toml", CRASHES_SQRUFF),
+        ]);
+        let output = run(dir.path(), args);
+        let text = shown(&output);
+        assert_ne!(output.status.code(), Some(2), "{text}");
+        assert!(!text.contains("off/"), "{text}");
+        assert_eq!(read(dir.path(), "off/fine.sql"), UNFORMATTED, "{text}");
+    }
+}
+
+#[test]
 fn a_sql_file_that_is_not_utf8_is_counted_as_skipped() {
     let bad = b"SELECT '\xff';\n";
     for args in [&["lint"][..], &["lint", "--fix"]] {

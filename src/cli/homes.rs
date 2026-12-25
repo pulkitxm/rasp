@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -82,6 +82,27 @@ struct RuffHome {
     files: Vec<PathBuf>,
 }
 
+enum Homes {
+    One,
+    Alike(Vec<PathBuf>),
+    Several(Vec<RuffHome>),
+}
+
+impl Homes {
+    fn asked(&self) -> Option<Vec<PathBuf>> {
+        match self {
+            Self::One => Some(Vec::new()),
+            Self::Alike(folders) => Some(folders.clone()),
+            Self::Several(_) => None,
+        }
+    }
+}
+
+struct Split {
+    runs: Option<Vec<python::Invocation>>,
+    asked: Option<Vec<PathBuf>>,
+}
+
 fn one_home(tree: &config::Tree, root: &Path, cwd: &Path, files: &[PathBuf]) -> Result<bool> {
     let at_root = tree.home(root)?;
     let mut canonical = crate::canonical::Canonical::default();
@@ -111,13 +132,13 @@ fn ruff_homes(
     root: &Path,
     files: &[PathBuf],
     named: &[PathBuf],
-) -> Result<Option<Vec<RuffHome>>> {
+) -> Result<Homes> {
     if files.is_empty() {
-        return Ok(None);
+        return Ok(Homes::One);
     }
     let cwd = crate::canonical::working_folder()?;
     if one_home(tree, root, &cwd, files)? {
-        return Ok(None);
+        return Ok(Homes::One);
     }
     let simple = dunce::simplified(root);
     let mut canonical = crate::canonical::Canonical::default();
@@ -162,12 +183,15 @@ fn ruff_homes(
         }
     }
     if kept == files.len() && keyed.keys().all(|(settings, _)| *settings == at_root) {
-        return Ok(None);
+        let folders: BTreeSet<&Path> = given.keys().filter_map(|path| path.parent()).collect();
+        return Ok(Homes::Alike(
+            folders.into_iter().map(Path::to_path_buf).collect(),
+        ));
     }
     for run in keyed.values_mut() {
         run.files.sort();
     }
-    Ok(Some(keyed.into_values().collect()))
+    Ok(Homes::Several(keyed.into_values().collect()))
 }
 
 pub(super) fn ruff_runs(
@@ -175,22 +199,32 @@ pub(super) fn ruff_runs(
     invocation: python::Invocation,
     files: &[PathBuf],
     prepared: &Prepared,
-) -> Result<Vec<python::Invocation>> {
-    Ok(split(mode, &invocation, files, prepared)?.unwrap_or_else(|| vec![invocation]))
+) -> Result<(Vec<python::Invocation>, Option<Vec<PathBuf>>)> {
+    let split = split(mode, &invocation, files, prepared)?;
+    let runs = split.runs.unwrap_or_else(|| vec![invocation]);
+    Ok((runs, split.asked))
 }
 
 pub(super) fn formats_apart(
     args: &[OsString],
     files: &[PathBuf],
     prepared: &Prepared,
+    asked: &mut Option<Vec<PathBuf>>,
 ) -> Result<Option<Vec<python::Invocation>>> {
+    let before = asked.take();
     let cwd = crate::canonical::working_folder()?;
     if one_home(&prepared.tree, &prepared.root, &cwd, files)? {
+        *asked = before;
         return Ok(None);
     }
     let mode = python::Mode::Format;
     let invocation = python::parse(mode, args, &prepared.overrides)?;
-    split(mode, &invocation, files, prepared)
+    let split = split(mode, &invocation, files, prepared)?;
+    *asked = before.zip(split.asked).map(|(mut folders, more)| {
+        folders.extend(more);
+        folders
+    });
+    Ok(split.runs)
 }
 
 fn split(
@@ -198,14 +232,19 @@ fn split(
     invocation: &python::Invocation,
     files: &[PathBuf],
     prepared: &Prepared,
-) -> Result<Option<Vec<python::Invocation>>> {
+) -> Result<Split> {
     if invocation.stdin || invocation.range.is_some() || invocation.one_config {
-        return Ok(None);
+        return Ok(Split {
+            runs: None,
+            asked: Homes::One.asked(),
+        });
     }
     let forced = python::forces_excludes(invocation);
     let named = if forced { &[] } else { prepared.typed() };
-    let Some(mut homes) = ruff_homes(&prepared.tree, &prepared.root, files, named)? else {
-        return Ok(None);
+    let homes = ruff_homes(&prepared.tree, &prepared.root, files, named)?;
+    let asked = homes.asked();
+    let Homes::Several(mut homes) = homes else {
+        return Ok(Split { runs: None, asked });
     };
     let options = python::without_files(mode, invocation);
     if !forced {
@@ -217,9 +256,12 @@ fn split(
         args.extend(["--exclude".into(), "*".into()]);
         args.extend(named.iter().map(|path| path.as_os_str().to_owned()));
         let nothing = python::parse(mode, &args, &prepared.overrides)?;
-        return Ok(Some(vec![nothing]));
+        return Ok(Split {
+            runs: Some(vec![nothing]),
+            asked,
+        });
     }
-    homes
+    let runs = homes
         .into_iter()
         .map(|RuffHome { home, typed, files }| {
             let mut args = options.clone();
@@ -230,8 +272,11 @@ fn split(
             let overrides = home_overrides(&home, &prepared.root);
             parse_for(mode, &args, &overrides, &home)
         })
-        .collect::<Result<_>>()
-        .map(Some)
+        .collect::<Result<_>>()?;
+    Ok(Split {
+        runs: Some(runs),
+        asked,
+    })
 }
 
 fn force_excludes(args: &mut Vec<OsString>) {
@@ -325,9 +370,14 @@ fn home_overrides(home: &config::Home, root: &Path) -> Vec<String> {
     overrides
 }
 
-pub(super) fn blocks_by_home(prepared: &Prepared, blocks: &mut python::Blocks) -> Result<()> {
-    let Some(homes) = ruff_homes(&prepared.tree, &prepared.root, &blocks.files(), &[])? else {
-        return Ok(());
+pub(super) fn blocks_by_home(
+    prepared: &Prepared,
+    blocks: &mut python::Blocks,
+) -> Result<Option<Vec<PathBuf>>> {
+    let homes = ruff_homes(&prepared.tree, &prepared.root, &blocks.files(), &[])?;
+    let asked = homes.asked();
+    let Homes::Several(homes) = homes else {
+        return Ok(asked);
     };
     let mode = python::Mode::Format;
     let invocation = python::parse(mode, &prepared.ruff_args, &prepared.overrides)?;
@@ -340,7 +390,7 @@ pub(super) fn blocks_by_home(prepared: &Prepared, blocks: &mut python::Blocks) -
             &home_overrides(&home, &prepared.root),
         )?);
     }
-    Ok(())
+    Ok(asked)
 }
 
 pub(super) fn splits(
@@ -354,7 +404,8 @@ pub(super) fn splits(
     let named = ruff
         .filter(|_| !setup.extras.scoped())
         .map_or(&[][..], |invocation| &invocation.files);
-    Ok(ruff_homes(&setup.tree, &setup.root, &files, named)?.is_some())
+    let homes = ruff_homes(&setup.tree, &setup.root, &files, named)?;
+    Ok(matches!(homes, Homes::Several(_)))
 }
 
 pub(super) fn ruff_files(invocation: &python::Invocation) -> Vec<PathBuf> {

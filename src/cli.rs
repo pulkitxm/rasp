@@ -977,6 +977,12 @@ struct Prepared {
 }
 
 impl Prepared {
+    fn ask(&mut self, folders: Option<&[PathBuf]>) {
+        if let Some((_, trail)) = &mut self.memory {
+            trail.ask(folders.unwrap_or_default());
+        }
+    }
+
     fn typed(&self) -> &[PathBuf] {
         if self.only.is_some() {
             &[]
@@ -1940,10 +1946,12 @@ fn engine_reports(
                     note_python_read(setup, &named_python, only.as_ref());
                     python_checked = python::linted_files();
                 }
-                recall = prepared
-                    .memory
-                    .zip(linted.reach)
-                    .map(|((memory, trail), reach)| (memory, trail, reach));
+                recall = prepared.memory.zip(linted.reach).zip(linted.asked).map(
+                    |(((memory, mut trail), reach), asked)| {
+                        trail.ask(&asked);
+                        (memory, trail, reach)
+                    },
+                );
                 (linted.code, linted.found)
             } else {
                 (0, None)
@@ -1969,6 +1977,7 @@ struct LintedPython {
     code: u8,
     found: Option<engine::Found>,
     reach: Option<python::Reach>,
+    asked: Option<Vec<PathBuf>>,
 }
 
 fn lint_python(
@@ -1981,9 +1990,12 @@ fn lint_python(
     } else {
         Vec::new()
     };
-    let runs = homes::ruff_runs(python::Mode::Check, invocation, &files, prepared)?;
+    let (runs, asked) = homes::ruff_runs(python::Mode::Check, invocation, &files, prepared)?;
     let is_whole = runs.len() == 1;
-    let mut all = LintedPython::default();
+    let mut all = LintedPython {
+        asked,
+        ..LintedPython::default()
+    };
     for run in runs {
         let (code, found) = match python::lint(run, &prepared.root) {
             Ok(linted) => {
@@ -2523,7 +2535,7 @@ fn lint_with(
             } else {
                 Vec::new()
             };
-            let runs = homes::ruff_runs(python::Mode::Check, invocation, &files, &prepared)?;
+            let (runs, _) = homes::ruff_runs(python::Mode::Check, invocation, &files, &prepared)?;
             codes.push(report_ruff(runs, &prepared.ruff_args)?);
         }
     }
@@ -2880,6 +2892,16 @@ impl Ruff {
         }),
         unexplained: false,
     };
+
+    fn of(captured: Option<ruff_capture::Captured>, too_deep: usize) -> Self {
+        Self {
+            others: python_tally(captured.as_ref(), too_deep),
+            unexplained: captured
+                .as_ref()
+                .is_some_and(|captured| captured.code >= 2 && captured.failed == 0),
+            captured,
+        }
+    }
 }
 
 enum Native {
@@ -3056,9 +3078,17 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             _ => python::blocks(&prepared.ruff_args, &prepared.overrides).unwrap_or_default(),
         }
     };
-    homes::blocks_by_home(&prepared, &mut blocks)?;
+    let mut asked = homes::blocks_by_home(&prepared, &mut blocks)?;
+    let args = python_args.as_deref().unwrap_or_default();
+    let apart = match &found {
+        Some(Ok((_, found))) => homes::formats_apart(args, &found.sources(), &prepared, &mut asked),
+        _ => Ok(None),
+    };
+    prepared.ask(asked.as_deref());
     let known = match &found {
-        Some(Ok((_, found))) if whole && summarized && prepared.memory.is_some() => {
+        Some(Ok((_, found)))
+            if whole && summarized && asked.is_some() && prepared.memory.is_some() =>
+        {
             Some((found.reach(), blocks.keys()))
         }
         _ => None,
@@ -3066,8 +3096,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let mut ruff = None;
     if let Some(found) = found {
         let formatted = found.and_then(|(run, found)| {
-            let args = python_args.as_deref().unwrap_or_default();
-            homes::formats_apart(args, &found.sources(), &prepared)?.map_or_else(
+            apart?.map_or_else(
                 || run.format(found),
                 |runs| format_apart(runs, &flags, &prepared, summarized),
             )
@@ -3081,13 +3110,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
                 }
                 codes.extend(captured.as_ref().map(|captured| captured.code));
                 if summarized {
-                    ruff = Some(Ruff {
-                        others: python_tally(captured.as_ref(), too_deep.len()),
-                        unexplained: captured
-                            .as_ref()
-                            .is_some_and(|captured| captured.code >= 2 && captured.failed == 0),
-                        captured,
-                    });
+                    ruff = Some(Ruff::of(captured, too_deep.len()));
                 } else if let Some(captured) = captured {
                     captured.print(false)?;
                 }
