@@ -668,10 +668,14 @@ fn gitlab(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn sarif_value(diagnostics: &[Diagnostic]) -> serde_json::Value {
+pub(crate) fn sarif_value(
+    diagnostics: Vec<Diagnostic>,
+    failed: Vec<ToolFailure>,
+) -> serde_json::Value {
     let mut buffer = Vec::new();
     let outcome = Outcome {
-        diagnostics: diagnostics.to_vec(),
+        diagnostics,
+        failed,
         ..Outcome::default()
     };
     if sarif(&mut buffer, &outcome).is_err() {

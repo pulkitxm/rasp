@@ -21,8 +21,7 @@ done
 struct Run {
     code: Option<i32>,
     texts: Vec<String>,
-    stdout: String,
-    stderr: String,
+    report: String,
     log: String,
     took: Duration,
 }
@@ -58,9 +57,8 @@ fn fmt(files: &[(&str, &str)]) -> Run {
             .iter()
             .map(|(rel, _)| std::fs::read_to_string(dir.path().join(rel)).unwrap())
             .collect(),
+        report: String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
         code: output.status.code(),
-        stdout: String::from_utf8(output.stdout).unwrap(),
-        stderr: String::from_utf8(output.stderr).unwrap(),
         log: std::fs::read_to_string(log).unwrap(),
     }
 }
@@ -84,14 +82,15 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
                 "formatted\n"
             ],
             "{ext}: {}",
-            run.stderr
+            run.report
         );
         assert!(
-            run.code == Some(2) && run.stdout.contains(&format!("failed Slow.{ext}  ")),
-            "{ext}: {:?} {}",
-            run.code,
-            run.stdout
+            run.report
+                .contains(&format!("failed Slow.{ext}  formatter timed out after 2s")),
+            "{ext}: {}",
+            run.report
         );
+        assert_eq!(run.code, Some(2), "{}", run.report);
         assert!(run.took < Duration::from_secs(20), "{ext}: {:?}", run.took);
     }
 }
@@ -102,7 +101,8 @@ fn a_large_file_is_formatted_in_a_run_of_its_own() {
         let (small, large) = (format!("A.{ext}"), format!("Large.{ext}"));
         let text = "x\n".repeat(100_000);
         let run = fmt(&[(&small, "x\n"), (&large, &text)]);
-        assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.stderr);
+        assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.report);
+        assert_eq!(run.code, Some(0), "{}", run.report);
         let alone = |line: &str| line.ends_with(&large) && !line.contains(&format!(" {small} "));
         assert!(run.log.lines().any(alone), "{}", run.log);
     }

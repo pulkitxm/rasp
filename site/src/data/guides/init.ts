@@ -81,6 +81,10 @@ const guide: CommandGuide = {
               "Install managed tools here instead of `rasp/tools` in your user cache directory.",
             ],
             [
+              "`RASP_TOOLS_MIRROR`",
+              "Download managed tools from this address, followed by the host and path of the official download, for a network that cannot reach GitHub or PyPI.",
+            ],
+            [
               "`RASP_OFFLINE`",
               "Never download. A tool that is not installed yet fails with an error that names it.",
             ],

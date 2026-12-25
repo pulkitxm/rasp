@@ -102,29 +102,6 @@ impl Mirror {
         write(&self.root().join(EDITORCONFIG), &top)
     }
 
-    pub(crate) fn configs(
-        &self,
-        files: &[(&Path, &str)],
-        names: &[&str],
-        can_move: impl Fn(&[u8]) -> bool,
-    ) -> Result<bool> {
-        let in_reach = |dir: &Path| names.iter().any(|name| dir.join(name).exists());
-        if self.root().ancestors().skip(1).any(in_reach) {
-            return Ok(false);
-        }
-        for dir in folders_above(files)? {
-            for config in names.iter().map(|name| dir.join(name)) {
-                if config.is_file() {
-                    if !can_move(&std::fs::read(&config)?) {
-                        return Ok(false);
-                    }
-                    self.copy(&config)?;
-                }
-            }
-        }
-        Ok(true)
-    }
-
     pub(crate) fn write(&self, target: &Path, text: &str) -> Result<()> {
         write(&self.dir.path().join(target), text.as_bytes())
     }

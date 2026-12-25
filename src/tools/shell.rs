@@ -432,6 +432,17 @@ pub(super) fn is_guess(message: &str) -> bool {
         .any(|code| message.contains(&format!(" SC{code}:")))
 }
 
+pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
+    files
+        .iter()
+        .filter(|file| {
+            !std::fs::read(file)
+                .is_ok_and(|text| shader::is_shader(&String::from_utf8_lossy(&text)))
+        })
+        .cloned()
+        .collect()
+}
+
 const UNREADABLE: i32 = 2;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

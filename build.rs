@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -9,6 +10,7 @@ use serde_json::Value;
 mod hash;
 
 const SOURCE: &str = "data/languages.json";
+const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
 const DROP_UNWIND_TABLES: &str = "SECTIONS
 {
   /DISCARD/ : {
@@ -197,6 +199,15 @@ fn drop_unwind_tables(out: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn write_licenses(target: &Path) -> Result<(), Box<dyn Error>> {
+    println!("cargo:rerun-if-changed={LICENSES}");
+    let file = std::fs::File::create(target.join("licenses.gz"))?;
+    let mut packed = flate2::write::GzEncoder::new(file, flate2::Compression::best());
+    packed.write_all(&std::fs::read(LICENSES)?)?;
+    drop(packed.finish()?);
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed={SOURCE}");
     println!("cargo:rerun-if-changed=src/spell/hash.rs");
@@ -216,6 +227,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     out.push(']');
     let target = PathBuf::from(std::env::var("OUT_DIR")?);
     std::fs::write(target.join("languages.rs"), out)?;
+    write_licenses(&target)?;
     #[cfg(feature = "spell")]
     write_dictionary(&target)?;
     drop_unwind_tables(&target)

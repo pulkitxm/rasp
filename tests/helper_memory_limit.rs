@@ -27,8 +27,12 @@ fn script(path: PathBuf, text: &str) -> PathBuf {
 
 fn is_running(pid: &Path) -> bool {
     let pid = std::fs::read_to_string(pid).unwrap_or_else(|error| panic!("{error}"));
-    let pid = pid.trim().parse().unwrap_or_else(|error| panic!("{error}"));
-    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", pid.trim()])
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let state = String::from_utf8_lossy(&output.stdout);
+    !state.trim().is_empty() && !state.trim().starts_with('Z')
 }
 
 #[test]
@@ -87,5 +91,6 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
     while is_running(&helper) && ended.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(20));
     }
+    assert_eq!(output.status.code(), Some(2), "{report}");
     assert!(!is_running(&helper));
 }

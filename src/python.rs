@@ -874,9 +874,9 @@ fn check(
 ) -> Result<ExitStatus> {
     crate::child::watch_signals();
     let hooks = ruff::Hooks { findings, reach };
-    let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks))??;
+    let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();
-    Ok(status)
+    status?
 }
 
 fn note_undone() {
