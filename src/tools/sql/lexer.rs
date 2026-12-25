@@ -112,6 +112,19 @@ impl Syntax {
         matches!(self.dialect, DialectKind::Mysql | DialectKind::Mariadb)
     }
 
+    pub(super) fn hides_code_behind(self, token: &str) -> bool {
+        match self.dialect {
+            DialectKind::Postgres
+            | DialectKind::Greenplum
+            | DialectKind::Materialize
+            | DialectKind::Redshift
+            | DialectKind::Tsql
+            | DialectKind::Db2 => false,
+            DialectKind::Oracle => token.starts_with('#'),
+            _ => token.contains('#'),
+        }
+    }
+
     pub(super) const fn dialect(self) -> DialectKind {
         self.dialect
     }
@@ -124,7 +137,7 @@ impl Syntax {
         !raw && (self.escapes || prefix == "e")
     }
 
-    const fn nests_comments(self) -> bool {
+    pub(super) const fn nests_comments(self) -> bool {
         matches!(
             self.dialect,
             DialectKind::Postgres
@@ -274,6 +287,141 @@ fn is_sqlplus_command(word: &str, rest: &str) -> bool {
         among(LINE_COMMANDS) || next.is_empty() && among(LINE_COMMANDS_ALONE)
     };
     is_command && !statement && rest.bytes().next().is_none_or(|byte| byte <= b' ')
+}
+
+const WITH_ESCAPES: &[DialectKind] = &[
+    DialectKind::Mysql,
+    DialectKind::Clickhouse,
+    DialectKind::Bigquery,
+    DialectKind::Sparksql,
+    DialectKind::Snowflake,
+];
+
+const WITHOUT_ESCAPES: &[DialectKind] = &[
+    DialectKind::Postgres,
+    DialectKind::Sqlite,
+    DialectKind::Tsql,
+];
+
+pub(super) fn has_a_hash_as_code(text: &str) -> bool {
+    let mut tokens = Lexer::new(text, Syntax::new(DialectKind::Postgres, false));
+    memchr::memchr(b'#', text.as_bytes()).is_some()
+        && tokens.any(|token| {
+            matches!(token.kind, Kind::Word | Kind::Symbol) && token.text.contains('#')
+        })
+}
+
+pub(super) fn strings_behind_a_hash(text: &str) -> impl Iterator<Item = &str> {
+    let tokens = Lexer::new(text, Syntax::new(DialectKind::Postgres, false));
+    let strings = tokens.filter(|token| token.kind == Kind::Quoted && token.text.contains('\n'));
+    strings
+        .filter(|string| {
+            let before = text.get(..string.start).unwrap_or_default();
+            let line = before.rsplit('\n').next().unwrap_or_default();
+            let hash = line.split_once('#');
+            hash.is_some_and(|(code, _)| !code.trim().is_empty())
+        })
+        .map(|string| string.text)
+}
+
+pub(super) fn has_a_comment_in_a_comment(text: &str) -> bool {
+    let mut opened = memchr::memmem::find_iter(text.as_bytes(), b"/*");
+    opened.any(|at| {
+        let inside = text.get(at + 2..).unwrap_or_default();
+        let end = memchr::memmem::find(inside.as_bytes(), b"*/");
+        let inside = inside.get(..end.unwrap_or(inside.len()));
+        inside.is_some_and(|inside| inside.contains("/*"))
+    })
+}
+
+pub(super) fn leaves_a_comment_open(text: &str, dialect: DialectKind) -> bool {
+    let syntax = Syntax::new(dialect, false);
+    syntax.nests_comments()
+        && Lexer::new(text, syntax).any(|token| token.kind == Kind::Comment && !token.complete)
+}
+
+pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -> bool {
+    let escaped = [&b"\\'"[..], b"\\\""];
+    if !escaped
+        .iter()
+        .any(|escaped| memchr::memmem::find(text.as_bytes(), escaped).is_some())
+    {
+        return false;
+    }
+    let own = Syntax::new(dialect, false);
+    let flipped = Syntax {
+        escapes: !own.escapes,
+        ..own
+    };
+    let others = if own.escapes {
+        WITHOUT_ESCAPES
+    } else {
+        WITH_ESCAPES
+    };
+    let others = others.iter().map(|other| Syntax::new(*other, false));
+    let strings = |syntax: Syntax| {
+        Lexer::new(text, syntax)
+            .filter(|token| token.kind == Kind::Quoted && token.text.contains('\\'))
+            .map(|token| (token.start, token.text.len()))
+    };
+    let known: Vec<_> = strings(own).collect();
+    let comments: Vec<_> = Lexer::new(text, own)
+        .filter(|token| token.kind == Kind::Comment)
+        .map(|token| (token.start, token.start + token.text.len()))
+        .collect();
+    let ends_at_an_apostrophe = |(start, length): (usize, usize)| {
+        let end = start + length;
+        let at = comments.partition_point(|comment| comment.0 < end);
+        let before = at.checked_sub(1).and_then(|at| comments.get(at));
+        before.is_some_and(|comment| end <= comment.1)
+            && text
+                .get(end..)
+                .is_some_and(|rest| rest.starts_with(char::is_alphabetic))
+    };
+    let ends_elsewhere = |(start, length): (usize, usize)| {
+        known
+            .binary_search_by_key(&start, |known| known.0)
+            .is_ok_and(|at| known.get(at).is_some_and(|known| known.1 != length))
+    };
+    std::iter::once(flipped).chain(others).any(|other| {
+        is_whole(text, other)
+            && strings(other).any(ends_elsewhere)
+            && !strings(other).any(ends_at_an_apostrophe)
+            && !squeezes_a_word_between_strings(text, other)
+    })
+}
+
+fn squeezes_a_word_between_strings(text: &str, syntax: Syntax) -> bool {
+    let mut end_of_string = None;
+    let mut end_of_word = None;
+    Lexer::new(text, syntax).any(|token| {
+        let end = Some(token.start + token.text.len());
+        let is_string = token.kind == Kind::Quoted;
+        let is_word = token
+            .text
+            .starts_with(|first: char| first.is_alphanumeric() || first == '?');
+        let is_squeezed = is_string && end_of_word == Some(token.start);
+        let follows_a_string = end_of_string == Some(token.start);
+        let is_a_comment =
+            follows_a_string && (token.text.starts_with("#'") || token.text.starts_with("#\""));
+        end_of_word = end.filter(|_| !is_string && is_word && follows_a_string);
+        end_of_string = end.filter(|_| is_string);
+        is_squeezed || is_a_comment
+    })
+}
+
+fn is_whole(text: &str, syntax: Syntax) -> bool {
+    let is_quote = |at: usize| matches!(text.as_bytes().get(at), Some(b'\'' | b'"'));
+    Lexer::new(text, syntax).all(|token| {
+        let is_stray = token.text.starts_with('\\');
+        let stray = text.get(token.start..).unwrap_or_default();
+        let after = text.len() - stray.trim_start_matches('\\').len();
+        if syntax.escapes {
+            (token.complete || token.text.starts_with('`')) && !(is_stray && is_quote(after))
+        } else {
+            token.complete && !is_stray
+        }
+    })
 }
 
 type OpenTag = (usize, &'static str);
@@ -540,9 +688,27 @@ impl<'a> Lexer<'a> {
         self.after(open + 1 + mark.len_utf8(), &format!("{close}'"))
     }
 
+    fn is_code_of_mysql(&self, open: usize) -> bool {
+        matches!(
+            self.syntax.dialect,
+            DialectKind::Mysql | DialectKind::Mariadb
+        ) && (self.starts(open, "/*!") || self.starts(open, "/*M!"))
+    }
+
     fn comment_end(&self, open: usize) -> usize {
         if !self.syntax.nests_comments() {
-            return self.after(open + 2, "*/");
+            let mut at = open + 2;
+            while self.is_code_of_mysql(open) {
+                let inner = self.after(at, "/*");
+                if inner == usize::MAX || inner > self.after(at, "*/") {
+                    break;
+                }
+                at = self.after(inner, "*/");
+                if at == usize::MAX {
+                    return at;
+                }
+            }
+            return self.after(at, "*/");
         }
         let bytes = self.text.as_bytes();
         let mut depth = 1_usize;

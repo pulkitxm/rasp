@@ -6,7 +6,7 @@ use sqruff_lib_core::parser::segments::ErasedSegment;
 
 use super::super::fixed::Setup;
 
-const EXTENSIONS: &[&str] = &[
+pub(super) const EXTENSIONS: &[&str] = &[
     "ALTER TABLE IF EXISTS",
     "ALTER INDEX",
     "ALTER SYSTEM",
@@ -58,9 +58,45 @@ const EXTENSIONS: &[&str] = &[
     "ILIKE",
     "LAMBDA",
     "RETURNING",
+    "ON CONFLICT",
+    "CREATE TYPE x AS ENUM (",
+    "UNIQUE KEY x",
+    "AFTER x",
     "REINDEX",
     "VACUUM",
     "CALL",
+    "ADD COLUMN IF NOT EXISTS",
+    "DROP INDEX",
+    "DROP KEY",
+    "PARTITION BY RANGE",
+    "PARTITION BY LIST",
+    "PARTITION BY HASH",
+    "PARTITION OF",
+    "ENABLE TRIGGER",
+    "DISABLE TRIGGER",
+    "SIMILAR TO",
+    "DELETE FROM x USING",
+    "INSERT INTO x SET",
+    "FOR SHARE",
+    "FULLTEXT",
+    "IDENTIFIED BY",
+    "GENERATED ALWAYS AS (",
+    "RENAME TABLE",
+    "OPTIMIZE TABLE",
+    "FLUSH",
+    "SHOW",
+    "DESCRIBE",
+    "LISTEN",
+    "NOTIFY",
+    "ANALYZE",
+    "LOCK TABLE",
+    "ATTACH",
+    "DETACH",
+    "STRICT",
+    "->",
+    "->>",
+    "@@",
+    "@ @",
 ];
 
 const HOLDS_OTHERS: &[&str] = &["BEGIN", "SET"];
@@ -72,7 +108,7 @@ pub(super) fn is_of_a_database(tree: &ErasedSegment) -> bool {
 }
 
 fn is_standard(text: &str) -> bool {
-    let ansi = Setup::plain(DialectKind::Ansi, false);
+    let ansi = Setup::plain(DialectKind::Ansi, false, None);
     ansi.is_some_and(|ansi| ansi.reads(Path::new("standard.sql"), text))
 }
 
@@ -151,7 +187,30 @@ fn has_a_slip(tree: &ErasedSegment) -> bool {
         return true;
     }
     words.retain(ErasedSegment::is_code);
-    words.iter().any(takes_a_statement_for_a_name) || words.windows(2).any(lacks_a_comma)
+    words.iter().any(takes_a_statement_for_a_name)
+        || words.windows(2).any(lacks_a_comma)
+        || lacks_a_type_or_a_bracket(&words)
+}
+
+fn lacks_a_type_or_a_bracket(words: &[ErasedSegment]) -> bool {
+    let is = |word: &ErasedSegment, other: &str| word.raw().eq_ignore_ascii_case(other);
+    let starts = |at: usize, with: &[&str]| {
+        let words = words.get(at..).unwrap_or_default();
+        words.len() >= with.len() && words.iter().zip(with).all(|(word, with)| is(word, with))
+    };
+    (0..words.len()).any(|at| {
+        if starts(at, &["LESS", "THAN"]) {
+            let bound = words.get(at + 2);
+            return !bound.is_some_and(|word| is(word, "(") || is(word, "MAXVALUE"));
+        }
+        if !starts(at, &["ADD", "COLUMN"]) {
+            return false;
+        }
+        let condition = ["IF", "NOT", "EXISTS"];
+        let name = at + 2 + if starts(at + 2, &condition) { 3 } else { 0 };
+        let of_the_column = words.get(name + 1);
+        of_the_column.is_none_or(|word| is(word, ";") || is(word, ","))
+    })
 }
 
 fn hides_code(word: &ErasedSegment) -> bool {

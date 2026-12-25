@@ -7,8 +7,8 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::{Settings, settings};
-pub(crate) use self::dialect::{configure, take_note};
-use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, mixes};
+pub(crate) use self::dialect::{configure, signs_of, take_note};
+use self::fixed::{Checked, Rewritten, Setup, UNCLEAR_HASH, UNPARSABLE, Unparsed, Use, mixes};
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
@@ -78,9 +78,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> Result<bool> {
     let mut settings = settings(path)?;
     if !config::sets_dialect(&settings)
-        && let Some(dialect) = dialect::remembered(path)
+        && let Some(choice) = dialect::remembered(path)
     {
-        settings = config::choose_dialect(settings, dialect);
+        settings = config::choose_dialect(settings, choice.dialect);
     }
     settings = with_parameters(path, before, &settings).unwrap_or(settings);
     for settings in [settings.clone(), config::read_more(settings)] {
@@ -289,7 +289,7 @@ fn fix_until_it_stays(
         let next = match setup.fix(file, version) {
             Ok(rewritten) => rewritten,
             Err(error) if versions.len() == 1 => return Err(error),
-            Err(error) => Rewritten::Unparsed(error.downcast::<Left>()?.0.into()),
+            Err(error) => Rewritten::Unparsed(Unparsed::of(error.downcast::<Left>()?.0)),
         };
         let next = match next {
             Rewritten::Text(next) => next,
@@ -386,7 +386,8 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         reason: format!("it {reason}"),
     }));
     let misfires = |rule: &str| {
-        chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))
+        let chosen = chosen.as_ref();
+        chosen.is_some_and(|choice| config::misfires(rule, choice, &settings, &text))
     };
     linted.found.extend(result.unread.iter().map(|part| {
         let place = (part.line, part.column);
@@ -397,7 +398,10 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         result
             .violations()
             .filter(|violation| !misfires(violation.rule_code()))
-            .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
+            .filter(|violation| {
+                violation.rule.is_some()
+                    || ![UNPARSABLE, UNCLEAR_HASH].contains(&violation.description.as_str())
+            })
             .map(|violation| {
                 let severity = if violation.warning {
                     Severity::Warn

@@ -1,5 +1,6 @@
 #[cfg(feature = "sql")]
 use std::io::Write as _;
+use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -81,3 +82,25 @@ pub(crate) fn say_sql_dialects() {
 
 #[cfg(not(feature = "sql"))]
 pub(crate) const fn say_sql_dialects() {}
+
+#[cfg(feature = "sql")]
+pub(crate) fn forget_sql_folders() {
+    super::sql::configure(None);
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn forget_sql_folders() {}
+
+#[cfg(feature = "sql")]
+pub(crate) fn signs_of_sql_dialects(folder: &Path, files: &[String]) -> Option<String> {
+    if !files.iter().any(|file| super::sql::is_sql(file)) {
+        return None;
+    }
+    let settings = crate::config::sql_settings(folder);
+    super::sql::signs_of(folder, files, settings.dialect.as_deref())
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn signs_of_sql_dialects(_: &Path, _: &[String]) -> Option<String> {
+    None
+}

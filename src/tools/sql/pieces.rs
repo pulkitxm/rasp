@@ -138,7 +138,17 @@ pub(super) fn statement_at(text: &str, syntax: Syntax, line: usize) -> &str {
 fn cut(text: &str, syntax: Syntax) -> Vec<&str> {
     let mut pieces = Vec::new();
     let (mut start, mut depth, mut end, mut before) = (0, 0_usize, None, "");
-    for token in Lexer::new(text, syntax) {
+    let mut hidden = 0;
+    for mut token in Lexer::new(text, syntax) {
+        if token.start < hidden {
+            continue;
+        }
+        if matches!(token.kind, Kind::Word | Kind::Symbol) && syntax.hides_code_behind(token.text) {
+            let rest = text.get(token.start..).unwrap_or("");
+            token.kind = Kind::Comment;
+            token.text = rest.lines().next().unwrap_or("");
+            hidden = token.start + token.text.len();
+        }
         if token.kind == Kind::Comment
             && let Some(ended) = end
             && !text.get(ended..token.start).unwrap_or("").contains('\n')
@@ -248,6 +258,28 @@ mod tests {
     use sqruff_lib_core::dialects::init::DialectKind;
 
     use super::{Syntax, statement_at};
+
+    #[test]
+    fn no_piece_ends_behind_a_hash() {
+        let pieces = |dialect, text| super::cut(text, Syntax::new(dialect, false)).len();
+        let text = "SELECT a #b; c\nFROM t;\nSELECT 1;\n";
+        assert_eq!(pieces(DialectKind::Sqlite, text), 2);
+        assert_eq!(pieces(DialectKind::Ansi, text), 2);
+        assert_eq!(
+            pieces(DialectKind::Sqlite, "SELECT 1; #b; c\nSELECT 2;\n"),
+            2
+        );
+        assert_eq!(
+            pieces(DialectKind::Tsql, "SELECT a FROM #b;\nSELECT 1;\n"),
+            2
+        );
+        assert_eq!(pieces(DialectKind::Ansi, "SELECT '#';\nSELECT 1;\n"), 2);
+        let name = "CREATE TABLE t (serial# INT, sid INT);\nSELECT serial# FROM t;\n";
+        assert_eq!(pieces(DialectKind::Oracle, name), 2);
+        assert_eq!(pieces(DialectKind::Db2, name), 2);
+        let comment = "SELECT a #b; c\nFROM t;\nSELECT 1;\n";
+        assert_eq!(pieces(DialectKind::Oracle, comment), 2);
+    }
 
     #[test]
     fn the_statement_of_a_line_is_never_the_whole_file() {

@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use sqruff_lib_core::dialects::init::DialectKind;
 
+use super::super::fixed::BYTE_ORDER_MARK;
 use super::text::{Piece, lines, pieces, values};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,6 +29,7 @@ impl Rank {
 enum Scope {
     Hint,
     Under(PathBuf),
+    Listed(PathBuf),
     Glob(PathBuf, globset::GlobMatcher),
     Migrations(PathBuf),
     Written(PathBuf),
@@ -35,8 +37,11 @@ enum Scope {
 
 impl Scope {
     fn of_pattern(from: &Path, pattern: &str) -> Option<Self> {
+        if pattern.len() > LONGEST_PATTERN {
+            return None;
+        }
         let Some((start, _)) = pattern.split_once('*') else {
-            return Some(Self::Under(normal(&from.join(pattern))));
+            return Some(Self::Listed(normal(&from.join(pattern))));
         };
         let folder = start.rsplit_once('/').map_or("", |(folder, _)| folder);
         let glob = pattern.get(folder.len()..)?.trim_start_matches('/');
@@ -62,9 +67,10 @@ impl Evidence {
         match &self.scope {
             Scope::Hint => false,
             Scope::Under(folder) => file.starts_with(folder),
-            Scope::Glob(folder, glob) => file
-                .strip_prefix(folder)
-                .is_ok_and(|inside| glob.is_match(inside)),
+            Scope::Listed(path) => file == path || file.parent() == Some(path),
+            Scope::Glob(folder, glob) => file.strip_prefix(folder).is_ok_and(|inside| {
+                glob.is_match(inside) || inside.parent().is_some_and(|own| glob.is_match(own))
+            }),
             Scope::Written(folder) => {
                 let own = file.parent();
                 own == Some(folder)
@@ -154,7 +160,10 @@ pub(super) fn normal(path: &Path) -> PathBuf {
 }
 
 const LARGEST_CONFIG: u64 = 1024 * 1024;
+const LONGEST_PATTERN: usize = 1024;
 const DEEPEST_YAML: usize = 64;
+const MOST_ALIASES: usize = 8;
+const LARGEST_YAML_WITH_ALIASES: usize = 16 * 1024;
 const LARGEST_YAML: usize = 128 * 1024;
 
 pub(super) fn read(path: &Path, most: u64) -> Option<String> {
@@ -180,20 +189,63 @@ fn nests_deeply(text: &str) -> bool {
     })
 }
 
+fn aliases(text: &str) -> usize {
+    let may_precede = |byte: u8| byte.is_ascii_whitespace() || b"[,{:".contains(&byte);
+    let is_a_name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+    text.lines()
+        .map(|line| {
+            let code = without_a_comment(line).as_bytes();
+            let stars = memchr::memchr_iter(b'*', code);
+            stars
+                .filter(|at| {
+                    let before = at.checked_sub(1).and_then(|before| code.get(before));
+                    before.is_none_or(|before| may_precede(*before))
+                        && code.get(at + 1).is_some_and(|next| is_a_name(*next))
+                })
+                .count()
+        })
+        .sum()
+}
+
+fn without_a_comment(line: &str) -> &str {
+    if line.contains(['"', '\'', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
+        return line;
+    }
+    let comment = line.char_indices().find(|(at, letter)| {
+        let before = line.get(..*at).unwrap_or_default();
+        *letter == '#' && (before.is_empty() || before.ends_with(char::is_whitespace))
+    });
+    let end = comment.map_or(line.len(), |(at, _)| at);
+    line.get(..end).unwrap_or(line)
+}
+
+fn repeats_too_much(text: &str) -> bool {
+    match aliases(text) {
+        0 => false,
+        1..=MOST_ALIASES => text.len() > LARGEST_YAML_WITH_ALIASES,
+        _ => true,
+    }
+}
+
 fn yaml(text: &str) -> Option<serde_yaml_ng::Value> {
-    if text.len() > LARGEST_YAML || nests_deeply(text) {
+    if text.len() > LARGEST_YAML || nests_deeply(text) || repeats_too_much(text) {
         return None;
     }
-    serde_yaml_ng::from_str(text).ok()
+    let mut value: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).ok()?;
+    drop(value.apply_merge());
+    Some(value)
 }
 
 pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     let text = config(path)?;
+    let name = path.file_name().and_then(|name| name.to_str());
+    let is_of_sqruff = matches!(name, Some(".sqruff" | ".sqlfluff"));
     let mut inside = false;
     let mut found = None;
     for line in text.lines() {
         if line.starts_with('[') {
-            inside = line.trim_end() == "[sqlfluff]";
+            let section = line.trim_end();
+            inside = section == "[sqlfluff]" || is_of_sqruff && section == "[sqruff]";
         } else if inside
             && !line.starts_with(char::is_whitespace)
             && let Some((key, value)) = line.split_once(['=', ':'])
@@ -205,8 +257,9 @@ pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     found.filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
 }
 
-fn config(path: &Path) -> Option<String> {
-    read(path, LARGEST_CONFIG)
+pub(super) fn config(path: &Path) -> Option<String> {
+    let text = read(path, LARGEST_CONFIG)?;
+    Some(text.trim_start_matches(BYTE_ORDER_MARK).to_owned())
 }
 
 struct Folder<'a> {
@@ -414,6 +467,8 @@ impl Folder<'_> {
                 for paths in ["schema", "queries"].iter().filter_map(|key| set.get(key)) {
                     let many = paths.as_sequence().into_iter().flatten();
                     for path in many.chain([paths]).filter_map(|path| path.as_str()) {
+                        let below = Scope::Under(normal(&self.path.join(path)));
+                        self.add(Rank::Beside, dialect, source.clone(), below);
                         let scope = Scope::of_pattern(self.path, path);
                         self.found.extend(scope.map(|scope| Evidence {
                             rank: Rank::Sqlc,
@@ -450,7 +505,7 @@ impl Folder<'_> {
             .flat_map(|(path, text)| {
                 known
                     .iter()
-                    .filter(|(name, _)| has_word(text, name))
+                    .filter(|(name, _)| depends_on(text, name))
                     .map(move |(_, dialect)| (*dialect, path.clone()))
             })
             .collect();
@@ -643,6 +698,21 @@ const DRIVERS: &[(&str, DialectKind)] = &[
     ("'sqlite3'", DialectKind::Sqlite),
     ("tokio-postgres", DialectKind::Postgres),
     ("rusqlite", DialectKind::Sqlite),
+    ("cloud.google.com/go/bigquery", DialectKind::Bigquery),
+    ("\"@google-cloud/bigquery\"", DialectKind::Bigquery),
+    ("google-cloud-bigquery", DialectKind::Bigquery),
+    ("sqlalchemy-bigquery", DialectKind::Bigquery),
+    ("github.com/snowflakedb/gosnowflake", DialectKind::Snowflake),
+    ("\"snowflake-sdk\"", DialectKind::Snowflake),
+    ("snowflake-connector-python", DialectKind::Snowflake),
+    ("snowflake-sqlalchemy", DialectKind::Snowflake),
+    ("github.com/marcboeker/go-duckdb", DialectKind::Duckdb),
+    ("github.com/duckdb/duckdb-go", DialectKind::Duckdb),
+    ("\"@duckdb/node-api\"", DialectKind::Duckdb),
+    ("\"@duckdb/duckdb-wasm\"", DialectKind::Duckdb),
+    ("duckdb", DialectKind::Duckdb),
+    ("github.com/trinodb/trino-go-client", DialectKind::Trino),
+    ("trino", DialectKind::Trino),
 ];
 
 const JVM_DRIVERS: &[(&str, DialectKind)] = &[
@@ -661,13 +731,49 @@ const JVM_DRIVERS: &[(&str, DialectKind)] = &[
     ("snowflake-jdbc", DialectKind::Snowflake),
 ];
 
-fn has_word(text: &str, word: &str) -> bool {
+const PLAIN_WORDS: &[&str] = &["duckdb", "trino"];
+
+fn depends_on(text: &str, name: &str) -> bool {
     let is_name = |letter: char| letter.is_alphanumeric() || matches!(letter, '_' | '-');
-    text.match_indices(word).any(|(at, _)| {
+    let is_quoted = name.starts_with(['"', '\'']);
+    text.match_indices(name).any(|(at, _)| {
         let before = text.get(..at).unwrap_or_default();
-        let after = text.get(at + word.len()..).unwrap_or_default();
-        !before.ends_with(is_name) && !after.starts_with(is_name)
+        let after = text.get(at + name.len()..).unwrap_or_default();
+        if before.ends_with(is_name) || after.starts_with(is_name) {
+            return false;
+        }
+        if is_quoted {
+            let before = before.trim_end().trim_end_matches('(').trim_end();
+            return after.trim_start().starts_with(':') || before.ends_with("gem");
+        }
+        !PLAIN_WORDS.contains(&name) || has_a_version(before, after)
     })
+}
+
+fn has_a_version(before: &str, after: &str) -> bool {
+    let blanks = [' ', '\t', '\r'];
+    let line = before.trim_end_matches(blanks);
+    let is_first = line.is_empty() || line.ends_with('\n');
+    if !is_first && !before.ends_with(['"', '\'']) {
+        return false;
+    }
+    let is_of_an_extra = |letter: char| letter.is_alphanumeric() || "-_,. ".contains(letter);
+    let extras = after.strip_prefix('[').and_then(|rest| {
+        let end = rest.trim_start_matches(is_of_an_extra);
+        end.strip_prefix(']')
+    });
+    let rest = extras.unwrap_or(after).trim_start_matches(blanks);
+    if is_first && (rest.is_empty() || rest.starts_with(['#', ';', '\n'])) {
+        return true;
+    }
+    let rest = rest
+        .trim_start_matches(['"', '\''])
+        .trim_start_matches(blanks);
+    let is_sign = |letter: char| "=<>~!:^ \"'".contains(letter);
+    let version = rest.trim_start_matches(is_sign);
+    let is_given = version.starts_with(|first: char| first.is_ascii_digit() || first == '*')
+        || rest.starts_with('=') && version.starts_with('{');
+    rest.starts_with('@') || rest.starts_with(is_sign) && is_given
 }
 
 const SETTINGS: [&str; 3] = ["base.py", "common.py", "production.py"];

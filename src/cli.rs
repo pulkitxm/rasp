@@ -3097,6 +3097,9 @@ fn format_stdin(
             }
         }
     };
+    if level >= LogLevel::Log && resolver.unchecked().is_some() {
+        tools::say_sql_dialects();
+    }
     if flags.dry()
         && let Some(reason) = resolver.unchecked()
     {
