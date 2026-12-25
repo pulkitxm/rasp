@@ -91,23 +91,31 @@ fn a_config_above_the_temporary_directory_is_not_applied() {
 fn a_file_edited_while_its_batch_runs_keeps_the_edit() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let before = "a   = 1\n";
-    let (_dir, root) = project(&[("a.tf", before), ("b.tf", before)]);
+    let before = "void main( ){}\n";
+    let (_dir, root) = project(&[("a.dart", before), ("b.dart", before)]);
     let tools = tempfile::tempdir().unwrap();
-    let fake = tools.path().join("terraform");
-    std::fs::write(
-        &fake,
-        format!(
-            "#!/bin/sh\nfor file in *.tf; do echo 'a = 1' > \"$file\"; done\necho 'a = 2' > '{}'\n",
-            root.join("a.tf").display()
-        ),
-    )
-    .unwrap();
+    let fake = tools.path().join("dart");
+    let script = r#"#!/bin/sh
+case "$*" in *a.dart*) echo 'void edited() {}' > 'EDITED' ;; esac
+case "$2" in
+  --output=json)
+    for file; do
+      case "$file" in *.dart) printf '{"path":"%s","source":"void main() {}\\n"}\n' "$file" ;; esac
+    done
+    ;;
+  *) echo 'void main() {}' ;;
+esac
+"#;
+    let script = script.replace("EDITED", &root.join("a.dart").display().to_string());
+    std::fs::write(&fake, script).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let printed = fmt(&root, &[("RASP_TERRAFORM", &fake)]);
+    let printed = fmt(
+        &root,
+        &[("RASP_DART", &fake), ("RAYON_NUM_THREADS", Path::new("1"))],
+    );
     let read = |name| std::fs::read_to_string(root.join(name)).unwrap();
-    assert_eq!(read("a.tf"), "a = 2\n", "{printed}");
-    assert_eq!(read("b.tf"), "a = 1\n", "{printed}");
+    assert_eq!(read("a.dart"), "void edited() {}\n", "{printed}");
+    assert_eq!(read("b.dart"), "void main() {}\n", "{printed}");
     assert!(
         printed.contains("the file changed while rasp was running"),
         "{printed}"
