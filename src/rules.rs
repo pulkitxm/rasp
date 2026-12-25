@@ -560,7 +560,7 @@ const SECRET_LITERALS: &[&str] = &[
 static SECRET_HINT: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
     AhoCorasick::builder()
         .match_kind(MatchKind::LeftmostFirst)
-        .build(SECRET_LITERALS)
+        .build(SECRET_LITERALS.iter().chain(&private_key::START_PARTS))
         .ok()
 });
 
@@ -597,12 +597,10 @@ pub(crate) fn shown_line(line: &str) -> String {
 }
 
 pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
-    let patterns: &[(&str, Regex)] = if may_hold_a_secret(line) {
-        &SECRET_PATTERNS
-    } else {
-        &[]
-    };
-    let mut hidden: Vec<(usize, usize)> = patterns
+    if !may_hold_a_secret(line) {
+        return std::borrow::Cow::Borrowed(line);
+    }
+    let mut hidden: Vec<(usize, usize)> = SECRET_PATTERNS
         .iter()
         .flat_map(|(_, re)| re.find_iter(line).map(|found| found.range()))
         .chain(private_key::to_hide(line))
