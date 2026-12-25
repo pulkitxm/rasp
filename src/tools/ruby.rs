@@ -646,7 +646,10 @@ fn is_included(config: &Config, path: &Path, is_script: impl Fn() -> bool) -> bo
                 .and_then(|name| name.to_str())
                 .is_some_and(is_ruby)
     };
-    config.file_to_include(path) || is_linked_from_outside() || is_visible_script()
+    config.file_to_include(path)
+        || config.hidden_file_to_include(path)
+        || is_linked_from_outside()
+        || is_visible_script()
 }
 
 fn is_skipped(config: &Config, path: &Path, is_script: impl Fn() -> bool) -> bool {

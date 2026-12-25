@@ -1125,6 +1125,50 @@ fn a_nested_standard_configuration_ignores_its_files() {
 }
 
 #[test]
+fn ruby_files_in_hidden_folders_are_checked_and_formatted() {
+    let text = "x = [1,2]\nputs x\n";
+    let formatted = "x = [1, 2]\nputs x\n";
+    let files = [
+        ("test/.excludes/a.rb", formatted),
+        (".ci/Rakefile", formatted),
+        (".ci/.irbrc", formatted),
+        ("lib/.old/a.rb", text),
+        ("api/.other/a.rb", text),
+        ("api/.lib/a.rb", text),
+        ("api/lib/.kept/a.rb", formatted),
+        ("api/.toys/.lib/a.rb", formatted),
+        ("api/.toys/.preload.rb", formatted),
+    ];
+    let mut all = vec![
+        (
+            ".rubocop.yml",
+            "AllCops:\n  Exclude:\n    - lib/.old/**/*\n",
+        ),
+        (
+            "api/.rubocop.yml",
+            "AllCops:\n  Include:\n    - lib/**/*.rb\n    - .toys/**/*.rb\n",
+        ),
+    ];
+    all.extend(files.map(|(file, _)| (file, text)));
+    let project = Project::new(&all);
+    let whole = shown(&project.rasp(&["lint", "."]));
+    for (file, want) in files {
+        let named = shown(&project.rasp(&["lint", file]));
+        for output in [&whole, &named] {
+            assert_eq!(
+                output.contains(&format!("{file}\n")),
+                want == formatted,
+                "{file}: {output}"
+            );
+        }
+    }
+    drop(project.rasp(&["fmt", "."]));
+    for (file, want) in files {
+        assert_eq!(project.read(file), want, "{file}");
+    }
+}
+
+#[test]
 fn scripts_without_an_extension_are_checked_and_formatted() {
     let script = "#!/usr/bin/env ruby\nx = [1,2]\nputs x\n";
     let formatted = "#!/usr/bin/env ruby\nx = [1, 2]\nputs x\n";
