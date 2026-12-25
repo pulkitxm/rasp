@@ -609,6 +609,17 @@ const LATE: &[Late] = &[
         edit: |place| place.write("shared/helper.py", ""),
     },
     Late {
+        name: "a config of rasp in a folder below",
+        remembered: false,
+        before: |place| place.write("work/app/rasp.toml", ""),
+        edit: |place| {
+            place.write(
+                "work/app/rasp.toml",
+                "[lint.python.lint]\nignore = [\"F401\"]\n",
+            );
+        },
+    },
+    Late {
         name: "a build folder that a nested repository starts to track",
         remembered: true,
         before: |place| {
