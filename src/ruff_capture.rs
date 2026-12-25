@@ -252,6 +252,9 @@ fn color(args: &[OsString], terse: bool) -> Option<&'static str> {
 }
 
 fn summary(line: &str) -> Option<Tally> {
+    if !line.starts_with(|first: char| first.is_ascii_digit() || first == '+') {
+        return None;
+    }
     let mut tally = Tally::default();
     for part in line.split(", ") {
         let (count, rest) = part.split_once(' ')?;

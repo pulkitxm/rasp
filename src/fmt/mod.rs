@@ -1093,8 +1093,7 @@ impl Report {
 }
 
 fn is_small_enough(path: &Path) -> bool {
-    crate::python::is_python(path)
-        || !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+    !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
 }
 
 fn to_format(
@@ -1110,6 +1109,7 @@ fn to_format(
         request.paths.clone()
     };
     let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
+    let mut last_folder = crate::left_out::LastFolder::default();
     engine::flattened(groups)
         .into_iter()
         .filter(|path| {
@@ -1123,10 +1123,13 @@ fn to_format(
             !ignored
         })
         .filter(|path| {
-            if crate::python::is_python(path) {
+            if !crate::python::is_python(path) {
+                return is_small_enough(path);
+            }
+            if last_folder.is_below_a_left_out_name(path) {
                 crate::left_out::python_file(&starts, path);
             }
-            is_small_enough(path)
+            true
         })
         .collect()
 }

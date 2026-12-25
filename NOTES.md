@@ -22,3 +22,9 @@
 - The known lost findings that main added to `eval/wide.toml` have no `count`. The gate takes such an entry as one without a limit, and `eval/test_gate.py` checks a count only where there is one, because the numbers were not measured here.
 - A script counts as sourcing another one only when the `.` stands where a command can stand, so `tar -c . heavy.sh` no longer says that it sources `heavy.sh`.
 - `src/tools/shell_sources.rs` keeps the library of land-52 in place of main's `Sources`. Main's unit tests of the path lookup were ported onto it. Those of `heard`, `not_followed` and the question asked to ShellCheck went away with the functions they tested, and `a_source_path_among_the_options_is_read` covers the options of ShellCheck.
+
+# Choices made while the speed job was fixed
+
+- The numbers were taken with the build of the speed job in `ci.yml`: no link-time optimization, one codegen unit for `rasp-cli`, and aligned literals. That is the build the limit of 3% is applied to.
+- The folders that ruff linted are resolved only when a line about left out folders or an excluded target asks for them. Most runs never ask.
+- `rasp fmt` no longer parses a kept output line as a summary when it cannot be one, because a summary starts with a number. Main did that work too, so the warm Python format is now below main.

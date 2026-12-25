@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fmt::Write;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -33,7 +33,7 @@ use crate::diagnostics::Diagnostics;
 use crate::reach::Reach;
 
 static LINTED: AtomicUsize = AtomicUsize::new(0);
-static FOLDERS_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static FOLDERS_READ: LazyLock<Mutex<FxHashSet<OsString>>> = LazyLock::new(Mutex::default);
 static NAMED_READ: LazyLock<Mutex<FxHashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 
 fn remember(path: &Path, named: bool) {
@@ -47,15 +47,15 @@ fn remember(path: &Path, named: bool) {
     }
     let mut read = FOLDERS_READ.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(folder) = path.parent()
-        && !read.contains(folder)
+        && !read.contains(folder.as_os_str())
     {
-        read.insert(folder.to_path_buf());
+        read.insert(folder.as_os_str().to_owned());
     }
 }
 
 pub fn folders_read() -> Vec<PathBuf> {
     let read = FOLDERS_READ.lock().unwrap_or_else(PoisonError::into_inner);
-    read.iter().cloned().collect()
+    read.iter().map(PathBuf::from).collect()
 }
 
 pub fn named_read() -> Vec<PathBuf> {
