@@ -91,6 +91,10 @@ fn a_fix_keeps_the_text_of_a_heredoc() {
         &format!("{head}text = <<~TEXT\n  a\n \t \t\n  b\nTEXT\nputs text\n"),
         &format!("{head}text = <<~TEXT\n  a\n \t#{{' \t'}}\n  b\nTEXT\nputs text\n"),
     );
+    assert_fixed(
+        &format!("{head}text = <<TEXT\n  TEXT\nx  = 5;  y\nTEXT\nputs  text\n"),
+        &format!("{head}text = <<TEXT\n  TEXT\nx  = 5;  y\nTEXT\nputs text\n"),
+    );
 }
 
 #[test]

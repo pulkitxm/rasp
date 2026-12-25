@@ -244,7 +244,14 @@ fn an_option_that_asks_for_corrections_never_makes_lint_write() {
 
 #[test]
 fn an_option_that_changes_what_rubocop_does_leaves_fmt_and_fix_as_they_are() {
-    for option in ["-A", "--diff", "-L", "--disable-uncorrectable"] {
+    for option in [
+        "-A",
+        "--diff",
+        "-L",
+        "--disable-uncorrectable",
+        "--display-only-correctable",
+        "--display-only-safe-correctable",
+    ] {
         for command in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
             let Some(project) = Project::new(&[&[
                 (".rubocop.yml", QUIET),
@@ -257,6 +264,29 @@ fn an_option_that_changes_what_rubocop_does_leaves_fmt_and_fix_as_they_are() {
             assert_eq!(shown.code, Some(0), "{option} {command:?}{}", shown.text);
             assert_eq!(project.read("a.rb"), NEAT, "{option} {command:?}");
         }
+    }
+}
+
+#[test]
+fn a_named_cop_that_is_not_about_layout_never_runs_in_fmt() {
+    for (option, wanted) in [
+        ("--only Style/StringLiterals", "p \"a\"\n"),
+        (
+            "--only Style/StringLiterals,Layout/ExtraSpacing",
+            "p \"a\"\n",
+        ),
+        ("--only Layout/EmptyLines", "p  \"a\"\n"),
+    ] {
+        let Some(project) = Project::new(&[&[
+            (".rubocop.yml", QUIET),
+            ("a.rb", "p  \"a\"\n"),
+            (".rubocop", option),
+        ]]) else {
+            return;
+        };
+        let shown = project.rasp(&["fmt", "."]);
+        assert_eq!(shown.code, Some(0), "{option}{}", shown.text);
+        assert_eq!(project.read("a.rb"), wanted, "{option}");
     }
 }
 
@@ -1473,6 +1503,51 @@ fn an_edit_to_code_that_a_loader_beside_the_config_finds_ends_the_cached_result(
         };
         cached.check("a.rb", 0);
         write(&cached.project.root.join("cops/one.rb"), &cop(fixes));
+        cached.check("a.rb", 1);
+    }
+}
+
+#[test]
+fn an_edit_to_a_file_that_a_cop_reads_ends_the_cached_result() {
+    for words in [
+        "\"in #{File.read('words.txt')}\"",
+        "[/[\"']/, File.read('words.txt')].last",
+        "File.new('words.txt').read",
+        "File.read(File.join(__dir__, 'words.txt'))",
+    ] {
+        let cop = format!(
+            "module RuboCop\n  module Cop\n    module Layout\n      class Mine < Base\n        extend AutoCorrector\n        MSG = 'no'.freeze\n        WORDS = {words}\n        def on_new_investigation\n          comment = processed_source.comments.first\n          comment && WORDS.include?('on') && add_offense(comment) {{ |corrector| corrector.remove(comment) }}\n        end\n      end\n    end\n  end\nend\n"
+        );
+        let config = format!("require: ./own.rb\n{QUIET}");
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", &config),
+            ("own.rb", &cop),
+            ("words.txt", "off"),
+            ("a.rb", "puts 1 # x\n"),
+        ]) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        write(&cached.project.root.join("words.txt"), "on");
+        cached.check("a.rb", 1);
+    }
+}
+
+#[test]
+fn an_edit_to_a_config_that_an_option_names_ends_the_cached_result() {
+    let config = |on: bool| format!("{QUIET}Layout/ExtraSpacing:\n  Enabled: {on}\n");
+    for option in ["-Dc other.yml", "--conf other.yml"] {
+        let (off, on) = (config(false), config(true));
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", QUIET),
+            (".rubocop", option),
+            ("other.yml", &off),
+            ("a.rb", "x  = 1\nputs x\n"),
+        ]) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        write(&cached.project.root.join("other.yml"), &on);
         cached.check("a.rb", 1);
     }
 }

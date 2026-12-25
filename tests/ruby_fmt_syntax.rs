@@ -225,7 +225,22 @@ fn a_class_after_a_control_character_keeps_its_text() {
     }
 }
 
-const READ_BY_RUBY: [(&str, &str, &str); 24] = [
+const READ_BY_RUBY: [(&str, &str, &str); 27] = [
+    (
+        "plain/indented_end.rb",
+        "p <<A\n  A\nx  = 5\nA\n   p  1\n",
+        "p <<A\n  A\nx  = 5\nA\np 1\n",
+    ),
+    (
+        "plain/indented_raw_end.rb",
+        "p  <<'A', <<\"B\"\n\tA\nx  = 5\nA\n B\ny  = 5\nB\n",
+        "p <<'A', <<\"B\"\n\tA\nx  = 5\nA\n B\ny  = 5\nB\n",
+    ),
+    (
+        "plain/end_with_spaces.rb",
+        "p <<' A'\n A\np  1\n",
+        "p <<' A'\n A\np 1\n",
+    ),
     (
         "plain/tabs.rb",
         "def m\n  p <<~A\n\t x\n\t\ty\n  A\nend\n",

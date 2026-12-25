@@ -183,6 +183,12 @@ module Dedent
   end
 end
 
+module PlainHeredocs
+  def delimiter?(delimiter)
+    super && (!heredoc? || @indent != false || @end_delim == delimiter)
+  end
+end
+
 module KeepLiteralText
   LITERALS = Shape::TEXTS.keys.freeze
 
@@ -383,6 +389,7 @@ end
 
 SourceOnly.target = $stdout
 $stdout = $stderr
+Parser::Lexer::Literal.prepend(PlainHeredocs)
 RuboCop::CLI.prepend(SourceOnly::Run)
 RuboCop::Runner.prepend(NewerRuby::Inspect)
 RuboCop::Config.prepend(NewerRuby::Version)

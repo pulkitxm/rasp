@@ -1211,3 +1211,24 @@ fn a_left_out_go_file_stays_named_when_its_comment_is_fixed() {
     assert_eq!(report.skipped, named);
     assert_eq!(report.code, Some(0), "{}", report.stderr);
 }
+
+#[test]
+fn a_syntax_error_is_told_unless_the_file_can_never_be_built() {
+    let broken = "package a\n\nfunc f() {\n\tx :=\n}\n";
+    for (constraint, is_told) in [
+        ("//go:build !ignore", true),
+        ("//go:build linux || ignore", true),
+        ("//go:build !(ignore && linux)", true),
+        ("// +build !ignore", true),
+        ("//go:build ignore", false),
+        ("//go:build linux && (ignore && !cgo)", false),
+        ("//go:build !(!ignore || linux)", false),
+        ("// +build ignore,linux", false),
+    ] {
+        let project = Project::new(&[("a.go", &format!("{constraint}\n\n{broken}"))]);
+        let report = project.lint(&[]);
+        let wanted = usize::from(is_told);
+        assert_eq!(report.findings, wanted, "{constraint}: {}", report.stderr);
+        assert_eq!(report.code, Some(i32::from(is_told)), "{constraint}");
+    }
+}

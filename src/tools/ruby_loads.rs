@@ -7,23 +7,41 @@ pub(super) enum Loads {
 
 const OPENING: [char; 3] = [' ', '\t', '('];
 const OWN_PLACE: [&str; 2] = ["__dir__", "__FILE__"];
-const READERS: [&str; 16] = [
+const FINDERS: [&str; 8] = [
     "Dir[",
     "Dir.",
-    "File.binread",
-    "File.exist",
-    "File.foreach",
-    "File.open",
-    "File.read",
-    "IO.binread",
-    "IO.foreach",
-    "IO.read",
-    "Pathname",
+    "Dir::",
     "load_file",
     "load_yaml",
     "inject_defaults!",
     "$LOAD_PATH",
     "$:",
+];
+const READERS: [&str; 12] = [
+    "`",
+    "%x",
+    "Bundler.",
+    "CSV.",
+    "ENV",
+    "FileList",
+    "Find.",
+    "IO.",
+    "IO::",
+    "Open3",
+    "Pathname",
+    "parse_file",
+];
+const PURE: [&str; 10] = [
+    "absolute_path",
+    "basename",
+    "dirname",
+    "expand_path",
+    "extname",
+    "fnmatch",
+    "join",
+    "path",
+    "realpath",
+    "split",
 ];
 const ABOVE: [&str; 4] = ["dirname(__dir__", "dirname(File", ".parent", "pwd"];
 
@@ -52,7 +70,27 @@ fn literal(after: &str) -> Option<&str> {
 }
 
 pub(super) fn of(code: &str) -> Loads {
-    let found = code.lines().map(of_line).max().unwrap_or(Loads::Named);
+    let mut is_certain = true;
+    let found = code.lines().map(|line| {
+        if line.trim_start().starts_with('#') {
+            return Loads::Named;
+        }
+        let (seen, is_whole) = without_text(line);
+        is_certain &= is_whole;
+        let hides_text = seen.contains(['/', '`'])
+            || ["%(", "%[", "%{", "%r"]
+                .iter()
+                .any(|open| seen.contains(open));
+        of_code(
+            line,
+            if is_certain && !hides_text {
+                &seen
+            } else {
+                line
+            },
+        )
+    });
+    let found = found.max().unwrap_or(Loads::Named);
     if found == Loads::Beside && code.lines().any(leaves_the_folder) {
         return Loads::Elsewhere;
     }
@@ -68,12 +106,34 @@ fn leaves_the_folder(line: &str) -> bool {
     up.count() > usize::from(from_the_file) || ABOVE.iter().any(|above| line.contains(above))
 }
 
+fn is_word(letter: char) -> bool {
+    letter.is_alphanumeric() || letter == '_'
+}
+
+fn reads_a_file(code: &str) -> bool {
+    let asks_file = ["File.", "File::"].iter().any(|file| {
+        code.split(file).skip(1).any(|after| {
+            let name = after.split(|letter| !is_word(letter)).next();
+            name.is_some_and(|name| {
+                name.starts_with(char::is_lowercase) && !PURE.contains(&name.trim_end_matches('?'))
+            })
+        })
+    });
+    asks_file || READERS.iter().any(|reader| code.contains(reader))
+}
+
 fn of_line(line: &str) -> Loads {
-    let code = without_text(line);
-    let reads = READERS.iter().any(|reader| code.contains(reader));
-    let searched = if reads { line } else { &code };
+    of_code(line, &without_text(line).0)
+}
+
+fn of_code(line: &str, code: &str) -> Loads {
+    if reads_a_file(code) {
+        return Loads::Elsewhere;
+    }
+    let finds = FINDERS.iter().any(|finder| code.contains(finder));
+    let searched = if finds { line } else { code };
     let places = OWN_PLACE.iter().any(|place| searched.contains(place));
-    let mut found = match (reads, places) {
+    let mut found = match (finds, places) {
         (false, false) => Loads::Named,
         (_, true) => Loads::Beside,
         (true, false) => Loads::Elsewhere,
@@ -84,9 +144,13 @@ fn of_line(line: &str) -> Loads {
         "load",
         "autoload",
         "eval",
+        "exec",
         "open",
+        "popen",
+        "spawn",
+        "system",
     ] {
-        for at in calls(&code, word) {
+        for at in calls(code, word) {
             let after = line.get(at + word.len()..).unwrap_or_default();
             let named =
                 literal(after).filter(|name| !name.contains("#{") && !is_continued(after, name));
@@ -103,7 +167,6 @@ fn of_line(line: &str) -> Loads {
 }
 
 fn calls<'a>(code: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
-    let is_word = |letter: char| letter.is_alphanumeric() || letter == '_';
     code.match_indices(word)
         .map(|(at, _)| at)
         .filter(move |at| {
@@ -132,51 +195,81 @@ const fn closing(open: char) -> Option<char> {
     }
 }
 
-fn without_text(line: &str) -> String {
+struct Text {
+    end: char,
+    has_code: bool,
+}
+
+fn without_text(line: &str) -> (String, bool) {
     let mut code = String::with_capacity(line.len());
-    let mut quote = None;
-    let mut escaped = false;
+    let mut around: Vec<(Text, u32)> = Vec::new();
+    let mut text = None;
+    let mut braces = 0;
     let mut before = ' ';
     let mut letters = line.chars().peekable();
+    let blank = |code: &mut String, letter: char| {
+        code.extend(std::iter::repeat_n(' ', letter.len_utf8()));
+    };
     while let Some(letter) = letters.next() {
-        let is_code = match quote {
-            Some(_) if escaped => {
-                escaped = false;
-                false
-            }
-            Some(open) => {
-                escaped = letter == '\\';
-                if letter == open {
-                    quote = None;
-                }
-                letter == open
-            }
-            None if letter == '#' && before.is_whitespace() => break,
-            None if letter == '%'
-                && let Some(kind) = letters.next_if(|next| "wWiIqQ".contains(*next)) =>
-            {
+        if let Some(Text { end, has_code }) = text {
+            if letter == end {
+                text = None;
                 code.push(letter);
-                quote = letters.peek().and_then(|open| closing(*open));
-                before = kind;
-                code.push(kind);
-                if quote.is_some() {
-                    code.extend(letters.next());
+            } else {
+                blank(&mut code, letter);
+                if letter == '\\' {
+                    if let Some(escaped) = letters.next() {
+                        blank(&mut code, escaped);
+                    }
+                } else if letter == '#' && has_code && letters.next_if_eq(&'{').is_some() {
+                    code.push(' ');
+                    around.push((Text { end, has_code }, std::mem::take(&mut braces)));
+                    text = None;
                 }
-                continue;
             }
-            None => {
-                quote = matches!(letter, '\'' | '"').then_some(letter);
-                true
+            before = letter;
+            continue;
+        }
+        match letter {
+            '#' if before.is_whitespace() => break,
+            '%' => {
+                code.push(letter);
+                if let Some(kind) = letters.next_if(|next| "wWiIqQ".contains(*next)) {
+                    code.push(kind);
+                    let end = letters.peek().and_then(|open| closing(*open));
+                    text = end.map(|end| Text {
+                        end,
+                        has_code: "WIQ".contains(kind),
+                    });
+                    if text.is_some() {
+                        code.extend(letters.next());
+                    }
+                    before = kind;
+                    continue;
+                }
             }
-        };
-        if is_code {
-            code.push(letter);
-        } else {
-            code.extend(std::iter::repeat_n(' ', letter.len_utf8()));
+            '}' if braces == 0 && !around.is_empty() => {
+                if let Some((outer, outer_braces)) = around.pop() {
+                    text = Some(outer);
+                    braces = outer_braces;
+                }
+                code.push(' ');
+            }
+            _ => {
+                if matches!(letter, '\'' | '"') {
+                    text = Some(Text {
+                        end: letter,
+                        has_code: letter == '"',
+                    });
+                }
+                braces += u32::from(letter == '{');
+                braces = braces.saturating_sub(u32::from(letter == '}'));
+                code.push(letter);
+            }
         }
         before = letter;
     }
-    code
+    (code, text.is_none() && around.is_empty())
 }
 
 #[cfg(test)]
@@ -196,7 +289,10 @@ mod tests {
             "  {:require :load} ...\n",
             "def load(node)\nend\n",
             "add(load: 1, é: 'é load é')\n",
-            "'open require é",
+            "MSG = \"Use `#{name}` in %<file>s, not File.read\"\n",
+            "path = File.join('a', File.basename(name)) + File::SEPARATOR\n",
+            "# `File.read` it's fine\n  # ENV\n",
+            "\"#{names.map { |name| \"File.read #{name}\" }}\"\n",
         ] {
             assert_eq!(of(code), Loads::Named, "{code}");
         }
@@ -213,6 +309,7 @@ mod tests {
             "require_relative './' + 'beside'\n",
             "$LOAD_PATH.unshift(__dir__)\nrequire 'one'\n",
             "require_relative '../x'\nrequire File.join(__dir__, 'y')\n",
+            "'open require é",
         ] {
             assert_eq!(of(code), Loads::Beside, "{code}");
         }
@@ -236,6 +333,23 @@ mod tests {
             "RuboCop::ConfigLoader.inject_defaults!('config/default.yml')\n",
             "eval(File.read('cops/one.rb'))\n",
             "WORDS = YAML.load_file('config/words.yml')\n",
+            "WORDS = \"in #{File.read('words.txt')}\"\n",
+            "WORDS = \"#{{ a: \"}\" }} #{File.read('words.txt')}\"\n",
+            "WORDS = [/[\"']/, File.read('words.txt')]\n",
+            "WORDS = \"one\ntwo\" + File.read('words.txt')\n",
+            "WORDS = %(it's) + File.read('words.txt')\n",
+            "WORDS = ::File::read('words.txt')\n",
+            "WORDS = File.new('words.txt').read\n",
+            "WORDS = File.read(File.join(__dir__, 'words.txt'))\n",
+            "WORDS = CSV.read('words.csv')\n",
+            "WORDS = `cat words.txt`\n",
+            "WORDS = %x(cat words.txt)\n",
+            "WORDS = IO.popen('cat words.txt').read\n",
+            "ON = File.file?('flag')\n",
+            "ON = File.size('flag') > 1\n",
+            "ON = ENV['ON']\n",
+            "ON = ENV.fetch('ON', nil)\n",
+            "system('true')\n",
         ] {
             assert_eq!(of(code), Loads::Elsewhere, "{code}");
         }
