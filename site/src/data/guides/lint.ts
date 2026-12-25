@@ -232,7 +232,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--online",
-              text: "Also check web links in Markdown, not just local files and headings. As in lychee, links to reserved example domains such as `example.com` and `example.org` are skipped.",
+              text: "Also check web links in Markdown, not just local files and headings. As in lychee, links to reserved example domains such as `example.com` and `example.org` are skipped. It also lets `go vet`, `go mod tidy` and `cargo clippy` download modules and crates that are missing.",
             },
             {
               flag: "--add-noqa[=REASON]",
@@ -315,11 +315,11 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, or a SQL file could not be checked.",
+                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, a SQL file could not be checked, or `go vet`, `cargo clippy` or RuboCop could not check a part of the project. rasp checks the rest and names that part and the reason, as [Limits](#limits-and-troubleshooting) explains.",
               ],
               [
                 "`2`",
-                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, a tool that could not run on a file named on the command line, or a file left unchecked because a tool passed a [limit](/docs/configuration/#limits). A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, a tool that could not run on a file named on the command line, or a file left unchecked because a tool passed a [limit](/docs/configuration/#limits). Any other tool that cannot run on files lint found by itself is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
               ],
             ],
           },
@@ -372,7 +372,7 @@ const guide: CommandGuide = {
             },
             {
               command: "rasp lint --online",
-              text: "Also check that web links in Markdown resolve, and let go vet and clippy download modules, crates and Go toolchains. Without it, Go runs with `GOPROXY=off` and `GOTOOLCHAIN=local` and cargo with `--offline`, so lint never reaches the network for them.",
+              text: "Also check that web links in Markdown resolve, and let go vet and clippy download modules, crates and Go toolchains. Without it, Go runs with `GOPROXY=off` and `GONOPROXY=none`, cargo with `--offline` and rustup with `RUSTUP_AUTO_INSTALL=0`, so lint never reaches the network for them and uses the modules, crates and toolchains that are already there.",
             },
             {
               command: "rasp lint --exit-zero --output-format json > lint.json",
@@ -397,7 +397,11 @@ const guide: CommandGuide = {
             "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
             "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
             "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
+            "When a dependency, a toolchain or a plugin is missing, rasp still checks what it can, names the rest and exits `1`. Go packages whose modules are there get all of `go vet`, and the others get the checks that need no types: `go vet could not lint go.mod: ...; only checked without types: internal/db, server (tests)`. Clippy names the crates cargo did not get to. RuboCop runs without the plugins that did not load: `rubocop could not lint .rubocop.yml: rubocop-rails did not load, so 214 files were not checked by its cops or by ...`, with the `gem install` command that adds it, or under `bundle exec` the gems to add to the Gemfile. `--fix` then applies the corrections of the cops that ran. When the missing gem holds the project's shared style, or is one rasp does not know, only the syntax of these files is checked and `--fix` leaves them, because every other finding could be wrong. A syntax error is then a warning, because the gem may exclude that file, and when the project names no Ruby version, only code that no Ruby version accepts is reported. It also leaves them when the config sets cops of a plugin that it does not list, because RuboCop itself refuses that config.",
+            "`go mod tidy -diff` can need modules that a build does not. When they are missing, a warning says that `go.mod` was not checked for tidiness, and the exit code comes from the other checks, or is `2` when you name `go.mod` itself. Run `go mod tidy -diff` once to download them, or pass `--online`.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
+            "`go vet` cannot load Go files that have no `go.mod` above them, such as scripts and test data. rasp runs the checks that need no types on them, reports a syntax error as `govet/compile`, and names their folders in a warning that does not change the exit code. Folders named `testdata` or `vendor` are left out, as Go does, and named in a warning too. `go vet` also skips the files of a module that are not built on your machine, such as `a_windows.go` on Linux or a file with `//go:build ignore`. rasp runs the checks that need no types on those as well. When you name a file that Go always leaves out, such as one in `testdata`, a warning says that `go vet` did not run on it.",
+            "Clippy only reads what cargo compiles. Rust files with no `Cargo.toml` above them, and files that no target could compile on your machine, such as `windows.rs` on Linux or the sources of a compile-fail test, are named in a warning that does not change the exit code. A file that rustc opens without compiling all of it, such as one that starts with `#![cfg(windows)]`, is not named.",
             "`dart analyze` runs per package. Dart files outside a folder with `pubspec.yaml` are analyzed one by one. Problems in `pubspec.yaml` and `analysis_options.yaml` are reported too.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",
           ],

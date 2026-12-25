@@ -116,6 +116,7 @@ pub(crate) struct Linted {
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) lost: Vec<super::FileFailure>,
+    pub(crate) notes: Vec<String>,
 }
 
 impl From<Vec<Found>> for Linted {

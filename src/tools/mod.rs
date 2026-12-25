@@ -4,6 +4,7 @@ pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
+mod covering;
 pub(crate) mod dart;
 mod dart_fix;
 mod docker;
@@ -38,6 +39,7 @@ pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::message::is_verbose;
 pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
@@ -148,6 +150,32 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
+    matches!(linter, Linter::Govet | Linter::Clippy | Linter::Rubocop)
+        && !error.is::<FixFailure>()
+        && !is_untidied(error)
+}
+
+pub(crate) fn is_about(error: &anyhow::Error, root: &Path, files: &[PathBuf]) -> bool {
+    if !is_untidied(error) {
+        return true;
+    }
+    let about = error
+        .downcast_ref::<FileFailure>()
+        .and_then(|failure| root.join(&failure.path).canonicalize().ok());
+    about.is_some_and(|about| {
+        files
+            .iter()
+            .any(|file| file.canonicalize().is_ok_and(|file| file == about))
+    })
+}
+
+fn is_untidied(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<FileFailure>()
+        .is_some_and(|failure| failure.tool == golang::TIDY)
+}
 
 #[derive(Debug)]
 pub(crate) struct LostCheck(pub(crate) FileFailure);
@@ -270,6 +298,12 @@ impl Fixed {
 
     pub(crate) fn note(&mut self, note: String) {
         self.notes.push(note);
+    }
+
+    fn absorb(&mut self, other: Self) {
+        self.files += other.files;
+        self.failures.extend(other.failures);
+        self.notes.extend(other.notes);
     }
 }
 
@@ -577,9 +611,10 @@ fn reported_rule(config: &Config, rule: String) -> String {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct LintOptions {
+pub(crate) struct LintOptions<'a> {
     pub(crate) fix: bool,
     pub(crate) online: bool,
+    pub(crate) targets: &'a [PathBuf],
 }
 
 #[cfg(feature = "sql")]
@@ -658,11 +693,11 @@ fn shares(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<Shares> {
 fn collect(
     root: &Path,
     shares: &Shares,
-    options: LintOptions,
+    options: LintOptions<'_>,
     jobs: usize,
     failures: &mut Vec<(Linter, anyhow::Error)>,
-) -> Vec<Found> {
-    let mut found = Vec::new();
+) -> (Vec<Found>, Vec<String>) {
+    let (mut found, mut notes) = (Vec::new(), Vec::new());
     let mut prepared = BTreeMap::new();
     let mut work = Vec::new();
     for (share, (home, files)) in shares {
@@ -697,6 +732,7 @@ fn collect(
                     ready.finish(&linted);
                 }
                 found.extend(linted.found);
+                notes.extend(linted.notes);
                 failures.extend(
                     linted
                         .failed
@@ -721,7 +757,7 @@ fn collect(
             )),
         }
     }
-    found
+    (found, notes)
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
@@ -880,7 +916,7 @@ fn run_linter(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
     track: bool,
 ) -> Result<lint_cache::Linted> {
     if linter == Linter::Lychee {
@@ -890,15 +926,15 @@ fn run_linter(
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
-        Linter::Govet => return golang::lint(root, files, options.online),
+        Linter::Govet => return Ok(golang::lint(root, files, options.online)),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -1183,7 +1219,7 @@ pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
@@ -1206,21 +1242,30 @@ pub(crate) fn lint(
     );
     let mut failures = Vec::new();
     let before = if fix { digests(files) } else { HashMap::new() };
-    let mut found = collect(root, &shares, options, jobs, &mut failures);
+    let (mut found, mut notes) = collect(root, &shares, options, jobs, &mut failures);
     if fix {
         write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
         if outcome.files_fixed > 0 {
             failures.clear();
-            found = collect(root, &shares, options, jobs, &mut failures);
+            (found, notes) = collect(root, &shares, options, jobs, &mut failures);
         }
     }
-    let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
+    warnings.extend(notes);
+    let broken: Vec<(Linter, String)> = failures
+        .iter()
+        .map(|(linter, error)| (*linter, error.to_string()))
+        .collect();
     for (linter, error) in unfixed {
         if error.is::<engine::Unsaved>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) && !hit_a_limit(&error) {
+        let told = broken.iter().any(|(broken, reason)| {
+            *broken == linter
+                && (!matches!(linter, Linter::Clippy | Linter::Rubocop)
+                    || ruby::tells(reason, &error))
+        });
+        if told && !hit_a_limit(&error) {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {
@@ -1280,6 +1325,7 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
+    warnings.extend(golang::unvetted(root, files, options.targets));
     warnings.extend(unchecked);
     warnings.extend(cfamily::missing_headers(
         root,
