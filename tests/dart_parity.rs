@@ -472,7 +472,7 @@ fn lint_reports_what_is_wrong_in_the_pubspec_and_the_analysis_options() {
 
 #[cfg(unix)]
 #[test]
-fn lint_analyzes_a_package_without_the_packages_inside_it() {
+fn lint_analyzes_a_package_once_with_the_packages_inside_it() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -497,7 +497,7 @@ fn lint_analyzes_a_package_without_the_packages_inside_it() {
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     drop(rasp(&root, &fake, &["lint", "."]));
     let asked = std::fs::read_to_string(root.join("asked")).unwrap();
-    let mut asked: Vec<&str> = asked
+    let asked: Vec<&str> = asked
         .lines()
         .map(|line| {
             line.strip_prefix(root.to_str().unwrap())
@@ -505,16 +505,7 @@ fn lint_analyzes_a_package_without_the_packages_inside_it() {
                 .trim_start_matches('/')
         })
         .collect();
-    asked.sort_unstable();
-    assert_eq!(
-        asked,
-        [
-            "bin",
-            "packages/one",
-            "packages/shared.dart",
-            "pubspec.yaml"
-        ]
-    );
+    assert_eq!(asked, [""]);
 }
 
 #[test]

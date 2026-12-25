@@ -24,7 +24,6 @@ Known and left as they are:
 - The known list has no `files` for a lost finding, because the report of the gate names at most five places for each rule.
 - ShellCheck reads a script again for each script that sources it. More than 256 scripts that source each other in many ways take as long as ShellCheck does over all of them, which can be minutes. rasp 0.1.6 was faster there because it did not follow scripts across batches and gave false SC1091 and SC2154 findings.
 - A glob that Dart cannot read in `analysis_options.yaml`, such as an unclosed `[`, makes `dart analyze` hang. Each run then ends at its time limit and the files are named as unchecked.
-- `dart analyze` warnings about `analysis_options.yaml` itself are not shown, only its errors.
 - An `exclude` that the root `analysis_options.yaml` takes from an included file does not apply in a nested package.
 - clang-tidy with a `Checks` line that turns on no check gives no message.
 - oxlint reports a file twice when a link to its folder is in the project.
