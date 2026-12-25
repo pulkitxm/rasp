@@ -19,6 +19,7 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
 
 fn rasp(root: &Path, args: &[&str]) -> Output {
     work::output(
+        120,
         Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(args)
             .current_dir(root)

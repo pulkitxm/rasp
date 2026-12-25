@@ -41,7 +41,7 @@ fn command(root: &Path, args: &[&str]) -> Command {
 }
 
 fn rasp(root: &Path, args: &[&str]) -> Output {
-    work::output(&mut command(root, args))
+    work::output(120, &mut command(root, args))
 }
 
 fn stderr(output: &Output) -> String {
