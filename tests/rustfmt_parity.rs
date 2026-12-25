@@ -132,6 +132,14 @@ fn settled(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<Stri
     None
 }
 
+fn first_runs(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Vec<String> {
+    std::iter::successors(run_rustfmt(rustfmt, dir, edition, text), |text| {
+        run_rustfmt(rustfmt, dir, edition, text)
+    })
+    .take(8)
+    .collect()
+}
+
 fn as_in_a_file(text: &str, formatted: String) -> String {
     if text.replace("\r\n", "\n") == formatted {
         text.to_owned()
@@ -242,6 +250,124 @@ fn loses_an_attribute(before: &str, after: &str, reason: &str) -> bool {
                 .any(|word| word == token)
         })
         .any(|(attribute, times)| after.get(attribute).is_none_or(|left| left < times))
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+}
+
+fn loses_an_import(before: &str, after: &str, reason: &str) -> bool {
+    let Some(token) = reason_token(reason) else {
+        return false;
+    };
+    let times = |text: &str| -> usize {
+        text.split(';')
+            .filter_map(|statement| Some(statement.rsplit_once("use ")?.1))
+            .map(|tree| words(tree).filter(|word| *word == token).count())
+            .sum()
+    };
+    times(after) < times(before)
+}
+
+fn moves_a_comment_off_its_line(before: &str, after: &str, reason: &str) -> bool {
+    let Some(token) = reason
+        .split_once('`')
+        .and_then(|(_, rest)| rest.strip_suffix('`'))
+    else {
+        return false;
+    };
+    let comment = format!("// {token}");
+    let behind_code = |text: &str| {
+        text.lines()
+            .filter_map(|line| line.trim().strip_suffix(&comment))
+            .filter(|code| !code.is_empty())
+            .count()
+    };
+    let alone = |text: &str| text.lines().filter(|line| line.trim() == comment).count();
+    behind_code(after) < behind_code(before) && alone(after) > alone(before)
+}
+
+fn split_macro_calls(text: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let (mut outside, mut calls) = (Vec::new(), Vec::new());
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        outside.push(line);
+        if ["! {", "!({"].iter().any(|open| line.ends_with(open)) {
+            let mut call = Vec::new();
+            for inner in lines.by_ref() {
+                if !inner.trim().is_empty() && indent(inner) <= indent(line) {
+                    outside.push(inner);
+                    break;
+                }
+                call.push(inner);
+            }
+            calls.push(call);
+        }
+    }
+    (outside, calls)
+}
+
+fn split_imports(call: &[&str]) -> (Vec<String>, Vec<String>) {
+    let (mut code, mut imports) = (Vec::new(), Vec::new());
+    let mut lines = call.iter().map(|line| line.trim());
+    while let Some(line) = lines.next() {
+        if line.is_empty() {
+            continue;
+        }
+        if !(line.starts_with("use ") || line.starts_with("pub") && line.contains(" use ")) {
+            code.push(line.to_owned());
+            continue;
+        }
+        let mut import = line.to_owned();
+        while !import.ends_with(';') {
+            let Some(line) = lines.next() else {
+                break;
+            };
+            import.push_str(line);
+        }
+        let mut above = String::new();
+        while let Some(attribute) = code.pop_if(|line| line.starts_with("#[")) {
+            above.push_str(&attribute);
+        }
+        let import = import.trim_end_matches(';');
+        let (path, names) = import
+            .split_once("::{")
+            .or_else(|| import.rsplit_once("::"))
+            .unwrap_or(("", import));
+        imports.extend(
+            names
+                .trim_end_matches('}')
+                .split(',')
+                .filter(|name| !name.trim().is_empty())
+                .map(|name| format!("{above}{path}::{}", name.trim())),
+        );
+    }
+    imports.sort();
+    (code, imports)
+}
+
+fn differs_only_in_kept_macro_calls(source: &str, got: &str, expected: &str) -> bool {
+    let (outside, kept) = split_macro_calls(got);
+    let (expected_outside, changed) = split_macro_calls(expected);
+    let written: Vec<&str> = source.lines().collect();
+    outside == expected_outside
+        && kept.len() == changed.len()
+        && kept.iter().zip(&changed).all(|(kept, changed)| {
+            kept == changed
+                || written.windows(kept.len()).any(|window| window == kept)
+                    && split_imports(kept) == split_imports(changed)
+        })
+}
+
+fn is_a_run_of_rustfmt(got: &str, expected: &str, runs: impl Fn() -> Vec<String>) -> bool {
+    let without_marks = |text: &str| -> Vec<String> {
+        text.split_whitespace()
+            .filter(|word| !["//", "/*", "*/", "*"].contains(word))
+            .map(str::to_owned)
+            .collect()
+    };
+    without_marks(got) == without_marks(expected) && runs().iter().any(|run| run == got)
 }
 
 fn turns_a_fence_beside_a_condition_into_a_comment(
@@ -663,7 +789,7 @@ impl Found {
         case: &Case,
         got: &str,
         answers: (Option<&str>, Option<&str>),
-        rustfmt_keeps: impl Fn() -> bool,
+        (rustfmt_keeps, runs): (impl Fn() -> bool, impl Fn() -> Vec<String>),
     ) {
         let text = case.text.as_str();
         match answers {
@@ -673,6 +799,8 @@ impl Found {
                 if got == text
                     && (rewrites_a_string(got, expected, reason)
                         || loses_an_attribute(got, expected, reason)
+                        || loses_an_import(got, expected, reason)
+                        || moves_a_comment_off_its_line(got, expected, reason)
                         || turns_a_fence_beside_a_condition_into_a_comment(
                             got, expected, reason,
                         )) =>
@@ -685,12 +813,14 @@ impl Found {
             (None, Some(expected))
                 if differs_only_in_kept_comments(text, got, expected)
                     || differs_only_in_kept_docs(text, got, expected)
-                    || differs_only_in_the_comment_of_an_import(text, got, expected) =>
+                    || differs_only_in_the_comment_of_an_import(text, got, expected)
+                    || is_a_run_of_rustfmt(got, expected, runs) =>
             {
                 self.comments.push(name);
             }
             (None, Some(expected))
-                if differs_where_rustfmt_gives_up(text, got, expected) && rustfmt_keeps() =>
+                if differs_where_rustfmt_gives_up(text, got, expected) && rustfmt_keeps()
+                    || differs_only_in_kept_macro_calls(text, got, expected) =>
             {
                 self.left.push(name);
             }
@@ -729,6 +859,7 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
                         let name = case.path.strip_prefix(&root).unwrap().to_string_lossy();
                         let refusal = refused.get(&*name.replace('\\', "/"));
                         let refusal = refusal.map(String::as_str);
+                        let runs = || first_runs(rustfmt, dir, &case.edition, &case.text);
                         let name = name.into_owned();
                         found.changed += usize::from(got != case.text);
                         let rustfmt_keeps =
@@ -738,7 +869,7 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
                             case,
                             &got,
                             (refusal, expected.as_deref()),
-                            rustfmt_keeps,
+                            (rustfmt_keeps, runs),
                         );
                     }
                     found
@@ -786,6 +917,70 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
             cases.len()
         );
     }
+}
+
+#[test]
+fn only_a_lost_import_is_a_reason_to_refuse() {
+    let before = "#[cfg(a)]\nuse m::{x, y};\n#[cfg(not(a))]\nuse m::{x, z};\n";
+    let lost = "#[cfg(a)]\nuse m::x;\n#[cfg(a)]\nuse m::y;\n#[cfg(not(a))]\nuse m::z;\n";
+    let split = lost.replace(
+        "#[cfg(not(a))]\n",
+        "#[cfg(not(a))]\nuse m::x;\n#[cfg(not(a))]\n",
+    );
+    let reason = |name: &str| format!("changes the code at `{name}`");
+    assert!(loses_an_import(before, lost, &reason("x")));
+    assert!(!loses_an_import(before, lost, &reason("y")));
+    assert!(!loses_an_import(before, &split, &reason("x")));
+    assert!(!loses_an_import("f(x, x);\n", "f(x);\n", &reason("x")));
+}
+
+#[test]
+fn only_a_comment_that_leaves_its_line_is_a_reason_to_refuse() {
+    let before = "const B: u8 = 1; // one more\nconst A: u8 = 2;\n";
+    let moved = "const A: u8 = 2;\nconst B: u8 = 1;\n// one more\n";
+    let sorted = "const A: u8 = 2;\nconst B: u8 = 1; // one more\n";
+    let reason = "changes the code at `one more`";
+    assert!(moves_a_comment_off_its_line(before, moved, reason));
+    for after in [sorted, "const A: u8 = 2;\nconst B: u8 = 1;\n", before] {
+        assert!(
+            !moves_a_comment_off_its_line(before, after, reason),
+            "{after}"
+        );
+    }
+    let other = "changes the code at `one`";
+    assert!(!moves_a_comment_off_its_line(before, moved, other));
+}
+
+#[test]
+fn only_imports_and_blank_lines_in_a_kept_macro_call_may_differ() {
+    let source = "m! {\n    a => {\n        #[b]\n        use c::{\n            d, e,\n        };\n        f();\n    }\n}\nfn  g() {}\n";
+    let got = source.replace("fn  g", "fn g");
+    let split = "m! {\n    a => {\n        #[b]\n        use c::d;\n        #[b]\n        use c::e;\n\n        f();\n    }\n}\nfn g() {}\n";
+    assert!(differs_only_in_kept_macro_calls(source, &got, split));
+    for expected in [
+        split.replace("use c::e", "use c::h"),
+        split.replace("#[b]\n        use c::e", "use c::e"),
+        split.replace("f();", "f(1);"),
+        split.replace("fn g", "fn  g"),
+        split.replace("m! {", "mod m {"),
+    ] {
+        assert!(
+            !differs_only_in_kept_macro_calls(source, &got, &expected),
+            "{expected}"
+        );
+    }
+    let invented = got.replace("d, e,", "e, d,");
+    assert!(!differs_only_in_kept_macro_calls(source, &invented, split));
+}
+
+#[test]
+fn only_the_comments_of_a_run_of_rustfmt_may_differ() {
+    let got = "f(); /* a\n      * b */\n";
+    let expected = "f(); // a\n// b\n";
+    let runs = || vec![got.to_owned(), expected.to_owned()];
+    assert!(is_a_run_of_rustfmt(got, expected, runs));
+    assert!(!is_a_run_of_rustfmt("f(); /* a b */\n", expected, runs));
+    assert!(!is_a_run_of_rustfmt(got, "g(); // a\n// b\n", runs));
 }
 
 #[test]

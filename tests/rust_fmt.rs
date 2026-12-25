@@ -476,11 +476,11 @@ fn a_rust_file_that_is_not_utf8_is_skipped_and_named() {
         std::fs::write(root.join("bad.rs"), &bytes).unwrap();
         std::fs::write(root.join("README.md"), utf16("# a\n")).unwrap();
         for (args, wanted) in [
-            (&["--check"][..], 1),
-            (&[], 0),
-            (&["--check"], 0),
+            (&["--check"][..], 2),
+            (&[], 2),
+            (&["--check"], 2),
             (&["--check", "--strict"], 2),
-            (&["-l"], 0),
+            (&["-l"], 2),
         ] {
             let (code, printed) = fmt(&root, args);
             assert_eq!(code, Some(wanted), "{args:?} {printed}");
