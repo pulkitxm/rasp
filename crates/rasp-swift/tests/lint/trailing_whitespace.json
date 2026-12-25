@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - trailing_whitespace\n", "examples": [
+{"path": "1.swift", "source": "let name: String\n", "findings": []},
+{"path": "2.swift", "source": "//\n", "findings": []},
+{"path": "3.swift", "source": "// \n", "findings": []},
+{"path": "4.swift", "source": "let name: String //\n", "findings": []},
+{"path": "5.swift", "source": "let name: String // \n", "findings": []},
+{"path": "6.swift", "source": "let stringWithSpace = \"hello \"\n", "findings": []},
+{"path": "8.swift", "source": "let name: String \n", "findings": ["1:17 warning: Lines should not have trailing whitespace"], "fixed": "let name: String\n"},
+{"path": "9.swift", "source": "/* */ let name: String \n", "findings": ["1:23 warning: Lines should not have trailing whitespace"], "fixed": "/* */ let name: String\n"}
+]},
+{"config": "only_rules:\n  - trailing_whitespace\ntrailing_whitespace:\n  ignores_literals: true\n", "examples": [
+{"path": "7.swift", "source": "//\n// ignores_literals: true\n//\n\nlet multiline = \"\"\"\n    line with spaces    \n    \"\"\"   \n\n", "findings": []},
+{"path": "10.swift", "source": "//\n// ignores_literals: true\n//\n\nlet codeWithSpace = 123    \n\n", "findings": ["5:24 warning: Lines should not have trailing whitespace"], "fixed": "//\n// ignores_literals: true\n//\n\nlet codeWithSpace = 123\n\n"}
+]}
+]

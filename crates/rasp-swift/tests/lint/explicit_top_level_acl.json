@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - explicit_top_level_acl\n", "examples": [
+{"path": "1.swift", "source": "internal enum A {}", "findings": []},
+{"path": "2.swift", "source": "public final class B {}", "findings": []},
+{"path": "3.swift", "source": "private struct S1 {\n    struct S2 {}\n}", "findings": []},
+{"path": "4.swift", "source": "internal enum A { enum B {} }", "findings": []},
+{"path": "5.swift", "source": "internal final actor Foo {}", "findings": []},
+{"path": "6.swift", "source": "internal typealias Foo = Bar", "findings": []},
+{"path": "7.swift", "source": "internal func a() {}", "findings": []},
+{"path": "8.swift", "source": "extension A: Equatable {}", "findings": []},
+{"path": "9.swift", "source": "extension A {}", "findings": []},
+{"path": "10.swift", "source": "enum A {}", "findings": ["1:1 warning: Top-level declarations should specify Access Control Level keywords explicitly"]},
+{"path": "11.swift", "source": "final class B {}", "findings": ["1:7 warning: Top-level declarations should specify Access Control Level keywords explicitly"]},
+{"path": "12.swift", "source": "protocol P {}", "findings": ["1:1 warning: Top-level declarations should specify Access Control Level keywords explicitly"]},
+{"path": "13.swift", "source": "func a() {}", "findings": ["1:1 warning: Top-level declarations should specify Access Control Level keywords explicitly"]},
+{"path": "14.swift", "source": "internal let a = 0\nfunc b() {}", "findings": ["2:1 warning: Top-level declarations should specify Access Control Level keywords explicitly"]}
+]}
+]

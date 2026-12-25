@@ -621,7 +621,7 @@ impl Gone {
             Self::Format => {
                 python::is_python(path)
                     || name.is_some_and(|name| fmt::Kind::detect(name).is_some())
-                    || tools::missing::formatter(path, None).is_some()
+                    || tools::missing::formatter(path).is_some()
             }
         }
     }
@@ -1620,25 +1620,37 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         if !lintable || !path.is_file() {
             continue;
         }
-        let path = if linted || resolve {
-            canonical.path(&path).unwrap_or(path)
+        let real = if linted || resolve {
+            canonical.path(&path).unwrap_or_else(|_| path.clone())
         } else {
-            path
+            path.clone()
         };
         if only
             .as_ref()
-            .is_none_or(|selected| selected.contains(&path))
+            .is_some_and(|selected| !selected.contains(&real))
         {
-            if linted {
-                external.push(path.clone());
-            }
-            if checked.insert(path) && !linted {
-                *if is_python {
-                    &mut python_files
-                } else {
-                    &mut script_files
-                } += 1;
-            }
+            continue;
+        }
+        let renamed =
+            linted && real != path && tools::is_built_in(&path) && !tools::is_built_in(&real);
+        let path = match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) if renamed => canonical
+                .path(folder)
+                .map(|folder| folder.join(name))
+                .ok()
+                .filter(|link| tools::is_built_in(link))
+                .unwrap_or(path),
+            _ => real,
+        };
+        if linted {
+            external.push(path.clone());
+        }
+        if checked.insert(path) && !linted {
+            *if is_python {
+                &mut python_files
+            } else {
+                &mut script_files
+            } += 1;
         }
     }
     external.sort();
@@ -2278,6 +2290,7 @@ impl External {
             let named = failure.is::<tools::FileFailure>()
                 || failure.is::<tools::missing::MissingProgram>()
                 || failure.is::<tools::FixFailure>()
+                || failure.is::<tools::ScriptsUnchecked>()
                 || failure.is::<tools::Unusable>()
                 || failure.is::<engine::Unsaved>()
                 || tools::is_refused_fix(failure)
@@ -3749,7 +3762,7 @@ fn format_stdin(
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;
         }
-        if ignored || engine::skip_by_name(&rel) {
+        if ignored || engine::skip_by_name(&rel) || tools::rustfmt::is_left_out(&absolute) {
             return Ok(0);
         }
         if level >= LogLevel::Warn {

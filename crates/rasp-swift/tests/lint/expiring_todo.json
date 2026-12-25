@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - expiring_todo\n", "examples": [
+{"path": "1.swift", "source": "// notaTODO:", "findings": []},
+{"path": "2.swift", "source": "// notaFIXME:", "findings": []},
+{"path": "3.swift", "source": "// TODO: [12/31/9999]", "findings": []},
+{"path": "4.swift", "source": "// TODO(note)", "findings": []},
+{"path": "5.swift", "source": "// FIXME(note)", "findings": []},
+{"path": "6.swift", "source": "/* FIXME: */", "findings": []},
+{"path": "7.swift", "source": "/* TODO: */", "findings": []},
+{"path": "8.swift", "source": "/** FIXME: */", "findings": []},
+{"path": "9.swift", "source": "/** TODO: */", "findings": []},
+{"path": "10.swift", "source": "// TODO: [10/14/2019]", "findings": ["1:11 error: TODO/FIXME has expired and must be resolved"]},
+{"path": "11.swift", "source": "// FIXME: [10/14/2019]", "findings": ["1:12 error: TODO/FIXME has expired and must be resolved"]},
+{"path": "12.swift", "source": "// FIXME: [1/14/2019]", "findings": ["1:12 error: TODO/FIXME has expired and must be resolved"]},
+{"path": "13.swift", "source": "// FIXME: [10/14/2019]", "findings": ["1:12 error: TODO/FIXME has expired and must be resolved"]},
+{"path": "14.swift", "source": "// TODO: [9999/14/10]", "findings": ["1:11 error: Expiring TODO/FIXME is incorrectly formatted"]}
+]}
+]
