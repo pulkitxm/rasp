@@ -184,7 +184,7 @@ fn safe_corrections_match_rubocop() {
         let want = KEPT.iter().fold(want, |text, (kept, corrected)| {
             text.replace(corrected, kept)
         });
-        if want.trim().is_empty() {
+        if want.trim().is_empty() && !read(&source, file).trim().is_empty() {
             assert_eq!(got, read(&source, file), "{file}");
         } else {
             assert_eq!(got, want, "{file}");
