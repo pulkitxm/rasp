@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -25,7 +25,7 @@ use super::rows;
 use super::rules::{self, SeenCases, only_moves_text};
 use super::shapes::Shapes;
 use super::trail::Trail;
-use super::withheld::{folds_names, never_changes_case};
+use super::withheld::never_changes_case;
 use crate::fmt::Left;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
@@ -50,6 +50,15 @@ pub(super) struct Piece<'a> {
 impl Unparsed {
     pub(super) const fn line(&self) -> Option<usize> {
         self.line
+    }
+
+    pub(super) const fn of(reason: String) -> Self {
+        Self {
+            reason,
+            line: None,
+            hint: None,
+            too_large: false,
+        }
     }
 
     pub(super) fn later(mut self, lines: usize) -> Self {
@@ -365,13 +374,11 @@ impl Setup {
         self.config.get("templater", "core").as_string() == Some("placeholder")
     }
 
-    fn allowed(&self, case: Case) -> Allowed<'_> {
+    pub(super) fn allowed(&self, case: Case) -> Allowed<'_> {
         Allowed {
             dialect: &self.dialect,
-            counts_case: !folds_names(&self.config),
             case,
             placeholders: self.placeholders(),
-            keywords: None,
         }
     }
 
@@ -442,7 +449,7 @@ impl Setup {
                 })
             };
             if let Some((text, seen)) = rows::format(piece.text, syntax, limit, one)?
-                && same_code(self, piece.text, &text).is_ok()
+                && same_code(self, piece.text, &text)
             {
                 return Ok((Rewritten::Text(text), seen));
             }
@@ -459,7 +466,7 @@ impl Setup {
         })?;
         match (found, other) {
             (_, Some(other)) => Ok(other),
-            (Some((text, seen)), _) if same_code(self, piece.text, &text).is_ok() => {
+            (Some((text, seen)), _) if same_code(self, piece.text, &text) => {
                 Ok((Rewritten::Text(text), seen))
             }
             _ => self.fix_and_look(path, piece),
@@ -605,6 +612,7 @@ impl Setup {
         rules::start_file(script.routines);
         let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
         if config::is_guess(&self.config)
+            && self.config.dialect_kind() != DialectKind::Ansi
             && let Some(tree) = &parsed.tree
             && let Some(misread) = dialect::misread(
                 kind,
@@ -770,8 +778,25 @@ pub(super) fn line_ending(text: &str) -> &'static str {
     if pairs * 2 > lines { "\r\n" } else { "\n" }
 }
 
-pub(super) fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), Difference> {
-    guard::compare(before, after, &setup.allowed(Case::Keywords))
+fn same_code(setup: &Setup, before: &str, after: &str) -> bool {
+    guard::changes_of_case(before, after, &setup.allowed(Case::Keywords)).is_ok()
+}
+
+pub(super) fn mixes(setup: &Setup, before: &str, formatted: &str, after: &str) -> bool {
+    let allowed = setup.allowed(Case::Keywords);
+    let changes = |text| guard::changes_of_case(before, text, &allowed);
+    let Ok(made) = changes(after) else {
+        return false;
+    };
+    made.is_empty()
+        || changes(formatted).is_ok_and(|known| {
+            let known: HashSet<_> = known
+                .iter()
+                .map(|(old, new)| (old.start, new.text))
+                .collect();
+            made.iter()
+                .all(|(old, new)| known.contains(&(old.start, new.text)))
+        })
 }
 
 #[cfg(test)]

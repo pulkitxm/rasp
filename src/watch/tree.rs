@@ -12,6 +12,7 @@ use notify_debouncer_mini::{
 use rayon::prelude::*;
 
 use super::depends;
+use super::homes;
 use super::own::Text;
 use super::python_files::PythonFiles;
 use super::writers::Listening;
@@ -433,7 +434,7 @@ impl Tree {
                 .extend(links.into_iter().map(|link| (link.clone(), route(&link))));
             if new.is_empty() || !EACH_FOLDER {
                 self.folders.extend(new);
-                let mut files = engine::kept_files(&self.root, entries, &self.config)?;
+                let mut files = homes::kept_files(&self.root, entries, &self.config)?;
                 files.retain(|file| !self.output_files.contains(file));
                 return Ok(files);
             }

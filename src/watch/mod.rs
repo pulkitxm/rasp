@@ -2,6 +2,7 @@ mod depends;
 mod findings;
 mod gate;
 mod handover;
+mod homes;
 mod job;
 mod open_files;
 mod own;
@@ -169,7 +170,10 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
         session.end_job(&receive);
         match end? {
             End::Moved => {}
-            End::Stopped => return Ok(session.exit_code(finished)),
+            End::Stopped => {
+                crate::skipped::start_afresh();
+                return Ok(session.exit_code(finished));
+            }
         }
     }
 }

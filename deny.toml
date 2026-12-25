@@ -13,6 +13,7 @@ allow = [
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
   "BSD-3-Clause",
+  "Spencer-94",
   "Unicode-3.0",
   "Unlicense",
   "BSD-2-Clause",

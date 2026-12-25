@@ -1,0 +1,396 @@
+{
+ "category": "js",
+ "language": "Svelte",
+ "stars": 1428,
+ "group": 3,
+ "url": "https://github.com/rogchap/wombat",
+ "commit": "e1bcd80dc7540fa4e2dce37e82e876e24bbc1200",
+ "name": "rogchap/wombat",
+ "languages": {
+  "CSS": 1,
+  "Go": 21,
+  "HTML": 1,
+  "JavaScript": 3,
+  "JSON": 4,
+  "Markdown": 3,
+  "Protocol Buffers": 2,
+  "Svelte": 64
+ },
+ "code_lines": 10558,
+ "has_js": true,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05194708309136331,
+    "rss_mb": 17.078125,
+    "stderr": "",
+    "median_s": 0.0058916245,
+    "mean_s": 0.0060237789,
+    "stddev_s": 0.00030205528555306635,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.013096041046082973,
+     "rss_mb": 16.078125,
+     "stderr": "",
+     "median_s": 0.006175354000000001,
+     "mean_s": 0.0061275791,
+     "stddev_s": 0.00019614368222666093,
+     "runs": 10,
+     "prime_s": 0.015717334114015102
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.29275591718032956,
+    "rss_mb": 38.59375,
+    "stderr": "",
+    "stdout_tail": "would reformat frontend/src/views/FieldEnum.svelte  +17 -5\nwould reformat frontend/src/views/FieldMap.svelte  +68 -42\nwould reformat frontend/src/views/FieldMessage.svelte  +37 -23\nwould reformat frontend/src/views/FieldNilText.svelte  +31 -18\nwould reformat frontend/src/views/FieldOneof.svelte  +20 -17\nwould reformat frontend/src/views/FieldStruct.svelte  +2 -2\nwould reformat frontend/src/views/FieldText.svelte  +25 -5\nwould reformat frontend/src/views/FieldTimestamp.svelte  +25 -19\nwould reformat frontend/src/views/FieldWellKnown.svelte  +7 -19\nwould reformat frontend/src/views/Header.svelte  +50 -44\nwould reformat frontend/src/views/HeaderMetadata.svelte  +10 -9\nwould reformat frontend/src/views/HeadersTrailers.svelte  +13 -13\nwould reformat frontend/src/views/InputPane.svelte  +26 -24\nwould reformat frontend/src/views/MessageField.svelte  +30 -28\nwould reformat frontend/src/views/MethodInput.svelte  +19 -20\nwould reformat frontend/src/views/MethodSelect.svelte  +63 -42\nwould reformat frontend/src/views/MethodSelectItem.svelte  +18 -17\nwould reformat frontend/src/views/OutputHeader.svelte  +26 -17\nwould reformat frontend/src/views/OutputPane.svelte  +88 -41\nwould reformat frontend/src/views/RepeatedField.svelte  +37 -31\nwould reformat frontend/src/views/RequestMetadata.svelte  +4 -5\nwould reformat frontend/src/views/RequestType.svelte  +16 -14\nwould reformat frontend/src/views/Response.svelte  +4 -9\nwould reformat frontend/src/views/Statistics.svelte  +66 -59\nwould reformat frontend/src/views/Status.svelte  +4 -4\nwould reformat frontend/src/views/Updater.svelte  +35 -19\nwould reformat frontend/src/views/WorkspaceList.svelte  +34 -28\nwould reformat frontend/src/views/WorkspaceOptions.svelte  +34 -38\nwould reformat frontend/src/views/WorkspaceOptionsBasic.svelte  +30 -14\nwould reformat frontend/src/views/WorkspaceOptionsMetadata.svelte  +5 -5\nwould reformat frontend/src/views/WorkspaceOptionsTls.svelte  +22 -11\nwould reformat frontend/src/views/WorkspaceSwitcher.svelte  +22 -18\nwould reformat internal/app/api.go  +2 -2\nwould reformat internal/app/grpcurl.go  +2 -2\nwould reformat internal/server/foobar.proto  +72 -73\nwould reformat internal/server/route_guide.proto  +1 -0\nwould reformat project.json  +20 -20\nwould reformat wails.json  +1 -1\n\u2717 80 files need formatting\nScanned 100 files in 236ms",
+    "stderr_tail": "",
+    "median_s": 0.06495495800000001,
+    "mean_s": 0.0651186333,
+    "stddev_s": 0.003274485835907577,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.02611733297817409,
+     "rss_mb": 32.78125,
+     "stderr": "",
+     "stdout_tail": "would reformat frontend/src/views/FieldEnum.svelte  +17 -5\nwould reformat frontend/src/views/FieldMap.svelte  +68 -42\nwould reformat frontend/src/views/FieldMessage.svelte  +37 -23\nwould reformat frontend/src/views/FieldNilText.svelte  +31 -18\nwould reformat frontend/src/views/FieldOneof.svelte  +20 -17\nwould reformat frontend/src/views/FieldStruct.svelte  +2 -2\nwould reformat frontend/src/views/FieldText.svelte  +25 -5\nwould reformat frontend/src/views/FieldTimestamp.svelte  +25 -19\nwould reformat frontend/src/views/FieldWellKnown.svelte  +7 -19\nwould reformat frontend/src/views/Header.svelte  +50 -44\nwould reformat frontend/src/views/HeaderMetadata.svelte  +10 -9\nwould reformat frontend/src/views/HeadersTrailers.svelte  +13 -13\nwould reformat frontend/src/views/InputPane.svelte  +26 -24\nwould reformat frontend/src/views/MessageField.svelte  +30 -28\nwould reformat frontend/src/views/MethodInput.svelte  +19 -20\nwould reformat frontend/src/views/MethodSelect.svelte  +63 -42\nwould reformat frontend/src/views/MethodSelectItem.svelte  +18 -17\nwould reformat frontend/src/views/OutputHeader.svelte  +26 -17\nwould reformat frontend/src/views/OutputPane.svelte  +88 -41\nwould reformat frontend/src/views/RepeatedField.svelte  +37 -31\nwould reformat frontend/src/views/RequestMetadata.svelte  +4 -5\nwould reformat frontend/src/views/RequestType.svelte  +16 -14\nwould reformat frontend/src/views/Response.svelte  +4 -9\nwould reformat frontend/src/views/Statistics.svelte  +66 -59\nwould reformat frontend/src/views/Status.svelte  +4 -4\nwould reformat frontend/src/views/Updater.svelte  +35 -19\nwould reformat frontend/src/views/WorkspaceList.svelte  +34 -28\nwould reformat frontend/src/views/WorkspaceOptions.svelte  +34 -38\nwould reformat frontend/src/views/WorkspaceOptionsBasic.svelte  +30 -14\nwould reformat frontend/src/views/WorkspaceOptionsMetadata.svelte  +5 -5\nwould reformat frontend/src/views/WorkspaceOptionsTls.svelte  +22 -11\nwould reformat frontend/src/views/WorkspaceSwitcher.svelte  +22 -18\nwould reformat internal/app/api.go  +2 -2\nwould reformat internal/app/grpcurl.go  +2 -2\nwould reformat internal/server/foobar.proto  +72 -73\nwould reformat internal/server/route_guide.proto  +1 -0\nwould reformat project.json  +20 -20\nwould reformat wails.json  +1 -1\n\u2717 80 files need formatting\nScanned 100 files in 6ms",
+     "stderr_tail": "",
+     "median_s": 0.024139521000000004,
+     "mean_s": 0.0249513251,
+     "stddev_s": 0.002788752414897683,
+     "runs": 10,
+     "prime_s": 0.09528541704639792
+    }
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.4110770409461111,
+    "rss_mb": 132.859375,
+    "stderr": "[warn] .github/FUNDING.yml\n[warn] .github/workflows/package.yml\n[warn] CHANGELOG.md\n[warn] DEVELOPMENT.md\n[warn] frontend/public/index.html\n[warn] frontend/rollup.config.js\n[warn] frontend/src/main.js\n[warn] frontend/src/monaco.css\n[warn] frontend/src/monaco.js\n[warn] project.json\n[warn] README.md\n[warn] wails.json\n[warn] Code style issues found in 12 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] .github/FUNDING.yml\n[warn] .github/workflows/package.yml\n[warn] CHANGELOG.md\n[warn] DEVELOPMENT.md\n[warn] frontend/public/index.html\n[warn] frontend/rollup.config.js\n[warn] frontend/src/main.js\n[warn] frontend/src/monaco.css\n[warn] frontend/src/monaco.js\n[warn] project.json\n[warn] README.md\n[warn] wails.json\n[warn] Code style issues found in 12 files. Run Prettier with --write to fix.",
+    "median_s": 0.389118854,
+    "mean_s": 0.41784784990000007,
+    "stddev_s": 0.11730461361063031,
+    "runs": 10
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.1857800839934498,
+    "rss_mb": 40.78125,
+    "stderr": "   \u2502  +        +                    +       +               + \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 45.\nChecked 76 files in 14ms. No fixes applied.\nFound 65 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "        2 \u2502 + \u2192 \"name\":\u00b7\"Wombat\",\n        3 \u2502 + \u2192 \"description\":\u00b7\"Cross\u00b7platform\u00b7gRPC\u00b7client\",\n        4 \u2502 + \u2192 \"author\":\u00b7{\n        5 \u2502 + \u2192 \u2192 \"name\":\u00b7\"Roger\u00b7Chapman\",\n        6 \u2502 + \u2192 \u2192 \"email\":\u00b7\"rogchap@gmail.com\"\n        7 \u2502 + \u2192 },\n        8 \u2502 + \u2192 \"version\":\u00b7\"0.0.0-dev\",\n        9 \u2502 + \u2192 \"binaryname\":\u00b7\"wombat\",\n       10 \u2502 + \u2192 \"frontend\":\u00b7{\n       11 \u2502 + \u2192 \u2192 \"dir\":\u00b7\"frontend\",\n       12 \u2502 + \u2192 \u2192 \"install\":\u00b7\"npm\u00b7install\",\n       13 \u2502 + \u2192 \u2192 \"build\":\u00b7\"npm\u00b7run\u00b7build\",\n       14 \u2502 + \u2192 \u2192 \"bridge\":\u00b7\"src\",\n       15 \u2502 + \u2192 \u2192 \"serve\":\u00b7\"npm\u00b7run\u00b7dev\"\n       16 \u2502 + \u2192 },\n       17 \u2502 + \u2192 \"WailsVersion\":\u00b7\"\",\n       18 \u2502 + \u2192 \"CrossCompile\":\u00b7false,\n       19 \u2502 + \u2192 \"Platform\":\u00b7\"\",\n       20 \u2502 + \u2192 \"Architecture\":\u00b7\"\",\n       21 \u2502 + \u2192 \"LdFlags\":\u00b7\"\"\n    22 22 \u2502   }\n    23 23 \u2502   \n  \n\nwails.json format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n    1 \u2502 {\u00b7\"email\":\u00b7\"rogchap@gmail.com\",\u00b7\"name\":\u00b7\"Roger\u00b7Chapman\"\u00b7}\n      \u2502  +        +                    +       +               + \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 45.\nChecked 76 files in 14ms. No fixes applied.\nFound 65 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.11249420800000001,
+    "mean_s": 0.11503702480000003,
+    "stddev_s": 0.006945775783392775,
+    "runs": 10
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.2835786249488592,
+    "rss_mb": 54.40625,
+    "stderr": "warning: go vet could not run, so its files were not linted: go vet failed in $RASP_EVAL_CACHE/repos/rogchap__wombat: go: github.com/DataDog/zstd@v1.4.8: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online\n",
+    "stdout_tail": "      28:3  error  \"wombat.v1.Point\" is used as the request or response type for multiple RPCs.  buf/RPC_REQUEST_RESPONSE_UNIQUE\n         \u2502  rpc GetFeature(Point) returns (Feature) {}\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     28:18  error  RPC request type \"Point\" should be named \"GetFeatureRequest\" or \"RouteGuideGetFeatureRequest\".  buf/RPC_REQUEST_STANDARD_NAME\n         \u2502  rpc GetFeature(Point) returns (Feature) {}\n         \u2502                 ^^^^^\n     28:34  error  RPC response type \"Feature\" should be named \"GetFeatureResponse\" or \"RouteGuideGetFeatureResponse\".  buf/RPC_RESPONSE_STANDARD_NAME\n         \u2502  rpc GetFeature(Point) returns (Feature) {}\n         \u2502                                 ^^^^^^^\n      36:3  error  \"wombat.v1.Feature\" is used as the request or response type for multiple RPCs.  buf/RPC_REQUEST_RESPONSE_UNIQUE\n         \u2502  rpc ListFeatures(Rectangle) returns (stream Feature) {}\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     36:20  error  RPC request type \"Rectangle\" should be named \"ListFeaturesRequest\" or \"RouteGuideListFeaturesRequest\".  buf/RPC_REQUEST_STANDARD_NAME\n         \u2502  rpc ListFeatures(Rectangle) returns (stream Feature) {}\n         \u2502                   ^^^^^^^^^\n     36:47  error  RPC response type \"Feature\" should be named \"ListFeaturesResponse\" or \"RouteGuideListFeaturesResponse\".  buf/RPC_RESPONSE_STANDARD_NAME\n         \u2502  rpc ListFeatures(Rectangle) returns (stream Feature) {}\n         \u2502                                              ^^^^^^^\n      42:3  error  \"wombat.v1.Point\" is used as the request or response type for multiple RPCs.  buf/RPC_REQUEST_RESPONSE_UNIQUE\n         \u2502  rpc RecordRoute(stream Point) returns (RouteSummary) {}\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     42:26  error  RPC request type \"Point\" should be named \"RecordRouteRequest\" or \"RouteGuideRecordRouteRequest\".  buf/RPC_REQUEST_STANDARD_NAME\n         \u2502  rpc RecordRoute(stream Point) returns (RouteSummary) {}\n         \u2502                         ^^^^^\n     42:42  error  RPC response type \"RouteSummary\" should be named \"RecordRouteResponse\" or \"RouteGuideRecordRouteResponse\".  buf/RPC_RESPONSE_STANDARD_NAME\n         \u2502  rpc RecordRoute(stream Point) returns (RouteSummary) {}\n         \u2502                                         ^^^^^^^^^^^^\n      48:3  error  RPC \"RouteChat\" has the same type \"wombat.v1.RouteNote\" for the request and response.  buf/RPC_REQUEST_RESPONSE_UNIQUE\n         \u2502  rpc RouteChat(stream RouteNote) returns (stream RouteNote) {}\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     48:24  error  RPC request type \"RouteNote\" should be named \"RouteChatRequest\" or \"RouteGuideRouteChatRequest\".  buf/RPC_REQUEST_STANDARD_NAME\n         \u2502  rpc RouteChat(stream RouteNote) returns (stream RouteNote) {}\n         \u2502                       ^^^^^^^^^\n     48:51  error  RPC response type \"RouteNote\" should be named \"RouteChatResponse\" or \"RouteGuideRouteChatResponse\".  buf/RPC_RESPONSE_STANDARD_NAME\n         \u2502  rpc RouteChat(stream RouteNote) returns (stream RouteNote) {}\n         \u2502                                                  ^^^^^^^^^\n\n\u2717 39 errors and 16 warnings in 13 files\n\u2717 incomplete: go vet could not run\nLinted 95 files in 270ms",
+    "stderr_tail": "warning: go vet could not run, so its files were not linted: go vet failed in $RASP_EVAL_CACHE/repos/rogchap__wombat: go: github.com/DataDog/zstd@v1.4.8: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online",
+    "median_s": 0.147932167,
+    "mean_s": 0.1499795166,
+    "stddev_s": 0.013343217875016392,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.07865679101087153,
+     "rss_mb": 54.328125,
+     "stderr": "warning: go vet could not run, so its files were not linted: go vet failed in $RASP_EVAL_CACHE/repos/rogchap__wombat: go: github.com/DataDog/zstd@v1.4.8: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online\n",
+     "stdout_tail": "      28:3  error  \"wombat.v1.Point\" is used as the request or response type for multiple RPCs.  buf/RPC_REQUEST_RESPONSE_UNIQUE\n         \u2502  rpc GetFeature(Point) returns (Feature) {}\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     28:18  error  RPC request type \"Point\" should be named \"GetFeatureRequest\" or \"RouteGuideGetFeatureRequest\".  buf/RPC_REQUEST_STANDARD_NAME\n         \u2502  rpc GetFeature(Point) returns (Feature) {}\n         \u2502                 ^^^^^\n     28:34  error  RPC response type \"Feature\" should be named \"GetFeatureResponse\" or \"RouteGuideGetFeatureResponse\".  buf/RPC_RESPONSE_STANDARD_NAME\n         \u2502  rpc GetFeature(Point) returns (Feature) {}\n         \u2502                                 ^^^^^^^\n      36:3  error  \"wombat.v1.Feature\" is used as the request or response type for multiple RPCs.  buf/RPC_REQUEST_RESPONSE_UNIQUE\n         \u2502  rpc ListFeatures(Rectangle) returns (stream Feature) {}\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     36:20  error  RPC request type \"Rectangle\" should be named \"ListFeaturesRequest\" or \"RouteGuideListFeaturesRequest\".  buf/RPC_REQUEST_STANDARD_NAME\n         \u2502  rpc ListFeatures(Rectangle) returns (stream Feature) {}\n         \u2502                   ^^^^^^^^^\n     36:47  error  RPC response type \"Feature\" should be named \"ListFeaturesResponse\" or \"RouteGuideListFeaturesResponse\".  buf/RPC_RESPONSE_STANDARD_NAME\n         \u2502  rpc ListFeatures(Rectangle) returns (stream Feature) {}\n         \u2502                                              ^^^^^^^\n      42:3  error  \"wombat.v1.Point\" is used as the request or response type for multiple RPCs.  buf/RPC_REQUEST_RESPONSE_UNIQUE\n         \u2502  rpc RecordRoute(stream Point) returns (RouteSummary) {}\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     42:26  error  RPC request type \"Point\" should be named \"RecordRouteRequest\" or \"RouteGuideRecordRouteRequest\".  buf/RPC_REQUEST_STANDARD_NAME\n         \u2502  rpc RecordRoute(stream Point) returns (RouteSummary) {}\n         \u2502                         ^^^^^\n     42:42  error  RPC response type \"RouteSummary\" should be named \"RecordRouteResponse\" or \"RouteGuideRecordRouteResponse\".  buf/RPC_RESPONSE_STANDARD_NAME\n         \u2502  rpc RecordRoute(stream Point) returns (RouteSummary) {}\n         \u2502                                         ^^^^^^^^^^^^\n      48:3  error  RPC \"RouteChat\" has the same type \"wombat.v1.RouteNote\" for the request and response.  buf/RPC_REQUEST_RESPONSE_UNIQUE\n         \u2502  rpc RouteChat(stream RouteNote) returns (stream RouteNote) {}\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     48:24  error  RPC request type \"RouteNote\" should be named \"RouteChatRequest\" or \"RouteGuideRouteChatRequest\".  buf/RPC_REQUEST_STANDARD_NAME\n         \u2502  rpc RouteChat(stream RouteNote) returns (stream RouteNote) {}\n         \u2502                       ^^^^^^^^^\n     48:51  error  RPC response type \"RouteNote\" should be named \"RouteChatResponse\" or \"RouteGuideRouteChatResponse\".  buf/RPC_RESPONSE_STANDARD_NAME\n         \u2502  rpc RouteChat(stream RouteNote) returns (stream RouteNote) {}\n         \u2502                                                  ^^^^^^^^^\n\n\u2717 39 errors and 16 warnings in 13 files\n\u2717 incomplete: go vet could not run\nLinted 95 files in 67ms",
+     "stderr_tail": "warning: go vet could not run, so its files were not linted: go vet failed in $RASP_EVAL_CACHE/repos/rogchap__wombat: go: github.com/DataDog/zstd@v1.4.8: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online",
+     "median_s": 0.071179562,
+     "mean_s": 0.0726896166,
+     "stddev_s": 0.010291066627117752,
+     "runs": 10,
+     "prime_s": 0.18611520784907043
+    }
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.45837725000455976,
+    "rss_mb": 173.203125,
+    "stderr": "",
+    "stdout_tail": "\n$RASP_EVAL_CACHE/repos/rogchap__wombat/frontend/rollup.config.js\n  13:21  error  'process' is not defined                 no-undef\n  25:22  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  25:22  error  'require' is not defined                 no-undef\n  30:13  error  'process' is not defined                 no-undef\n  31:13  error  'process' is not defined                 no-undef\n  60:36  error  'attributes' is defined but never used   @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/rogchap__wombat/frontend/src/main.js\n   9:36  error  'window' is not defined    no-undef\n  14:5   error  'window' is not defined    no-undef\n  14:20  error  'window' is not defined    no-undef\n  17:17  error  'document' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/rogchap__wombat/frontend/src/monaco.js\n  6:1  error  'monaco' is not defined  no-undef\n\n\u2716 11 problems (11 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.2646720625,
+    "mean_s": 0.2668335833,
+    "stddev_s": 0.00832048340010891,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.09076225012540817,
+    "rss_mb": 62.21875,
+    "stderr": "",
+    "median_s": 0.08363318750000001,
+    "mean_s": 0.08447395,
+    "stddev_s": 0.006717011582210465,
+    "runs": 10
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.03260354185476899,
+    "rss_mb": 25.890625,
+    "stderr": "",
+    "stdout_tail": "         \u2502                       ^^^^^^^^^^\n     44:27  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  <TextField on:remove {removeable} bind:value={state[val]} />\n         \u2502                        ^^^^^^^^^^\n\nfrontend/src/views/FieldStruct.svelte\n     11:24  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  let val, labelColor, removeable, v;\n         \u2502                       ^^^^^^^^^^\n      22:5  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  removeable = idx >= 0;\n         \u2502  ^^^^^^^^^^\n      45:6  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  {removeable}\n         \u2502   ^^^^^^^^^^\n     59:24  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  <TextArea on:remove {removeable} on:change={onDataChange} value={v} />\n         \u2502                       ^^^^^^^^^^\n\nfrontend/src/views/FieldText.svelte\n     12:24  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  let val, labelColor, removeable;\n         \u2502                       ^^^^^^^^^^\n      20:5  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  removeable = idx >= 0;\n         \u2502  ^^^^^^^^^^\n     26:24  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  <TextArea on:remove {removeable} {labelColor} label={field.name} hint={field.kind} bind:value={state\n         \u2502                       ^^^^^^^^^^\n     28:34  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  <TextField on:focus on:remove {removeable} {labelColor} label={field.name} hint={field.kind} bind:va\n         \u2502                                 ^^^^^^^^^^\n\ninternal/app/api.go\n     71:26  error  `fuction` should be `function` (fixable)  typos\n         \u2502  // WailsInit is the init fuction for the wails runtime\n         \u2502                           ^^^^^^^\n\n\u2717 43 errors and 0 warnings in 17 files \u00b7 42 fixable with --fix\nChecked 111 files in 20ms",
+    "stderr_tail": "",
+    "median_s": 0.021140417,
+    "mean_s": 0.021052658399999997,
+    "stddev_s": 0.0011284388192573552,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.02178787486627698,
+     "rss_mb": 22.578125,
+     "stderr": "",
+     "stdout_tail": "         \u2502                       ^^^^^^^^^^\n     44:27  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  <TextField on:remove {removeable} bind:value={state[val]} />\n         \u2502                        ^^^^^^^^^^\n\nfrontend/src/views/FieldStruct.svelte\n     11:24  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  let val, labelColor, removeable, v;\n         \u2502                       ^^^^^^^^^^\n      22:5  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  removeable = idx >= 0;\n         \u2502  ^^^^^^^^^^\n      45:6  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  {removeable}\n         \u2502   ^^^^^^^^^^\n     59:24  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  <TextArea on:remove {removeable} on:change={onDataChange} value={v} />\n         \u2502                       ^^^^^^^^^^\n\nfrontend/src/views/FieldText.svelte\n     12:24  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  let val, labelColor, removeable;\n         \u2502                       ^^^^^^^^^^\n      20:5  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  removeable = idx >= 0;\n         \u2502  ^^^^^^^^^^\n     26:24  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  <TextArea on:remove {removeable} {labelColor} label={field.name} hint={field.kind} bind:value={state\n         \u2502                       ^^^^^^^^^^\n     28:34  error  `removeable` should be `removable` (fixable)  typos\n         \u2502  <TextField on:focus on:remove {removeable} {labelColor} label={field.name} hint={field.kind} bind:va\n         \u2502                                 ^^^^^^^^^^\n\ninternal/app/api.go\n     71:26  error  `fuction` should be `function` (fixable)  typos\n         \u2502  // WailsInit is the init fuction for the wails runtime\n         \u2502                           ^^^^^^^\n\n\u2717 43 errors and 0 warnings in 17 files \u00b7 42 fixable with --fix\nChecked 111 files in 10ms",
+     "stderr_tail": "",
+     "median_s": 0.015952208000000002,
+     "mean_s": 0.015973587500000004,
+     "stddev_s": 0.00048622323796134164,
+     "runs": 10,
+     "prime_s": 0.027191791916266084
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.04462087503634393,
+    "rss_mb": 20.90625,
+    "stderr": "",
+    "stdout_tail": "error: `removeable` should be `removable`\n   \u256d\u25b8 ./frontend/src/views/FieldStruct.svelte:59:24\n   \u2502\n59 \u2502   <TextArea on:remove {removeable} on:change={onDataChange} value={v} />\n   \u2570\u2574                       \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `removeable` should be `removable`\n  \u256d\u25b8 ./frontend/src/controls/TextArea.svelte:9:14\n  \u2502\n9 \u2502   export let removeable = false;\n  \u2570\u2574             \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `removeable` should be `removable`\n   \u256d\u25b8 ./frontend/src/controls/TextArea.svelte:38:28\n   \u2502\n38 \u2502     <InputLabel on:remove {removeable} {label} {hint} color={labelColor} />\n   \u2570\u2574                           \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `removeable` should be `removable`\n   \u256d\u25b8 ./frontend/src/views/FieldMessage.svelte:14:24\n   \u2502\n14 \u2502   let val, labelColor, removeable;\n   \u2570\u2574                       \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `removeable` should be `removable`\n   \u256d\u25b8 ./frontend/src/views/FieldMessage.svelte:21:5\n   \u2502\n21 \u2502     removeable = idx >= 0;\n   \u2570\u2574    \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `removeable` should be `removable`\n   \u256d\u25b8 ./frontend/src/views/FieldMessage.svelte:52:26\n   \u2502\n52 \u2502   <InputLabel on:remove {removeable} label={name} color={labelColor} hint={message.full_name} block />\n   \u2570\u2574                         \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `removeable` should be `removable`\n   \u256d\u25b8 ./frontend/src/controls/Dropdown.svelte:15:14\n   \u2502\n15 \u2502   export let removeable = false;\n   \u2570\u2574             \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `removeable` should be `removable`\n   \u256d\u25b8 ./frontend/src/controls/Dropdown.svelte:66:28\n   \u2502\n66 \u2502     <InputLabel on:remove {removeable} {label} {hint} color={labelColor} />\n   \u2570\u2574                           \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.028264062500000003,
+    "mean_s": 0.028567925000000004,
+    "stddev_s": 0.001711669636197813,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.034901458071544766,
+    "rss_mb": 11.921875,
+    "stderr": "",
+    "median_s": 0.022413917000000002,
+    "mean_s": 0.0216355293,
+    "stddev_s": 0.0029843972981619315,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.028967666905373335,
+    "rss_mb": 6.421875,
+    "stderr": "",
+    "median_s": 0.0186815835,
+    "mean_s": 0.0179209585,
+    "stddev_s": 0.003910939435069398,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.022057540947571397,
+    "rss_mb": 12.84375,
+    "stderr": "",
+    "median_s": 0.0197703545,
+    "mean_s": 0.019300620900000003,
+    "stddev_s": 0.004286022162854853,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.028957708971574903,
+    "rss_mb": 8.90625,
+    "stderr": "",
+    "median_s": 0.021492854,
+    "mean_s": 0.0178913501,
+    "stddev_s": 0.005301547508006872,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.030413749860599637,
+    "rss_mb": 15.3125,
+    "stderr": "",
+    "median_s": 0.023936979500000004,
+    "mean_s": 0.022731450300000004,
+    "stddev_s": 0.0022128272384147963,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.014973333105444908,
+    "rss_mb": 6.59375,
+    "stderr": "",
+    "median_s": 0.0100167715,
+    "mean_s": 0.0101822583,
+    "stddev_s": 0.0025631789686388373,
+    "runs": 10
+   }
+  },
+  "fmt-prettier": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.026726457988843322,
+    "rss_mb": 26.890625,
+    "stderr": "",
+    "stdout_tail": "would reformat .github/FUNDING.yml  +0 -1\nwould reformat .github/workflows/package.yml  +139 -139\nwould reformat CHANGELOG.md  +29 -2\nwould reformat DEVELOPMENT.md  +1 -1\nwould reformat README.md  +1 -3\nwould reformat frontend/public/index.html  +11 -12\nwould reformat frontend/rollup.config.js  +172 -169\nwould reformat frontend/src/main.js  +13 -12\nwould reformat frontend/src/monaco.css  +22 -21\nwould reformat frontend/src/monaco.js  +20 -20\nwould reformat project.json  +20 -20\nwould reformat wails.json  +1 -1\n\u2717 12 files need formatting\nScanned 13 files in 2ms",
+    "stderr_tail": "",
+    "median_s": 0.022252229000000002,
+    "mean_s": 0.0239046873,
+    "stddev_s": 0.0037970069317332642,
+    "runs": 10
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.1946822500322014,
+    "rss_mb": 105.125,
+    "stderr": "[warn] .github/FUNDING.yml\n[warn] .github/workflows/package.yml\n[warn] CHANGELOG.md\n[warn] DEVELOPMENT.md\n[warn] README.md\n[warn] frontend/public/index.html\n[warn] frontend/rollup.config.js\n[warn] frontend/src/main.js\n[warn] frontend/src/monaco.css\n[warn] frontend/src/monaco.js\n[warn] project.json\n[warn] wails.json\n[warn] Code style issues found in 12 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] .github/FUNDING.yml\n[warn] .github/workflows/package.yml\n[warn] CHANGELOG.md\n[warn] DEVELOPMENT.md\n[warn] README.md\n[warn] frontend/public/index.html\n[warn] frontend/rollup.config.js\n[warn] frontend/src/main.js\n[warn] frontend/src/monaco.css\n[warn] frontend/src/monaco.js\n[warn] project.json\n[warn] wails.json\n[warn] Code style issues found in 12 files. Run Prettier with --write to fix.",
+    "median_s": 0.2233936045,
+    "mean_s": 0.2352825708,
+    "stddev_s": 0.03343909226179862,
+    "runs": 10
+   }
+  },
+  "fmt-biome": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.04851983301341534,
+    "rss_mb": 27.46875,
+    "stderr": "",
+    "stdout_tail": "would reformat frontend/src/views/Content.svelte  +11 -11\nwould reformat frontend/src/views/Errors.svelte  +15 -15\nwould reformat frontend/src/views/FieldBool.svelte  +16 -6\nwould reformat frontend/src/views/FieldBoolValue.svelte  +20 -7\nwould reformat frontend/src/views/FieldEnum.svelte  +17 -5\nwould reformat frontend/src/views/FieldMap.svelte  +68 -42\nwould reformat frontend/src/views/FieldMessage.svelte  +37 -23\nwould reformat frontend/src/views/FieldNilText.svelte  +31 -18\nwould reformat frontend/src/views/FieldOneof.svelte  +20 -17\nwould reformat frontend/src/views/FieldStruct.svelte  +2 -2\nwould reformat frontend/src/views/FieldText.svelte  +25 -5\nwould reformat frontend/src/views/FieldTimestamp.svelte  +25 -19\nwould reformat frontend/src/views/FieldWellKnown.svelte  +7 -19\nwould reformat frontend/src/views/Header.svelte  +50 -44\nwould reformat frontend/src/views/HeaderMetadata.svelte  +10 -9\nwould reformat frontend/src/views/HeadersTrailers.svelte  +13 -13\nwould reformat frontend/src/views/InputPane.svelte  +26 -24\nwould reformat frontend/src/views/MessageField.svelte  +30 -28\nwould reformat frontend/src/views/MethodInput.svelte  +19 -20\nwould reformat frontend/src/views/MethodSelect.svelte  +63 -42\nwould reformat frontend/src/views/MethodSelectItem.svelte  +18 -17\nwould reformat frontend/src/views/OutputHeader.svelte  +26 -17\nwould reformat frontend/src/views/OutputPane.svelte  +88 -41\nwould reformat frontend/src/views/RepeatedField.svelte  +37 -31\nwould reformat frontend/src/views/RequestMetadata.svelte  +4 -5\nwould reformat frontend/src/views/RequestType.svelte  +16 -14\nwould reformat frontend/src/views/Response.svelte  +4 -9\nwould reformat frontend/src/views/Statistics.svelte  +66 -59\nwould reformat frontend/src/views/Status.svelte  +4 -4\nwould reformat frontend/src/views/Updater.svelte  +35 -19\nwould reformat frontend/src/views/WorkspaceList.svelte  +34 -28\nwould reformat frontend/src/views/WorkspaceOptions.svelte  +34 -38\nwould reformat frontend/src/views/WorkspaceOptionsBasic.svelte  +30 -14\nwould reformat frontend/src/views/WorkspaceOptionsMetadata.svelte  +5 -5\nwould reformat frontend/src/views/WorkspaceOptionsTls.svelte  +22 -11\nwould reformat frontend/src/views/WorkspaceSwitcher.svelte  +22 -18\nwould reformat project.json  +20 -20\nwould reformat wails.json  +1 -1\n\u2717 75 files need formatting\nScanned 76 files in 6ms",
+    "stderr_tail": "",
+    "median_s": 0.0328442085,
+    "mean_s": 0.034986720699999994,
+    "stddev_s": 0.008446425855744797,
+    "runs": 10
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.3686929168179631,
+    "rss_mb": 41.375,
+    "stderr": "   \u2502  +        +                    +       +               + \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 45.\nChecked 76 files in 46ms. No fixes applied.\nFound 65 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "        2 \u2502 + \u2192 \"name\":\u00b7\"Wombat\",\n        3 \u2502 + \u2192 \"description\":\u00b7\"Cross\u00b7platform\u00b7gRPC\u00b7client\",\n        4 \u2502 + \u2192 \"author\":\u00b7{\n        5 \u2502 + \u2192 \u2192 \"name\":\u00b7\"Roger\u00b7Chapman\",\n        6 \u2502 + \u2192 \u2192 \"email\":\u00b7\"rogchap@gmail.com\"\n        7 \u2502 + \u2192 },\n        8 \u2502 + \u2192 \"version\":\u00b7\"0.0.0-dev\",\n        9 \u2502 + \u2192 \"binaryname\":\u00b7\"wombat\",\n       10 \u2502 + \u2192 \"frontend\":\u00b7{\n       11 \u2502 + \u2192 \u2192 \"dir\":\u00b7\"frontend\",\n       12 \u2502 + \u2192 \u2192 \"install\":\u00b7\"npm\u00b7install\",\n       13 \u2502 + \u2192 \u2192 \"build\":\u00b7\"npm\u00b7run\u00b7build\",\n       14 \u2502 + \u2192 \u2192 \"bridge\":\u00b7\"src\",\n       15 \u2502 + \u2192 \u2192 \"serve\":\u00b7\"npm\u00b7run\u00b7dev\"\n       16 \u2502 + \u2192 },\n       17 \u2502 + \u2192 \"WailsVersion\":\u00b7\"\",\n       18 \u2502 + \u2192 \"CrossCompile\":\u00b7false,\n       19 \u2502 + \u2192 \"Platform\":\u00b7\"\",\n       20 \u2502 + \u2192 \"Architecture\":\u00b7\"\",\n       21 \u2502 + \u2192 \"LdFlags\":\u00b7\"\"\n    22 22 \u2502   }\n    23 23 \u2502   \n  \n\nwails.json format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n    1 \u2502 {\u00b7\"email\":\u00b7\"rogchap@gmail.com\",\u00b7\"name\":\u00b7\"Roger\u00b7Chapman\"\u00b7}\n      \u2502  +        +                    +       +               + \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 45.\nChecked 76 files in 46ms. No fixes applied.\nFound 65 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.12816541650000002,
+    "mean_s": 0.1292433374,
+    "stddev_s": 0.011444501860452063,
+    "runs": 10
+   }
+  },
+  "lint-eslint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.027998583856970072,
+    "rss_mb": 23.046875,
+    "stderr": "",
+    "median_s": 0.027307041500000004,
+    "mean_s": 0.028962495799999998,
+    "stddev_s": 0.004897465850047049,
+    "runs": 10
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.29269212507642806,
+    "rss_mb": 172.328125,
+    "stderr": "",
+    "stdout_tail": "\n$RASP_EVAL_CACHE/repos/rogchap__wombat/frontend/rollup.config.js\n  13:21  error  'process' is not defined                 no-undef\n  25:22  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  25:22  error  'require' is not defined                 no-undef\n  30:13  error  'process' is not defined                 no-undef\n  31:13  error  'process' is not defined                 no-undef\n  60:36  error  'attributes' is defined but never used   @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/rogchap__wombat/frontend/src/main.js\n   9:36  error  'window' is not defined    no-undef\n  14:5   error  'window' is not defined    no-undef\n  14:20  error  'window' is not defined    no-undef\n  17:17  error  'document' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/rogchap__wombat/frontend/src/monaco.js\n  6:1  error  'monaco' is not defined  no-undef\n\n\u2716 11 problems (11 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.284830479,
+    "mean_s": 0.2929159081,
+    "stddev_s": 0.02209891820770137,
+    "runs": 10
+   }
+  },
+  "lint-oxlint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.051671457942575216,
+    "rss_mb": 28.34375,
+    "stderr": "",
+    "median_s": 0.033244208500000004,
+    "mean_s": 0.0358201167,
+    "stddev_s": 0.007030214731652638,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.16242583305574954,
+    "rss_mb": 62.40625,
+    "stderr": "",
+    "median_s": 0.10735525000000001,
+    "mean_s": 0.1100966001,
+    "stddev_s": 0.019111387309965942,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {
+  "fmt-prettier": {
+   "files": 13,
+   "source": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`"
+  },
+  "fmt-biome": {
+   "files": 76,
+   "source": "the files `biome format .` processes, from its `--verbose` list"
+  },
+  "lint-eslint": {
+   "files": 3,
+   "source": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`"
+  },
+  "lint-oxlint": {
+   "files": 67,
+   "source": "the files `oxlint .` lints, from `oxlint --debug=files`"
+  }
+ }
+}

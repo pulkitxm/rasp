@@ -1,6 +1,6 @@
 use std::fmt::{Display, Formatter};
 use std::io;
-use std::io::{BufWriter, Write, stderr, stdout};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -14,10 +14,11 @@ use ruff_db::diagnostic::{
     Annotation, Diagnostic, DiagnosticId, DisplayDiagnosticConfig, Severity, Span,
 };
 use ruff_linter::message::{RenderContext, create_panic_diagnostic, render_diagnostics};
-use ruff_linter::settings::types::OutputFormat;
+use ruff_linter::settings::types::{OutputFormat, PreviewMode};
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
-use ruff_python_parser::ParseError;
+use ruff_python_ast::script::ScriptTag;
+use ruff_python_parser::{ParseError, ParseOptions, parse};
 use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 use tracing::debug;
@@ -31,20 +32,18 @@ use ruff_linter::registry::Rule;
 use ruff_linter::rules::flake8_quotes::settings::Quote;
 use ruff_linter::source_kind::{SourceError, SourceKind};
 use ruff_linter::{warn_user_once, warn_user_once_by_message};
-use ruff_python_ast::script::ScriptTag;
 use ruff_python_ast::{PySourceType, SourceType};
 use ruff_python_formatter::{FormatModuleError, QuoteStyle, format_module_source, format_range};
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
 use ruff_text_size::{TextLen, TextRange, TextSize};
-use ruff_workspace::resolver::{
-    Project, ResolvedFile, RootProject, match_exclusion, project_files_in_path,
-};
+use ruff_workspace::resolver::{Project, ResolvedFile, Resolver, match_exclusion};
 use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
 
+use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
-use crate::{ExitStatus, resolve_default_files};
+use crate::session::{DepthLimit, Formatted};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
 pub(crate) enum FormatMode {
@@ -70,19 +69,19 @@ impl FormatMode {
 
 /// Format a set of files, and return the exit status.
 pub(crate) fn format(
-    cli: FormatArguments,
+    cli: &FormatArguments,
     config_arguments: &ConfigArguments,
-    root_project: &RootProject,
-) -> Result<ExitStatus> {
-    let mode = FormatMode::from_cli(&cli);
-    let files = resolve_default_files(cli.files, false);
-    let (paths, resolver) = project_files_in_path(&files, root_project, config_arguments)?;
-
-    let output_format = root_project.project.settings.output_format;
+    paths: Vec<Result<ResolvedFile, ignore::Error>>,
+    resolver: &Resolver<'_>,
+    output_format: OutputFormat,
+    limit: &DepthLimit,
+    out: &mut (dyn Write + Send),
+) -> Result<Formatted> {
+    let mode = FormatMode::from_cli(cli);
 
     if paths.is_empty() {
         warn_user_once!("No Python files found under the given path(s)");
-        return Ok(ExitStatus::Success);
+        return Ok(Formatted::nothing());
     }
 
     if cli.range.is_some() && paths.len() > 1 {
@@ -111,7 +110,11 @@ pub(crate) fn format(
         #[cfg(debug_assertions)]
         crate::warn_user!("Detected debug build without --no-cache.");
 
-        Some(PackageCacheMap::init(&package_roots, &resolver))
+        Some(PackageCacheMap::init(
+            &package_roots,
+            resolver,
+            PreviewMode::default(),
+        ))
     };
 
     let start = Instant::now();
@@ -160,6 +163,7 @@ pub(crate) fn format(
                                 mode,
                                 cli.range,
                                 cache,
+                                limit,
                             )
                         }) {
                             Ok(inner) => inner.map(|result| FormatPathResult {
@@ -188,8 +192,19 @@ pub(crate) fn format(
         duration
     );
 
+    let sees_every_config = caches
+        .as_ref()
+        .is_none_or(|caches| caches.modules().is_some());
+
     // Store the caches.
     caches.persist()?;
+
+    let too_deep = limit.take();
+    let ignored = errors
+        .iter()
+        .filter(|error| matches!(error, FormatCommandError::Ignore(_)))
+        .count();
+    let attempted = results.len() + errors.len() - ignored - too_deep.len();
 
     // Report on any errors.
     //
@@ -205,7 +220,7 @@ pub(crate) fn format(
 
     let results = FormatResults::new(results.as_slice(), mode);
     if config_arguments.log_level > LogLevel::Silent && !mode.is_write() {
-        let mut writer = BufWriter::new(stdout().lock());
+        let mut writer = BufWriter::new(&mut *out);
         if mode.is_check() {
             results.write_changed(&mut writer, output_format, &errors)?;
         } else {
@@ -214,40 +229,34 @@ pub(crate) fn format(
         writer.flush()?;
     }
 
+    let mut summary = Vec::new();
     // Report on the formatting changes.
     if config_arguments.log_level >= LogLevel::Default {
         if mode.is_diff() {
             // Allow piping the diff to e.g. a file by writing the summary to stderr
-            results.write_summary(&mut stderr().lock())?;
+            results.write_summary(&mut summary)?;
         } else if output_format.is_human_readable() {
-            results.write_summary(&mut stdout().lock())?;
+            results.write_summary(out)?;
         }
     }
 
-    match mode {
-        FormatMode::Write => {
-            if errors.is_empty() {
-                if cli.exit_non_zero_on_format && results.any_formatted() {
-                    Ok(ExitStatus::Failure)
-                } else {
-                    Ok(ExitStatus::Success)
-                }
-            } else {
-                Ok(ExitStatus::Error)
-            }
-        }
-        FormatMode::Check | FormatMode::Diff => {
-            if errors.is_empty() {
-                if results.any_formatted() {
-                    Ok(ExitStatus::Failure)
-                } else {
-                    Ok(ExitStatus::Success)
-                }
-            } else {
-                Ok(ExitStatus::Error)
-            }
-        }
-    }
+    let status = match mode {
+        _ if !errors.is_empty() => ExitStatus::Error,
+        FormatMode::Write if !cli.exit_non_zero_on_format => ExitStatus::Success,
+        _ if results.any_formatted() => ExitStatus::Failure,
+        _ => ExitStatus::Success,
+    };
+    Ok(Formatted {
+        status,
+        attempted,
+        failed: errors.len() - ignored,
+        too_deep,
+        summary,
+        repeatable: sees_every_config
+            && errors
+                .iter()
+                .all(|error| matches!(error, FormatCommandError::Parse { .. })),
+    })
 }
 
 /// Format the file at the given [`Path`].
@@ -260,23 +269,24 @@ pub(crate) fn format_path(
     mode: FormatMode,
     range: Option<FormatRange>,
     cache: Option<&Cache>,
+    limit: &DepthLimit,
 ) -> Result<FormatResult, FormatCommandError> {
     let script_mode = ScriptCacheMode::new(project.settings.preview, source_type, overrides);
-    let key_before_reading = cache.and_then(|_| FileCacheKey::from_path(path, script_mode).ok());
-    if let Some((cache, cache_key)) = cache.zip(key_before_reading.as_ref()) {
+    let caching = cache.and_then(|cache| {
         let relative_path = cache
             .relative_path(path)
             .expect("wrong package cache for file");
-
-        if cache.is_formatted(relative_path, cache_key) {
-            return Ok(FormatResult::Unchanged);
-        }
+        let cache_key =
+            FileCacheKey::from_path(path, script_mode, &project.settings, cache).ok()?;
+        Some((cache, relative_path, cache_key))
+    });
+    if let Some((cache, relative_path, cache_key)) = &caching
+        && cache.is_formatted(relative_path, cache_key)
+    {
+        return Ok(FormatResult::Unchanged);
     }
 
-    let notebook = matches!(source_type, SourceType::Python(PySourceType::Ipynb))
-        .then(|| std::fs::read(path).ok())
-        .flatten()
-        .filter(|_| mode.is_write());
+    let notebook = crate::unchanged::notebook(path, source_type);
     // Extract the sources from the file.
     let unformatted = match SourceKind::from_path(path, source_type) {
         Ok(Some(source_kind)) => source_kind,
@@ -286,6 +296,10 @@ pub(crate) fn format_path(
             return Err(FormatCommandError::Read(Some(path.to_path_buf()), err));
         }
     };
+
+    if limit.refuses(path, unformatted.source_code()) {
+        return Ok(FormatResult::Skipped);
+    }
 
     let script = script(
         project,
@@ -297,6 +311,11 @@ pub(crate) fn format_path(
     )
     .map_err(|error| FormatCommandError::Configuration(path.to_owned(), error))?;
     if let Some(script) = &script {
+        if script.has_ruff_table()
+            && let Some(cache) = cache
+        {
+            cache.surroundings(&project.settings).lose_sight();
+        }
         warn_incompatible_formatter_settings(std::iter::once(script.settings(&project.settings)));
     }
     let settings = match &script {
@@ -305,7 +324,7 @@ pub(crate) fn format_path(
     };
 
     // Don't write back to the cache if formatting a range.
-    let cache = cache.filter(|_| range.is_none());
+    let caching = caching.filter(|_| range.is_none());
 
     // Format the source.
     let format_result = match format_source(&unformatted, Some(path), settings, range)? {
@@ -315,25 +334,20 @@ pub(crate) fn format_path(
                 formatted
                     .write(&mut text)
                     .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err))?;
-                match &notebook {
-                    Some(read) => rasp_write::replace_unchanged(path, read, &text),
-                    None => rasp_write::replace_unchanged(path, unformatted.source_code(), &text),
+                let read = crate::unchanged::text(&unformatted, notebook.as_deref());
+                if unformatted.as_ipy_notebook().is_some() {
+                    text = crate::notebook::in_order(read, text);
                 }
-                .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err.into()))?;
-
-                // Formatting can change script metadata or turn `#/// script` into a valid
-                // opening marker. The rewritten file may now use different settings.
-                let cache = cache.filter(|_| {
-                    matches!(script_mode, ScriptCacheMode::MetadataDisabled)
-                        || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none())
-                });
-                if let Some(cache) = cache {
-                    if let Some(cache_key) = FileCacheKey::of_text(path, &text, script_mode) {
-                        let relative_path = cache
-                            .relative_path(path)
-                            .expect("wrong package cache for file");
-                        cache.set_formatted(relative_path.to_path_buf(), &cache_key);
-                    }
+                rasp_write::update(path, read, &text).map_err(|err| {
+                    FormatCommandError::Write(Some(path.to_path_buf()), err.into())
+                })?;
+                let reads_the_same = matches!(script_mode, ScriptCacheMode::MetadataDisabled)
+                    || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none());
+                if let Some((cache, relative_path, _)) = caching.filter(|_| reads_the_same)
+                    && let Ok(key) =
+                        FileCacheKey::from_path(path, script_mode, &project.settings, cache)
+                {
+                    cache.set_written(relative_path.to_path_buf(), &key, &text);
                 }
 
                 FormatResult::Formatted
@@ -344,14 +358,10 @@ pub(crate) fn format_path(
             },
         },
         FormattedSource::Unchanged => {
-            let cache = cache.filter(|_| script_mode.allows(script.as_ref()));
-            if let Some(cache) = cache {
-                if let Some(cache_key) = key_before_reading {
-                    let relative_path = cache
-                        .relative_path(path)
-                        .expect("wrong package cache for file");
-                    cache.set_formatted(relative_path.to_path_buf(), &cache_key);
-                }
+            if let Some((cache, relative_path, cache_key)) =
+                caching.filter(|_| script_mode.allows(script.as_ref()))
+            {
+                cache.set_formatted(relative_path.to_path_buf(), &cache_key);
             }
 
             FormatResult::Unchanged
@@ -376,6 +386,26 @@ impl From<FormattedSource> for FormatResult {
             FormattedSource::Unchanged => FormatResult::Unchanged,
         }
     }
+}
+
+fn broken_star(
+    unformatted: &str,
+    formatted: &str,
+    source_type: PySourceType,
+) -> Option<ParseError> {
+    if !unformatted.contains('*') {
+        return None;
+    }
+    let ParseError { error, location } = parse(formatted, ParseOptions::from(source_type)).err()?;
+    let before = formatted.get(..usize::from(location.start()))?;
+    let start = unformatted
+        .match_indices('*')
+        .nth(before.matches('*').count())
+        .map_or(0, |(at, _)| at);
+    Some(ParseError {
+        error,
+        location: TextRange::empty(TextSize::try_from(start).unwrap_or_default()),
+    })
 }
 
 /// Format a [`SourceKind`], returning the transformed [`SourceKind`], or `None` if the source was
@@ -422,6 +452,8 @@ pub(crate) fn format_source(
 
             if formatted.len() == unformatted.len() && formatted == *unformatted {
                 Ok(FormattedSource::Unchanged)
+            } else if let Some(err) = broken_star(unformatted, &formatted, py_source_type) {
+                Err(FormatCommandError::parse(err, path, source_kind))
             } else {
                 Ok(FormattedSource::Formatted(SourceKind::Python {
                     code: formatted,
@@ -645,7 +677,7 @@ impl<'a> FormatResults<'a> {
     }
 
     /// Write a summary of the formatting results to the given writer.
-    fn write_summary(&self, f: &mut impl Write) -> io::Result<()> {
+    fn write_summary(&self, f: &mut (impl Write + ?Sized)) -> io::Result<()> {
         // Compute the number of changed and unchanged files.
         let mut changed = 0u32;
         let mut unchanged = 0u32;

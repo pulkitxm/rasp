@@ -52,8 +52,9 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     dir
 }
 
-fn assert_clean(dir: &Path, file: &str, origin: &str) {
-    let out = rasp(dir, &["schema", "validate", file, "--format", "json"]);
+fn assert_clean(dir: &Path, file: &str, origin: &str, more: &[&str]) {
+    let args = [&["schema", "validate", file, "--format", "json"], more].concat();
+    let out = rasp(dir, &args);
     assert_eq!(
         out.status.code(),
         Some(0),
@@ -339,7 +340,7 @@ const EXAMPLES_PER_PAGE: &[(&str, usize)] = &[
     ("site/src/pages/docs/env.astro", 3),
     ("site/src/pages/docs/hooks.astro", 6),
     ("site/src/pages/docs/index.astro", 1),
-    ("site/src/pages/docs/languages.astro", 9),
+    ("site/src/pages/docs/languages.astro", 10),
     ("site/src/pages/docs/maintaining-config.astro", 10),
     ("site/src/pages/docs/monorepos.astro", 3),
     ("site/src/pages/docs/rules/[id].astro", 2),
@@ -403,7 +404,7 @@ fn page_lists_are_checked_against_their_schema() {
 #[test]
 fn repository_configs_validate_cleanly() {
     for file in ["rasp.toml", "tests/fixtures/action/rasp.toml"] {
-        assert_clean(&repo(), file, file);
+        assert_clean(&repo(), file, file, &[]);
     }
 }
 
@@ -417,10 +418,23 @@ fn every_documented_rasp_toml_example_validates() {
     let expected: std::collections::BTreeMap<&str, usize> =
         EXAMPLES_PER_PAGE.iter().copied().collect();
     assert_eq!(counts, expected, "rasp.toml examples per page");
+    let schema = repo().join("schema/rasp.schema.json");
+    let schema = ["--offline", "--schema", schema.to_str().unwrap()];
     for (_, origin, example) in &examples {
         let dir = project(&[("rasp.toml", example)]);
-        assert_clean(dir.path(), "rasp.toml", origin);
+        assert_clean(dir.path(), "rasp.toml", origin, &schema);
     }
+}
+
+#[test]
+fn a_given_schema_needs_no_catalog() {
+    let dir = project(&[
+        ("rasp.toml", "[schema]\ncatalog = true\n"),
+        ("schema.json", "{ \"type\": \"array\" }\n"),
+        ("list.json", "[]\n"),
+    ]);
+    let schema = ["--offline", "--schema", "schema.json"];
+    assert_clean(dir.path(), "list.json", "list.json", &schema);
 }
 
 #[test]
@@ -542,7 +556,7 @@ fn accepted_spellings_validate_like_the_config_parser() {
         "{}",
         text(&accepted.stderr)
     );
-    assert_clean(dir.path(), "rasp.toml", "accepted spellings");
+    assert_clean(dir.path(), "rasp.toml", "accepted spellings", &[]);
 }
 
 #[test]
@@ -553,7 +567,7 @@ fn child_configs_may_leave_out_keys_they_inherit() {
     let dir = project(&[("rasp.toml", root), ("pkg/rasp.toml", child)]);
     let loaded = rasp(&dir.path().join("pkg"), &["tasks"]);
     assert_eq!(loaded.status.code(), Some(0), "{}", text(&loaded.stderr));
-    assert_clean(dir.path(), "pkg/rasp.toml", "child config");
+    assert_clean(dir.path(), "pkg/rasp.toml", "child config", &[]);
 
     let alone = project(&[("rasp.toml", child)]);
     let rejected = rasp(alone.path(), &["tasks"]);
@@ -713,8 +727,8 @@ fn a_root_schema_key_does_not_trip_closed_schemas() {
             "{\"$schema\":\"./app.schema.json\",\"port\":2,\"nested\":{\"$schema\":\"x\"}}\n",
         ),
     ]);
-    assert_clean(dir.path(), "a.json", "json");
-    assert_clean(dir.path(), "b.jsonc", "jsonc");
+    assert_clean(dir.path(), "a.json", "json", &[]);
+    assert_clean(dir.path(), "b.jsonc", "jsonc", &[]);
     let out = rasp(
         dir.path(),
         &["schema", "validate", "c.json", "--format", "json"],

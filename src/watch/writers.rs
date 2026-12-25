@@ -97,11 +97,12 @@ pub(super) fn being_written(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
     open
 }
 
-pub(super) fn is_being_written(file: &Path) -> bool {
+pub(super) fn is_being_written(at: &Path, target: &Path) -> bool {
     if TELLS_THE_END {
-        OpenFiles::from_now_on().can_be_written(file)
+        let whole = at.canonicalize();
+        OpenFiles::from_now_on().can_be_written(whole.as_deref().unwrap_or(at))
     } else {
-        changed_within(file, QUIET)
+        at == target && changed_within(at, QUIET)
     }
 }
 
@@ -173,10 +174,10 @@ mod tests {
         std::fs::remove_file(&moved).unwrap();
         assert!(is_open(&link));
         std::fs::hard_link(&link, &moved).unwrap();
-        assert!(is_being_written(&link));
+        assert!(is_being_written(&link, &link));
         drop(writer.stdin.take());
         assert!(writer.wait().unwrap().success());
-        assert!(!is_being_written(&link));
+        assert!(!is_being_written(&link, &link));
         assert!(!is_open(&moved) && !is_open(&link));
     }
 }

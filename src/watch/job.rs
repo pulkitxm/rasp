@@ -12,7 +12,7 @@ use super::own::{Own, Text, Texts, until_settled};
 use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
 use super::tree::{self, Delta, Tree};
-use super::{Message, WatchArgs, depends, is_inside};
+use super::{Message, WatchArgs, depends, homes, is_inside};
 use crate::config::Config;
 use crate::engine;
 use crate::style::plural;
@@ -377,7 +377,7 @@ impl Work {
         if !self.fixing.is_empty() {
             drop(send.send(Message::Fixed));
         }
-        let files = match engine::collect_files(&self.root, &self.starts, &self.config) {
+        let files = match homes::files(&self.root, &self.starts, &self.config) {
             Ok(files) => files,
             Err(error) => {
                 return Some(Outcome {

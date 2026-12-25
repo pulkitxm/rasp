@@ -139,7 +139,7 @@ fn governs(path: &Path) -> Option<Governs> {
             return other(Linter::ClangTidy);
         }
         "pom.xml" | "build.gradle" | "build.gradle.kts" => return other(Linter::Java),
-        ".tflint.hcl" | ".terraform.lock.hcl" => return other(Linter::Tflint),
+        ".tflint.hcl" | ".tflint.json" | ".terraform.lock.hcl" => return other(Linter::Tflint),
         "lychee.toml" | ".lycheeignore" => return other(Linter::Lychee),
         #[cfg(feature = "sql")]
         ".sqruff" | ".sqlfluff" | ".sqlfluffignore" | ".sqruffignore" => {

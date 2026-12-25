@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
@@ -12,11 +12,14 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use twox_hash::{XxHash3_64, XxHash3_128};
 
+pub(crate) mod removal;
 mod stamp;
 mod table;
 
-pub(crate) use stamp::{FileState, states};
-use stamp::{Stamp, nanos};
+use stamp::nanos;
+pub(crate) use stamp::{
+    FileState, Seen, Stamp, keeps_folder_times, look_into, names, states, unchanged,
+};
 use table::{Entry, Fresh, OnDisk, Peek, Table};
 
 const STORE_FILE: &str = "results.bin";
@@ -31,7 +34,7 @@ const PERSIST_ATTEMPTS: usize = 5;
 const PERSIST_PAUSE: Duration = Duration::from_millis(5);
 const DEFAULT_MAX_BYTES: u64 = 1 << 30;
 const CAP_EVERY: Duration = Duration::from_hours(1);
-const KEEP_UNFINISHED: Duration = Duration::from_hours(1);
+pub(crate) const KEEP_UNFINISHED: Duration = Duration::from_hours(1);
 const CAP_FILE: &str = ".capped";
 const USED_FILE: &str = "used";
 const USE_STAMP_EVERY: Duration = Duration::from_secs(60);
@@ -56,7 +59,7 @@ fn modified(path: &Path) -> Option<SystemTime> {
         .ok()
 }
 
-fn older_than(path: &Path, age: Duration) -> bool {
+pub(crate) fn older_than(path: &Path, age: Duration) -> bool {
     modified(path)
         .and_then(|time| time.elapsed().ok())
         .is_none_or(|elapsed| elapsed >= age)
@@ -82,6 +85,9 @@ pub(crate) fn enforce_cap(base: &Path, keep: &Path) {
     }
     if std::fs::write(&checked, b"").is_err() {
         return;
+    }
+    if let Some(cache) = base.parent() {
+        drop(removal::finish(cache, removal::ONCE));
     }
     let Some(max) = max_bytes().unwrap_or(Some(DEFAULT_MAX_BYTES)) else {
         return;
@@ -123,7 +129,7 @@ fn trim(base: &Path, keep: &Path, max: u64) -> u64 {
         if total <= goal {
             break;
         }
-        if repo != keep && std::fs::remove_dir_all(&repo).is_ok() {
+        if repo != keep && removal::folder(&repo, removal::ONCE).is_ok() {
             total = total.saturating_sub(size);
         }
     }
@@ -150,13 +156,14 @@ pub(crate) fn dir_inside(root: &Path) -> Option<String> {
 
 pub(crate) fn base_dir(root: &Path) -> Option<PathBuf> {
     if let Some(dir) = configured_dir(root) {
-        return Some(dir.join("results"));
+        return Some(dir.join(RESULTS));
     }
     etcetera::choose_base_strategy()
         .ok()
-        .map(|base| base.cache_dir().join("rasp").join("results"))
+        .map(|base| base.cache_dir().join("rasp").join(RESULTS))
 }
 
+pub(crate) const RESULTS: &str = "results";
 pub(crate) const CARGO_TARGET: &str = "cargo-target";
 pub(crate) const RUFF_CACHE: &str = "ruff";
 
@@ -183,6 +190,10 @@ pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
         "{:016x}",
         XxHash3_64::oneshot(workspace.as_os_str().as_encoded_bytes())
     )))
+}
+
+pub(crate) fn ruff_folder(root: &Path) -> Option<PathBuf> {
+    Some(ruff_base(root)?.join(repo_key(root)))
 }
 
 pub(crate) fn ruff_cache(root: &Path) -> Option<PathBuf> {
@@ -252,6 +263,40 @@ fn build_id() -> u128 {
     *ID
 }
 
+pub(crate) struct Hasher(XxHash3_128);
+
+impl Hasher {
+    pub(crate) fn of_this_build() -> Self {
+        let mut hasher = XxHash3_128::new();
+        hasher.write(&build_id().to_le_bytes());
+        Self(hasher)
+    }
+
+    pub(crate) fn part(&mut self, bytes: &[u8]) {
+        self.0.write(&(bytes.len() as u64).to_le_bytes());
+        self.0.write(bytes);
+    }
+
+    pub(crate) fn finish(&self) -> u128 {
+        self.0.finish_128()
+    }
+}
+
+const CHECKSUM: usize = 16;
+
+pub(crate) fn read_checked(file: &Path) -> Option<Vec<u8>> {
+    let mut bytes = std::fs::read(file).ok()?;
+    let (whole, sum) = bytes.split_last_chunk::<CHECKSUM>()?;
+    let length = (content(whole).to_le_bytes() == *sum).then_some(whole.len())?;
+    bytes.truncate(length);
+    Some(bytes)
+}
+
+pub(crate) fn write_checked(dir: &Path, file: &Path, mut bytes: Vec<u8>) -> Result<bool> {
+    bytes.extend(content(&bytes).to_le_bytes());
+    write_atomic(dir, file, &bytes)
+}
+
 pub(crate) fn fingerprint(path: &Path) -> Option<u64> {
     let stamp = FileState::of(path, &std::fs::metadata(path).ok()?).stamp;
     if !stamp.known() {
@@ -301,10 +346,10 @@ struct Stored {
     whole: OnceLock<Table>,
     peeks: AtomicUsize,
     recent: Table,
-    seen: [Seen; 2],
+    seen: [LastSeen; 2],
 }
 
-type Seen = Option<(u64, SystemTime)>;
+type LastSeen = Option<(u64, SystemTime)>;
 
 #[expect(
     clippy::verbose_file_reads,
@@ -319,7 +364,7 @@ fn read(path: &Path) -> std::io::Result<(Stamp, Vec<u8>)> {
     Ok((state.stamp, bytes))
 }
 
-fn seen(dir: &Path) -> [Seen; 2] {
+fn seen(dir: &Path) -> [LastSeen; 2] {
     [STORE_FILE, RECENT_FILE].map(|name| {
         let meta = std::fs::metadata(dir.join(name)).ok()?;
         Some((meta.len(), meta.modified().ok()?))
@@ -396,14 +441,19 @@ impl Stored {
 type FreshShard = Mutex<HashMap<String, Fresh>>;
 
 #[derive(Debug)]
-pub(crate) struct ResultCache {
-    dir: Option<PathBuf>,
-    root: PathBuf,
-    namespace: u128,
+struct Shared {
     stored: OnceLock<Stored>,
     fresh: Box<[FreshShard]>,
     any_fresh: AtomicBool,
     dirty: AtomicBool,
+}
+
+#[derive(Debug)]
+pub(crate) struct ResultCache {
+    dir: Option<PathBuf>,
+    root: PathBuf,
+    namespace: u128,
+    shared: Arc<Shared>,
 }
 
 pub(crate) enum Lookup<T> {
@@ -456,15 +506,26 @@ impl ResultCache {
             dir,
             root,
             namespace,
-            stored: OnceLock::new(),
-            fresh: (0..FRESH_SHARDS).map(|_| Mutex::default()).collect(),
-            any_fresh: AtomicBool::new(false),
-            dirty: AtomicBool::new(false),
+            shared: Arc::new(Shared {
+                stored: OnceLock::new(),
+                fresh: (0..FRESH_SHARDS).map(|_| Mutex::default()).collect(),
+                any_fresh: AtomicBool::new(false),
+                dirty: AtomicBool::new(false),
+            }),
         }
     }
 
     pub(crate) fn off() -> Self {
         Self::new(None, PathBuf::new(), 0)
+    }
+
+    pub(crate) fn fork(&self, namespace: u128) -> Self {
+        Self {
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            namespace,
+            shared: Arc::clone(&self.shared),
+        }
     }
 
     pub(crate) fn open(root: &Path, tool: &str, namespace: u128) -> Self {
@@ -487,7 +548,8 @@ impl ResultCache {
     }
 
     fn stored(&self) -> &Stored {
-        self.stored
+        self.shared
+            .stored
             .get_or_init(|| self.dir.as_deref().map_or_default(Stored::open))
     }
 
@@ -496,7 +558,8 @@ impl ResultCache {
     }
 
     fn fresh_shard(&self, hash: u64) -> Option<MutexGuard<'_, HashMap<String, Fresh>>> {
-        self.fresh
+        self.shared
+            .fresh
             .get(shard_of(hash))
             .map(|shard| shard.lock().unwrap_or_else(PoisonError::into_inner))
     }
@@ -504,8 +567,8 @@ impl ResultCache {
     fn remember(&self, hash: u64, rel: String, entry: Fresh) {
         if let Some(mut shard) = self.fresh_shard(hash) {
             drop(shard.insert(rel, entry));
-            self.any_fresh.store(true, Ordering::Release);
-            self.dirty.store(true, Ordering::Release);
+            self.shared.any_fresh.store(true, Ordering::Release);
+            self.shared.dirty.store(true, Ordering::Release);
         }
     }
 
@@ -515,7 +578,7 @@ impl ResultCache {
         rel: &str,
         read: impl FnOnce(Entry<'_>) -> Option<R>,
     ) -> Option<R> {
-        if self.any_fresh.load(Ordering::Acquire) {
+        if self.shared.any_fresh.load(Ordering::Acquire) {
             let shard = self.fresh_shard(hash)?;
             if let Some(entry) = shard.get(rel) {
                 return read(entry.entry());
@@ -737,9 +800,9 @@ impl ResultCache {
         let Some(dir) = &self.dir else {
             return Ok(());
         };
-        let wrote = self.dirty.swap(false, Ordering::AcqRel);
+        let wrote = self.shared.dirty.swap(false, Ordering::AcqRel);
         if wrote && let Err(error) = self.write(dir) {
-            self.dirty.store(true, Ordering::Release);
+            self.shared.dirty.store(true, Ordering::Release);
             return Err(error);
         }
         if let Some(repo) = dir.parent() {
@@ -754,6 +817,7 @@ impl ResultCache {
     fn write(&self, dir: &Path) -> Result<()> {
         self.prepare(dir)?;
         let shards: Vec<MutexGuard<'_, HashMap<String, Fresh>>> = self
+            .shared
             .fresh
             .iter()
             .map(|shard| shard.lock().unwrap_or_else(PoisonError::into_inner))
@@ -817,7 +881,8 @@ impl ResultCache {
             .chain(stored.recent.iter())
             .map(|(_, rel, _)| rel.to_owned())
             .chain(
-                self.fresh
+                self.shared
+                    .fresh
                     .iter()
                     .flat_map(|shard| shard.lock().unwrap().keys().cloned().collect::<Vec<_>>()),
             )
@@ -848,8 +913,35 @@ fn remove_other_stores(dir: &Path) {
 }
 
 fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
-    let mut temp = tempfile::NamedTempFile::new_in(dir)
-        .with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
+    write_staged(tempfile::NamedTempFile::new_in(dir), dir, file, bytes)
+}
+
+pub(crate) fn readable_by_all(mode: u32) -> tempfile::Builder<'static, 'static> {
+    let options = tempfile::Builder::new();
+    #[cfg(unix)]
+    let options = {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut options = options;
+        _ = options.permissions(std::fs::Permissions::from_mode(mode));
+        options
+    };
+    #[cfg(not(unix))]
+    let _ = mode;
+    options
+}
+
+pub(crate) fn write_shared(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
+    write_staged(readable_by_all(0o666).tempfile_in(dir), dir, file, bytes)
+}
+
+fn write_staged(
+    temp: std::io::Result<tempfile::NamedTempFile>,
+    dir: &Path,
+    file: &Path,
+    bytes: &[u8],
+) -> Result<bool> {
+    let mut temp =
+        temp.with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
     temp.write_all(bytes)?;
     for _ in 1..PERSIST_ATTEMPTS {
         match temp.persist(file) {
@@ -874,13 +966,27 @@ fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
     }
 }
 
+pub(crate) fn read_shared(file: &Path) -> std::io::Result<String> {
+    for _ in 1..PERSIST_ATTEMPTS {
+        match std::fs::read_to_string(file) {
+            Err(error) if cfg!(windows) && lost_race(&error, file) => {
+                std::thread::sleep(PERSIST_PAUSE);
+            }
+            read => return read,
+        }
+    }
+    std::fs::read_to_string(file)
+}
+
 fn lost_race(error: &std::io::Error, file: &Path) -> bool {
     error.kind() == std::io::ErrorKind::PermissionDenied && !file.is_dir()
 }
 
 impl Drop for ResultCache {
     fn drop(&mut self) {
-        drop(self.save());
+        if Arc::strong_count(&self.shared) == 1 {
+            drop(self.save());
+        }
     }
 }
 
@@ -903,7 +1009,7 @@ fn repo_dirs(base: &Path) -> Vec<PathBuf> {
         |dir| {
             dir.filter_map(Result::ok)
                 .map(|entry| entry.path())
-                .filter(|path| path.is_dir())
+                .filter(|path| path.is_dir() && !removal::is_aside(path))
                 .collect()
         },
     )
@@ -1024,13 +1130,13 @@ fn clean_named(
     if !all {
         for repo in repo_dirs(&named) {
             if repo != target && repo.file_name().is_some_and(|name| stale.contains(name)) {
-                std::fs::remove_dir_all(&repo)
+                removal::folder(&repo, removal::PATIENTLY)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
     let removed = if target.exists() {
-        std::fs::remove_dir_all(&target)
+        removal::folder(&target, removal::PATIENTLY)
             .with_context(|| format!("cannot remove {}", target.display()))?;
         Some(target)
     } else {
@@ -1038,6 +1144,17 @@ fn clean_named(
     };
     drop(std::fs::remove_dir(&named));
     Ok(removed)
+}
+
+pub(crate) fn finish_removals(root: &Path, tasks: &Path) -> Result<()> {
+    let results = base_dir(root);
+    let caches = [Some(tasks), results.as_deref().and_then(Path::parent)];
+    let mut finished = Ok(());
+    for cache in caches.into_iter().flatten() {
+        let removed = removal::finish(cache, removal::PATIENTLY);
+        finished = finished.and(removed);
+    }
+    finished
 }
 
 pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
@@ -1059,13 +1176,13 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     if !all {
         for repo in repo_dirs(&base) {
             if repo != target && is_stale(&repo) {
-                std::fs::remove_dir_all(&repo)
+                removal::folder(&repo, removal::PATIENTLY)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
     if target.exists() {
-        std::fs::remove_dir_all(&target)
+        removal::folder(&target, removal::PATIENTLY)
             .with_context(|| format!("cannot remove {}", target.display()))?;
         cleaned.removed = Some(target);
     }

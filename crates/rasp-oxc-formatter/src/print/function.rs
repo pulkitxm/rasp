@@ -1,21 +1,22 @@
 use std::ops::Deref;
 
-use oxc_ast::{CommentKind, ast::*};
+use oxc_ast::ast::*;
 
 use super::{
     FormatWrite,
     arrow_function_expression::{BlockBodyComments, FunctionCacheMode, block_body_comments},
     block_statement::is_empty_block,
+    parameters::write_function_parameters,
 };
 use crate::{
     ast_nodes::{AstNode, AstNodes},
     format_args,
     formatter::{
         prelude::*,
-        trivia::{FormatCommentBeforeContent, FormatLeadingComments},
+        trivia::{FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments},
     },
     print::semicolon::OptionalSemicolon,
-    utils::statement_body::write_head_body_separator_moving_into_body,
+    utils::format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
     write,
 };
 
@@ -65,17 +66,24 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
         });
         FormatContentWithCacheMode::new(self.span, head, self.cache_mode).fmt(f);
 
+        let params = self.params();
+        let parameters = format_with(|f| write_function_parameters(&params, f));
         let format_parameters =
-            FormatContentWithCacheMode::new(self.params.span, self.params(), self.cache_mode)
-                .memoized();
+            FormatContentWithCacheMode::new(params.span, parameters, self.cache_mode).memoized();
 
+        let has_body = self.body.is_some();
         let format_return_type = self
             .return_type()
             .map(|return_type| {
                 let content = format_with(move |f| {
                     let needs_space =
                         f.context().comments().has_comment_before(return_type.span.start);
-                    write!(f, [maybe_space(needs_space), return_type]);
+                    write!(f, [maybe_space(needs_space)]);
+                    if has_body {
+                        write!(f, [FormatNodeWithoutTrailingComments(&return_type)]);
+                    } else {
+                        write!(f, [return_type]);
+                    }
                 });
                 FormatContentWithCacheMode::new(return_type.span, content, self.cache_mode)
             })
@@ -108,7 +116,11 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
         );
 
         if let Some(body) = self.body() {
-            write!(f, [space(), FormatContentWithCacheMode::new(body.span, body, self.cache_mode)]);
+            let content = format_with(|f| write_function_body(&body, f));
+            write!(
+                f,
+                [space(), FormatContentWithCacheMode::new(body.span, content, self.cache_mode)]
+            );
         }
 
         if self.is_ts_declare_function() {
@@ -120,6 +132,28 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatFunction<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         self.format(f);
+    }
+}
+
+/// Whether the ignore comment in front of a body moves into it, as the comments from the first line comment on do.
+pub fn ignores_first_statement(comments: &[Comment], f: &JsFormatter<'_, '_>) -> bool {
+    let is_ignore = |comment: &Comment| f.comments().is_suppression_comment(comment);
+    comments.iter().any(Comment::is_line) && comments.iter().any(is_ignore)
+}
+
+/// Writes the body of a function or a method.
+/// A line comment in front of the `{` moves into the body, so an ignore comment there is for the first statement.
+pub fn write_function_body<'a>(
+    body: &AstNode<'_, 'a, FunctionBody<'a>>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let comments = f.comments();
+    let moves_inside = ignores_first_statement(comments.comments_before(body.span.start), f)
+        && !comments.has_trailing_suppression_comment(body.span.end);
+    if moves_inside {
+        body.write(f);
+    } else {
+        body.fmt(f);
     }
 }
 
@@ -139,11 +173,35 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
                 BlockBodyComments::InsideBody => {}
             }
         } else {
-            write_head_body_separator_moving_into_body(
-                self.span.start,
-                |comment| comment.kind == CommentKind::Line,
-                f,
-            );
+            // The block comments of a function stay on the line of its `)`, a line comment moves into the body
+            let comments = f.context().comments().comments_before(self.span.start);
+            // as one on its own line in front of the `()` of an object method does
+            let method_params_start = match self.parent() {
+                AstNodes::Function(function)
+                    if matches!(function.parent(), AstNodes::ObjectMethodProperty(_)) =>
+                {
+                    function.params.span.start
+                }
+                _ => 0,
+            };
+            let head_len = comments
+                .iter()
+                .take_while(|comment| {
+                    comment.is_block()
+                        && !(comment.preceded_by_newline()
+                            && comment.span.end <= method_params_start)
+                })
+                .count();
+            let has_return_type = matches!(self.parent(), AstNodes::Function(function)
+                if function.return_type.is_some());
+            // `(): T /* c */` + `{`: the comment trails the return type
+            let trailing_len = comments[..head_len]
+                .iter()
+                .take_while(|comment| has_return_type && !comment.preceded_by_newline())
+                .count();
+            let (trailing, leading) = comments[..head_len].split_at(trailing_len);
+            write!(f, [FormatTrailingComments::Comments(trailing), space()]);
+            write!(f, FormatLeadingComments::Comments(leading));
         }
         let inner = f.context().comments().comments_before(self.span.start);
 
@@ -166,7 +224,18 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
             });
             write!(f, ["{", block_indent(&comments), "}"]);
         } else {
-            let comments = FormatLeadingComments::Comments(inner);
+            let has_ignored_statement =
+                inner.iter().any(|comment| f.comments().is_suppression_comment(comment));
+            let comments = format_with(|f| {
+                // The ignored statement prints the comments itself
+                if has_ignored_statement {
+                    return;
+                }
+                write!(f, FormatLeadingComments::Comments(inner));
+                if inner.last().is_some_and(|last| last.is_block() && !last.followed_by_newline()) {
+                    write!(f, hard_line_break());
+                }
+            });
             write!(f, ["{", block_indent(&format_args!(comments, directives, statements)), "}"]);
         }
     }

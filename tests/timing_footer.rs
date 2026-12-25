@@ -5,7 +5,6 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::LazyLock;
 use std::sync::mpsc;
-use std::time::Duration;
 
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use regex::Regex;
@@ -106,6 +105,8 @@ fn plain(text: &str) -> String {
     ANSI.replace_all(text, "").replace('\r', "")
 }
 
+const END: &str = "--rasp-ended--";
+
 fn in_terminal(dir: &Path, args: &[&str]) -> String {
     let pty = native_pty_system()
         .openpty(PtySize {
@@ -115,7 +116,13 @@ fn in_terminal(dir: &Path, args: &[&str]) -> String {
             pixel_height: 0,
         })
         .unwrap();
-    let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_rasp"));
+    let mut command = CommandBuilder::new("/bin/sh");
+    command.args([
+        "-c",
+        "\"$@\"; printf %s%s --rasp -ended--; read -r _",
+        "sh",
+        env!("CARGO_BIN_EXE_rasp"),
+    ]);
     command.args(args);
     command.cwd(dir);
     command.env("NO_COLOR", "1");
@@ -143,12 +150,20 @@ fn in_terminal(dir: &Path, args: &[&str]) -> String {
             }
         }
     }));
-    drop(child.wait().unwrap());
     let mut output = Vec::new();
-    while let Ok(chunk) = receive.recv_timeout(Duration::from_millis(500)) {
-        output.extend(chunk);
-    }
-    plain(&String::from_utf8_lossy(&output))
+    let end = loop {
+        output.extend(
+            receive
+                .recv()
+                .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output))),
+        );
+        if let Some(end) = memchr::memmem::find(&output, END.as_bytes()) {
+            break end;
+        }
+    };
+    child.kill().unwrap();
+    drop(child.wait().unwrap());
+    plain(&String::from_utf8_lossy(&output[..end]))
 }
 
 fn last_line(output: &str) -> &str {
