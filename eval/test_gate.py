@@ -1,6 +1,11 @@
 import collections
 import json
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
+from pathlib import Path
 
 import gate
 import sweep
@@ -11,6 +16,53 @@ PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
 
 def result(name, *failures):
     return {"name": name, "failures": list(failures)}
+
+
+HANGS = f"""#!{sys.executable}
+import subprocess
+subprocess.run(["sh", "-c", "sleep 3; touch alive"], start_new_session=True)
+"""
+
+
+class CollectTest(unittest.TestCase):
+    def test_a_rasp_past_the_time_limit_leaves_no_tool_running(self):
+        saved = sweep.TIMEOUT_S, sweep.GRACE_S
+        sweep.TIMEOUT_S, sweep.GRACE_S = 1, 0.5
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                rasp = Path(root, "rasp")
+                rasp.write_text(HANGS)
+                rasp.chmod(0o755)
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    gate.collect(root, str(rasp))
+                time.sleep(3)
+                self.assertFalse(Path(root, "alive").exists())
+        finally:
+            sweep.TIMEOUT_S, sweep.GRACE_S = saved
+
+    def test_a_rasp_past_the_memory_limit_is_not_compared(self):
+        saved = sweep.MEMORY_LIMIT_MB, sweep.GRACE_S
+        sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = 1, 0.5
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                rasp = Path(root, "rasp")
+                rasp.write_text(HANGS)
+                rasp.chmod(0o755)
+                with self.assertRaisesRegex(ValueError, "was stopped at"):
+                    gate.collect(root, str(rasp))
+        finally:
+            sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = saved
+
+
+class DetailTest(unittest.TestCase):
+    def test_high_memory_names_the_heaviest_process(self):
+        heaviest = {"mb": 3000.5, "command": "clang-format a.h"}
+        lint = {"heaviest": heaviest, "stderr_tail": "warning: other"}
+        failure = {"class": "high memory", "command": "lint"}
+        self.assertEqual(
+            gate.detail({"stability": {"commands": {"lint": lint}}}, failure),
+            "3000.5 MB in clang-format a.h",
+        )
 
 
 class LostFindingsTest(unittest.TestCase):
@@ -80,7 +132,7 @@ class JudgeTest(unittest.TestCase):
     def test_a_tool_failure_names_its_tools(self):
         failure = {"class": "tool failure", "command": "lint"}
         failed = [{"tool": "pmd", "message": "stopped"}] * 30 + [{"tool": "buf"}]
-        report = {"stdout": json.dumps({"failed": failed})}
+        report = {"stdout": json.dumps({"failed": failed}).encode()}
         record = {"tool_failures": sweep.tool_failures(report)}
         found = {"stability": {"commands": {"lint": record}}}
         named = {
@@ -115,6 +167,21 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(gate.judge([result("c/c")], known, ["c/c"])["gone"], [])
         verdict = gate.judge([result("a/a")], known, ["a/a"])
         self.assertIn("- a/a, b/b: lost finding in `lint`", gate.markdown(verdict))
+
+    def test_a_known_failure_with_a_count_covers_no_more_findings_than_that(self):
+        entry = {
+            "repo": "a/a",
+            "class": "lost finding",
+            "command": "lint",
+            "rule": "F401",
+            "count": 2,
+            "issue": 7,
+        }
+        for count, new in ((1, 0), (2, 0), (3, 1)):
+            verdict = gate.judge(
+                [result("a/a", {**LOST, "count": count})], [entry], ["a/a"]
+            )
+            self.assertEqual(len(verdict["new"]), new, count)
 
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
@@ -237,6 +304,19 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class CompareTest(unittest.TestCase):
+    def test_a_lost_finding_says_how_many_were_lost(self):
+        from unittest import mock
+
+        found = collections.Counter({("F401", "a.py", 1): 1, ("F401", "b.py", 2): 2})
+        empty = {command: collections.Counter() for command in gate.COMPARED}
+        with mock.patch.object(
+            gate, "collect", side_effect=[{**empty, "lint": found}, empty]
+        ):
+            failures = gate.compare("any", "old", "new")
+        self.assertEqual([failure["count"] for failure in failures], [3])
+
+
 class RunTest(unittest.TestCase):
     def test_a_repo_that_breaks_the_gate_is_a_failure_and_the_shard_goes_on(self):
         import json
@@ -284,6 +364,8 @@ class RunTest(unittest.TestCase):
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
         self.assertGreater(len(repos), 500)
         names = {repo["name"] for repo in repos}
+        self.assertTrue(known)
+        self.assertEqual(len({str(entry) for entry in known}), len(known))
         for entry in known:
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertTrue(entry.get("reason") or entry.get("issue"))

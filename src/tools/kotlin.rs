@@ -63,8 +63,17 @@ pub(crate) fn is_kotlin(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext == "kt" || ext == "kts")
 }
 
+struct Java {
+    path: PathBuf,
+    collector: Option<&'static str>,
+}
+
 pub(crate) fn java() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+    installed_java().map(|java| &java.path)
+}
+
+fn installed_java() -> Option<&'static Java> {
+    static FOUND: OnceLock<Option<Java>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
             let name = if cfg!(windows) { "java.exe" } else { "java" };
@@ -80,16 +89,19 @@ pub(crate) fn java() -> Option<&'static PathBuf> {
                 .into_iter()
                 .chain(on_path)
                 .filter(|path| path.is_file());
-            explicit
-                .into_iter()
-                .chain(installed)
-                .find(|path| runs(path))
+            explicit.into_iter().chain(installed).find_map(|path| {
+                let collector = [Some(SMALLEST_COLLECTOR), None]
+                    .into_iter()
+                    .find(|collector| runs(&path, *collector))?;
+                Some(Java { path, collector })
+            })
         })
         .as_ref()
 }
 
-fn runs(java: &Path) -> bool {
+fn runs(java: &Path, collector: Option<&str>) -> bool {
     Command::new(java)
+        .args(collector)
         .arg("-version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -113,9 +125,12 @@ const SAME_EVERYWHERE: [&str; 4] = [
 
 const UTF_8_LOCALE: &str = "/usr/lib/locale/C.utf8";
 
+const SMALLEST_COLLECTOR: &str = "-XX:+UseSerialGC";
+
 pub(crate) fn jvm(java: &Path) -> Command {
     let mut command = Command::new(java);
     _ = command.args(JVM_LOGS_TO_STDERR).args(SAME_EVERYWHERE);
+    _ = command.args(installed_java().and_then(|java| java.collector));
     if let Some(mut options) = std::env::var_os("_JAVA_OPTIONS") {
         options.push(" ");
         options.push(SAME_EVERYWHERE.join(" "));
@@ -405,7 +420,13 @@ fn lint_reports(
         }
         bail!("ktlint failed: {}", failure(&output));
     }
-    serde_json::from_str(&text).context("ktlint wrote an invalid JSON report")
+    let mut reports: Vec<Report> =
+        serde_json::from_str(&text).context("ktlint wrote an invalid JSON report")?;
+    let errors = reports.iter_mut().flat_map(|report| &mut report.errors);
+    for error in errors.filter(|error| error.rule.is_empty()) {
+        error.message = super::message::message(&error.message);
+    }
+    Ok(reports)
 }
 
 #[derive(Debug, Deserialize)]
@@ -425,8 +446,12 @@ struct Error {
 fn run(root: &Path, files: &[PathBuf]) -> Result<Vec<Report>> {
     let mut reports = Vec::new();
     for chunk in files.chunks(256) {
-        let args = chunk
-            .iter()
+        let mut largest_first: Vec<&PathBuf> = chunk.iter().collect();
+        largest_first.sort_by_cached_key(|path| {
+            std::cmp::Reverse(std::fs::metadata(root.join(path)).map_or(0, |meta| meta.len()))
+        });
+        let args = largest_first
+            .into_iter()
             .map(|p| crate::engine::relative(root, p))
             .collect();
         reports.append(&mut lint_reports(

@@ -1,6 +1,7 @@
 import argparse
 import collections
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -64,16 +65,15 @@ def collect(path, rasp):
         env.pop("GITHUB_STEP_SUMMARY", None)
         found = {}
         for command, args in COMPARED.items():
-            result = subprocess.run(
-                [rasp, *args],
-                cwd=path,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=sweep.TIMEOUT_S,
-                check=False,
-            )
-            found[command] = findings(sweep.parse_json(result.stdout))
+            limit = sweep.TIMEOUT_S
+            result = sweep.execute([rasp, *args], path, env, False, limit)
+            if result["timed_out"]:
+                raise subprocess.TimeoutExpired([rasp, *args], limit)
+            if result["memory_killed"]:
+                raise ValueError(
+                    f"{rasp} {command} was stopped at {result['memory_killed']} MB"
+                )
+            found[command] = findings(sweep.parse_json(result["stdout"]))
         return found
 
 
@@ -98,6 +98,7 @@ def compare(path, baseline, candidate):
                     "class": "lost finding",
                     "command": command,
                     "rule": rule,
+                    "count": lost["count"],
                     "detail": f"{lost['count']} lost: {', '.join(lost['examples'])}",
                 }
             )
@@ -113,6 +114,7 @@ def matches(known, name, failure, message, tool):
         and known.get("command") in (command, command.removesuffix(AGAIN))
         and known.get("message", "") in message
         and ("tools" not in known or tool in known["tools"])
+        and failure.get("count", 0) <= known.get("count", math.inf)
         and (
             "files" not in known or any(names(file, message) for file in known["files"])
         )
@@ -247,6 +249,8 @@ def detail(result, failure):
         )[:300]
     if failure["class"] == "orphan":
         return ", ".join(command["orphans"][:3])
+    if failure["class"] in ("high memory", "memory limit") and "heaviest" in command:
+        return "{mb} MB in {command}".format(**command["heaviest"])[:300]
     return command.get("stderr_tail", "")[-300:]
 
 

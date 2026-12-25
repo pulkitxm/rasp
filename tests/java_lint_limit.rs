@@ -3,6 +3,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 #[path = "support/time_limit.rs"]
 mod time_limit;
@@ -119,7 +120,7 @@ fn lint_with(limit: u64, config: &str, files: &[(&str, &str)]) -> (serde_json::V
         .env("RASP_CHECKSTYLE", tools.path().join("java"))
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
         .env("LOG", &log)
-        .env("STEADY", format!("{}.{:02}", limit / 4, limit % 4 * 25))
+        .env("STEADY", (Duration::from_secs(limit) / 4).as_secs_f64().to_string())
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();

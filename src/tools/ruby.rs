@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
@@ -331,12 +332,13 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
         .into_values()
         .map(|group| (group, OnceLock::new()))
         .collect();
-    let chunks: Vec<(&[usize], &OnceLock<ConfigError>)> = groups
+    let size = |index: usize| files.get(index).map_or(0, |(_, text)| text.len());
+    let chunks: Vec<(Vec<usize>, &OnceLock<ConfigError>)> = groups
         .iter()
         .flat_map(|(group, refused)| {
             let share = group.len().div_ceil(rayon::current_num_threads());
-            group
-                .chunks(share.clamp(1, BATCH))
+            dealt(group, share.clamp(1, BATCH), size)
+                .into_iter()
                 .map(move |chunk| (chunk, refused))
         })
         .collect();
@@ -359,7 +361,7 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
             {
                 drop(refused.set(error.clone()));
             }
-            chunk.iter().copied().zip(results)
+            chunk.into_iter().zip(results)
         })
         .collect();
     let mut results: Vec<_> = files
@@ -372,6 +374,22 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
         }
     }
     results
+}
+
+fn dealt(group: &[usize], most: usize, size: impl Fn(usize) -> usize) -> Vec<Vec<usize>> {
+    let mut largest_first = group.to_vec();
+    largest_first.sort_by_cached_key(|index| Reverse(size(*index)));
+    let count = group.len().div_ceil(most);
+    (0..count)
+        .map(|first| {
+            largest_first
+                .iter()
+                .skip(first)
+                .step_by(count)
+                .copied()
+                .collect()
+        })
+        .collect()
 }
 
 fn governs(config: &Path, path: &Path) -> bool {
@@ -757,6 +775,18 @@ mod tests {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn large_files_are_spread_over_the_batches() {
+        let sizes = [900, 800, 700, 1, 1, 1, 1];
+        let group: Vec<usize> = (0..sizes.len()).collect();
+        let dealt = super::dealt(&group, 3, |index| sizes[index]);
+        assert_eq!(dealt, [vec![0, 3, 6], vec![1, 4], vec![2, 5]]);
+        assert_eq!(
+            super::dealt(&[], 3, |index| sizes[index]),
+            Vec::<Vec<usize>>::new()
+        );
     }
 
     #[test]
