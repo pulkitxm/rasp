@@ -34,7 +34,9 @@ case "$*" in *PmdCli*)
   case "$*" in *Strict.java*) touch "$LOG.strict" ;; esac
   if [ -e "$LOG.strict" ]; then
     for file in "$@"; do
-      case "$file" in *.java)
+      case "$file" in
+      Worker.java) ;;
+      *.java)
         bad="$bad${bad:+,}{\"filename\": \"$file\", \"message\": \"IllegalStateException: a rule broke\"}" ;;
       esac
     done
