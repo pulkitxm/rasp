@@ -1403,7 +1403,7 @@ fn ruby_needs_no_program_and_leaves_out_what_its_config_names() {
         ),
         (
             ".rubocop.yml",
-            "A: &b\n  Exclude: []\nAllCops:\n  <<: *b\n".to_owned(),
+            "Style/For: &b\n  Exclude: []\nAllCops:\n  <<: *b\n".to_owned(),
             "tmp/x.rb",
             true,
             true,
