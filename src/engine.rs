@@ -126,6 +126,7 @@ pub(crate) enum Problem {
     NotInstalled,
     Failed,
     FileFailed,
+    Unformatted,
     FixFailed,
     Unsaved,
 }
@@ -167,8 +168,9 @@ impl ToolFailure {
             tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
             problem: if missing.is_some() {
                 Problem::NotInstalled
-            } else if error.downcast_ref::<crate::tools::FileFailure>().is_some()
+            } else if error.is::<crate::tools::FileFailure>()
                 || error.is::<crate::tools::Unchecked>()
+                || error.is::<crate::tools::LostCheck>()
             {
                 Problem::FileFailed
             } else if error.is::<FixFailure>() || crate::tools::is_refused_fix(error) {
@@ -189,6 +191,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
         (Problem::NotInstalled, "could not be installed"),
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
+        (Problem::Unformatted, "could not format every file"),
         (Problem::FixFailed, "could not fix every file"),
         (Problem::Unsaved, "could not save every fix"),
     ] {
@@ -517,9 +520,7 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
-                && (in_source_tree(start, dir)
-                    || is_jvm_package(dir)
-                    || dir.join("__init__.py").is_file()))
+                && (in_source_tree(start, dir) || is_jvm_package(dir) || holds_source(dir)))
             && !(matches!(name.as_ref(), "out" | "target" | "coverage")
                 && holds_tracked_sources(dir))
             && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
@@ -573,6 +574,28 @@ fn in_source_tree(start: &Path, dir: &Path) -> bool {
         .ok()
         .and_then(Path::parent)
         .is_some_and(|inside| inside.components().any(|part| part.as_os_str() == "src"))
+}
+
+fn holds_source(dir: &Path) -> bool {
+    if dir.join("CACHEDIR.TAG").is_file() {
+        return false;
+    }
+    if dir.join("Cargo.toml").is_file() || dir.join("__init__.py").is_file() {
+        return true;
+    }
+    let mut loose = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().into_encoded_bytes();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && entry.path().join("Cargo.toml").is_file()
+        {
+            return true;
+        }
+        if tracked::is_source(&name) && entry.metadata().is_ok_and(|file| file.is_file()) {
+            loose.push(name);
+        }
+    }
+    tracked::holds_one_of(dir, &loose)
 }
 
 fn holds_tracked_sources(dir: &Path) -> bool {
@@ -1118,8 +1141,7 @@ pub(crate) fn to_diagnostics(rel: &str, text: &str, found: Vec<Found>) -> Vec<Di
             continue;
         }
         if shown.0 != line {
-            let source = rules::mask_secrets(index.line_text(text, line));
-            shown = (line, source.chars().take(240).collect());
+            shown = (line, rules::shown_line(index.line_text(text, line)));
         }
         diagnostics.push(Diagnostic {
             fixable: finding.fix.is_some_and(|fix| !changes_a_name(&names, &fix)),

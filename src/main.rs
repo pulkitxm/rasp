@@ -93,6 +93,9 @@ fn main() -> ExitCode {
         return code;
     }
     child::end_with_parent();
+    if std::process::id() == 1 {
+        child::watch_signals();
+    }
     journal::recover();
     footer::start();
     let mut args = std::env::args_os();

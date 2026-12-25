@@ -1788,15 +1788,16 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let failure = |manifest: &Path, reason: String| FileFailure {
+    let failure = |manifest: &Path, reason: String, stopped: bool| FileFailure {
         tool: "clippy",
         path: crate::engine::relative(root, manifest),
         reason,
+        stopped,
     };
     let (workspaces, broken) = workspaces(&cargo, files);
     for (manifest, error) in broken {
         let stopped = error.is::<crate::child::Stopped>();
-        let failure = failure(&manifest, format!("{error:#}"));
+        let failure = failure(&manifest, format!("{error:#}"), stopped);
         if stopped {
             linted.unchecked.push(failure);
         } else {
@@ -1809,7 +1810,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             Ok(turn) => turn,
             Err(error) => {
                 let manifest = workspace.root.join("Cargo.toml");
-                linted.unchecked.push(failure(&manifest, error.to_string()));
+                linted
+                    .unchecked
+                    .push(failure(&manifest, error.to_string(), false));
                 continue;
             }
         };
@@ -1828,7 +1831,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             Ok(run) => {
                 let coverage = run.coverage(workspace);
                 for (manifest, reason) in unchecked(workspace, &run, &asked, &coverage, &wanted) {
-                    let failure = failure(&manifest, reason);
+                    let failure = failure(&manifest, reason, run.stopped);
                     if run.stopped {
                         linted.unchecked.push(failure);
                     } else {
@@ -1847,8 +1850,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             Err(error) => {
                 let manifest = workspace.root.join("Cargo.toml");
                 let reason = format!("{error:#}");
-                let failure = failure(&manifest, reason);
-                if error.is::<crate::child::Stopped>() {
+                let stopped = error.is::<crate::child::Stopped>();
+                let failure = failure(&manifest, reason, stopped);
+                if stopped {
                     linted.unchecked.push(failure);
                 } else {
                     linted.failed.push(failure);
@@ -2015,6 +2019,7 @@ pub(crate) fn hidden_stop(item: &Found, level: Severity) -> Option<FileFailure> 
             "line {}: {} (your config lowers {}, but it stops clippy)",
             item.line, item.message, item.rule
         ),
+        stopped: false,
     })
 }
 

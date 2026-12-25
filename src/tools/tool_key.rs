@@ -7,6 +7,8 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 
+const MOST_INHERITED: usize = 4096;
+
 pub(crate) struct Key {
     parts: Vec<String>,
     candidates: BTreeSet<PathBuf>,
@@ -98,6 +100,37 @@ impl Key {
             std::fs::read_to_string(path)
                 .is_ok_and(|content| texts.iter().any(|text| content.contains(text)))
         })
+    }
+
+    pub(crate) fn follow_folders(
+        &mut self,
+        names: &[&str],
+        folders: impl Fn(&Path) -> Vec<PathBuf>,
+    ) -> Option<()> {
+        let most = self.candidates.len() + MOST_INHERITED;
+        let mut queue: Vec<PathBuf> = self.candidates.iter().cloned().collect();
+        while let Some(path) = queue.pop() {
+            if !path
+                .file_name()
+                .is_some_and(|file| names.iter().any(|name| file == *name))
+            {
+                continue;
+            }
+            for folder in folders(&path) {
+                for candidate in folder
+                    .ancestors()
+                    .flat_map(|dir| names.iter().map(|name| dir.join(name)))
+                {
+                    if self.candidates.insert(candidate.clone()) {
+                        queue.push(candidate);
+                    }
+                }
+            }
+            if self.candidates.len() > most {
+                return None;
+            }
+        }
+        Some(())
     }
 
     pub(crate) fn follow_yaml(&mut self, keys: &[&str]) -> Option<()> {

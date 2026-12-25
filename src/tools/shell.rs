@@ -295,16 +295,19 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
     }
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let scripts: Vec<PathBuf> = files
+pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
+    files
         .iter()
         .filter(|file| {
             !std::fs::read(file).is_ok_and(|text| is_shader(&String::from_utf8_lossy(&text)))
         })
         .cloned()
-        .collect();
-    let mut linted = Linted::from(Vec::new());
-    for batch in scripts.chunks(256) {
+        .collect()
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let mut linted = Linted::default();
+    for batch in scripts(files).chunks(256) {
         let mut part =
             super::lint_batches(SHELLCHECK.name, root, batch, |rels| check(root, rels, true))?;
         if !part.failed.is_empty() {

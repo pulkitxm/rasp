@@ -1277,6 +1277,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
             tool: "rubocop",
             path: ".".to_owned(),
             reason: format!("{error:#}"),
+            stopped: error.is::<crate::child::Stopped>(),
         }),
     }
     let results: Vec<_> = crate::fmt::on_large_stacks(|| {
@@ -1298,6 +1299,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
             tool: "rubocop",
             path: crate::engine::relative(root, &config),
             reason,
+            stopped: false,
         });
     }
     for (file, path, inspected, gave_up) in results {

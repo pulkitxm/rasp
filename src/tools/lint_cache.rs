@@ -125,16 +125,14 @@ pub(crate) struct Linted {
     pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) refused: Vec<crate::fmt::discover::ConfigError>,
     pub(crate) unchecked: Vec<super::FileFailure>,
+    pub(crate) lost: Vec<super::FileFailure>,
 }
 
 impl From<Vec<Found>> for Linted {
     fn from(found: Vec<Found>) -> Self {
         Self {
             found,
-            deps: BTreeMap::new(),
-            failed: Vec::new(),
-            refused: Vec::new(),
-            unchecked: Vec::new(),
+            ..Self::default()
         }
     }
 }

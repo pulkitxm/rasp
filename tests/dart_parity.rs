@@ -569,6 +569,32 @@ fn a_pubspec_alone_asks_for_no_dart_sdk() {
 }
 
 #[test]
+fn lint_fix_of_the_pubspec_leaves_the_code_alone() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let pubspec = "name: demo\nenvironment:\n  sdk: ^3.10.0\n";
+    let options = "linter:\n  rules:\n    - unnecessary_new\n";
+    let code = "Object made() => new Object();\n";
+    std::fs::create_dir_all(root.join("lib")).unwrap();
+    std::fs::write(root.join("pubspec.yaml"), pubspec).unwrap();
+    std::fs::write(root.join("analysis_options.yaml"), options).unwrap();
+    std::fs::write(root.join("lib/main.dart"), code).unwrap();
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    for given in ["pubspec.yaml", "analysis_options.yaml"] {
+        let output = rasp(&root, &dart, &["lint", "--fix", given]);
+        assert!(output.status.success(), "{given}: {output:?}");
+        assert_eq!(read("lib/main.dart"), code, "{given}");
+        assert_eq!(read("pubspec.yaml"), pubspec, "{given}");
+        assert_eq!(read("analysis_options.yaml"), options, "{given}");
+    }
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    assert_eq!(read("lib/main.dart"), code.replace("new ", ""));
+}
+
+#[test]
 fn lint_matches_dart_analyze() {
     let Some(dart) = official() else {
         return;
@@ -1558,6 +1584,62 @@ fn packages_that_share_analyzer_plugins_are_analyzed_together() {
     );
 }
 
+#[test]
+fn a_project_without_its_packages_gets_a_notice_instead_of_an_error() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("lib")).unwrap();
+    for (rel, text) in [
+        (
+            "pubspec.yaml",
+            "name: demo\nenvironment:\n  sdk: ^3.0.0\ndev_dependencies:\n  lints: ^6.0.0\n",
+        ),
+        (
+            "analysis_options.yaml",
+            "include: package:lints/recommended.yaml\n",
+        ),
+        ("lib/b.dart", "int one() => 1;\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for given in [".", "lib", "lib/b.dart"] {
+        let output = rasp(&root, &dart, &["lint", "--no-cache", given]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{given}: {stderr}");
+        assert!(
+            stderr.contains("analysis_options.yaml includes the rules of a package")
+                && stderr.contains("`dart pub get`"),
+            "{given}: {stderr}"
+        );
+    }
+    std::fs::create_dir_all(root.join("a/lib")).unwrap();
+    for name in ["pubspec.yaml", "analysis_options.yaml", "lib/b.dart"] {
+        _ = std::fs::copy(root.join(name), root.join("a").join(name)).unwrap();
+    }
+    let output = rasp(&root, &dart, &["lint", "--no-cache", "lib"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("warning: analysis_options.yaml includes")
+            && !stderr.contains("a/analysis_options.yaml"),
+        "{stderr}"
+    );
+    std::fs::remove_dir_all(root.join("a")).unwrap();
+    std::fs::write(
+        root.join("analysis_options.yaml"),
+        "include: missing/file.yaml\n",
+    )
+    .unwrap();
+    assert!(
+        rasp_findings(&root, &dart)
+            .iter()
+            .any(|key| key.0 == "analysis_options.yaml"),
+        "a missing local file is still an error"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_written_does_not_keep_the_others_from_their_fixes() {
@@ -1607,10 +1689,7 @@ fn a_finding_in_the_analysis_options_or_the_pubspec_is_shown() {
             "pubspec.yaml",
             "name: demo\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  gone:\n    path: ../gone\n",
         ),
-        (
-            "analysis_options.yaml",
-            "include: package:gone/recommended.yaml\n",
-        ),
+        ("analysis_options.yaml", "include: gone/recommended.yaml\n"),
         ("lib/a.dart", "int a = 1;\n"),
         ("other/pubspec.yaml", "name: other\n"),
         ("other/analysis_options.yaml", "include: gone.yaml\n"),

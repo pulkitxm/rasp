@@ -7,6 +7,7 @@ use serde_json::json;
 use super::graph::Graph;
 use super::{Outcome, Status};
 use crate::diagnostic::{Diagnostic, Severity};
+use crate::engine::ToolFailure;
 use crate::output::{diagnostic_line, gitlab_value, sarif_value, xml_escape};
 use crate::style::duration;
 
@@ -49,6 +50,10 @@ fn diagnostics(outcomes: &[Outcome]) -> Vec<Diagnostic> {
     all
 }
 
+fn failed(outcomes: &[Outcome]) -> Vec<ToolFailure> {
+    outcomes.iter().flat_map(|o| o.failed.clone()).collect()
+}
+
 pub(crate) fn render(
     kind: Kind,
     graph: &Graph,
@@ -59,7 +64,7 @@ pub(crate) fn render(
         Kind::Junit => junit(graph, outcomes, elapsed),
         Kind::Sarif => format!(
             "{}\n",
-            serde_json::to_string_pretty(&sarif_value(&diagnostics(outcomes)))?
+            serde_json::to_string_pretty(&sarif_value(diagnostics(outcomes), failed(outcomes)))?
         ),
         Kind::Gitlab => format!(
             "{}\n",
@@ -212,6 +217,18 @@ pub(crate) fn markdown(graph: &Graph, outcomes: &[Outcome], elapsed: Duration) -
                 duration(outcome.duration)
             },
             outcome.diagnostics.len()
+        );
+    }
+    let unchecked: Vec<String> = outcomes
+        .iter()
+        .flat_map(|outcome| &outcome.failed)
+        .map(|failure| failure.message.replace('\n', " "))
+        .collect();
+    if !unchecked.is_empty() {
+        _ = writeln!(
+            text,
+            "\nNot checked:\n\n```text\n{}\n```",
+            unchecked.join("\n")
         );
     }
     let mut findings: Vec<&Diagnostic> = outcomes.iter().flat_map(|o| &o.diagnostics).collect();

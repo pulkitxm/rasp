@@ -112,10 +112,15 @@ fn lower_bound(constraint: &str) -> Option<String> {
     Some(format!("{major}.{minor}"))
 }
 
+fn has_packages(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .any(|dir| dir.join(".dart_tool/package_config.json").is_file())
+}
+
 fn language_version(path: &Path) -> Option<String> {
     let path = std::path::absolute(path).ok()?;
-    let resolved = |dir: &Path| dir.join(".dart_tool/package_config.json").is_file();
-    if path.ancestors().skip(1).any(resolved) {
+    if has_packages(&path) {
         return None;
     }
     path.ancestors()
@@ -223,6 +228,7 @@ fn together(version: Option<&str>, files: &[&Path]) -> Vec<(PathBuf, String)> {
 }
 
 const FILES_PER_RUN: usize = 2000;
+const BYTES_PER_RUN: usize = if cfg!(windows) { 24_000 } else { 200_000 };
 
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
@@ -257,13 +263,21 @@ pub(super) fn targets(root: &Path, files: &[PathBuf]) -> Targets {
 
 pub(super) fn runs(targets: Targets) -> Vec<(Vec<PathBuf>, Vec<PathBuf>)> {
     let mut runs: Vec<(Vec<PathBuf>, Vec<PathBuf>)> = Vec::new();
+    let mut length = 0;
     for (target, files) in targets {
+        let bytes = target.as_os_str().len() + 3;
+        length += bytes;
         match runs.last_mut() {
-            Some((targets, run)) if run.len() + files.len() <= FILES_PER_RUN => {
+            Some((targets, run))
+                if run.len() + files.len() <= FILES_PER_RUN && length <= BYTES_PER_RUN =>
+            {
                 targets.push(target);
                 run.extend(files);
             }
-            _ => runs.push((vec![target], files)),
+            _ => {
+                runs.push((vec![target], files));
+                length = bytes;
+            }
         }
     }
     runs
@@ -377,6 +391,11 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
     };
     let line_no: usize = line_no.parse().ok()?;
     let column: usize = column.parse().ok()?;
+    let path = locate(root, file);
+    if code == "INCLUDE_FILE_NOT_FOUND" && message.contains("'package:") && !has_packages(&path) {
+        let path = crate::engine::relative(root, &path);
+        return Some(super::unchecked::dart_rules(path, line_no, column));
+    }
     Some(Found {
         rule: format!("dart/{}", code.to_ascii_lowercase()),
         severity: if severity == "INFO" {
@@ -384,7 +403,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         } else {
             Severity::Error
         },
-        path: crate::engine::relative(root, &locate(root, file)),
+        path: crate::engine::relative(root, &path),
         line: line_no,
         column,
         end_line: line_no,
@@ -486,7 +505,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             text.lines()
                 .filter(|line| seen.insert((*line).to_owned()))
                 .filter_map(|line| finding(root, line))
-                .filter(|item| wanted.contains(&item.path) || sets_up(root, &item.path, &files)),
+                .filter(|item| {
+                    if super::unchecked::is_marker(item) {
+                        let folder = Path::new(&item.path).parent();
+                        return wanted.iter().any(|file| {
+                            folder.is_some_and(|folder| Path::new(file).starts_with(folder))
+                        });
+                    }
+                    wanted.contains(&item.path) || sets_up(root, &item.path, &files)
+                }),
         );
     }
     Ok(found)
@@ -497,8 +524,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        FILES_PER_RUN, available, format, format_all, is_the_same_in_every_folder, lower_bound,
-        runs, together,
+        BYTES_PER_RUN, FILES_PER_RUN, available, format, format_all, is_the_same_in_every_folder,
+        lower_bound, runs, together,
     };
 
     #[test]
@@ -547,6 +574,22 @@ mod tests {
             names,
             [vec!["a", "b"], vec!["c"], vec!["d"], vec!["e", "f"]]
         );
+    }
+
+    #[test]
+    fn the_paths_of_one_run_fit_in_a_command_line() {
+        let folder = "folder/".repeat(20);
+        let targets = (0..4000).map(|at| (format!("{folder}{at:04}.dart").into(), Vec::new()));
+        let runs = runs(targets.collect());
+        assert_eq!(
+            runs.iter().map(|(targets, _)| targets.len()).sum::<usize>(),
+            4000
+        );
+        assert!(runs.len() > 1, "one run got every path");
+        for (run, _) in &runs {
+            let bytes: usize = run.iter().map(|path| path.as_os_str().len() + 3).sum();
+            assert!(bytes <= BYTES_PER_RUN, "{bytes}");
+        }
     }
 
     #[test]
