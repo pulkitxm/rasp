@@ -1214,10 +1214,10 @@ pub(super) fn write_group_comma(comma_start: Option<u32>, f: &mut CssFormatter<'
         comments::write_comment_text(comment, f);
     }
     write!(f, ",");
+    flush_line_comment_after_comma(comma, f);
     if line_comment_deferred {
         write!(f, hard_line_break());
     }
-    flush_line_comment_after_comma(comma, f);
 }
 
 /// A `//` on the line of the comma just written (`a, // c`, `a, /* b */ // c`) stays on that line,
@@ -1320,7 +1320,7 @@ pub(super) fn write_comments_before_block(
     let pending = f.context().comments().take_before(block_start);
     // One inside the prelude is a missed claim there, printed after the tokens it preceded
     debug_assert!(
-        stand_behind_the_last_word(pending, prelude_end, source),
+        pending.iter().all(|c| c.span.start >= prelude_end),
         "unclaimed prelude comment moved before the block: {:?}",
         pending.iter().map(|c| source.text_for(&c.span)).collect::<Vec<_>>()
     );
@@ -1332,20 +1332,6 @@ pub(super) fn write_comments_before_block(
         }
         write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
     }
-}
-
-fn stand_behind_the_last_word(
-    pending: &[comments::CssComment],
-    prelude_end: u32,
-    source: SourceText<'_>,
-) -> bool {
-    pending.iter().enumerate().all(|(i, comment)| {
-        let next_start = pending.get(i + 1).map_or(prelude_end, |next| next.span.start);
-        comment.span.end >= prelude_end
-            || source.all_bytes_match(comment.span.end, next_start.min(prelude_end), |byte| {
-                byte == b',' || byte.is_ascii_whitespace()
-            })
-    })
 }
 
 /// End of the comment run glued right after `prev_end` (only spaces/tabs between) that ends in a `//`;
@@ -3304,7 +3290,6 @@ fn write_parenthesized<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let content = format_with(move |f| {
-        flush_value_comments(value.span().start, f);
         write_component_value(value, ctx, f);
         flush_trailing_value_comments(close, f);
     });
@@ -3549,18 +3534,16 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
     write!(f, "(");
     match &url.value {
         Some(UrlValue::Str(InterpolableStr::Literal(str))) => {
-            flush_value_comments(str.span.start, f);
+            for &comment in f.context().comments().take_before(str.span.start) {
+                write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
+            }
             write_str(str, f);
             for modifier in url.modifiers {
                 write!(f, " ");
                 write_verbatim_value(to_span(modifier.span()), f);
             }
-            if source.text_for(&name_span).eq_ignore_ascii_case("url") {
-                for &comment in f.context().comments().take_before(url.span.end - 1) {
-                    write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
-                }
-            } else {
-                flush_trailing_value_comments(url.span.end - 1, f);
+            for &comment in f.context().comments().take_before(url.span.end - 1) {
+                write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
             }
         }
         // Quoted url with interpolation: requote the outer quotes only

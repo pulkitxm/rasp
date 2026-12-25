@@ -1,5 +1,5 @@
 use cow_utils::CowUtils;
-use memchr::{memchr_iter, memchr3_iter, memmem};
+use memchr::memmem;
 use oxc_css_parser::{
     ParserBuilder, ParserOptions, TemplatePlaceholder,
     ast::{AtRulePrelude, Statement, Stylesheet, UnknownAtRulePrelude},
@@ -543,94 +543,6 @@ fn mask_moz_pref<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     masked.map_or(source, |masked| allocator.alloc_str(&masked))
 }
 
-fn mask_nameless_nth_signs<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
-    if !source.contains("+-") {
-        return source;
-    }
-    let mut masked = None;
-    for open in memchr_iter(b'(', source.as_bytes()) {
-        if !ends_with_nth_name(&source.as_bytes()[..open]) {
-            continue;
-        }
-        let argument = without_leading_comments(&source[open + 1..]);
-        let is_nameless = argument.strip_prefix("+-").is_some_and(|behind| {
-            !behind.starts_with(|c: char| {
-                c.is_ascii_alphabetic() || matches!(c, '-' | '_' | '\\') || !c.is_ascii()
-            })
-        });
-        if is_nameless {
-            let hyphen = source.len() - argument.len() + 1;
-            masked.get_or_insert_with(|| source.to_owned()).replace_range(hyphen..=hyphen, "_");
-        }
-    }
-    masked.map_or(source, |masked| allocator.alloc_str(&masked))
-}
-
-fn ends_with_nth_name(before: &[u8]) -> bool {
-    const NAMES: [&str; 6] = [
-        "nth-child",
-        "nth-last-child",
-        "nth-of-type",
-        "nth-last-of-type",
-        "nth-col",
-        "nth-last-col",
-    ];
-    const LONGEST_ESCAPED_NAME: usize = 16 * 8;
-    let near = &before[before.len().saturating_sub(LONGEST_ESCAPED_NAME + 1)..];
-    memchr3_iter(b'n', b'N', b'\\', near).any(|start| {
-        let is_whole_word = start.checked_sub(1).is_none_or(|before| {
-            let byte = near[before];
-            !(byte.is_ascii_alphanumeric()
-                || matches!(byte, b'-' | b'_' | b'\\')
-                || !byte.is_ascii())
-        });
-        is_whole_word && {
-            let name = unescaped(&near[start..]);
-            NAMES.iter().any(|nth| name.eq_ignore_ascii_case(nth.as_bytes()))
-        }
-    })
-}
-
-fn unescaped(name: &[u8]) -> Vec<u8> {
-    let mut plain = Vec::new();
-    let mut rest = name;
-    while let Some((&byte, behind)) = rest.split_first() {
-        rest = behind;
-        if byte != b'\\' {
-            plain.push(byte);
-            continue;
-        }
-        let digits = rest.iter().take(6).take_while(|byte| byte.is_ascii_hexdigit()).count();
-        let code = std::str::from_utf8(&rest[..digits])
-            .ok()
-            .and_then(|digits| u32::from_str_radix(digits, 16).ok());
-        if let Some(code) = code {
-            plain.push(u8::try_from(code).unwrap_or(b'?'));
-            rest = &rest[digits..];
-            rest = rest.strip_prefix(b"\r\n").unwrap_or(match rest.split_first() {
-                Some((space, behind)) if space.is_ascii_whitespace() => behind,
-                _ => rest,
-            });
-        }
-    }
-    plain
-}
-
-fn without_leading_comments(mut text: &str) -> &str {
-    loop {
-        text = text.trim_start();
-        let end = if text.starts_with("/*") {
-            text.find("*/").map(|end| end + 2)
-        } else if text.starts_with("//") {
-            text.find('\n')
-        } else {
-            None
-        };
-        let Some(end) = end else { return text };
-        text = &text[end..];
-    }
-}
-
 /// Parse the (already normalized, front-matter-blanked) source into an AST
 /// and collect comments, bailing out on any error.
 ///
@@ -648,15 +560,13 @@ fn parse_stylesheet<'a>(
     let parse_source = mask_container_queries(allocator, parse_source);
     debug_assert!(!parse_source.starts_with('\u{feff}'), "callers must never pass a leading BOM");
 
-    let parse_source =
-        mask_dotted_hyphens(allocator, parse_source, options.variant).map_err(|at| {
-            let at = u32::try_from(at).unwrap_or_default();
-            OxcDiagnostic::error("Syntax error: a class name cannot start this way")
-                .with_label(Span::new(at, at + 2))
-        })?;
+    if let Some(at) = nameless_class(parse_source.as_bytes(), options.variant) {
+        return Err(OxcDiagnostic::error("Syntax error: a class name cannot start this way")
+            .with_label(Span::new(at, at + 2)));
+    }
+
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
     let parse_source = mask_moz_pref(allocator, parse_source);
-    let parse_source = mask_nameless_nth_signs(allocator, parse_source);
     let mut parser = ParserBuilder::new(allocator, parse_source)
         .syntax(options.variant.to_css_syntax())
         .options(ParserOptions {
@@ -721,21 +631,15 @@ fn open_string(stylesheet: &Stylesheet<'_>) -> Option<Span> {
     matches!(last.token, Token::BadStr(_)).then(|| to_span(last.span))
 }
 
-fn mask_dotted_hyphens<'a>(
-    allocator: &'a Allocator,
-    text: &'a str,
-    variant: CssVariant,
-) -> Result<&'a str, usize> {
-    if variant == CssVariant::Scss || !text.contains(".-") {
-        return Ok(text);
+fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
+    if variant == CssVariant::Scss {
+        return None;
     }
-    let source = text.as_bytes();
     let less = variant == CssVariant::Less;
     let starts_with = |at: usize, word: &[u8]| {
         source.get(at..at + word.len()).is_some_and(|found| found.eq_ignore_ascii_case(word))
     };
-    let mut in_values = Vec::new();
-    let mut statement = 0;
+    let mut candidate = None;
     let mut in_value = false;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
@@ -773,20 +677,20 @@ fn mask_dotted_hyphens<'a>(
                 }) =>
             {
                 if less || !in_value {
-                    return Err(at);
+                    return u32::try_from(at).ok();
                 }
-                in_values.push(at);
+                candidate = candidate.or(Some(at));
                 at += 2;
             }
             b'{' => {
-                if let Some(&at) = in_values.get(statement) {
-                    return Err(at);
+                if let Some(at) = candidate {
+                    return u32::try_from(at).ok();
                 }
                 in_value = false;
                 at += 1;
             }
             b';' | b'}' => {
-                statement = in_values.len();
+                candidate = None;
                 in_value = false;
                 at += 1;
             }
@@ -797,14 +701,7 @@ fn mask_dotted_hyphens<'a>(
             _ => at += 1,
         }
     }
-    if in_values.is_empty() {
-        return Ok(text);
-    }
-    let mut masked = text.to_owned();
-    for dot in in_values {
-        masked.replace_range(dot..dot + 2, "__");
-    }
-    Ok(allocator.alloc_str(&masked))
+    None
 }
 
 fn to_diagnostic(error: &oxc_css_parser::error::Error) -> OxcDiagnostic {
