@@ -42,6 +42,8 @@ a: b);
 ) print;
 @import 'a' supports(not (a: b)) // one
 ;
+@import 'a' supports(background: url('//a.b/c')
+) print;
 ";
 
 const TAILS: &str = "@import 'x' foo(1), /* b */ bar(2);

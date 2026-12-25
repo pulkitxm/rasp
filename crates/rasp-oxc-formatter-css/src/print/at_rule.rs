@@ -1559,20 +1559,23 @@ fn line_comment_hides_close(
     let span = supports.span();
     let close = span.end - 1;
     let source = f.context().source_text();
-    if matches!(supports.kind, ImportPreludeSupportsKind::Declaration(_)) {
+    let comments = f.context().comments();
+    let mut inside = comments.iter_before(close).filter(|comment| comment.span.start > span.start);
+    match &supports.kind {
         // The value of a custom property holds its comments as text
-        return source
-            .bytes_range(span.start, close)
-            .split(|&byte| byte == b'\n')
-            .rev()
-            .skip(1)
-            .any(|line| memchr::memmem::find(line, b"//").is_some());
+        ImportPreludeSupportsKind::Declaration(decl)
+            if source.text_for(&to_span(decl.name.span())).starts_with("--") =>
+        {
+            let text = source.bytes_range(span.start, close);
+            let mut lines = text.split(|&byte| byte == b'\n').rev().skip(1);
+            lines.any(|line| memchr::memmem::find(line, b"//").is_some())
+        }
+        ImportPreludeSupportsKind::Declaration(_) => inside.any(|comment| comment.inline),
+        ImportPreludeSupportsKind::SupportsCondition(_) => inside.last().is_some_and(|comment| {
+            comment.inline
+                && source.bytes_range(comment.span.end, close).iter().all(u8::is_ascii_whitespace)
+        }),
     }
-    f.context().comments().iter_before(close).last().is_some_and(|comment| {
-        comment.inline
-            && comment.span.start > span.start
-            && source.bytes_range(comment.span.end, close).iter().all(u8::is_ascii_whitespace)
-    })
 }
 
 /// A non-standard import tail, laid out like `write_import_words` (a fill over the comma groups,
