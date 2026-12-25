@@ -40,10 +40,6 @@ impl Key {
         self.part(stamp(path))
     }
 
-    pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
-        self.part(answer(Command::new(binary).args(args).current_dir(dir)))
-    }
-
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {
         let mut dirs = BTreeSet::new();
         for file in files {
