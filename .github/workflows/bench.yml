@@ -16,6 +16,9 @@ on:
         description: Time the commands against other tools; off runs only the inventory, findings and stability sweep
         type: boolean
         default: true
+      wide:
+        description: Run the wide set of the dispatched branch instead, as runner=repos/shards, such as linux=300/20,macos=60/5,windows=60/6
+        default: ""
 
 permissions:
   contents: read
@@ -27,7 +30,14 @@ env:
   HYPERFINE_URL: https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz
 
 jobs:
+  wide:
+    if: ${{ inputs.wide != '' }}
+    uses: ./.github/workflows/bench-wide.yml
+    with:
+      plan: ${{ inputs.wide }}
+
   plan:
+    if: ${{ inputs.wide == '' }}
     runs-on: ubuntu-latest
     outputs:
       repos: ${{ steps.repos.outputs.repos }}
@@ -62,6 +72,7 @@ jobs:
           EOF
 
   build:
+    if: ${{ inputs.wide == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -89,6 +100,7 @@ jobs:
           retention-days: 7
 
   tools:
+    if: ${{ inputs.wide == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -215,7 +227,7 @@ jobs:
 
   report:
     needs: [plan, bench]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.wide == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
