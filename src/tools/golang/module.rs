@@ -237,6 +237,27 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
             vetted.add(root, module.dir, said);
         }
     }
+    let without = packages.with_unloadable_tests();
+    let mut checked = HashSet::new();
+    if !without.names.is_empty() {
+        let hidden = without.tests.keys().map(|test| (test, "")).collect();
+        let replaced: BTreeMap<&str, BTreeMap<&PathBuf, &str>> =
+            BTreeMap::from([("Replace", hidden)]);
+        let overlay = tempfile::NamedTempFile::new()?;
+        serde_json::to_writer(&overlay, &replaced)?;
+        let overlay = overlay.path().to_string_lossy();
+        for names in without.names.chunks(PACKAGES_PER_RUN) {
+            let output = module.run(&[&["vet", "-json", "-overlay", &*overlay], names].concat())?;
+            let mut said = read(&output);
+            broken.append(&mut said.broken);
+            if output.status.success() || said.reached_packages {
+                checked.extend(names.iter().filter_map(|name| packages.folder(name)));
+            }
+            vetted.add(root, module.dir, said);
+        }
+    }
+    vetted.left.retain(|folder, _| !checked.contains(&**folder));
+    vetted.left.extend(without.tests);
     vetted.left.extend(packages.behind(&broken));
     Ok(vetted)
 }

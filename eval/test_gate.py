@@ -431,8 +431,9 @@ class RunTest(unittest.TestCase):
                 {entry.get("repo"), *entry.get("repos", [])}, {None, *names}
             )
             self.assertTrue(entry.get("reason") or entry.get("issue"))
-            if entry["class"] == "tool failure" and "issue" not in entry:
-                self.assertTrue(entry["files"] and entry["message"])
+            if entry["class"] == "tool failure":
+                self.assertTrue(entry.get("message") or entry.get("issue"))
+                self.assertTrue(entry.get("files") or entry.get("tools"))
             if entry["class"] == "lost finding" and "reason" not in entry:
                 self.assertIsInstance(entry["count"], int)
         keys = [
