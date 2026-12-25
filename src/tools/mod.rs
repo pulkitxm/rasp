@@ -1491,25 +1491,6 @@ fn fixes_on_its_own(path: &Path) -> bool {
     )
 }
 
-fn by_leniency(
-    files: &[PathBuf],
-    lenient: &BTreeSet<PathBuf>,
-) -> impl Iterator<Item = (Vec<PathBuf>, RubySettings)> {
-    let (lenient, strict): (Vec<_>, Vec<_>) = files
-        .iter()
-        .cloned()
-        .partition(|file| lenient.contains(file));
-    [(strict, false), (lenient, true)]
-        .into_iter()
-        .filter(|(files, _)| !files.is_empty())
-        .map(|(files, allow_unfollowed_settings)| {
-            let settings = RubySettings {
-                allow_unfollowed_settings,
-            };
-            (files, settings)
-        })
-}
-
 fn ask_fixer(
     root: &Path,
     found: &mut [Found],
@@ -1548,13 +1529,32 @@ fn ask_fixer(
     }
 }
 
+fn by_ruby_settings(
+    files: &[PathBuf],
+    lenient: &BTreeSet<PathBuf>,
+) -> impl Iterator<Item = (Vec<PathBuf>, RubySettings)> {
+    let (lenient, strict): (Vec<_>, Vec<_>) = files
+        .iter()
+        .cloned()
+        .partition(|file| lenient.contains(file));
+    [(strict, false), (lenient, true)]
+        .into_iter()
+        .filter(|(files, _)| !files.is_empty())
+        .map(|(files, allow_unfollowed_settings)| {
+            let settings = RubySettings {
+                allow_unfollowed_settings,
+            };
+            (files, settings)
+        })
+}
+
 fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeSet<PathBuf>) {
     use crate::keep::{Change, of};
 
     if fix {
         ask_fixer(root, found, "rubocop/", |root, files| {
             let mut made = BTreeSet::new();
-            for (files, settings) in by_leniency(files, lenient_ruby) {
+            for (files, settings) in by_ruby_settings(files, lenient_ruby) {
                 made.extend(ruby::would_correct(root, &files, settings)?);
             }
             Ok(made)
@@ -1690,7 +1690,7 @@ fn run_fixers(
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &|root, files| {
             let mut fixed = Fixed::default();
-            for (files, settings) in by_leniency(files, lenient_ruby) {
+            for (files, settings) in by_ruby_settings(files, lenient_ruby) {
                 fixed.join(ruby::fix(root, &files, settings));
             }
             fixed

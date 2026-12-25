@@ -21,7 +21,7 @@ use rayon::prelude::*;
 use super::batches::{Formatted, Results, Source as SourceFile};
 use super::lint_cache::Linted;
 use super::ruby_follow::{CommandLine, Links, OPTIONS_FILE, RubySettings};
-use super::{FileFailure, Fixed, Found, Unusable, rubocop};
+use super::{Corrected, FileFailure, Fixed, Found, Unusable, rubocop};
 use crate::diagnostic::Severity;
 use crate::fmt::LeftAlone;
 use crate::fmt::discover::ConfigError;
@@ -1049,28 +1049,56 @@ fn make_executable(_: &Path) -> Result<()> {
     Ok(())
 }
 
-const SAFE_CORRECTIONS: Request<'_> = Request {
-    only: &[],
-    except: &[],
-    options: Options {
-        autocorrect: true,
-        safe: true,
-        ignore_disable_comments: false,
-        stdin: false,
-        keep_code: true,
-    },
-};
+fn corrections() -> Request<'static> {
+    Request {
+        options: Options {
+            autocorrect: true,
+            safe: true,
+            keep_code: true,
+            ..Options::default()
+        },
+        ..Request::default()
+    }
+}
 
-fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
+pub(crate) fn would_correct(
+    root: &Path,
+    files: &[PathBuf],
+    settings: RubySettings,
+) -> Result<BTreeSet<(String, String)>> {
+    let mut split = split(root, files, settings);
+    let configs = Configs::new(root, false, settings);
+    let installed = split.run_installed(&configs, |files| rubocop::would_correct(root, files))?;
+    let made: Vec<_> = crate::fmt::on_large_stacks(|| {
+        split
+            .built_in
+            .par_iter()
+            .filter_map(|(file, config)| {
+                let rel = crate::engine::relative(root, file);
+                let text = std::fs::read_to_string(file).ok()?;
+                let outcome = run(&rel, &text, config, corrections()).ok()?;
+                let made = outcome.offenses.into_iter();
+                let made = made.filter(|offense| offense.status == Status::Corrected);
+                let rules = made.map(|offense| format!("rubocop/{}", offense.cop));
+                Some(rules.map(|rule| (rel.clone(), rule)).collect::<Vec<_>>())
+            })
+            .collect()
+    })?;
+    let mut found = installed.unwrap_or_default();
+    found.extend(made.into_iter().flatten());
+    Ok(found)
+}
+
+fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Corrected>> {
     let rel = crate::engine::relative(root, file);
     let path = Path::new(&rel);
     let Ok(text) = String::from_utf8(std::fs::read(file)?) else {
         bail!("left unchanged, because it is not UTF-8 text");
     };
     _ = take_given_up();
-    let outcome = match run(&rel, &text, config, SAFE_CORRECTIONS) {
+    let outcome = match run(&rel, &text, config, corrections()) {
         Ok(outcome) => outcome,
-        Err(Error::Syntax(_)) => return Ok(false),
+        Err(Error::Syntax(_)) => return Ok(None),
         Err(error) => return Err(explain(path, &text, error)),
     };
     if take_given_up() {
@@ -1081,7 +1109,7 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
         make_executable(file)?;
     }
     let Some(output) = &outcome.output else {
-        return Ok(false);
+        return Ok(None);
     };
     if output.trim().is_empty() {
         bail!("left unchanged, because the corrections would empty it");
@@ -1091,15 +1119,13 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
     }
     let output = with_data(&text, output.clone());
     if output == text {
-        return Ok(false);
+        return Ok(None);
     }
-    let content = crate::keep::Change::Content;
-    if let Some(error) = crate::engine::refusal(file, text.as_bytes(), output.as_bytes(), content) {
-        return Err(crate::engine::Unsaved::new(file, error).into());
-    }
-    crate::write::update(file, &text, &output)
-        .map_err(|error| crate::engine::Unsaved::new(file, error))?;
-    Ok(true)
+    Ok(Some(Corrected {
+        path: file.to_path_buf(),
+        before: text.into_bytes(),
+        after: output.into_bytes(),
+    }))
 }
 
 struct Split {
@@ -1251,59 +1277,21 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], settings: RubySettings) -> Fix
             .map(|(file, config)| (file, fix_file(root, file, config)))
             .collect()
     });
+    let mut corrected = Vec::new();
     for (file, result) in results.unwrap_or_else(|error| {
         fixed.fail(error);
         Vec::new()
     }) {
         match result {
-            Ok(is_fixed) => fixed.files += usize::from(is_fixed),
-            Err(error) if error.is::<crate::engine::Unsaved>() => fixed.fail(error),
+            Ok(made) => corrected.extend(made),
             Err(error) => fixed.note(format!(
                 "{}: {error:#}",
                 crate::engine::relative(root, file)
             )),
         }
     }
+    fixed.save(corrected);
     fixed
-}
-
-pub(crate) fn would_correct(
-    root: &Path,
-    files: &[PathBuf],
-    settings: RubySettings,
-) -> Result<BTreeSet<(String, String)>> {
-    let split = split(root, files, settings);
-    let installed = split.installed_files();
-    let mut corrected = if installed.is_empty() {
-        BTreeSet::new()
-    } else {
-        rubocop::would_correct(root, &installed)?
-    };
-    let built_in: Vec<_> = crate::fmt::on_large_stacks(|| {
-        split
-            .built_in
-            .par_iter()
-            .flat_map_iter(|(file, config)| corrected_by(root, file, config))
-            .collect()
-    })?;
-    corrected.extend(built_in);
-    Ok(corrected)
-}
-
-fn corrected_by(root: &Path, file: &Path, config: &Config) -> Vec<(String, String)> {
-    let rel = crate::engine::relative(root, file);
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return Vec::new();
-    };
-    run(&rel, &text, config, SAFE_CORRECTIONS).map_or_else(
-        |_| Vec::new(),
-        |outcome| {
-            let made = outcome.offenses.into_iter();
-            made.filter(|offense| offense.status == Status::Corrected)
-                .map(|offense| (rel.clone(), format!("rubocop/{}", offense.cop)))
-                .collect()
-        },
-    )
 }
 
 fn found(path: &str, offense: Offense) -> Found {
@@ -1325,7 +1313,7 @@ fn found(path: &str, offense: Offense) -> Found {
         end_line,
         end_column,
         message: offense.message,
-        has_fix: offense.status != Status::Unsupported,
+        has_fix: true,
         fixes: Vec::new(),
     }
 }
@@ -1346,7 +1334,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
     let configs = Configs::new(root, false, settings);
     let mut linted = Linted::default();
     match split.run_installed(&configs, |files| rubocop::lint(root, files)) {
-        Ok(installed) => linted = installed.unwrap_or_default(),
+        Ok(found) => linted.found = found.unwrap_or_default(),
         Err(error) if split.refused.is_empty() => return Err(error),
         Err(error) => {
             let files = split.installed_files().into_iter();

@@ -2341,13 +2341,6 @@ struct External {
 }
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
-    let whole_tree =
-        !setup.extras.staged && setup.extras.changed.is_none() && setup.extras.affected.is_none();
-    if whole_tree {
-        let checked = files.iter().map(PathBuf::as_path).collect();
-        let targets = lint_targets(setup);
-        tools::ruby::note_skipped_links(&setup.root, &targets, &checked, &setup.tree)?;
-    }
     let files: Vec<PathBuf> = files
         .iter()
         .filter(|file| {
@@ -2357,9 +2350,16 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         })
         .cloned()
         .collect();
+    let whole_tree =
+        !setup.extras.staged && setup.extras.changed.is_none() && setup.extras.affected.is_none();
+    if whole_tree {
+        let checked = files.iter().map(PathBuf::as_path).collect();
+        let targets = lint_targets(setup);
+        tools::ruby::note_skipped_links(&setup.root, &targets, &checked, &setup.tree)?;
+    }
     if files.is_empty() {
         for warning in tools::ruby::take_notes() {
-            writeln!(std::io::stderr().lock(), "warning: {warning}")?;
+            writeln!(rasp_write::stderr().lock(), "warning: {warning}")?;
         }
         return Ok(None);
     }
