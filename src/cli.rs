@@ -40,8 +40,10 @@ use crate::workspaces;
 mod again;
 mod alone;
 mod homes;
+mod later;
 
 use again::Python;
+use later::Later;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -220,7 +222,7 @@ enum Command {
     #[command(
         about = "Run the project's CI on this machine: the ci pipeline of rasp.toml, with a summary and the time of each task"
     )]
-    Ci(crate::ci::CiArgs),
+    Ci(Later<crate::ci::CiArgs>),
     #[command(about = "Print the task graph a run would execute and what is cached")]
     Plan(pipeline::PlanArgs),
     #[command(about = "List the tasks and pipelines defined in rasp.toml and the built-in steps")]
@@ -421,7 +423,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Workspaces(args)) => workspaces::run(&args),
         Some(Command::New { command }) => workspaces::new_command(command),
         Some(Command::Run(args)) => pipeline::run(&args),
-        Some(Command::Ci(args)) => crate::ci::run(args),
+        Some(Command::Ci(Later(args))) => crate::ci::run(args),
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
         Some(Command::Deadcode(args)) => crate::deadcode::run(&args),
