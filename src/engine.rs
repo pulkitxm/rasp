@@ -1180,7 +1180,7 @@ pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
         &request.paths
     };
     let layout = Layout::of(request.root);
-    let entries = walk_noting(starts, &within, ALL_FILES, vendored, true, Some(&layout));
+    let entries = walk_noting(starts, &within, ALL_FILES, true, vendored, Some(&layout));
     grouped(request, entries, &layout)
 }
 
