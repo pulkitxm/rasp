@@ -1228,3 +1228,17 @@ repos = ["233boy/v2ray", "acmesh-official/acme.sh", "nvm-sh/nvm"]
 class = "error exit"
 command = "lint"
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on one large script, and a file that passes a limit makes the run exit with 2"
+
+[[known]]
+repo = "flutter/flutter"
+class = "tool failure"
+command = "lint"
+message = "dart used more than 4096 MiB of memory"
+files = ["packages/flutter/test"]
+reason = "packages/flutter/test turns on an analyzer plugin, so dart 3.14.4 analyzes it in one run, which needs about the limit of 4096 MiB; every other folder is analyzed"
+
+[[known]]
+repo = "flutter/flutter"
+class = "error exit"
+command = "lint"
+reason = "dart 3.14.4 needs about the limit of 4096 MiB for packages/flutter/test, and a folder that passes a limit makes the run exit with 2"
