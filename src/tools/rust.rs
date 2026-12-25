@@ -27,6 +27,7 @@ use trouble::Trouble;
 mod as_text;
 mod compiled;
 mod harness;
+mod settings;
 mod trouble;
 
 pub(crate) fn is_rust(name: &str) -> bool {
@@ -450,6 +451,8 @@ struct Workspace {
 struct Package {
     id: String,
     name: String,
+    #[serde(default)]
+    version: String,
     manifest_path: PathBuf,
     targets: Vec<Target>,
     dependencies: Vec<Dependency>,
@@ -466,6 +469,9 @@ struct Dependency {
     kind: Option<String>,
     target: Option<String>,
     path: Option<PathBuf>,
+    source: Option<String>,
+    #[serde(default)]
+    req: String,
     #[serde(default)]
     optional: bool,
     #[serde(default)]
@@ -493,18 +499,30 @@ impl Dependency {
     }
 
     fn is_used(&self, platform: Option<&Platform>, builds: bool) -> bool {
+        let for_the_build = self.kind.as_deref() == Some("build");
+        let platform = platform.map(|platform| match &platform.host {
+            Some(host) if for_the_build => host,
+            _ => platform,
+        });
         let here = match (&self.target, platform) {
             (Some(target), Some(platform)) => platform.meets(target),
             _ => true,
         };
-        here && (builds || self.kind.as_deref() != Some("build"))
+        here && (builds || !for_the_build)
     }
 
     fn is(&self, package: &Package) -> bool {
         self.name == package.name
-            && self.path.as_deref().is_none_or(|folder| {
-                canonical(&folder.join("Cargo.toml")) == canonical(&package.manifest_path)
-            })
+            && self.path.as_deref().map_or_else(
+                || self.source.is_none(),
+                |folder| canonical(&folder.join("Cargo.toml")) == canonical(&package.manifest_path),
+            )
+    }
+
+    fn accepts(&self, version: &str) -> bool {
+        let wanted = semver::VersionReq::parse(&self.req);
+        let version = semver::Version::parse(version);
+        wanted.is_ok_and(|wanted| version.is_ok_and(|version| wanted.matches(&version)))
     }
 
     fn key(&self, packages: &[Package]) -> String {
@@ -518,27 +536,49 @@ impl Dependency {
 struct Platform {
     triple: String,
     settings: BTreeSet<String>,
+    host: Option<Box<Self>>,
 }
 
 impl Platform {
     fn here(root: &Path) -> Option<Self> {
+        let mut here = Self::told(root, None, &[])?;
+        let configs = settings::configs(root);
+        let target = settings::target(&configs);
+        if let Some(target) = &target {
+            here = Self {
+                host: Some(Box::new(here)),
+                ..Self::told(root, Some(target), &[])?
+            };
+        }
+        let flags = settings::rust_flags(&configs, |name| here.meets(name));
+        if !flags.is_empty() {
+            here.settings = Self::told(root, target.as_deref(), &flags)?.settings;
+        }
+        Some(here)
+    }
+
+    fn told(root: &Path, target: Option<&str>, flags: &[String]) -> Option<Self> {
         let rustc = program("RUSTC", "rustc")?;
         let run = |args: &[&str]| {
             let output = Command::new(&rustc).args(args).current_dir(root).output();
             let output = output.ok().filter(|output| output.status.success())?;
             String::from_utf8(output.stdout).ok()
         };
-        let version = run(&["-vV"])?;
-        Some(Self {
-            triple: version
+        let triple = match target {
+            Some(target) => Path::new(target).file_stem()?.to_str()?.to_owned(),
+            None => run(&["-vV"])?
                 .lines()
                 .find_map(|line| line.strip_prefix("host: "))?
                 .trim()
                 .to_owned(),
-            settings: run(&["--print", "cfg"])?
-                .lines()
-                .map(str::to_owned)
-                .collect(),
+        };
+        let mut asked = vec!["--print", "cfg"];
+        asked.extend(target.into_iter().flat_map(|target| ["--target", target]));
+        asked.extend(flags.iter().map(String::as_str));
+        Some(Self {
+            triple,
+            settings: run(&asked)?.lines().map(str::to_owned).collect(),
+            host: None,
         })
     }
 
@@ -582,6 +622,11 @@ fn conditions(text: &str) -> Vec<&str> {
 }
 
 impl Package {
+    fn may_hold(&self, target: &Target) -> BTreeSet<PathBuf> {
+        let folder = self.manifest_path.parent().unwrap_or(&self.manifest_path);
+        super::rust_modules::may_hold(&target.written, folder)
+    }
+
     fn has_a_build_script(&self) -> bool {
         self.targets
             .iter()
@@ -716,6 +761,7 @@ fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         target.written = std::mem::replace(&mut target.src_path, resolved);
     }
     harness::with_benches(&mut found.packages);
+    take_patches(&mut found);
     let conditions = found
         .packages
         .iter()
@@ -731,8 +777,27 @@ fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         .flatten();
     let joins = gated && joins_build_features(&found.root);
     let enabled = asked_features(&found.packages, platform.as_ref(), |_| joins);
-    enable_features(&mut found.packages, &enabled);
+    enable_features(&mut found.packages, &enabled, platform.as_ref());
     Ok(found)
+}
+
+fn take_patches(found: &mut Workspace) {
+    let patched = settings::patched(&found.root);
+    let versions: Vec<(String, String)> = found
+        .packages
+        .iter()
+        .filter(|package| patched.contains(&package.name))
+        .map(|package| (package.name.clone(), package.version.clone()))
+        .collect();
+    if versions.is_empty() {
+        return;
+    }
+    for dep in found.packages.iter_mut().flat_map(|p| &mut p.dependencies) {
+        let mut members = versions.iter().filter(|(name, _)| *name == dep.name);
+        if members.any(|(_, version)| dep.accepts(version)) {
+            dep.source = None;
+        }
+    }
 }
 
 fn joins_build_features(root: &Path) -> bool {
@@ -806,20 +871,20 @@ fn asked_features(
                     (dep, Some(feature))
                 });
             let known = dep.trim_start_matches("dep:").trim_end_matches('?');
-            let used = package
-                .dependencies
-                .iter()
-                .find(|dep| dep.known_as() == known && dep.is_used(platform, builds(package)));
+            let named = package.dependencies.iter();
+            let declared: Vec<&Dependency> = named
+                .filter(|dep| dep.known_as() == known && dep.is_used(platform, builds(package)))
+                .collect();
             let is_weak = feature.is_some() && dep.ends_with('?');
             if !is_weak {
                 open.push((id.clone(), dep.to_owned()));
                 if feature.is_some() || dep.starts_with("dep:") {
-                    open.extend(used.into_iter().flat_map(wanted));
+                    open.extend(declared.iter().copied().flat_map(wanted));
                 }
             }
-            if let (Some(feature), Some(used)) = (feature, used) {
-                let asked = (used.key(packages), feature.to_owned());
-                if is_weak && used.optional {
+            for used in declared.iter().filter(|_| feature.is_some()) {
+                let asked = (used.key(packages), feature.unwrap_or_default().to_owned());
+                if is_weak && declared.iter().all(|dep| dep.optional) {
                     weak.push((id.clone(), known.to_owned(), asked));
                 } else {
                     open.push(asked);
@@ -836,7 +901,7 @@ fn is_activated(enabled: &Features, id: &str, dep: &str) -> bool {
         .any(|feature| enabled.contains(&(id.to_owned(), feature)))
 }
 
-fn enable_features(packages: &mut [Package], enabled: &Features) {
+fn enable_features(packages: &mut [Package], enabled: &Features, platform: Option<&Platform>) {
     let of = |key: &str| {
         let own = enabled.iter().filter(move |(id, _)| *id == key);
         own.map(|(_, feature)| feature.clone()).collect::<Vec<_>>()
@@ -844,7 +909,11 @@ fn enable_features(packages: &mut [Package], enabled: &Features) {
     let asked: Vec<BTreeSet<String>> = packages
         .iter()
         .map(|package| {
-            let below = package.dependencies.iter().flat_map(|dep| {
+            let is_on = |dep: &&Dependency| {
+                dep.is_used(platform, true)
+                    && (!dep.optional || is_activated(enabled, &package.id, dep.known_as()))
+            };
+            let below = package.dependencies.iter().filter(is_on).flat_map(|dep| {
                 let features = of(&dep.key(packages)).into_iter();
                 features.map(|feature| format!("{}/{feature}", dep.known_as()))
             });
@@ -939,6 +1008,23 @@ struct CrateError {
     text: String,
     stops: bool,
     has_no_place: bool,
+}
+
+fn without_places(text: &str) -> String {
+    text.split_inclusive(char::is_whitespace)
+        .filter(|word| {
+            let mut numbers = word
+                .trim()
+                .trim_end_matches(['}', ':', '`', ','])
+                .rsplit(':');
+            let mut is_number = || {
+                numbers
+                    .next()
+                    .is_some_and(|part| part.parse::<usize>().is_ok())
+            };
+            !(is_number() && is_number())
+        })
+        .collect()
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -1486,7 +1572,6 @@ struct Reader<'a> {
     root: &'a Path,
     workspace: &'a Path,
     members: BTreeSet<&'a str>,
-    target: &'a Path,
     hidden: BTreeMap<String, bool>,
     lacking: &'a Lacking,
     run: &'a mut Run,
@@ -1505,14 +1590,16 @@ impl Reader<'_> {
         if path.is_empty() || Path::new(path).is_absolute() {
             return true;
         }
-        let file = self.root.join(path);
-        let is_known = |file: &Path| {
-            canonical(file).starts_with(canonical(self.target)) || ignored(self.root, file)
+        let is_shown = |file: PathBuf| {
+            let within = std::slice::from_ref(&file);
+            crate::engine::walk_with(&[self.root.to_path_buf()], within, true, true, false)
+                .iter()
+                .any(|entry| entry.path == file)
         };
         *self
             .hidden
             .entry(path.to_owned())
-            .or_insert_with(|| is_known(&file))
+            .or_insert_with(|| !is_shown(self.root.join(path)))
     }
 
     fn take(&mut self, line: &str, may_be_superseded: bool) {
@@ -1584,7 +1671,7 @@ impl Reader<'_> {
                 _ = self.run.broken.insert(Breakage {
                     package,
                     path: crate::engine::relative(self.root, &manifest_path),
-                    text: message.text,
+                    text: without_places(&message.text),
                 });
             }
             return;
@@ -1593,7 +1680,7 @@ impl Reader<'_> {
             _ = self.run.broken.insert(Breakage {
                 package: package.clone(),
                 path: path.clone(),
-                text: message.text.clone(),
+                text: without_places(&message.text),
             });
         }
         let told = message.rendered.as_deref().unwrap_or(line);
@@ -1692,7 +1779,6 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
             .iter()
             .map(|package| &*package.id)
             .collect(),
-        target: target.as_ref().unwrap_or(&workspace.target),
         hidden: BTreeMap::new(),
         lacking: &lacking,
         run: &mut run,
@@ -1863,8 +1949,8 @@ fn held_by_several(checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)]) -> BT
         let mut own: BTreeSet<PathBuf> = workspace
             .packages
             .iter()
-            .flat_map(|package| &package.targets)
-            .flat_map(|target| super::rust_modules::may_hold(&target.written))
+            .flat_map(|package| package.targets.iter().map(move |target| (package, target)))
+            .flat_map(|(package, target)| package.may_hold(target))
             .collect();
         for (_, artifact) in offered.iter().flat_map(|(_, run)| &run.artifacts) {
             let listed = super::rust_modules::listed_by_rustc(artifact, &workspace.root);
@@ -2412,7 +2498,7 @@ impl<'a> Holders<'a> {
         let mut waiting = BTreeSet::new();
         for package in &workspace.packages {
             for target in &package.targets {
-                let files = || super::rust_modules::may_hold(&target.written);
+                let files = || package.may_hold(target);
                 if run.finished(package, target) {
                     let unit = package.unit(target);
                     let read = listed.remove(&unit).unwrap_or_else(files);
@@ -2512,6 +2598,7 @@ mod tests {
             settings: ["unix", "target_os=\"linux\"", "target_env=\"gnu\""]
                 .map(str::to_owned)
                 .into(),
+            host: None,
         };
         for (target, expected) in [
             ("cfg(unix)", true),

@@ -1687,3 +1687,222 @@ fn an_error_next_to_the_missing_test_harness_is_told() {
     assert_eq!(report.rules, ["src/t.rs:1 rustc/E0432"]);
     assert_eq!(report.code, Some(1), "{:?}", report.failed);
 }
+
+const DENIED: &str =
+    "#![deny(clippy::ptr_arg)]\npub fn g(x: &Vec<u8>) -> usize {\n    x.len()\n}\n";
+const RETURNS: &str = "pub fn u() -> u8 {\n    return 1;\n}\n";
+
+#[test]
+fn every_declaration_of_a_dependency_chooses_its_features() {
+    let same = "[features]\ndefault = [\"b?/x\"]\n[dependencies]\nb = { path = \"../b\", optional = true }\n[dev-dependencies]\nb = { path = \"../b\" }\n";
+    let several = "[features]\ndefault = [\"on\"]\non = [\"dep:b\"]\n[target.'cfg(all())'.dependencies]\nb = { path = \"../b\", optional = true }\n[target.'cfg(not(any()))'.dependencies]\nb = { path = \"../b\", optional = true, features = [\"x\"] }\n";
+    let off = "[dependencies]\nb = { path = \"../b\", optional = true }\n";
+    for (rest, code) in [(same, 2), (several, 2), (off, 0)] {
+        let project = Project::new(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\", \"bad\", \"c\"]\n",
+            ),
+            (
+                "a/Cargo.toml",
+                &package(
+                    "a",
+                    &format!(
+                        "{rest}[[bin]]\nname = \"tool\"\npath = \"tool.rs\"\nrequired-features = [\"b/x\"]\n[build-dependencies]\nbad = {{ path = \"../bad\" }}\n"
+                    ),
+                ),
+            ),
+            ("a/build.rs", "fn main() {}\n"),
+            ("a/src/lib.rs", ""),
+            ("a/tool.rs", "fn main() {}\n"),
+            ("b/Cargo.toml", &package("b", "[features]\nx = []\n")),
+            ("b/src/lib.rs", ""),
+            ("bad/Cargo.toml", &package("bad", "")),
+            ("bad/src/lib.rs", DENIED),
+            (
+                "c/Cargo.toml",
+                &package(
+                    "c",
+                    "[dependencies]\nb = { path = \"../b\", features = [\"x\"] }\n",
+                ),
+            ),
+            ("c/src/lib.rs", ""),
+        ]);
+        let report = project.lint_paths(&["a/tool.rs"], &[]);
+        assert_eq!(report.code, Some(code), "{rest} {:?}", report.skipped);
+        assert_eq!(report.skipped.len(), 1, "{:?}", report.skipped);
+        let is_missed = report.skipped[0].contains(NOT_REACHED);
+        assert_eq!(is_missed, code == 2, "{:?}", report.skipped);
+    }
+}
+
+#[test]
+fn a_published_crate_with_the_name_of_a_member_is_another_crate() {
+    let published = "[package]\nname = \"log\"\nversion = \"0.4.0\"\nedition = \"2021\"\n[features]\nstd = []\n";
+    let uses = "[features]\nstd = []\n[dev-dependencies]\npublished = { package = \"log\", version = \"0.4\", features = [\"std\"] }\n";
+    let member = package("log", uses).replace("0.1.0", "0.5.0");
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"bad\", \"log\"]\nexclude = [\"registry\"]\n",
+        ),
+        (
+            ".cargo/config.toml",
+            "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"registry\"\n",
+        ),
+        ("registry/log/Cargo.toml", published),
+        ("registry/log/src/lib.rs", ""),
+        ("registry/log/.cargo-checksum.json", "{\"files\":{}}"),
+        ("log/Cargo.toml", &member),
+        (
+            "log/src/lib.rs",
+            &format!("{RETURNS}#[cfg(feature = \"std\")]\npub fn s() {{}}\n"),
+        ),
+        ("bad/Cargo.toml", &package("bad", "")),
+        ("bad/src/lib.rs", DENIED),
+    ]);
+    let report = project.lint_paths(&["--fix", "log", "bad"], &[]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.rules, ["bad/src/lib.rs:2 clippy/ptr_arg"]);
+    let left = std::fs::read_to_string(project.root().join("log/src/lib.rs")).unwrap();
+    assert!(left.contains("    1\n"), "{left}");
+    let patched = "[workspace]\nresolver = \"2\"\nmembers = [\"bad\", \"log\", \"user\"]\nexclude = [\"registry\"]\n[patch.crates-io]\nlog = { path = \"log\" }\n";
+    let write = |rel: &str, text: &str| {
+        let path = project.root().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("Cargo.toml", patched);
+    write(
+        "log/Cargo.toml",
+        &package("log", "[features]\nstd = []\n").replace("0.1.0", "0.5.0"),
+    );
+    let user = "[dependencies]\nbad = { path = \"../bad\" }\nlog = { version = \"0.5\", features = [\"std\"] }\n[build-dependencies]\nlog = \"0.5\"\n";
+    write("user/Cargo.toml", &package("user", user));
+    write("user/build.rs", "fn main() {}\n");
+    write("user/src/lib.rs", "");
+    write(
+        "log/src/lib.rs",
+        "#[cfg(feature = \"std\")]\npub fn s() -> u8 {\n    \"\"\n}\n",
+    );
+    let report = project.lint_paths(&["log"], &[]);
+    assert_eq!(report.code, Some(1), "{:?}", report.failed);
+}
+
+#[test]
+fn conditions_of_dependencies_follow_the_settings_of_cargo() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\", \"bad\"]\n",
+        ),
+        (
+            ".cargo/config.toml",
+            "[target.'cfg(not(any()))']\nrustflags = [\"--cfg\", \"loom\"]\n",
+        ),
+        (
+            "a/Cargo.toml",
+            &package(
+                "a",
+                "[target.'cfg(not(loom))'.dependencies]\nb = { path = \"../b\", features = [\"std\"] }\n",
+            ),
+        ),
+        ("a/src/lib.rs", ""),
+        ("b/Cargo.toml", &package("b", "[features]\nstd = []\n")),
+        ("b/src/lib.rs", "#[cfg(feature = \"std\")]\npub fn s() {}\n"),
+        ("bad/Cargo.toml", &package("bad", "")),
+        ("bad/src/lib.rs", DENIED),
+    ]);
+    let report = project.lint_paths(&["b"], &[]);
+    assert_eq!(report.code, Some(0), "{:?}", report.failed);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let flags = Path::new("--cfg other");
+    let report = project.lint_paths(&["b"], &[("RUSTFLAGS", flags)]);
+    assert_eq!(report.unchecked(), ["b"], "{:?}", report.failed);
+}
+
+#[test]
+fn a_known_error_whose_text_names_a_moved_line_keeps_the_rust_fixes() {
+    let handler = "use std::fmt::Write;\n#[macro_export]\nmacro_rules! handler {\n    ($e:expr) => {\n        $crate::keep(|| $e)\n    };\n}\npub fn keep<F: Fn() -> u8>(f: F) -> F {\n    f\n}\n";
+    let project = Project::new(&[
+        ("Cargo.toml", TWO),
+        (
+            "a/Cargo.toml",
+            &package("a", "[dependencies]\nb = { path = \"../b\" }\n"),
+        ),
+        (
+            "a/src/lib.rs",
+            "fn show<T: std::fmt::Display>(_: T) {}\npub fn go() {\n    show(b::handler!(1));\n}\n",
+        ),
+        ("b/Cargo.toml", &package("b", "")),
+        ("b/src/lib.rs", handler),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    assert_eq!(report.rules, ["a/src/lib.rs:3 rustc/E0277"]);
+    let left = std::fs::read_to_string(project.root().join("b/src/lib.rs")).unwrap();
+    assert!(left.starts_with("#[macro_export]"), "{left}");
+}
+
+#[test]
+fn an_error_in_a_file_that_rasp_leaves_out_is_told() {
+    for (code, file, ignored) in [
+        ("mod left;\n", "a/src/left.rs", "left.rs\n"),
+        (
+            "#[path = \"../vendor/g.rs\"]\nmod g;\n",
+            "a/vendor/g.rs",
+            "",
+        ),
+    ] {
+        let project = Project::new(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"2\"\nmembers = [\"a\"]\n",
+            ),
+            (".ignore", ignored),
+            ("a/Cargo.toml", &package("a", "")),
+            ("a/src/lib.rs", code),
+            (file, "#[cfg(test)]\nfn x() -> u8 {\n    \"\"\n}\n"),
+        ]);
+        let report = project.lint(&[]);
+        assert_eq!(report.unchecked(), ["a"], "{:?}", report.failed);
+        assert!(report.failed[0].contains(file), "{:?}", report.failed);
+        assert_eq!(report.code, Some(2));
+    }
+}
+
+#[test]
+fn a_program_outside_its_package_reads_files_from_the_folder_of_the_package() {
+    let shared = format!(
+        "use std::fmt::Write;\n{}",
+        RETURNS.replace("return 1;", "1")
+    );
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\", \"bad\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        (
+            "a/src/main.rs",
+            "include!(\"../../shared.rs\");\nfn main() {\n    println!(\"{}\", u());\n}\n",
+        ),
+        ("shared.rs", &shared),
+        (
+            "b/Cargo.toml",
+            &package(
+                "b",
+                "[dependencies]\nbad = { path = \"../bad\" }\n[[bin]]\nname = \"x\"\npath = \"../tools/x.rs\"\n",
+            ),
+        ),
+        (
+            "tools/x.rs",
+            "include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../shared.rs\"));\nfn main() {\n    let mut s = String::new();\n    write!(s, \"{}\", u()).unwrap();\n}\n",
+        ),
+        ("bad/Cargo.toml", &package("bad", "")),
+        ("bad/src/lib.rs", DENIED),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    assert_eq!(report.unchecked(), ["b"], "{:?}", report.failed);
+    let left = std::fs::read_to_string(project.root().join("shared.rs")).unwrap();
+    assert_eq!(left, shared);
+}
