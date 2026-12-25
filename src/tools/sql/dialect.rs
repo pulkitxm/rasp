@@ -436,9 +436,9 @@ const COMMON: &[DialectKind] = &[
     DialectKind::Snowflake,
     DialectKind::Bigquery,
     DialectKind::Mariadb,
+    DialectKind::Sparksql,
     DialectKind::Clickhouse,
     DialectKind::Duckdb,
-    DialectKind::Sparksql,
     DialectKind::Hive,
     DialectKind::Trino,
 ];

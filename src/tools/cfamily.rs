@@ -710,7 +710,7 @@ impl Run {
     fn errors(&self) -> usize {
         self.found
             .iter()
-            .filter(|item| item.rule == COMPILE_ERROR)
+            .filter(|item| item.rule == COMPILE_ERROR || REGISTER.contains(&item.rule.as_str()))
             .count()
     }
 
@@ -952,10 +952,10 @@ impl Tidy<'_> {
             }
         } else if alone && !part {
             let (mut languages, likely) = other_languages(&self.root.join(rel));
-            if !likely && !languages.is_empty() {
+            if !languages.is_empty() {
                 let cpp = self.includers.cpp(self.root, rel);
                 own.cpp = Some(cpp);
-                if cpp == Cpp::Never {
+                if matches!(cpp, Cpp::Never | Cpp::WhenLikely) && !likely {
                     languages = &[];
                 }
             }
@@ -970,7 +970,8 @@ impl Tidy<'_> {
                     return Ok(run.after(own.consulted()));
                 }
                 if run.compile_error().is_some()
-                    && cpp != Some(Cpp::WhenClean)
+                    && (!matches!(cpp, Some(Cpp::Never | Cpp::WhenClean))
+                        || *language == "objective-c-header")
                     && !run.is_worse(&own, likely)
                 {
                     own = run.after(own.consulted());
@@ -1477,6 +1478,11 @@ fn is_cuda(rel: &str) -> bool {
 const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-once-outside-header",
     "-Wno-pragma-system-header-outside-header",
+];
+
+const REGISTER: [&str; 2] = [
+    "clang-tidy/clang-diagnostic-register",
+    "clang-tidy/clang-diagnostic-deprecated-register",
 ];
 
 fn is_doubtful(rule: &str) -> bool {
