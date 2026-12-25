@@ -662,7 +662,14 @@ impl Report {
     }
 }
 
-fn broken_cops(root: &Path, dir: &Path, output: &Output) -> Vec<FileFailure> {
+fn meant<'a>(place: &'a str, names: impl Iterator<Item = &'a str>) -> &'a str {
+    names
+        .filter(|name| Path::new(place).ends_with(name))
+        .max_by_key(|name| name.len())
+        .unwrap_or(place)
+}
+
+fn broken_cops(root: &Path, dir: &Path, report: &Report, output: &Output) -> Vec<FileFailure> {
     let errors = crate::cli::without_colors(&String::from_utf8_lossy(&output.stderr));
     let mut broken: Vec<FileFailure> = Vec::new();
     for line in errors.lines() {
@@ -674,7 +681,8 @@ fn broken_cops(root: &Path, dir: &Path, output: &Output) -> Vec<FileFailure> {
             || ".".to_owned(),
             |(_, place)| {
                 let file = without_position(without_position(place.trim_end_matches('.')));
-                crate::engine::relative(root, &dir.join(file))
+                let names = report.files.iter().map(|file| file.path.as_str());
+                crate::engine::relative(root, &dir.join(meant(file, names)))
             },
         );
         let reason = format!("RuboCop says that an error occurred while {rest}");
@@ -696,7 +704,16 @@ fn without_position(place: &str) -> &str {
         .map_or(place, |(file, _)| file)
 }
 
-fn endless(root: &Path, dir: &Path, output: &Output) -> BTreeMap<String, String> {
+fn endless(
+    root: &Path,
+    dir: &Path,
+    files: &[PathBuf],
+    output: &Output,
+) -> BTreeMap<String, String> {
+    let names: Vec<String> = files
+        .iter()
+        .map(|file| crate::engine::relative(dir, file))
+        .collect();
     let said = [&output.stderr[..], &output.stdout[..]].concat();
     let said = crate::cli::without_colors(&String::from_utf8_lossy(&said));
     said.lines()
@@ -704,7 +721,10 @@ fn endless(root: &Path, dir: &Path, output: &Output) -> BTreeMap<String, String>
         .filter_map(|rest| rest.split_once(" and caused by "))
         .map(|(file, cops)| {
             (
-                crate::engine::relative(root, &dir.join(file)),
+                crate::engine::relative(
+                    root,
+                    &dir.join(meant(file, names.iter().map(String::as_str))),
+                ),
                 format!("the corrections undo each other: {cops}"),
             )
         })
@@ -882,7 +902,7 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
         })
         .collect();
     let output = run_correction(&args, None, folder, limits)?;
-    let endless = endless(root, folder, &output);
+    let endless = endless(root, folder, files, &output);
     let mut corrections = Vec::new();
     for report in std::fs::read_dir(&reports)? {
         let report = report?.path();
@@ -979,7 +999,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Inspected> {
         bail!("rubocop {}", failure(dir, &output));
     };
     let has_failed = output.status.code().is_none_or(|code| code > 1);
-    let broken = broken_cops(root, dir, &output);
+    let broken = broken_cops(root, dir, &report, &output);
     if has_failed && (broken.is_empty() || !report.is_whole()) {
         bail!("rubocop {}", failure(dir, &output));
     }
@@ -1013,7 +1033,15 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{Answer, argument, available, format, format_all, other_encoding, together};
+    use super::{Answer, argument, available, format, format_all, meant, other_encoding, together};
+
+    #[test]
+    fn a_file_is_found_however_its_folder_is_written() {
+        let names = || ["a.rb", "lib/a.rb", "b.rb"].into_iter();
+        assert_eq!(meant("/tmp/RUNNER~1/lib/a.rb", names()), "lib/a.rb");
+        assert_eq!(meant("C:/Users/runner/x/a.rb", names()), "a.rb");
+        assert_eq!(meant("/tmp/lib/ab.rb", names()), "/tmp/lib/ab.rb");
+    }
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
