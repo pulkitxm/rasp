@@ -984,6 +984,14 @@ fn entries_of(dir: &Path) -> impl Iterator<Item = String> + use<> {
     entries.filter_map(|entry| entry.file_name().into_string().ok())
 }
 
+fn notable_in(dir: &Path) -> impl Iterator<Item = String> + use<> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.filter_map(|entry| {
+        let name = entry.file_name();
+        is_notable(name.as_encoded_bytes()).then(|| name.into_string().ok())?
+    })
+}
+
 fn folder(dir: &Path) -> (Folder, Option<PathBuf>) {
     let notable = known().walked(dir).cloned();
     if let Some(notable) = notable {
@@ -995,7 +1003,7 @@ fn folder(dir: &Path) -> (Folder, Option<PathBuf>) {
         return (read(dir, notable.into_iter()), above);
     }
     (
-        read(dir, entries_of(dir)),
+        read(dir, notable_in(dir)),
         dir.parent().map(Path::to_path_buf),
     )
 }

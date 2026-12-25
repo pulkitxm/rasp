@@ -1512,6 +1512,7 @@ fn names_and_options(rest: &[OsString]) -> (Vec<&OsString>, Vec<&str>) {
             let Some(text) = arg.to_str() else { continue };
             options.push(text);
             skip_value = !text.contains('=')
+                && text != "--check"
                 && (FORMAT_FLAGS.contains(&text)
                     || python::flag_takes_value(text)
                         .or_else(|| oxlint::flag_takes_value(text))

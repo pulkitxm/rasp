@@ -430,4 +430,9 @@ mod tests {
             assert_eq!(super::flag_takes_value(flag), by_probes(flag), "{flag}");
         }
     }
+    #[test]
+    fn no_parser_wants_a_value_after_check() {
+        assert_ne!(super::flag_takes_value("--check"), Some(true));
+        assert_ne!(crate::python::flag_takes_value("--check"), Some(true));
+    }
 }
