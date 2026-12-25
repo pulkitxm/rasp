@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+
+#[path = "support/time_limit.rs"]
+mod time_limit;
 
 const UGLY: &str = "x  =  1\nputs  x\n";
 const NEAT: &str = "x = 1\nputs x\n";
@@ -154,7 +156,10 @@ fn folders_that_a_plugin_excludes_by_default_count_from_the_folder_of_the_projec
 
 const STUCK: &str = "module Stuck
   def run(paths)
-    loop { nil } if File.exist?(File.join(File.dirname(paths.first), 'stuck'))
+    if File.exist?(File.join(File.dirname(paths.first), 'stuck'))
+      File.write(File.join(__dir__, 'stuck.log'), \"stuck\\n\", mode: 'a')
+      sleep 600
+    end
     abort if File.exist?(File.join(File.dirname(paths.first), 'crash'))
     super
   end
@@ -162,10 +167,10 @@ end
 RuboCop::Runner.prepend(Stuck)
 ";
 
-fn stuck_project(marker: &str) -> (tempfile::TempDir, PathBuf) {
+fn stuck_project(marker: &str, limit: u64) -> (tempfile::TempDir, PathBuf) {
     let marker = format!("lib/m/{marker}");
     project(&[
-        ("rasp.toml", "[limits]\ntimeout = 8\n"),
+        ("rasp.toml", &format!("[limits]\ntimeout = {limit}\n")),
         (".rubocop.yml", "require: ./stuck.rb\n"),
         ("stuck.rb", STUCK),
         ("lib/a/a.rb", UGLY),
@@ -191,16 +196,27 @@ fn a_file_that_never_ends_costs_one_time_limit() {
     let Some(rubocop) = official() else {
         return;
     };
-    let (_dir, root) = stuck_project("stuck");
-    let started = Instant::now();
-    let text = rasp(&root, &rubocop, &["fmt"]);
-    let took = started.elapsed();
+    let (limit, (_dir, root, text)) = time_limit::enough(
+        2,
+        |limit| {
+            let (dir, root) = stuck_project("stuck", limit);
+            let text = rasp(&root, &rubocop, &["fmt"]);
+            (dir, root, text)
+        },
+        |(_, root, _), _| {
+            AROUND.iter().any(|name| read(root, name) != NEAT)
+                || std::fs::read_to_string(root.join("stuck.log"))
+                    .ok()
+                    .as_deref()
+                    != Some("stuck\n")
+        },
+    );
     assert!(
-        text.contains("lib/m/m.rb (rubocop") && text.contains("timed out after 8s)"),
+        text.contains("failed lib/m/m.rb  rubocop")
+            && text.contains(&format!("timed out after {limit}s")),
         "{text}"
     );
-    assert!(took >= Duration::from_secs(8), "{took:?}\n{text}");
-    assert!(took < Duration::from_secs(24), "{took:?}\n{text}");
+    assert_eq!(read(&root, "stuck.log"), "stuck\n", "{text}");
     assert_eq!(read(&root, "lib/m/m.rb"), UGLY);
     for name in AROUND {
         assert_eq!(read(&root, name), NEAT, "{name}\n{text}");
@@ -212,7 +228,7 @@ fn a_file_that_ends_rubocop_keeps_the_others_formatted() {
     let Some(rubocop) = official() else {
         return;
     };
-    let (_dir, root) = stuck_project("crash");
+    let (_dir, root) = stuck_project("crash", 60);
     let text = rasp(&root, &rubocop, &["fmt"]);
     for name in AROUND {
         assert_eq!(read(&root, name), NEAT, "{name}\n{text}");
@@ -238,4 +254,45 @@ fn each_gem_of_a_repository_keeps_its_own_ruby_version() {
     let names = ["gems/a/lib/a.rb", "gems/b/lib/b.rb", "gems/b/lib/c.rb"];
     assert_like_alone(&root, &rubocop, &names);
     assert_ne!(read(&root, "gems/b/lib/b.rb"), short_hash);
+}
+
+#[test]
+fn a_file_with_a_syntax_error_fails_and_names_the_place() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[
+        ("start.rb", "def {{{\nx = 1\n"),
+        ("middle.rb", "x  =  1\ndef {{{\ny = 2\n"),
+        ("end.rb", "x  =  1\nputs(x\n"),
+        ("fine.rb", UGLY),
+        ("endless.rb", "def x = 1\n"),
+        (
+            "ascii.rb",
+            "# encoding: US-ASCII\n# \u{e9}t\u{e9}\nputs  1\n",
+        ),
+        ("not/configured.rb", "def x = 1\n"),
+        ("not/.rubocop.yml", "AllCops:\n  TargetRubyVersion: 3.3\n"),
+    ]);
+    for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--no-config"]] {
+        let text = rasp(&root, &rubocop, args);
+        for name in ["start.rb", "middle.rb", "end.rb"] {
+            assert!(
+                text.contains(&format!("failed {name}  rubocop cannot parse it: ")),
+                "{name}: {text}"
+            );
+        }
+        assert!(text.contains("3 files could not be formatted"), "{text}");
+        assert!(
+            text.contains("warning: endless.rb is written for Ruby 3.0"),
+            "{text}"
+        );
+        assert!(
+            text.contains("warning: ascii.rb names another encoding than UTF-8"),
+            "{text}"
+        );
+        assert!(!text.contains("configured.rb"), "{text}");
+    }
+    assert_eq!(read(&root, "fine.rb"), NEAT);
+    assert_eq!(read(&root, "middle.rb"), "x  =  1\ndef {{{\ny = 2\n");
 }

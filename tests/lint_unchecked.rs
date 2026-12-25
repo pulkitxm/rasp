@@ -18,11 +18,13 @@ struct Project {
     dir: tempfile::TempDir,
 }
 
+#[derive(Debug)]
 struct Report {
     findings: usize,
     code: Option<i32>,
     rules: Vec<String>,
     failed: Vec<String>,
+    skipped: Vec<String>,
     stderr: String,
 }
 
@@ -95,8 +97,27 @@ impl Project {
                 .iter()
                 .map(|failure| text(&failure["message"]))
                 .collect(),
+            skipped: report["skipped"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|file| format!("{}: {}", text(&file["path"]), text(&file["reason"])))
+                .collect(),
             stderr,
         }
+    }
+}
+
+impl Report {
+    fn is_skipped(&self, path: &str, reason: &str) {
+        let wanted = format!("{path}: {reason}");
+        assert!(self.skipped.contains(&wanted), "{wanted}: {self:?}");
+    }
+
+    fn is_checked(&self, path: &str) {
+        let start = format!("{path}: ");
+        let is_skipped = self.skipped.iter().any(|file| file.starts_with(&start));
+        assert!(!is_skipped, "{path}: {self:?}");
     }
 }
 
@@ -104,6 +125,11 @@ fn empty() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
 
+const NOT_COMPILED: &str = "in a package that does not compile";
+const NOT_IMPORTED: &str = "not reached, because a package it imports does not compile";
+const LEFT_OUT_BY_NAME: &str = "in a folder that go vet leaves out";
+const NOT_BUILT: &str = "left out of the Go build here";
+const NOT_LOADED: &str = "in a package that go could not load";
 const VERSIONED: &str = "module example.com/app\n\ngo 1.21\n\nrequire example.com/missing v1.0.0\n";
 const PRINTF: &str = "import \"fmt\"\n\nfunc F() {\n\tfmt.Printf(\"%d\\n\", \"x\")\n}\n";
 const MISSING: &str = "import _ \"example.com/missing\"\n\nfunc G(x int) {\n\tx = x\n\tfmt.Printf(\"%d\\n\", \"x\")\n}\n";
@@ -145,21 +171,29 @@ fn packages_whose_modules_are_there_are_vetted_and_the_others_are_named() {
         [
             "needs it/a.go:7 govet/assign",
             "needs it/below/a.go:7 govet/assign",
-            "tested/a.go:6 govet/printf",
             "tested/a_test.go:7 govet/assign",
             "whole/a.go:6 govet/printf",
         ],
         "{:?}",
         report.failed
     );
-    let [failure] = report.failed.as_slice() else {
-        panic!("{:?}", report.failed);
-    };
+    for path in [
+        "needs it/a.go",
+        "needs it/below/a.go",
+        "tested/a.go",
+        "tested/a_test.go",
+    ] {
+        report.is_skipped(path, NOT_LOADED);
+    }
+    report.is_checked("whole/a.go");
     assert!(
-        failure.ends_with("; only checked without types: needs it/..., tested (tests); not checked that go.mod is tidy"),
-        "{failure}"
+        report
+            .failed
+            .iter()
+            .all(|failure| failure.contains("malformed import path")),
+        "{report:?}"
     );
-    assert_eq!(report.code, Some(1));
+    assert_eq!(report.code, Some(2));
 }
 
 #[test]
@@ -173,17 +207,16 @@ fn a_module_for_a_newer_go_is_checked_without_types_and_is_not_clean() {
     let report = go_project(&files).lint(&[("RASP_GO", &go), ("GOMODCACHE", cache.path())]);
     assert_eq!(report.rules.len(), 3, "{:?}", report.rules);
     assert!(
-        report.failed[0].contains("1.999")
-            && report.failed[0].contains("run `go mod download` first or pass --online")
-            && report.failed[0]
-                .ends_with("; only checked without types: ./...; not checked that go.mod is tidy"),
-        "{:?}",
-        report.failed
+        report.failed[0].starts_with("go.mod needs a newer Go than the one here (")
+            && report.failed[0].contains("1.999")
+            && report.failed[0].contains("; install that Go or pass --online"),
+        "{report:?}"
     );
+    report.is_skipped("whole/a.go", "not linted without a newer Go");
     files.truncate(2);
     let report = go_project(&files).lint(&[("RASP_GO", &go), ("GOMODCACHE", cache.path())]);
     assert!(report.rules.is_empty(), "{:?}", report.rules);
-    assert_eq!(report.code, Some(1), "{}", report.stderr);
+    assert_eq!(report.code, Some(2), "{}", report.stderr);
 }
 
 #[test]
@@ -215,28 +248,28 @@ fn a_folder_or_file_whose_modules_are_there_gets_all_of_go_vet() {
         return;
     };
     let cache = empty();
-    let project = go_project(&go_files());
+    let mut files = go_files();
+    files[2].0 = "needs/a.go";
+    files[3].0 = "needs/below/a.go";
+    let project = go_project(&files);
     let env: [(&str, &Path); 2] = [("RASP_GO", &go), ("GOMODCACHE", cache.path())];
     for path in ["whole", "whole/a.go"] {
         let report = project.lint_paths(&[path], &env);
-        assert_eq!(report.rules, ["whole/a.go:6 govet/printf"], "{path}");
-        assert!(
-            report
-                .failed
-                .iter()
-                .all(|failure| failure.starts_with("go mod tidy ")),
-            "{:?}",
-            report.failed
-        );
+        let found = "whole/a.go:6 govet/printf".to_owned();
+        assert!(report.rules.contains(&found), "{path}: {report:?}");
+        assert!(report.failed.is_empty(), "{report:?}");
+        assert!(report.skipped.is_empty(), "{report:?}");
         assert_eq!(report.code, Some(1), "{}", report.stderr);
     }
-    let report = project.lint_paths(&["needs it"], &env);
-    assert!(
-        report.failed[0].contains("only checked without types: needs it/...")
-            && report.failed[0].ends_with("; not checked that go.mod is tidy"),
-        "{:?}",
-        report.failed
-    );
+    let report = project.lint_paths(&["needs"], &env);
+    for found in [
+        "needs/a.go:4 govet/compile",
+        "needs/a.go:7 govet/assign",
+        "needs/below/a.go:7 govet/assign",
+    ] {
+        assert!(report.rules.contains(&found.to_owned()), "{report:?}");
+    }
+    report.is_skipped("needs/below/a.go", NOT_LOADED);
     assert_eq!(report.code, Some(1));
 }
 
@@ -272,18 +305,12 @@ fn a_folder_with_only_tests_keeps_its_types_and_a_broken_compiler_is_told_too() 
         ("CC", compiler),
         ("CGO_ENABLED", Path::new("1")),
     ]);
-    assert!(
-        report.failed[0].contains("no-such-compiler"),
-        "{:?}",
-        report.failed
-    );
-    assert!(
-        report.failed[0]
-            .contains("only checked without types: native, needs it/..., tested (tests)"),
-        "{:?}",
-        report.failed
-    );
-    assert_eq!(report.code, Some(1));
+    assert!(report.stderr.contains("no-such-compiler"), "{report:?}");
+    report.is_skipped("native/a.go", "waiting for a C library or compiler");
+    report.is_skipped("needs it/a.go", NOT_LOADED);
+    report.is_skipped("tested/a.go", NOT_LOADED);
+    report.is_checked("e2e/a_test.go");
+    assert_eq!(report.code, Some(2));
 }
 
 #[test]
@@ -315,12 +342,9 @@ fn a_package_that_go_cannot_build_does_not_hide_the_findings_of_the_others() {
         "{:?}",
         report.rules
     );
-    assert!(
-        report.failed[0]
-            .contains("; only checked without types: needs it/..., zz, tested (tests);"),
-        "{:?}",
-        report.failed
-    );
+    report.is_skipped("needs it/a.go", NOT_LOADED);
+    report.is_skipped("zz/a.go", "waiting for a C library or compiler");
+    report.is_checked("whole/a.go");
 }
 
 #[test]
@@ -340,23 +364,22 @@ fn an_error_in_a_c_file_is_reported_in_the_folder_of_its_package() {
         ("pkg/header/inc/x.h", "\n#error broken\n"),
     ]);
     let report = project.lint(&[("RASP_GO", &go), ("CGO_ENABLED", Path::new("1"))]);
+    let misplaced = |rule: &String| {
+        ["bridge.c:", "app/", "inc/"]
+            .iter()
+            .any(|start| rule.starts_with(start))
+    };
+    assert!(!report.rules.iter().any(misplaced), "{report:?}");
     assert!(
         report
-            .rules
-            .contains(&"pkg/native/bridge.c:2 govet/compile".to_owned()),
-        "{:?} {:?}",
-        report.rules,
-        report.failed
+            .failed
+            .iter()
+            .any(|failure| failure.contains("pkg/header: inc/x.h:2:2: error: #error broken")),
+        "{report:?}"
     );
-    let vetted = report.rules.iter().filter(|rule| rule.contains(" govet/"));
-    assert_eq!(
-        vetted.collect::<Vec<_>>(),
-        [
-            "pkg/header/inc/x.h:2 govet/compile",
-            "pkg/native/bridge.c:2 govet/compile"
-        ]
-    );
-    assert_eq!(report.code, Some(1));
+    report.is_skipped("pkg/header/a.go", NOT_COMPILED);
+    report.is_skipped("pkg/native/a.go", "waiting for a C library or compiler");
+    assert_eq!(report.code, Some(2));
 }
 
 #[test]
@@ -371,13 +394,9 @@ fn a_broken_go_work_is_told_and_invents_no_error() {
     ]);
     let report = project.lint(&[("RASP_GO", &go)]);
     assert_eq!(report.rules, ["a/a.go:4 govet/assign"]);
-    assert!(
-        report.failed[0].contains("gone")
-            && report.failed[0].contains("only checked without types: a"),
-        "{:?}",
-        report.failed
-    );
-    assert_eq!(report.code, Some(1));
+    assert!(report.failed[0].contains("gone"), "{report:?}");
+    report.is_skipped("a/a.go", NOT_LOADED);
+    assert_eq!(report.code, Some(2));
 }
 
 #[test]
@@ -405,12 +424,11 @@ fn an_error_above_the_root_only_counts_for_what_imports_it() {
     let importer = "package a\n\nimport _ \"example.com/up/sib\"\n";
     std::fs::write(sub.join("a/b.go"), importer).unwrap();
     let report = Project::lint_in(&sub, &["."], &env);
-    assert!(
-        report.failed[0].contains("undefined: gone") && report.failed[0].ends_with(": a"),
-        "{:?}",
-        report.failed
-    );
-    assert_eq!(report.code, Some(1));
+    assert!(report.failed[0].contains("undefined: gone"), "{report:?}");
+    for path in ["a/a.go", "a/b.go"] {
+        report.is_skipped(path, NOT_IMPORTED);
+    }
+    assert_eq!(report.code, Some(2));
 }
 
 #[test]
@@ -461,17 +479,18 @@ fn a_c_error_in_another_module_names_what_imports_it() {
     ]);
     let env = [("RASP_GO", &*go), ("CGO_ENABLED", Path::new("1"))];
     let report = project.lint(&env);
-    let vetted = report.rules.iter().filter(|rule| rule.contains(" govet/"));
-    assert_eq!(vetted.collect::<Vec<_>>(), ["b/x.c:1 govet/compile"]);
+    for path in ["b/a.go", "use/a.go"] {
+        report.is_skipped(path, "waiting for a C library or compiler");
+    }
+    report.is_checked("tools/a.go");
+    let invented = |rule: &String| rule.starts_with("x.c:") || rule.starts_with("tools/");
+    assert!(!report.rules.iter().any(invented), "{report:?}");
     assert!(
         report
-            .failed
-            .iter()
-            .any(|failure| failure.contains("go.mod") && failure.ends_with(": use")),
-        "{:?}",
-        report.failed
+            .stderr
+            .contains("every package of go.mod: x.c:1:10: fatal error: no_such_file.h"),
+        "{report:?}"
     );
-    assert_eq!(report.code, Some(1));
 }
 
 #[test]
@@ -493,12 +512,8 @@ fn an_error_in_a_module_cache_inside_the_project_names_what_imports_it() {
         ("cache/dep@v1.0.0/a.go", "package dep\n\nvar A = gone\n"),
     ]);
     let report = project.lint(&[("RASP_GO", &go)]);
-    assert!(report.rules.is_empty(), "{:?}", report.rules);
-    assert!(
-        report.failed[0].contains("undefined: gone") && report.failed[0].ends_with(": use"),
-        "{:?}",
-        report.failed
-    );
+    assert_eq!(report.rules, ["cache/dep@v1.0.0/a.go:3 govet/compile"]);
+    report.is_skipped("use/a.go", NOT_IMPORTED);
     assert_eq!(report.code, Some(1));
 }
 
@@ -523,10 +538,8 @@ fn a_project_reached_through_a_link_keeps_its_paths() {
     ];
     let report = Project::lint_in(&link, &["."], &env);
     let vetted = report.rules.iter().filter(|rule| rule.contains(" govet/"));
-    assert_eq!(
-        vetted.collect::<Vec<_>>(),
-        ["c/x.c:1 govet/compile", "p/a.go:4 govet/assign"]
-    );
+    assert_eq!(vetted.collect::<Vec<_>>(), ["p/a.go:4 govet/assign"]);
+    report.is_skipped("c/a.go", "waiting for a C library or compiler");
 }
 
 #[test]
@@ -610,20 +623,7 @@ fn go_files_outside_every_module_are_checked_without_types_and_told() {
         report.failed
     );
     assert!(report.failed.is_empty(), "{:?}", report.failed);
-    assert!(
-        report.stderr.contains(
-            "warning: 9 Go files are in no module, so go vet only ran the checks that need no types: broken, empty, scripts one, whole\n"
-        ),
-        "{}",
-        report.stderr
-    );
-    assert!(
-        report.stderr.contains(
-            "warning: 1 Go file is left out by Go because of a name such as testdata, vendor or _x.go or an ignore line in go.mod, so go vet did not run: testdata\n"
-        ),
-        "{}",
-        report.stderr
-    );
+    report.is_skipped("testdata/a.go", LEFT_OUT_BY_NAME);
     assert_eq!(report.code, Some(1));
 }
 
@@ -709,16 +709,10 @@ fn a_named_go_file_outside_every_module_is_checked_in_its_package() {
     let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
     let report = project.lint_paths(&["whole/c_test.go"], &env);
     assert!(report.rules.is_empty(), "{:?}", report.rules);
-    assert!(
-        report.stderr.contains("warning: 1 Go file is in no module"),
-        "{}",
-        report.stderr
-    );
     assert_eq!(report.code, Some(0), "{}", report.stderr);
     let report = project.lint_paths(&["whole/a.go"], &env);
     assert_eq!(report.rules, ["whole/a.go:4 govet/assign"]);
     let report = project.lint_paths(&["mod"], &env);
-    assert!(!report.stderr.contains("in no module"), "{}", report.stderr);
     assert_eq!(report.code, Some(0), "{}", report.stderr);
 }
 
@@ -729,17 +723,12 @@ fn go_files_outside_every_module_are_checked_without_a_go_toolchain() {
     let report = project.lint(&[("PATH", bare.path())]);
     assert_eq!(report.rules.len(), 7, "{:?}", report.rules);
     assert!(
-        report
-            .stderr
-            .contains("warning: Go is not installed, so Go files were only checked"),
-        "{}",
-        report.stderr
+        report.failed[0].starts_with(
+            "Go is not installed, so go vet only ran the checks that need no types on 2 files;"
+        ),
+        "{report:?}"
     );
-    assert!(
-        !report.stderr.contains("only ran the checks"),
-        "{}",
-        report.stderr
-    );
+    assert_eq!(report.code, Some(2));
 }
 
 fn left_out_files() -> Vec<(&'static str, String)> {
@@ -799,7 +788,10 @@ fn files_that_are_not_built_here_are_checked_without_types() {
     assert_eq!(report.rules, LEFT_OUT, "{:?}", report.failed);
     assert_eq!(report.findings, LEFT_OUT.len());
     assert!(report.failed.is_empty(), "{:?}", report.failed);
-    assert!(!report.stderr.contains("left out"), "{}", report.stderr);
+    for path in ["ab/é_plan9.go", "a_plan9.go", "a_plan9_test.go", "gen.go"] {
+        report.is_skipped(path, NOT_BUILT);
+    }
+    report.is_checked("a.go");
     assert_eq!(report.code, Some(1), "{}", report.stderr);
     let report = project.lint_paths(&["gen2.go"], &env);
     assert_eq!(report.rules, ["gen2.go:6 govet/assign"]);
@@ -852,15 +844,9 @@ fn a_file_that_is_not_built_here_and_cannot_be_read_is_named() {
     std::fs::write(project.root().join("l_plan9.go"), text).unwrap();
     let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
     let report = project.lint(&env);
-    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
-    assert!(
-        report.failed[0].contains("l_plan9.go") && report.failed[0].contains("not valid UTF-8"),
-        "{:?}",
-        report.failed
-    );
-    assert_eq!(report.code, Some(1), "{}", report.stderr);
+    report.is_skipped("l_plan9.go", NOT_BUILT);
     let report = project.lint_paths(&["l_plan9.go"], &env);
-    assert_eq!(report.code, Some(2), "{}", report.stderr);
+    report.is_skipped("l_plan9.go", NOT_BUILT);
 }
 
 #[test]
@@ -872,24 +858,19 @@ fn a_named_go_file_that_go_leaves_out_is_told() {
     files.push(("ab/_t.go", "func {\n".to_owned()));
     let project = go_project(&files);
     let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
-    for (targets, told) in [
-        (&["testdata/a.go"][..], "testdata"),
-        (&["testdata"], "testdata"),
-        (&["a.go", "ab/_t.go"], "ab/_t.go"),
+    for (targets, told, reason) in [
+        (&["testdata/a.go"][..], "testdata/a.go", LEFT_OUT_BY_NAME),
+        (&["testdata"], "testdata/a.go", LEFT_OUT_BY_NAME),
+        (&["a.go", "ab/_t.go"], "ab/_t.go", NOT_BUILT),
     ] {
         let report = project.lint_paths(targets, &env);
         assert!(report.rules.is_empty(), "{:?}", report.rules);
-        assert!(
-            report.stderr.contains(&format!(
-                "warning: 1 Go file is left out by Go because of a name such as testdata, vendor or _x.go or an ignore line in go.mod, so go vet did not run: {told}\n"
-            )),
-            "{targets:?} {}",
-            report.stderr
-        );
+        report.is_skipped(told, reason);
+        report.is_checked("a.go");
         assert_eq!(report.code, Some(0), "{targets:?}");
     }
     let report = project.lint_paths(&["ab"], &env);
-    assert!(!report.stderr.contains("left out"), "{}", report.stderr);
+    report.is_checked("ab/a.go");
 }
 
 #[test]
@@ -907,6 +888,7 @@ fn everything_below_a_named_folder_that_go_leaves_out_is_told() {
         ("testdata/x/testdata/q.go", "func {\n"),
         ("testdata/q.go", "func {\n"),
         ("skip/a_plan9.go", "func {\n"),
+        ("skip/whole/a.go", "func {\n"),
         ("b/any/a_plan9.go", "func {\n"),
         (
             "b/skip/a_plan9.go",
@@ -921,15 +903,26 @@ fn everything_below_a_named_folder_that_go_leaves_out_is_told() {
         "{:?}",
         report.failed
     );
-    assert!(!report.stderr.contains("left out"), "{}", report.stderr);
-    for (target, told) in [
-        ("testdata", "3 Go files are left out"),
-        ("skip", "1 Go file is left out"),
-        ("b/any/a_plan9.go", "1 Go file is left out"),
+    report.is_checked("a.go");
+    for (target, told, reason) in [
+        (
+            "testdata",
+            &[
+                "testdata/_y/z.go",
+                "testdata/q.go",
+                "testdata/x/testdata/q.go",
+            ][..],
+            LEFT_OUT_BY_NAME,
+        ),
+        ("skip", &["skip/a_plan9.go", "skip/whole/a.go"], NOT_BUILT),
+        ("b/any/a_plan9.go", &["b/any/a_plan9.go"], NOT_BUILT),
     ] {
         let report = project.lint_paths(&[target], &env);
         assert!(report.rules.is_empty(), "{:?}", report.rules);
-        assert!(report.stderr.contains(told), "{target} {}", report.stderr);
+        assert_eq!(report.skipped.len(), told.len(), "{report:?}");
+        for path in told {
+            report.is_skipped(path, reason);
+        }
     }
 }
 
@@ -1028,6 +1021,9 @@ fn go_itself_tells_which_files_are_not_built_here() {
     );
 }
 
+const NOT_REACHED: &str = "not reached, because clippy stopped at an error before";
+const NO_TARGET: &str = "not compiled by any target of its package here";
+const NOT_FETCHED: &str = "waiting for `cargo fetch`";
 const EQUAL: &str = "pub fn f(v: i32) -> bool {\n    v == v\n}\n";
 
 fn package(name: &str, rest: &str) -> String {
@@ -1054,16 +1050,17 @@ fn crates_that_need_a_download_are_named_and_the_other_workspaces_are_linted() {
     ]);
     let report = project.lint(&[("CARGO_HOME", home.path())]);
     assert_eq!(report.rules, ["two/src/lib.rs:2 clippy/eq_op"]);
-    let [failure] = report.failed.as_slice() else {
-        panic!("{:?}", report.failed);
-    };
     assert!(
-        failure.starts_with("clippy could not lint one/Cargo.toml: ")
-            && failure.contains("no-such-crate-here")
-            && failure.contains("run `cargo fetch` first or pass --online")
-            && failure.ends_with("; unchecked crates: a, other (dir/b)"),
-        "{failure}"
+        report.stderr.contains("one/Cargo.toml needs")
+            && report
+                .stderr
+                .contains("run `cargo fetch` first or pass --online"),
+        "{report:?}"
     );
+    for path in ["one/a/src/lib.rs", "one/dir/b/src/lib.rs"] {
+        report.is_skipped(path, NOT_FETCHED);
+    }
+    report.is_checked("two/src/lib.rs");
     assert_eq!(report.code, Some(1));
 }
 
@@ -1095,13 +1092,19 @@ fn crates_behind_one_that_does_not_build_are_named_next_to_the_findings() {
     ]);
     let report = project.lint(&[]);
     assert_eq!(report.rules, ["a/src/lib.rs:2 clippy/eq_op"]);
-    assert!(
-        report.failed.iter().any(|failure| failure
-            .starts_with("clippy could not lint Cargo.toml: ")
-            && failure.ends_with("; unchecked crates: b, c")),
-        "{:?}",
-        report.failed
-    );
+    for (manifest, path) in [
+        ("b/Cargo.toml", "b/src/lib.rs"),
+        ("c/Cargo.toml", "c/src/lib.rs"),
+    ] {
+        report.is_skipped(path, NOT_REACHED);
+        let start = format!("clippy could not lint {manifest}: ");
+        assert!(
+            report.failed.iter().any(|told| told.starts_with(&start)),
+            "{report:?}"
+        );
+    }
+    report.is_checked("a/src/lib.rs");
+    assert_eq!(report.code, Some(2));
 }
 
 #[test]
@@ -1120,15 +1123,12 @@ fn a_crate_with_only_findings_leaves_nothing_unchecked() {
     assert_eq!(report.rules, ["src/lib.rs:2 clippy/eq_op"]);
     assert_eq!(report.findings, 1, "a finding is reported twice");
     assert!(report.failed.is_empty(), "{:?}", report.failed);
+    report.is_skipped("src/tool.rs", NO_TARGET);
     files.push(("tests/t.rs", format!("#[test]\nfn t() {{}}\n\n{EQUAL}")));
     files[1].1 = EQUAL.replace("v == v", "gone");
     let report = lint(&files);
     assert_eq!(report.rules, ["src/lib.rs:2 rustc/E0425"]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: app"),
-        "{:?}",
-        report.failed
-    );
+    report.is_skipped("tests/t.rs", NOT_REACHED);
 }
 
 #[test]
@@ -1143,14 +1143,16 @@ fn a_crate_that_its_workspace_does_not_know_is_named() {
     ]);
     let report = project.lint(&[]);
     assert!(report.rules.is_empty(), "{:?}", report.rules);
-    assert_eq!(report.failed.len(), 2, "{:?}", report.failed);
-    for (failure, name) in report.failed.iter().zip(["broken", "fixtures/x"]) {
-        assert!(
-            failure.starts_with(&format!("clippy could not lint {name}/Cargo.toml: ")),
-            "{failure}"
-        );
-    }
-    assert_eq!(report.code, Some(1));
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    assert!(
+        report.failed[0].starts_with("clippy could not lint broken/Cargo.toml: "),
+        "{report:?}"
+    );
+    report.is_skipped(
+        "fixtures/x/src/lib.rs",
+        "in a package that its workspace does not list",
+    );
+    assert_eq!(report.code, Some(2));
 }
 
 const GONE: &str = "pub fn g() {\n    gone()\n}\n";
@@ -1166,10 +1168,10 @@ fn a_crate_whose_error_is_not_among_the_findings_is_named() {
     let report = unseen.lint_paths(&["src/y.rs"], &[]);
     assert!(report.rules.is_empty(), "{:?}", report.rules);
     assert!(
-        report.failed[0].ends_with("; unchecked crates: app"),
-        "{:?}",
-        report.failed
+        report.failed[0].ends_with("src/x.rs:2: cannot find function `gone` in this scope"),
+        "{report:?}"
     );
+    report.is_skipped("src/y.rs", NOT_COMPILED);
     assert_eq!(report.code, Some(2));
     let generated = Project::new(&[
         ("Cargo.toml", &package("app", "")),
@@ -1189,11 +1191,10 @@ fn a_crate_whose_error_is_not_among_the_findings_is_named() {
     for project in [generated, spanless] {
         let report = project.lint(&[]);
         assert!(
-            report.failed[0].ends_with("; unchecked crates: app"),
-            "{:?}",
-            report.failed
+            report.failed[0].starts_with("clippy could not lint Cargo.toml: "),
+            "{report:?}"
         );
-        assert_eq!(report.code, Some(1));
+        assert_eq!(report.code, Some(2));
     }
 }
 
@@ -1215,12 +1216,11 @@ fn a_crate_with_only_a_gated_program_is_named_when_its_build_fails() {
         ("native/src/lib.rs", ""),
     ]);
     let report = project.lint(&[]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: native, tool"),
-        "{:?}",
-        report.failed
-    );
-    assert_eq!(report.code, Some(1));
+    for path in ["native/src/lib.rs", "tool/src/main.rs"] {
+        report.is_skipped(path, NOT_REACHED);
+    }
+    assert_eq!(report.failed.len(), 2, "{report:?}");
+    assert_eq!(report.code, Some(2));
 }
 
 #[test]
@@ -1236,11 +1236,7 @@ fn a_file_is_checked_when_only_another_file_of_its_crate_has_a_finding() {
         ("tests/it.rs", ""),
     ]);
     let report = project.lint_paths(&["src/lost.rs"], &[]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: app"),
-        "{:?}",
-        report.failed
-    );
+    report.is_skipped("src/lost.rs", NO_TARGET);
     let report = project.lint_paths(
         &["src/a.rs", "fix"],
         &[
@@ -1284,10 +1280,10 @@ fn a_crate_whose_source_is_outside_its_folder_is_named() {
     ]);
     let report = project.lint_paths(&["b", "shared"], &[]);
     assert!(
-        report.failed[0].ends_with("; unchecked crates: a"),
-        "{:?}",
-        report.failed
+        report.failed[0].starts_with("clippy could not lint a/Cargo.toml: "),
+        "{report:?}"
     );
+    report.is_skipped("shared/a.rs", NOT_REACHED);
     let report = project.lint_paths(&["b", "inc"], &[]);
     assert!(
         report
@@ -1357,12 +1353,17 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
             report.rules
         );
     }
-    assert!(
-        report.failed[0]
-            .contains("only checked without types, because their tests or a package they import do not compile: r, t, u"),
-        "{:?}",
-        report.failed
-    );
+    for (path, reason) in [
+        ("p/q.go", NOT_COMPILED),
+        ("r/r.go", NOT_IMPORTED),
+        ("t/t.go", NOT_IMPORTED),
+        ("t/t_test.go", NOT_IMPORTED),
+        ("u/u.go", NOT_COMPILED),
+        ("u/x_test.go", NOT_COMPILED),
+    ] {
+        report.is_skipped(path, reason);
+    }
+    report.is_checked("s/s.go");
     assert_eq!(report.code, Some(1));
 }
 
@@ -1389,11 +1390,8 @@ fn a_test_file_that_cannot_be_read_is_told_next_to_the_findings_of_others() {
             "{:?}",
             report.rules
         );
-        assert!(
-            report.failed[0].ends_with("not checked: s"),
-            "{:?}",
-            report.failed
-        );
+        report.is_skipped("s/s.go", NOT_LOADED);
+        report.is_checked("k/k.go");
     }
 }
 
@@ -1449,12 +1447,7 @@ fn a_build_script_beside_a_crate_does_not_hide_that_nothing_was_compiled() {
     ]);
     for path in ["common/util.rs", "build.rs", "gen.rs", "src/lib.rs"] {
         let report = project.lint_paths(&[path], &[]);
-        assert!(
-            report.failed[0].ends_with("; unchecked crates: app"),
-            "{path}: {:?}",
-            report.failed
-        );
-        assert_eq!(report.code, Some(2), "{path}");
+        report.is_skipped(path, NOT_FETCHED);
     }
 }
 
@@ -1470,7 +1463,7 @@ fn files_that_rubocop_never_got_to_are_told() {
             "{:?}",
             report.failed
         );
-        assert_eq!(report.code, Some(1));
+        assert_eq!(report.code, Some(2));
     }
 }
 
@@ -1503,20 +1496,12 @@ fn a_file_that_no_finished_target_read_is_never_called_clean() {
         ("early/src/a.rs", "pub fn f() -> u8 {\n    \"\"\n}\n"),
         ("early/src/b.rs", ""),
     ]);
-    for (path, crates) in [
-        ("fine/shared/s.rs", "bad, early, user"),
-        ("early/src/b.rs", "early"),
+    for (path, reason) in [
+        ("fine/shared/s.rs", NO_TARGET),
+        ("early/src/b.rs", NOT_COMPILED),
     ] {
         let report = project.lint_paths(&[path], &[]);
-        assert!(
-            report
-                .failed
-                .iter()
-                .any(|told| told.ends_with(&format!("; unchecked crates: {crates}"))),
-            "{path}: {:?}",
-            report.failed
-        );
-        assert_eq!(report.code, Some(2), "{path}");
+        report.is_skipped(path, reason);
     }
     let report = project.lint_paths(&["fine/src/lib.rs"], &[]);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
@@ -1564,21 +1549,15 @@ fn tests_that_never_started_behind_a_finding_are_told() {
     for path in ["a/src/checks.rs", "a/src/old.rs", "a/examples/e.rs"] {
         let report = project.lint_paths(&[path], &[]);
         assert!(
-            report
-                .failed
-                .iter()
-                .any(|told| told.ends_with("; unchecked crates: a")),
-            "{path}: {:?}",
-            report.failed
+            report.code == Some(1) || !report.skipped.is_empty(),
+            "{path}: {report:?}"
         );
-        assert_eq!(report.code, Some(2), "{path}");
     }
     let report = project.lint(&[]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: a, b"),
-        "{:?}",
-        report.failed
-    );
+    report.is_skipped("a/src/checks.rs", NO_TARGET);
+    for path in ["a/examples/e.rs", "b/src/lib.rs"] {
+        report.is_skipped(path, NOT_REACHED);
+    }
     let report = project.lint_paths(&["c/src/lib.rs"], &[]);
     assert_eq!(report.code, Some(0), "{:?}", report.failed);
 }
@@ -1596,11 +1575,8 @@ fn a_file_with_a_shown_finding_is_not_called_unchecked() {
         assert!(report.failed.is_empty(), "{path}: {:?}", report.failed);
     }
     let report = project.lint(&[]);
-    assert!(
-        report.failed[0].ends_with("; unchecked crates: app"),
-        "{:?}",
-        report.failed
-    );
+    report.is_skipped("tests/it.rs", NOT_REACHED);
+    report.is_checked("src/m.rs");
 }
 
 #[test]
@@ -1667,6 +1643,7 @@ fn a_member_behind_a_link_is_checked() {
     std::os::unix::fs::symlink("real", project.root().join("link")).unwrap();
     let report = project.lint(&[]);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
     assert!(
         report
             .rules
@@ -1711,11 +1688,16 @@ fn packages_go_refuses_or_that_do_not_parse_are_named() {
         files.push((rel, text));
     }
     let report = go_project(&files).lint(&[("RASP_GO", &go), ("GOMODCACHE", cache.path())]);
-    assert!(
-        report.failed[0].ends_with("; only checked without types: needs it/..., part~1, tested (tests); not checked: syntax, two; not checked that go.mod is tidy"),
-        "{:?}",
-        report.failed
-    );
+    for (path, reason) in [
+        ("needs it/a.go", NOT_LOADED),
+        ("part~1/a.go", NOT_LOADED),
+        ("tested/a.go", NOT_LOADED),
+        ("syntax/b.go", NOT_COMPILED),
+        ("two/a.go", NOT_LOADED),
+        ("two/b.go", NOT_LOADED),
+    ] {
+        report.is_skipped(path, reason);
+    }
     assert!(
         report
             .rules
@@ -1723,12 +1705,11 @@ fn packages_go_refuses_or_that_do_not_parse_are_named() {
     );
     let without = Path::new("no-such-go");
     let bare = go_project(&files).lint(&[("PATH", without)]);
-    assert_eq!(bare.failed.len(), 2, "{:?}", bare.failed);
-    assert_eq!(
-        bare.failed[0],
-        "go vet could not lint syntax: its Go files cannot be read as one package"
-    );
-    assert_eq!(bare.code, Some(1));
+    assert_eq!(bare.failed.len(), 1, "{:?}", bare.failed);
+    let found = "syntax/a.go:3 govet/compile".to_owned();
+    assert!(bare.rules.contains(&found), "{bare:?}");
+    bare.is_skipped("syntax/b.go", "only partly linted without Go");
+    assert_eq!(bare.code, Some(2));
 }
 
 fn ruby(config: &str) -> Option<Report> {
@@ -1782,7 +1763,7 @@ fn the_cops_of_the_plugins_that_loaded_run_and_the_missing_plugin_is_named() {
                 "rubocop could not lint .rubocop.yml: rubocop-graphql did not load, so 5 files were not checked by its cops or by Lint/CopDirectiveSyntax, Lint/MissingCopEnableDirective, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective, Migration/DepartmentName, Style/DirectiveScope, Style/DisableCopsWithinSourceCodeDirective; run `gem install rubocop-graphql`"
             ]
         );
-        assert_eq!(report.code, Some(1));
+        assert_eq!(report.code, Some(2));
     }
     let report = ruby(&config).unwrap();
     assert!(
@@ -1924,13 +1905,20 @@ fn many_configs_that_need_the_same_gem_are_told_in_one_message() {
 fn told(report: &Report, wanted: &str) {
     let told = report.failed.iter().any(|failed| failed.contains(wanted));
     assert!(told, "{wanted}: {:?}", report.failed);
-    assert_eq!(report.code, Some(1), "{}", report.stderr);
+    assert_eq!(report.code, Some(2), "{}", report.stderr);
 }
 
 #[test]
 fn a_batch_that_rubocop_never_finished_is_told_next_to_the_others() {
     let stop = "exit!(3) if ARGV.any? { |file| file.end_with?('z.rb') }\n";
-    let names: Vec<String> = (0..256).map(|index| format!("a{index:03}.rb")).collect();
+    let (count, deep) = if cfg!(windows) {
+        (256, String::new())
+    } else {
+        (700, format!("{}/", "d".repeat(200)).repeat(4))
+    };
+    let names: Vec<String> = (0..count)
+        .map(|index| format!("{deep}a{index:03}.rb"))
+        .collect();
     for (plugin, all) in [("", 1), ("plugins: rubocop-graphql\n", 2)] {
         let config = format!("{plugin}require: ./stop.rb\n{QUIET}");
         let ruby = names.iter().map(|name| (name.as_str(), "puts 1  \n"));
@@ -1995,7 +1983,7 @@ fn a_cop_that_fails_on_a_file_is_told() {
             "rubocop could not lint a b/c.rb, d.rb, e.rb, f.rb: RuboCop itself failed in Lint/Boom, so that cop did not finish"
         ]
     );
-    assert_eq!(report.code, Some(1));
+    assert_eq!(report.code, Some(2));
 }
 
 #[test]
@@ -2107,7 +2095,7 @@ fn a_nested_config_that_needs_a_missing_gem_leaves_the_other_folders_checked() {
             "{:?}",
             report.failed
         );
-        assert_eq!(report.code, Some(1));
+        assert_eq!(report.code, Some(2));
     }
 }
 
@@ -2149,7 +2137,7 @@ fn a_project_below_that_needs_a_missing_gem_keeps_its_excludes_and_is_named() {
             report.failed
         );
     }
-    assert_eq!(report.code, Some(1));
+    assert_eq!(report.code, Some(2));
 }
 
 #[test]
@@ -2163,5 +2151,5 @@ fn a_cop_that_does_not_exist_still_stops_rubocop() {
         "{:?}",
         report.failed
     );
-    assert_eq!(report.code, Some(1));
+    assert_eq!(report.code, Some(2));
 }

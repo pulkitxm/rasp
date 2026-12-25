@@ -251,7 +251,7 @@ fn a_shared_config_of_a_missing_plugin_is_not_taken_for_its_cops() {
         assert_eq!(shown.code, Some(2), "{}", shown.text);
         assert!(shown.text.contains("change the layout"), "{}", shown.text);
         let shown = project.rasp(&["lint", "--fix", "."]);
-        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
         assert!(
             shown
                 .text
@@ -395,7 +395,7 @@ fn fix_applies_the_cops_that_ran_and_no_others() {
             return;
         };
         let shown = project.rasp(&["lint", "--fix", "."]);
-        assert_eq!(shown.code, Some(1), "{config}{}", shown.text);
+        assert_eq!(shown.code, Some(2), "{config}{}", shown.text);
         assert!(shown.text.contains(told), "{config}{}", shown.text);
         for rel in ["a.rb", "sub dir/b.rb"] {
             assert_eq!(project.read(rel), expected, "{config}{}", shown.text);
@@ -552,7 +552,7 @@ fn new_syntax_is_no_error_when_the_missing_style_may_set_the_ruby_version() {
             "{}",
             shown.text
         );
-        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
     }
 }
 
@@ -573,7 +573,7 @@ fn a_fix_that_fails_is_told_beside_the_missing_plugin() {
     ] {
         assert!(shown.text.contains(told), "{told}\n{}", shown.text);
     }
-    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
     assert_eq!(project.read("a.rb"), UGLY);
 }
 
@@ -586,7 +586,7 @@ fn a_config_that_stops_both_lint_and_fix_is_told_once() {
     let shown = project.rasp(&["lint", "--fix", "."]);
     let told = shown.text.matches("has been moved to").count();
     assert_eq!(told, 1, "{}", shown.text);
-    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
 }
 
 #[test]
@@ -632,12 +632,7 @@ fn a_file_of_a_plugin_is_not_taken_for_a_gem() {
             "{}",
             shown.text
         );
-        assert_eq!(
-            shown.code,
-            Some(if args[0] == "fmt" { 2 } else { 1 }),
-            "{}",
-            shown.text
-        );
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
     }
 }
 
@@ -695,7 +690,7 @@ fn a_plugin_that_loaded_is_not_called_missing_for_a_cop_it_does_not_have() {
         assert!(shown.text.contains(name), "{}", shown.text);
         assert!(shown.text.contains("unrecognized cop"), "{}", shown.text);
         assert!(!shown.text.contains("did not load"), "{}", shown.text);
-        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
     }
 }
 
@@ -714,7 +709,7 @@ fn a_cop_of_the_project_does_not_hide_the_missing_plugin_of_its_department() {
         return;
     };
     let shown = project.rasp(&["lint", "."]);
-    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
     for told in [
         "rubocop-rspec did not load",
         "RSpec/Mine",
@@ -735,7 +730,7 @@ fn a_config_that_is_wrong_in_another_way_still_names_the_missing_gem() {
         return;
     };
     let shown = project.rasp(&["lint", "."]);
-    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
     assert!(shown.text.contains("Style/NoSuchCop"), "{}", shown.text);
     assert!(
         shown
@@ -776,7 +771,7 @@ fn a_plugin_of_the_project_itself_is_not_taken_for_a_gem() {
             return;
         };
         let shown = project.rasp(&["lint", "."]);
-        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
         assert!(shown.text.contains("mine did not load"), "{}", shown.text);
         assert!(!shown.text.contains("gem install"), "{}", shown.text);
     }
@@ -796,7 +791,7 @@ fn a_gem_that_is_no_plugin_yet_is_to_be_updated() {
         return;
     };
     let shown = project.rasp(&["lint", "."]);
-    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
     assert!(
         shown.text.contains("run `gem update rubocop-rake`"),
         "{}",
@@ -820,7 +815,7 @@ fn a_gem_that_is_no_plugin_belongs_under_require() {
     };
     let advice = "list rubocop-ast under `require` instead";
     let shown = project.rasp(&["lint", "."]);
-    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
     assert!(shown.text.contains(advice), "{}", shown.text);
     assert!(!shown.text.contains("gem update"), "{}", shown.text);
     let shown = project.rasp(&["fmt", "."]);
@@ -885,7 +880,7 @@ fn a_plugin_that_conflicts_with_another_gem_does_not_stop_the_other_cops() {
             return;
         };
         let shown = project.rasp(&["lint", "."]);
-        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
         for told in [
             "rubocop-sorbet (Unable to activate rbi-0.5.0, because prism-2.3.0 conflicts with prism (~> 1.0)) did not load",
             "Layout/ExtraSpacing",
@@ -905,7 +900,7 @@ fn a_gem_named_by_its_file_is_told_once() {
         return;
     };
     let shown = project.rasp(&["lint", "."]);
-    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
     assert!(
         shown.text.contains("rubocop/require_tools did not load"),
         "{}",
@@ -1163,7 +1158,7 @@ fn a_gem_that_conflicts_with_another_is_named_with_the_reason() {
             "",
         );
         let shown = cached.rasp(&["lint", "."]);
-        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
         for told in [
             "rubocop-graphql (Unable to activate rubocop-graphql-9.0.0, because rubocop-ast",
             "Lint/Syntax",
@@ -1289,7 +1284,7 @@ fn gems_that_rubocop_rspec_brings_along_are_not_to_be_listed() {
         return;
     };
     let shown = project.rasp(&["lint", "."]);
-    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
     assert!(!shown.text.contains("in that config"), "{}", shown.text);
     assert!(
         shown.text.contains("run `gem install rubocop-rspec`"),

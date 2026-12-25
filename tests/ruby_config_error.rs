@@ -16,6 +16,7 @@ fn rasp(rubocop: &Path, dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .env("RASP_RUBOCOP", rubocop)
+        .env("RASP_NO_CACHE", "1")
         .env_remove("BUNDLE_GEMFILE")
         .current_dir(dir)
         .output()
@@ -76,4 +77,53 @@ fn a_nested_config_rubocop_refuses_stops_only_its_own_files() {
         assert_eq!(read(format!("a/f{index}.rb")), "x  = 1\n", "{shown}");
         assert_eq!(read(format!("f{index}.rb")), "x = 1\n", "{shown}");
     }
+}
+
+#[test]
+fn a_plugin_that_cannot_be_loaded_is_reported_once_and_tried_once() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(project.path().join(name), text).unwrap();
+    write(".rubocop.yml", "require:\n  - ./broken\n");
+    write(
+        "broken.rb",
+        "File.write(File.join(__dir__, 'tries'), \"tried\\n\", mode: 'a')\nrequire 'rubocop-no-such-plugin'\n",
+    );
+    for index in 0..300 {
+        write(&format!("f{index}.rb"), "x  = 1\n");
+    }
+    let tries = || {
+        let text = std::fs::read_to_string(project.path().join("tries")).unwrap_or_default();
+        text.lines().count()
+    };
+    let output = rasp(&rubocop, project.path(), &["fmt", "."]);
+    let shown = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert_eq!(
+        shown.matches("rubocop-no-such-plugin").count(),
+        1,
+        "{shown}"
+    );
+    assert!(shown.contains("failed .rubocop.yml"), "{shown}");
+    assert!(!shown.contains("f7.rb"), "{shown}");
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let with_and_without_the_gem = 2 * cores.max(4);
+    assert!(
+        tries() <= with_and_without_the_gem,
+        "loaded {} times",
+        tries()
+    );
+
+    let before = tries();
+    let output = rasp(&rubocop, project.path(), &["lint", "."]);
+    let shown = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert!(shown.contains("incomplete"), "{shown}");
+    assert!(shown.contains("rubocop-no-such-plugin"), "{shown}");
+    assert!(
+        tries() - before <= cores.max(4),
+        "loaded {} times",
+        tries() - before
+    );
 }

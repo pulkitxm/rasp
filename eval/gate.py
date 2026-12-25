@@ -1,6 +1,7 @@
 import argparse
 import collections
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import online
 import run
+import shards
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
@@ -41,7 +43,9 @@ def load(path=GATE):
 
 
 def shard(repos, index, count):
-    return repos[index - 1 :: count]
+    if not 1 <= index <= count:
+        raise SystemExit(f"there is no shard {index} of {count}")
+    return shards.pack(repos, count)[0][index - 1]
 
 
 def findings(report):
@@ -104,13 +108,14 @@ def compare(path, baseline, candidate):
                     "class": "lost finding",
                     "command": command,
                     "rule": rule,
+                    "count": lost["count"],
                     "detail": f"{lost['count']} lost: {', '.join(lost['examples'])}",
                 }
             )
     return failures
 
 
-def matches(known, name, failure, message):
+def matches(known, name, failure, message, tool):
     command = failure.get("command", "")
     return (
         known.get("repo", name) == name
@@ -118,6 +123,7 @@ def matches(known, name, failure, message):
         and all(known.get(key) == failure.get(key) for key in ("class", "rule"))
         and known.get("command") in (command, command.removesuffix(AGAIN))
         and known.get("message", "") in message
+        and ("tools" not in known or tool in known["tools"])
         and (
             "files" not in known or any(names(file, message) for file in known["files"])
         )
@@ -130,12 +136,14 @@ def names(file, message):
 
 def parts(known, name, failure):
     groups = {}
-    for message in failure.get("messages") or [""]:
+    messages = failure.get("messages") or [""]
+    tools = failure.get("tools") or [None] * len(messages)
+    for message, tool in zip(messages, tools, strict=True):
         index = next(
             (
                 index
                 for index, entry in enumerate(known)
-                if matches(entry, name, failure, message)
+                if matches(entry, name, failure, message, tool)
             ),
             None,
         )
@@ -159,7 +167,7 @@ def read_again(entry, failures):
 
 def judge(results, known, planned):
     swept = {result["name"]: result["failures"] for result in results}
-    new, expected, used = [], [], {}
+    new, expected, used, most = [], [], {}, collections.Counter()
     for name in planned:
         failures = swept.get(
             name, [{"class": "no result", "command": "gate", "detail": "did not run"}]
@@ -167,14 +175,21 @@ def judge(results, known, planned):
         split = [part for failure in failures for part in parts(known, name, failure)]
         for index, failure in split:
             row = {"repo": name, **failure}
-            if index is None:
+            if index is not None:
+                used.setdefault(index, []).append(failure)
+                most[index] = max(most[index], failure.get("count", 0))
+            if index is None or failure.get("count", 0) > known[index].get(
+                "count", math.inf
+            ):
                 new.append(row)
             else:
-                used.setdefault(index, []).append(failure)
                 entry = known[index]
                 expected.append(
                     {**row, **{key: entry[key] for key in WHY if key in entry}}
                 )
+    unfinished = {
+        row["repo"] for row in new if row["class"] in ("gate error", "no result")
+    }
     gone = [entry for index, entry in enumerate(known) if index not in used]
     for index, failures in used.items():
         if files := read_again(known[index], failures):
@@ -183,13 +198,21 @@ def judge(results, known, planned):
         "repos": len(planned),
         "new": new,
         "known": expected,
-        "gone": [entry for entry in gone if concerns(entry, planned)],
+        "gone": [entry for entry in gone if concerns(entry, planned, unfinished)],
+        "fewer": [
+            {**entry, "found": most[index]}
+            for index, entry in enumerate(known)
+            if index in used and most[index] < entry.get("count", 0)
+        ],
     }
 
 
-def concerns(entry, planned):
+def concerns(entry, planned, unfinished):
     repos = entry.get("repos", [entry.get("repo")])
-    return repos == [None] or any(name in planned for name in repos)
+    if repos == [None]:
+        return not unfinished
+    swept = set(repos) & set(planned)
+    return bool(swept) and not swept & unfinished
 
 
 def place(entry):
@@ -234,6 +257,12 @@ def markdown(verdict):
             lines.append(
                 f"- {place(entry)}: {entry['class']} in `{entry['command']}`, {why(entry)}{listed(entry)}"
             )
+    if verdict["fewer"]:
+        lines += ["", "Known failures with fewer findings now, to lower their count:"]
+        for entry in verdict["fewer"]:
+            lines.append(
+                f"- {place(entry)}: {entry.get('rule', entry['class'])} in `{entry['command']}`, {entry['found']} instead of {entry['count']}"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -257,7 +286,11 @@ def messages(result, failure):
     if failure["class"] != "tool failure":
         return {}
     command = result["stability"]["commands"][failure["command"]]
-    return {"messages": [entry["message"] for entry in command["tool_failures"]]}
+    failed = command["tool_failures"]
+    return {
+        "messages": [entry["message"] for entry in failed],
+        "tools": [entry["tool"] for entry in failed],
+    }
 
 
 def check(repo, baseline, downloads=False):
@@ -302,7 +335,9 @@ def cmd_run(args):
         (out / f"{run.slug(repo['name'])}.json").write_text(
             json.dumps({"name": repo["name"], "failures": failures}, indent=1) + "\n"
         )
-        print(f"{repo['name']}: {len(failures)} failures", flush=True)
+        broken = any(failure["class"] == "gate error" for failure in failures)
+        outcome = "gate error" if broken else f"{len(failures)} failures"
+        print(f"{repo['name']}: {outcome}", flush=True)
 
 
 def cmd_report(args):

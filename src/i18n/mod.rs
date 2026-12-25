@@ -269,7 +269,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
     pick_locales(&mut ctx, &args.locales)?;
     let format = default_format(args.format);
-    let report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
+    let mut report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
     let mut out = std::io::stdout().lock();
     let style = Style::stdout();
     if report.bundles.is_empty() && format == Format::Pretty {
@@ -280,6 +280,10 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         )?;
         crate::footer::say("Found no locale files");
         return Ok(ExitCode::SUCCESS);
+    }
+    report.outcome.failed = crate::skipped::failures("i18n");
+    for failure in &report.outcome.failed {
+        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
     }
     if args.quiet {
         output::render_quiet(
@@ -302,7 +306,9 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     }
     let failed = report.outcome.count(Severity::Error) > 0
         || (args.deny_warnings && report.outcome.count(Severity::Warn) > 0);
-    Ok(if failed {
+    Ok(if !report.outcome.failed.is_empty() {
+        ExitCode::from(2)
+    } else if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -686,7 +692,15 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
         if !args.dry_run {
             split::write_plan(&plan, &indent)?;
             if args.remove {
-                std::fs::remove_file(target)?;
+                let text = crate::engine::read_text(target)?;
+                if serde_json::from_str::<serde_json::Value>(&text).ok() != Some(value) {
+                    anyhow::bail!(
+                        "{} changed while rasp was running, so it was not removed; run rasp again",
+                        target.display()
+                    );
+                }
+                crate::write::remove(target, &text)
+                    .with_context(|| format!("cannot remove {}", target.display()))?;
             }
         }
     }
@@ -704,8 +718,6 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
         .join(&args.dir)
         .canonicalize()
         .with_context(|| format!("no such directory {}", args.dir.display()))?;
-    let (merged, indent) = split::merge(&dir, &separator, !args.keep_prefix)?;
-    let text = write::json_string(&merged, &indent)?;
     let out_path = args.out.clone().map_or_else(
         || {
             let mut file = dir.as_os_str().to_owned();
@@ -714,13 +726,27 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
         },
         |p| std::env::current_dir().map_or_else(|_| p.clone(), |c| c.join(&p)),
     );
+    let is_stream = std::fs::metadata(&out_path).is_ok_and(|found| !found.is_file());
+    let before = if is_stream || args.dry_run {
+        None
+    } else {
+        crate::write::text_before(&out_path)
+            .with_context(|| format!("cannot read {}", out_path.display()))?
+    };
+    let (merged, indent) = split::merge(&dir, &separator, !args.keep_prefix)?;
+    let text = write::json_string(&merged, &indent)?;
     let mut out = std::io::stdout().lock();
     if args.dry_run {
         out.write_all(text.as_bytes())?;
         crate::footer::say_beside_data("Merged the catalog");
     } else {
         crate::footer::say("Merged the catalog");
-        crate::write::replace(&out_path, text)?;
+        if is_stream {
+            crate::write::replace(&out_path, text)
+        } else {
+            crate::write::amend(&out_path, before.as_deref(), &text)
+        }
+        .with_context(|| format!("cannot write {}", out_path.display()))?;
         writeln!(
             out,
             "{} merged into {}",
