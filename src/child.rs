@@ -1193,21 +1193,42 @@ fn group_members(system: &sysinfo::System, leader: u32) -> Vec<sysinfo::Pid> {
 
 #[cfg(windows)]
 fn group_members(system: &sysinfo::System, leader: u32) -> Vec<sysinfo::Pid> {
-    let mut family = BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
+    let running = system
+        .processes()
+        .iter()
+        .map(|(pid, process)| {
+            let parent = process.parent().map(sysinfo::Pid::as_u32);
+            (pid.as_u32(), (parent, process.start_time()))
+        })
+        .collect();
+    family(&running, leader)
+        .into_iter()
+        .map(sysinfo::Pid::from_u32)
+        .collect()
+}
+
+#[cfg(any(windows, test))]
+fn family(running: &BTreeMap<u32, (Option<u32>, u64)>, leader: u32) -> BTreeSet<u32> {
+    let mut family = BTreeSet::from([leader]);
     loop {
-        let known = family.len();
-        let children: Vec<sysinfo::Pid> = system
-            .processes()
+        let is_child = |parent: u32, started: u64| {
+            family.contains(&parent)
+                && running
+                    .get(&parent)
+                    .is_none_or(|(_, before)| *before <= started)
+        };
+        let children: Vec<u32> = running
             .iter()
-            .filter(|(_, process)| process.parent().is_some_and(|pid| family.contains(&pid)))
+            .filter(|(pid, (parent, started))| {
+                !family.contains(pid) && parent.is_some_and(|parent| is_child(parent, *started))
+            })
             .map(|(pid, _)| *pid)
             .collect();
-        family.extend(children);
-        if family.len() == known {
-            break;
+        if children.is_empty() {
+            return family;
         }
+        family.extend(children);
     }
-    family.into_iter().collect()
 }
 
 fn budget() -> Option<u64> {
@@ -1691,6 +1712,20 @@ mod tests {
                 "used its processor time"
             ]
         );
+    }
+
+    #[test]
+    fn a_process_older_than_its_parent_is_no_child() {
+        let running = BTreeMap::from([
+            (10, (Some(1), 100)),
+            (11, (Some(10), 100)),
+            (12, (Some(11), 105)),
+            (13, (Some(10), 40)),
+            (14, (Some(13), 120)),
+            (15, (Some(9), 130)),
+        ]);
+        assert_eq!(super::family(&running, 10), [10, 11, 12].into());
+        assert_eq!(super::family(&running, 9), [9, 15].into());
     }
 
     #[test]
