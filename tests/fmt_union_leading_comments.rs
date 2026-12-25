@@ -1068,6 +1068,8 @@ fn comments_that_leave_the_parentheses_of_an_operand_are_printed_once() {
         "type A = C & (/* a\nb */ /** @type {X} */ A | B);\n",
         "type A = C | (// x\n/** @type {X} */ A | B);\n",
         "type A = C & (// x\n/** j */ A | B);\n",
+        "type A = C | (\n/* a */\u{a0}/* b */ A | B);\n",
+        "type A = C | (\n/* a */\u{b}/* b */ A | B);\n",
     ] {
         assert_matches_prettier("operand.ts", source);
     }
