@@ -24,7 +24,9 @@ fn told(lines: [&str; 3]) -> String {
     let lines = lines.join("\\n");
     write(
         &go,
-        &format!("#!/bin/sh\n[ \"$1\" = mod ] || exit 0\nprintf '{lines}\\n' >&2\nexit 1\n"),
+        &format!(
+            "#!/bin/sh\ncase $1 in mod) ;; vet) echo '{{}}'; exit 0 ;; *) exit 0 ;; esac\nprintf '{lines}\\n' >&2\nexit 1\n"
+        ),
     );
     std::fs::set_permissions(&go, std::fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|error| panic!("{error}"));
