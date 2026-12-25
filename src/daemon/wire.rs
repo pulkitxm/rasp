@@ -109,7 +109,11 @@ pub(super) fn receive<T: DeserializeOwned>(mut stream: &UnixStream, within: Dura
         if left.is_zero() || line.len() > MOST_BYTES {
             bail!("the message took too long");
         }
-        stream.set_read_timeout(Some(left))?;
+        if let Err(error) = stream.set_read_timeout(Some(left))
+            && error.raw_os_error().map(Errno::from_raw) != Some(Errno::EINVAL)
+        {
+            return Err(error.into());
+        }
         let read = stream.read(&mut part)?;
         if read == 0 {
             bail!("the message was cut short");

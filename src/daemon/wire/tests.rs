@@ -6,7 +6,7 @@ use nix::sys::socket::{
     AddressFamily, Backlog, SockFlag, SockType, UnixAddr, bind, listen, socket,
 };
 
-use super::{Line, connect, receive};
+use super::{Line, connect, receive, send};
 
 const SOON: Duration = Duration::from_secs(5);
 
@@ -25,12 +25,20 @@ fn a_full_queue_does_not_block() {
     )
     .unwrap();
     bind(listener.as_raw_fd(), &UnixAddr::new(&path).unwrap()).unwrap();
-    listen(&listener, Backlog::new(0).unwrap()).unwrap();
+    listen(&listener, Backlog::new(1).unwrap()).unwrap();
     let begun = Instant::now();
     let lines: Vec<Line> = (0..20).map(|_| connect(&path)).collect();
     assert!(matches!(lines.first(), Some(Line::Open(_))));
     assert!(!matches!(lines.last(), Some(Line::Open(_))));
     assert!(begun.elapsed() < SOON);
+}
+
+#[test]
+fn an_answer_is_read_after_its_sender_has_left() {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    send(&theirs, &7_u8).unwrap();
+    drop(theirs);
+    assert_eq!(receive::<u8>(&ours, SOON).unwrap(), 7);
 }
 
 #[test]

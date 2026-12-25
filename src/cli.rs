@@ -1470,7 +1470,7 @@ const NAMED_AT_ONCE: usize = 3;
 fn tell_unlintable(setup: &Setup) -> Result<()> {
     let unlintable: BTreeSet<PathBuf> = named(&setup.extras.rest, &setup.cwd)
         .into_iter()
-        .filter(|path| path.is_file())
+        .filter(|path| path.is_file() && !is_stream(path))
         .filter(|path| {
             tools::linter(path).is_none()
                 && !oxlint::is_lintable(path)

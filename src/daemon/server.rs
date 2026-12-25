@@ -215,7 +215,7 @@ impl Server {
                     None => wire::send(stream, &Reply::<()>::Miss)?,
                 }
                 if missed {
-                    stream.set_read_timeout(None)?;
+                    drop(stream.set_read_timeout(None));
                     drop((&mut &*stream).read(&mut [0]));
                     self.tell(Event::Want(Box::new(job)));
                 }
