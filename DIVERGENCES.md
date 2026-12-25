@@ -985,7 +985,11 @@ project. It takes the first reading that succeeds, in this order:
    because a broken file of a Postgres project would pass as another dialect. With
    drivers of several databases, rasp tries only those. It takes the first that can
    read the whole file. When there is no sign at all, this step comes before the
-   second. `sparksql` comes before `clickhouse`, which reads most queries of Spark.
+   second. `sparksql` comes before `clickhouse`, which reads
+   most queries of Spark and for which rasp leaves out `CP03` and `CP05`. A query
+   with a function of ClickHouse, such as `toDate`, has a sign and is read as
+   `clickhouse`. `FINAL`, `GLOBAL IN` and `GLOBAL JOIN` are no sign, since queries
+   and tables are often named `final`.
 
 For a file in the migrations folder of Prisma, the `out` folder of Drizzle or
 directly in a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting and its close
@@ -1164,7 +1168,8 @@ run there, and the warning lists them. AL02, AL09, CV03 and ST08 read one column
 time, so rasp still reports them, without a fix, for each column that holds no such
 part. When a template part before the column can hold the `FROM` of the select, as in
 `SELECT a {{ from }}, t b`, the column may be a table, and rasp leaves it alone. A
-part right behind an operator, as in `SELECT a + {{ b }}, c d`, is read as a value. The
+part right behind an operator, as in `SELECT a + {{ b }}, c d`, is read as a value,
+so a table behind it is taken for a column when the part also holds `FROM`. The
 warning also names a client command that holds
 SQL, as `EXEC` of SQL*Plus does. Template blocks such as `{% if a %}` add no
 indent of their own: LT02 asks for the SQL inside them to start where it would
@@ -1394,6 +1399,14 @@ SELECT x FROM a
 
 rasp reports all of them, here on lines 2 and 5. `rasp fmt` and
 `rasp lint --fix` correct all of them, as sqruff does.
+
+## Ruby: files in hidden folders are checked
+
+For a folder, `rubocop` leaves out hidden folders such as `test/.excludes` unless a pattern in `AllCops/Include` names them. It checks a file there when the file is named. rasp gives the same result for `lint .` and for a named file, so it checks these files in both cases: a pattern in `AllCops/Include` also covers files and folders whose names start with a dot. `AllCops/Exclude` and a narrower `AllCops/Include` still apply.
+
+## Ruby: the empty line that ends a `<<""` string is not reported
+
+`Layout/ClosingHeredocIndentation` of RuboCop leaves out strings that start with a plain `<<`, but misses the form `<<""`. It then asks to indent the empty line that ends the string, and with that change the string never ends. rasp leaves this form out as well.
 
 ## Ruby: `lint --fix` leaves out corrections that change the program
 

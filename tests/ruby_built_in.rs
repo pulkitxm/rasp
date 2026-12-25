@@ -1168,6 +1168,53 @@ fn a_nested_standard_configuration_ignores_its_files() {
     }
 }
 
+fn assert_only_checked(config: &str, files: &[(&str, bool)]) {
+    let text = "x = [1,2]\nputs x\n";
+    let mut all = vec![(".rubocop.yml", config)];
+    all.extend(files.iter().map(|(file, _)| (*file, text)));
+    let project = Project::new(&all);
+    let whole = shown(&project.rasp(&["lint", "."]));
+    for (file, is_checked) in files {
+        let named = shown(&project.rasp(&["lint", file]));
+        for output in [&whole, &named] {
+            let is_reported = output.lines().any(|line| line == *file);
+            assert_eq!(is_reported, *is_checked, "{file}: {output}");
+        }
+    }
+    drop(project.rasp(&["fmt", "."]));
+    for (file, is_checked) in files {
+        let is_formatted = project.read(file) == "x = [1, 2]\nputs x\n";
+        assert_eq!(is_formatted, *is_checked, "{file}");
+    }
+}
+
+#[test]
+fn ruby_files_in_hidden_folders_are_checked_and_formatted() {
+    assert_only_checked(
+        "AllCops:\n  Exclude:\n    - lib/.old/**/*\n",
+        &[
+            ("test/.excludes/a.rb", true),
+            (".ci/Rakefile", true),
+            (".ci/.irbrc", true),
+            ("lib/.old/a.rb", false),
+        ],
+    );
+}
+
+#[test]
+fn an_include_also_covers_hidden_names() {
+    assert_only_checked(
+        "AllCops:\n  Include:\n    - lib/**/*.rb\n    - .toys/**/*.rb\n",
+        &[
+            ("lib/.kept/a.rb", true),
+            (".toys/.lib/a.rb", true),
+            (".toys/.preload.rb", true),
+            (".other/a.rb", false),
+            (".lib/a.rb", false),
+        ],
+    );
+}
+
 #[test]
 fn scripts_without_an_extension_are_checked_and_formatted() {
     let script = "#!/usr/bin/env ruby\nx = [1,2]\nputs x\n";

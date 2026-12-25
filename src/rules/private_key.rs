@@ -87,6 +87,13 @@ static PUBLIC_TEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
     .ok()
 });
+static CERTIFICATE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\bMII[A-Za-z][A-Za-z0-9+/][DTjz]CC[A-D][A-Za-z0-9+/]{2}gAwIBAgI",
+        r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
+    ))
+    .ok()
+});
 const HEADER_NAME: &str = "PRIVATE KEY";
 const FENCE: &str = "-----";
 const END: &str = "END";
@@ -205,6 +212,9 @@ fn holds_a_key_near_the_field(text: &str) -> bool {
         return false;
     };
     let near = header.replace_all(near, " ");
+    let near = CERTIFICATE
+        .as_ref()
+        .map_or(Cow::Borrowed(&*near), |other| other.replace_all(&near, " "));
     let near = without_public_text(near.split(NEXT_BLOCK).next().unwrap_or(&near));
     is_random(&key_at_start(&near), SHORTEST_KEY) || holds_a_long_run(&near, SHORTEST_KEY)
 }

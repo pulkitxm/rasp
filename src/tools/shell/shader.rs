@@ -30,21 +30,13 @@ const DIRECTIVE_NAMES: &[&str] = &[
     "warning",
 ];
 
+const CLOSERS: [char; 2] = [')', '`'];
 const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
-
-static HERE_DOCUMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"(?:^|[^<])<<(?<tabs>-?)\s*",
-        r#"(?:"(?<double>[^"]+)"|'(?<single>[^']+)'|\\?(?<plain>[A-Za-z_]\w*))"#,
-    ))
-    .ok()
-});
 
 static OPEN_QUOTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?:^(?:(?:declare|export|local|readonly|typeset)\s+(?:-\w+\s+)*)?[A-Za-z_]\w*\+?=[$(]*",
-        r"|(?:^|[;&|(]\s*)(?:echo|printf)\s",
-        r#"(?:(?:[^"']|"[^"]*"|'[^']*')*[\s=$])?)(?:"[^"]*|'[^']*)$"#,
+        r#"^(?:[^"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')*"#,
+        r#"(?:"(?:[^"\\]|\\.)*\\?|(?:^|[^\w"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')'[^']*)$"#,
     ))
     .ok()
 });
@@ -92,16 +84,13 @@ pub(super) fn is_shader(text: &str) -> bool {
     else {
         return false;
     };
-    let is_quoted = text
-        .lines()
-        .take(directive)
-        .map(str::trim)
+    let before: Vec<&str> = text.lines().take(directive).collect();
+    let before = before.join("\n");
+    let is_quoted = code_lines(&before)
+        .into_iter()
         .filter(|line| !line.starts_with('#'))
         .any(|line| {
-            line.contains("<<<")
-                || line.contains("<<") && !is_statement(line)
-                || line.ends_with(['\'', '"']) && comment_start(line).is_none()
-                || matches(&OPEN_QUOTE, line)
+            line.contains("<<<") || line.ends_with(['\'', '"']) || matches(&OPEN_QUOTE, line)
         });
     if is_quoted || has_here_document(text) {
         return false;
@@ -120,27 +109,102 @@ pub(super) fn is_shader(text: &str) -> bool {
 }
 
 fn has_here_document(text: &str) -> bool {
-    let last: HashMap<(&str, &str), usize> = text
+    let last: HashMap<(bool, &str), usize> = text
         .lines()
         .enumerate()
         .flat_map(|(at, line)| {
             let end = line.trim_end();
-            [(("", end), at), (("-", end.trim_start_matches('\t')), at)]
+            [
+                ((false, end), at),
+                ((true, end.trim_start_matches('\t')), at),
+            ]
         })
         .collect();
-    HERE_DOCUMENT.as_ref().is_some_and(|start| {
-        text.lines()
-            .enumerate()
-            .filter(|(_, line)| !line.starts_with('#') && !line.trim_start().starts_with("//"))
-            .filter_map(|(at, line)| {
-                let found = start.captures(line)?;
-                let end = ["double", "single", "plain"]
-                    .into_iter()
-                    .find_map(|name| found.name(name))?;
-                Some((at, (found.name("tabs")?.as_str(), end.as_str().trim_end())))
+    let closed: HashMap<(bool, &str), usize> = last
+        .iter()
+        .map(|((is_indented, end), at)| ((*is_indented, end.trim_end_matches(CLOSERS)), *at))
+        .fold(HashMap::new(), |mut closed, (end, at)| {
+            let latest = closed.entry(end).or_insert(at);
+            *latest = at.max(*latest);
+            closed
+        });
+    let mut is_substituted = false;
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| !line.starts_with('#') && !line.trim_start().starts_with("//"))
+        .any(|(at, line)| {
+            is_substituted |= line.contains("$(");
+            let ends = if is_substituted || ["<(", "`"].iter().any(|open| line.contains(open)) {
+                &closed
+            } else {
+                &last
+            };
+            here_documents(line).any(|(is_indented, end)| {
+                ends.get(&(is_indented, end.trim_end()))
+                    .is_some_and(|end| *end > at)
             })
-            .any(|(at, end)| last.get(&end).is_some_and(|end| *end > at))
+        })
+}
+
+fn here_documents(line: &str) -> impl Iterator<Item = (bool, String)> {
+    let mut rest = line;
+    std::iter::from_fn(move || {
+        loop {
+            let (_, after) = rest.split_once("<<")?;
+            let word = after.trim_start_matches('<');
+            rest = word;
+            if word.len() < after.len() {
+                continue;
+            }
+            let end = word.strip_prefix('-');
+            let name = end.unwrap_or(word);
+            let is_a_shift = name.starts_with(char::is_whitespace) && is_number(name.trim_start());
+            if let Some(name) = delimiter(name.trim_start()).filter(|_| !is_a_shift) {
+                return Some((end.is_some(), name));
+            }
+        }
     })
+}
+
+fn is_number(text: &str) -> bool {
+    let number = text
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(['u', 'U']);
+    let hex = number
+        .strip_prefix("0x")
+        .or_else(|| number.strip_prefix("0X"));
+    !number.is_empty()
+        && hex.map_or_else(
+            || number.chars().all(|c| c.is_ascii_digit()),
+            |digits| digits.chars().all(|c| c.is_ascii_hexdigit()),
+        )
+}
+
+fn delimiter(word: &str) -> Option<String> {
+    let mut name = String::new();
+    let mut quote = None;
+    let mut is_quoted = false;
+    let mut chars = word.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (c, quote) {
+            (_, Some(open)) if c == open => quote = None,
+            ('$', None) if matches!(chars.peek(), Some('\'' | '"')) => {}
+            ('\'' | '"', None) => {
+                quote = Some(c);
+                is_quoted = true;
+            }
+            ('\\', Some('"')) if !matches!(chars.peek(), Some('$' | '`' | '"' | '\\')) => {
+                name.push(c);
+            }
+            ('\\', None | Some('"')) => name.extend(chars.next()),
+            (';' | '&' | '|' | '<' | '>' | '(' | ')' | '`', None) => break,
+            (_, None) if c.is_whitespace() => break,
+            _ => name.push(c),
+        }
+    }
+    (is_quoted || !name.is_empty()).then_some(name)
 }
 
 fn is_statement(line: &str) -> bool {
@@ -210,11 +274,24 @@ fn code_lines(text: &str) -> Vec<&str> {
 
 fn comment_start(line: &str) -> Option<usize> {
     line.match_indices('/').map(|(at, _)| at).find(|at| {
-        line.get(*at..)
-            .is_some_and(|rest| rest.starts_with("//") || rest.starts_with("/*"))
-            && line
-                .get(..*at)
-                .is_some_and(|before| before.is_empty() || before.ends_with([' ', '\t']))
+        let (Some(before), Some(rest)) = (line.get(..*at), line.get(*at..)) else {
+            return false;
+        };
+        let is_comment = rest.starts_with("//") || rest.starts_with("/*");
+        let is_after_a_name = before.ends_with([',', ']']);
+        is_comment
+            && !before.contains("${")
+            && (before.is_empty()
+                || before.ends_with([' ', '\t', ';', '{', '}', ')'])
+                || is_after_a_name && !is_a_glob(rest))
+    })
+}
+
+fn is_a_glob(text: &str) -> bool {
+    text.strip_prefix("/*").is_some_and(|rest| {
+        !rest.contains("*/")
+            && !rest.is_empty()
+            && !rest.starts_with(|c: char| c.is_whitespace() || c == '*')
     })
 }
 
@@ -242,7 +319,20 @@ mod tests {
             "#define A 1\nsampler2D s_tex;\n",
             "#include \"a.sh\"\nshared uint counts[4];\n",
             "#define A 1\nin vec3 a_position;\n",
+            "uniform vec4 u_a; // the sun's \"color\n#define A 1\nuniform vec4 u_b;\n",
+            "uniform vec4 u_a; /* don't\n * change the light's size */\n#define A 1\nuniform vec4 u_b;\n",
             "#define A 1\ninvariant gl_Position;\n",
+            "const uint k = 1u << 3; // x\n#define A 1\nvoid main()\n{\n}\n",
+            "uint f() { return 1u << 3; }\n#define A 1\nvec4 b;\n",
+            "const uint k = 1u << 3\n  | 1u;\n#define A 1\nvec4 b;\n",
+            "uniform vec4 u_a; /* x */\n/*\n * Say \"hi\"\n */\n#define A 1\nvec4 b;\n",
+            "#define A 1\nuint y = a << 8;\nuint t[2] = uint[2](\n4,\n8\n);\n",
+            "#define A 1\nuint f() { return (x << shift);\n}\nuint g(uint x, uint\nshift)\n{\n}\n",
+            "uniform vec4 u[2]// 5\" wide\n;\n#include \"common.sh\"\nvoid main()\n{\n}\n",
+            "$input a_position,/* a 'quoted\n word' */ b\n#include \"common.sh\"\nvoid main()\n{\n}\n",
+            "$input v_a // see << there\n#define A 1\nvec4 b;\n",
+            "$input v_a\n\n/*\n * The \"sun and\n * moon\" light.\n */\n#include \"common.sh\"\nvoid main()\n{\n}\n",
+            "uniform vec4 u_a;// \"light\n#define A 1\nvec4 b;\n",
             "#define A 1\ncbuffer Frame\n{\n",
             "#define A 1\nTexture2D<float4> t;\n",
             "#define A 1\nTexture2D    t : REGISTER(t, 1);\n",
@@ -279,6 +369,8 @@ mod tests {
             "#define A 1\nfloat  y; /* start\n costs $x\n*/\n",
             "uniform vec4 u_a;\n/*\n  printf doesn't work here\n*/\n#define A 1\n",
             "#import \"common.sh\"\n#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec4 u_a;\n",
+            "#define A 1\nuint t[3] = uint[3](\na << 8,\n8,\na << 0x1Fu\n+\n0x1Fu\n);\nvec4 b;\n",
+            "uniform vec4 u[2]/* 5\" wide\n */;\n#include \"common.sh\"\nvoid main()\n{\n}\n",
             "#pragma include \"common.sh\"\n#define PI 3.14\nuniform vec4 u_a;\n",
             "#if !defined(A)\n#error \"no A\"\n#endif\n#define B 1\nuniform vec4 u_a;\n",
         ] {
@@ -340,10 +432,30 @@ mod tests {
             "printf '%s\\n' 'int x;\n#define A 1\nint a;\nint b;\nint c;\n'\n",
             "SRC+=\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "SRC=$'int x;\n#define A 1\nint a;\nint b;\nint c;\n'\n",
+            "try_compile \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "try_compile 'int x;\n#define A 1\nint a;\nint b;\nint c;\n'\n",
+            "try_compile \"a \\\"b\\\" c;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "SRC=\"$HDR\"'int x;\n#define A 1\nint a;\nint b;\nint c;\n'\n",
+            "cat >a.c <<'E'\"O\"\\F; ls\n#include <a.h>\nint a;\nint b;\nint c;\nEOF\n",
+            "a=`cat <<EOF\n#include <a.h>\nint a;\nint b;\nint c;\nEOF`\n",
+            "cat <<$'EOF' >a.c\n#include <a.h>\nint a;\nint b;\nint c;\nEOF\n",
+            "cat <<'' >a.c\n#include <a.h>\nint a;\nint b;\nint c;\n\n",
+            "cat <<\"a\\\"b\" >a.c\n#include <a.h>\nint a;\nint b;\nint c;\na\"b\n",
+            "cat <<A - <<B >a.c\nx\n#include <a.h>\nint a;\nint b;\nint c;\nB\n",
+            "A=1 SRC=\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "local x; SRC=\"int x; // Probe\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "SRC=$(echo \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\")\n",
             "true || echo \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "cc -x c - <<<\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "export SRC='// Probe.\n#include <a.h>\nint a;\nint b;\nint c;\n'\n",
+            "cc -x c ${CFLAGS[@]//-g/} -o a - <<< '\n#include <a.h>\nint a;\nint b;\nint c;\n'\n./a\n",
+            "echo ${names[@]//-/_} '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "echo ${a}//b '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "rm -f out[0-9]/*.o; echo '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "ls {a,b,/*}; echo '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "cat << 2EOF >a.c\n#include <a.h>\nint a;\nint b;\nint c;\n2EOF\n",
+            "a=$(\n  cat <<EOF\n#include <a.h>\nint a;\nint b;\nint c;\nEOF)\n",
+            "cat <<\"a\\b\" >a.c\n#include <a.h>\nint a;\nint b;\nint c;\na\\b\n",
             "# Write the \"probe\"\necho '\n#define A 1\nint a;\nint b;\n' >a.c\n",
         ] {
             assert!(!is_shader(text), "{text:?}");
