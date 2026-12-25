@@ -8927,22 +8927,6 @@ tools = ["oxlint"]
 issue = 794
 
 [[known]]
-repo = "SunshineStream/Sunshine"
-class = "tool failure"
-command = "lint"
-message = "src/platform/linux/cuda.cu: CUDA is not installed"
-issue = 794
-reason = "a CUDA source needs the CUDA toolkit, which the runners do not have, and rasp names it as not checked"
-
-[[known]]
-repo = "XAMPPRocky/tokei"
-class = "tool failure"
-command = "lint"
-message = "tests/data/cuda.cu: CUDA is not installed"
-issue = 794
-reason = "a CUDA source needs the CUDA toolkit, which the runners do not have, and rasp names it as not checked"
-
-[[known]]
 repo = "3dcitydb/3dcitydb"
 class = "lost finding"
 command = "lint"
