@@ -1655,6 +1655,11 @@
       "url": "https://github.com/RazrFalcon/memmap2-rs"
     },
     {
+      "name": "memoffset",
+      "license": "MIT",
+      "url": "https://github.com/Gilnaa/memoffset"
+    },
+    {
       "name": "micromap",
       "license": "MIT",
       "url": "https://github.com/yegor256/micromap"
