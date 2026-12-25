@@ -83,6 +83,23 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
         ),
         ("list.md", indented(depth - 1, "  ", "- x", "- x\n")),
         (
+            "images.md",
+            format!("{}x{}\n", "![".repeat(depth), "](a)".repeat(depth)),
+        ),
+        (
+            "images.mdx",
+            format!("{}x{}\n", "![".repeat(depth), "](a)".repeat(depth)),
+        ),
+        (
+            "links.mdx",
+            format!(
+                "{}x{} {}\n",
+                "[".repeat(1000),
+                "](a)".repeat(1000),
+                "![".repeat(depth) + &"](a)".repeat(depth)
+            ),
+        ),
+        (
             "loops.js",
             format!("let c = 0;\n{}c++;\n", "for (;;) ".repeat(depth)),
         ),
@@ -612,4 +629,12 @@ fn a_rule_that_looks_like_front_matter_hides_no_nesting() {
         );
         assert!(printed(&output).contains("nested more than 1000 levels deep"));
     }
+}
+
+#[test]
+fn a_list_in_mdx_formats_below_the_limit() {
+    let text = indented(150, "  ", "- x", "- x\n");
+    let (_dir, root) = project(&[("list.mdx", text)]);
+    let output = rasp(&root, &["fmt", "--check", "--no-cache"]);
+    assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
 }
