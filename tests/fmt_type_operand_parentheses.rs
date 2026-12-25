@@ -73,3 +73,42 @@ fn a_function_type_whose_conditional_is_enclosed_loses_its_parentheses_behind_ex
         );
     }
 }
+
+#[test]
+fn an_infer_with_a_constraint_behind_a_lone_pipe_keeps_the_parentheses_of_the_function() {
+    assert_matches_prettier(
+        "found.ts",
+        include_str!("fixtures/fuzz/infer-with-constraint-behind-is-and-a-lone-pipe.ts"),
+    );
+    for returned in [
+        "| infer U extends string",
+        "& infer U extends string",
+        "(| (& infer U extends string))",
+        "asserts x is | infer U extends string",
+        "| infer U",
+    ] {
+        for new in ["", "new "] {
+            if new.is_empty() || !returned.starts_with("asserts") {
+                assert_matches_prettier(
+                    "returned.ts",
+                    &format!("type F = B extends ({new}() => {returned}) ? U : never;"),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_function_type_that_returns_one_with_a_constraint_keeps_its_parentheses_behind_extends() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for function in [
+        "() => () => infer U extends X",
+        "() => new () => infer U extends X",
+        "new () => () => () => x is infer U extends X",
+    ] {
+        let source = format!("type Z = A extends ({function}) ? C : D;\n");
+        let output = prettier::format_stdin(rasp, &["fmt"], "extends.ts", &source);
+        assert_eq!(output.status.code(), Some(0), "{source}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), source);
+    }
+}

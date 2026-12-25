@@ -3204,6 +3204,8 @@ type Handles<T> = T extends ((value: T extends string ? 1 : 2) => void)
 
 Prettier 3.10.3 removes the parentheses around the function type. TypeScript then reports a syntax error, because it reads no conditional type in the parameters of a function there, also not in a function type that is the type of such a parameter.
 
+The same holds for a function that returns another one with a constraint at its end, such as `T extends (() => () => infer U extends string) ? U : never`. Without the parentheses the `?` no longer belongs to the outer type.
+
 ## TypeScript: an ignored union of one member keeps its `|`
 
 ```ts
