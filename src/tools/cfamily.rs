@@ -657,7 +657,7 @@ struct Run {
     partial: bool,
     stopped: bool,
     settled: bool,
-    refused: bool,
+    language: Language,
     cuda: Cuda,
 }
 
@@ -684,7 +684,7 @@ impl Run {
             partial: false,
             stopped: false,
             settled: false,
-            refused: false,
+            language: Language::Allowed,
             cuda: Cuda::Found,
         }
     }
@@ -791,11 +791,26 @@ impl Run {
     }
 }
 
-fn refuses_the_language(line: &str) -> bool {
-    line.starts_with("error: invalid argument")
-        && [" not allowed with 'C", " not allowed with 'Objective-C"]
-            .iter()
-            .any(|language| line.contains(language))
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Language {
+    Allowed,
+    Refused,
+}
+
+impl Language {
+    fn read(stdout: &str, stderr: &str) -> Self {
+        let refused = stdout.lines().chain(stderr.lines()).any(|line| {
+            line.starts_with("error: invalid argument")
+                && [" not allowed with 'C", " not allowed with 'Objective-C"]
+                    .iter()
+                    .any(|language| line.contains(language))
+        });
+        if refused {
+            Self::Refused
+        } else {
+            Self::Allowed
+        }
+    }
 }
 
 struct Consulted {
@@ -930,7 +945,7 @@ impl Tidy<'_> {
             own.includers = Some(self.includers.of(self.root, rel));
             own.cpp = Some(self.includers.cpp(self.root, rel));
         }
-        if own.refused && alone && !part {
+        if own.language == Language::Refused && alone && !part {
             let languages: Vec<Option<&'static str>> = if first_as_cpp {
                 vec![None]
             } else {
@@ -942,7 +957,7 @@ impl Tidy<'_> {
                     language,
                     ..request
                 })?;
-                if !run.refused {
+                if run.language == Language::Allowed {
                     run = run.after(own.consulted());
                     run.cpp = cpp;
                     return self.read_in_a_source(run, rel, flags).map(Run::or_first);
@@ -1437,10 +1452,7 @@ impl Tidy<'_> {
             partial: failure.is_some() && !found.is_empty(),
             stopped: false,
             settled: false,
-            refused: stdout
-                .lines()
-                .chain(stderr.lines())
-                .any(refuses_the_language),
+            language: Language::read(&stdout, &stderr),
             cuda: if learned.no_cuda {
                 Cuda::Missing
             } else {
