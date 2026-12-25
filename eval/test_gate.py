@@ -281,6 +281,27 @@ class CompareTest(unittest.TestCase):
             failures = gate.compare("any", "old", "new")
         self.assertEqual([failure["count"] for failure in failures], [3])
 
+    def test_a_command_that_runs_out_of_time_leaves_the_others_compared(self):
+        import subprocess
+
+        def answer(command, **_):
+            if command[1] == "lint":
+                raise subprocess.TimeoutExpired(command, 1)
+            row = {"rule": "secrets", "path": "a.py", "line": 1}
+            rows = [row] if command[0] == "old" else []
+            return mock.Mock(stdout=gate.json.dumps({"diagnostics": rows}))
+
+        with mock.patch.object(gate.subprocess, "run", side_effect=answer):
+            failures = gate.compare("any", "old", "new")
+        self.assertIn(
+            ("lost finding", "check", "secrets"),
+            [(row["class"], row["command"], row.get("rule")) for row in failures],
+        )
+        self.assertIn(
+            {"class": "gate error", "command": "lint", "detail": gate.NO_BASELINE},
+            failures,
+        )
+
     def test_a_last_release_without_a_report_is_a_failure(self):
         empty = {command: collections.Counter() for command in gate.COMPARED}
         with mock.patch.object(

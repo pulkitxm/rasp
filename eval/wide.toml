@@ -3313,3 +3313,21 @@ files = [
   "demo-task-quartz/init/dbTables/tables_h2.sql",
   "demo-task-quartz/init/dbTables/tables_informix.sql",
 ]
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "rapid7/metasploit-framework"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "swiftlang/swift"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
