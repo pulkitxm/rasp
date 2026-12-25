@@ -629,6 +629,27 @@ fn options_above(root: &Path, files: &[PathBuf]) -> BTreeSet<String> {
         .collect()
 }
 
+fn drop_left_out(
+    root: &Path,
+    targets: &mut BTreeMap<PathBuf, Target>,
+    included: &mut Included,
+    wanted: &mut BTreeSet<String>,
+) {
+    let holders: BTreeSet<PathBuf> = targets.keys().cloned().collect();
+    targets.retain(|path, target| {
+        let is_out = path
+            .ancestors()
+            .filter(|folder| holders.contains(*folder))
+            .any(|holder| included.leaves_out_package(holder, path));
+        if is_out {
+            for file in &target.files {
+                _ = wanted.remove(&crate::engine::relative(root, file));
+            }
+        }
+        !is_out
+    });
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let files = in_scope(root, files);
     let mut wanted: BTreeSet<String> = BTreeSet::new();
@@ -654,18 +675,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .files
             .push(file.clone());
     }
-    let holders: Vec<PathBuf> = targets.keys().cloned().collect();
-    targets.retain(|path, target| {
-        let is_out = holders
-            .iter()
-            .any(|holder| included.leaves_out_package(holder, path));
-        if is_out {
-            for file in &target.files {
-                _ = wanted.remove(&crate::engine::relative(root, file));
-            }
-        }
-        !is_out
-    });
+    drop_left_out(root, &mut targets, &mut included, &mut wanted);
     let (with_plugins, plain): (Vec<Target>, Vec<Target>) =
         dart_runs::merged(targets, FILES_PER_RUN, |holder, target| {
             let mut files = target.files.iter();
@@ -694,7 +704,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         let limits = crate::child::Limits::per_file(dart_runs::size(run));
         analyzed(&self::run(&args, None, root, limits)?)
     };
-    let mut analyzed = dart_runs::analyze(runs, analyze)?;
+    let mut analyzed = dart_runs::analyze(runs, analyze);
+    if let Some(crash) = analyzed.crash.take_if(|_| analyzed.texts.is_empty()) {
+        return Err(crash);
+    }
     let lines = analyzed.texts.iter().flat_map(|text| text.lines());
     let reported: BTreeSet<String> = lines
         .filter(|line| line.starts_with("ERROR|") && line.contains(OPTIONS))
@@ -710,7 +723,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         })
         .collect();
     if !unread.is_empty() {
-        let more = dart_runs::analyze(vec![unread], analyze)?;
+        let more = dart_runs::analyze(vec![unread], analyze);
         analyzed.texts.extend(more.texts);
         analyzed.stopped.extend(more.stopped);
     }

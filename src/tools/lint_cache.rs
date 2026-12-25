@@ -8,8 +8,8 @@ use serde_yaml_ng::Value as Yaml;
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
-use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, kotlin, links, shell};
+use super::tool_key::{Key, contents};
+use super::{Found, Linter, actions, docker, kotlin, links, shell, step_sources};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
@@ -84,6 +84,8 @@ enum State {
     Dir,
     File,
     Content(String),
+    Real(PathBuf),
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,9 +100,10 @@ impl Dependency {
         let state = match std::fs::metadata(&path) {
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
-            Ok(_) if content => std::fs::read(&path).map_or(State::Missing, |bytes| {
-                State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
-            }),
+            Ok(meta) if content && meta.is_file() => contents(&path)
+                .map_or(State::Missing, |bytes| {
+                    State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
+                }),
             Ok(_) => State::File,
         };
         Self {
@@ -110,8 +113,29 @@ impl Dependency {
         }
     }
 
+    pub(crate) fn real(path: PathBuf) -> Self {
+        let state = std::fs::canonicalize(&path).map_or(State::Missing, State::Real);
+        Self {
+            path,
+            content: false,
+            state,
+        }
+    }
+
+    pub(crate) const fn unknown() -> Self {
+        Self {
+            path: PathBuf::new(),
+            content: false,
+            state: State::Unknown,
+        }
+    }
+
     fn holds(&self) -> bool {
-        Self::observe(self.path.clone(), self.content).state == self.state
+        match &self.state {
+            State::Unknown => false,
+            State::Real(real) => std::fs::canonicalize(&self.path).is_ok_and(|now| now == *real),
+            state => Self::observe(self.path.clone(), self.content).state == *state,
+        }
     }
 }
 
@@ -297,7 +321,14 @@ fn namespace(
     if policy.whole_run {
         key.files(files.iter().cloned());
     }
+    let options = std::env::var_os("SHELLCHECK_OPTS").unwrap_or_default();
+    if policy.env_prefixes.contains(&"SHELLCHECK_")
+        && step_sources::options_read_others(&options.to_string_lossy())
+    {
+        return None;
+    }
     if linter == Linter::Actionlint {
+        key.files(step_sources::read_by_steps(root, files)?);
         key.files(local_references(root, files));
         key.files(
             ["actionlint.yaml", "actionlint.yml"]
@@ -312,8 +343,12 @@ fn namespace(
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with("shellcheckrc") || name.contains("editorconfig"))
-        && String::from_utf8_lossy(bytes).contains("external-sources")
+        .is_some_and(|name| {
+            name.ends_with("shellcheckrc") || [".editorconfig", "editorconfig.ini"].contains(&name)
+        })
+        && String::from_utf8_lossy(bytes)
+            .to_lowercase()
+            .contains("external-sources")
 }
 
 #[expect(
@@ -345,6 +380,22 @@ fn add_uses(value: &Yaml, targets: &mut BTreeSet<String>) {
     }
 }
 
+fn run_by(action: &Path) -> Vec<String> {
+    let text = step_sources::read(action).unwrap_or_default();
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let mut run = Vec::new();
+    for document in serde_yaml_ng::Deserializer::from_str(text) {
+        let Ok(mut action) = Yaml::deserialize(document) else {
+            break;
+        };
+        drop(action.apply_merge());
+        let runs = action.get("runs").and_then(Yaml::as_mapping);
+        let runs = runs.into_iter().flat_map(serde_yaml_ng::Mapping::values);
+        run.extend(runs.filter_map(|file| file.as_str().map(str::to_owned)));
+    }
+    run
+}
+
 fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     static USES: LazyLock<Regex> = LazyLock::new(uses_pattern);
     let mut found = Vec::new();
@@ -364,11 +415,11 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
         }
         for target in targets {
             let target = root.join(target);
-            found.extend(
-                ["action.yml", "action.yaml"]
-                    .iter()
-                    .map(|name| target.join(name)),
-            );
+            for action in ["action.yml", "action.yaml"].map(|name| target.join(name)) {
+                let run = run_by(&action).into_iter();
+                found.extend(run.map(|file| target.join(file)));
+                found.push(action);
+            }
             found.push(target);
         }
     }
@@ -378,6 +429,19 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::local_references;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_place_of_an_action_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("w.yml");
+        std::fs::write(&file, "- uses: ./act\n").unwrap();
+        std::fs::create_dir_all(dir.path().join("act")).unwrap();
+        let pipe = dir.path().join("act/action.yml");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        assert!(local_references(dir.path(), &[file]).contains(&pipe));
+    }
 
     #[test]
     fn a_local_action_is_found_in_every_way_yaml_can_name_it() {
@@ -400,6 +464,26 @@ mod tests {
             let found = local_references(dir.path(), std::slice::from_ref(&file));
             let action = dir.path().join(name).join("action.yml");
             assert!(found.contains(&action), "{text}: {found:?}");
+        }
+        std::fs::create_dir_all(dir.path().join("act")).unwrap();
+        for (action, name) in [
+            (
+                "runs: {using: node20, main: dist/index.js}",
+                "dist/index.js",
+            ),
+            (
+                "\u{feff}runs:\r\n  using: node20\r\n  post: end.js\r\n",
+                "end.js",
+            ),
+            ("runs:\n  using: docker\n  image: Dockerfile", "Dockerfile"),
+            ("runs: {main: a.js}\n---\nruns: {main: b.js}", "b.js"),
+            ("x: &x {main: c.js}\nruns: {<<: *x}", "c.js"),
+        ] {
+            std::fs::write(dir.path().join("act/action.yml"), action).unwrap();
+            std::fs::write(&file, "- uses: ./act\n").unwrap();
+            let found = local_references(dir.path(), std::slice::from_ref(&file));
+            let named = dir.path().join("act").join(name);
+            assert!(found.contains(&named), "{action}: {found:?}");
         }
         std::fs::write(&file, "- uses: actions/checkout@v5\n- run: ./act\n").unwrap();
         assert_eq!(

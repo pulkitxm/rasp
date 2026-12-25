@@ -8491,3 +8491,21 @@ repo = "Droid-ify/client"
 class = "gate error"
 command = "spell"
 reason = "The last release, 0.1.6, needs more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "error exit"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, and a file that passes a limit makes the run exit with 2"
+
+[[known]]
+repos = ["233boy/v2ray", "acmesh-official/acme.sh", "nvm-sh/nvm"]
+class = "error exit"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on one large script, and a file that passes a limit makes the run exit with 2"
+
+[[known]]
+repo = "flutter/flutter"
+class = "error exit"
+command = "lint"
+reason = "dart 3.14.4 needs about the limit of 4096 MiB for packages/flutter/test, and a folder that passes a limit makes the run exit with 2"

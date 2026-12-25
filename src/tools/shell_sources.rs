@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use super::shell_places::Places;
+use super::step_sources::links_through;
 
 pub(super) struct Script {
     pub(super) rel: String,
@@ -86,6 +87,8 @@ pub(super) struct Library {
 }
 
 type Costed = (usize, Vec<usize>);
+
+type Links<'a> = (&'a str, Option<BTreeSet<PathBuf>>);
 
 impl Library {
     pub(super) fn new(root: &Path, scripts: Vec<Script>) -> Self {
@@ -303,6 +306,17 @@ impl Library {
                 let from = inputs.iter().copied().find(is_it);
                 let from = self.closure(&sourced_by, from).into_iter().collect();
                 self.found_by(&from, paths)
+            })
+            .collect()
+    }
+
+    pub(super) fn links(&self, root: &Path) -> Vec<Links<'_>> {
+        let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let scripts = self.scripts.par_iter().zip(&self.search_folders);
+        scripts
+            .map(|(script, folders)| {
+                let links = links_through(root, &real_root, folders, &script.sourced);
+                (&*script.rel, links)
             })
             .collect()
     }

@@ -43,6 +43,7 @@ mod shell_stage;
 #[cfg(feature = "sql")]
 mod sql;
 mod sql_config;
+mod step_sources;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 mod tidy_commands;
