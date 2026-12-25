@@ -18,12 +18,13 @@ done
 
 struct Run {
     texts: Vec<String>,
-    stderr: String,
+    report: String,
+    code: Option<i32>,
     log: String,
 }
 
-fn fmt(files: &[(&str, &str)]) -> Run {
-    let (_, run) = time_limit::enough(
+fn fmt(files: &[(&str, &str)]) -> (u64, Run) {
+    time_limit::enough(
         4,
         |limit| fmt_within(limit, files),
         |run, _| {
@@ -32,8 +33,7 @@ fn fmt(files: &[(&str, &str)]) -> Run {
                 .zip(&run.texts)
                 .any(|((rel, _), text)| !rel.starts_with("Slow.") && text != "formatted\n")
         },
-    );
-    run
+    )
 }
 
 fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
@@ -67,20 +67,21 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
             .iter()
             .map(|(rel, _)| std::fs::read_to_string(dir.path().join(rel)).unwrap())
             .collect(),
-        stderr: String::from_utf8(output.stderr).unwrap(),
+        report: String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
+        code: output.status.code(),
         log: std::fs::read_to_string(log).unwrap(),
     }
 }
 
 #[test]
-fn a_file_that_the_formatter_never_finishes_is_skipped_alone() {
+fn a_file_that_the_formatter_never_finishes_fails_alone() {
     for ext in ["kt", "java"] {
         let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
             .iter()
             .map(|name| format!("{name}.{ext}"))
             .collect();
         let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "x\n")).collect();
-        let run = fmt(&files);
+        let (limit, run) = fmt(&files);
         assert_eq!(
             run.texts,
             [
@@ -91,13 +92,15 @@ fn a_file_that_the_formatter_never_finishes_is_skipped_alone() {
                 "formatted\n"
             ],
             "{ext}: {}",
-            run.stderr
+            run.report
         );
         assert!(
-            run.stderr.contains(&format!("skipped: Slow.{ext} (")),
+            run.report
+                .contains(&format!("Slow.{ext}  formatter timed out after {limit}s")),
             "{ext}: {}",
-            run.stderr
+            run.report
         );
+        assert_eq!(run.code, Some(2), "{}", run.report);
         let halvings = 3;
         let stuck = run.log.lines().filter(|run| run.contains("Slow.")).count();
         assert!(
@@ -112,8 +115,9 @@ fn a_large_file_is_formatted_in_a_run_of_its_own() {
     for ext in ["kt", "java"] {
         let (small, large) = (format!("A.{ext}"), format!("Large.{ext}"));
         let text = "x\n".repeat(100_000);
-        let run = fmt(&[(&small, "x\n"), (&large, &text)]);
-        assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.stderr);
+        let (_, run) = fmt(&[(&small, "x\n"), (&large, &text)]);
+        assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.report);
+        assert_eq!(run.code, Some(0), "{}", run.report);
         let alone = |line: &str| line.ends_with(&large) && !line.contains(&format!(" {small} "));
         assert!(run.log.lines().any(alone), "{}", run.log);
     }

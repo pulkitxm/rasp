@@ -235,21 +235,36 @@ pub fn comments_kept_by_callee<'a>(
     call: &CallExpression<'_>,
     f: &JsFormatter<'_, 'a>,
 ) -> &'a [Comment] {
-    let comments = f.context().comments();
-    let before_opener =
-        comments.comments_before_character(call.callee.span().end, callee_opener(call));
-    let Some(argument) = call.arguments.first().filter(|_| call.type_arguments.is_none()) else {
-        return before_opener;
-    };
-    comments_kept_before_argument(before_opener, argument.span().start, call.optional, f)
+    let before_opener = f
+        .context()
+        .comments()
+        .comments_before_character(call.callee.span().end, callee_opener(call));
+    let argument = call.arguments.first().filter(|_| call.type_arguments.is_none());
+    comments_kept_in_front_of(before_opener, argument, call.optional, f)
 }
 
-pub fn comments_kept_before_argument<'a>(
-    before_opener: &'a [Comment],
-    argument_start: u32,
-    is_optional: bool,
+/// [`comments_kept_by_callee`] for `new`.
+pub fn comments_kept_by_constructor<'a>(
+    new: &NewExpression<'_>,
     f: &JsFormatter<'_, 'a>,
 ) -> &'a [Comment] {
+    let opener = if new.type_arguments.is_some() { b'<' } else { b'(' };
+    let before_opener =
+        f.context().comments().comments_before_character(new.callee.span().end, opener);
+    let argument = new.arguments.first().filter(|_| new.type_arguments.is_none());
+    comments_kept_in_front_of(before_opener, argument, false, f)
+}
+
+fn comments_kept_in_front_of<'a>(
+    before_opener: &'a [Comment],
+    argument: Option<&Argument<'_>>,
+    optional: bool,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    let Some(argument) = argument else {
+        return before_opener;
+    };
+    let argument_start = argument.span().start;
     let comments = f.context().comments();
     if before_opener.iter().any(|comment| comments.is_type_cast_comment(comment)) {
         return before_opener;
@@ -257,7 +272,7 @@ pub fn comments_kept_before_argument<'a>(
     let same_line_count =
         before_opener.iter().take_while(|comment| !comment.preceded_by_newline()).count();
     let same_line = &before_opener[..same_line_count];
-    if is_optional || same_line.last().is_none_or(Comment::is_line) {
+    if optional || same_line.last().is_none_or(Comment::is_line) {
         return same_line;
     }
     let breaks_before_argument =

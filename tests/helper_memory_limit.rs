@@ -80,6 +80,7 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
         ],
         "{report}"
     );
+    assert_eq!(output.status.code(), Some(2), "{report}");
     _ = nix::fcntl::fcntl(
         &helper,
         nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::empty()),

@@ -1,0 +1,209 @@
+-- o1.proto --
+syntax = "proto3";
+
+package f;
+
+message M1 {
+  option () = 1;
+}
+-- o2.proto --
+syntax = "proto3";
+
+package f;
+
+message M2 {
+  string a = 1 [() = 2];
+}
+-- o3.proto --
+syntax = "proto3";
+
+package f;
+
+message M3 {
+  option ().x = 1;
+}
+-- o4.proto --
+syntax = "proto3";
+
+package f;
+
+message M4 {
+  option (.) = 1;
+}
+-- o5.proto --
+syntax = "proto3";
+
+package f;
+
+message M5 {
+  option deprecated.() = true;
+}
+-- p1.proto --
+syntax = "proto2";
+
+package f1.v1;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  optional int32 x = 1;
+  optional T t = 2;
+}
+extend google.protobuf.MessageOptions {
+  optional T t = 50001;
+}
+message M {
+  option ().deprecated = true;
+}
+-- p2.proto --
+syntax = "proto2";
+
+package f2.v1;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  optional int32 x = 1;
+  optional T t = 2;
+}
+extend google.protobuf.MessageOptions {
+  optional T t = 50002;
+}
+message M {
+  option (t).() = 1;
+}
+-- p3.proto --
+syntax = "proto2";
+
+package f3.v1;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  optional int32 x = 1;
+  optional T t = 2;
+}
+extend google.protobuf.MessageOptions {
+  optional T t = 50003;
+}
+message M {
+  option (t).().x = 1;
+}
+-- p4.proto --
+syntax = "proto2";
+
+package f4.v1;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  optional int32 x = 1;
+  optional T t = 2;
+}
+extend google.protobuf.MessageOptions {
+  optional T t = 50004;
+}
+message M {
+  option () = {deprecated: true, nope: 1};
+}
+-- p5.proto --
+syntax = "proto2";
+
+package f5.v1;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  optional int32 x = 1;
+  optional T t = 2;
+}
+extend google.protobuf.MessageOptions {
+  optional T t = 50005;
+}
+message M {
+  option ().() = 1;
+}
+-- p6.proto --
+syntax = "proto2";
+
+package f6.v1;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  optional int32 x = 1;
+  optional T t = 2;
+}
+extend google.protobuf.MessageOptions {
+  optional T t = 50006;
+}
+message M {
+  option (t).() = {x: "a"};
+}
+-- p7.proto --
+syntax = "proto2";
+
+package f7.v1;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  optional int32 x = 1;
+  optional T t = 2;
+}
+extend google.protobuf.MessageOptions {
+  optional T t = 50007;
+}
+message M {
+  option () = {deprecated: true}; option ().deprecated = false; option (t).().().t.() = {x: 1, y: 2};
+}
+-- p8.proto --
+syntax = "proto2";
+
+package f8.v1;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  optional int32 x = 1;
+  optional T t = 2;
+}
+extend google.protobuf.MessageOptions {
+  optional T t = 50008;
+}
+message M {
+  optional int32 a = 1 [().deprecated = true, ().default = 1];
+}
+-- p9.proto --
+syntax = "proto2";
+
+package f9.v1;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  optional int32 x = 1;
+  optional T t = 2;
+}
+extend google.protobuf.MessageOptions {
+  optional T t = 50009;
+}
+message M {
+  option ( /*x*/ ) = [1];
+}
+-- want --
+o1.proto:6:15-6:16: COMPILE: mismatched types
+o2.proto:6:22-6:23: COMPILE: mismatched types
+o3.proto:6:12-6:14: COMPILE: cannot find message field `x` in `google.protobuf.MessageOptions`
+o4.proto:6:11-6:12: COMPILE: cannot find `` in this scope
+o5.proto:6:21-6:23: COMPILE: expected singular message, found scalar type `bool`
+p2.proto:15:19-15:20: COMPILE: mismatched types
+p4.proto:15:34-15:41: COMPILE: cannot resolve message field name for `google.protobuf.MessageOptions`
+p5.proto:15:18-15:19: COMPILE: mismatched types
+p6.proto:15:23-15:26: COMPILE: mismatched types
+p7.proto:15:42-15:55: COMPILE: message field `google.protobuf.MessageOptions.deprecated` set multiple times
+p7.proto:15:96-15:100: COMPILE: cannot resolve message field name for `f7.v1.T`
+p8.proto:15:49-15:57: COMPILE: cannot find message field `default` in `google.protobuf.FieldOptions`
+p9.proto:15:22-15:25: COMPILE: mismatched types
+p9.proto:15:22-15:25: COMPILE: unexpected array expression in option setting value
+p9.proto:15:23-15:24: COMPILE: mismatched types
