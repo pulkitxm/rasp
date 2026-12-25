@@ -536,19 +536,11 @@ fn is_source(rel: &str) -> bool {
     lang.is_code() && lang != Lang::Html
 }
 
-fn plain_stem(name: &str) -> Option<&[u8]> {
-    let name = name.as_bytes();
-    let (stem, ext) = name.split_at_checked(memchr::memrchr(b'.', name)?)?;
-    let is_plain = listed::is_common_code(ext.get(1..)?) && ext != b".html" && !stem.is_empty();
-    (is_plain && !stem.starts_with(b".")).then_some(stem)
-}
-
 fn is_plain_source(name: &str) -> bool {
-    plain_stem(name).is_some()
-}
-
-pub(crate) fn is_one_plain_source(name: &str) -> bool {
-    plain_stem(name).is_some_and(|stem| !stem.contains(&b'.'))
+    let name = name.as_bytes();
+    let dot = name.iter().rposition(|byte| *byte == b'.');
+    let ext = dot.and_then(|dot| name.get(dot + 1..));
+    !name.starts_with(b".") && ext.is_some_and(|ext| listed::is_common_code(ext) && ext != b"html")
 }
 
 fn named(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
@@ -751,7 +743,8 @@ fn placed(scope: &Scope, rel: &str) -> Option<Keep> {
     let data = within(DATA_FOLDERS);
     let is_recorded = || {
         let is_tested = || data || within(TEST_FOLDERS);
-        if !within(RECORDED_FOLDERS) && !(within(GOLDEN_FOLDERS) && is_tested()) {
+        let is_named = within(RECORDED_FOLDERS) || within(GOLDEN_FOLDERS) && is_tested();
+        if !is_named {
             return false;
         }
         let is_page = is_readme(name)

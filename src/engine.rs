@@ -1120,10 +1120,52 @@ pub(crate) fn skip_by_name(rel: &str) -> bool {
 
 pub(crate) fn name_skip(rel: &str) -> Option<&'static str> {
     let name = crate::lang::name_of(rel);
-    if crate::keep::is_one_plain_source(name) {
+    if is_read_by_its_name(name.as_bytes()) {
         return None;
     }
     name_skip_with_care(name)
+}
+
+fn is_read_by_its_name(name: &[u8]) -> bool {
+    let mut parts = name.split(|byte| *byte == b'.');
+    let (_, ext, more) = (parts.next(), parts.next(), parts.next());
+    let is_plain = matches!(
+        ext,
+        Some(
+            b"ts"
+                | b"tsx"
+                | b"js"
+                | b"jsx"
+                | b"mjs"
+                | b"cjs"
+                | b"py"
+                | b"rs"
+                | b"go"
+                | b"java"
+                | b"kt"
+                | b"rb"
+                | b"php"
+                | b"c"
+                | b"h"
+                | b"cc"
+                | b"cpp"
+                | b"hpp"
+                | b"cs"
+                | b"swift"
+                | b"css"
+                | b"scss"
+                | b"html"
+                | b"vue"
+                | b"md"
+                | b"mdx"
+                | b"toml"
+                | b"yml"
+                | b"sh"
+                | b"sql"
+                | b"txt"
+        )
+    );
+    is_plain && more.is_none()
 }
 
 fn name_skip_with_care(name: &str) -> Option<&'static str> {
@@ -2173,7 +2215,8 @@ mod tests {
         let exts = [
             "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rs", "go", "java", "kt", "rb", "php",
             "c", "h", "cc", "cpp", "hpp", "cs", "swift", "css", "html", "vue", "json", "md", "png",
-            "a", "o", "map", "snap", "enc", "lock", "sum", "JS", "",
+            "a", "o", "map", "snap", "mdx", "scss", "yaml", "yml", "toml", "sh", "sql", "txt",
+            "enc", "lock", "sum", "JS", "",
         ];
         for stem in stems {
             for ext in exts {

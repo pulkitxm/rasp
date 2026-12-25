@@ -149,7 +149,9 @@ static PROJECTS: LazyLock<Mutex<Projects>> = LazyLock::new(Mutex::default);
 
 impl Known {
     fn walked(&mut self, dir: &Path) -> Option<&Vec<String>> {
-        let fresh = std::mem::take(&mut self.fresh).into_iter().flatten();
+        let fresh = std::mem::take(&mut self.fresh);
+        self.walked.reserve(fresh.iter().map(Vec::len).sum());
+        let fresh = fresh.into_iter().flatten();
         self.walked
             .extend(fresh.map(|(dir, notable)| (dir.into_os_string(), notable)));
         self.walked.get(dir.as_os_str())
@@ -458,7 +460,8 @@ fn may_be_a_list(name: &[u8]) -> bool {
         ] => starts(b"sha") || starts(b"hashes.") || starts(b"md5."),
         _ => name.ends_with(b".spdx.json"),
     };
-    is_named || memchr::memchr2_iter(b'u', b'U', name).any(is_sum)
+    let mut bytes = name.iter().enumerate();
+    is_named || bytes.any(|(at, byte)| matches!(byte, b'u' | b'U') && is_sum(at))
 }
 
 pub(super) const fn is_common_code(ext: &[u8]) -> bool {
@@ -497,7 +500,7 @@ fn is_often_ignored(name: &[u8]) -> bool {
 }
 
 pub(crate) fn is_notable(name: &[u8]) -> bool {
-    let dot = memchr::memrchr(b'.', name);
+    let dot = name.iter().rposition(|byte| *byte == b'.');
     let ext = dot.and_then(|dot| name.get(dot + 1..)).unwrap_or(&[]);
     if is_common_code(ext) {
         return false;
