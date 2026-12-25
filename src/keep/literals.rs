@@ -715,6 +715,12 @@ fn has_one_line_strings(lang: Lang, ext: &str, text: &str) -> bool {
     }
 }
 
+fn between_ticks(text: &str) -> Option<Range<usize>> {
+    let first = memchr::memchr(b'`', text.as_bytes())?;
+    let last = memchr::memrchr(b'`', text.as_bytes())?;
+    (first < last).then_some(first..last)
+}
+
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -750,6 +756,10 @@ impl Literals {
         } else if lang.is_js_family() || lang == Lang::Rust {
             let strings = strings(lang).into_iter();
             ranges.extend(strings.map(|(start, end)| start..end));
+            if matches!(lang, Lang::JavaScript | Lang::TypeScript) {
+                ranges.extend(embedded::attributes(text));
+                ranges.extend(between_ticks(text));
+            }
         } else if lang == Lang::Yaml {
             ranges.extend(yaml_blocks(text));
         } else if lang == Lang::Makefile {

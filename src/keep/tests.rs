@@ -177,6 +177,11 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
         ("a.js", "const a = <b title=\"y  \n\" />;\n"),
         ("a.ts", "type A = `y  \n`;\nconst a = /`/;\n"),
         ("a.js", "let a: = `y  \n`;\n"),
+        (
+            "a.jsx",
+            "const a = <p>use ` here</p>;\nconst b = `y  \n`;\nlet: = 1;\n",
+        ),
+        ("a.jsx", "const a = <b title=\"y  \n\" />;\nlet: = 1;\n"),
         ("a.vue", "<template>\n  <p>{{ `x  \n` }}</p>\n</template>\n"),
         ("a.svelte", "<p>{a({ b: `x  \n` })}</p>\n"),
         ("a.astro", "---\nlet a = {};\n---\n<p>{`x  \n`}</p>\n"),
@@ -216,10 +221,6 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
         }
     }
     for (rel, text) in [
-        (
-            "a.jsx",
-            format!("const a = <p>use {tick} here</p>;  \nconst b = {tick}y\n{tick};\n"),
-        ),
         ("a.js", format!("const b = {tick}y\n{tick};  \n")),
         (
             "a.vue",
@@ -282,6 +283,22 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
     }
     let halted = "<?php\n__halt_compiler();raw";
     assert!(Literals::find("a.php", halted).keeps_end(halted));
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_parsed_script_holds_only_the_text_of_its_templates() {
+    for (rel, text) in [
+        (
+            "a.jsx",
+            "const a = <p>use ` here</p>;  \nconst b = `y\n`;\n",
+        ),
+        ("a.js", "x = `a${b  \n}`;\n"),
+        ("a.js", "x = `a\nb`;  \ny = `c\nd`;\n"),
+    ] {
+        let at = text.find("  \n").unwrap();
+        assert!(!Literals::find(rel, text).keeps_blank(text, at), "{text}");
+    }
 }
 
 #[test]
@@ -824,7 +841,6 @@ fn blanks_that_mean_nothing_are_not_kept() {
         ("a.py", "x = \"\"\"a\"\"\"~\n"),
         ("a.py", "x = 1  # it's~\n"),
         ("a.js", "x = 1;~\n"),
-        ("a.js", "x = `a${b~\n}`;\n"),
         ("a.sh", "cat <<EOF\na\nEOF\necho~\n"),
         ("a.sh", "# don't~\necho\n"),
         (
