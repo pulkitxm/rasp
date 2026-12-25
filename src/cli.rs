@@ -1569,7 +1569,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         {
             crate::left_out::python_file(&starts, &path);
         }
-        if !lintable || !path.is_file() {
+        if !lintable || !path.is_file() || tools::is_left_out(&starts, &path) {
             continue;
         }
         let path = if linted || resolve {

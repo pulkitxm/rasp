@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -447,7 +447,37 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
+fn is_hidden_in(package: &Path, file: &Path) -> bool {
+    file.strip_prefix(package).is_ok_and(|inside| {
+        inside
+            .components()
+            .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+    })
+}
+
+pub(crate) fn is_left_out(named: &HashSet<&Path>, file: &Path) -> bool {
+    let is_linted = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| is_dart(name) || is_dart_config(name));
+    if !is_linted {
+        return false;
+    }
+    let root = file.ancestors().find(|dir| named.contains(dir));
+    let outermost = || {
+        file.ancestors()
+            .skip(1)
+            .filter(|dir| dir.join("pubspec.yaml").is_file())
+            .last()
+    };
+    root.is_some_and(|root| is_hidden_in(root, file))
+        && outermost().is_some_and(|package| is_hidden_in(package, file))
+}
+
 fn own_part(packages: &BTreeSet<&Path>, package: &Path, file: &Path) -> PathBuf {
+    if is_hidden_in(package, file) {
+        return file.to_path_buf();
+    }
     let holds_another = |dir: &Path| {
         packages
             .range::<Path, _>((Bound::Excluded(dir), Bound::Unbounded))

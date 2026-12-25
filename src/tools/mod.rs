@@ -51,6 +51,7 @@ pub(crate) mod tool_key;
 mod unchecked;
 
 pub(crate) use self::cfamily::CppLint;
+pub(crate) use self::dart::is_left_out;
 pub(crate) use self::golang::GoFormat;
 use self::infra::note;
 pub(crate) use self::java::{JavaFormat, JavaLint};

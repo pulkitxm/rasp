@@ -650,6 +650,20 @@ fn lint_reports_what_is_wrong_in_the_pubspec_and_the_analysis_options() {
     let want = analyze_findings(&dart, &root);
     assert_eq!(want.len(), 3, "{want:?}");
     assert_eq!(rasp_findings(&root, Some(&dart)), want);
+    std::fs::create_dir_all(root.join("example/lib")).unwrap();
+    std::fs::write(
+        root.join("example/pubspec.yaml"),
+        "name: example\nenvironment:\n  sdk: ^3.10.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("example/lib/main.dart"),
+        "void main() {\n  int unused = 1;\n}\n",
+    )
+    .unwrap();
+    let want = analyze_findings(&dart, &root);
+    assert!(want.len() > 3, "{want:?}");
+    assert_eq!(rasp_findings(&root, Some(&dart)), want);
 }
 
 #[cfg(unix)]
@@ -1542,4 +1556,139 @@ fn a_dart_server_that_hangs_is_not_asked_again_for_every_package() {
         "{said}"
     );
     assert_eq!(std::fs::read_to_string(asked).unwrap(), "\n");
+}
+
+#[test]
+fn rules_of_a_package_that_is_not_installed_give_a_warning_and_no_error() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let pubspec = "name: demo\nenvironment:\n  sdk: ^3.0.0\ndev_dependencies:\n  lints: ^6.0.0\n";
+    let include = "include: package:lints/recommended.yaml\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", pubspec),
+        ("analysis_options.yaml", include),
+        ("lib/b.dart", "int one() => 1;\n"),
+    ]);
+    let output = rasp(&root, Some(&dart), &["lint", "--no-cache", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stderr.contains("analysis_options.yaml includes the rules of a package")
+            && stderr.contains("`dart pub get`"),
+        "{stderr}"
+    );
+    for (name, text) in [
+        (
+            "rasp.toml",
+            "[rules]\n\"dart/include_file_not_found\" = \"error\"\n",
+        ),
+        ("analysis_options.yaml", "include: missing/file.yaml\n"),
+    ] {
+        std::fs::write(root.join(name), text).unwrap();
+        let output = rasp(&root, Some(&dart), &["lint", "--no-cache", "."]);
+        assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+        std::fs::write(root.join("rasp.toml"), "").unwrap();
+    }
+}
+
+#[test]
+fn lint_and_fix_skip_hidden_folders_as_dart_does() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let wrong = "import 'dart:io';\nvoid main() {\n  int count = 'x';\n}\n";
+    for nested in [false, true] {
+        let mut files = vec![
+            ("pubspec.yaml", PUBSPEC),
+            ("lib/a.dart", wrong),
+            (".hidden/build/entry.dart", wrong),
+            ("lib/.entry.dart", wrong),
+            (".tools/entry/pubspec.yaml", "name: 3\n"),
+            (
+                ".tools/entry/analysis_options.yaml",
+                "analyzer:\n  nonsense: true\n",
+            ),
+            (".tools/entry/lib/c.dart", wrong),
+        ];
+        if nested {
+            files.extend([
+                ("sub/pubspec.yaml", PUBSPEC),
+                ("sub/lib/b.dart", wrong),
+                ("sub/.hidden/entry.dart", wrong),
+            ]);
+        }
+        let (_dir, root) = demo(&files);
+        let want = analyze_findings(&dart, &root);
+        assert!(want.iter().any(|found| found.0 == "lib/a.dart"), "{want:?}");
+        assert!(!want.iter().any(|found| found.0.contains("entry")));
+        assert_eq!(rasp_findings(&root, Some(&dart)), want);
+        drop(rasp(&root, Some(&dart), &["lint", "--fix", "."]));
+        for (rel, _) in &files {
+            let text = std::fs::read_to_string(root.join(rel)).unwrap();
+            let is_fixed = !rel.contains("pubspec") && !rel.contains("entry");
+            assert_eq!(!text.contains("import") && is_fixed, is_fixed, "{rel}");
+            assert!(is_fixed || files.contains(&(*rel, text.as_str())), "{rel}");
+        }
+    }
+}
+
+#[test]
+fn lint_checks_a_hidden_file_that_is_named_and_a_project_in_a_hidden_folder() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let wrong = "void main() {\n  int count = 'x';\n}\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", PUBSPEC),
+        ("lib/a.dart", ""),
+        (".hidden/entry.dart", wrong),
+        ("lib/.entry.dart", wrong),
+        ("sub/pubspec.yaml", PUBSPEC),
+        ("sub/lib/b.dart", wrong),
+        (".tools/pubspec.yaml", PUBSPEC),
+        (".tools/lib/c.dart", wrong),
+    ]);
+    for (dir, given, files) in [
+        ("", &[".tools"][..], 1),
+        (".tools", &["."], 1),
+        ("", &[".hidden/entry.dart"], 1),
+        ("", &[".hidden"], 1),
+        ("", &["lib/.entry.dart"], 1),
+        ("", &[".hidden/entry.dart", "sub/lib/b.dart"], 2),
+        ("", &[".hidden/entry.dart", "."], 2),
+        (".hidden", &["."], 1),
+    ] {
+        let mut args = vec!["lint", "--no-cache", "--output-format", "json"];
+        args.extend(given);
+        let output = rasp(&root.join(dir), Some(&dart), &args);
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found: BTreeSet<&str> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|found| found["path"].as_str())
+            .collect();
+        assert_eq!(found.len(), files, "{dir} {given:?}: {found:?}");
+        assert_eq!(output.status.code(), Some(1), "{dir} {given:?}");
+    }
+}
+
+#[test]
+fn lint_checks_a_package_in_a_hidden_folder_that_no_package_holds() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = demo(&[
+        (".tools/pubspec.yaml", PUBSPEC),
+        (
+            ".tools/lib/a.dart",
+            "void main() {\n  int count = 'x';\n}\n",
+        ),
+    ]);
+    let found = rasp_findings(&root, Some(&dart));
+    assert!(
+        found.iter().any(|item| item.0 == ".tools/lib/a.dart"),
+        "{found:?}"
+    );
 }
