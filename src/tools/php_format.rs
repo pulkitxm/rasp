@@ -29,6 +29,7 @@ use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::php_meaning::{Meaning, Reordered, with_unix_lines};
 use super::tool_key::Key;
 use crate::child::Stopped;
+use crate::fmt::discover::ConfigError;
 
 pub(crate) const CHILD: &str = "--serve-php-format";
 const STACK: usize = 256 * 1024 * 1024;
@@ -36,7 +37,35 @@ const STACK: usize = 256 * 1024 * 1024;
 #[derive(Serialize, Deserialize)]
 enum Progress {
     Started(usize),
-    Finished(usize, Result<String, String>),
+    Finished(usize, Result<String, Refusal>),
+}
+
+#[derive(Serialize, Deserialize)]
+struct Refusal {
+    config: Option<PathBuf>,
+    reason: String,
+}
+
+impl Refusal {
+    fn new(error: &Error) -> Self {
+        error.downcast_ref::<ConfigError>().map_or_else(
+            || Self {
+                config: None,
+                reason: format!("{error:#}"),
+            },
+            |refused| Self {
+                config: Some(refused.path.clone()),
+                reason: refused.reason.clone(),
+            },
+        )
+    }
+
+    fn error(self) -> Error {
+        match self.config {
+            Some(config) => ConfigError::new(config, self.reason).into(),
+            None => Error::msg(self.reason),
+        }
+    }
 }
 
 pub(crate) fn serve() -> Result<()> {
@@ -55,7 +84,7 @@ pub(crate) fn serve() -> Result<()> {
                 for (at, (path, text)) in sources.iter().enumerate() {
                     note(&Progress::Started(at))?;
                     let formatted =
-                        format_here(Path::new(path), text).map_err(|error| format!("{error:#}"));
+                        format_here(Path::new(path), text).map_err(|error| Refusal::new(&error));
                     note(&Progress::Finished(at, formatted))?;
                 }
                 Ok(())
@@ -78,7 +107,7 @@ fn crash(output: &Output) -> String {
 
 struct Attempt {
     started: Option<usize>,
-    finished: BTreeMap<usize, Result<String, String>>,
+    finished: BTreeMap<usize, Result<String, Refusal>>,
     problem: String,
     worth_a_retry: bool,
 }
@@ -140,7 +169,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
         for (place, at) in batch.iter().copied().enumerate() {
             let guilty = tried.started == Some(place);
             if let Some(result) = tried.finished.remove(&place) {
-                drop(results.insert(at, result.map_err(Error::msg)));
+                drop(results.insert(at, result.map_err(Refusal::error)));
             } else if batch.len() == 1 || (guilty && (place == 0 || !tried.worth_a_retry)) {
                 drop(results.insert(at, Err(Error::msg(tried.problem.clone()))));
             } else {
@@ -287,14 +316,14 @@ impl Settings {
         let config = local_config(root).or_else(shared_config);
         let layers = match &config {
             Some(path) => load_layer(path, &mut HashSet::new())
-                .with_context(|| format!("cannot read {}", path.display()))?,
+                .map_err(|error| ConfigError::new(path.clone(), format!("{error:#}")))?,
             None => Value::Object(Map::new()),
         };
         let mut settings: Self = serde_json::from_value(layers).map_err(|error| {
-            let place = config
-                .as_ref()
-                .map_or_else(String::new, |path| format!(" in {}", path.display()));
-            anyhow!("invalid mago configuration{place}: {error}")
+            config.as_ref().map_or_else(
+                || anyhow!("invalid mago configuration: {error}"),
+                |path| ConfigError::new(path.clone(), error.to_string()).into(),
+            )
         })?;
         if let Ok(version) = std::env::var("MAGO_PHP_VERSION") {
             settings.php_version = version

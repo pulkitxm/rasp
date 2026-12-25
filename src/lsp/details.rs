@@ -118,12 +118,14 @@ pub(crate) fn record(diagnostic: &Diagnostic, detail: impl FnOnce() -> Detail) {
         });
 }
 
+#[cfg(feature = "python")]
 struct Lines {
     text: String,
     mark: usize,
     starts: Vec<usize>,
 }
 
+#[cfg(feature = "python")]
 impl Lines {
     fn new(text: String) -> Self {
         let mark = if text.starts_with(MARK) {
@@ -151,8 +153,10 @@ impl Lines {
     }
 }
 
+#[cfg(feature = "python")]
 static LINES: OnceLock<Option<Lines>> = OnceLock::new();
 
+#[cfg(feature = "python")]
 pub(crate) fn ruff(
     path: &Path,
     start: (usize, usize),
