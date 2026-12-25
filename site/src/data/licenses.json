@@ -1150,11 +1150,6 @@
       "url": "https://github.com/daboross/fern"
     },
     {
-      "name": "filedescriptor",
-      "license": "MIT",
-      "url": "https://github.com/wezterm/wezterm"
-    },
-    {
       "name": "filetime",
       "license": "MIT/Apache-2.0",
       "url": "https://github.com/alexcrichton/filetime"
