@@ -54,9 +54,16 @@ fn paths_in(args: &[&str]) -> Option<Vec<PathBuf>> {
         .ok()
 }
 
+fn wants_a_value(reason: &str) -> bool {
+    reason.contains(" requires an argument ")
+}
+
 pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
-    if paths_in(&[flag]).is_some() {
-        return Some(false);
+    let args = [flag];
+    match lint_command().run_inner(bpaf::Args::from(args.as_slice())) {
+        Ok(_) => return Some(false),
+        Err(bpaf::ParseFailure::Stderr(reason)) if wants_a_value(&reason.to_string()) => {}
+        Err(_) => return None,
     }
     let probe = "rasp-flag-probe";
     paths_in(&[flag, probe]).map_or_else(
@@ -71,8 +78,14 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
     )
 }
 
+fn is_long(option: &str) -> bool {
+    let name = option.strip_prefix("--");
+    name.is_some_and(|name| name.starts_with(|c: char| c.is_ascii_alphabetic()))
+}
+
 pub(crate) fn is_name(text: &str) -> bool {
     text != "-"
+        && !is_long(text)
         && paths_in(&[text]).is_some_and(|paths| paths.iter().any(|path| path == Path::new(text)))
 }
 
@@ -283,6 +296,8 @@ pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     #[test]
     fn a_running_thread_pool_is_reused() {
         rayon::join(|| (), || ());
@@ -326,6 +341,93 @@ mod tests {
         let ends_the_run = ["--help", "--version"];
         for option in options.iter().filter(|name| !ends_the_run.contains(name)) {
             assert!(super::flag_takes_value(option).is_some(), "{option}");
+        }
+    }
+    #[test]
+    fn a_long_option_is_never_the_name_of_a_file() {
+        let is_read_as_a_name = |text: &str| {
+            let paths = super::paths_in(&[text]);
+            paths.is_some_and(|paths| paths.iter().any(|path| path == Path::new(text)))
+        };
+        for option in [
+            "--fix",
+            "--no-fix",
+            "--check",
+            "--unknown",
+            "--format=json",
+            "--a",
+            "--config",
+            "--x=y",
+        ] {
+            assert!(
+                super::is_long(option) && !is_read_as_a_name(option),
+                "{option}"
+            );
+        }
+        for text in [
+            "-", "--", "--=x", "-xyz", "-D", "a.js", "--1", "-Dall", "-abc.js",
+        ] {
+            assert!(!super::is_long(text), "{text}");
+            assert_eq!(
+                super::is_name(text),
+                text != "-" && is_read_as_a_name(text),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_parse_tells_whether_an_option_takes_a_value() {
+        let by_probes = |flag: &str| {
+            let probe = "rasp-flag-probe";
+            if super::paths_in(&[flag]).is_some() {
+                return Some(false);
+            }
+            super::paths_in(&[flag, probe]).map_or_else(
+                || {
+                    let takes = |value: &&str| super::paths_in(&[flag, value]).is_some();
+                    let values = ["1", "warn", "json", "timings"];
+                    values.iter().any(takes).then_some(true)
+                },
+                |paths| Some(!paths.iter().any(|path| path == Path::new(probe))),
+            )
+        };
+        for flag in [
+            "--fix",
+            "--check",
+            "--unknown",
+            "--diff",
+            "--select",
+            "--quiet",
+            "--threads",
+            "--format",
+            "--debug",
+            "--max-warnings",
+            "--deny",
+            "--config",
+            "--tsconfig",
+            "--rules",
+            "--init",
+            "--lsp",
+            "-c",
+            "-f",
+            "-D",
+            "-A",
+            "-W",
+            "-x",
+            "-q",
+            "-xyz",
+            "-DA",
+            "--",
+            "-",
+            "--fi",
+            "--stdin-filename",
+            "--ignore-path",
+            "--fix=1",
+            "--threads=2",
+            "--format=json",
+        ] {
+            assert_eq!(super::flag_takes_value(flag), by_probes(flag), "{flag}");
         }
     }
 }
