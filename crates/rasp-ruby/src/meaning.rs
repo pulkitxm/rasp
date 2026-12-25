@@ -2,13 +2,16 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use crate::ast::{Child, Node};
+use crate::dedent;
 use crate::kind::Kind;
 
 #[must_use]
 pub fn fingerprint(root: Option<Node<'_>>) -> u64 {
     let mut hasher = DefaultHasher::new();
-    root.map(|node| hash_node(node, &mut hasher))
-        .hash(&mut hasher);
+    if let Some(root) = root {
+        hash_node(root, &mut hasher);
+        dedent::hash(root, &mut hasher);
+    }
     hasher.finish()
 }
 
@@ -105,5 +108,24 @@ mod tests {
         let before = "a = <<~EOS\n      b\n\tc\n\tEOS\n";
         let after = "a = <<~EOS\n       b\n  c\n\tEOS\n";
         assert_ne!(meaning(before), meaning(after));
+    }
+
+    #[test]
+    fn blank_lines_that_ruby_counts_as_indentation_change_the_meaning() {
+        for (before, after) in [
+            ("p <<~T\n    \n  a\nT\n", "p <<~T\n  #{'  '}\n  a\nT\n"),
+            ("p <<~T\n    \nT\n", "p <<~T\n#{'    '}\nT\n"),
+            ("p <<~T\n  a\n  \nb\nT\n", "p <<~T\n  a\n#{'  '}\nb\nT\n"),
+        ] {
+            assert_ne!(meaning(before), meaning(after), "{before}");
+        }
+        assert_eq!(
+            meaning("p <<~T\n  a\n    \n  b\nT\n"),
+            meaning("p <<~T\n    a\n    #{'  '}\n    b\nT\n"),
+        );
+        assert_eq!(
+            meaning("p <<-T\na\n  b\n  T\n"),
+            meaning("p <<~T\n  a\n    b\nT\n"),
+        );
     }
 }

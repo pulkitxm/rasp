@@ -401,7 +401,7 @@ end
 
 module KeepInterpolatedText
   def add_offense(node, **options, &correction)
-    return super if correction.nil? || keeps_text?(node)
+    return super if correction.nil? || (keeps_text?(node) && !joins_escape?(node))
 
     super(node, **options) { |corrector| corrector }
   end
@@ -416,7 +416,17 @@ module KeepInterpolatedText
     return false unless text
     return !text.include?('\\') if literal.regexp_type?
 
-    !literal.source.start_with?('<<~') || !text.match?(/\A(?:[[:space:]]|\z)|\n/)
+    !literal.source.start_with?('<<') || !text.match?(/\A(?:[[:space:]]|\z)|\n/)
+  end
+
+  def joins_escape?(node)
+    code = node.parent.source_range
+    source = code.source_buffer.source
+    before = source[[code.begin_pos - 4, 0].max...code.begin_pos]
+    joined = "#{interpolated(node) || node.source}#{source[code.end_pos]}"
+    return before.end_with?('#') if joined.start_with?('{', '@', '$')
+
+    joined.match?(/\A\h/) && before.match?(/\\(?:\d{1,3}|x\h?)\z/)
   end
 
   def interpolated(node)

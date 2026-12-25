@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{LazyLock, OnceLock};
@@ -9,8 +9,9 @@ use serde::Deserialize;
 
 use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
+use super::ruby::LEFT_OUT;
 use super::tool_key::Key;
-use super::{Corrected, FileFailure, Fixed, Found};
+use super::{Corrected, FileFailure, Fixed, Found, Skipped};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 
@@ -778,6 +779,20 @@ fn crashes(stderr: &str, root: &Path, dir: &Path) -> Crashes {
     crashes
 }
 
+fn endless(stderr: &str) -> Vec<(&str, String)> {
+    let told = stderr.lines().filter_map(|line| {
+        let (_, loop_) = line.split_once("Infinite loop detected in ")?;
+        let (path, cops) = loop_.rsplit_once(" and caused by ")?;
+        let cops = cops.split('\u{1b}').next()?;
+        let cops: BTreeSet<&str> = cops
+            .split(" -> ")
+            .flat_map(|cops| cops.split(", "))
+            .collect();
+        Some((path, cops.into_iter().collect::<Vec<_>>().join(" and ")))
+    });
+    told.collect()
+}
+
 fn crashed_file(place: &str) -> &str {
     let place = place.split('\u{1b}').next().unwrap_or(place);
     let mut file = place.strip_suffix('.').unwrap_or(place);
@@ -932,6 +947,20 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
         })
         .collect();
     let output = run_correction(&args, None, folder, limits)?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let endless: HashMap<PathBuf, String> = endless(&stderr)
+        .into_iter()
+        .filter_map(|(path, cops)| Some((std::fs::canonicalize(folder.join(path)).ok()?, cops)))
+        .collect();
+    for (path, cops) in &endless {
+        let path = texts.get(path).map_or(path, |(path, _)| path);
+        fixed.note(format!(
+            "{}: left unchanged, because the corrections of {cops} undo each other",
+            crate::engine::relative(root, path)
+        ));
+    }
+    let is_endless =
+        |path: &Path| std::fs::canonicalize(path).is_ok_and(|path| endless.contains_key(&path));
     let mut corrections = Vec::new();
     for report in std::fs::read_dir(&reports)? {
         let report = report?.path();
@@ -942,6 +971,7 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
                         "{} was not fixed, because it is written in {encoding} and RuboCop would save it as UTF-8",
                         crate::engine::relative(root, &correction.path)
                     )),
+                    None if is_endless(&correction.path) => {}
                     None => corrections.push(correction),
                 },
                 Err(error) => fixed.fail(error),
@@ -992,15 +1022,16 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 .map(|chunk| (*dir, chunk))
         })
         .collect();
-    let checked: Vec<(Vec<Found>, Crashes)> = chunks
+    let checked: Vec<Checked> = chunks
         .par_iter()
         .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
         .collect::<Result<_>>()?;
     let mut linted = Linted::default();
     let mut crashes = Crashes::new();
-    for (found, crashed) in checked {
-        linted.found.extend(found);
-        for (cop, files) in crashed {
+    for chunk in checked {
+        linted.found.extend(chunk.found);
+        linted.skipped.extend(chunk.excluded);
+        for (cop, files) in chunk.crashes {
             crashes.entry(cop).or_default().extend(files);
         }
     }
@@ -1022,8 +1053,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
 
-fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<(Vec<Found>, Crashes)> {
+struct Checked {
+    found: Vec<Found>,
+    crashes: Crashes,
+    excluded: Vec<Skipped>,
+}
+
+fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Checked> {
     let mut found = Vec::new();
+    let mut excluded = Vec::new();
     let report = tempfile::NamedTempFile::new()?.into_temp_path();
     let mut args = vec![
         "--format=json".to_owned(),
@@ -1059,6 +1097,15 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<(Vec<Found>, 
                 failure(dir, &output)
             );
         }
+        if target < chunk.len() {
+            let name = |path: &str| crate::engine::relative(root, &dir.join(path));
+            let read: HashSet<String> = report.files.iter().map(|file| name(&file.path)).collect();
+            let left = chunk.iter().map(|path| name(path));
+            excluded.extend(
+                left.filter(|path| !read.contains(path))
+                    .map(|path| Skipped::by_design(&path, LEFT_OUT)),
+            );
+        }
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let crashes = crashes(&stderr, root, dir);
@@ -1082,7 +1129,11 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<(Vec<Found>, 
             });
         }
     }
-    Ok((found, crashes))
+    Ok(Checked {
+        found,
+        crashes,
+        excluded,
+    })
 }
 
 #[cfg(test)]

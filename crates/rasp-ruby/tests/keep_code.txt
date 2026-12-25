@@ -328,3 +328,37 @@ T
 p <<~T
   #{nil}  x
 T
+@@ Lint/LiteralInInterpolation
+p "\0#{1}"
+@@ Lint/LiteralInInterpolation
+p "\x1#{2}"
+@@ Lint/LiteralInInterpolation
+p "\x1#{false}"
+@@ Lint/LiteralInInterpolation
+p(/(a)\1#{0}/)
+@@ Lint/LiteralInInterpolation
+p "x\##{'{b}'}"
+@@ Style/RedundantHeredocDelimiterQuotes
+p <<~'T'
+  a
+  		
+b
+T
+@@ Layout/TrailingWhitespace
+p <<~T
+    
+  a
+T
+@@ Layout/TrailingWhitespace
+p <<~T
+    
+T
+@@ Style/RedundantStringEscape
+p(<<-T)
+\  y
+  }
+  T
+@@ Lint/LiteralInInterpolation
+p <<-T
+#{' '}a
+  T

@@ -19,6 +19,7 @@ crate::regexes! {
     ESCAPED = r#"[\\"]|#(?=[@{$])"#;
     SPACE = r"\s";
     SLASH = r"(\\*)/";
+    NUMERIC_ESCAPE = r"\\(?:[0-9]{1,3}|x[0-9A-Fa-f]?)$";
 }
 
 fn is_slash_regexp(node: Node<'_>) -> bool {
@@ -237,7 +238,23 @@ fn correctable_text<'a>(cx: &Cx<'a>, interpolation: Node<'a>, node: Node<'a>) ->
     (!splits_array && !breaks_delimiters(interpolation, &text)).then_some(text)
 }
 
-fn keeps_text(interpolation: Node<'_>, literal: Node<'_>) -> bool {
+fn joins_escape(cx: &Cx<'_>, interpolation: Node<'_>, text: &str) -> bool {
+    let start = interpolation.begin_pos();
+    let before = cx.src.slice(start.saturating_sub(4), start);
+    let next = text
+        .chars()
+        .next()
+        .or_else(|| cx.src.char(interpolation.end_pos()));
+    next.is_some_and(|next| {
+        next.is_ascii_hexdigit() && NUMERIC_ESCAPE.is_match(before)
+            || starts_interpolation(next) && before.ends_with('#')
+    })
+}
+
+fn keeps_text(cx: &Cx<'_>, interpolation: Node<'_>, literal: Node<'_>, text: &str) -> bool {
+    if joins_escape(cx, interpolation, text) {
+        return false;
+    }
     let inner = match literal.kind() {
         Kind::Nil => "",
         Kind::Int | Kind::Float | Kind::True | Kind::False => return true,
@@ -250,11 +267,11 @@ fn keeps_text(interpolation: Node<'_>, literal: Node<'_>) -> bool {
     let Some(parent) = interpolation.parent() else {
         return false;
     };
-    let is_squiggly = parent.source().starts_with("<<~");
+    let is_heredoc = parent.source().starts_with("<<");
     if parent.is(Kind::Regexp) {
         !inner.contains('\\')
     } else {
-        !is_squiggly
+        !is_heredoc
             || !(inner.is_empty() || inner.starts_with(char::is_whitespace) || inner.contains('\n'))
     }
 }
@@ -279,7 +296,7 @@ impl<'a> Cop<'a> for LiteralInInterpolation {
             };
             cx.add(literal, "Literal interpolation detected.", |fix| {
                 if follows_literal(cx, interpolation)
-                    || cx.keeps_code() && !keeps_text(interpolation, literal)
+                    || cx.keeps_code() && !keeps_text(cx, interpolation, literal, &text)
                 {
                     return;
                 }

@@ -106,8 +106,14 @@ fn is_disabling_interpolation(src: &Source, at: usize, escaped: char) -> bool {
         && src.char(at - 2) != Some('\\')
 }
 
-fn is_needed(node: Node<'_>, at: usize, escaped: char, previous: Option<usize>) -> bool {
-    let src = node.src();
+fn is_needed(
+    cx: &Cx<'_>,
+    node: Node<'_>,
+    at: usize,
+    escaped: char,
+    previous: Option<usize>,
+) -> bool {
+    let src = cx.src;
     let is_after_escaped_hash =
         escaped == '{' && previous.is_some_and(|previous| previous + 2 == at);
     let is_starting_interpolation = INTERPOLATION.contains(&escaped)
@@ -116,7 +122,8 @@ fn is_needed(node: Node<'_>, at: usize, escaped: char, previous: Option<usize>) 
     let is_indentation = || {
         let line = src.line_start(src.line_of(at));
         src.slice(line, at).is_blank()
-            && heredoc(node).is_some_and(|heredoc| heredoc.source().starts_with("<<~"))
+            && heredoc(node)
+                .is_some_and(|heredoc| cx.keeps_code() || heredoc.source().starts_with("<<~"))
     };
     is_starting_interpolation
         || (is_space(escaped) && (is_in_any_percent_array(node) || is_indentation()))
@@ -146,7 +153,7 @@ impl<'a> Cop<'a> for RedundantStringEscape {
             if !is_allowed {
                 let message = format!("Redundant escape of {escaped} inside string literal.");
                 cx.add(cx.range(at, at + 2), message, |fix| {
-                    if !is_needed(node, at, escaped, previous) {
+                    if !is_needed(cx, node, at, escaped, previous) {
                         fix.remove(cx.range(at, at + 1));
                     }
                 });

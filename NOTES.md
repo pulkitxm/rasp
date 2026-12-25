@@ -14,7 +14,7 @@ Choices:
 - A layout cop that crashes on a file makes `rasp fmt` leave that file, name it with the cop and exit 2, as `rasp lint` does.
 - `rasp lint` without `--fix` never writes, even when `.rubocop` or `RUBOCOP_OPTS` asks for corrections. rasp then turns them off and reports what they would have changed. Options that make RuboCop write a config or a report file, or list files instead of checking them, do nothing in any rasp command.
 - The branch had let layout cops change the spaces in a regular expression with the `x` flag and in a heredoc with `squish`, because Ruby ignores them there. `main` compares the text of every literal and would refuse such a file, so rasp now keeps that text as it is written.
-- `rasp lint --fix` replaces a literal inside `#{...}` only when the text stays the same. RuboCop writes the source of a list, a hash, a range or a rational number, which Ruby prints in another way, and it reads a backslash and the spaces at the start of a `<<~` line in another way too. rasp reports those and leaves them, with the built-in cops and with an installed RuboCop.
+- `rasp lint --fix` replaces a literal inside `#{...}` only when the text stays the same. RuboCop writes the source of a list, a hash, a range or a rational number, which Ruby prints in another way, and it reads a backslash and the spaces at the start of a heredoc line in another way too. rasp reports those and leaves them, with the built-in cops and with an installed RuboCop.
 
 Found on the way and not changed:
 

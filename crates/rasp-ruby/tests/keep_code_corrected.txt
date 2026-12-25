@@ -178,3 +178,43 @@ T
 p <<~T
   a b
 T
+@@ Lint/LiteralInInterpolation
+p "a1#{2}\n#{3}"
+==
+p "a12\n3"
+@@ Style/RedundantHeredocDelimiterQuotes
+p <<~'T'
+  a
+
+  b
+T
+==
+p <<~T
+  a
+
+  b
+T
+@@ Layout/TrailingWhitespace
+p <<~T
+  a
+    
+  b
+T
+==
+p <<~T
+  a
+  #{'  '}
+  b
+T
+@@ Layout/HeredocIndentation
+p <<T
+
+a
+  b
+T
+==
+p <<~T
+
+  a
+    b
+T

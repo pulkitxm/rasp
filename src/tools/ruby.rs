@@ -1116,7 +1116,13 @@ struct Split {
     excluded: Vec<PathBuf>,
 }
 
-const EXCLUDED: &str = "left out by RuboCop";
+type Configured = Vec<(PathBuf, Arc<Config>)>;
+
+type Failed = (Configured, anyhow::Error);
+
+const MOST_FAILED: usize = 8;
+
+pub(super) const LEFT_OUT: &str = "left out by RuboCop";
 
 fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
     let configs = Configs::new(root, false, settings);
@@ -1194,12 +1200,12 @@ impl Split {
         &mut self,
         configs: &Configs,
         run: impl Fn(&[PathBuf]) -> Result<T>,
-    ) -> Result<Option<T>> {
+    ) -> Result<Vec<T>> {
         if self.installed.is_empty() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let error = match run(&self.installed_files()) {
-            Ok(done) => return Ok(Some(done)),
+            Ok(done) => return Ok(vec![done]),
             Err(error) => error,
         };
         let count = self.installed.len();
@@ -1210,54 +1216,91 @@ impl Split {
             }
         }
         if self.installed.is_empty() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let error = if self.installed.len() < count {
             match run(&self.installed_files()) {
-                Ok(done) => return Ok(Some(done)),
+                Ok(done) => return Ok(vec![done]),
                 Err(error) => error,
             }
         } else {
             error
         };
-        let files = std::mem::take(&mut self.installed);
-        let (gaps, whole): (Vec<_>, Vec<_>) = files.into_iter().partition(|(file, fallback)| {
-            let shortfall = |config: &Arc<Config>| configs.shortfall(file, config);
-            fallback
-                .as_ref()
-                .is_ok_and(|config| shortfall(config).is_some())
-        });
-        self.installed = whole;
-        let done = (!gaps.is_empty() && !self.installed.is_empty())
-            .then(|| run(&self.installed_files()).ok())
-            .flatten();
-        if done.is_none() {
-            if rubocop::is_chosen() && !self.installed.is_empty() {
-                self.installed.extend(gaps);
+        let (done, failed) = self.run_by_config(configs, run, error);
+        for (files, error) in failed {
+            for (file, config) in files {
+                if !rubocop::is_chosen() || configs.shortfall(&file, &config).is_some() {
+                    self.fall_back(configs, file, &config, &error);
+                } else if done.is_empty() {
+                    self.installed.push((file, Ok(config)));
+                } else {
+                    let path = config
+                        .loaded_path()
+                        .map_or_else(|| file.clone(), PathBuf::from);
+                    self.refuse(&file, ConfigError::new(path, first_reason(&error)));
+                }
+            }
+            if !self.installed.is_empty() {
                 return Err(error);
             }
-            for (file, fallback) in std::mem::take(&mut self.installed) {
-                self.fall_back(configs, file, fallback, &error);
-            }
-        }
-        for (file, fallback) in gaps {
-            self.fall_back(configs, file, fallback, &error);
         }
         Ok(done)
+    }
+
+    fn run_by_config<T>(
+        &mut self,
+        configs: &Configs,
+        run: impl Fn(&[PathBuf]) -> Result<T>,
+        error: anyhow::Error,
+    ) -> (Vec<T>, Vec<Failed>) {
+        let mut groups: BTreeMap<Option<String>, Configured> = BTreeMap::new();
+        for (file, fallback) in std::mem::take(&mut self.installed) {
+            if let Ok(config) = fallback {
+                let path = configs.store(&file).config_path(&file);
+                groups.entry(path).or_default().push((file, config));
+            }
+        }
+        let mut done = Vec::new();
+        let mut failed = Vec::new();
+        let mut waiting = vec![(groups.into_values().collect::<Vec<_>>(), Some(error))];
+        while let Some((mut groups, error)) = waiting.pop() {
+            let error = if let Some(error) = error {
+                error
+            } else if failed.len() >= MOST_FAILED {
+                anyhow!("it failed for {MOST_FAILED} other configurations")
+            } else {
+                let files: Vec<_> = groups
+                    .iter()
+                    .flatten()
+                    .map(|(file, _)| file.clone())
+                    .collect();
+                match run(&files) {
+                    Ok(result) => {
+                        done.push(result);
+                        continue;
+                    }
+                    Err(error) => error,
+                }
+            };
+            if groups.len() > 1 && failed.len() < MOST_FAILED {
+                let rest = groups.split_off(groups.len() / 2);
+                waiting.extend([(rest, None), (groups, None)]);
+            } else {
+                failed.push((groups.into_iter().flatten().collect(), error));
+            }
+        }
+        (done, failed)
     }
 
     fn fall_back(
         &mut self,
         configs: &Configs,
         file: PathBuf,
-        fallback: Chosen<Arc<Config>>,
+        config: &Arc<Config>,
         error: &anyhow::Error,
     ) {
-        let Ok(config) = fallback else {
-            return;
-        };
         let is_left_out = configs.leaves_out(&file);
-        let shortfall = configs.shortfall(&file, &config);
+        let shortfall = configs.shortfall(&file, config);
         let checked = if let Some(shortfall) = shortfall {
             self.refuse(&file, with_failure(&shortfall, error));
             &mut self.partial
@@ -1268,7 +1311,7 @@ impl Split {
         if is_left_out {
             self.excluded.push(file);
         } else {
-            checked.push((file, config));
+            checked.push((file, Arc::clone(config)));
         }
     }
 
@@ -1285,7 +1328,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], settings: RubySettings) -> Fix
     let configs = Configs::new(root, false, settings);
     let mut fixed = Fixed::default();
     match split.run_installed(&configs, |files| rubocop::fix(root, files)) {
-        Ok(installed) => fixed = installed.unwrap_or_default(),
+        Ok(installed) => installed.into_iter().for_each(|done| fixed.join(done)),
         Err(error) => fixed.fail(error),
     }
     let results: Result<Vec<_>> = crate::fmt::on_large_stacks(|| {
@@ -1350,7 +1393,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
     let configs = Configs::new(root, false, settings);
     let mut linted = Linted::default();
     match split.run_installed(&configs, |files| rubocop::lint(root, files)) {
-        Ok(installed) => linted = installed.unwrap_or_default(),
+        Ok(installed) => {
+            for done in installed {
+                linted.found.extend(done.found);
+                linted.failed.extend(done.failed);
+                linted.skipped.extend(done.skipped);
+            }
+        }
         Err(error) if split.refused.is_empty() => return Err(error),
         Err(error) => {
             let files = split.installed_files().into_iter();
@@ -1382,7 +1431,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
         split
             .excluded
             .iter()
-            .map(|file| Skipped::by_design(&crate::engine::relative(root, file), EXCLUDED)),
+            .map(|file| Skipped::by_design(&crate::engine::relative(root, file), LEFT_OUT)),
     );
     let unchecked = split.unchecked.iter();
     linted
