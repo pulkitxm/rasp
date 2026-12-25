@@ -1,0 +1,20 @@
+[
+{"config": "only_rules:\n  - no_fallthrough_only\n", "examples": [
+{"path": "1.swift", "source": "switch myvar {\ncase 1:\n    var a = 1\n    fallthrough\ncase 2:\n    var a = 2\n}", "findings": []},
+{"path": "2.swift", "source": "switch myvar {\ncase \"a\":\n    var one = 1\n    var two = 2\n    fallthrough\ncase \"b\": /* comment */\n    var three = 3\n}", "findings": []},
+{"path": "3.swift", "source": "switch myvar {\ncase 1:\n    let one = 1\ncase 2:\n    // comment\n    var two = 2\n}", "findings": []},
+{"path": "4.swift", "source": "switch myvar {\ncase MyFunc(x: [1, 2, YourFunc(a: 23)], y: 2):\n    var three = 3\n    fallthrough\ndefault:\n    var three = 4\n}", "findings": []},
+{"path": "5.swift", "source": "switch myvar {\ncase .alpha:\n    var one = 1\ncase .beta:\n    var three = 3\n    fallthrough\ndefault:\n    var four = 4\n}", "findings": []},
+{"path": "6.swift", "source": "let aPoint = (1, -1)\nswitch aPoint {\ncase let (x, y) where x == y:\n    let A = \"A\"\ncase let (x, y) where x == -y:\n    let B = \"B\"\n    fallthrough\ndefault:\n    let C = \"C\"\n}", "findings": []},
+{"path": "7.swift", "source": "switch myvar {\ncase MyFun(with: { $1 }):\n    let one = 1\n    fallthrough\ncase \"abc\":\n    let two = 2\n}", "findings": []},
+{"path": "8.swift", "source": "switch enumInstance {\ncase .caseA:\n    print(\"it's a\")\ncase .caseB:\n    fallthrough\n@unknown default:\n    print(\"it's not a\")\n}", "findings": []},
+{"path": "9.swift", "source": "switch myvar {\ncase 1:\n    fallthrough\ncase 2:\n    var a = 1\n}", "findings": ["3:5 warning: Fallthroughs can only be used if the `case` contains at least one other statement"]},
+{"path": "10.swift", "source": "switch myvar {\ncase 1:\n    var a = 2\ncase 2:\n    fallthrough\ncase 3:\n    var a = 3\n}", "findings": ["5:5 warning: Fallthroughs can only be used if the `case` contains at least one other statement"]},
+{"path": "11.swift", "source": "switch myvar {\ncase 1: // comment\n    fallthrough\n}", "findings": ["3:5 warning: Fallthroughs can only be used if the `case` contains at least one other statement"]},
+{"path": "12.swift", "source": "switch myvar {\ncase 1: /* multi\n    line\n    comment */\n    fallthrough\ncase 2:\n    var a = 2\n}", "findings": ["5:5 warning: Fallthroughs can only be used if the `case` contains at least one other statement"]},
+{"path": "13.swift", "source": "switch myvar {\ncase MyFunc(x: [1, 2, YourFunc(a: 23)], y: 2):\n    fallthrough\ndefault:\n    var three = 4\n}", "findings": ["3:5 warning: Fallthroughs can only be used if the `case` contains at least one other statement"]},
+{"path": "14.swift", "source": "switch myvar {\ncase .alpha:\n    var one = 1\ncase .beta:\n    fallthrough\ncase .gamma:\n    var three = 3\ndefault:\n    var four = 4\n}", "findings": ["5:5 warning: Fallthroughs can only be used if the `case` contains at least one other statement"]},
+{"path": "15.swift", "source": "let aPoint = (1, -1)\nswitch aPoint {\ncase let (x, y) where x == y:\n    let A = \"A\"\ncase let (x, y) where x == -y:\n    fallthrough\ndefault:\n    let B = \"B\"\n}", "findings": ["6:5 warning: Fallthroughs can only be used if the `case` contains at least one other statement"]},
+{"path": "16.swift", "source": "switch myvar {\ncase MyFun(with: { $1 }):\n    fallthrough\ncase \"abc\":\n    let two = 2\n}", "findings": ["3:5 warning: Fallthroughs can only be used if the `case` contains at least one other statement"]}
+]}
+]

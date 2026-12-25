@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{Formatter, Linter, dart, golang, kotlin, managed, needed, rust, swift};
+use super::{Formatter, Linter, dart, golang, kotlin, managed, needed, rust};
 use crate::engine::KeptOn;
 use crate::fmt::LeftAlone;
 use crate::style::plural;
@@ -33,18 +33,6 @@ const CARGO: Program = Program {
     name: "cargo",
     install: "install Rust with rustup or set RASP_CARGO",
     available: rust::available,
-};
-
-const RUSTFMT: Program = Program {
-    name: "rustfmt",
-    install: "install Rust with rustup or set RASP_RUSTFMT",
-    available: rust::can_format,
-};
-
-const SWIFT_FORMAT: Program = Program {
-    name: "swift-format",
-    install: "install Swift or set RASP_SWIFT_FORMAT",
-    available: swift::can_format,
 };
 
 pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
@@ -83,14 +71,6 @@ impl std::fmt::Display for MissingFormatter {
 
 impl std::error::Error for MissingFormatter {}
 
-pub(super) const fn rustfmt_component() -> MissingFormatter {
-    MissingFormatter {
-        formatter: Formatter::Rustfmt,
-        program: RUSTFMT.name,
-        install: "run `rustup component add rustfmt`",
-    }
-}
-
 pub(super) const fn java_for_google_java_format() -> MissingFormatter {
     MissingFormatter {
         formatter: Formatter::GoogleJavaFormat,
@@ -105,17 +85,13 @@ pub(crate) enum Unavailable {
     LeftAlone,
 }
 
-pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> {
+pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
     let name = path.file_name()?.to_string_lossy();
     let name = name.as_ref();
-    let (formatter, program) = if rust::is_rust(name) {
-        (Formatter::Rustfmt, &RUSTFMT)
-    } else if dart::is_dart(name) {
+    let (formatter, program) = if dart::is_dart(name) {
         (Formatter::Dart, &DART)
     } else if kotlin::is_kotlin(name) {
         (Formatter::Ktlint, &JAVA)
-    } else if swift::is_swift(name) {
-        (Formatter::SwiftFormat, &SWIFT_FORMAT)
     } else {
         return None;
     };
@@ -125,7 +101,7 @@ pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> 
     if let Err(owner) = needed::formatted_here(formatter, path) {
         return Some(Unavailable::Owned(formatter, owner));
     }
-    Some(if needed::is_left_alone(formatter, path, text) {
+    Some(if needed::is_left_alone(formatter, path) {
         Unavailable::LeftAlone
     } else {
         Unavailable::Missing(MissingFormatter {
@@ -143,10 +119,8 @@ pub(super) fn skipped_as(program: &str) -> String {
 pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {
     let needed = match name {
         "go" => &GO,
-        "swift" => &SWIFT_FORMAT,
         "kotlin" | "java" => &JAVA,
         "dart" => &DART,
-        "rust" if (CARGO.available)() => &RUSTFMT,
         "rust" => &CARGO,
         _ => return None,
     };
@@ -281,14 +255,6 @@ pub(super) fn with_way_out(
     explained(&error, &way_out).unwrap_or(error)
 }
 
-pub(crate) fn without_swiftlint(error: anyhow::Error) -> anyhow::Error {
-    explained(
-        &error,
-        "turn it off with `swiftlint = \"off\"` under [rules]",
-    )
-    .unwrap_or(error)
-}
-
 pub(crate) fn with_formatter_way_out(
     error: &anyhow::Error,
     formatter: Formatter,
@@ -298,11 +264,18 @@ pub(crate) fn with_formatter_way_out(
 
 fn explained(error: &anyhow::Error, way_out: &str) -> Option<anyhow::Error> {
     let &managed::NotInstalled { tool, version } = error.downcast_ref()?;
-    let causes: Vec<String> = error.chain().skip(1).map(ToString::to_string).collect();
-    Some(
-        anyhow::anyhow!("{}; to do without it, {way_out}", causes.join(": "))
-            .context(managed::NotInstalled { tool, version }),
-    )
+    let scripts = error.downcast_ref::<super::ScriptsUnchecked>();
+    let causes: Vec<String> = error
+        .chain()
+        .skip(1 + usize::from(scripts.is_some()))
+        .map(ToString::to_string)
+        .collect();
+    let explained = anyhow::anyhow!("{}; to do without it, {way_out}", causes.join(": "))
+        .context(managed::NotInstalled { tool, version });
+    Some(match scripts {
+        Some(scripts) => explained.context(scripts.clone()),
+        None => explained,
+    })
 }
 
 fn off(formatter: Formatter) -> String {

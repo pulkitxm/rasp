@@ -1,0 +1,9 @@
+[
+{"config": "only_rules:\n  - anonymous_argument_in_multiline_closure\n", "examples": [
+{"path": "1.swift", "source": "closure { $0 }", "findings": []},
+{"path": "2.swift", "source": "closure { print($0) }", "findings": []},
+{"path": "3.swift", "source": "closure { arg in\n    print(arg)\n}", "findings": []},
+{"path": "4.swift", "source": "closure { arg in\n    nestedClosure { $0 + arg }\n}", "findings": []},
+{"path": "5.swift", "source": "closure {\n    print($0)\n}", "findings": ["2:11 warning: Use named arguments in multiline closures"]}
+]}
+]

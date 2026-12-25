@@ -200,8 +200,15 @@ impl ToolFailure {
                 let missing = error.downcast_ref::<crate::tools::missing::MissingProgram>()?;
                 Some((Problem::Missing, missing.program))
             });
+        let helper = error
+            .downcast_ref::<crate::tools::ScriptsUnchecked>()
+            .map(|helper| helper.tool);
         Self {
-            tool: missing.map_or(tool, |(_, missing)| missing).to_owned(),
+            tool: missing
+                .map(|(_, missing)| missing)
+                .or(helper)
+                .unwrap_or(tool)
+                .to_owned(),
             problem: if let Some((problem, _)) = missing {
                 problem
             } else if error
@@ -992,25 +999,6 @@ pub(crate) fn is_stream(path: &Path) -> bool {
         || path.starts_with("/proc/self/fd")
 }
 
-pub(crate) fn without_parents(path: &Path) -> PathBuf {
-    let parts: Vec<Component<'_>> = path.components().collect();
-    let Some(last) = parts.iter().rposition(|part| *part == Component::ParentDir) else {
-        return path.to_path_buf();
-    };
-    let (goes_up, below) = parts.split_at(last + 1);
-    if let Ok(dir) = goes_up.iter().collect::<PathBuf>().canonicalize() {
-        return dir.join(below.iter().collect::<PathBuf>());
-    }
-    let mut clean = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::ParentDir => _ = clean.pop(),
-            part => clean.push(part),
-        }
-    }
-    clean
-}
-
 fn plainly_below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
     let below = path.to_str()?.strip_prefix(root.to_str()?)?;
     let below = below.strip_prefix('/')?;
@@ -1029,6 +1017,28 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
     } else {
         text.replace(std::path::MAIN_SEPARATOR, "/")
     }
+}
+
+pub(crate) fn without_parents(path: &Path) -> PathBuf {
+    let parts: Vec<Component<'_>> = path.components().collect();
+    let Some(last) = parts.iter().rposition(|part| *part == Component::ParentDir) else {
+        return path.to_path_buf();
+    };
+    let (goes_up, below) = parts.split_at(last + 1);
+    let mut plain = PathBuf::new();
+    for part in goes_up {
+        if *part == Component::ParentDir {
+            _ = plain.pop();
+        } else {
+            plain.push(part);
+        }
+    }
+    let folder: PathBuf = goes_up.iter().collect();
+    let real = dunce::canonicalize(&folder).unwrap_or_else(|_| plain.clone());
+    let is_same = dunce::canonicalize(&plain).is_ok_and(|plain| plain == real);
+    let mut found = if is_same { plain } else { real };
+    found.extend(below);
+    found
 }
 
 pub(crate) fn skip_by_name(rel: &str) -> bool {

@@ -86,16 +86,16 @@ const overview: string[][] = [
   [
     "Dockerfile",
     "",
-    "hadolint 2.16.1",
-    "managed",
+    "hadolint 2.16.1 rules, compiled into rasp",
+    "compiled in, ShellCheck managed",
     "`.hadolint.yaml`",
     "`hadolint/DL3008`",
   ],
   [
     "GitHub Actions",
     "",
-    "actionlint 1.7.12",
-    "managed",
+    "actionlint 1.7.12 rules, compiled into rasp",
+    "compiled in, ShellCheck managed",
     "`.github/actionlint.yaml`",
     "`actionlint/expression`",
   ],
@@ -109,17 +109,17 @@ const overview: string[][] = [
   ],
   [
     "Rust",
-    "rustfmt",
+    "rustfmt 1.11.0, ported",
     "`cargo clippy`",
-    "your toolchain",
+    "formatter compiled in, clippy from your toolchain",
     "`Cargo.toml`, `rustfmt.toml`, `clippy.toml`",
     "`clippy/eq_op`, `rustc/unused_variables`",
   ],
   [
     "Swift",
-    "swift-format",
+    "swift-format 6.4.4",
     "SwiftLint 0.65.1",
-    "swift-format from your toolchain, SwiftLint managed",
+    "compiled in",
     "`.swift-format`, `.swiftlint.yml`",
     "`swiftlint/identifier_name`",
   ],
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, typos and ports of prettier-plugin-svelte, gofmt and RuboCop. Nothing is installed and nothing runs as a separate process.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, typos and ports of prettier-plugin-svelte, gofmt, rustfmt, swift-format, SwiftLint and RuboCop. Nothing is installed and nothing runs as a separate process.",
           ],
           [
             "Managed",
@@ -206,7 +206,7 @@ const sections: Section[] = [
           ],
           [
             "Your toolchain",
-            "Some tools ship only with a language's SDK, such as rustfmt, `go vet`, swift-format and `dart`, so rasp runs the one you have. When one is missing, `rasp fmt` and `rasp lint` name it, do not count the files of that language as checked and exit `2`.",
+            "Some tools ship only with a language's SDK, such as clippy, `go vet` and `dart`, so rasp runs the one you have. When one is missing, `rasp fmt` and `rasp lint` name it, do not count the files of that language as checked and exit `2`.",
           ],
         ],
       },
@@ -229,11 +229,11 @@ const sections: Section[] = [
               "Never download. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",
+              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_KTLINT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",
               "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
             ],
             [
-              "`RASP_GO`, `RASP_CARGO`, `RASP_RUSTFMT`, `RASP_SWIFT_FORMAT`, `RASP_DART`, `RASP_RUBOCOP`, `RASP_JAVA`",
+              "`RASP_GO`, `RASP_CARGO`, `RASP_DART`, `RASP_RUBOCOP`, `RASP_JAVA`",
               "Use this toolchain binary instead of the one on `PATH`.",
             ],
           ],
@@ -345,10 +345,10 @@ const sections: Section[] = [
   {
     title: "Dockerfiles and GitHub Actions",
     blocks: [
-      "hadolint 2.16.1 lints `Dockerfile`, `Containerfile`, `Dockerfile.*` and `*.dockerfile`. It reads `.hadolint.yaml` and `# hadolint ignore=` comments. Findings are named `hadolint/DL3008`, and `error` and `warning` are rasp errors.",
-      "actionlint 1.7.12 lints every `.yml` and `.yaml` file in `.github/workflows`, and checks each `run:` script with the managed ShellCheck. actionlint stops for good when a shell script is longer than about 64 KiB, so rasp lints a workflow with such a script without ShellCheck and says so. It reads `.github/actionlint.yaml`. Findings are always errors, named after actionlint's check kind:",
+      "The rules of hadolint 2.16.1 are compiled into rasp, written from its public documentation and the output of the official program. They lint `Dockerfile`, `Containerfile`, `Dockerfile.*` and `*.dockerfile`, and the managed ShellCheck checks each `RUN` script. rasp reads `.hadolint.yaml` and `# hadolint ignore=` comments. Findings are named `hadolint/DL3008`, and `error` and `warning` are rasp errors. `RASP_HADOLINT` and `RASP_ACTIONLINT` have no effect.",
+      "The rules of actionlint 1.7.12 are compiled into rasp. They lint every `.yml` and `.yaml` file in `.github/workflows`, and the managed ShellCheck checks each `run:` script. Steps with `shell: python` are checked with the Pyflakes rules of ruff, so pyflakes does not have to be installed. rasp reads `.github/actionlint.yaml`. Findings are always errors, named after actionlint's check kind:",
       {
-        code: 'Dockerfile:1:1: error [hadolint/DL3006] Always tag the version of an image explicitly\n.github/workflows/ci.yml:6:23: error [actionlint/expression] "github.event.head_commit.message" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details',
+        code: 'Dockerfile:1:1: error [hadolint/DL3006] the base image has no tag\n.github/workflows/ci.yml:6:23: error [actionlint/expression] "github.event.head_commit.message" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details',
       },
     ],
   },
@@ -366,14 +366,19 @@ const sections: Section[] = [
   {
     title: "Rust",
     blocks: [
-      "rasp uses your Rust toolchain. `rasp fmt` runs rustfmt with the edition from `Cargo.toml` and your `rustfmt.toml`, so the result is what `cargo fmt` writes. It takes rustfmt from the toolchain a `rust-toolchain.toml` or rustup override pins, but never installs one: when the pinned toolchain is missing, it uses your default toolchain's rustfmt and says so once per run, and it fails only when no toolchain has rustfmt. `rasp lint` runs `cargo clippy --workspace --all-targets --keep-going` in each workspace that holds a linted file and reports clippy lints as `clippy/<lint>` and compiler lints as `rustc/<lint>`. It leaves your tree as it was: when a workspace has a `Cargo.lock` that git does not ignore, clippy runs with `--locked`, and an out-of-date lockfile is reported as a `cargo/lockfile` error on `Cargo.lock` instead of being rewritten; a lockfile cargo creates where there was none is removed again unless git ignores it, and a crate without a build directory of its own is built in rasp's cache directory, so linting adds nothing to the project; a `target/` that already exists, `CARGO_TARGET_DIR` and a `build.target-dir` outside the project are used as they are. `rasp cache clean` removes the cached builds. `rasp lint --fix` applies the fixes of `cargo clippy --fix` to the files it was given, and takes back a fix that stops a crate from compiling or from being checked. When clippy could not check a crate of a linted file, for example because a file you did not name or a crate it depends on does not compile, rasp names the crate and the error. Your `[lints]` tables and `clippy.toml` apply as they do under cargo.",
+      "`rasp fmt` formats `.rs` files with a port of rustfmt 1.11.0, the version in Rust 1.100, compiled into rasp. It needs no Rust toolchain. It reads the edition from `Cargo.toml` and your `rustfmt.toml`, so the result is what `cargo fmt` writes with that version. All editions and style editions work. When the project uses another version, such as `1.85.0` or `nightly-2026-09-25`, `cargo fmt` can give another result there. rasp then says so once per run and names that version. It says nothing for a 1.100 release, or for `stable`, `beta` and `nightly` without a date.",
+      "`cargo fmt` does not open a module that its parent declares with `#[rustfmt::skip] mod tables;`, nor the modules below it. rasp leaves the same files alone, and also those below a module that starts with `#![rustfmt::skip]`. Like `cargo fmt`, it formats a module that another crate root, such as `src/main.rs` or a second test, declares without the attribute. Unlike `cargo fmt`, it formats `.rs` files that no crate includes. When the edition cannot be read, because `Cargo.toml` is broken or no workspace sets the edition it inherits, rasp reports that and leaves the files as they are.",
+      "As in stable rustfmt, options that are not stable yet, such as `imports_granularity` or `group_imports`, are ignored, and rasp names them once per run. rasp applies them when rustup would pick a nightly toolchain for the folder: through `RUSTUP_TOOLCHAIN`, a `rustup override`, the nearest `rust-toolchain.toml` or `rust-toolchain`, or `rustup default nightly`. It reads rustup's settings file for that and does not start rustup. With nightly, `format_generated_files` and `required_version` apply too. Files that match `ignore` in `rustfmt.toml` are left as they are on every toolchain. Like rustfmt, rasp warns about an option it does not know, a deprecated option, and a width that is larger than `max_width`. It names the option and the file once per run. A value that rustfmt refuses is an error. If you run `cargo +nightly fmt`, add a `rust-toolchain.toml` to get the same result on every machine.",
+      "After formatting, rasp compares the tokens and comments of both versions and formats again until a second run would change nothing. Some rustfmt bugs delete a comment or a keyword: `unsafe mod inner;` becomes `mod inner;`, for example. rasp leaves such a file as it was and reports `formatting would change the meaning of the code at` with the place. A module such as `#[cfg_attr(test, macro_use)] mod macros;` keeps its place, because rustfmt would sort it behind modules that use its macros. A file with a syntax error or with bytes that are not UTF-8 is also left as it was, and the run exits `2`. To keep the reports quiet, exclude the file or put `#[rustfmt::skip]` on the item.",
+      "`rasp lint` uses your Rust toolchain. It runs `cargo clippy --workspace --all-targets --keep-going` in each workspace that holds a linted file and reports clippy lints as `clippy/<lint>` and compiler lints as `rustc/<lint>`. It leaves your tree as it was: when a workspace has a `Cargo.lock` that git does not ignore, clippy runs with `--locked`, and an out-of-date lockfile is reported as a `cargo/lockfile` error on `Cargo.lock` instead of being rewritten; a lockfile cargo creates where there was none is removed again unless git ignores it, and a crate without a build directory of its own is built in rasp's cache directory, so linting adds nothing to the project; a `target/` that already exists, `CARGO_TARGET_DIR` and a `build.target-dir` outside the project are used as they are. `rasp cache clean` removes the cached builds. `rasp lint --fix` applies the fixes of `cargo clippy --fix` to the files it was given, and takes back a fix that stops a crate from compiling or from being checked. When clippy could not check a crate of a linted file, for example because a file you did not name or a crate it depends on does not compile, rasp names the crate and the error. Your `[lints]` tables and `clippy.toml` apply as they do under cargo.",
     ],
   },
   {
     title: "Swift",
     blocks: [
-      "`rasp lint` runs SwiftLint 0.65.1, managed, over `.swift` files. It reads `.swiftlint.yml`, reports violations as `swiftlint/<rule>`, and `rasp lint --fix` runs `swiftlint --fix`. On Linux the static build runs without SourceKit, so the few rules that need it are skipped, as in SwiftLint's own static build. On Windows rasp uses SwiftLint's official standalone `swiftlint.exe`, so no Swift toolchain is needed to lint.",
-      "`rasp fmt` formats Swift with swift-format from your toolchain: `swift-format` on `PATH`, then `swift format`, or `RASP_SWIFT_FORMAT`. It reads `.swift-format`. A project that has `.swiftformat`, the config of SwiftFormat, and no `.swift-format` keeps its Swift files as they are; rasp counts them as skipped, so a `--strict` run fails. Without a toolchain, `rasp fmt` names swift-format as missing and exits `2`.",
+      "Both tools are rewritten in Rust and compiled into rasp, so Swift needs no toolchain and no download on any platform. `rasp fmt` gives what swift-format 6.4.4 gives and reads `.swift-format` and `.swift-format-ignore`. It checks its own result: a file whose code, strings or comments would change, or that does not parse, stays as it is and is reported. A second run never changes anything. A project that has `.swiftformat`, the config of SwiftFormat, and no `.swift-format` keeps its Swift files as they are; rasp counts them as skipped, so a `--strict` run fails. A Swift file that could not be linted or fixed makes `rasp lint` exit with code 2; one with a syntax error is reported as an error and gives exit code 1.",
+      "`rasp lint` reports what SwiftLint 0.65.1 reports, as `swiftlint/<rule>`, and `rasp lint --fix` applies its fixes until nothing is left to fix. All default and opt-in rules and `custom_rules` work. rasp reads `.swiftlint.yml`, with `included`, `excluded`, `parent_config`, `child_config`, `baseline`, `warning_threshold`, variables such as `${NAME}` and the nested files in subdirectories, and warns about options that a rule does not have. When the root has no `.swiftlint.yml`, the topmost folder that has one counts as the root of its files. The five rules that need the Swift compiler, `capture_variable`, `explicit_self`, `typesafe_array_init`, `unused_declaration` and `unused_import`, do not run: rasp names them in a warning when the config turns them on as `opt_in_rules` or `only_rules`. A file that does not parse is reported once as `swiftlint/syntax_error`.",
+      "The few places where rasp deliberately differs, because the original tool changes the code or reports the wrong place, are listed with examples in [PARITY.md](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-swift/PARITY.md).",
     ],
   },
   {
