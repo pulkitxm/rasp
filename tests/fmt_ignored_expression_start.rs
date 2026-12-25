@@ -78,6 +78,7 @@ fn an_ignored_expression_that_starts_a_statement_keeps_its_parentheses() {
         "class {}  /c",
         "let  [a]=1",
         "let/* a */[a]=1",
+        "let\u{feff}[a]=1",
         "{}  .a=1",
         "{}  , a",
     ] {
@@ -158,6 +159,8 @@ fn an_ignored_expression_behind_other_tokens_gets_no_parentheses() {
         "classes  .b",
         "lets  [0]",
         "letter  [0]",
+        "class\u{200c}  .a",
+        "function\u{301}  .a",
         "async  / 2",
         "async  /* c */ .a",
         "let  / 2",
@@ -234,6 +237,7 @@ fn an_ignored_variable_named_let_in_a_loop_head_declares_nothing() {
         ("let  /*/ .b */ [a]", "of"),
         ("let  /*/ .b */ [a]", "in"),
         ("let  .a", "of"),
+        ("let  .a", "in"),
     ] {
         assert_formats_once(
             "loop.js",
@@ -243,8 +247,8 @@ fn an_ignored_variable_named_let_in_a_loop_head_declares_nothing() {
     }
     assert_formats_once(
         "loop.js",
-        "for ((/* prettier-ignore */ let  .a) in b);",
-        "for (/* prettier-ignore */ let  .a in b);\n",
+        "for ((/* prettier-ignore */ let  .a);;);",
+        "for (/* prettier-ignore */ (let  .a); ;);\n",
     );
 }
 

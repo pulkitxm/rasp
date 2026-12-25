@@ -13,6 +13,9 @@ Known limits:
 - In `T extends // a`, `U // b`, the second comment moves behind the `?`. Prettier joins both into one.
 - A comment between `new` and `()` of a constructor type in a union moves behind that member.
 - An optional tuple element such as `[(X /* two lines */)?]` is refused and stays as written, because the text of Prettier for it is not valid.
-- The same goes for a comment of several lines at the end of the parentheses around the return type of an arrow function, as in `(): (X /* two lines */) => 1`, because no line break may stand before the `=>`.
+- The same goes for a comment of several lines at the end of the parentheses around the return type of an arrow function, as in `(): (X | Y /* two lines */) => 1`, because no line break may stand before the `=>`.
 - Of 32,000 random types with many comments each, 27 print like Prettier before this change and no longer do. All of them have several comments around one parenthesis or bracket, or an ignore comment.
 - An ignore comment between `export default` and the decorators of a class is kept, but the class is formatted all the same. Main does this too.
+- An ignored `await using  as X`, with `using` as the name of a variable, is refused and stays as written.
+- An ignored `let  .a` in the head of a loop keeps its parentheses, although Prettier removes them. TypeScript cannot read the loop without them.
+- The search for the dialect of an SQL file and for `<template` in a JavaScript file still reads `/*/` as a whole comment. Neither rewrites the comment.

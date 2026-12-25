@@ -2,6 +2,7 @@ use std::ptr;
 
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
+use oxc_syntax::identifier::is_identifier_part;
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
@@ -1272,22 +1273,26 @@ fn suppressed_text_starts_other_syntax(
                 })
         }
         AstNodes::ForStatement(statement) => {
-            start == StatementStart::LetDeclaration
+            starts_with_let(start)
                 && statement.init.as_ref().is_some_and(|init| init.span() == child_span)
         }
         AstNodes::ForOfStatement(statement) => {
-            matches!(start, StatementStart::LetDeclaration | StatementStart::Let)
-                && statement.left.span() == child_span
+            starts_with_let(start) && statement.left.span() == child_span
         }
         AstNodes::ForInStatement(statement) => {
-            start == StatementStart::LetDeclaration && statement.left.span() == child_span
+            starts_with_let(start) && statement.left.span() == child_span
         }
         _ => false,
     }
 }
 
+fn starts_with_let(start: StatementStart) -> bool {
+    matches!(start, StatementStart::LetDeclaration | StatementStart::Let)
+}
+
 fn skip_comments(text: &str) -> &str {
-    let mut rest = text.trim_start();
+    let is_space = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let mut rest = text.trim_start_matches(is_space);
     loop {
         let end = if rest.starts_with("//") {
             rest.find(['\n', '\r', '\u{2028}', '\u{2029}'])
@@ -1296,14 +1301,12 @@ fn skip_comments(text: &str) -> &str {
         } else {
             return rest;
         };
-        rest = end.map_or("", |end| rest[end..].trim_start());
+        rest = end.map_or("", |end| rest[end..].trim_start_matches(is_space));
     }
 }
 
 fn split_first_word(text: &str) -> (&str, &str) {
-    let end = text
-        .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '$' | '\\'))
-        .unwrap_or(text.len());
+    let end = text.find(|c: char| !is_identifier_part(c) && c != '\\').unwrap_or(text.len());
     text.split_at(end)
 }
 
@@ -1315,7 +1318,8 @@ enum StatementStart {
     Declaration,
     /// `let [a]`, also in the head of a `for`
     LetDeclaration,
-    /// `let.a`, which only the head of a `for`-`of` can't start with
+    /// `let.a`, which the head of a `for`-`of` can't start with.
+    /// TypeScript reads a declaration there in the heads of the other loops, too.
     Let,
     /// `type as X`
     TypeDeclaration,

@@ -105,10 +105,31 @@ fn a_function_type_that_returns_one_with_a_constraint_keeps_its_parentheses_behi
         "() => () => infer U extends X",
         "() => new () => infer U extends X",
         "new () => () => () => x is infer U extends X",
+        "() => X extends Y ? 1 : infer U extends X",
+        "() => X extends Y ? 1 : () => infer U extends X",
     ] {
         let source = format!("type Z = A extends ({function}) ? C : D;\n");
         let output = prettier::format_stdin(rasp, &["fmt"], "extends.ts", &source);
         assert_eq!(output.status.code(), Some(0), "{source}");
         assert_eq!(String::from_utf8_lossy(&output.stdout), source);
+    }
+}
+
+#[test]
+fn a_function_type_that_constrains_an_infer_keeps_its_parentheses() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let source = include_str!("fixtures/fuzz/conditional-parameter-in-constraint-of-infer.ts");
+    let output = prettier::format_stdin(rasp, &["fmt"], "infer.ts", source);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), source);
+    for enclosed in [
+        "[infer U extends (() => infer V extends X)]",
+        "[infer U extends ((a: X) => D)]",
+        "[infer U extends ((a: [X extends Y ? 1 : 2]) => D)]",
+    ] {
+        assert_matches_prettier(
+            "infer.ts",
+            &format!("type Z = A extends {enclosed} ? C : D;\n"),
+        );
     }
 }

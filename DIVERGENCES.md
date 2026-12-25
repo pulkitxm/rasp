@@ -3194,7 +3194,7 @@ const ratio = () =>
 
 Prettier 3.10.3 leaves out the parentheses and prints `{}  / total` behind the arrow. The `{` then opens the body of the function, and the file no longer parses. rasp prints `({}  / total)`. The same holds for an expression that starts a statement, such as `(function () {}  ())` or `(let  [a] = 1)`, and for a called function behind `export default`.
 
-## TypeScript: a function type behind `extends` keeps its parentheses around a conditional parameter
+## TypeScript: a function type behind `extends` keeps the parentheses that TypeScript needs
 
 ```ts
 type Handles<T> = T extends ((value: T extends string ? 1 : 2) => void)
@@ -3202,9 +3202,9 @@ type Handles<T> = T extends ((value: T extends string ? 1 : 2) => void)
   : false;
 ```
 
-Prettier 3.10.3 removes the parentheses around the function type. TypeScript then reports a syntax error, because it reads no conditional type in the parameters of a function there, also not in a function type that is the type of such a parameter.
+Prettier 3.10.3 removes the parentheses around the function type. TypeScript then reports a syntax error, because it reads no conditional type in the parameters of a function there, also not in a function type that is the type of such a parameter, or the default or the constraint of a type parameter. The same holds for a function type that is the constraint of an `infer`.
 
-The same holds for a function that returns another one with a constraint at its end, such as `T extends (() => () => infer U extends string) ? U : never`. Without the parentheses the `?` no longer belongs to the outer type.
+The same holds for a function that returns another one with a constraint at its end, such as `T extends (() => () => infer U extends string) ? U : never`. A conditional type at the end of the function, with such a constraint in its last branch, counts too. Without the parentheses the `?` no longer belongs to the outer type.
 
 ## TypeScript: an ignored union of one member keeps its `|`
 

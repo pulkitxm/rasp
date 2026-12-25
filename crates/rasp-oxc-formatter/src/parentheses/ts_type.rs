@@ -83,7 +83,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSFunctionType<'_>> {
         }
 
         function_like_type_needs_parentheses(self.span(), parent, Some(&self.return_type))
-            || (is_extends_type(self.span(), parent)
+            || (reads_no_conditional(self.span(), parent)
                 && holds_bare_conditional(
                     self.this_param.as_deref(),
                     &self.params,
@@ -112,7 +112,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSConstructorType<'_>> {
             self.span(),
             effective_parent(self.parent()),
             Some(&self.return_type),
-        ) || (is_extends_type(self.span(), effective_parent(self.parent()))
+        ) || (reads_no_conditional(self.span(), effective_parent(self.parent()))
             && holds_bare_conditional(None, &self.params, self.type_parameters.as_deref()))
     }
 }
@@ -137,13 +137,9 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSUnionType<'_>> {
 /// The `?` of a conditional type can't follow it.
 fn ends_in_constraint(mut returned: &TSType<'_>) -> bool {
     loop {
-        returned = match returned {
+        returned = match without_lone_operator(returned) {
             TSType::TSInferType(infer) => return infer.type_parameter.constraint.is_some(),
-            // A union or an intersection of one member prints only the member
-            TSType::TSUnionType(union) if union.types.len() == 1 => &union.types[0],
-            TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
-                &intersection.types[0]
-            }
+            TSType::TSConditionalType(conditional) => &conditional.false_type,
             TSType::TSFunctionType(function) => &function.return_type.type_annotation,
             TSType::TSConstructorType(constructor) => &constructor.return_type.type_annotation,
             TSType::TSTypePredicate(predicate) => match &predicate.type_annotation {
@@ -155,6 +151,43 @@ fn ends_in_constraint(mut returned: &TSType<'_>) -> bool {
     }
 }
 
+/// A union or an intersection of one member prints only the member
+fn without_lone_operator<'t, 'a>(mut ty: &'t TSType<'a>) -> &'t TSType<'a> {
+    loop {
+        ty = match ty {
+            TSType::TSUnionType(union) if union.types.len() == 1 => &union.types[0],
+            TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
+                &intersection.types[0]
+            }
+            _ => return ty,
+        };
+    }
+}
+
+/// Whether TypeScript reads the type at `span` as one that is no conditional type:
+/// behind the `extends` of a conditional type and of an `infer`.
+fn reads_no_conditional(span: Span, parent: &AstNodes<'_, '_>) -> bool {
+    is_extends_type(span, parent) || constrained_infer(span, parent).is_some()
+}
+
+/// The `infer` that the type at `span` is the constraint of
+fn constrained_infer<'n, 'a>(
+    span: Span,
+    parent: &'n AstNodes<'n, 'a>,
+) -> Option<&'n AstNode<'n, 'a, TSInferType<'a>>> {
+    let AstNodes::TSTypeParameter(parameter) = parent else {
+        return None;
+    };
+    let AstNodes::TSInferType(infer) = parameter.parent() else {
+        return None;
+    };
+    parameter
+        .constraint
+        .as_ref()
+        .is_some_and(|constraint| constraint.span().contains_inclusive(span))
+        .then_some(infer)
+}
+
 fn is_extends_type(span: Span, parent: &AstNodes<'_, '_>) -> bool {
     matches!(parent, AstNodes::TSConditionalType(conditional)
         if conditional.extends_type.span().contains_inclusive(span))
@@ -162,7 +195,7 @@ fn is_extends_type(span: Span, parent: &AstNodes<'_, '_>) -> bool {
 
 /// Whether a conditional type stands right in the parameters of a function type, or of a function type that is
 /// the type of a parameter itself.
-/// TypeScript reads none there behind `extends`: `A extends ((a: B extends C ? 1 : 2) => D) ? 1 : 2` needs its parentheses.
+/// TypeScript reads none there behind `extends` (see [`reads_no_conditional`]): `A extends ((a: B extends C ? 1 : 2) => D) ? 1 : 2` needs its parentheses.
 fn holds_bare_conditional(
     this_param: Option<&TSThisParameter<'_>>,
     parameters: &FormalParameters<'_>,
@@ -190,7 +223,7 @@ fn holds_bare_conditional(
 }
 
 fn reads_bare_conditional(ty: &TSType<'_>) -> bool {
-    match ty {
+    match without_lone_operator(ty) {
         TSType::TSConditionalType(_) => true,
         TSType::TSFunctionType(function) => holds_bare_conditional(
             function.this_param.as_deref(),
@@ -202,13 +235,6 @@ fn reads_bare_conditional(ty: &TSType<'_>) -> bool {
             &constructor.params,
             constructor.type_parameters.as_deref(),
         ),
-        // Prints as its only member
-        TSType::TSUnionType(union) if union.types.len() == 1 => {
-            reads_bare_conditional(&union.types[0])
-        }
-        TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
-            reads_bare_conditional(&intersection.types[0])
-        }
         _ => false,
     }
 }
@@ -227,6 +253,12 @@ fn function_like_type_needs_parentheses<'a>(
     return_type: Option<&'a TSTypeAnnotation<'a>>,
 ) -> bool {
     match parent {
+        // `A extends infer U extends (() => infer V extends B) ? 1 : 2`
+        AstNodes::TSTypeParameter(_) => {
+            constrained_infer(span, parent).is_some_and(|infer| {
+                is_extends_type(infer.span(), effective_parent(infer.parent()))
+            }) && return_type.is_some_and(|it| ends_in_constraint(&it.type_annotation))
+        }
         // In conditional types
         AstNodes::TSConditionalType(conditional) => {
             let is_check_type = conditional.check_type().span().contains_inclusive(span);
