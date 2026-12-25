@@ -83,6 +83,12 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSFunctionType<'_>> {
         }
 
         function_like_type_needs_parentheses(self.span(), parent, Some(&self.return_type))
+            || (is_extends_type(self.span(), parent)
+                && (self
+                    .this_param
+                    .as_ref()
+                    .is_some_and(|this| is_conditional(this.type_annotation.as_deref()))
+                    || holds_bare_conditional(&self.params, self.type_parameters.as_deref())))
     }
 }
 
@@ -106,7 +112,8 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSConstructorType<'_>> {
             self.span(),
             effective_parent(self.parent()),
             Some(&self.return_type),
-        )
+        ) || (is_extends_type(self.span(), effective_parent(self.parent()))
+            && holds_bare_conditional(&self.params, self.type_parameters.as_deref()))
     }
 }
 
@@ -123,6 +130,36 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSUnionType<'_>> {
             parent => operator_type_or_higher_needs_parens(self.span(), parent),
         }
     }
+}
+
+fn is_extends_type(span: Span, parent: &AstNodes<'_, '_>) -> bool {
+    matches!(parent, AstNodes::TSConditionalType(conditional)
+        if conditional.extends_type.span().contains_inclusive(span))
+}
+
+/// Whether a conditional type stands right in the parameters of a function type.
+/// TypeScript reads none there behind `extends`: `A extends ((a: B extends C ? 1 : 2) => D) ? 1 : 2` needs its parentheses.
+fn holds_bare_conditional(
+    parameters: &FormalParameters<'_>,
+    type_parameters: Option<&TSTypeParameterDeclaration<'_>>,
+) -> bool {
+    parameters.items.iter().any(|item| is_conditional(item.type_annotation.as_deref()))
+        || parameters
+            .rest
+            .as_ref()
+            .is_some_and(|rest| is_conditional(rest.type_annotation.as_deref()))
+        || type_parameters.is_some_and(|declaration| {
+            declaration
+                .params
+                .iter()
+                .any(|parameter| matches!(parameter.default, Some(TSType::TSConditionalType(_))))
+        })
+}
+
+fn is_conditional(annotation: Option<&TSTypeAnnotation<'_>>) -> bool {
+    annotation.is_some_and(|annotation| {
+        matches!(annotation.type_annotation, TSType::TSConditionalType(_))
+    })
 }
 
 /// Returns `true` if a function-like TS type (TSFunctionType, TSConstructorType)
@@ -177,6 +214,8 @@ fn operator_type_or_higher_needs_parens(span: Span, parent: &AstNodes) -> bool {
         | AstNodes::TSTypeOperator(_)
         | AstNodes::TSRestType(_)
         | AstNodes::TSOptionalType(_) => true,
+        // `[A | (infer B)?]`, where the last member of a union takes the `?`
+        AstNodes::JSDocNullableType(nullable) => nullable.postfix,
         // Indexed access requires parens if this is the object type
         AstNodes::TSIndexedAccessType(indexed) => {
             indexed.object_type.span().contains_inclusive(span)

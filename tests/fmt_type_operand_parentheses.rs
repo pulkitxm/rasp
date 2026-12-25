@@ -1,0 +1,63 @@
+#![cfg(feature = "js")]
+
+#[path = "support/prettier.rs"]
+mod prettier;
+
+use prettier::assert_matches_prettier;
+
+#[test]
+fn an_operand_of_a_question_mark_keeps_its_parentheses_in_a_union() {
+    assert_matches_prettier(
+        "found.ts",
+        include_str!("fixtures/fuzz/infer-before-question-mark-in-union.ts"),
+    );
+    for source in [
+        "type H<T>=T extends[U|(infer V)?]?U:never",
+        "type H<T>=T extends[...(infer V)?]?U:never",
+        "type H=[A|(()=>void)?]",
+        "type H=[A|(new()=>void)?]",
+        "type H=[A|(B|C)?]",
+        "type H=[...(A&B)?]",
+        "type H=[A|(keyof B)?]",
+        "type H=[A|(B extends C?1:2)?]",
+        "type H=[A|(typeof b)?]",
+        "type H=[A|B?]",
+        "type H=[A|(/* c */ infer B)?]",
+    ] {
+        assert_matches_prettier("operand.ts", source);
+    }
+}
+
+#[test]
+fn a_function_type_with_a_conditional_parameter_keeps_its_parentheses_behind_extends() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for function in [
+        "(a: X extends Y ? 1 : 2) => B",
+        "(a?: X extends Y ? 1 : 2) => B",
+        "(...a: X extends Y ? 1 : 2) => B",
+        "(this: X extends Y ? 1 : 2) => B",
+        "new (a: X extends Y ? 1 : 2) => B",
+        "<T = X extends Y ? 1 : 2>(a: T) => B",
+    ] {
+        let source = format!("type Z = A extends ({function}) ? C : D;\n");
+        let output = prettier::format_stdin(rasp, &["fmt"], "extends.ts", &source);
+        assert_eq!(output.status.code(), Some(0), "{source}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), source);
+    }
+}
+
+#[test]
+fn a_function_type_whose_conditional_is_enclosed_loses_its_parentheses_behind_extends() {
+    for function in [
+        "(a: X) => B",
+        "(a: [X extends Y ? 1 : 2]) => B",
+        "(a: { x: X extends Y ? 1 : 2 }) => B",
+        "(a: () => X extends Y ? 1 : 2) => B",
+        "(x: Q) => (a: X extends Y ? 1 : 2) => B",
+    ] {
+        assert_matches_prettier(
+            "extends.ts",
+            &format!("type Z = A extends ({function}) ? C : D;\n"),
+        );
+    }
+}
