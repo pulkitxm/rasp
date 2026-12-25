@@ -55,9 +55,10 @@ fn a_reader_that_stops_early_is_no_error() {
 
     let project = tempfile::tempdir().unwrap();
     std::fs::write(project.path().join("rasp.toml"), "").unwrap();
-    let imports: String = (0..200)
-        .map(|at| format!("import sys as a_long_name_for_a_module_{at}\n"))
+    let imports: Vec<String> = (0..200)
+        .map(|at| format!("import sys as a_long_name_for_a_module_{at}"))
         .collect();
+    let imports = imports.join("\n");
     for at in 0..FILES {
         std::fs::write(project.path().join(format!("file{at}.py")), &imports).unwrap();
     }
