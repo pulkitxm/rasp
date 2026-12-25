@@ -15,7 +15,7 @@ Decisions on this branch that somebody may want to change.
 
 ## GraphQL
 
-- `movie_insert.gql` of flutterfire holds only comments. Prettier 3.10.3 rejects it too. rasp leaves it as it is, prints a note and ends with 0. In a project that uses Biome it is formatted, because Biome formats such files.
+- `movie_insert.gql` of flutterfire holds only comments. Prettier 3.10.3 rejects it too. rasp leaves it as it is, names it as skipped and ends with 0, or with 2 in strict mode, as for every other file that it could not format. In a project that uses Biome it is formatted, because Biome formats such files.
 
 ## Startup
 

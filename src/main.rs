@@ -22,6 +22,9 @@ mod child;
 mod cli;
 mod comments;
 mod config;
+mod confined;
+#[cfg(windows)]
+mod cradle;
 mod deadcode;
 mod diagnostic;
 mod doctor;
@@ -37,6 +40,7 @@ mod i18n;
 mod jvm_package;
 mod lang;
 mod loc;
+mod memory;
 mod migrate;
 mod output;
 #[cfg(feature = "js")]
@@ -55,13 +59,17 @@ mod python;
 mod ruff_capture;
 #[cfg(feature = "python")]
 mod ruff_excludes;
+mod ruff_reports;
 mod rules;
 mod schema;
 mod selection;
 mod skipped;
 mod slash;
 mod spell;
+mod strict;
 mod style;
+mod survey;
+mod timings;
 mod tools;
 mod workspaces;
 mod write;
@@ -93,16 +101,38 @@ fn main() -> ExitCode {
     let ran = cli::run();
     write::name_left_texts();
     match ran {
-        Ok(code) => {
+        Ok(finished) => {
             footer::finish();
-            code
+            with_unread(finished.code, finished.gate)
         }
         Err(error) if closed_stdout(&error) => write::name_unsaved(),
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));
-            ExitCode::from(2)
+            drop(err);
+            with_unread(ExitCode::from(2), true)
         }
+    }
+}
+
+fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
+    let unread = skipped::failures("rasp");
+    if unread.is_empty() {
+        return code;
+    }
+    let mut err = std::io::stderr().lock();
+    for failure in &unread {
+        drop(writeln!(
+            err,
+            "{}: {}",
+            if gate { "rasp" } else { "warning" },
+            failure.message
+        ));
+    }
+    if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {
+        ExitCode::from(2)
+    } else {
+        code
     }
 }
 

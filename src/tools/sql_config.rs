@@ -65,12 +65,12 @@ fn sql_dialect<'de, D: serde::Deserializer<'de>>(
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn configure_sql(config: &SqlConfig) {
-    super::sql::configure(config.dialect.as_deref());
+pub(crate) fn configure_sql(root: &std::path::Path, only: Option<&SqlConfig>) {
+    super::sql::configure(root, only);
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn configure_sql(_: &SqlConfig) {}
+pub(crate) const fn configure_sql(_: &std::path::Path, _: Option<&SqlConfig>) {}
 
 #[cfg(feature = "sql")]
 pub(crate) fn say_sql_dialects() {

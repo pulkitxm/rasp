@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,8 @@ type Routes = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
 type Hits = Arc<Mutex<Vec<String>>>;
 
 struct Server {
-    http: Arc<tiny_http::Server>,
+    listener: TcpListener,
+    http: Option<Arc<tiny_http::Server>>,
     port: u16,
     routes: Routes,
     hits: Hits,
@@ -26,7 +28,9 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
-        let http = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let http = tiny_http::Server::from_listener(listener.try_clone().unwrap(), None);
+        let http = Arc::new(http.unwrap());
         let port = http.server_addr().to_ip().unwrap().port();
         let routes: Routes = Arc::default();
         let hits: Hits = Arc::default();
@@ -58,7 +62,8 @@ impl Server {
             })
         };
         Self {
-            http,
+            listener,
+            http: Some(http),
             port,
             routes,
             hits,
@@ -79,10 +84,20 @@ impl Server {
     }
 
     fn stop(&mut self) {
-        self.http.unblock();
+        if let Some(http) = self.http.take() {
+            http.unblock();
+        }
         if let Some(thread) = self.thread.take() {
             thread.join().unwrap();
         }
+    }
+
+    fn hang_up_on_everyone(&mut self) {
+        self.stop();
+        let listener = self.listener.try_clone().unwrap();
+        drop(std::thread::spawn(move || {
+            listener.incoming().for_each(drop);
+        }));
     }
 }
 
@@ -410,7 +425,7 @@ fn a_server_that_is_down_is_like_being_offline() {
     publish(&server, 1, FUTURE, &[release("1.2.0", "0.1.0")]);
     drop(ok(&project.run(&["update"])));
     let lock = project.lock();
-    server.stop();
+    server.hang_up_on_everyone();
     failed(&project.run(&["update"]), 2, "cannot fetch the pack index");
     assert_eq!(project.lock(), lock);
     assert_eq!(locked_strict(&project, &[]).0, "1.2.0");

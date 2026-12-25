@@ -559,14 +559,12 @@ fn plan(
         .root
         .as_ref()
         .map_or_else(|| ctx.top.to_path_buf(), |root| ctx.top.join(root));
+    let selected = used_files.then(|| (crate::skipped::IGNORE_UNKNOWN.to_owned(), "1".to_owned()));
+    let set = command.env.iter().map(|(k, v)| (k.clone(), v.clone()));
     Ok(Plan::Run(Prepared {
         script,
         dir,
-        env: command
-            .env
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
+        env: selected.into_iter().chain(set).collect(),
         restage,
     }))
 }
@@ -634,6 +632,7 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Proces
         ProcessTree::foreground(&mut command)
     };
     let mut child = started.with_context(|| format!("cannot start {}", shell().display()))?;
+    crate::process_tree::spare_the_started();
     if let (Some(data), Some(mut pipe)) = (ctx.stdin.clone(), child.take_stdin()) {
         drop(std::thread::spawn(move || drop(pipe.write_all(&data))));
     }

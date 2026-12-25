@@ -46,6 +46,21 @@ fn a_graphql_file_of_only_comments_is_left_alone_with_a_note() {
 }
 
 #[test]
+fn a_graphql_file_of_only_comments_is_named_as_skipped_and_fails_a_strict_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join("seed.gql"), "# a\n").unwrap();
+    let output = rasp(root, &["fmt", "--check", "--output-format", "json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["skipped"][0]["path"], "seed.gql", "{report}");
+    assert_eq!(report["skipped"][0]["reason"], "holds only comments");
+    let strict = rasp(root, &["fmt", "--check", "--strict"]);
+    assert_eq!(strict.status.code(), Some(2), "{strict:?}");
+}
+
+#[test]
 fn a_graphql_file_of_only_comments_is_formatted_as_biome_does() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

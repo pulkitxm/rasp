@@ -77,8 +77,16 @@ pub(crate) fn run(_: Invocation) -> Result<Finished> {
     Ok(Finished::Linted(0))
 }
 
-pub(crate) fn run_into(_: Invocation, _: &mut Vec<u8>) -> Result<u8> {
-    Ok(0)
+pub(crate) struct Ran {
+    pub(crate) code: u8,
+    pub(crate) incomplete: Option<String>,
+}
+
+pub(crate) fn run_into(_: Invocation, _: &mut Vec<u8>) -> Result<Ran> {
+    Ok(Ran {
+        code: 0,
+        incomplete: None,
+    })
 }
 
 pub(crate) const VERSION: &str = "1.98.0";
