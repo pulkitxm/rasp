@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result};
 
 use super::super::report::{Issue, Kind};
+use crate::write::Seen;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Removal {
@@ -20,7 +21,7 @@ pub(crate) struct Removal {
 
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
-    pub(crate) files: Vec<PathBuf>,
+    pub(crate) files: Vec<(PathBuf, Seen)>,
     pub(crate) exports: Vec<Removal>,
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
     pub(crate) kept: Vec<&'static str>,
@@ -31,6 +32,7 @@ pub(crate) struct Applied {
     pub(crate) exports: usize,
     pub(crate) dependencies: usize,
     pub(crate) files: usize,
+    pub(crate) left: Vec<String>,
     pub(crate) kept: usize,
 }
 
@@ -154,7 +156,7 @@ impl Plan {
                 } else {
                     b" ".repeat(indent)
                 };
-                let mut buffer = Vec::new();
+                let mut buffer = Vec::with_capacity(source.len());
                 let formatter = serde_json::ser::PrettyFormatter::with_indent(&indent_bytes);
                 let mut serializer = serde_json::Serializer::with_formatter(&mut buffer, formatter);
                 serde::Serialize::serialize(&value, &mut serializer)?;
@@ -163,18 +165,22 @@ impl Plan {
             }
         }
         if remove_files && wants("files") {
-            applied.files = self.remove_files();
+            self.remove_files(&mut applied);
         }
         Ok(applied)
     }
 
-    fn remove_files(&self) -> usize {
-        let is_removed = |file: &&PathBuf| {
+    fn remove_files(&self, applied: &mut Applied) {
+        for (file, seen) in &self.files {
             let bytes = std::fs::read(file).unwrap_or_default();
             let text = String::from_utf8_lossy(&bytes);
-            !crate::keep::leaves_alone(file, &text, crate::keep::Change::Content)
-                && std::fs::remove_file(file).is_ok()
-        };
-        self.files.iter().filter(is_removed).count()
+            if crate::keep::leaves_alone(file, &text, crate::keep::Change::Content) {
+                continue;
+            }
+            match seen.remove(file) {
+                Ok(()) => applied.files += 1,
+                Err(error) => applied.left.push(format!("{} ({error})", file.display())),
+            }
+        }
     }
 }

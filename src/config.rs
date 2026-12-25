@@ -1,14 +1,34 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobSet, GlobSetBuilder};
+use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
 use crate::diagnostic::Severity;
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
+
+pub(crate) fn is_file_name(path: &Path) -> bool {
+    path.file_name().is_some_and(names_a_file)
+}
+
+pub(crate) fn names_a_file(name: &OsStr) -> bool {
+    name.as_encoded_bytes()
+        .last()
+        .is_some_and(|last| last.eq_ignore_ascii_case(&b'l'))
+        && name
+            .to_str()
+            .is_some_and(|name| is_config_name(name, cfg!(any(target_os = "macos", windows))))
+}
+
+pub(crate) fn has_file(dir: &Path) -> bool {
+    FILE_NAMES.iter().any(|name| dir.join(name).is_file())
+}
 
 pub(crate) fn is_config_name(name: &str, case_insensitive: bool) -> bool {
     FILE_NAMES
@@ -234,6 +254,8 @@ pub(crate) struct LintConfig {
     #[serde(default)]
     pub(crate) terraform: crate::tools::TerraformLint,
     #[serde(default)]
+    pub(crate) protobuf: crate::tools::ProtobufLint,
+    #[serde(default)]
     pub(crate) links: crate::tools::LinksLint,
 }
 
@@ -254,7 +276,7 @@ impl Config {
         let config: Self = toml::Value::Table(table)
             .try_into()
             .map_err(|error: toml::de::Error| anyhow::anyhow!(one_line(&error)))
-            .with_context(|| format!("invalid config {}", origin.display()))?;
+            .with_context(|| format!("invalid config {}", dunce::simplified(origin).display()))?;
         config.check_names_and_limits()?;
         #[cfg(debug_assertions)]
         schema_agrees(&checked, origin)?;
@@ -389,8 +411,8 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
         let config = Config::default();
-        crate::tools::configure_sql(&config.sql);
-        crate::keep::start(&root, &config.fix, false);
+        crate::tools::configure_sql(&root, None);
+        crate::keep::start(&root, None, false);
         return Ok(Loaded { config, root });
     };
     let tables = files
@@ -399,9 +421,442 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         .collect::<Result<Vec<_>>>()?;
     let config = Config::from_table(merged(tables.into_iter()), &origin)?;
     crate::child::configure(config.limits);
-    crate::tools::configure_sql(&config.sql);
-    crate::keep::start(&root, &config.fix, true);
+    crate::tools::configure_sql(&root, explicit.map(|_| &config.sql));
+    crate::keep::start(&root, explicit, true);
     Ok(Loaded { config, root })
+}
+
+#[derive(Debug, Clone)]
+struct Layer {
+    dir: PathBuf,
+    file: PathBuf,
+    table: toml::Table,
+}
+
+#[derive(Debug)]
+pub(crate) struct Home {
+    pub(crate) base: PathBuf,
+    pub(crate) config: Config,
+    layers: Vec<Layer>,
+    excludes: GlobSet,
+}
+
+impl Home {
+    fn new(base: PathBuf, layers: Vec<Layer>) -> Result<Self> {
+        let config = match layers.last() {
+            Some(nearest) => {
+                let anchored = layers.iter().rev().map(|layer| {
+                    let mut table = layer.table.clone();
+                    anchor(&mut table, &glob_prefix(&base, &layer.dir));
+                    anchor_lint(&mut table, &layer.dir);
+                    table
+                });
+                Config::from_table(merged(anchored), &nearest.file)
+                    .map_err(|error| in_file(error, &nearest.file))?
+            }
+            None => Config::default(),
+        };
+        let file = layers.last().map(|layer| layer.file.clone());
+        Self::with(base, config, layers).map_err(|error| match file {
+            Some(file) => in_file(error, &file),
+            None => error,
+        })
+    }
+
+    fn with(base: PathBuf, config: Config, layers: Vec<Layer>) -> Result<Self> {
+        let excludes = globset(&config.files.exclude)?;
+        Ok(Self {
+            base,
+            config,
+            layers,
+            excludes,
+        })
+    }
+
+    pub(crate) fn key(&self) -> &Path {
+        self.layers
+            .last()
+            .map_or_else(|| Path::new(""), |layer| layer.dir.as_path())
+    }
+
+    pub(crate) fn shown_file(&self) -> String {
+        self.layers.last().map_or_else(String::new, |layer| {
+            dunce::simplified(&layer.file).display().to_string()
+        })
+    }
+
+    pub(crate) fn rel(&self, path: &Path) -> String {
+        crate::engine::relative(&self.base, path)
+    }
+
+    pub(crate) fn excludes(&self, path: &Path) -> bool {
+        !self.excludes.is_empty()
+            && self
+                .excludes
+                .is_match(path.strip_prefix(&self.base).unwrap_or(path))
+    }
+
+    pub(crate) fn shown(&self, root: &Path, rel: &str) -> String {
+        if self.base == root {
+            rel.to_owned()
+        } else {
+            crate::engine::relative(root, &self.base.join(rel))
+        }
+    }
+}
+
+fn in_file(error: anyhow::Error, file: &Path) -> anyhow::Error {
+    let context = format!("invalid config {}", dunce::simplified(file).display());
+    if error.to_string() == context {
+        error
+    } else {
+        error.context(context)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Group {
+    pub(crate) home: Arc<Home>,
+    pub(crate) files: Vec<PathBuf>,
+}
+
+fn holds(dir: &Path, file: &Path) -> bool {
+    let separator = |byte: &u8| *byte == b'/' || (cfg!(windows) && *byte == b'\\');
+    file.as_os_str()
+        .as_encoded_bytes()
+        .strip_prefix(dir.as_os_str().as_encoded_bytes())
+        .and_then(<[u8]>::split_first)
+        .is_some_and(|(first, name)| separator(first) && !name.iter().any(separator))
+}
+
+#[derive(Debug)]
+pub(crate) struct Tree {
+    root: PathBuf,
+    single: Option<Arc<Home>>,
+    fallback: Arc<Home>,
+    homes: Mutex<FxHashMap<OsString, Arc<Home>>>,
+}
+
+impl Tree {
+    pub(crate) fn new(root: &Path, explicit: Option<&Path>) -> Result<Self> {
+        let single = match explicit {
+            Some(path) => {
+                let text = crate::engine::read_text(path)
+                    .with_context(|| format!("cannot read {}", path.display()))?;
+                let config = Config::from_table(table(&text, path)?, path)?;
+                Some(Arc::new(Home::with(
+                    root.to_path_buf(),
+                    config,
+                    Vec::new(),
+                )?))
+            }
+            None => None,
+        };
+        Ok(Self {
+            root: root.to_path_buf(),
+            single,
+            fallback: Arc::new(Home::with(
+                root.to_path_buf(),
+                Config::default(),
+                Vec::new(),
+            )?),
+            homes: Mutex::new(FxHashMap::default()),
+        })
+    }
+
+    pub(crate) fn single(root: &Path, config: Config) -> Result<Self> {
+        let home = Arc::new(Home::with(root.to_path_buf(), config, Vec::new())?);
+        Ok(Self {
+            root: root.to_path_buf(),
+            single: Some(Arc::clone(&home)),
+            fallback: home,
+            homes: Mutex::new(FxHashMap::default()),
+        })
+    }
+
+    pub(crate) fn home(&self, dir: &Path) -> Result<Arc<Home>> {
+        if let Some(single) = &self.single {
+            return Ok(Arc::clone(single));
+        }
+        if let Some(found) = self
+            .homes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(dir.as_os_str())
+        {
+            return Ok(Arc::clone(found));
+        }
+        let above = match dir.parent() {
+            Some(parent) if self.inside(dir) || !dir.join(".git").exists() => {
+                Some(self.home(parent)?)
+            }
+            _ => None,
+        };
+        let own = FILE_NAMES
+            .iter()
+            .map(|name| dir.join(name))
+            .find(|candidate| candidate.is_file());
+        let home = match (own, above) {
+            (Some(file), above) if !self.skips(dir, above.as_deref()) => {
+                Arc::new(Self::layered(dir, file, above.as_deref())?)
+            }
+            (_, Some(above)) => above,
+            (_, None) => Arc::clone(&self.fallback),
+        };
+        Ok(Arc::clone(
+            self.homes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(dir.as_os_str().to_owned())
+                .or_insert(home),
+        ))
+    }
+
+    fn inside(&self, dir: &Path) -> bool {
+        dir != self.root && dir.starts_with(&self.root)
+    }
+
+    fn skips(&self, dir: &Path, above: Option<&Home>) -> bool {
+        const ANY_FILE: &str = "_";
+        self.inside(dir) && above.is_some_and(|home| home.excludes(&dir.join(ANY_FILE)))
+    }
+
+    fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
+        let text = crate::engine::read_text(&file)
+            .with_context(|| format!("cannot read {}", dunce::simplified(&file).display()))?;
+        let table = table(&text, &file)?;
+        let fresh = table.get("root").and_then(toml::Value::as_bool) == Some(true);
+        let mut layers = match above {
+            Some(home) if !fresh => home.layers.clone(),
+            _ => Vec::new(),
+        };
+        let base = layers
+            .first()
+            .map_or_else(|| dir.to_path_buf(), |layer| layer.dir.clone());
+        layers.push(Layer {
+            dir: dir.to_path_buf(),
+            file,
+            table,
+        });
+        Home::new(base, layers)
+    }
+
+    pub(crate) fn one_group(&self, mut files: Vec<PathBuf>) -> Result<Vec<Group>> {
+        let home = self.home(&self.root)?;
+        if !home.excludes.is_empty() {
+            files.retain(|file| !home.excludes(file));
+        }
+        Ok(if files.is_empty() {
+            Vec::new()
+        } else {
+            vec![Group { home, files }]
+        })
+    }
+
+    pub(crate) fn groups(&self, files: Vec<PathBuf>) -> Result<Vec<Group>> {
+        self.grouped(files, true)
+    }
+
+    pub(crate) fn partition(&self, files: Vec<PathBuf>) -> Result<Vec<Group>> {
+        self.grouped(files, false)
+    }
+
+    fn grouped(&self, files: Vec<PathBuf>, exclude: bool) -> Result<Vec<Group>> {
+        let mut groups: Vec<Group> = Vec::new();
+        let mut last: Option<(PathBuf, Arc<Home>, usize)> = None;
+        for file in files {
+            if last.as_ref().is_none_or(|(dir, ..)| !holds(dir, &file)) {
+                let dir = file.parent().unwrap_or(&self.root);
+                let home = self.home(dir)?;
+                let at = groups
+                    .iter()
+                    .position(|group| Arc::ptr_eq(&group.home, &home))
+                    .unwrap_or(groups.len());
+                last = Some((dir.to_path_buf(), home, at));
+            }
+            let Some((_, home, at)) = &last else {
+                continue;
+            };
+            if exclude && home.excludes(&file) {
+                continue;
+            }
+            if *at == groups.len() {
+                groups.push(Group {
+                    home: Arc::clone(home),
+                    files: Vec::new(),
+                });
+            }
+            if let Some(group) = groups.get_mut(*at) {
+                group.files.push(file);
+            }
+        }
+        Ok(groups)
+    }
+}
+
+fn glob_prefix(base: &Path, dir: &Path) -> String {
+    let Ok(rel) = dir.strip_prefix(base) else {
+        return String::new();
+    };
+    rel.components()
+        .map(|part| globset::escape(&part.as_os_str().to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+pub(crate) fn anchored(prefix: &str, pattern: &str) -> String {
+    let pattern = pattern.trim_start_matches("./");
+    if prefix.is_empty() {
+        pattern.to_owned()
+    } else if pattern.contains('/') || pattern.starts_with("**") {
+        format!("{prefix}/{pattern}")
+    } else {
+        format!("{prefix}/**/{pattern}")
+    }
+}
+
+fn anchor(table: &mut toml::Table, prefix: &str) {
+    if prefix.is_empty() {
+        return;
+    }
+    if let Some(toml::Value::Table(files)) = table.get_mut("files") {
+        anchor_list(files, "exclude", prefix);
+    }
+    for key in ["overrides", "custom"] {
+        for entry in entries(table, key) {
+            anchor_list(entry, "files", prefix);
+        }
+    }
+    if let Some(toml::Value::Table(fmt)) = table.get_mut("fmt") {
+        for entry in entries(fmt, "overrides") {
+            anchor_list(entry, "files", prefix);
+            anchor_list(entry, "exclude_files", prefix);
+        }
+    }
+    allow_below(table, prefix);
+    for entry in entries(table, "overrides") {
+        allow_below(entry, prefix);
+    }
+}
+
+fn allow_below(table: &mut toml::Table, prefix: &str) {
+    if let Some(toml::Value::Array(paths)) = table
+        .get_mut("rules")
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|rules| rules.get_mut("debug-leftovers"))
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|options| options.get_mut("allow_paths"))
+    {
+        for path in paths {
+            if let toml::Value::String(text) = path {
+                *text = format!("{prefix}/{text}");
+            }
+        }
+    }
+}
+
+const LINT_PATHS: [(&str, &str); 3] = [
+    ("cpp", "compile_commands"),
+    ("java", "config"),
+    ("terraform", "config"),
+];
+
+fn anchor_lint(table: &mut toml::Table, dir: &Path) {
+    let Some(toml::Value::Table(lint)) = table.get_mut("lint") else {
+        return;
+    };
+    let dir = dunce::simplified(dir);
+    for (language, key) in LINT_PATHS {
+        if let Some(toml::Value::String(path)) = lint
+            .get_mut(language)
+            .and_then(toml::Value::as_table_mut)
+            .and_then(|options| options.get_mut(key))
+        {
+            *path = dir.join(&*path).to_string_lossy().into_owned();
+        }
+    }
+    if let Some(toml::Value::Table(python)) = lint.get_mut("python") {
+        let base = globset::escape(&dir.to_string_lossy());
+        anchor_ruff(python, &base);
+        for key in ["lint", "format"] {
+            if let Some(toml::Value::Table(section)) = python.get_mut(key) {
+                anchor_ruff(section, &base);
+            }
+        }
+    }
+}
+
+const RUFF_GLOB_LISTS: [&str; 4] = ["exclude", "extend-exclude", "include", "extend-include"];
+const RUFF_GLOB_TABLES: [&str; 3] = [
+    "per-file-ignores",
+    "extend-per-file-ignores",
+    "per-file-target-version",
+];
+
+const RUFF_FOLDERS: [&str; 2] = ["src", "namespace-packages"];
+
+fn anchor_ruff(options: &mut toml::Table, base: &str) {
+    for key in RUFF_FOLDERS {
+        if let Some(toml::Value::Array(folders)) = options.get_mut(key) {
+            for folder in folders {
+                if let toml::Value::String(text) = folder
+                    && !Path::new(&*text).is_absolute()
+                {
+                    let below = text.trim_start_matches("./");
+                    *text = if matches!(below, "" | ".") {
+                        base.to_owned()
+                    } else {
+                        format!("{base}/{below}")
+                    };
+                }
+            }
+        }
+    }
+    for key in RUFF_GLOB_LISTS {
+        if let Some(toml::Value::Array(patterns)) = options.get_mut(key) {
+            for pattern in patterns {
+                if let toml::Value::String(text) = pattern {
+                    *text = from_folder(base, text);
+                }
+            }
+        }
+    }
+    for key in RUFF_GLOB_TABLES {
+        if let Some(toml::Value::Table(patterns)) = options.get_mut(key) {
+            *patterns = std::mem::take(patterns)
+                .into_iter()
+                .map(|(pattern, value)| (from_folder(base, &pattern), value))
+                .collect();
+        }
+    }
+}
+
+fn from_folder(base: &str, pattern: &str) -> String {
+    let (not, glob) = pattern
+        .strip_prefix('!')
+        .map_or(("", pattern), |glob| ("!", glob));
+    if !glob.contains('/') || glob.starts_with("**/") || Path::new(glob).is_absolute() {
+        return pattern.to_owned();
+    }
+    format!("{not}{base}/{}", glob.trim_start_matches("./"))
+}
+
+fn entries<'a>(table: &'a mut toml::Table, key: &str) -> impl Iterator<Item = &'a mut toml::Table> {
+    let items = match table.get_mut(key) {
+        Some(toml::Value::Array(items)) => items.as_mut_slice(),
+        _ => &mut [],
+    };
+    items.iter_mut().filter_map(toml::Value::as_table_mut)
+}
+
+fn anchor_list(table: &mut toml::Table, key: &str, prefix: &str) {
+    if let Some(toml::Value::Array(patterns)) = table.get_mut(key) {
+        for pattern in patterns {
+            if let toml::Value::String(text) = pattern {
+                *text = anchored(prefix, text);
+            }
+        }
+    }
 }
 
 pub(crate) fn schema_settings(
@@ -431,7 +886,7 @@ fn one_line(error: &toml::de::Error) -> String {
 
 fn table(text: &str, origin: &Path) -> Result<toml::Table> {
     text.parse::<toml::Table>()
-        .with_context(|| format!("invalid config {}", origin.display()))
+        .with_context(|| format!("invalid config {}", dunce::simplified(origin).display()))
 }
 
 const CONCATENATED: &[&str] = &[
@@ -523,6 +978,27 @@ fn schema_agrees(table: &toml::Value, origin: &Path) -> Result<()> {
 }
 
 pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
+    static COMPILED: std::sync::LazyLock<Mutex<HashMap<Vec<String>, GlobSet>>> =
+        std::sync::LazyLock::new(Mutex::default);
+    let known = COMPILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(patterns)
+        .cloned();
+    if let Some(set) = known {
+        return Ok(set);
+    }
+    let set = compile_globset(patterns)?;
+    drop(
+        COMPILED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(patterns.to_vec(), set.clone()),
+    );
+    Ok(set)
+}
+
+fn compile_globset(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for pattern in patterns {
         for glob in exclude_globs(pattern) {
@@ -538,7 +1014,7 @@ pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
     } else {
         format!("**/{pattern}")
     };
-    if normalized.ends_with("/**") || normalized.contains('*') {
+    if normalized.ends_with("/**") || normalized.replace("[*]", "").contains('*') {
         vec![normalized]
     } else {
         let below = format!("{normalized}/**");
@@ -550,8 +1026,60 @@ pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
 mod tests {
     use std::path::Path;
 
-    use super::{Config, Preset, RuleSetting};
+    use super::{Config, Preset, RuleSetting, Tree};
     use crate::diagnostic::Severity;
+
+    #[test]
+    fn interleaved_files_join_their_own_home_in_first_seen_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("pkg/src")).unwrap();
+        std::fs::write(root.join("rasp.toml"), "[files]\nexclude = [\"gen/**\"]\n").unwrap();
+        std::fs::write(
+            root.join("pkg/rasp.toml"),
+            "[files]\nexclude = [\"src/skip.ts\"]\n",
+        )
+        .unwrap();
+        let files = [
+            "gen/a.ts",
+            "pkg/src/skip.ts",
+            "pkg/src/b.ts",
+            "a.ts",
+            "pkg/c.ts",
+            "pkg/src/d.ts",
+            "b.ts",
+        ]
+        .map(|rel| root.join(rel));
+        let tree = Tree::new(&root, None).unwrap();
+        let groups: Vec<(String, Vec<String>)> = tree
+            .groups(files.to_vec())
+            .unwrap()
+            .into_iter()
+            .map(|group| {
+                let rels = group
+                    .files
+                    .iter()
+                    .map(|file| group.home.rel(file))
+                    .collect();
+                (crate::engine::relative(&root, group.home.key()), rels)
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (
+                    "pkg".to_owned(),
+                    vec![
+                        "pkg/src/b.ts".to_owned(),
+                        "pkg/c.ts".to_owned(),
+                        "pkg/src/d.ts".to_owned()
+                    ]
+                ),
+                (String::new(), vec!["a.ts".to_owned(), "b.ts".to_owned()]),
+            ]
+        );
+    }
 
     #[test]
     fn config_names_ignore_case_only_where_the_file_system_does() {

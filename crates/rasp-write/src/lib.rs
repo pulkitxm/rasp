@@ -1,11 +1,52 @@
+mod leftover;
+mod pause;
+mod room;
+mod swap;
+mod turns;
+mod writers;
+
+#[cfg(unix)]
+#[path = "unix.rs"]
+mod platform;
+
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod platform;
+
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
-use std::path::Path;
-use std::sync::{OnceLock, PoisonError, RwLock, RwLockWriteGuard};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
 
+pub use crate::leftover::left_texts;
+use crate::pause::Point;
+use crate::platform::Seen;
+use crate::room::Rooms;
+use crate::swap::{CHANGED, Swap, Swapped};
+use crate::turns::Turn;
+pub use crate::writers::{Unsaved, Writers};
+
+const PREFIX: &str = ".rasp-";
+const SUFFIX: &str = ".tmp";
+const RANDOM: usize = 6;
+const FORGOTTEN: Duration = Duration::from_mins(10);
+
+const TRIES: usize = 4;
+const CREATED: &str =
+    "the file was created while rasp was running, so it was left alone; run rasp again";
+const DELETED: &str = "the file was deleted while rasp was running";
+
 static WRITING: RwLock<()> = RwLock::new(());
+
+fn writing() -> RwLockReadGuard<'static, ()> {
+    WRITING.read().unwrap_or_else(PoisonError::into_inner)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -45,56 +86,262 @@ pub fn why_unfixable(path: &Path, text: &str) -> Option<&'static str> {
 }
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
-    WRITING.write().unwrap_or_else(PoisonError::into_inner)
+    let blocked = WRITING.write().unwrap_or_else(PoisonError::into_inner);
+    room::abandon();
+    blocked
+}
+
+enum Found {
+    Special(File),
+    Plain(Seen, Option<File>),
+}
+
+fn resolve(path: &Path) -> io::Result<Option<PathBuf>> {
+    match std::fs::canonicalize(path) {
+        Ok(target) => Ok(Some(target)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) if std::fs::symlink_metadata(path)?.is_symlink() => Err(error),
+        Err(_) => Ok(Some(path.to_path_buf())),
+    }
+}
+
+fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
+    if is_fix && !std::fs::symlink_metadata(target)?.is_file() {
+        return Err(io::Error::other(CHANGED));
+    }
+    let file = platform::patient(|| OpenOptions::new().read(is_fix).write(true).open(target))?;
+    let seen = Seen::of(&file)?;
+    Ok(if seen.metadata().is_file() {
+        Found::Plain(seen, platform::hold(file))
+    } else {
+        Found::Special(file)
+    })
 }
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
-    let contents = contents.as_ref();
-    let target = match std::fs::canonicalize(path) {
-        Ok(target) => target,
-        Err(error) if error.kind() == ErrorKind::NotFound => return create(path, contents),
-        Err(error) if std::fs::symlink_metadata(path)?.is_symlink() => return Err(error),
-        Err(_) => path.to_path_buf(),
+    put(&Rooms::default(), path, None, contents.as_ref(), true)
+}
+
+pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let _writing = writing();
+    let created = if resolve(path)?.is_some() {
+        Err(ErrorKind::AlreadyExists.into())
+    } else {
+        create(path, contents.as_ref(), place_new)
     };
-    let file = OpenOptions::new().write(true).open(&target)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file() {
-        return (&file).write_all(contents);
-    }
-    drop(file);
-    swap(&target, &metadata, contents).map_err(|error| {
-        if error.kind() == ErrorKind::PermissionDenied {
-            io::Error::new(
-                error.kind(),
-                format!("it cannot be replaced in one step: {error}"),
-            )
+    created.map_err(|error| {
+        if error.kind() == ErrorKind::AlreadyExists {
+            io::Error::new(ErrorKind::AlreadyExists, CREATED)
         } else {
             error
         }
     })
 }
 
-fn create(path: &Path, contents: &[u8]) -> io::Result<()> {
+pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let read = Some(read.as_ref());
+    put(&Rooms::default(), path, read, contents.as_ref(), true).inspect_err(|_| note_unsaved(path))
+}
+
+static UNSAVED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn note_unsaved(path: &Path) {
+    let mut unsaved = UNSAVED.lock().unwrap_or_else(PoisonError::into_inner);
+    _ = unsaved.insert(path.to_path_buf());
+}
+
+pub fn unsaved() -> BTreeSet<PathBuf> {
+    std::mem::take(&mut *UNSAVED.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
+    let _writing = writing();
+    let turn = Turn::take(whole(path));
+    let is_read =
+        |path: &Path| platform::open_alone(path).map(|file| swap::holds(&file, read.as_ref()));
+    swap::take_out(turn.path(), &is_read, &pause::at)
+}
+
+pub fn remove_link(path: &Path, target: &Path) -> io::Result<()> {
+    let _writing = writing();
+    let turn = Turn::take(whole(path));
+    let is_read = |path: &Path| std::fs::read_link(path).map(|now| now == target);
+    swap::take_out(turn.path(), &is_read, &pause::at)
+}
+
+pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    let _writing = writing();
+    let (from, to) = (whole(from), whole(to));
+    match platform::move_new(&from, &to) {
+        Err(error) if error.kind() == ErrorKind::CrossesDevices => copy_new(&from, &to, &pause::at),
+        moved => moved,
+    }
+}
+
+fn copy_new(from: &Path, to: &Path, pause: &dyn Fn(Point)) -> io::Result<()> {
+    let out = swap::old_name(parent(from))?;
+    platform::move_new(from, &out)?;
+    pause(Point::Checked);
+    let copied = copy_to_new(&out, to).and_then(|()| platform::discard(&out));
+    let Err(error) = copied else {
+        return Ok(());
+    };
+    match platform::move_new(&out, from) {
+        Ok(()) => Err(error),
+        Err(_) => Err(swap::kept(&out, &error.to_string())),
+    }
+}
+
+fn copy_to_new(from: &Path, to: &Path) -> io::Result<()> {
+    let found = std::fs::symlink_metadata(from)?;
+    if found.is_symlink() {
+        return platform::link_to(&std::fs::read_link(from)?, to);
+    }
+    if !found.is_file() {
+        return Err(ErrorKind::CrossesDevices.into());
+    }
+    let mut copy = beside(parent(to), |options| permit(options, 0o600))?;
+    platform::copy_whole(from, copy.path())?;
+    copy.as_file().set_len(0)?;
+    _ = io::copy(&mut File::open(from)?, copy.as_file_mut())?;
+    copy.as_file().set_modified(found.modified()?)?;
+    if platform::copy_attributes(from, &found, copy.as_file(), copy.path()).is_err() {
+        copy.as_file().set_permissions(found.permissions())?;
+    }
+    settle(copy.as_file())?;
+    place_new(copy.into_temp_path(), to)
+}
+
+fn whole(path: &Path) -> PathBuf {
+    match (std::fs::canonicalize(parent(path)), path.file_name()) {
+        (Ok(folder), Some(name)) => folder.join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
+#[must_use]
+pub fn changed() -> io::Error {
+    io::Error::other(CHANGED)
+}
+
+fn put(
+    rooms: &Rooms,
+    path: &Path,
+    read: Option<&[u8]>,
+    contents: &[u8],
+    merges: bool,
+) -> io::Result<()> {
+    let _writing = writing();
+    for tries in 1..=TRIES {
+        let Some(target) = resolve(path)? else {
+            return match read {
+                Some(_) => Err(deleted()),
+                None => create(path, contents, |staged, path| {
+                    staged.persist(path).map_err(|error| error.error)
+                }),
+            };
+        };
+        let turn = Turn::take(target);
+        let (before, held) = match look(turn.path(), read.is_some()) {
+            Ok(Found::Plain(before, held)) => (before, held),
+            Ok(Found::Special(mut file)) => return file.write_all(contents),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                if tries < TRIES {
+                    continue;
+                }
+                return Err(deleted());
+            }
+            Err(error) => return Err(error),
+        };
+        let (now, new) = match read {
+            None => (None, Cow::Borrowed(contents)),
+            Some(read) => match join(&turn, read, contents, merges) {
+                Ok(Some((now, new))) => (Some(now), new),
+                Ok(None) => return Ok(()),
+                Err(error) => return Err(error),
+            },
+        };
+        let swap = Swap {
+            target: turn.path(),
+            before: &before,
+            held: held.as_ref(),
+            read: now.as_deref(),
+            contents: &new,
+            last_try: tries == TRIES,
+            pause: &pause::at,
+            exchange: platform::exchange,
+        };
+        match swap.run(rooms) {
+            Ok(Swapped::Done) => {
+                if let (Some(read), Some(now)) = (read, now) {
+                    turn.saved(read, &now, &new);
+                }
+                return Ok(());
+            }
+            Ok(Swapped::Touched) => {}
+            Ok(Swapped::Displaced(error)) => return Err(error),
+            Err(error) => return already(turn.path(), contents, error),
+        }
+    }
+    Err(io::Error::other(CHANGED))
+}
+
+type Joined<'a> = (Vec<u8>, Cow<'a, [u8]>);
+
+fn join<'a>(
+    turn: &Turn,
+    read: &[u8],
+    contents: &'a [u8],
+    merges: bool,
+) -> io::Result<Option<Joined<'a>>> {
+    let now = match platform::patient(|| std::fs::read(turn.path())) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Err(deleted()),
+        now => now?,
+    };
+    if now == read {
+        return Ok(Some((now, Cow::Borrowed(contents))));
+    }
+    if now == contents {
+        return Ok(None);
+    }
+    match turn.join(read, &now, contents, merges) {
+        Some(joined) => joined.map(|new| Some((now, Cow::Owned(new)))),
+        None => Err(io::Error::other(CHANGED)),
+    }
+}
+
+fn deleted() -> io::Error {
+    io::Error::new(ErrorKind::NotFound, DELETED)
+}
+
+fn already(target: &Path, contents: &[u8], error: io::Error) -> io::Result<()> {
+    match std::fs::read(target) {
+        Ok(now) if now == contents => Ok(()),
+        _ => Err(error),
+    }
+}
+
+fn create(
+    path: &Path,
+    contents: &[u8],
+    place: fn(TempPath, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     let mut path = path.to_path_buf();
     while let Ok(target) = std::fs::read_link(&path) {
         path = parent(&path).join(target);
     }
+    path = whole(&path);
+    clear(parent(&path));
     let mut staged = beside(parent(&path), |options| permit(options, 0o666))?;
     staged.write_all(contents)?;
     settle(staged.as_file())?;
-    staged.persist(&path).map(drop).map_err(|error| error.error)
+    place(staged.into_temp_path(), &path)
 }
 
-fn swap(target: &Path, metadata: &Metadata, contents: &[u8]) -> io::Result<()> {
-    let staged = beside(parent(target), |options| {
-        platform::carry_attributes(options, metadata);
-    })?;
-    platform::copy_attributes(target, metadata, staged.as_file(), staged.path())?;
-    staged.as_file().set_len(0)?;
-    staged.as_file().write_all(contents)?;
-    settle(staged.as_file())?;
-    platform::rename(staged.into_temp_path(), target)
+fn place_new(mut staged: TempPath, path: &Path) -> io::Result<()> {
+    platform::move_new(&staged, path)?;
+    staged.disable_cleanup(true);
+    Ok(())
 }
 
 fn settle(file: &File) -> io::Result<()> {
@@ -117,10 +364,67 @@ fn parent(path: &Path) -> &Path {
         .unwrap_or_else(|| Path::new("."))
 }
 
+pub fn is_staged(name: &OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(PREFIX.as_bytes())
+        && name
+            .to_str()
+            .is_some_and(|name| is_draft(name) || leftover::is_leftover(name))
+}
+
+fn is_draft(name: &str) -> bool {
+    name.strip_prefix(PREFIX)
+        .and_then(|name| name.strip_suffix(SUFFIX))
+        .is_some_and(is_random)
+}
+
+fn is_random(name: &str) -> bool {
+    name.len() == RANDOM && name.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn clear(folder: &Path) {
+    static CLEARED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let mut cleared = CLEARED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !cleared.insert(folder.to_path_buf()) {
+        return;
+    }
+    drop(cleared);
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| is_staged(&entry.file_name()))
+        .for_each(|entry| forget(&entry.path()));
+}
+
+pub fn forget(staged: &Path) {
+    let name = staged.file_name().and_then(|name| name.to_str());
+    if name.is_some_and(leftover::is_leftover) {
+        leftover::forget(staged);
+        return;
+    }
+    let old =
+        std::fs::symlink_metadata(staged).is_ok_and(|found| found.is_file() && is_old(&found));
+    if old {
+        _ = leftover::settle(staged);
+    }
+}
+
+pub fn sweep(folder: &Path) {
+    room::sweep(folder);
+}
+
+fn is_old(metadata: &Metadata) -> bool {
+    let age = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.elapsed().ok());
+    age.is_some_and(|age| age > FORGOTTEN)
+}
+
 fn beside(directory: &Path, prepare: impl Fn(&mut OpenOptions)) -> io::Result<NamedTempFile> {
     tempfile::Builder::new()
-        .prefix(".rasp-")
-        .suffix(".tmp")
+        .prefix(PREFIX)
+        .suffix(SUFFIX)
         .make_in(directory, |path| {
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
@@ -137,138 +441,54 @@ fn permit(options: &mut OpenOptions, mode: u32) {
 #[cfg(not(unix))]
 const fn permit(_: &mut OpenOptions, _: u32) {}
 
-#[cfg(unix)]
-mod platform {
-    use std::os::unix::fs::{MetadataExt as _, fchown};
+#[cfg(test)]
+mod tests {
+    use std::fs;
 
-    use super::{File, Metadata, OpenOptions, Path, TempPath, io, permit};
+    use super::{copy_new, pause};
 
-    pub(super) fn carry_attributes(options: &mut OpenOptions, _: &Metadata) {
-        permit(options, 0o600);
+    #[test]
+    fn a_save_during_a_move_to_another_disk_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("a.txt"), folder.path().join("b.txt"));
+        fs::write(&from, "old").unwrap();
+        copy_new(&from, &to, &|_| fs::write(&from, "typed").unwrap()).unwrap();
+        assert_eq!(fs::read_to_string(&from).unwrap(), "typed");
+        assert_eq!(fs::read_to_string(&to).unwrap(), "old");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
     }
 
-    #[cfg(not(target_vendor = "apple"))]
-    pub(super) fn sync(file: &File) -> io::Result<()> {
-        file.sync_data()
+    #[test]
+    fn a_move_to_another_disk_that_fails_leaves_the_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("a.txt"), folder.path().join("b.txt"));
+        fs::write(&from, "old").unwrap();
+        fs::write(&to, "taken").unwrap();
+        let error = copy_new(&from, &to, &pause::at).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&from).unwrap(), "old");
+        assert_eq!(fs::read_to_string(&to).unwrap(), "taken");
+        let error = copy_new(&from, &to, &|_| fs::write(&from, "typed").unwrap()).unwrap_err();
+        assert!(error.to_string().contains(".old"), "{error}");
+        assert_eq!(fs::read_to_string(&from).unwrap(), "typed");
     }
 
-    #[cfg(target_vendor = "apple")]
-    pub(super) fn sync(file: &File) -> io::Result<()> {
-        use nix::fcntl::{FcntlArg, fcntl};
-        fcntl(file, FcntlArg::F_BARRIERFSYNC)
-            .map(drop)
-            .or_else(|_| file.sync_data())
-    }
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_file_and_a_link_move_to_another_disk() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
 
-    const fn group_has_no_say(mode: u32) -> bool {
-        const SET_GROUP: u32 = 0o2000;
-        (mode >> 3) & 0o7 == mode & 0o7 && mode & SET_GROUP == 0
-    }
-
-    pub(super) fn copy_attributes(
-        target: &Path,
-        metadata: &Metadata,
-        staged: &File,
-        staged_path: &Path,
-    ) -> io::Result<()> {
-        let created = staged.metadata()?;
-        if (created.uid(), created.gid()) != (metadata.uid(), metadata.gid()) {
-            fchown(staged, Some(metadata.uid()), Some(metadata.gid())).or_else(|error| {
-                let own = created.uid() == metadata.uid();
-                if own && group_has_no_say(metadata.mode()) {
-                    Ok(())
-                } else {
-                    Err(error)
-                }
-            })?;
-        }
-        copy_extended(target, staged_path)?;
-        staged.set_permissions(metadata.permissions())
-    }
-
-    #[cfg(target_os = "linux")]
-    fn copy_extended(target: &Path, staged: &Path) -> io::Result<()> {
-        let wanted: Vec<_> = match xattr::list(target) {
-            Ok(names) => names.collect(),
-            Err(error) if error.kind() == io::ErrorKind::Unsupported => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        for name in xattr::list(staged)?.filter(|name| !wanted.contains(name)) {
-            xattr::remove(staged, name)?;
-        }
-        for name in wanted {
-            let value = xattr::get(target, &name)?.unwrap_or_default();
-            if xattr::get(staged, &name)?.as_ref() != Some(&value) {
-                xattr::set(staged, &name, &value)?;
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn copy_extended(target: &Path, staged: &Path) -> io::Result<()> {
-        std::fs::copy(target, staged).map(drop)
-    }
-
-    pub(super) fn rename(staged: TempPath, target: &Path) -> io::Result<()> {
-        staged.persist(target).map_err(|error| error.error)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::group_has_no_say;
-
-        #[test]
-        fn only_a_group_with_the_rights_of_everyone_can_change() {
-            for mode in [0o644, 0o755, 0o600, 0o100_644] {
-                assert!(group_has_no_say(mode), "{mode:o}");
-            }
-            for mode in [0o640, 0o664, 0o604, 0o750, 0o2755] {
-                assert!(!group_has_no_say(mode), "{mode:o}");
-            }
-        }
-    }
-}
-
-#[cfg(windows)]
-mod platform {
-    use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
-
-    use super::{ErrorKind, File, Metadata, OpenOptions, Path, TempPath, io};
-
-    const HIDDEN: u32 = 0x2;
-    const SYSTEM: u32 = 0x4;
-    const ARCHIVE: u32 = 0x20;
-    const NOT_CONTENT_INDEXED: u32 = 0x2000;
-
-    pub(super) fn carry_attributes(options: &mut OpenOptions, metadata: &Metadata) {
-        options.attributes(
-            metadata.file_attributes() & (HIDDEN | SYSTEM | ARCHIVE | NOT_CONTENT_INDEXED),
-        );
-    }
-
-    pub(super) fn sync(file: &File) -> io::Result<()> {
-        file.sync_data()
-    }
-
-    pub(super) fn copy_attributes(_: &Path, _: &Metadata, _: &File, _: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    pub(super) fn rename(staged: TempPath, target: &Path) -> io::Result<()> {
-        let (Some(from), Some(to)) = (staged.to_str(), target.to_str()) else {
-            return Err(ErrorKind::InvalidInput.into());
-        };
-        let replaced = winsafe::ReplaceFile(to, from, None, winsafe::co::REPLACEFILE::default());
-        if replaced.is_ok() {
-            return Ok(());
-        }
-        if target.try_exists().unwrap_or(false) {
-            return Err(io::Error::other("the file could not be replaced"));
-        }
-        staged.persist(target).map_err(|mut failed| {
-            failed.path.disable_cleanup(true);
-            failed.error
-        })
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("a.txt"), folder.path().join("b.txt"));
+        fs::write(&from, "old").unwrap();
+        fs::set_permissions(&from, fs::Permissions::from_mode(0o555)).unwrap();
+        copy_new(&from, &to, &pause::at).unwrap();
+        let mode = fs::metadata(&to).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o555);
+        symlink("nowhere", &from).unwrap();
+        let link = folder.path().join("link");
+        copy_new(&from, &link, &pause::at).unwrap();
+        assert_eq!(fs::read_link(&link).unwrap().to_str(), Some("nowhere"));
+        assert!(!from.is_symlink());
     }
 }

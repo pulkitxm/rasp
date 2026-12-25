@@ -96,7 +96,8 @@ impl DirectivesStore {
                     .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });
                 let fix_result = Fixer::new(&source_text, messages, source_type).fix();
                 if fix_result.fixed
-                    && let Err(error) = OsFileSystem.write_file(path, &fix_result.fixed_code)
+                    && let Err(error) =
+                        OsFileSystem.write_file(path, &source_text, &fix_result.fixed_code)
                 {
                     tx_error
                         .send(vec![

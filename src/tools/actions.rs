@@ -89,6 +89,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             path: rel.clone(),
             reason: "a script of about 64 KiB or more is too long for ShellCheck, so the file was linted without it"
                 .to_owned(),
+            stopped: false,
         });
     }
     for (rel, run) in rels.iter().zip(runs) {
@@ -101,6 +102,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                     is_excused: false,
                     path: rel.clone(),
                     reason: stopped.to_string(),
+                    stopped: true,
                 });
             }
         }

@@ -1,5 +1,3 @@
-use std::sync::atomic::{AtomicU8, Ordering};
-
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -23,29 +21,31 @@ pub(crate) struct FixConfig {
     pub(crate) include: Vec<Category>,
 }
 
-static INCLUDED: AtomicU8 = AtomicU8::new(0);
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Included(u8);
 
 const fn bit(category: Category) -> u8 {
     1 << category as u8
 }
 
-pub(super) fn configure(config: &FixConfig) {
-    let included = config
-        .include
-        .iter()
-        .fold(0, |bits, category| bits | bit(*category));
-    INCLUDED.store(included, Ordering::Relaxed);
+impl From<&FixConfig> for Included {
+    fn from(config: &FixConfig) -> Self {
+        let categories = config.include.iter();
+        Self(categories.fold(0, |bits, category| bits | bit(*category)))
+    }
 }
 
-pub(super) fn is_refused(keep: Keep) -> bool {
-    let category = match keep {
-        Keep::Migration => Category::Migrations,
-        Keep::Recorded => Category::Snapshots,
-        Keep::TestData => Category::Fixtures,
-        Keep::Generated => Category::Generated,
-        Keep::Licence => Category::Licences,
-        Keep::Minified | Keep::Mapped => Category::Minified,
-        _ => return true,
-    };
-    INCLUDED.load(Ordering::Relaxed) & bit(category) == 0
+impl Included {
+    pub(super) const fn refuses(self, keep: Keep) -> bool {
+        let category = match keep {
+            Keep::Migration => Category::Migrations,
+            Keep::Recorded => Category::Snapshots,
+            Keep::TestData => Category::Fixtures,
+            Keep::Generated => Category::Generated,
+            Keep::Licence => Category::Licences,
+            Keep::Minified | Keep::Mapped => Category::Minified,
+            _ => return true,
+        };
+        self.0 & bit(category) == 0
+    }
 }

@@ -15,7 +15,7 @@ use super::config::Step;
 use super::graph::Node;
 use crate::canonical::Canonical;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::ToolFailure;
+use crate::engine::{Problem, ToolFailure};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Finished {
@@ -205,6 +205,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
             Ok(StepResult {
                 diagnostics,
+                failed: unformatted(&captured),
                 ..StepResult::plain(captured.code, captured.output)
             })
         }
@@ -328,6 +329,22 @@ fn report(value: &Value, rebase: &mut Rebase, dir: &Path) -> Option<Vec<Diagnost
             })
             .collect(),
     )
+}
+
+fn unformatted(captured: &Captured) -> Vec<ToolFailure> {
+    if captured.code != Some(2) {
+        return Vec::new();
+    }
+    captured
+        .output
+        .lines()
+        .filter_map(|line| line.strip_prefix("failed "))
+        .map(|failure| ToolFailure {
+            tool: "rasp fmt".to_owned(),
+            problem: Problem::Unformatted,
+            message: failure.to_owned(),
+        })
+        .collect()
 }
 
 fn parse_fmt(output: &str, root: &Path, dir: &Path) -> Vec<Diagnostic> {

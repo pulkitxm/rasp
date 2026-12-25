@@ -87,12 +87,12 @@ pub(crate) fn apply(
     if additions.is_empty() {
         return Ok(());
     }
-    let read = if path.exists() {
-        std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?
-    } else {
-        Vec::new()
-    };
-    let existing = formats::decode(&read);
+    let read = path
+        .exists()
+        .then(|| std::fs::read(path))
+        .transpose()
+        .with_context(|| format!("cannot read {}", path.display()))?;
+    let existing = read.as_deref().map_or_default(formats::decode);
     let updated = match kind {
         Kind::Json | Kind::Arb => json(&existing, kind, locale, separator, additions)?,
         Kind::Yaml => yaml(&existing, locale, separator, additions)?,
@@ -109,13 +109,18 @@ pub(crate) fn apply(
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }
-    let updated = formats::encode_like(&read, &updated).with_context(|| {
-        format!(
-            "{} is not valid UTF-8 or UTF-16 text, so it was left alone",
-            path.display()
-        )
-    })?;
-    crate::write::replace(path, updated).with_context(|| format!("cannot write {}", path.display()))
+    let updated = formats::encode_like(read.as_deref().unwrap_or_default(), &updated)
+        .with_context(|| {
+            format!(
+                "{} is not valid UTF-8 or UTF-16 text, so it was left alone",
+                path.display()
+            )
+        })?;
+    match read {
+        Some(read) => crate::write::update(path, read, updated),
+        None => crate::write::create_new(path, updated),
+    }
+    .with_context(|| format!("cannot write {}", path.display()))
 }
 
 fn json(

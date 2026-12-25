@@ -960,7 +960,8 @@ pub(crate) fn rewrite(plan: &Plan) -> Result<usize> {
         for finding in edits {
             source.replace_range(finding.start..finding.end, &finding.replacement);
         }
-        crate::engine::overwrite(path, read, source, crate::keep::Change::Layout)?;
+        crate::engine::overwrite(path, read, source, crate::keep::Change::Layout)
+            .with_context(|| format!("cannot write {}", path.display()))?;
         written += 1;
     }
     Ok(written)

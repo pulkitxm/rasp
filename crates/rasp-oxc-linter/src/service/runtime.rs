@@ -429,7 +429,7 @@ pub trait RuntimeFileSystem {
     ///
     /// # Errors
     /// When the program does not have write permission for the file system
-    fn write_file(&self, path: &Path, content: &str) -> Result<(), std::io::Error>;
+    fn write_file(&self, path: &Path, read: &str, content: &str) -> Result<(), std::io::Error>;
 }
 
 pub struct OsFileSystem;
@@ -466,8 +466,8 @@ impl RuntimeFileSystem for OsFileSystem {
         Source::read_from_file_with_source_type(path, source_type, allocator)
     }
 
-    fn write_file(&self, path: &Path, content: &str) -> Result<(), std::io::Error> {
-        rasp_write::replace(path, content)
+    fn write_file(&self, path: &Path, read: &str, content: &str) -> Result<(), std::io::Error> {
+        rasp_write::update(path, read, content)
     }
 }
 
@@ -1069,7 +1069,8 @@ impl Runtime {
                         // If the new source text is owned, that means it was modified,
                         // so we write the new source text to the file.
                         if let Cow::Owned(new_source_text) = &new_source_text
-                            && let Err(error) = file_system.write_file(path, new_source_text)
+                            && let Err(error) =
+                                file_system.write_file(path, dep.source_text, new_source_text)
                         {
                             tx_error
                                 .send(vec![

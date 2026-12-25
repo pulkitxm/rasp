@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use regex::Regex;
 
 use super::report::Finding;
@@ -400,7 +400,8 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
                 removed += 1;
             }
         }
-        crate::engine::rewrite(&path, &bytes, &doc.to_string())?;
+        crate::engine::rewrite(&path, &bytes, &doc.to_string())
+            .with_context(|| format!("cannot write {}", path.display()))?;
     }
     Ok(removed)
 }

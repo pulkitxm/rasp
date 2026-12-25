@@ -29,10 +29,13 @@ pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
+pub mod notebook;
 pub use diagnostics::{has_unread, unread};
 mod printer;
 pub mod resolve;
 mod stdin;
+mod unchanged;
+mod unsaved;
 mod version;
 
 #[derive(Copy, Clone)]
@@ -465,6 +468,7 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
         )?;
     }
 
+    let unsaved = fix_only && unsaved::name(&diagnostics);
     let is_unreported = fix_only || cli.diff;
     if is_unreported || cli.exit_zero {
         for diagnostic in &diagnostics.inner {
@@ -493,6 +497,9 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
     }
 
     if !cli.exit_zero {
+        if unsaved {
+            return Ok(ExitStatus::Failure);
+        }
         let max_severity = diagnostics
             .inner
             .iter()

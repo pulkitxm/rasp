@@ -22,15 +22,16 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, Mutex, PoisonError, RwLock, RwLockReadGuard};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 use anyhow::{Result, bail};
 use regex::Regex;
 
+use crate::config::Tree;
 use crate::diagnostic::{Finding, Fix};
 use crate::engine::{absolute, relative};
 use crate::lang::Lang;
-pub(crate) use include::FixConfig;
+pub(crate) use include::{FixConfig, Included};
 pub(crate) use listed::{Walked, beside, is_notable, walked};
 pub(crate) use literals::Literals;
 pub(crate) use rasp_write::Change;
@@ -129,8 +130,8 @@ impl Keep {
         matches!(self, Self::Generated | Self::Licence | Self::TestData)
     }
 
-    pub(crate) fn skips_layout(rel: &str, text: &str) -> Option<Self> {
-        built::by_content(Lang::detect(rel), text).filter(|keep| include::is_refused(*keep))
+    pub(crate) fn skips_layout(rel: &str, text: &str, included: Included) -> Option<Self> {
+        built::by_content(Lang::detect(rel), text).filter(|keep| included.refuses(*keep))
     }
 
     pub(crate) const fn note(self) -> &'static str {
@@ -147,13 +148,43 @@ pub(crate) const VALUE: &str = "not fixed: part of a value";
 pub(crate) const UNKNOWN: &str = "not fixed: rasp does not know this format";
 pub(crate) const OPAQUE: &str = "not fixed: encoded text";
 
-type Finds = fn(&str, &str) -> Option<Keep>;
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Scope {
+    above: String,
+    included: Included,
+}
 
-pub(crate) fn by_itself(rel: &str, text: &str) -> Option<Keep> {
+impl Scope {
+    pub(crate) fn new(base: &Path, config: &FixConfig) -> Self {
+        let base = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
+        Self {
+            above: above(&base),
+            included: Included::from(config),
+        }
+    }
+
+    fn of(path: &Path) -> Self {
+        let project = current();
+        let home = || project.tree.as_ref()?.home(path.parent()?).ok();
+        Self {
+            above: project.above.clone(),
+            included: home().map_or_default(|home| Included::from(&home.config.fix)),
+        }
+    }
+}
+
+fn above(root: &Path) -> String {
+    let top = root.ancestors().find(|dir| dir.join(".git").exists());
+    top.map_or_default(|top| relative(top, root))
+}
+
+type Finds = fn(&Scope, &str, &str) -> Option<Keep>;
+
+fn by_itself(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     let mut weak = None;
-    let finds: [Finds; 3] = [named, marked, |rel, _| placed(rel)];
+    let finds: [Finds; 3] = [named, marked, |scope, rel, _| placed(scope, rel)];
     for find in finds {
-        match find(rel, text) {
+        match find(scope, rel, text) {
             Some(keep) if !keep.allows_layout() => return Some(keep),
             found => weak = weak.or(found),
         }
@@ -161,18 +192,18 @@ pub(crate) fn by_itself(rel: &str, text: &str) -> Option<Keep> {
     weak
 }
 
-pub(crate) fn whole(path: &Path, rel: &str, text: &str) -> Option<Keep> {
-    match by_itself(rel, text) {
+fn whole(scope: &Scope, path: &Path, rel: &str, text: &str) -> Option<Keep> {
+    match by_itself(scope, rel, text) {
         Some(keep) if !keep.allows_layout() => Some(keep),
         other => beside(path).or(other),
     }
 }
 
-pub(crate) fn guard(rel: &str, text: &str, found: &mut [&mut Finding]) {
+pub(crate) fn guard(scope: &Scope, rel: &str, text: &str, found: &mut [&mut Finding]) {
     if found.iter().all(|finding| finding.fix.is_none()) {
         return;
     }
-    let whole = by_itself(rel, text).map(Keep::note);
+    let whole = by_itself(scope, rel, text).map(Keep::note);
     let spans = LazyCell::new(|| Spans::find(text));
     for finding in found {
         let Some(fix) = &finding.fix else { continue };
@@ -201,12 +232,14 @@ fn only_ends_lines(text: &str, fix: &Fix, spans: &Spans) -> bool {
 #[derive(Debug, Default)]
 struct Project {
     root: Option<PathBuf>,
+    tree: Option<Arc<Tree>>,
     above: String,
     is_declared: bool,
 }
 
 static PROJECT: RwLock<Project> = RwLock::new(Project {
     root: None,
+    tree: None,
     above: String::new(),
     is_declared: false,
 });
@@ -219,19 +252,22 @@ fn current() -> RwLockReadGuard<'static, Project> {
     PROJECT.read().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn start(root: &Path, config: &FixConfig, is_declared: bool) {
-    include::configure(config);
+pub(crate) fn start(root: &Path, explicit: Option<&Path>, is_declared: bool) {
+    let tree = Tree::new(root, explicit).ok().map(Arc::new);
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let is_known = current().root.as_ref() == Some(&root);
     if !is_known {
-        let top = root.ancestors().find(|dir| dir.join(".git").exists());
-        let above = top.map_or_default(|top| relative(top, &root));
         *PROJECT.write().unwrap_or_else(PoisonError::into_inner) = Project {
             is_declared: is_declared && std::env::home_dir().as_ref() != Some(&root),
+            above: above(&root),
             root: Some(root),
-            above,
+            tree: None,
         };
     }
+    PROJECT
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .tree = tree;
     rasp_write::keep_with(|attempt| {
         let rasp_write::Attempt {
             path,
@@ -280,7 +316,7 @@ fn settled(path: &Path) -> Option<Cow<'_, Path>> {
 
 pub(crate) fn of(path: &Path, text: &str, change: Change) -> Option<Keep> {
     let path = settled(path)?;
-    let look = |path: &Path| whole(path, &shown(path), text);
+    let look = |path: &Path| whole(&Scope::of(path), path, &shown(path), text);
     let through_link = || {
         let target = listed::real(&path)?;
         let target = dunce::simplified(&target);
@@ -456,7 +492,7 @@ fn is_source(rel: &str) -> bool {
     lang.is_code() && lang != Lang::Html
 }
 
-fn named(rel: &str, text: &str) -> Option<Keep> {
+fn named(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
     let inner = name
@@ -518,7 +554,7 @@ fn named(rel: &str, text: &str) -> Option<Keep> {
     if matches!(ext, "eml" | "mbox" | "mbx") {
         return Some(Keep::Mail);
     }
-    if include::is_refused(Keep::Recorded)
+    if scope.included.refuses(Keep::Recorded)
         && (RECORDED_EXTENSIONS.contains(&ext) || is_result(rel, inner) && !is_source(rel))
     {
         return Some(Keep::Recorded);
@@ -527,7 +563,7 @@ fn named(rel: &str, text: &str) -> Option<Keep> {
         .rsplit('/')
         .next()
         .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
-    (is_licence(&name, ext, loud, text) && include::is_refused(Keep::Licence))
+    (is_licence(&name, ext, loud, text) && scope.included.refuses(Keep::Licence))
         .then_some(Keep::Licence)
 }
 
@@ -623,8 +659,8 @@ fn inside_project(rel: &str) -> &str {
         )
 }
 
-fn placed(rel: &str) -> Option<Keep> {
-    let above = current().above.clone();
+fn placed(scope: &Scope, rel: &str) -> Option<Keep> {
+    let above = &scope.above;
     let rel = match inside_project(rel) {
         inside if above.is_empty() || Path::new(rel).is_absolute() => Cow::Borrowed(inside),
         inside => Cow::Owned(format!("{above}/{inside}")),
@@ -647,7 +683,7 @@ fn placed(rel: &str) -> Option<Keep> {
             && (within(RECORDED_FOLDERS) || tested() && within(GOLDEN_FOLDERS))
     };
     let is_text = || matches!(Lang::detect(name), Lang::Text | Lang::Markdown | Lang::Html);
-    let is = |keep: Keep, holds: bool| (holds && include::is_refused(keep)).then_some(keep);
+    let is = |keep: Keep, holds: bool| (holds && scope.included.refuses(keep)).then_some(keep);
     is(Keep::Migration, is_migration(&folders, name))
         .or_else(|| is(Keep::Recorded, is_recorded()))
         .or_else(|| {
@@ -768,7 +804,7 @@ fn ends_with_a_signature(text: &str) -> bool {
     lines.all(|line| line.trim().is_empty() || line.starts_with(mark))
 }
 
-fn marked(rel: &str, text: &str) -> Option<Keep> {
+fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     let start = text.trim_start_matches(['\u{feff}', '\n', '\r', ' ']);
     let first = start
         .lines()
@@ -814,7 +850,7 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
         || matches!(lang, Lang::Yaml | Lang::Json | Lang::Html)
             && holds!(text, "databaseChangeLog")
             && matches(&CHANGE_LOG, text);
-    if is_change_log && include::is_refused(Keep::Migration) {
+    if is_change_log && scope.included.refuses(Keep::Migration) {
         return Some(Keep::Migration);
     }
     if lang == Lang::Text && !prose {
@@ -827,11 +863,11 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
             return Some(Keep::Mail);
         }
     }
-    let built = built::by_content(lang, text).filter(|keep| include::is_refused(*keep));
+    let built = built::by_content(lang, text).filter(|keep| scope.included.refuses(*keep));
     if built.is_some() {
         return built;
     }
-    (include::is_refused(Keep::Generated) && generated::says_so(rel, text, lang))
+    (scope.included.refuses(Keep::Generated) && generated::says_so(rel, text, lang))
         .then_some(Keep::Generated)
 }
 

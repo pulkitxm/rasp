@@ -1,6 +1,10 @@
 use std::path::Path;
 
-use super::{Keep, Literals, Spans, by_itself, damaged, whole};
+use super::{Keep, Literals, Scope, Spans, damaged};
+
+fn by_itself(rel: &str, text: &str) -> Option<Keep> {
+    super::by_itself(&Scope::default(), rel, text)
+}
 
 const HEX: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 const BASE64: &str = "wJ4lrXUtnF3EMIqK7MDENGqbPx2RfiCYzEX4aMPLEK9EY";
@@ -434,7 +438,7 @@ fn a_file_named_beside_it_is_kept() {
         &format!("{HEX}  ./sub/a.txt\r\n{HEX} *sub\\a (1) b.txt\nSHA256 (d e.txt) = {HEX}\n"),
     ));
     drop(write("b.txt.asc", "x"));
-    let kept = |path: &Path| whole(path, "a.txt", "a");
+    let kept = |path: &Path| super::whole(&Scope::default(), path, "a.txt", "a");
     assert_eq!(kept(&listed), Some(Keep::Listed));
     assert_eq!(kept(&spaced), Some(Keep::Listed));
     assert_eq!(kept(&tagged), Some(Keep::Listed));

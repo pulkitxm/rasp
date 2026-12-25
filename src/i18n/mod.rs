@@ -689,7 +689,15 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
         if !args.dry_run {
             split::write_plan(&plan, &indent)?;
             if args.remove {
-                std::fs::remove_file(target)?;
+                let text = crate::engine::read_text(target)?;
+                if serde_json::from_str::<serde_json::Value>(&text).ok() != Some(value) {
+                    anyhow::bail!(
+                        "{} changed while rasp was running, so it was not removed; run rasp again",
+                        target.display()
+                    );
+                }
+                crate::write::remove(target, &text)
+                    .with_context(|| format!("cannot remove {}", target.display()))?;
             }
         }
     }
@@ -707,8 +715,6 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
         .join(&args.dir)
         .canonicalize()
         .with_context(|| format!("no such directory {}", args.dir.display()))?;
-    let (merged, indent) = split::merge(&dir, &separator, !args.keep_prefix)?;
-    let text = write::json_string(&merged, &indent)?;
     let out_path = args.out.clone().map_or_else(
         || {
             let mut file = dir.as_os_str().to_owned();
@@ -717,13 +723,27 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
         },
         |p| std::env::current_dir().map_or_else(|_| p.clone(), |c| c.join(&p)),
     );
+    let is_stream = std::fs::metadata(&out_path).is_ok_and(|found| !found.is_file());
+    let before = if is_stream || args.dry_run {
+        None
+    } else {
+        crate::write::text_before(&out_path)
+            .with_context(|| format!("cannot read {}", out_path.display()))?
+    };
+    let (merged, indent) = split::merge(&dir, &separator, !args.keep_prefix)?;
+    let text = write::json_string(&merged, &indent)?;
     let mut out = std::io::stdout().lock();
     if args.dry_run {
         out.write_all(text.as_bytes())?;
         crate::footer::say_beside_data("Merged the catalog");
     } else {
         crate::footer::say("Merged the catalog");
-        crate::write::replace(&out_path, text)?;
+        if is_stream {
+            crate::write::replace(&out_path, text)
+        } else {
+            crate::write::amend(&out_path, before.as_deref(), &text)
+        }
+        .with_context(|| format!("cannot write {}", out_path.display()))?;
         writeln!(
             out,
             "{} merged into {}",

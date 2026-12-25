@@ -5,6 +5,7 @@
 //! the JS-specific operations are exposed via the [`JsFormatter`] type alias and an
 //! extension trait that is blanket-implemented for the alias.
 
+use oxc_ast::Comment;
 use oxc_formatter_core::{Format, Formatter, GroupId, SourceText};
 use oxc_span::{GetSpan, Span};
 
@@ -28,6 +29,7 @@ pub trait JsFormatterExt<'buf, 'ast> {
     fn source_text(&self) -> SourceText<'ast>;
     fn comments(&self) -> &Comments<'_>;
     fn lines_before(&self, span: Span) -> usize;
+    fn lines_before_comment(&self, comment: &Comment) -> usize;
     fn group_id(&self, debug_name: &'static str) -> GroupId;
     fn join_nodes_with_soft_line<'fmt>(&'fmt mut self) -> JoinNodesBuilder<'fmt, 'buf, 'ast, Line>;
     fn join_nodes_with_hardline<'fmt>(&'fmt mut self) -> JoinNodesBuilder<'fmt, 'buf, 'ast, Line>;
@@ -56,6 +58,12 @@ impl<'buf, 'ast> JsFormatterExt<'buf, 'ast> for Formatter<'buf, 'ast, JsFormatCo
     #[inline]
     fn lines_before(&self, span: Span) -> usize {
         self.source_text().get_lines_before(span, self.comments().first_unprinted_span())
+    }
+
+    /// See [`SourceTextExt::lines_before_comment`].
+    #[inline]
+    fn lines_before_comment(&self, comment: &Comment) -> usize {
+        self.source_text().lines_before_comment(comment.span.start)
     }
 
     /// Creates a new group id that is unique to this document.

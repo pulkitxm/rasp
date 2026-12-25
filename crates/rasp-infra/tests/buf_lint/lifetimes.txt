@@ -1,0 +1,113 @@
+-- a.proto --
+edition = "2023";
+
+package a;
+
+import "e.proto";
+import "google/protobuf/descriptor.proto";
+
+enum Own {
+  OWN_ZERO = 0 [feature_support = {edition_introduced: EDITION_2024 edition_deprecated: EDITION_2023 deprecation_warning: "a"}];
+  OWN_ONE = 1 [feature_support = {edition_deprecated: EDITION_2023}];
+  OWN_TWO = 2 [feature_support = {deprecation_warning: "a"}];
+  OWN_THREE = 3 [feature_support = {removal_error: "a"}];
+  OWN_FOUR = 4 [feature_support = {edition_introduced: EDITION_2024 edition_removed: EDITION_2023 removal_error: "a"}];
+  OWN_FIVE = 5 [feature_support = {edition_introduced: EDITION_2023 edition_removed: EDITION_2023}];
+  OWN_SIX = 6 [feature_support = {}];
+  OWN_SEVEN = 7;
+}
+
+extend google.protobuf.FieldOptions {
+  e.Far far = 50001 [
+    feature_support = {
+      edition_introduced: EDITION_2023
+      edition_deprecated: EDITION_2024
+      deprecation_warning: "w"
+      edition_removed: EDITION_2024
+    }
+  ];
+  Own own = 50002 [feature_support.edition_introduced = EDITION_PROTO3, feature_support.edition_removed = EDITION_2024];
+  string text = 50003 [feature_support.edition_deprecated = EDITION_2023];
+  Set set = 50004;
+}
+
+message Set {
+  option message_set_wire_format = true;
+  extensions 4 to max;
+}
+
+message Element {
+  extend Set {
+    Element element = 1000;
+  }
+  string s = 1;
+}
+
+message Uses {
+  string a = 1 [(set).(a.Element.element).s = "x"];
+  string b = 2 [(set) = {[a.Element.element] {s: "x"}}];
+}
+-- buf.yaml --
+version: v2
+lint:
+  use: [MINIMAL]
+-- e.proto --
+edition = "2023";
+
+package e;
+
+enum Far {
+  FAR_ZERO = 0 [feature_support.edition_introduced = EDITION_PROTO2];
+  FAR_LATE = 1 [feature_support = {edition_removed: EDITION_99999_TEST_ONLY removal_error: "x"}];
+  FAR_DEAD = 2 [feature_support = {
+    edition_deprecated: EDITION_99999_TEST_ONLY
+    deprecation_warning: "w"
+  }];
+}
+-- got --
+a.proto:10:35:COMPILE: `edition_deprecated` requires `deprecation_warning` to be set
+a.proto:11:35:COMPILE: `deprecation_warning` requires `edition_deprecated` to be set
+a.proto:12:37:COMPILE: `removal_error` requires `edition_removed` to be set
+a.proto:13:86:COMPILE: `edition_removed` must not be before `edition_introduced`
+a.proto:15:3:COMPILE: `edition_removed` requires `removal_error` to be set
+a.proto:20:3:COMPILE: cannot find `Far` in this scope
+a.proto:23:27:COMPILE: `edition_deprecated` must be before `edition_removed`
+a.proto:25:7:COMPILE: `edition_removed` requires `removal_error` to be set
+a.proto:28:73:COMPILE: `edition_removed` requires `removal_error` to be set
+a.proto:29:24:COMPILE: `edition_deprecated` requires `deprecation_warning` to be set
+a.proto:46:22:COMPILE: field `a.Element.element` may not be used in an option: it uses 'message set wire format' legacy proto1 feature which is not supported
+a.proto:47:26:COMPILE: field `a.Element.element` may not be used in an option: it uses 'message set wire format' legacy proto1 feature which is not supported
+a.proto:9:89:COMPILE: `edition_deprecated` must not be before `edition_introduced`
+e.proto:3:1:PACKAGE_DIRECTORY_MATCH: Files with package "e" must be within a directory "e" relative to root but were in directory ".".
+-- want --
+a.proto:10:35:COMPILE: `edition_deprecated` requires `deprecation_warning` to be set
+a.proto:11:35:COMPILE: `deprecation_warning` requires `edition_deprecated` to be set
+a.proto:12:37:COMPILE: `removal_error` requires `edition_removed` to be set
+a.proto:13:86:COMPILE: `edition_removed` must not be before `edition_introduced`
+a.proto:15:3:COMPILE: `edition_removed` requires `removal_error` to be set
+a.proto:20:3:COMPILE: cannot find `Far` in this scope
+a.proto:28:73:COMPILE: `edition_removed` requires `removal_error` to be set
+a.proto:29:24:COMPILE: `edition_deprecated` requires `deprecation_warning` to be set
+a.proto:46:22:COMPILE: field `a.Element.element` may not be used in an option: it uses 'message set wire format' legacy proto1 feature which is not supported
+a.proto:47:26:COMPILE: field `a.Element.element` may not be used in an option: it uses 'message set wire format' legacy proto1 feature which is not supported
+a.proto:9:89:COMPILE: `edition_deprecated` must not be before `edition_introduced`
+-- want --
+a.proto:9:89-9:101: COMPILE: `edition_deprecated` must not be before `edition_introduced`
+a.proto:10:35-10:53: COMPILE: `edition_deprecated` requires `deprecation_warning` to be set
+a.proto:11:35-11:54: COMPILE: `deprecation_warning` requires `edition_deprecated` to be set
+a.proto:12:37-12:50: COMPILE: `removal_error` requires `edition_removed` to be set
+a.proto:13:86-13:98: COMPILE: `edition_removed` must not be before `edition_introduced`
+a.proto:15:3-15:10: COMPILE: `edition_removed` requires `removal_error` to be set
+a.proto:23:27-23:39: COMPILE: `edition_deprecated` must be before `edition_removed`
+a.proto:25:7-25:22: COMPILE: `edition_removed` requires `removal_error` to be set
+a.proto:28:73-28:104: COMPILE: `edition_removed` requires `removal_error` to be set
+a.proto:29:24-29:58: COMPILE: `edition_deprecated` requires `deprecation_warning` to be set
+a.proto:46:22-46:42: COMPILE: field `a.Element.element` may not be used in an option: it uses 'message set wire format' legacy proto1 feature which is not supported
+a.proto:47:26-47:45: COMPILE: field `a.Element.element` may not be used in an option: it uses 'message set wire format' legacy proto1 feature which is not supported
+e.proto:6:3-6:11: COMPILE: `edition_deprecated` must be before `edition_removed`
+e.proto:6:3-6:11: COMPILE: `edition_removed` requires `removal_error` to be set
+e.proto:6:54-6:68: COMPILE: `FAR_ZERO` is introduced before `far`
+e.proto:7:53-7:76: COMPILE: `FAR_LATE` is removed after `far`
+e.proto:8:3-8:11: COMPILE: `edition_deprecated` must be before `edition_removed`
+e.proto:8:3-8:11: COMPILE: `edition_removed` requires `removal_error` to be set
+e.proto:9:25-9:48: COMPILE: `FAR_DEAD` is deprecated after `far`

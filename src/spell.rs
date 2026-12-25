@@ -32,8 +32,10 @@ mod checker {
     use rayon::prelude::*;
 
     use crate::cache::Computed;
+    use crate::config::Group;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
-    use crate::engine::{self, IgnoreRules, Outcome, Plan, Request};
+    use crate::engine::{self, IgnoreRules, Outcome, Request};
+    use crate::keep::Scope;
 
     use super::RULE;
     use super::dictionary::Spelling;
@@ -58,12 +60,15 @@ mod checker {
 
     impl Locales {
         fn new(config: &typos_cli::config::Config) -> Self {
+            let default = config.default.dict.locale();
             Self {
-                default: config.default.dict.locale(),
+                default,
                 by_type: config
                     .type_
                     .patterns()
-                    .map(|(name, options)| (name.to_string(), options.engine.dict.locale()))
+                    .filter_map(|(name, options)| {
+                        Some((name.to_string(), options.engine.dict.locale?))
+                    })
                     .collect(),
             }
         }
@@ -195,29 +200,28 @@ mod checker {
             (policy, locale)
         }
 
-        fn files(&self, request: &Request<'_>) -> Result<Vec<PathBuf>> {
+        fn groups(&self, request: &Request<'_>) -> Result<Vec<Group>> {
             let Some(within) = request.within() else {
-                return engine::kept_files(request.root, Vec::new(), request.config);
+                return Ok(Vec::new());
             };
+            let vendored = request.tree.home(request.root)?.config.files.vendored;
+            let layout = engine::Layout::of(request.root);
             let entries = self
                 .starts
                 .iter()
                 .flat_map(|start| {
                     let from = start.file.as_ref().unwrap_or(&start.dir);
-                    engine::walk_by(
+                    engine::walk_noting(
                         std::slice::from_ref(from),
                         &within,
                         start.ignores,
                         true,
-                        request.config.files.vendored,
+                        vendored,
+                        Some(&layout),
                     )
                 })
                 .collect();
-            let mut files = engine::kept_files(request.root, entries, request.config)?;
-            if let Some(only) = &request.only {
-                files.retain(|path| only.contains(path));
-            }
-            Ok(files)
+            engine::grouped(request, entries, &layout)
         }
 
         fn policy(&self, path: &Path) -> Option<Resolved<'_>> {
@@ -341,11 +345,12 @@ mod checker {
         })
     }
 
-    fn find(rel: &str, text: &str, resolved: &Resolved<'_>) -> Vec<Finding> {
-        find_in(rel, text, text.as_bytes(), resolved)
+    fn find(keeps: &Scope, rel: &str, text: &str, resolved: &Resolved<'_>) -> Vec<Finding> {
+        find_in(keeps, rel, text, text.as_bytes(), resolved)
     }
 
-    fn find_in(rel: &str, text: &str, raw: &[u8], resolved: &Resolved<'_>) -> Vec<Finding> {
+    fn find_in(
+        keeps: &Scope, rel: &str, text: &str, raw: &[u8], resolved: &Resolved<'_>) -> Vec<Finding> {
         let policy = &resolved.policy;
         let ignored: Vec<std::ops::Range<usize>> = policy
             .ignore
@@ -373,7 +378,7 @@ mod checker {
                     })
                 })
                 .collect();
-        crate::keep::guard(rel, text, &mut found.iter_mut().collect::<Vec<_>>());
+        crate::keep::guard(keeps, rel, text, &mut found.iter_mut().collect::<Vec<_>>());
         if !rel.is_empty() {
             super::prose::fix_only_prose(rel, text, &mut found);
         }
@@ -406,7 +411,7 @@ mod checker {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             return Vec::new();
         };
-        find("", name, resolved)
+        find(&Scope::default(), "", name, resolved)
             .into_iter()
             .map(|finding| format!("file name {}", finding.message))
             .collect()
@@ -432,22 +437,25 @@ mod checker {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
         let speller = Speller::new(&storage, request.root, &request.paths)?;
-        let files = speller.files(request)?;
-        let plan = Plan::new(request.config, &request.rule_filter)?;
-        let results = engine::result_cache(request, "spell");
+        let groups = speller.groups(request)?;
+        let shared = crate::cache::ResultCache::open(request.root, "spell", 0);
+        let scopes = engine::scopes(request, &groups, "spell", &shared)?;
+        let files = engine::scoped_files(&scopes);
         let done = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
         let unsaved = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
-            .flat_map_iter(|path| {
+            .flat_map_iter(|(scope, path)| {
                 let count = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
-                let rel = engine::relative(request.root, path);
-                let level = plan.engine_level(RULE, &rel);
+                let home = &scope.group.home;
+                let rel = home.rel(path);
+                let level = scope.plan.engine_level(RULE, &rel);
+                let mut found = (|| {
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
                     return Vec::new();
                 };
@@ -457,7 +465,8 @@ mod checker {
                 if is_too_large(path) {
                     return Vec::new();
                 }
-                let mut cached: Vec<Diagnostic> = results
+                let mut cached: Vec<Diagnostic> = scope
+                    .results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let bytes =
                             bytes.filter(|_| policy.check_files && !engine::is_encrypted(&rel));
@@ -471,7 +480,7 @@ mod checker {
                             })
                             .and_then(|bytes| engine::why_unread(&rel, bytes));
                         let source = bytes.and_then(|bytes| decode(bytes, *explicit, policy));
-                        let mut found = diagnose(path, &rel, level, &resolved, source);
+                        let mut found = diagnose(&scope.plan.keeps, path, &rel, level, &resolved, source);
                         found.extend(reason.map(|reason| engine::unread(&rel, reason)));
                         Some(Computed::keep(found))
                     })
@@ -492,7 +501,7 @@ mod checker {
                 let mut latest = None;
                 for _ in 0..MOST_ROUNDS {
                     let now = latest.as_ref().unwrap_or(&text);
-                    let found = tagged(find(&rel, now, &resolved), level);
+                    let found = tagged(find(&scope.plan.keeps, &rel, now, &resolved), level);
                     let edits = engine::wanted_fixes(now, &found);
                     let more = edits.len();
                     let Some(next) = engine::apply_fixes(now, edits) else {
@@ -519,6 +528,7 @@ mod checker {
                 _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                 _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
                 diagnose(
+                    &scope.plan.keeps,
                     path,
                     &rel,
                     level,
@@ -529,6 +539,13 @@ mod checker {
                         lossless,
                     }),
                 )
+                })();
+                if !scope.at_root {
+                    for diagnostic in &mut found {
+                        diagnostic.path = home.shown(request.root, &diagnostic.path);
+                    }
+                }
+                found
             })
             .collect();
         progress(files.len());
@@ -547,6 +564,7 @@ mod checker {
     }
 
     fn diagnose(
+        keeps: &Scope,
         path: &Path,
         rel: &str,
         level: Severity,
@@ -577,6 +595,7 @@ mod checker {
             return diagnostics;
         };
         let mut found = find_in(
+            keeps,
             rel,
             &text,
             raw.as_deref().unwrap_or(text.as_bytes()),
@@ -612,6 +631,7 @@ mod checker {
                 config: 0,
             };
             let found = find(
+                &Scope::default(),
                 "a.rs",
                 &format!("// this is {word} one that they use\nfn calculate() {{}}\n"),
                 &resolved,

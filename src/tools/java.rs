@@ -198,6 +198,76 @@ pub(crate) static CHECKSTYLE: Tool = Tool {
     ],
 };
 
+const PMD_JAVA_JARS: Archive = Archive::ZipSpans(
+    &[
+        (5_996, 10_788),
+        (13_134_236, 13_674_421),
+        (15_287_935, 15_587_302),
+        (16_776_108, 16_844_425),
+        (17_327_610, 17_375_572),
+        (18_600_768, 20_375_646),
+        (36_588_547, 36_744_187),
+        (36_836_170, 36_870_241),
+        (40_168_437, 40_450_496),
+        (41_046_417, 41_173_424),
+        (47_978_963, 47_992_383),
+        (48_729_232, 48_765_682),
+        (49_170_889, 49_213_287),
+        (61_177_560, 62_148_881),
+        (67_174_233, 67_421_944),
+        (122_885_094, 123_575_786),
+        (123_745_903, 124_136_648),
+        (124_611_200, 124_773_412),
+        (125_214_357, 125_396_884),
+        (126_332_464, 131_778_549),
+        (133_116_457, 134_033_590),
+    ],
+    &["pmd-bin-7.30.0/"],
+);
+
+pub(crate) static PMD_JAVA: Tool = Tool {
+    name: "pmd",
+    version: "7.30.0",
+    env: "RASP_PMD",
+    assets: &[
+        Asset {
+            target: "linux-x86_64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+        Asset {
+            target: "linux-aarch64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+        Asset {
+            target: "macos-x86_64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+        Asset {
+            target: "macos-aarch64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+        Asset {
+            target: "windows-x86_64",
+            url: "https://github.com/pmd/pmd/releases/download/pmd_releases%2F7.30.0/pmd-dist-7.30.0-bin.zip",
+            sha256: "29f0ab267921046a9a1ede8f2dad5bd2372b7158040569a8629f163886defa16",
+            archive: PMD_JAVA_JARS,
+            member: "pmd-bin-7.30.0/LICENSE",
+        },
+    ],
+};
+
 pub(crate) static PMD: Tool = Tool {
     name: "pmd",
     version: "7.30.0",
@@ -385,11 +455,27 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
     if !output.status.success() {
         bail!(
             "{}",
-            super::message::message(&String::from_utf8_lossy(&output.stderr))
-                .replace("<stdin>", &path.display().to_string())
+            named(
+                &String::from_utf8_lossy(&output.stderr),
+                &path.display().to_string()
+            )
         );
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+fn named(told: &str, path: &str) -> String {
+    placed(&super::message::message(told), path)
+}
+
+fn placed(message: &str, path: &str) -> String {
+    message
+        .split_inclusive('\n')
+        .map(|line| {
+            line.strip_prefix("<stdin>:")
+                .map_or_else(|| line.to_owned(), |rest| format!("{path}:{rest}"))
+        })
+        .collect()
 }
 
 pub(crate) fn format_all(
@@ -426,10 +512,9 @@ fn format_range(
     range: std::ops::Range<usize>,
 ) -> Result<Vec<Result<String>>> {
     let files = files.get(range.clone()).unwrap_or_default();
-    let paths: Vec<&Path> = files.iter().map(|(path, _)| *path).collect();
     let relative = mirror.relative.get(range.clone()).unwrap_or_default();
     let targets = mirror.targets.get(range).unwrap_or_default();
-    let Some(mut errors) = format_chunk(options, &mirror.cwd(), relative, &paths)? else {
+    let Some(mut errors) = format_chunk(options, &mirror.cwd(), relative)? else {
         return Ok(files
             .iter()
             .map(|(path, text)| format_styled(path, text, options))
@@ -437,11 +522,13 @@ fn format_range(
     };
     Ok(targets
         .iter()
+        .zip(files)
         .enumerate()
-        .map(|(at, target)| {
-            errors
-                .remove(&at)
-                .map_or_else(|| mirror.read(target), |message| Err(anyhow!("{message}")))
+        .map(|(at, (target, (path, _)))| {
+            errors.remove(&at).map_or_else(
+                || mirror.read(target),
+                |told| Err(anyhow!("{}", named(&told, &path.display().to_string()))),
+            )
         })
         .collect())
 }
@@ -450,7 +537,6 @@ fn format_chunk(
     options: &JavaFormat,
     cwd: &Path,
     relative: &[String],
-    paths: &[&Path],
 ) -> Result<Option<HashMap<usize, String>>> {
     let mut args = format_flags(options);
     args.push("--replace".to_owned());
@@ -468,11 +554,10 @@ fn format_chunk(
     Ok(attribute(
         &String::from_utf8_lossy(&output.stderr),
         relative,
-        paths,
     ))
 }
 
-fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashMap<usize, String>> {
+fn attribute(stderr: &str, relative: &[String]) -> Option<HashMap<usize, String>> {
     let index: HashMap<&str, usize> = relative
         .iter()
         .enumerate()
@@ -485,7 +570,7 @@ fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashM
             .split_once(':')
             .and_then(|(file, rest)| Some((*index.get(file)?, rest)));
         let (at, text) = match (owner, current) {
-            (Some((at, rest)), _) => (at, format!("{}:{rest}", paths.get(at)?.display())),
+            (Some((at, rest)), _) => (at, format!("<stdin>:{rest}")),
             (None, Some(at)) => (at, line.to_owned()),
             (None, None) if line.trim().is_empty() => continue,
             (None, None) => return None,
@@ -548,6 +633,8 @@ static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
         .expect("valid checkstyle pattern")
 });
 
+const PMD_RULES: &str = "rulesets/java/quickstart.xml";
+
 fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let engine = options.engine;
     let (candidates, fallback): (&[&str], &str) = match engine {
@@ -557,7 +644,7 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
         ),
         Engine::Pmd => (
             &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
-            "rulesets/java/quickstart.xml",
+            PMD_RULES,
         ),
     };
     if let Some(path) = &options.config {
@@ -589,7 +676,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
         Engine::Pmd => run_chunks(PMD.name, &chunks, |sources| {
-            pmd(root, sources, &rules.config).map(Linted::from)
+            pmd(root, sources, &rules.config, pmd_tool(&rules)).map(Linted::from)
         }),
     }
 }
@@ -634,11 +721,11 @@ fn run_halves(
     sources: &[String],
     run: &impl Fn(&[String]) -> Result<Linted>,
 ) -> Result<Linted> {
-    let stopped = match run(sources) {
+    let (reason, stopped) = match run(sources) {
         Ok(linted) => return Ok(linted),
         Err(error) => match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.to_string(),
-            Err(other) => other.downcast::<crate::child::Stopped>()?.to_string(),
+            Ok(crashed) => (crashed.to_string(), false),
+            Err(other) => (other.downcast::<crate::child::Stopped>()?.to_string(), true),
         },
     };
     let mut linted = Linted::default();
@@ -647,7 +734,8 @@ fn run_halves(
             tool,
             is_excused: false,
             path: path.clone(),
-            reason: stopped,
+            reason,
+            stopped,
         });
         return Ok(linted);
     }
@@ -750,6 +838,7 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
             is_excused: false,
             path: path.clone(),
             reason,
+            stopped: false,
         }));
         if after.is_empty() {
             return Ok(linted);
@@ -863,8 +952,40 @@ fn checkstyle_until_stopped(
     Ok((found, stopped))
 }
 
-fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
-    let lib = PMD
+fn is_java_only(ruleset: &str) -> bool {
+    ruleset == PMD_RULES || std::fs::read_to_string(ruleset).is_ok_and(|text| reads_java(&text))
+}
+
+fn reads_java(ruleset: &str) -> bool {
+    let text = ruleset.replace(char::is_whitespace, "").replace('\'', "\"");
+    let all = |name: &str, allowed: &[&str]| {
+        text.split(name)
+            .skip(1)
+            .all(|value| allowed.iter().any(|start| value.starts_with(start)))
+    };
+    text.contains("<ruleset")
+        && all("ref=", &["\"category/java/", "\"rulesets/java/"])
+        && all("language=", &["\"java\""])
+}
+
+pub(super) fn linter_tool(root: &Path, options: &JavaLint) -> Option<&'static Tool> {
+    let rules = rules(root, options).ok()?;
+    Some(match options.engine {
+        Engine::Checkstyle => &CHECKSTYLE,
+        Engine::Pmd => pmd_tool(&rules),
+    })
+}
+
+fn pmd_tool(rules: &Prepared) -> &'static Tool {
+    if is_java_only(&rules.config) && !PMD.is_installed() {
+        &PMD_JAVA
+    } else {
+        &PMD
+    }
+}
+
+fn pmd(root: &Path, sources: &[String], ruleset: &str, tool: &Tool) -> Result<Vec<Found>> {
+    let lib = tool
         .binary()?
         .parent()
         .context("pmd has no install directory")?
@@ -946,7 +1067,31 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, attribute, format_flags};
+    use super::{JavaFormat, Path, attribute, format_flags, reads_java};
+
+    #[test]
+    fn only_a_ruleset_that_names_java_alone_uses_the_small_download() {
+        let java = r#"<rule ref="category/java/errorprone.xml"/>"#;
+        let own = r#"<rule name="Own" language="java" class="net.sourceforge.pmd.X"/>"#;
+        for (rules, expected) in [
+            (java.to_owned(), true),
+            (format!("{java}\n{own}"), true),
+            (java.replace('"', "'"), true),
+            (java.replace('=', " =\n "), true),
+            (
+                format!("{java}<rule ref=\"category/ecmascript/x.xml\"/>"),
+                false,
+            ),
+            (format!("{java}<rule ref = \"category/xml/x.xml\"/>"), false),
+            (format!("{java}<rule ref=\"more/own.xml\"/>"), false),
+            (own.replace("\"java\"", "\"javascript\""), false),
+            (own.replace("\"java\"", "\"kotlin\""), false),
+        ] {
+            let text = format!("<?xml version=\"1.0\"?>\n<ruleset name=\"a\">{rules}</ruleset>");
+            assert_eq!(reads_java(&text), expected, "{text}");
+        }
+        assert!(!reads_java("not a ruleset"));
+    }
 
     #[test]
     fn defaults_keep_every_google_java_format_pass_on() {
@@ -960,39 +1105,58 @@ mod tests {
     }
 
     #[test]
+    fn a_long_path_does_not_push_the_reason_out() {
+        let path = format!("/repo/{}/A.java", "directory/".repeat(60));
+        assert_eq!(
+            super::named(
+                "<stdin>:1:19: error: illegal start of expression\nclass A { int x = ; }\n",
+                &path
+            ),
+            format!("{path}:1:19: error: illegal start of expression")
+        );
+    }
+
+    #[test]
+    fn a_quoted_stdin_is_not_the_name_of_the_file() {
+        let told = "<stdin>:2:27: error: illegal start of expression\r\n  String s = \"<stdin>\" + ;\r\n<stdin>:4:2: error: reached end of file while parsing";
+        let path = "/repo/A.java";
+        assert_eq!(
+            super::placed(told, path),
+            "/repo/A.java:2:27: error: illegal start of expression\r\n  String s = \"<stdin>\" + ;\r\n/repo/A.java:4:2: error: reached end of file while parsing"
+        );
+    }
+
+    #[test]
     fn batch_errors_are_attributed_to_their_files() {
         let relative = [
             "a/Two.java".to_owned(),
             "a/b/Bad.java".to_owned(),
             "a/Good.java".to_owned(),
         ];
-        let two = Path::new("/repo/a/Two.java");
-        let bad = Path::new("/repo/a/b/Bad.java");
-        let good = Path::new("/repo/a/Good.java");
         let stderr = "a/Two.java:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^\na/b/Bad.java:2:11: error: illegal start of expression\n  int x = ;\n          ^\na/b/Bad.java:4:2: error: reached end of file while parsing\n}\n ^\n";
-        let errors = attribute(stderr, &relative, &[two, bad, good]).unwrap();
+        let errors = attribute(stderr, &relative).unwrap();
         assert_eq!(errors.len(), 2);
         assert_eq!(
             errors.get(&0).map(String::as_str),
             Some(
-                "/repo/a/Two.java:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^"
+                "<stdin>:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^"
             )
         );
         assert_eq!(
             errors.get(&1).map(String::as_str),
             Some(
-                "/repo/a/b/Bad.java:2:11: error: illegal start of expression\n  int x = ;\n          ^\n/repo/a/b/Bad.java:4:2: error: reached end of file while parsing\n}\n ^"
+                "<stdin>:2:11: error: illegal start of expression\n  int x = ;\n          ^\n<stdin>:4:2: error: reached end of file while parsing\n}\n ^"
             )
         );
         let windows = stderr.replace('\n', "\r\n");
-        let errors = attribute(&windows, &relative, &[two, bad, good]).unwrap();
+        let errors = attribute(&windows, &relative).unwrap();
         assert_eq!(
             errors.get(&0).map(String::as_str),
             Some(
-                "/repo/a/Two.java:1:33: error: ';' expected\r\nclass Two { int y = 2 }\r\n                     ^"
+                "<stdin>:1:33: error: ';' expected\r\nclass Two { int y = 2 }\r\n                     ^"
             )
         );
-        assert!(attribute("Exception in thread main\n", &relative, &[two, bad, good]).is_none());
-        assert!(attribute("", &relative, &[two, bad, good]).is_none());
+        assert!(attribute("Exception in thread main\n", &relative).is_none());
+        assert!(attribute("", &relative).is_none());
     }
 }
