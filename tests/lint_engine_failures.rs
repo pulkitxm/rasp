@@ -88,7 +88,7 @@ fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run()
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &[], &[("RASP_SHELLCHECK", &broken)]);
-    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(code, Some(1), "{stderr}");
 }
 
 const VET: &str = r#"case "$1" in

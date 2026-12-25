@@ -951,57 +951,6 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
-fn lint_batches(
-    tool: &'static str,
-    root: &Path,
-    files: &[PathBuf],
-    check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
-) -> Result<lint_cache::Linted> {
-    let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let (reason, stopped) = match error.downcast::<Crashed>() {
-            Ok(crashed) => (crashed.0, false),
-            Err(error) => (error.downcast::<crate::child::Stopped>()?.to_string(), true),
-        };
-        Ok(FileFailure {
-            tool,
-            path: rel.clone(),
-            reason,
-            stopped,
-        })
-    };
-    let mut linted = lint_cache::Linted::from(Vec::new());
-    for chunk in files.chunks(256) {
-        let rels: Vec<String> = chunk
-            .iter()
-            .map(|file| engine::relative(root, file))
-            .collect();
-        let error = match check(&rels) {
-            Ok(found) => {
-                linted.found.extend(found);
-                continue;
-            }
-            Err(error) => error,
-        };
-        if let [rel] = rels.as_slice() {
-            linted.failed.push(failure(rel, error)?);
-            continue;
-        }
-        if !error.is::<Crashed>() && !error.is::<crate::child::Stopped>() {
-            return Err(error);
-        }
-        let alone = run_bounded(rels.iter().collect(), cores().div_ceil(2), |rel| {
-            check(std::slice::from_ref(rel))
-        });
-        for (rel, result) in rels.iter().zip(alone) {
-            match result.map_err(|_| anyhow::anyhow!("{tool} panicked"))? {
-                Ok(found) => linted.found.extend(found),
-                Err(error) => linted.failed.push(failure(rel, error)?),
-            }
-        }
-    }
-    Ok(linted)
-}
-
 fn lint_settings(linter: Linter, config: &Config) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
@@ -1354,6 +1303,29 @@ impl Levels<'_> {
     }
 }
 
+fn add_unfixed(failures: &mut Vec<EngineFailure>, unfixed: Vec<EngineFailure>) {
+    let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
+    for (linter, error) in unfixed {
+        if error.is::<engine::Unsaved>() || error.is::<FileFailure>() || is_refused_fix(&error) {
+            failures.push((linter, error));
+            continue;
+        }
+        if broken.contains(&linter) && !hit_a_limit(&error) {
+            continue;
+        }
+        let error = if error.is::<managed::NotInstalled>() {
+            error
+        } else {
+            anyhow::Error::new(FixFailure {
+                tool: linter.tool(),
+                reason: format!("{error:#}"),
+                stopped: hit_a_limit(&error),
+            })
+        };
+        failures.push((linter, error));
+    }
+}
+
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -1395,26 +1367,7 @@ pub(crate) fn lint(
             found = collect(root, &shares, options, jobs, &mut failures);
         }
     }
-    let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
-    for (linter, error) in unfixed {
-        if error.is::<engine::Unsaved>() || error.is::<FileFailure>() || is_refused_fix(&error) {
-            failures.push((linter, error));
-            continue;
-        }
-        if broken.contains(&linter) && !hit_a_limit(&error) {
-            continue;
-        }
-        let error = if error.is::<managed::NotInstalled>() {
-            error
-        } else {
-            anyhow::Error::new(FixFailure {
-                tool: linter.tool(),
-                reason: format!("{error:#}"),
-                stopped: hit_a_limit(&error),
-            })
-        };
-        failures.push((linter, error));
-    }
+    add_unfixed(&mut failures, unfixed);
     warnings.extend(dart::uninstalled_rules(root, &mut found, |path| {
         levels
             .uninstalled(path)

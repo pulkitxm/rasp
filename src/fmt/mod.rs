@@ -800,14 +800,7 @@ impl Report {
     }
 }
 
-pub(crate) fn run(
-    request: &Request<'_>,
-    resolver: &Resolver,
-    mode: Mode,
-    progress: &(dyn Fn(usize) + Sync),
-) -> Result<Report> {
-    let started = Instant::now();
-    let view = &mode;
+fn chosen(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<(PathBuf, String, Kind)>> {
     let groups = engine::select_groups(request)?;
     if let [only] = groups.as_slice() {
         resolver.share(Arc::clone(&only.home));
@@ -822,7 +815,7 @@ pub(crate) fn run(
         })
         .collect();
     let selected = crate::tools::rustfmt::in_scope(selected);
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected, true, None)?
+    let files = crate::tools::in_scope(request.root, selected, true, None)?
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
@@ -831,6 +824,18 @@ pub(crate) fn run(
                 .map(|kind| (path, rel, kind))
         })
         .collect();
+    Ok(files)
+}
+
+pub(crate) fn run(
+    request: &Request<'_>,
+    resolver: &Resolver,
+    mode: Mode,
+    progress: &(dyn Fn(usize) + Sync),
+) -> Result<Report> {
+    let started = Instant::now();
+    let view = &mode;
+    let files = chosen(request, resolver)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);

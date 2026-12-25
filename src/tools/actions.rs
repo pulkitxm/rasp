@@ -189,6 +189,18 @@ fn project_of<'a, 'f>(
     }
 }
 
+fn end_of_local_use(line: &str, column: usize) -> Option<usize> {
+    let shown: String = line
+        .chars()
+        .skip(column.checked_sub(1)?)
+        .take_while(|c| !matches!(c, ' ' | '\t'))
+        .collect();
+    shown
+        .trim_start_matches(['"', '\''])
+        .starts_with("./")
+        .then(|| column + shown.chars().count() - 1)
+}
+
 fn found(
     workflow: Workflow,
     issues: &[Vec<Issue>],
@@ -208,6 +220,10 @@ fn found(
         reason: unchecked.to_string(),
         stopped: true,
     }));
+    let source = String::from_utf8_lossy(&source);
+    let lines: Vec<&str> = source.lines().collect();
+    let last_shown =
+        |line: usize, column: usize| end_of_local_use(lines.get(line.checked_sub(1)?)?, column);
     checked
         .findings
         .into_iter()
@@ -218,7 +234,7 @@ fn found(
             line: finding.line,
             column: finding.column,
             end_line: finding.line,
-            end_column: finding.end_column,
+            end_column: last_shown(finding.line, finding.column).unwrap_or(finding.end_column),
             message: finding.message,
             fixes: Vec::new(),
         })
