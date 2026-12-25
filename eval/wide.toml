@@ -5663,4 +5663,5 @@ issue = 794
 repo = "date-fns/date-fns"
 class = "tool failure"
 command = "lint"
+tools = ["oxlint"]
 issue = 794
