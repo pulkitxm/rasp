@@ -560,19 +560,22 @@ const S = {
     lists the places. It never edits generated files, ignored files, files
     outside the project, files of another git repository inside it, such as a
     submodule, copies of other people's code in folders such as{" "}
-    <code>node_modules</code> or <code>vendor</code>, symbolic links or
-    read-only files. A page that names its generator, such as Hugo or TypeDoc,
-    counts as generated. A folder counts as built when git ignores it, when a
-    build script, a Makefile, a workflow or another program of the project
-    writes it, when its pages load scripts or styles that a bundler names, when
-    its pages have every tag and text of a template outside it, apart from its
-    optional parts, or when the text of its pages is also in other files. rasp
-    then needs the build command. Set <code>built = false</code> when it takes
-    pages for built that you write by hand, and <code>built = true</code> when
-    it misses a build. In a folder that you write by hand, a part that a program
-    writes, such as <code>docs/api</code>, stays as it is. In a layout that
-    other packages of a monorepo use too, rasp sets no language, title,
-    description, alt or image size.
+    <code>node_modules</code>, <code>vendor</code> or <code>external</code>,
+    symbolic links or read-only files. When a <code>vendor</code> or{" "}
+    <code>external</code> folder is yours, set <code>vendored = true</code>{" "}
+    under <code>[files]</code>. A page that names its generator, such as Hugo or
+    TypeDoc, counts as generated. A folder counts as built when git ignores it,
+    when a build script, a Makefile, a workflow or another program of the
+    project writes it, when its pages load scripts or styles that a bundler
+    names, when its pages have every tag and text of a template outside it,
+    apart from its optional parts, or when the text of its pages is also in
+    other files. rasp then needs the build command. Set{" "}
+    <code>built = false</code> when it takes pages for built that you write by
+    hand, and <code>built = true</code> when it misses a build. In a folder that
+    you write by hand, a part that a program writes, such as{" "}
+    <code>docs/api</code>, stays as it is. In a layout that other packages of a
+    monorepo use too, rasp sets no language, title, description, alt or image
+    size.
   </p>
   <p>
     Compression is a setting of your server or host, so rasp reports it and

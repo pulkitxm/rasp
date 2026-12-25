@@ -1347,6 +1347,16 @@ fn a_build_that_changes_a_page_in_place_is_named() {
         said(&output)
     );
     assert_eq!(read(dir.path(), "src/pages/index.astro"), INDEX);
+    let said = said(&output);
+    let (_, place) = said
+        .split_once("the text from before the fixes is in ")
+        .unwrap();
+    let place = place.split([',', ':', '\n']).next().unwrap().trim();
+    let kept = read(dir.path(), place);
+    assert!(
+        kept.ends_with("</html>\n<!-- stamp -->\n") && !kept.contains("noopener"),
+        "{kept}"
+    );
 }
 
 #[test]
@@ -1421,7 +1431,9 @@ fn an_edit_of_a_stopped_run_is_named_even_when_the_build_fails() {
     let output = fix(&dir, "dist", "exit 1");
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(
-        said(&output).contains(&format!("{page} may hold a fix of an earlier run")),
+        said(&output).contains(&format!(
+            "{page} may hold a fix that an earlier run did not check"
+        )),
         "{}",
         said(&output)
     );
@@ -1661,12 +1673,55 @@ fn a_print_style_that_sizes_the_image_needs_a_yes() {
             "<link rel=\"stylesheet\" href=\"gone.css\" media=\"print\">",
             false,
         ),
+        (
+            "<link rel=\"stylesheet\" href=\"bom.css\" media=\"print\">",
+            false,
+        ),
+        (
+            "<style media=\"screen\">img{max-width:100%;height:auto}</style><style media=\"print\">img{max-width:100%}</style>",
+            false,
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"p.css\"><link rel=\"stylesheet\" href=\"auto.css\" media=\"screen\">",
+            false,
+        ),
+        (
+            "<style>img{max-width:100%}@media screen{img{height:auto}}</style>",
+            false,
+        ),
+        (
+            "<style media=\"screen\">img{max-width:100%;height:auto}</style><style media=\"print\">nav{display:none}</style>",
+            true,
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"both.css\" media=\"screen\"><link rel=\"stylesheet\" href=\"both.css\" media=\"print\">",
+            true,
+        ),
+        (
+            "<style>@media screen{img{max-width:100%;height:auto}}@media only screen and (max-width:600px){img{width:100%}}</style>",
+            true,
+        ),
+        (
+            "<style media=\"screen\">img{max-width:100%;height:auto}body{display:flex;align-items:center}</style><style media=\"print\">nav{display:none}</style>",
+            true,
+        ),
+        (
+            "<style media=\"screen\">img{max-width:100%;height:auto}body{display:flex;align-items:center}</style><style media=\"print\">body{display:flex;}</style>",
+            false,
+        ),
+        (
+            "<style>p{color:red;}@media screen{img{max-width:100%;height:auto}}</style>",
+            true,
+        ),
     ] {
         let page = whole(head, "<img src=\"a.png\" alt=\"x\">");
         let dir = project(&[
             ("site/index.html", &page),
             ("site/p.css", sheet),
             ("site/q.css", "@import 'p.css';"),
+            ("site/bom.css", "\u{feff}img{max-width:80px}"),
+            ("site/auto.css", "img{height:auto}"),
+            ("site/both.css", "img{max-width:100%;height:auto}"),
         ]);
         write(dir.path(), "site/a.png", png(300, 200));
         track(dir.path());
@@ -1776,6 +1831,28 @@ fn copies_of_the_code_of_others_stay() {
 }
 
 #[test]
+fn a_folder_with_the_name_of_vendored_code_is_fixed_when_the_config_says_so() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = project(&[("site/external/index.html", &page)]);
+    track(dir.path());
+    let output = proposed(&dir, "site");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    let reason = left(&output, "noopener");
+    assert!(reason.contains("set vendored = true"), "{reason}");
+    write(dir.path(), "rasp.toml", "[files]\nvendored = true\n");
+    let output = proposed(&dir, "site");
+    assert_eq!(
+        files(&output),
+        ["site/external/index.html"],
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
 fn links_that_a_script_finds_by_place_need_a_yes() {
     let link = "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter\">";
     for (script, held) in [
@@ -1832,6 +1909,104 @@ fn links_that_a_script_finds_by_place_need_a_yes() {
 }
 
 #[test]
+fn a_font_link_that_a_script_finds_by_its_address_needs_a_yes() {
+    let address = "//fonts.googleapis.com/css?family=Pen:400";
+    let page = whole(
+        &format!("<link rel=\"stylesheet\" href=\"{address}\">"),
+        "x",
+    );
+    for (script, held) in [
+        (
+            format!("document.querySelector('link[href=\"{address}\"]').title = 'x'"),
+            true,
+        ),
+        (
+            "document.querySelector('[href$=\"family=Pen:400\"]').title = 'x'".to_owned(),
+            true,
+        ),
+        ("load('https://fonts.googleapis.com/css')".to_owned(), false),
+        (
+            format!(
+                "const url = '{address}'; document.querySelector(`link[href=\"${{url}}\"]`).title = 'x'"
+            ),
+            true,
+        ),
+        (
+            format!(
+                "for (const l of links) if (l.getAttribute('href') === '{address}') l.title = 'x'"
+            ),
+            true,
+        ),
+        (
+            format!("jsx(\"link\", {{rel: \"stylesheet\", href: \"{address}\"}})"),
+            false,
+        ),
+        (
+            format!("l = document.createElement('link'); l.href = '{address}'"),
+            false,
+        ),
+    ] {
+        let reason = without_a_yes("font-display", &page, &script);
+        assert_eq!(!reason.is_empty(), held, "{script}: {reason}");
+    }
+}
+
+#[test]
+fn a_font_is_found_past_a_nameless_package_and_in_capitals() {
+    let rule = "@FONT-FACE{font-family:Pen;src:url(pen.woff2)}";
+    let link = "<link rel=\"stylesheet\" href=\"/pen.css\"></head>";
+    let page = BUILT.replace("</head>", link);
+    let dir = built(
+        &[
+            (
+                "package.json",
+                r#"{"name":"x","scripts":{"build":"make-site"}}"#,
+            ),
+            ("src/package.json", r#"{"type":"module"}"#),
+            ("src/pen.css", rule),
+            ("dist/pen.css", rule),
+        ],
+        &page,
+    );
+    let output = proposed(&dir, "dist");
+    assert!(
+        files(&output).contains(&"src/pen.css".to_owned()),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_width_that_only_screens_get_does_not_settle_the_print() {
+    let page = whole(
+        "<style>img{height:auto;}</style><style media=\"screen\">.logo{width:120px;}</style>",
+        "<img class=\"logo\" src=\"a.png\" alt=\"x\" height=\"40\">",
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.png", png(900, 600));
+    track(dir.path());
+    drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+    assert_eq!(read(dir.path(), "site/index.html"), page);
+}
+
+#[test]
+fn a_component_called_title_hides_no_style() {
+    let rule = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    let link = "<link rel=\"stylesheet\" href=\"/pen.css\"></head>";
+    let source = format!("<Title />\n<style is:global>{rule}</style>\n");
+    let dir = built(
+        &[("src/pages/index.astro", &source), ("dist/pen.css", rule)],
+        &BUILT.replace("</head>", link),
+    );
+    let output = proposed(&dir, "dist");
+    assert!(
+        files(&output).contains(&"src/pages/index.astro".to_owned()),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
 fn meta_tags_that_a_script_finds_by_place_need_a_yes() {
     let page = whole("", "x").replace("<meta charset=\"utf-8\">", "");
     for (script, held) in [
@@ -1856,7 +2031,7 @@ fn meta_tags_that_a_script_finds_by_place_need_a_yes() {
     }
 }
 
-fn needs_a_yes(rule: &str, page: &str, script: &str, held: bool) {
+fn without_a_yes(rule: &str, page: &str, script: &str) -> String {
     let page = page.replace("</body>", &format!("<script>{script}</script></body>"));
     let dir = project(&[("site/index.html", &page)]);
     track(dir.path());
@@ -1869,7 +2044,11 @@ fn needs_a_yes(rule: &str, page: &str, script: &str, held: bool) {
         "json",
     ];
     let output = rasp(dir.path(), &arguments, &[]);
-    let reason = left(&output, rule);
+    left(&output, rule)
+}
+
+fn needs_a_yes(rule: &str, page: &str, script: &str, held: bool) {
+    let reason = without_a_yes(rule, page, script);
     assert_eq!(reason.contains("by its place"), held, "{script}: {reason}");
 }
 

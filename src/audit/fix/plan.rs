@@ -645,7 +645,9 @@ impl<'a> Planner<'a> {
             return Err(Blocked::new("the file is not in git", vec![place]));
         }
         let home = self.site.home(step.page);
-        if let Some(reason) = home.and_then(|home| installed(&path, &home.folder.dir)) {
+        if let Some(reason) =
+            home.and_then(|home| installed(&path, &home.folder.dir, self.site.vendored))
+        {
             return Err(Blocked::new(reason, vec![place]));
         }
         let maker = home.and_then(|home| home.maker_of(&path));

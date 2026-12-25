@@ -389,6 +389,10 @@ fn clear(folder: &Path) {
         .for_each(|entry| forget(&entry.path()));
 }
 
+pub fn discard(path: &Path) -> io::Result<()> {
+    platform::discard(path)
+}
+
 pub fn forget(staged: &Path) {
     let name = staged.file_name().and_then(|name| name.to_str());
     if name.is_some_and(leftover::is_leftover) {

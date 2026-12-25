@@ -58,6 +58,7 @@ pub(crate) struct Site {
     pub(crate) homes: Vec<Home>,
     pub(crate) pages: Vec<SitePage>,
     pub(crate) stylesheets: BTreeSet<PathBuf>,
+    pub(crate) vendored: bool,
     hashed: bool,
     headings: OnceCell<HashMap<String, usize>>,
     pictures: RefCell<HashMap<PathBuf, Option<ImageSize>>>,
@@ -487,6 +488,21 @@ impl SitePage {
 
     pub(crate) fn counts(&self, tag: &str) -> bool {
         self.switchers.iter().any(|script| script.counts(tag))
+    }
+
+    pub(crate) fn finds_font_link(&self, address: &str) -> bool {
+        let family = address
+            .split(['?', '&'])
+            .find(|part| part.starts_with("family="))
+            .unwrap_or(address);
+        self.scripts
+            .iter()
+            .any(|script| super::counted::looks_up(script, family))
+            || self
+                .page
+                .styles
+                .texts()
+                .any(|css| css.contains("[href") && css.contains(family))
     }
 
     pub(crate) fn names_in_scripts(&self, word: &str) -> bool {

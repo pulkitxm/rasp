@@ -3,6 +3,7 @@ mod assets;
 #[cfg(feature = "js")]
 mod bundle;
 mod bundled;
+mod counted;
 mod edit;
 mod image_size;
 mod journal;
@@ -93,6 +94,7 @@ pub(crate) struct Case<'a> {
     pub(crate) web: &'a WebConfig,
     pub(crate) names: &'a BTreeMap<String, String>,
     pub(crate) only: Option<BTreeSet<String>>,
+    pub(crate) vendored: bool,
     pub(crate) dry_run: bool,
     pub(crate) allow_unsafe: bool,
     pub(crate) build: Option<&'a str>,
@@ -334,7 +336,7 @@ fn built(site: &Site) -> Option<&Home> {
 }
 
 pub(crate) fn treat(case: &Case<'_>, mut report: Report) -> Result<Report> {
-    let site = Site::load(
+    let mut site = Site::load(
         case.folders,
         case.root,
         &case.web.static_audit,
@@ -343,6 +345,7 @@ pub(crate) fn treat(case: &Case<'_>, mut report: Report) -> Result<Report> {
             built: case.web.built,
         },
     )?;
+    site.vendored = case.vendored;
     let folders: Vec<&Path> = site
         .homes
         .iter()

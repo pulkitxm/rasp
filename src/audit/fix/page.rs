@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use scraper::{ElementRef, Html, Node};
 
-use super::styles::{Sheet, Styles};
+use super::styles::{Medium, Sheet, Styles};
 use super::tags::{self, Tag};
 use crate::audit::discover::Folder;
 use crate::audit::serve::below;
@@ -208,17 +208,17 @@ pub(super) fn local_target(folder: &Folder, page: &Path, reference: &str) -> Opt
     let decoded = percent_encoding::percent_decode_str(clean)
         .decode_utf8_lossy()
         .into_owned();
-    let target = if decoded.starts_with('/') {
+    let target = without_dots(&if decoded.starts_with('/') {
         folder
             .dir
             .join(below(&folder.mount, &decoded)?.trim_start_matches('/'))
     } else {
-        without_dots(&page.parent().unwrap_or(&folder.dir).join(&decoded))
-    };
+        page.parent().unwrap_or(&folder.dir).join(&decoded)
+    });
     target.is_file().then_some(target)
 }
 
-type Loaded = HashMap<(PathBuf, bool), Option<Arc<Sheet>>>;
+type Loaded = HashMap<(PathBuf, Medium), Option<Arc<Sheet>>>;
 
 #[derive(Debug, Default)]
 pub(crate) struct Sheets {
@@ -233,13 +233,13 @@ impl Sheets {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter(|((_, print), sheet)| !print && sheet.is_some())
+            .filter(|((_, medium), sheet)| *medium != Medium::Print && sheet.is_some())
             .map(|((path, _), _)| path.clone())
             .collect()
     }
 
-    fn load(&self, path: &Path, print: bool) -> Option<Arc<Sheet>> {
-        let key = (path.to_path_buf(), print);
+    fn load(&self, path: &Path, medium: Medium) -> Option<Arc<Sheet>> {
+        let key = (path.to_path_buf(), medium);
         let known = self
             .loaded
             .lock()
@@ -251,11 +251,7 @@ impl Sheets {
         }
         let sheet = std::fs::read(path).ok().map(|bytes| {
             let css = String::from_utf8_lossy(&bytes);
-            Arc::new(if print {
-                printed(&css)
-            } else {
-                Sheet::parse(&css)
-            })
+            Arc::new(Sheet::parse(&css, medium))
         });
         drop(
             self.loaded
@@ -278,7 +274,7 @@ impl Sheets {
         for import in sheet.imports.iter().filter(|import| !only_fonts(import)) {
             let next = local_target(folder, from, import)
                 .filter(|_| depth < IMPORT_DEPTH)
-                .and_then(|path| self.load(&path, sheet.print).map(|sheet| (path, sheet)));
+                .and_then(|path| self.load(&path, sheet.medium).map(|sheet| (path, sheet)));
             complete &= match next {
                 Some((path, sheet)) => self.follow(folder, &path, sheet, depth + 1, found),
                 None => false,
@@ -298,14 +294,14 @@ impl Sheets {
             match value.name() {
                 "style" if only_for_print(value.attr("media")) => {
                     let css: String = element.text().collect();
-                    let sheet = Arc::new(printed(&css));
+                    let sheet = Arc::new(Sheet::parse(&css, Medium::Print));
                     complete &= self.follow(folder, path, sheet, 0, &mut found);
                 }
                 "style" => {
                     complete &= is_plain_css(&element);
                     complete &= for_every_screen(value.attr("media"));
                     let css: String = element.text().collect();
-                    let sheet = Arc::new(Sheet::parse(&css));
+                    let sheet = Arc::new(Sheet::parse(&css, medium_of(value.attr("media"))));
                     complete &= self.follow(folder, path, sheet, 0, &mut found);
                 }
                 "link" if loads_styles(&element) => {
@@ -316,7 +312,10 @@ impl Sheets {
                     let sheet = value
                         .attr("href")
                         .and_then(|href| page.local(folder, path, href))
-                        .and_then(|file| self.load(&file, false).map(|sheet| (file, sheet)));
+                        .and_then(|file| {
+                            let medium = medium_of(value.attr("media"));
+                            self.load(&file, medium).map(|sheet| (file, sheet))
+                        });
                     complete &= match sheet {
                         Some((file, sheet)) => self.follow(folder, &file, sheet, 0, &mut found),
                         None => value.attr("href").is_some_and(only_fonts),
@@ -327,7 +326,7 @@ impl Sheets {
                     complete &= page.local(folder, path, href).map_or_else(
                         || only_fonts(href),
                         |file| {
-                            self.load(&file, true).is_none_or(|sheet| {
+                            self.load(&file, Medium::Print).is_some_and(|sheet| {
                                 self.follow(folder, &file, sheet, 0, &mut found)
                             })
                         },
@@ -363,11 +362,12 @@ pub(crate) fn has_a_print_sheet(page: &Page) -> bool {
         .any(|element| !loads_styles(&element) && !element.attr("href").is_some_and(only_fonts))
 }
 
-fn printed(css: &str) -> Sheet {
-    let mut sheet = Sheet::parse(&format!("@media print{{{css}}}"));
-    sheet.imports = Sheet::parse(css).imports;
-    sheet.print = true;
-    sheet
+fn medium_of(media: Option<&str>) -> Medium {
+    if media.is_some_and(|media| media.trim().eq_ignore_ascii_case("screen")) {
+        Medium::Screen
+    } else {
+        Medium::All
+    }
 }
 
 fn only_for_print(media: Option<&str>) -> bool {

@@ -300,6 +300,7 @@ fn faces(css: &str) -> Vec<Face> {
 }
 
 fn loads_fonts(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
     text.contains("@font-face") || text.contains("fonts.googleapis.com/css")
 }
 
@@ -351,7 +352,7 @@ fn imports(css: &str, lower: &str, bare: &str) -> Vec<Face> {
             let address = css.get(from..from + length)?.trim_end();
             let more = google_styles(address)?;
             (!address.contains(['$', '{', '#', '\\', '\n'])).then(|| Face {
-                family: format!("Google Fonts {}", families(more)),
+                family: format!("Google Fonts {}", families(&more.replace("&amp;", "&"))),
                 files: BTreeSet::from([more.to_owned()]),
                 shown: more.contains("display="),
                 open: from + address.len(),
@@ -415,6 +416,13 @@ fn read(path: &Path) -> Option<String> {
     String::from_utf8(std::fs::read(path).ok()?).ok()
 }
 
+fn is_plain_title(tag: &str) -> bool {
+    tag.starts_with("<title")
+        && tag
+            .split_once('>')
+            .is_some_and(|(tag, _)| !tag.ends_with('/'))
+}
+
 fn only_styles<'a>(path: &Path, text: &'a str) -> Cow<'a, str> {
     if !is_markup(path) {
         return Cow::Borrowed(text);
@@ -445,6 +453,8 @@ fn only_styles<'a>(path: &Path, text: &'a str) -> Cow<'a, str> {
             at = after(open, "</script");
         } else if is("<textarea") {
             at = after(open, "</textarea");
+        } else if is("<title") && is_plain_title(text.get(open..).unwrap_or_default()) {
+            at = after(open, "</title");
         } else if is("<style") {
             let start = after(open, ">");
             let end = after(start, "</style");
@@ -663,7 +673,7 @@ impl Assets<'_> {
                     let reason = homes
                         .filter(|home| path.starts_with(&home.folder.dir))
                         .find_map(|home| {
-                            installed(&path, &home.folder.dir).or_else(|| {
+                            installed(&path, &home.folder.dir, self.site.vendored).or_else(|| {
                                 home.maker_of(&path)
                                     .map(|maker| format!("its stylesheet stays as it is: {maker}"))
                             })

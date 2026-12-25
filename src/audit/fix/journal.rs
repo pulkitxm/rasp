@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use super::outcome::fixes;
 use super::plan::Files;
 use crate::audit::discover::relative;
-#[cfg(unix)]
 use crate::audit::run::progress;
 use crate::audit::store::digest;
 use crate::hooks::git;
@@ -259,12 +258,19 @@ impl Journal {
             let undo: crate::child::Undo = Box::new(move |_| tell(text));
             undo
         });
-        crate::child::finish(|| self.record.clear(), then);
+        let mut left = Ok(());
+        crate::child::finish(|| left = self.record.clear(), then);
+        warn(left);
     }
 
     #[cfg(not(unix))]
     pub(crate) fn clear(&self, _checked: usize) {
-        self.record.clear();
+        warn(self.record.clear());
+    }
+
+    pub(crate) fn keep(&self, path: &Path, before: &str) -> std::io::Result<String> {
+        let name = self.record.name_of(path);
+        self.record.keep(&name, before)
     }
 
     pub(crate) fn note(&self, originals: &Files, next: &Files) -> Result<()> {
@@ -316,8 +322,11 @@ impl Record {
                 .or_insert(entry);
         }
         self.save(&entries)?;
-        earlier.clear();
-        Ok(())
+        earlier.clear()
+    }
+
+    fn name_of(&self, path: &Path) -> String {
+        format!("{}{}", self.below, relative(path, &self.root))
     }
 
     fn failed(&self) -> PathBuf {
@@ -345,6 +354,7 @@ impl Record {
             )
         };
         match std::fs::read(&self.file) {
+            Ok(text) if text.is_empty() => Ok(Entries::new()),
             Ok(text) => serde_json::from_slice(&text).with_context(broken),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Entries::new()),
             Err(error) => Err(error).with_context(broken),
@@ -356,15 +366,15 @@ impl Record {
             && git::succeeds(&self.root, &["diff", "--quiet", "HEAD", "--", own])
     }
 
-    fn keep(&self, name: &str, entry: &Entry) -> std::io::Result<String> {
+    fn keep(&self, name: &str, before: &str) -> std::io::Result<String> {
         let file = name.rsplit('/').next().unwrap_or(name);
         let place = self
             .file
             .with_file_name("kept")
-            .join(digest(&[name, &entry.before]))
+            .join(digest(&[name, before]))
             .join(file);
         let made = std::fs::create_dir_all(place.parent().unwrap_or(&place));
-        made.and_then(|()| replace_without_gap(&place, &entry.before))
+        made.and_then(|()| replace_without_gap(&place, before))
             .map_err(|error| {
                 let place = place.display();
                 let why =
@@ -391,11 +401,11 @@ impl Record {
             folders.extend(path.parent().map(Path::to_path_buf));
             let left = match read_file(&path) {
                 Ok(Some(found)) if found == entry.before.as_bytes() => continue,
-                Ok(Some(found)) if !entry.wrote(&found) => self.keep(&name, &entry).map(|kept| {
+                Ok(Some(found)) if !entry.wrote(&found) => self.keep(&name, &entry.before).map(|kept| {
                     Some(if stopping {
                         format!("{shown} changed while rasp was checking its fixes, so rasp left it; the text from before the fixes is in {kept}")
                     } else {
-                        format!("{shown} may hold a fix of an earlier run that was stopped, and it changed since; the text from before the fix is in {kept}")
+                        format!("{shown} may hold a fix that an earlier run did not check, and it changed since; the text from before the fix is in {kept}")
                     })
                 }),
                 Ok(Some(_)) if !stopping && self.is_committed(&shown) => Ok(Some(format!(
@@ -403,7 +413,7 @@ impl Record {
                 ))),
                 Ok(Some(found)) => put_back(&path, Some(&found), &entry.before).map(|()| None),
                 Ok(None) if stopping && create(&path, &entry.before, entry.mode, put_back).is_ok() => Ok(None),
-                Ok(None) => self.keep(&name, &entry).map(|kept| {
+                Ok(None) => self.keep(&name, &entry.before).map(|kept| {
                     Some(format!(
                         "{shown} held a fix of an earlier run that was stopped, and the file is gone now; the text from before the fix is in {kept}"
                     ))
@@ -446,7 +456,9 @@ impl Record {
                 named(&back)
             ));
         }
-        self.clear();
+        if let Err(error) = self.clear() {
+            notes.push(format!("{error:#}"));
+        }
         Ok(notes)
     }
 
@@ -465,13 +477,11 @@ impl Record {
             let Some(before) = originals.get(path) else {
                 continue;
             };
-            let entry = entries
-                .entry(format!("{}{}", self.below, relative(path, &self.root)))
-                .or_insert_with(|| Entry {
-                    before: before.clone(),
-                    mode: mode_of(path),
-                    written: BTreeSet::new(),
-                });
+            let entry = entries.entry(self.name_of(path)).or_insert_with(|| Entry {
+                before: before.clone(),
+                mode: mode_of(path),
+                written: BTreeSet::new(),
+            });
             if text != before {
                 _ = entry.written.insert(digest(&[text]));
             }
@@ -479,8 +489,24 @@ impl Record {
         self.save(&entries)
     }
 
-    fn clear(&self) {
-        drop(std::fs::remove_file(&self.file));
+    fn clear(&self) -> Result<()> {
+        match rasp_write::discard(&self.file) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                File::create(&self.file).map(drop).with_context(|| {
+                    format!(
+                        "cannot delete {} ({error}), and the next --fix would undo the fixes that it names, so delete it",
+                        self.file.display()
+                    )
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn warn(left: Result<()>) {
+    if let Err(error) = left {
+        progress(&format!("rasp: {error:#}"));
     }
 }
 
@@ -556,6 +582,48 @@ mod tests {
         drop(journal.recover().unwrap());
         assert_eq!(std::fs::read_to_string(&page).unwrap(), "one");
         assert!(!unfinished(dir.path()));
+    }
+
+    fn noted(dir: &tempfile::TempDir) -> Journal {
+        let page = dir.path().join("a.html");
+        std::fs::write(&page, "two").unwrap();
+        let files = |text: &str| Files::from([(page.clone(), text.to_owned())]);
+        let journal = Journal::open(dir.path()).unwrap();
+        journal.note(&files("one"), &files("two")).unwrap();
+        journal
+    }
+
+    #[test]
+    fn a_journal_that_is_emptied_undoes_nothing_and_one_that_stays_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = noted(&dir);
+        drop(std::fs::File::create(&journal.record.file).unwrap());
+        assert!(!unfinished(dir.path()));
+        assert_eq!(journal.recover().unwrap().len(), 0);
+        let page = std::fs::read_to_string(dir.path().join("a.html")).unwrap();
+        assert_eq!(page, "two");
+        assert!(!journal.record.file.exists());
+        journal.record.clear().unwrap();
+        std::fs::create_dir_all(&journal.record.file).unwrap();
+        let error = journal.record.clear().unwrap_err().to_string();
+        assert!(error.contains("so delete it"), "{error}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_journal_that_another_program_holds_open_is_emptied() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let journal = noted(&dir);
+        let held = std::fs::File::options()
+            .read(true)
+            .share_mode(3)
+            .open(&journal.record.file)
+            .unwrap();
+        journal.clear(1);
+        assert!(journal.record.file.exists(), "it cannot be deleted");
+        assert!(!unfinished(dir.path()));
+        drop(held);
     }
 
     #[test]

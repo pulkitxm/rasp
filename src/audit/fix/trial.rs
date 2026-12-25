@@ -331,6 +331,19 @@ impl Ledger<'_> {
         left
     }
 
+    fn not_put_back(&self, path: &Path, error: &std::io::Error) -> String {
+        let kept = self.journal.zip(self.originals.get(path)).map_or_else(
+            String::new,
+            |(journal, before)| {
+                journal.keep(path, before).map_or_else(
+                    |error| format!("; {error}"),
+                    |place| format!("; the text from before the fixes is in {place}"),
+                )
+            },
+        );
+        format!("{}: {error}{kept}", path.display())
+    }
+
     fn is_in_place(&self) -> Result<()> {
         for (path, now) in &self.now {
             if !self.lost.contains(path) && text_of(path).as_deref() != Some(now.as_bytes()) {
@@ -487,7 +500,7 @@ impl<'a> Trial<'a> {
                     format!(
                         "rasp could not finish, and could not put back {}",
                         left.iter()
-                            .map(|(path, error)| format!("{}: {error}", path.display()))
+                            .map(|(path, error)| self.ledger.not_put_back(path, error))
                             .collect::<Vec<_>>()
                             .join(", ")
                     )

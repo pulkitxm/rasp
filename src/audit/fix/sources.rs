@@ -432,20 +432,22 @@ fn stand_in(component: &str) -> Option<&'static str> {
     })
 }
 
-pub(crate) fn installed(path: &Path, folder: &Path) -> Option<String> {
+pub(crate) fn installed(path: &Path, folder: &Path, vendored: bool) -> Option<String> {
+    let is_package = |dir: &Path| {
+        dir.file_name()
+            .is_some_and(|name| name == "node_modules" || name == "bower_components")
+    };
     path.ancestors()
         .skip(1)
         .take_while(|dir| *dir != folder && dir.starts_with(folder))
-        .find(|dir| {
-            dir.file_name()
-                .is_some_and(|name| name == "node_modules" || name == "bower_components")
-                || crate::engine::is_vendored(dir)
-        })
+        .find(|dir| is_package(dir) || (!vendored && crate::engine::is_vendored(dir)))
         .map(|dir| {
-            format!(
-                "it is a copy of someone else's code in {}",
-                crate::audit::discover::relative(dir, folder)
-            )
+            let place = crate::audit::discover::relative(dir, folder);
+            if is_package(dir) {
+                format!("it is a copy of someone else's code in {place}")
+            } else {
+                format!("{place} is a name for someone else's code; if it is yours, set vendored = true under [files] in rasp.toml")
+            }
         })
 }
 
@@ -478,6 +480,7 @@ impl Projects {
             }
         }
         let own = |dir: &Path| folders.iter().any(|folder| folder.starts_with(dir));
+        packages.retain(|dir, _| own(dir) || !is_only_a_setting(&dir.join("package.json")));
         if !packages.keys().any(|dir| own(dir)) {
             return Self {
                 root: root.to_path_buf(),
@@ -554,6 +557,23 @@ impl Projects {
             .take_while(|dir| dir.starts_with(&self.root))
             .any(|dir| self.foreign.contains(dir))
     }
+}
+
+fn is_only_a_setting(path: &Path) -> bool {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .is_some_and(|json| {
+            [
+                "name",
+                "dependencies",
+                "devDependencies",
+                "peerDependencies",
+                "scripts",
+            ]
+            .iter()
+            .all(|key| json.get(key).is_none())
+        })
 }
 
 fn package(path: &Path) -> (String, BTreeSet<String>) {

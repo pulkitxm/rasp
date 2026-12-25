@@ -543,7 +543,7 @@ impl<'a> Doctor<'a> {
             );
         }
         if !height_fixed && blank(height_attr) && widths {
-            return Err("the CSS limits its width without height: auto, so a height attribute would stretch it; add height: auto".to_owned());
+            return Err("the CSS limits its width and has no height: auto that always applies, so a height attribute would stretch it; add height: auto outside @media".to_owned());
         }
         let asleep = (!blank(width_attr) && touched(["width", "inline-size"]) && !height_fixed)
             || (!blank(height_attr) && touched(["height", "block-size"]) && !width_fixed);
@@ -553,8 +553,10 @@ impl<'a> Doctor<'a> {
                     .to_owned(),
             );
         }
-        let follows =
-            height_fixed && !heights && !set(&["min-width", "min-inline-size", "inline-size"]);
+        let follows = height_fixed
+            && styles.sets_everywhere(image, "height")
+            && !heights
+            && !set(&["min-width", "min-inline-size", "inline-size"]);
         if !(width_fixed && height_fixed) && may_stretch(self.entry, image, follows) {
             return Err(
                 "it is a flex or grid item, where the attributes can change how it stretches"
@@ -948,13 +950,15 @@ impl<'a> Doctor<'a> {
                 );
                 continue;
             }
-            _ = self.step(
+            let found = self.entry.finds_font_link(href);
+            let step = self.step(
                 "font-display",
                 &link,
                 &link,
                 Change::Extend("href", more.to_owned()),
                 "ask Google Fonts for display=swap".to_owned(),
             );
+            Self::unsafe_when(step, found, WATCHED);
         }
     }
 
@@ -1860,6 +1864,7 @@ fn swaps(script: &Script) -> bool {
             r"|\.style\.content\s*=[^=]|\bbody\.innerHTML\s*=[^=;\n]*\.(?:replace(?:All)?|split)\(",
             r#"|\b(?:set|setAttributeNS|attr|prop)\(.{0,200}?,\s*["'`]src(?:set)?["'`]\s*,|\battributes\.src(?:set)?\b|=\s*["'`]src(?:set)?["'`]"#,
             r"|\.(?:attr|prop)\(\s*\{[^}]*\bsrc(?:set)?\b",
+            r"|\bfor\s*(?:await\s*)?\(\s*(?:\[[^\]=;]*|\{[^}=;]*:)?[\w$.\]]*\.src(?:set)?\s*[\]}]?\s*of\b",
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
             r"|(?:^|[^\w$)\]])\[(?:[^\[\]=;]|\[(?:[^\[\]]|\[[^\[\]]*\])*\])*\.src(?:set)?\s*(?:,(?:[^\[\]=;]|\[(?:[^\[\]]|\[[^\[\]]*\])*\])*)?\]\s*=[^=>]|\{[^{}=;]*:[^{}=;,]*\.src(?:set)?\s*(?:,[^{}=;]*)?\}\s*=[^=>]",
         ),
