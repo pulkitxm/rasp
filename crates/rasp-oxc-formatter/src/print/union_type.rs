@@ -35,17 +35,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let union_type_at_top = outermost_union(self);
         let is_alias_level =
             matches!(union_type_at_top.parent(), AstNodes::TSTypeAliasDeclaration(_));
-        // The tree-derived comment (layout decisions ask before printing) is the one left to print:
-        // a parent may print the ones before a `(` that is not kept (`<U = /* a */ (/* b */ A | B)>`), never a later one
+        // The comments left to print. The ones from the tree (`first_member_comments`) decide the layout only:
+        // they can hold one that a parent printed already, as in `A & (/* a */ /** @type {c} */ B | C)`.
         let pending = f.context().comments().comments_before(self.span.start);
-        debug_assert!(
-            types.len() <= 1 || {
-                let first_member = first_member_comments(self, f);
-                pending.ends_with(first_member)
-                    || (!pending.is_empty() && first_member.ends_with(pending))
-            },
-            "the union's first member comments from the tree disagree with the comments left to print"
-        );
         // ```ts
         // {
         //   a: string
@@ -449,9 +441,6 @@ fn unhoisted_leading_comments<'a>(
             leading =
                 &leading[comments_before_member_pipe_len(leading, node.span.start, true, f)..];
         }
-        if operator_prints_first_comment(node, leading, f) {
-            return &[];
-        }
         let hoist = comment_hoist(node, f);
         leading = &leading[outer_leading_comments_len(leading, node.span.start, hoist, f)..];
     }
@@ -478,43 +467,6 @@ fn outermost_union<'b, 'a>(
         outermost = parent;
     }
     outermost
-}
-
-/// Whether the operator prints the first of several comments behind the `(` of its operand,
-/// and none of the others stays inside: they follow a printed comment then (`outer_leading_comments_len`).
-/// ```ts
-/// type T = X & (/* a */ /** @type {c} */ A | B);
-/// // will be
-/// type T = X /* a */ & /** @type {c} */ (A | B);
-/// ```
-fn operator_prints_first_comment(
-    node: &AstNode<'_, '_, TSUnionType<'_>>,
-    leading: &[Comment],
-    f: &JsFormatter<'_, '_>,
-) -> bool {
-    let follows_operator = match effective_parent(node.parent()) {
-        AstNodes::TSUnionType(parent) => !is_first_member(&parent.types, node.span),
-        AstNodes::TSIntersectionType(parent) => !is_first_member(&parent.types, node.span),
-        _ => false,
-    };
-    if !follows_operator {
-        return false;
-    }
-    let first_inside = (1..leading.len())
-        .rev()
-        .find(|&index| {
-            let gap_start = leading[index - 1].span.end;
-            f.source_text().bytes_contain(gap_start, leading[index].span.start, b'(')
-        })
-        .unwrap_or(0);
-    first_inside + 1 < leading.len()
-        && !leading[..=first_inside].iter().any(Comment::preceded_by_newline)
-        && !f.comments().has_type_cast_tag(&leading[first_inside])
-        && trailing_inline_len(leading, node.span.start, f) == 0
-}
-
-fn is_first_member(members: &[TSType<'_>], member: Span) -> bool {
-    members.first().is_some_and(|first| first.span().contains_inclusive(member))
 }
 
 fn follows_a_member(node: &AstNode<'_, '_, TSUnionType<'_>>) -> bool {
