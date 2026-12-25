@@ -6,14 +6,17 @@ use crate::{
     ast_nodes::{AstNode, AstNodes},
     format_args,
     formatter::{prelude::*, trivia::FormatLeadingComments},
-    utils::{is_dropped_statement, suppressed::FormatSuppressedNode},
+    utils::{is_dropped_statement, statement_ends, suppressed::FormatSuppressedNode},
     write,
 };
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Statement<'a>>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        f.join_nodes_with_hardline()
-            .entries(self.iter().filter(|stmt| !is_dropped_statement(stmt.as_ref())));
+        let mut join = f.join_nodes_with_hardline();
+        for stmt in self.iter().filter(|stmt| !is_dropped_statement(stmt.as_ref())) {
+            let (end, content_end) = statement_ends(stmt.as_ref(), join.fmt());
+            join.entry_with_content_end(end, content_end, &stmt);
+        }
     }
 }
 

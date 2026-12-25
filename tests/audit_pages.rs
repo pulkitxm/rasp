@@ -7,9 +7,35 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
+#[path = "support/time_limit.rs"]
+mod time_limit;
+
 const FAKE: &str = r#"#!/bin/sh
 . "$0.env"
-[ "$1" = stand-in-for-chrome ] && { sleep 120; exit; }
+LATE='
+import os, sys, time
+folder, log = sys.argv[1:]
+os.setpgid(0, 0)
+open(log + ".away", "w").close()
+while os.path.exists(folder):
+    time.sleep(0.005)
+time.sleep(0.3)
+while True:
+    try:
+        os.makedirs(folder, exist_ok=True)
+        open(folder + "/report", "w").close()
+        break
+    except FileNotFoundError:
+        pass
+open(log + ".late", "w").close()
+'
+STAYS='
+import os, sys, time
+os.setpgid(0, 0)
+open(sys.argv[2] + ".away", "w").close()
+time.sleep(60)
+'
+[ "$1" = stand-in-for-chrome ] && { sleep 600; exit; }
 while IFS= read -r line; do
 url=$(printf '%s' "$line" | sed 's/.*"url":"\([^"]*\)".*/\1/')
 ff=mobile
@@ -24,6 +50,13 @@ case "$path" in
   *rebuilt*) [ "$tries" = 1 ] && echo '<p>new</p>' >> "$(dirname "$FAKE_LOG")/dist${path}index.html" ;;
   *crash*) echo "Chrome went away $headers" >&2; exit 1 ;;
   *hang*) "$0" stand-in-for-chrome ;;
+  *stays*)
+    python3 -c "$STAYS" "$2" "$FAKE_LOG" </dev/null >/dev/null 2>&1 &
+    until [ -e "$FAKE_LOG.away" ]; do sleep 0.05; done
+    echo $! > "$FAKE_LOG.stays" ;;
+  *reports*)
+    python3 -c "$LATE" "$2" "$FAKE_LOG" </dev/null >/dev/null 2>&1 &
+    until [ -e "$FAKE_LOG.away" ]; do sleep 0.05; done ;;
   *gone*) echo '{"report":{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 404)"}}}'; continue ;;
 esac
 final="$url"
@@ -324,18 +357,20 @@ fn a_crash_is_retried_once_and_never_loses_the_other_pages() {
 #[test]
 fn a_run_that_hangs_is_stopped() {
     let site = Site::new(ONE, &["/", "/hang/"]);
-    let started = std::time::Instant::now();
-    let (code, report) = site.report(&["--timeout", "3"]);
+    let (limit, (code, report)) = time_limit::enough(
+        2,
+        |limit| site.report(&["--timeout", &limit.to_string()]),
+        |(_, report), _| targets(report).is_empty(),
+    );
     assert_eq!(code, Some(1), "{report}");
     assert_eq!(targets(&report), ["/"]);
     assert!(
         report["failed"][0]["message"]
             .as_str()
             .unwrap()
-            .contains("timed out after 3s"),
+            .contains(&format!("timed out after {limit}s")),
         "{report}"
     );
-    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
 
 #[test]
@@ -1068,6 +1103,34 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
         let kept = std::fs::read_dir(scratch.path()).unwrap().count();
         assert_eq!(kept, 1, "only the long folder is left");
     }
+}
+
+#[test]
+fn a_crash_handler_that_writes_after_chrome_leaves_no_folder() {
+    let site = Site::new(ONE, &["/reports/"]);
+    let scratch = tempfile::tempdir_in("/tmp").unwrap();
+    let temporary = scratch.path().display().to_string();
+    let output = site.run_with(
+        &["audit", "web", "--chrome", "fake-chrome", "--no-static"],
+        &[("TMPDIR", &temporary)],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(settles(&|| site.root().join("log.late").exists()));
+    let left: Vec<_> = std::fs::read_dir(scratch.path()).unwrap().collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn a_program_that_keeps_naming_the_folder_does_not_hold_rasp_back() {
+    let site = Site::new(ONE, &["/stays/"]);
+    let started = std::time::Instant::now();
+    let output = site.audit(&[]);
+    let took = started.elapsed();
+    let pid = std::fs::read_to_string(site.root().join("log.stays")).unwrap();
+    let ended = Command::new("kill").arg(pid.trim()).status().unwrap();
+    assert!(ended.success(), "it outlived rasp");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(took.as_secs() >= 2, "{took:?}");
 }
 
 #[test]

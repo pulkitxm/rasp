@@ -1,255 +1,73 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Output;
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{Arc, OnceLock};
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use etcetera::BaseStrategy as _;
-use rayon::prelude::*;
-use regex::Regex;
+use rasp_infra::buf::{self, Disk, Inputs, Memory, Report};
 use serde::Deserialize;
 
+use super::infra::{Official, note, within};
 use super::lint_cache::Linted;
-use super::managed::{Archive, Asset, Tool};
-use super::{FileFailure, Found, run_tool_with};
+use super::managed::spare_cache;
+use super::proto_roots::{self, Group, Roots};
+use super::{FileFailure, Found};
+use crate::child::Limits;
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
-pub(crate) static BUF: Tool = Tool {
-    name: "buf",
-    version: "1.76.0",
+#[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProtobufLint {
+    #[serde(default)]
+    skip_plugins: bool,
+}
+
+const NAME: &str = "buf";
+const BUF: Official = Official {
+    name: NAME,
     env: "RASP_BUF",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64",
-            sha256: "a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64",
-            sha256: "fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-x86_64",
-            sha256: "53ebb24b13a1d9073c1b0880d4becf506409188d5a7292c1b093c5fc51e2c4a6",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-arm64",
-            sha256: "e911a56bc976944429e4435e754a7bcd2431354e797be622eeed891611f2664c",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-x86_64.exe",
-            sha256: "afa9d3ec29d0cfe48b6e93470b77391fe2416c24ed6428a39840fe55f1361a74",
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
 };
 
 pub(crate) fn is_proto(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "proto")
 }
 
-fn run(
-    args: &[String],
-    stdin: Option<&str>,
-    dir: Option<&Path>,
-    limits: crate::child::Limits,
-) -> Result<Output> {
-    static SETTINGS: OnceLock<Vec<(&str, PathBuf)>> = OnceLock::new();
-    let binary = BUF.binary()?;
-    let settings: Vec<(&str, &Path)> = SETTINGS
-        .get_or_init(|| settings(&binary))
-        .iter()
-        .map(|(name, value)| (*name, value.as_path()))
-        .collect();
-    run_tool_with(&BUF, args, &settings, stdin, dir, limits)
-}
-
-fn settings(binary: &Path) -> Vec<(&'static str, PathBuf)> {
-    let own = || own_folder().and_then(|folder| std::path::absolute(folder).ok());
-    let mut settings = Vec::new();
-    let mut path: Vec<PathBuf> = std::env::var_os("PATH")
-        .iter()
-        .flat_map(std::env::split_paths)
-        .collect();
-    let diff = format!("diff{}", std::env::consts::EXE_SUFFIX);
-    if !path.iter().any(|dir| dir.join(&diff).is_file())
-        && let Some(folder) = own().map(|own| own.join("path"))
-        && stand_in(binary, &folder, &diff).is_ok()
-    {
-        path.push(folder);
-        settings.extend(std::env::join_paths(path).map(|path| ("PATH", path.into())));
-    }
-    if std::env::var_os("BUF_CACHE_DIR").is_none_or(|dir| dir.is_empty()) {
-        let cache = etcetera::choose_base_strategy()
-            .ok()
-            .map(|base| base.cache_dir().join("buf"))
-            .filter(|dir| dir.join("v3").is_dir() || writable(dir))
-            .or_else(|| own().map(|own| own.join("cache")));
-        settings.extend(cache.map(|cache| ("BUF_CACHE_DIR", cache)));
-    }
-    settings
-}
-
-fn own_folder() -> Option<PathBuf> {
-    let installed = BUF.installed_path().ok();
-    let beside = installed.as_deref().and_then(Path::parent);
-    let cached = crate::cache::base_dir(Path::new("."))
-        .and_then(|results| Some(results.parent()?.join(format!("buf-{}", BUF.version))));
-    beside
-        .map(Path::to_path_buf)
-        .into_iter()
-        .chain(cached)
-        .find(|dir| writable(dir))
-}
-
-fn stand_in(binary: &Path, folder: &Path, name: &str) -> std::io::Result<()> {
-    let target = folder.join(name);
-    if target.is_file() {
-        return Ok(());
-    }
-    std::fs::create_dir_all(folder)?;
-    let binary = binary.canonicalize()?;
-    if std::fs::hard_link(&binary, &target).is_ok() || target.is_file() {
-        return Ok(());
-    }
-    let staging = tempfile::tempdir_in(folder)?;
-    let copy = staging.path().join(name);
-    _ = std::fs::copy(binary, &copy)?;
-    std::fs::rename(copy, target)
-}
-
-fn writable(dir: &Path) -> bool {
-    std::fs::create_dir_all(dir).is_ok() && tempfile::tempfile_in(dir).is_ok()
-}
-
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let name = path.file_name().context("proto file has no name")?;
-    let args = [
-        "format".to_owned(),
-        format!("--stdin-filepath={}", name.to_string_lossy()),
-    ];
-    let output = run(
-        &args,
-        Some(text),
-        path.parent(),
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
-    }
-    complete(text, String::from_utf8(output.stdout)?)
-}
-
-const BATCH: usize = 256;
-const ROUNDS: usize = 4;
-
-pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
-    files.par_chunks(BATCH).flat_map(format_batch).collect()
-}
-
-fn format_batch(files: &[(&Path, &str)]) -> Vec<Result<String>> {
-    let formatted = format_together(files).unwrap_or_default();
-    files
-        .par_iter()
-        .enumerate()
-        .map(|(index, (path, text))| {
-            formatted
-                .get(&index)
-                .map_or_else(|| format(path, text), |after| complete(text, after.clone()))
-        })
-        .collect()
-}
-
-fn format_together(files: &[(&Path, &str)]) -> Result<HashMap<usize, String>> {
-    let dir = crate::crash::folder()?;
-    let target = |index: usize| dir.path().join(format!("{index}.proto"));
-    let mut left: BTreeSet<usize> = (0..files.len()).collect();
-    for (index, (_, text)) in files.iter().enumerate() {
-        std::fs::write(target(index), text)?;
-    }
-    for _ in 0..ROUNDS {
-        if left.len() < 2 {
-            break;
-        }
-        let output = run(
-            &["format", "--write", "."].map(str::to_owned),
-            None,
-            Some(dir.path()),
-            crate::child::Limits::per_batch(left.len()),
-        )?;
-        if output.status.success() {
-            return left
-                .into_iter()
-                .map(|index| Ok((index, std::fs::read_to_string(target(index))?)))
-                .collect();
-        }
-        let reason = String::from_utf8_lossy(&output.stderr);
-        let broken: BTreeSet<usize> = reason.lines().filter_map(broken_file).collect();
-        if broken.is_disjoint(&left) {
-            bail!("{}", super::reason(&output));
-        }
-        for index in broken {
-            _ = left.remove(&index);
-            std::fs::remove_file(target(index))?;
-        }
-    }
-    Ok(HashMap::new())
-}
-
-fn broken_file(line: &str) -> Option<usize> {
-    let (name, _) = line.trim_start_matches("Failure: ").split_once(".proto:")?;
-    name.parse().ok()
-}
-
-fn complete(text: &str, formatted: String) -> Result<String> {
-    if let Some(word) = lost_word(text, &formatted) {
-        bail!("buf format would drop `{word}`");
-    }
-    Ok(formatted)
-}
-
-fn lost_word<'text>(before: &'text str, after: &'text str) -> Option<&'text str> {
-    let words = |text| str::split(text, |c: char| !c.is_alphanumeric() && c != '_');
-    let mut kept: HashMap<&str, usize> = HashMap::new();
-    for word in words(after) {
-        *kept.entry(word).or_default() += 1;
-    }
-    words(before).filter(|word| !word.is_empty()).find(|word| {
-        kept.get_mut(word)
-            .and_then(|count| count.checked_sub(1).map(|left| *count = left))
-            .is_none()
+pub(crate) fn format(text: &str) -> Result<String> {
+    BUF.unused("rasp formats Protocol Buffers files itself");
+    within(NAME, Limits::per_file(1), || {
+        rasp_infra::proto::format(text)
     })
+    .map_err(|over| anyhow!(over.reason))?
+    .map_err(Into::into)
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Module {
     dir: PathBuf,
+    configured: bool,
     build_adds_imports: bool,
 }
 
 const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
 
-fn module(root: &Path, file: &Path) -> Module {
-    let configured = file
-        .ancestors()
-        .skip(1)
-        .take_while(|dir| dir.starts_with(root))
-        .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file());
+fn configured(inputs: &mut Inputs<'_, Disk>, root: &Path, dir: &Path) -> Option<PathBuf> {
+    if !dir.starts_with(root) {
+        return None;
+    }
+    let name = crate::engine::relative(root, dir);
+    let input = inputs.of(if name.is_empty() { "." } else { &name })?;
+    Some(if input == "." {
+        root.to_path_buf()
+    } else {
+        root.join(input)
+    })
+}
+
+fn module(root: &Path, roots: &Roots, file: &Path, configured: Option<&PathBuf>) -> Module {
     Module {
-        dir: configured.map_or_else(|| source_folder(root, file), Path::to_path_buf),
+        dir: configured.map_or_else(|| source_folder(root, roots, file), PathBuf::clone),
+        configured: configured.is_some(),
         build_adds_imports: configured.is_none() && has_build_file(root, file),
     }
 }
@@ -261,12 +79,10 @@ fn has_build_file(root: &Path, file: &Path) -> bool {
         .any(|dir| BUILD_FILES.iter().any(|name| dir.join(name).is_file()))
 }
 
-fn source_folder(root: &Path, file: &Path) -> PathBuf {
-    static PACKAGE: LazyLock<Regex> = LazyLock::new(|| compile(r"(?m)^\s*package\s+([\w.]+)\s*;"));
-    let text = std::fs::read_to_string(file).unwrap_or_default();
-    let first = |pattern: &Regex| Some(pattern.captures(&text)?.get(1)?.as_str().to_owned());
+fn source_folder(root: &Path, roots: &Roots, file: &Path) -> PathBuf {
+    let source = roots.read(file);
     let dir = file.parent().unwrap_or(root);
-    let below_package = first(&PACKAGE).and_then(|package| {
+    let below_package = source.package().and_then(|package| {
         let folders: PathBuf = package.split('.').collect();
         dir.ends_with(&folders)
             .then(|| dir.ancestors().nth(folders.components().count()))?
@@ -276,260 +92,585 @@ fn source_folder(root: &Path, file: &Path) -> PathBuf {
             .nth(2)
             .is_some_and(|sources| sources.ends_with("src"))
     });
-    let imports: Vec<&str> = imports(&text).collect();
-    [Some(dir), Some(root), below_source_set, below_package]
+    let resolved = |folder: &Path| {
+        source
+            .imports
+            .iter()
+            .filter(|import| roots.holds(folder, &import.name))
+            .count()
+    };
+    let best = [Some(dir), Some(root), below_source_set, below_package]
         .into_iter()
         .flatten()
-        .filter(|dir| dir.starts_with(root))
-        .max_by_key(|dir| {
-            imports
-                .iter()
-                .filter(|import| dir.join(import).is_file())
-                .count()
-        })
-        .unwrap_or(root)
-        .to_path_buf()
+        .filter(|folder| folder.starts_with(root))
+        .max_by_key(|folder| resolved(folder))
+        .unwrap_or(root);
+    if let Some(proven) = below_package.filter(|proven| *proven != best && proven.starts_with(root))
+        && roots.imported_from(file).as_deref() == Some(proven)
+    {
+        return proven.to_path_buf();
+    }
+    if resolved(best) > 0 || below_package == Some(best) {
+        return best.to_path_buf();
+    }
+    roots
+        .imported_from(file)
+        .unwrap_or_else(|| best.to_path_buf())
 }
 
-fn compile(pattern: &str) -> Regex {
-    #[expect(clippy::expect_used, reason = "every pattern is a literal")]
-    Regex::new(pattern).expect("the pattern is valid")
+type Modules = BTreeMap<Module, BTreeSet<String>>;
+
+fn modules<'file>(
+    root: &Path,
+    roots: &Roots,
+    files: impl IntoIterator<Item = &'file PathBuf>,
+) -> Modules {
+    let mut modules = Modules::new();
+    let disk = Disk::new(root);
+    let mut inputs = Inputs::new(&disk);
+    let mut folders: HashMap<&Path, Option<PathBuf>> = HashMap::new();
+    for file in files {
+        let dir = file.parent().unwrap_or(root);
+        let folder = folders
+            .entry(dir)
+            .or_insert_with(|| configured(&mut inputs, root, dir));
+        let wanted = modules
+            .entry(module(root, roots, file, folder.as_ref()))
+            .or_default();
+        _ = wanted.insert(crate::engine::relative(root, file));
+    }
+    modules
+}
+
+struct Project<'a> {
+    root: &'a Path,
+    roots: Roots,
+    shown: Arc<HashSet<String>>,
+    whole: OnceLock<Modules>,
+    options: &'a ProtobufLint,
+}
+
+impl Project<'_> {
+    fn beside(&self, module: &Module, wanted: &BTreeSet<String>) -> BTreeSet<PathBuf> {
+        let whole = || modules(self.root, &self.roots, self.roots.every());
+        let whole = self.whole.get_or_init(whole).get(module);
+        let mut files: BTreeSet<PathBuf> = wanted.iter().map(|path| self.root.join(path)).collect();
+        let folders: BTreeSet<PathBuf> = files
+            .iter()
+            .filter_map(|file| file.parent().map(Path::to_path_buf))
+            .collect();
+        let in_a_folder = |file: &&PathBuf| file.parent().is_some_and(|dir| folders.contains(dir));
+        files.extend(self.roots.every().filter(in_a_folder).cloned());
+        files.extend(whole.into_iter().flatten().map(|path| self.root.join(path)));
+        files
+    }
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
+    let roots = Roots::new(root);
+    let modules = match within(NAME, Limits::per_file(1), || modules(root, &roots, files)) {
+        Ok(modules) => modules,
+        Err(over) => {
+            return Ok(Linted {
+                failed: vec![lost(over.path, over.reason)],
+                ..Linted::default()
+            });
+        }
+    };
+    let project = Project {
+        root,
+        roots,
+        shown: Arc::new(shown(root, &modules)),
+        whole: OnceLock::new(),
+        options,
+    };
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let mut linted = Linted::default();
+    let mut plugins = false;
+    for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
+        lint_module(&project, &module, &wanted)
+    }) {
+        let run = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))?;
+        linted.found.extend(run.linted.found);
+        linted.failed.extend(run.linted.failed);
+        linted.skipped.extend(run.linted.skipped);
+        linted.unlinted.extend(run.linted.unlinted);
+        plugins |= run.plugins;
+    }
+    let waiting: Vec<&Skipped> = linted.skipped.iter().filter(|file| file.waits()).collect();
+    if let [first, ..] = &waiting[..] {
+        note(format!(
+            "buf did not lint {}, for example {}, which is {}",
+            crate::style::plural(waiting.len(), "file"),
+            first.path,
+            first.reason
+        ));
+    }
+    if !plugins {
+        BUF.unused("rasp runs the rules of buf itself, and no buf.yaml has plugins or policies");
+    }
+    Ok(linted)
+}
+
+fn shown(root: &Path, modules: &Modules) -> HashSet<String> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for module in modules.keys() {
+        if !roots.iter().any(|known| module.dir.starts_with(known)) {
+            roots.push(module.dir.clone());
+        }
+    }
+    super::walk(&roots)
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_proto)
+        })
+        .map(|path| crate::engine::relative(root, &path))
+        .chain(modules.values().flatten().cloned())
+        .collect()
+}
+
+const fn lost(path: String, reason: String) -> FileFailure {
+    FileFailure {
+        tool: NAME,
+        path,
+        reason,
+    }
+}
+
+#[derive(Default)]
+struct Run {
+    linted: Linted,
+    waiting: BTreeMap<String, usize>,
+    plugins: bool,
+}
+
+const UNKNOWN: &str = "cannot find";
+const CONFLICTS: [&str; 2] = ["declared multiple times", "used more than once"];
+
+fn needs_the_project(report: &Report) -> bool {
+    report.findings.iter().any(|found| {
+        found.rule == buf::COMPILE
+            && (found.message == buf::MISSING_IMPORT
+                || CONFLICTS.iter().any(|text| found.message.contains(text)))
+    })
+}
+
+impl Run {
+    fn settle(
+        &mut self,
+        report: Report,
+        wanted: &BTreeSet<String>,
+        unsure: &BTreeSet<String>,
+        real: impl Fn(String) -> String,
+    ) {
+        for finding in report.findings {
+            let path = real(finding.path);
+            if !wanted.contains(&path) || unsure.contains(&path) {
+                continue;
+            }
+            self.linted.found.push(Found {
+                rule: format!("buf/{}", finding.rule),
+                severity: Severity::Error,
+                path,
+                line: finding.range.start_line.max(1),
+                column: finding.range.start_column.max(1),
+                end_line: finding.range.end_line.max(1),
+                end_column: finding.range.end_column.max(1),
+                message: finding.message,
+                fixes: Vec::new(),
+            });
+        }
+        for unchecked in report.unchecked {
+            let (path, cause) = (real(unchecked.path), real(unchecked.cause));
+            if !wanted.contains(&path) || unsure.contains(&path) {
+                continue;
+            }
+            let (line, message) = (unchecked.line, unchecked.message);
+            if path == cause {
+                let reason = format!("line {line}: {message}");
+                self.linted.failed.push(lost(path, reason));
+            } else if wanted.contains(&cause) && !unsure.contains(&cause) {
+                self.skip(
+                    &path,
+                    format!("not reached, because it imports a file with an error ({cause})"),
+                );
+                *self.waiting.entry(cause).or_default() += 1;
+            } else {
+                let reason =
+                    format!("it needs {cause}, which has an error in line {line}: {message}");
+                self.linted.failed.push(lost(path, reason));
+            }
+        }
+    }
+
+    fn skip(&mut self, path: &str, reason: String) {
+        self.linted.skipped.push(Skipped::new(path, reason));
+    }
+
+    fn lint_alone(&mut self, file: &Path, path: &str) -> bool {
+        let Ok(text) = std::fs::read(file) else {
+            return false;
+        };
+        let source = String::from_utf8_lossy(&text).into_owned();
+        let mut memory = Memory::default();
+        memory.add(path, text);
+        let folder = path.rsplit_once('/').map_or(".", |(folder, _)| folder);
+        let report = within(NAME, Limits::per_file(1), || buf::lint(&memory, folder));
+        let Ok(Ok(mut report)) = report else {
+            return false;
+        };
+        report.findings.retain(|finding| {
+            finding.path == path && stands_without_imports(&finding.message, &source)
+        });
+        report.unchecked.clear();
+        let is_wrong = !report.findings.is_empty();
+        let wanted = BTreeSet::from([path.to_owned()]);
+        self.settle(report, &wanted, &BTreeSet::new(), |path| path);
+        is_wrong
+    }
+
+    fn lint_with_the_project(
+        &mut self,
+        project: &Project<'_>,
+        module: &Module,
+        wanted: &BTreeSet<String>,
+    ) {
+        let (root, roots) = (project.root, &project.roots);
+        let mut targets = Vec::new();
+        for file in project.beside(module, wanted) {
+            let path = &crate::engine::relative(root, &file);
+            let target = crate::engine::relative(&module.dir, &file);
+            let needs = match roots.needs(&module.dir, &target, !module.build_adds_imports) {
+                Ok(needs) => needs,
+                Err(missing) => {
+                    if wanted.contains(path) && !self.lint_alone(&file, path) {
+                        self.skip(path, missing.waits(root, &file));
+                    }
+                    continue;
+                }
+            };
+            if let Some(copies) = needs.copies(roots) {
+                if wanted.contains(path) {
+                    let [one, other] = copies.map(|copy| crate::engine::relative(root, copy));
+                    let reason = format!(
+                        "it needs two files that declare the same names, {one} and {other}"
+                    );
+                    self.skip(path, reason);
+                }
+                continue;
+            }
+            targets.push((file, Group::of(roots, target, needs)));
+        }
+        for group in proto_roots::grouped(targets) {
+            let is_wanted = |target: &String| {
+                wanted.contains(&crate::engine::relative(root, &module.dir.join(target)))
+            };
+            if group.targets().iter().any(is_wanted)
+                && let Err(failure) = self.lint_group(project, module, wanted, &group)
+            {
+                let targets = group.targets().iter();
+                let paths =
+                    targets.map(|target| crate::engine::relative(root, &module.dir.join(target)));
+                self.linted
+                    .unlinted
+                    .extend(paths.filter(|path| wanted.contains(path)));
+                self.linted.failed.push(failure);
+            }
+        }
+    }
+
+    fn lint_group(
+        &mut self,
+        project: &Project<'_>,
+        module: &Module,
+        wanted: &BTreeSet<String>,
+        group: &Group,
+    ) -> Result<(), FileFailure> {
+        let root = project.root;
+        let real = |staged: String| {
+            group.original(&staged).map_or_else(
+                || shown_folder(root, &module.dir),
+                |file| crate::engine::relative(root, file),
+            )
+        };
+        let (memory, input) = match group.stage() {
+            Ok(staged) => staged,
+            Err((file, error)) => {
+                let path = crate::engine::relative(root, file);
+                return Err(lost(path, error.to_string()));
+            }
+        };
+        let report = match within(NAME, Limits::per_file(1), || buf::lint(&memory, input)) {
+            Ok(Ok(report)) => report,
+            Ok(Err(reason)) => return Err(lost(real(String::new()), reason)),
+            Err(over) => return Err(lost(real(over.path), over.reason)),
+        };
+        for notice in &report.notices {
+            note(format!("{}: {}", real(notice.path.clone()), notice.message));
+        }
+        let mut unsure = BTreeSet::new();
+        for target in group.targets() {
+            let staged = format!("{input}/{target}");
+            let unknown = report.findings.iter().find(|found| {
+                found.path == staged
+                    && found.rule == buf::COMPILE
+                    && found.message.starts_with(UNKNOWN)
+            });
+            if module.build_adds_imports
+                && group.borrows(target)
+                && let Some(found) = unknown
+            {
+                let path = real(staged);
+                if wanted.contains(&path) {
+                    let reason = format!(
+                        "with the imports found in the project, line {} has an error ({}), and the build may add others",
+                        found.range.start_line, found.message
+                    );
+                    self.skip(&path, reason);
+                }
+                _ = unsure.insert(path);
+            }
+        }
+        self.settle(report, wanted, &unsure, real);
+        Ok(())
+    }
+}
+
+fn shown_folder(root: &Path, dir: &Path) -> String {
+    let folder = crate::engine::relative(root, dir);
+    if folder.is_empty() {
+        "the project".to_owned()
+    } else {
+        folder
+    }
+}
+
+fn note_outside(wanted: &BTreeSet<String>, checked: &BTreeSet<String>, folder: &str) {
+    let outside: Vec<&String> = wanted.difference(checked).collect();
+    if let [first, others @ ..] = &outside[..] {
+        let more = match others.len() {
+            0 => String::new(),
+            count => format!(" and {count} more"),
+        };
+        note(format!(
+            "buf does not lint {first}{more}: no module of {folder} holds them"
+        ));
+    }
+}
+
+fn note_waiting((cause, count): (String, usize)) {
+    let files = if count == 1 {
+        "file needs"
+    } else {
+        "files need"
+    };
+    note(format!(
+        "{count} {files} {cause} and will be checked when its errors are fixed"
+    ));
+}
+
+fn extends(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("extend")
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace) || rest.is_empty())
+            || line.contains("{ extend ")
+            || line.contains("; extend ")
+            || line.contains("*/ extend ")
+    })
+}
+
+fn stands_without_imports(message: &str, text: &str) -> bool {
+    const STARTS: [&str; 6] = [
+        "unexpected ",
+        "encountered unmatched ",
+        "syntax error",
+        "enum type must define at least one value",
+        "first value of open enum must be zero",
+        "use of reserved ",
+    ];
+    STARTS.iter().any(|start| message.starts_with(start))
+        || (message.starts_with("expected ") && !message.contains(" type"))
+        || message.ends_with(" declared multiple times")
+        || message == "field number out of range"
+        || (message.ends_with(" used more than once") && !extends(text))
+}
+
+fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>) -> Run {
+    let root = project.root;
+    let folder = crate::engine::relative(root, &module.dir);
+    let input = if folder.is_empty() { "." } else { &folder };
+    let folder = shown_folder(root, &module.dir);
+    let mut run = Run::default();
+    let shown = Arc::clone(&project.shown);
+    let disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
+    let mut report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
+        Ok(Ok(report)) => report,
+        Ok(Err(reason)) => {
+            run.linted.unlinted.extend(wanted.iter().cloned());
+            run.linted.failed.push(lost(folder, reason));
+            return run;
+        }
+        Err(over) => {
+            let path = Some(over.path).filter(|path| !path.is_empty());
+            let path = path.unwrap_or(folder);
+            run.linted.unlinted.extend(wanted.iter().cloned());
+            run.linted.failed.push(lost(path, over.reason));
+            return run;
+        }
+    };
+    let plugins = std::mem::take(&mut report.plugins);
+    if !module.configured && needs_the_project(&report) {
+        run.lint_with_the_project(project, module, wanted);
+    } else {
+        for notice in &report.notices {
+            note(format!("{}: {}", notice.path, notice.message));
+        }
+        note_outside(wanted, &report.checked, &folder);
+        run.linted.skipped.extend(
+            wanted
+                .difference(&report.checked)
+                .map(|path| Skipped::new(path, "in no module of buf.yaml")),
+        );
+        run.settle(report, wanted, &BTreeSet::new(), |path| path);
+    }
+    std::mem::take(&mut run.waiting)
+        .into_iter()
+        .for_each(note_waiting);
+    run_plugins(
+        root,
+        module,
+        wanted,
+        project.options,
+        &plugins,
+        &mut run.linted,
+    );
+    run.plugins = !plugins.is_empty();
+    run
+}
+
+fn run_plugins(
+    root: &Path,
+    module: &Module,
+    wanted: &BTreeSet<String>,
+    options: &ProtobufLint,
+    plugins: &[String],
+    linted: &mut Linted,
+) {
+    for config in plugins {
+        if options.skip_plugins {
+            note(format!(
+                "the plugins and policies in {config} did not run, because `skip_plugins` is set"
+            ));
+            continue;
+        }
+        let outcome = BUF.find().map_or_else(
+            || {
+                Err(anyhow!(
+                    "its plugins and policies did not run, because rasp does not have them and buf is not installed. Install buf or set RASP_BUF, or accept this with `skip_plugins = true` under `[lint.protobuf]` in rasp.toml"
+                ))
+            },
+            |binary| official(root, &module.dir, &binary, Limits::per_file(wanted.len())),
+        );
+        match outcome {
+            Ok(found) => linted.found.extend(
+                found
+                    .into_iter()
+                    .filter(|found| wanted.contains(&found.path)),
+            ),
+            Err(error) => linted
+                .failed
+                .push(lost(config.clone(), format!("{error:#}"))),
+        }
+        break;
+    }
 }
 
 #[derive(Deserialize)]
 struct Annotation {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
     start_line: usize,
+    #[serde(default)]
     start_column: usize,
+    #[serde(default)]
     end_line: usize,
+    #[serde(default)]
     end_column: usize,
     #[serde(rename = "type")]
     kind: String,
     message: String,
 }
 
-const NO_TARGET: &str = "no .proto files were targeted";
-const NO_IMPORT: &str = "imported file does not exist";
-
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let mut modules: BTreeMap<Module, Vec<String>> = BTreeMap::new();
-    for file in files {
-        modules
-            .entry(module(root, file))
-            .or_default()
-            .push(crate::engine::relative(root, file));
+fn cache_dir() -> Option<PathBuf> {
+    if std::env::var_os("BUF_CACHE_DIR").is_some_and(|dir| !dir.is_empty()) {
+        return None;
     }
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let mut linted = Linted::default();
-    for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
-        lint_module(root, &module, &wanted)
-    }) {
-        let run = run.map_err(|_| anyhow!("buf lint panicked"))??;
-        linted.found.extend(run.found);
-        linted.failed.extend(run.failed);
-    }
-    Ok(linted)
+    let usual = etcetera::choose_base_strategy()
+        .ok()
+        .map(|base| base.cache_dir().join("buf"))
+        .filter(|dir| dir.join("v3").is_dir() || writable(dir));
+    let own = || {
+        let results = crate::cache::base_dir(Path::new("."))?;
+        let dir = std::path::absolute(results.parent()?.join(NAME)).ok()?;
+        writable(&dir).then_some(dir)
+    };
+    usual
+        .or_else(own)
+        .or_else(|| spare_cache().map(Path::to_path_buf))
 }
 
-type Outcome<T> = std::result::Result<T, String>;
+fn writable(dir: &Path) -> bool {
+    std::fs::create_dir_all(dir).is_ok() && tempfile::tempfile_in(dir).is_ok()
+}
 
-fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
-    let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
-    args.extend(only.iter().map(|file| format!("--path={file}")));
-    let run = run(
-        &args,
-        None,
-        Some(dir),
-        crate::child::Limits::per_file(files),
-    );
-    let output = match run {
-        Ok(output) => output,
-        Err(error) => return Ok(Err(error.downcast::<crate::child::Stopped>()?.to_string())),
-    };
+fn official(root: &Path, dir: &Path, binary: &Path, limits: Limits) -> Result<Vec<Found>> {
+    let args = ["lint".to_owned(), "--error-format=json".to_owned()];
+    let cache = cache_dir();
+    let settings: Vec<(&str, &Path)> = cache
+        .iter()
+        .map(|dir| ("BUF_CACHE_DIR", dir.as_path()))
+        .collect();
+    let output = BUF.run(binary, &args, &settings, dir, limits)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    if !output.status.success() && stdout.trim().is_empty() {
-        let reason = super::reason(&output);
-        if !only.is_empty() && reason.contains(NO_TARGET) {
-            return Ok(Ok(Vec::new()));
-        }
-        return Ok(Err(reason));
-    }
-    stdout
+    let lines: Vec<&str> = stdout
         .lines()
         .filter(|line| !line.trim().is_empty())
-        .map(|line| {
-            let mut found: Annotation =
-                serde_json::from_str(line).context("buf printed invalid JSON")?;
-            found.path = crate::engine::relative(dir, &dir.join(&found.path));
-            Ok(found)
-        })
-        .collect::<Result<_>>()
-        .map(Ok)
-}
-
-fn broken_files(annotations: &[Annotation]) -> BTreeSet<String> {
-    annotations
-        .iter()
-        .filter(|found| found.kind == "COMPILE")
-        .map(|found| found.path.clone())
-        .collect()
-}
-
-fn imports(text: &str) -> impl Iterator<Item = &str> {
-    static IMPORT: LazyLock<Regex> =
-        LazyLock::new(|| compile(r#"(?m)^\s*import\s+(?:public\s+|weak\s+)?["']([^"']+)["']"#));
-    IMPORT
-        .captures_iter(text)
-        .filter_map(|import| Some(import.get(1)?.as_str()))
-}
-
-fn broken_import(
-    dir: &Path,
-    file: &Path,
-    broken: &BTreeSet<String>,
-    known: &mut HashMap<PathBuf, Option<String>>,
-) -> Option<String> {
-    if let Some(found) = known.get(file) {
-        return found.clone();
+        .collect();
+    if !output.status.success() && lines.is_empty() {
+        bail!(
+            "its plugins and policies did not run: {}",
+            super::reason(&output)
+        );
     }
-    drop(known.insert(file.to_path_buf(), None));
-    let text = std::fs::read_to_string(file).unwrap_or_default();
-    let found = imports(&text).find_map(|import| {
-        let imported = file
-            .ancestors()
-            .skip(1)
-            .take_while(|folder| folder.starts_with(dir))
-            .map(|folder| folder.join(import))
-            .find(|imported| imported.is_file())?;
-        let name = crate::engine::relative(dir, &imported);
-        if broken.contains(&name) {
-            Some(name)
-        } else {
-            broken_import(dir, &imported, broken, known)
+    let mut found = Vec::new();
+    for line in lines {
+        let annotation: Annotation = serde_json::from_str(line)
+            .map_err(|error| anyhow!("buf printed something that is not JSON: {error}"))?;
+        if annotation.kind == buf::COMPILE {
+            bail!(
+                "its plugins and policies did not run, because {} has an error in line {}: {}",
+                annotation.path,
+                annotation.start_line,
+                annotation.message
+            );
         }
-    });
-    drop(known.insert(file.to_path_buf(), found.clone()));
-    found
-}
-
-fn annotate_rest(
-    dir: &Path,
-    files: &[String],
-    annotations: &mut Vec<Annotation>,
-) -> Result<Outcome<Vec<(String, String)>>> {
-    loop {
-        let broken = broken_files(annotations);
-        let mut known = HashMap::new();
-        let mut rest = Vec::new();
-        let mut unread = Vec::new();
-        for file in files.iter().filter(|file| !broken.contains(*file)) {
-            match broken_import(dir, &dir.join(file), &broken, &mut known) {
-                Some(cause) => unread.push((file.clone(), cause)),
-                None => rest.push(file.clone()),
-            }
-        }
-        if rest.is_empty() {
-            return Ok(Ok(unread));
-        }
-        let found = match annotate(dir, &rest, rest.len())? {
-            Ok(found) => found,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let failed = broken_files(&found);
-        if let Some(cause) = failed.first().filter(|_| failed.is_subset(&broken)) {
-            unread.extend(rest.into_iter().map(|file| (file, cause.clone())));
-            return Ok(Ok(unread));
-        }
-        annotations.extend(found);
-        if failed.is_empty() {
-            return Ok(Ok(unread));
-        }
-    }
-}
-
-fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted> {
-    let Module {
-        dir,
-        build_adds_imports,
-    } = module;
-    let mut linted = Linted::default();
-    let folder = Some(crate::engine::relative(root, dir))
-        .filter(|folder| !folder.is_empty())
-        .unwrap_or_else(|| "the project".to_owned());
-    let failure = |path: String, reason: String| FileFailure {
-        tool: "buf",
-        path,
-        reason,
-    };
-    let mut annotations = match annotate(dir, &[], wanted.len())? {
-        Ok(annotations) => annotations,
-        Err(reason) => {
-            linted.failed.push(failure(folder, reason));
-            return Ok(linted);
-        }
-    };
-    if !broken_files(&annotations).is_empty() {
-        let files: Vec<String> = wanted
-            .iter()
-            .map(|file| crate::engine::relative(dir, &root.join(file)))
-            .collect();
-        let unread = match annotate_rest(dir, &files, &mut annotations)? {
-            Ok(unread) => unread,
-            Err(reason) => {
-                linted.failed.push(failure(folder.clone(), reason));
-                Vec::new()
-            }
-        };
-        for (file, cause) in unread {
-            let needed = crate::engine::relative(root, &dir.join(&cause));
-            let error = annotations.iter().find(|found| found.path == cause);
-            if let Some(error) = error.filter(|_| !wanted.contains(&needed)) {
-                linted.failed.push(failure(
-                    crate::engine::relative(root, &dir.join(file)),
-                    format!(
-                        "it needs {needed}, which has an error in line {}: {}",
-                        error.start_line, error.message
-                    ),
-                ));
-            }
-        }
-    }
-    let mut unresolved: BTreeMap<&str, usize> = BTreeMap::new();
-    for annotation in annotations
-        .iter()
-        .filter(|found| found.message == NO_IMPORT)
-    {
-        if *build_adds_imports {
-            _ = unresolved
-                .entry(&annotation.path)
-                .or_insert(annotation.start_line);
-        }
-    }
-    for annotation in &annotations {
-        let path = crate::engine::relative(root, &dir.join(&annotation.path));
-        if !wanted.contains(&path) || unresolved.contains_key(annotation.path.as_str()) {
+        if buf::has_rule(&annotation.kind) {
             continue;
         }
-        linted.found.push(Found {
+        found.push(Found {
             rule: format!("buf/{}", annotation.kind),
             severity: Severity::Error,
-            path,
+            path: crate::engine::relative(root, &dir.join(&annotation.path)),
             line: annotation.start_line.max(1),
             column: annotation.start_column.max(1),
             end_line: annotation.end_line.max(1),
             end_column: annotation.end_column.max(1),
-            message: annotation.message.clone(),
+            message: annotation.message,
             fixes: Vec::new(),
         });
     }
-    for (path, line) in unresolved {
-        let path = crate::engine::relative(root, &dir.join(path));
-        if wanted.contains(&path) {
-            linted.failed.push(failure(
-                path,
-                format!("line {line} imports a file that is not in {folder}"),
-            ));
-        }
-    }
-    Ok(linted)
+    Ok(found)
 }

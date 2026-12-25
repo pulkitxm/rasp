@@ -1,11 +1,12 @@
 use std::cmp::Ordering;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rayon::prelude::*;
 
-pub(super) fn sort(files: &mut [PathBuf]) {
-    let by_parts = cfg!(unix) && files.iter().all(|file| is_plain(file));
-    let order = |a: &PathBuf, b: &PathBuf| {
+pub(crate) fn sort<T: AsRef<Path> + Send>(files: &mut [T]) {
+    let by_parts = cfg!(unix) && files.iter().all(|file| is_plain(file.as_ref()));
+    let order = |a: &T, b: &T| {
+        let (a, b) = (a.as_ref(), b.as_ref());
         if by_parts {
             part_order(
                 a.as_os_str().as_encoded_bytes(),
@@ -74,6 +75,8 @@ fn rank(own: u128, other: u128) -> u16 {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]

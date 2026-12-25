@@ -602,7 +602,7 @@ fn diagnostic(
 
 pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let started = Instant::now();
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let (settings, root) = crate::config::schema_settings(&cwd, args.config.as_deref())?;
     let root = root.canonicalize().unwrap_or(root);
     let config = &settings;
@@ -626,7 +626,8 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let catalog = match &config.catalog {
+    let catalog = config.catalog.as_ref();
+    let catalog = match catalog.filter(|_| args.schema.is_none()) {
         None | Some(Catalog::Enabled(false)) => Vec::new(),
         Some(Catalog::Enabled(true)) => catalog_entries(&fetcher.value(SCHEMASTORE_CATALOG)?),
         Some(Catalog::Location(location)) => {

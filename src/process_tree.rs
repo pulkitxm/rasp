@@ -80,6 +80,12 @@ pub(crate) struct ProcessTree {
     ends_with_rasp: std::sync::Arc<win32job::Job>,
 }
 
+#[cfg(unix)]
+pub(crate) const fn spare_the_started() {}
+
+#[cfg(windows)]
+pub(crate) use crate::cradle::spare_the_started;
+
 #[cfg(windows)]
 #[derive(Debug)]
 struct EndWithRasp(std::sync::Arc<win32job::Job>);
@@ -120,7 +126,9 @@ impl ProcessTree {
         _ = wrapped
             .wrap(EndWithRasp(std::sync::Arc::clone(&ends_with_rasp)))
             .wrap(JobObject);
+        let starting = crate::cradle::Starting::new();
         let leader = wrapped.spawn();
+        drop(starting);
         *command = wrapped.into_command();
         Ok(Self {
             leader: leader?,
@@ -167,7 +175,12 @@ impl ProcessTree {
         drop(self.leader.inner_mut().wait());
     }
 
-    pub(crate) fn keep_background_processes(&self) {
+    pub(crate) fn outlive_rasp(&self) {
+        self.keep_background_processes();
+        spare_the_started();
+    }
+
+    fn keep_background_processes(&self) {
         drop(
             self.ends_with_rasp
                 .set_extended_limit_info(&win32job::ExtendedLimitInfo::new()),

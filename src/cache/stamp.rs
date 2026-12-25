@@ -1,19 +1,28 @@
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
+use twox_hash::XxHash3_64;
+
 const RACY_WINDOW: Duration = Duration::from_secs(2);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Stamp {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Stamp {
     pub(super) size: u64,
     pub(super) modified: i64,
     pub(super) changed: i64,
     pub(super) file: u128,
 }
 
+fn has_settled(latest: i64, by: SystemTime) -> bool {
+    let window = i64::try_from(RACY_WINDOW.as_nanos()).unwrap_or(i64::MAX);
+    latest != i64::MAX && nanos(by).saturating_sub(latest) >= window
+}
+
 impl Stamp {
-    pub(super) const UNKNOWN: Self = Self {
+    pub(crate) const UNKNOWN: Self = Self {
         size: u64::MAX,
         modified: i64::MIN,
         changed: i64::MIN,
@@ -22,14 +31,26 @@ impl Stamp {
 
     fn settled(self) -> Self {
         let latest = self.modified.max(self.changed);
-        let window = i64::try_from(RACY_WINDOW.as_nanos()).unwrap_or(i64::MAX);
-        if nanos(SystemTime::now()).saturating_sub(latest) < window || latest == i64::MAX {
-            return Self::UNKNOWN;
+        if has_settled(latest, SystemTime::now()) {
+            self
+        } else {
+            Self::UNKNOWN
         }
-        self
     }
 
-    pub(super) fn known(self) -> bool {
+    pub(crate) fn is_older_than(self, since: SystemTime) -> bool {
+        self.known() && has_settled(self.modified.max(self.changed), since)
+    }
+
+    pub(crate) const fn size(self) -> u64 {
+        self.size
+    }
+
+    pub(crate) const fn device(self) -> u128 {
+        self.file >> 64
+    }
+
+    pub(crate) fn known(self) -> bool {
         self != Self::UNKNOWN
     }
 }
@@ -37,7 +58,7 @@ impl Stamp {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FileState {
     pub(crate) len: u64,
-    pub(super) stamp: Stamp,
+    pub(crate) stamp: Stamp,
 }
 
 impl FileState {
@@ -90,6 +111,116 @@ fn stamp(_path: &Path, _meta: &Metadata) -> Option<Stamp> {
     None
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    variant_size_differences,
+    reason = "few exist at a time, so a box would only cost time"
+)]
+pub(crate) enum Seen {
+    Nothing,
+    Folder,
+    File(Stamp),
+    Names(u64),
+    Unclear,
+}
+
+impl Seen {
+    pub(crate) fn now(path: &Path) -> Self {
+        match std::fs::metadata(path) {
+            Ok(meta) if meta.is_dir() => Self::Folder,
+            Ok(meta) => Self::File(FileState::of(path, &meta).stamp),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                if path.symlink_metadata().is_ok() {
+                    Self::Unclear
+                } else {
+                    Self::Nothing
+                }
+            }
+            Err(_) => Self::Unclear,
+        }
+    }
+}
+
+pub(crate) fn names(folder: &Path) -> Seen {
+    let found: std::io::Result<Vec<OsString>> = std::fs::read_dir(folder)
+        .and_then(|entries| entries.map(|entry| Ok(entry?.file_name())).collect());
+    let Ok(mut found) = found else {
+        return Seen::Unclear;
+    };
+    found.sort_unstable();
+    let mut joined = Vec::new();
+    for name in &found {
+        joined.extend_from_slice(name.as_encoded_bytes());
+        joined.push(0);
+    }
+    Seen::Names(XxHash3_64::oneshot(&joined))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn keeps_folder_times(folder: &Path) -> bool {
+    use nix::sys::statfs;
+    const XFS: statfs::FsType = statfs::FsType(0x5846_5342);
+    const LOCAL: [statfs::FsType; 6] = [
+        statfs::BTRFS_SUPER_MAGIC,
+        statfs::EXT4_SUPER_MAGIC,
+        statfs::F2FS_SUPER_MAGIC,
+        statfs::OVERLAYFS_SUPER_MAGIC,
+        statfs::TMPFS_MAGIC,
+        XFS,
+    ];
+    statfs::statfs(folder).is_ok_and(|found| LOCAL.contains(&found.filesystem_type()))
+}
+
+#[cfg(target_vendor = "apple")]
+pub(crate) fn keeps_folder_times(folder: &Path) -> bool {
+    nix::sys::statfs::statfs(folder)
+        .is_ok_and(|found| matches!(found.filesystem_type_name(), "apfs" | "hfs"))
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+pub(crate) const fn keeps_folder_times(_folder: &Path) -> bool {
+    false
+}
+
+#[cfg(unix)]
+pub(crate) fn look_into(
+    path: &Path,
+    wanted: &'static [&'static str],
+) -> std::io::Result<(Stamp, Vec<(&'static str, Stamp)>)> {
+    let folder = File::open(path)?;
+    let own = FileState::of(path, &folder.metadata()?).stamp;
+    let found = wanted
+        .iter()
+        .filter_map(|name| Some((*name, probed(&folder, OsStr::new(name))?)))
+        .collect();
+    Ok((own, found))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn look_into(
+    _path: &Path,
+    _wanted: &'static [&'static str],
+) -> std::io::Result<(Stamp, Vec<(&'static str, Stamp)>)> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+pub(crate) fn unchanged(path: &Path, stamp: &Stamp, names: &[(OsString, Stamp)]) -> bool {
+    let Ok(folder) = File::open(path) else {
+        return false;
+    };
+    folder
+        .metadata()
+        .is_ok_and(|meta| FileState::of(path, &meta).stamp == *stamp)
+        && names.iter().all(|(name, stamp)| {
+            seen_from_inside(&folder, name).is_some_and(|state| state.stamp == *stamp)
+        })
+}
+
 const WORTH_OPENING: usize = 3;
 
 pub(crate) fn states(files: &[impl AsRef<Path>]) -> Vec<std::io::Result<FileState>> {
@@ -103,7 +234,7 @@ pub(crate) fn states(files: &[impl AsRef<Path>]) -> Vec<std::io::Result<FileStat
         .map(|path| {
             folder
                 .as_ref()
-                .and_then(|folder| seen_from_inside(folder, path))
+                .and_then(|folder| seen_from_inside(folder, path.file_name()?))
                 .map_or_else(
                     || std::fs::metadata(path).map(|meta| FileState::of(path, &meta)),
                     Ok,
@@ -113,9 +244,20 @@ pub(crate) fn states(files: &[impl AsRef<Path>]) -> Vec<std::io::Result<FileStat
 }
 
 #[cfg(unix)]
-fn seen_from_inside(folder: &File, path: &Path) -> Option<FileState> {
+fn probed(folder: &File, name: &OsStr) -> Option<Stamp> {
+    use nix::errno::Errno;
+    use nix::fcntl::AtFlags;
+    match nix::sys::stat::fstatat(folder, name, AtFlags::AT_SYMLINK_NOFOLLOW) {
+        Err(Errno::ENOENT) => None,
+        Err(_) => Some(Stamp::UNKNOWN),
+        Ok(_) => Some(seen_from_inside(folder, name).map_or(Stamp::UNKNOWN, |state| state.stamp)),
+    }
+}
+
+#[cfg(unix)]
+fn seen_from_inside(folder: &File, name: &OsStr) -> Option<FileState> {
     use nix::sys::stat::fstatat;
-    let stat = fstatat(folder, path.file_name()?, nix::fcntl::AtFlags::empty()).ok()?;
+    let stat = fstatat(folder, name, nix::fcntl::AtFlags::empty()).ok()?;
     let long = |value: i128| i64::try_from(value).ok();
     let dev = u128::from_ne_bytes(i128::from(stat.st_dev).to_ne_bytes()) & u128::from(u64::MAX);
     let len = u64::try_from(stat.st_size).ok()?;
@@ -138,7 +280,7 @@ fn seen_from_inside(folder: &File, path: &Path) -> Option<FileState> {
 }
 
 #[cfg(not(unix))]
-const fn seen_from_inside(_folder: &File, _path: &Path) -> Option<FileState> {
+const fn seen_from_inside(_folder: &File, _name: &OsStr) -> Option<FileState> {
     None
 }
 

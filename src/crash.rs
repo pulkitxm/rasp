@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::io::{IsTerminal as _, Write as _};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
@@ -40,6 +39,7 @@ pub(crate) fn watch() {
             Some(earlier) => rasp_crash::recall(earlier),
             None => STUCK.store(true, Ordering::Release),
         }
+        crate::child::watch_signals();
         crate::child::let_signals_through();
     }
     if cfg!(panic = "abort") {
@@ -96,7 +96,7 @@ pub(crate) fn remove_state(folder: &Path) {
 }
 
 pub(crate) fn folder() -> std::io::Result<tempfile::TempDir> {
-    let folder = tempfile::tempdir()?;
+    let folder = crate::child::private_temp_folder()?;
     FOLDERS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -154,13 +154,11 @@ fn crashed(info: &PanicHookInfo<'_>) {
     crate::child::watch_signals();
     let quiet = restarts.then(stop_printing).flatten();
     rasp_crash::stop_working();
-    let _idle = crate::child::stop_starting();
+    let idle = crate::child::stop_starting();
     let written = rasp_write::block_within(LONGEST_WRITE);
     crate::progress::stop();
-    crate::child::end_all();
+    crate::child::end_all(idle.is_some());
     remove_folders();
-    #[cfg(feature = "python")]
-    crate::ruff_capture::restore_stdout();
     if std::io::stderr().is_terminal() {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }
@@ -194,6 +192,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
         holder.thread().unpark();
         drop(holder.join());
     }
+    drop(idle);
     end(2);
 }
 
@@ -396,28 +395,6 @@ fn stopped_line(engine: &str) -> String {
 
 pub(crate) fn was_read(engine: &str, file: &Path) -> bool {
     !rasp_crash::crashed(file) && rasp_crash::left_out(engine, file).is_none()
-}
-
-pub(crate) fn without_crashes(files: &HashSet<PathBuf>) -> usize {
-    if rasp_crash::crashes().is_empty() {
-        return files.len();
-    }
-    files
-        .iter()
-        .filter(|file| {
-            let engine = crate::tools::linter(file).map_or_else(
-                || {
-                    if crate::python::is_python(file) {
-                        "ruff"
-                    } else {
-                        "oxlint"
-                    }
-                },
-                crate::tools::Linter::tool,
-            );
-            was_read(engine, file)
-        })
-        .count()
 }
 
 pub(crate) fn failures() -> impl Iterator<Item = ToolFailure> {

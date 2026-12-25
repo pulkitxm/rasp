@@ -7,6 +7,8 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 
+const MOST_INHERITED: usize = 4096;
+
 pub(crate) struct Key {
     parts: Vec<String>,
     candidates: BTreeSet<PathBuf>,
@@ -89,18 +91,50 @@ impl Key {
         self.candidates.extend(paths);
     }
 
-    pub(crate) fn follow_yaml(&mut self, keys: &[&str]) -> Option<()> {
+    pub(crate) fn follow_folders(
+        &mut self,
+        names: &[&str],
+        folders: impl Fn(&Path) -> Vec<PathBuf>,
+    ) -> Option<()> {
+        let most = self.candidates.len() + MOST_INHERITED;
         let mut queue: Vec<PathBuf> = self.candidates.iter().cloned().collect();
         while let Some(path) = queue.pop() {
-            let is_yaml = path
-                .extension()
-                .is_some_and(|ext| ext == "yml" || ext == "yaml");
-            let Some(text) = is_yaml
-                .then(|| std::fs::read_to_string(&path).ok())
-                .flatten()
-            else {
+            if !path
+                .file_name()
+                .is_some_and(|file| names.iter().any(|name| file == *name))
+            {
+                continue;
+            }
+            for folder in folders(&path) {
+                for candidate in folder
+                    .ancestors()
+                    .flat_map(|dir| names.iter().map(|name| dir.join(name)))
+                {
+                    if self.candidates.insert(candidate.clone()) {
+                        queue.push(candidate);
+                    }
+                }
+            }
+            if self.candidates.len() > most {
+                return None;
+            }
+        }
+        Some(())
+    }
+
+    pub(crate) fn follow_yaml(&mut self, keys: &[&str]) -> Option<()> {
+        let is_yaml = |path: &&PathBuf| {
+            path.extension()
+                .is_some_and(|ext| ext == "yml" || ext == "yaml")
+        };
+        let mut queue: Vec<PathBuf> = self.candidates.iter().filter(is_yaml).cloned().collect();
+        while let Some(path) = queue.pop() {
+            let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
+            if text.contains("<%") {
+                return None;
+            }
             let Ok(serde_yaml_ng::Value::Mapping(map)) = serde_yaml_ng::from_str(&text) else {
                 continue;
             };
@@ -115,7 +149,7 @@ impl Key {
                     _ => Vec::new(),
                 };
                 for reference in references {
-                    if reference.contains("://") {
+                    if reference.contains("://") || reference.contains(['*', '?', '[', '{']) {
                         return None;
                     }
                     if reference.starts_with("package:") {
@@ -172,4 +206,28 @@ pub(crate) fn stamp(path: &Path) -> Option<String> {
         .ok()?
         .as_nanos();
     Some(format!("{}:{}:{modified}", path.display(), meta.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Key;
+
+    #[test]
+    fn inherited_files_that_cannot_be_named_turn_the_cache_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join(".rubocop.yml");
+        let follows = |text: &str| {
+            std::fs::write(&config, text).unwrap();
+            let mut key = Key::new(String::new());
+            key.file(config.clone());
+            key.follow_yaml(&["inherit_from"]).is_some()
+        };
+        assert!(follows("inherit_from: base.yml\n"));
+        assert!(!follows("inherit_from: cops/*.yml\n"));
+        assert!(!follows(
+            "<% if true %>\ninherit_from: base.yml\n<% end %>\n"
+        ));
+        std::fs::write(dir.path().join("base"), "inherit_from: cops/*.yml\n").unwrap();
+        assert!(!follows("inherit_from: base\n"));
+    }
 }
