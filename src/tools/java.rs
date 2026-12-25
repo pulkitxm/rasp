@@ -876,8 +876,9 @@ fn older_java<'a>(
     let FileFailure { path, reason, .. } = refused.first()?;
     let reason = format!("rasp cannot read {path} as the newest Java, {reason}");
     let paths: HashSet<&str> = refused.iter().map(|one| one.path.as_str()).collect();
+    let files = files.iter().copied();
     let is_refused = |file: &&PathBuf| paths.contains(crate::engine::relative(root, file).as_str());
-    Some((files.iter().filter(is_refused).copied().collect(), reason))
+    Some((files.filter(is_refused).collect(), reason))
 }
 
 fn replace(root: &Path, linted: &mut Linted, files: &[&PathBuf], mut run: Linted) {
