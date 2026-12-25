@@ -4,6 +4,7 @@ mod walk;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Read;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -19,8 +20,10 @@ use crate::cache::{self, Computed, FileState, ResultCache};
 use crate::config::{self, Config, Group, Home, RuleSetting, Tree};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
+use crate::kept_spaces;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
+use crate::tools::FixFailure;
 use walk::Walk;
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
@@ -177,8 +180,7 @@ impl ToolFailure {
                 || error.is::<crate::tools::Unusable>()
             {
                 Problem::FileFailed
-            } else if error.is::<crate::tools::FixFailure>() || crate::tools::is_refused_fix(error)
-            {
+            } else if error.is::<FixFailure>() || crate::tools::is_refused_fix(error) {
                 Problem::FixFailed
             } else if error.downcast_ref::<Unsaved>().is_some() {
                 Problem::Unsaved
@@ -277,6 +279,7 @@ pub(crate) struct Plan {
     options: Arc<Options>,
     base_options: BTreeMap<String, toml::Table>,
     file_options: Mutex<HashMap<Vec<usize>, Arc<Options>>>,
+    is_recorded: bool,
 }
 
 impl Plan {
@@ -347,7 +350,13 @@ impl Plan {
             options: Arc::new(Options::from_config(config)),
             base_options: option_tables(&config.rules),
             file_options: Mutex::new(HashMap::new()),
+            is_recorded: false,
         })
+    }
+
+    pub(crate) fn inside(mut self, root: &Path, base: &Path) -> Self {
+        self.is_recorded = kept_spaces::is_inside_a_recorded_folder(root, base);
+        self
     }
 
     fn options_for(&self, overrides: &[(usize, &OverrideCompiled)]) -> Cow<'_, Arc<Options>> {
@@ -911,6 +920,38 @@ pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
         .ok()
 }
 
+pub(crate) fn read_known(path: &Path, len: u64) -> Option<Vec<u8>> {
+    std::fs::File::open(path)
+        .and_then(|mut file| read_whole(&mut file, len))
+        .map_err(|error| crate::skipped::read_error(path, &error))
+        .ok()
+}
+
+pub(crate) fn read_whole(file: &mut impl Read, len: u64) -> std::io::Result<Vec<u8>> {
+    let len = usize::try_from(len).unwrap_or(usize::MAX);
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(len.saturating_add(1))?;
+    bytes.resize(len + 1, 0);
+    let mut held = 0;
+    loop {
+        match file.read(bytes.get_mut(held..).unwrap_or(&mut [])) {
+            Ok(0) => break,
+            Ok(count) => held += count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+        if held == len {
+            break;
+        }
+        if held == bytes.len() {
+            bytes.try_reserve(held)?;
+            bytes.resize(2 * held, 0);
+        }
+    }
+    bytes.truncate(held);
+    Ok(bytes)
+}
+
 pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
     if memchr::memchr(0, probe).is_some() {
@@ -961,7 +1002,8 @@ pub(crate) fn scopes<'a>(
             Ok(Planned {
                 group,
                 at_root: group.home.base == request.root,
-                plan: Plan::new(&group.home.config, &request.rule_filter)?,
+                plan: Plan::new(&group.home.config, &request.rule_filter)?
+                    .inside(request.root, &group.home.base),
                 results: result_cache(request, &group.home, tool, shared),
             })
         })
@@ -973,7 +1015,9 @@ type Selected = (Arc<Home>, Arc<Plan>, PathBuf);
 pub(crate) fn select_planned(request: &Request<'_>) -> Result<Vec<Selected>> {
     let mut files = Vec::new();
     for Group { home, files: paths } in select_groups(request)? {
-        let plan = Arc::new(Plan::new(&home.config, &request.rule_filter)?);
+        let plan = Arc::new(
+            Plan::new(&home.config, &request.rule_filter)?.inside(request.root, &home.base),
+        );
         files.extend(
             paths
                 .into_iter()
@@ -1010,7 +1054,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
-    let unsaved = Mutex::new(Vec::new());
+    let failures = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = scopes
         .par_iter()
         .flat_map(|scope| {
@@ -1043,11 +1087,11 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                         _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
                     }
-                    if let Some(error) = file.unsaved {
-                        unsaved
+                    if let Some(failure) = file.failure {
+                        failures
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
-                            .push(ToolFailure::new("check", &error.into()));
+                            .push(failure);
                     }
                     file.diagnostics
                 }
@@ -1073,7 +1117,9 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     progress(files);
     Ok(Outcome {
         notes: Vec::new(),
-        failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
+        failed: failures
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner),
         diagnostics,
         files_checked: files,
         files_fixed: fixed_files.into_inner(),
@@ -1082,11 +1128,15 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     })
 }
 
+pub(crate) type Found = (String, Severity, Finding);
+
+const CUSTOM: &str = "custom/";
+
 #[derive(Debug)]
 struct FileResult {
     diagnostics: Vec<Diagnostic>,
     fixes: usize,
-    unsaved: Option<Unsaved>,
+    failure: Option<ToolFailure>,
 }
 
 fn cached_check(
@@ -1103,37 +1153,41 @@ fn cached_check(
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
     let file = plan.for_file(rel);
-    let found = if state.len > file.options.max_bytes {
-        file.oversized(rel, state.len)
+    let mut analyzed = None;
+    let found = if let Some(oversized) = file.oversized(rel, state.len) {
+        vec![oversized]
     } else {
         results.get_or_compute_known(path, slot, &state, |bytes| {
-            Some(Computed::keep(
-                bytes
-                    .and_then(decode)
-                    .map_or_else(Vec::new, |text| file.check(rel, &text)),
-            ))
+            let diagnostics = bytes.and_then(decode).map_or_else(Vec::new, |text| {
+                let found = file.analyze(rel, &text);
+                if fix && found.iter().any(|(_, _, finding)| finding.fix.is_some()) {
+                    let diagnostics = to_diagnostics(rel, &text, found.clone());
+                    analyzed = Some((text, found));
+                    diagnostics
+                } else {
+                    to_diagnostics(rel, &text, found)
+                }
+            });
+            Some(Computed::keep(diagnostics))
         })?
     };
     if fix
         && found.iter().any(|d| d.fixable)
-        && let Some(fixed) = file.fix(path, rel)
+        && let Some(fixed) = file.fix(path, rel, analyzed)
     {
         return Some(fixed);
     }
     Some(FileResult {
         diagnostics: found,
         fixes: 0,
-        unsaved: None,
+        failure: None,
     })
 }
 
 impl FilePlan<'_> {
-    fn oversized(&self, rel: &str, len: u64) -> Vec<Diagnostic> {
+    fn oversized(&self, rel: &str, len: u64) -> Option<Diagnostic> {
         let severity = self.level("max-file-size");
-        if severity == Severity::Off {
-            return Vec::new();
-        }
-        vec![Diagnostic {
+        (len > self.options.max_bytes && severity != Severity::Off).then(|| Diagnostic {
             rule: "max-file-size".to_owned(),
             severity,
             path: rel.to_owned(),
@@ -1144,42 +1198,127 @@ impl FilePlan<'_> {
             message: format!("{len} bytes, budget is {}", self.options.max_bytes),
             source: None,
             fixable: false,
-        }]
+        })
     }
 
-    fn check(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
-        to_diagnostics(rel, text, self.analyze(rel, text, Lang::detect(rel)))
-    }
-
-    fn fix(&self, path: &Path, rel: &str) -> Option<FileResult> {
-        let text = decode(read_bytes(path)?)?;
-        let found = self.analyze(rel, &text, Lang::detect(rel));
-        let edits = wanted_fixes(&text, &found);
-        let fixes = edits.len();
-        let mut unsaved = None;
-        if fixes > 0
-            && let Some(updated) = apply_fixes(&text, edits)
+    fn fix(
+        &self,
+        path: &Path,
+        rel: &str,
+        analyzed: Option<(String, Vec<Found>)>,
+    ) -> Option<FileResult> {
+        let (text, found) = if let Some(analyzed) = analyzed {
+            analyzed
+        } else {
+            let text = decode(read_bytes(path)?)?;
+            let found = self.analyze(rel, &text);
+            (text, found)
+        };
+        let mut failure = None;
+        let fixed = self.fixed(rel, &text, &found).unwrap_or_else(|error| {
+            failure = Some(ToolFailure::new("check", &error));
+            None
+        });
+        if let Some(Fixed {
+            text: updated,
+            left,
+            fixes,
+        }) = fixed
         {
             match crate::write::update(path, &text, &updated) {
                 Ok(()) => {
+                    let oversized = self.oversized(rel, updated.len() as u64);
                     return Some(FileResult {
-                        diagnostics: self.check(rel, &updated),
+                        diagnostics: oversized.map_or_else(
+                            || to_diagnostics(rel, &updated, left),
+                            |found| vec![found],
+                        ),
                         fixes,
-                        unsaved,
+                        failure,
                     });
                 }
-                Err(error) => unsaved = Some(Unsaved::new(path, error)),
+                Err(error) => {
+                    let error = Unsaved::new(path, error).into();
+                    failure = Some(ToolFailure::new("check", &error));
+                }
             }
         }
         Some(FileResult {
             diagnostics: to_diagnostics(rel, &text, found),
             fixes: 0,
-            unsaved,
+            failure,
         })
+    }
+
+    fn fixed(&self, rel: &str, text: &str, found: &[Found]) -> Result<Option<Fixed>> {
+        if wanted_fixes(text, found).is_empty() {
+            return Ok(None);
+        }
+        let lang = Lang::detect(rel);
+        let check = |text: &str| self.built_in(rel, text, lang);
+        let built_in = found.iter().filter(|(rule, ..)| !rule.starts_with(CUSTOM));
+        let mut fixed = settled(rel, text.to_owned(), built_in.cloned().collect(), check)?;
+        let mut is_changed = false;
+        for custom in self.custom_rules(rel) {
+            let found: Vec<_> = self.custom_findings(custom, &fixed.text).collect();
+            let wanted = wanted_fixes(&fixed.text, &found);
+            if let Some((updated, applied)) = apply_counted(&fixed.text, wanted) {
+                fixed.text = updated;
+                fixed.fixes += applied;
+                is_changed = true;
+            }
+        }
+        if is_changed {
+            let found = check(&fixed.text);
+            let again = settled(rel, fixed.text, found, check)?;
+            fixed = Fixed {
+                fixes: fixed.fixes + again.fixes,
+                ..again
+            };
+        }
+        for custom in self.custom_rules(rel) {
+            fixed.left.extend(self.custom_findings(custom, &fixed.text));
+        }
+        Ok((fixed.text != text).then_some(fixed))
     }
 }
 
-pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
+const MOST_PASSES: usize = 16;
+
+#[derive(Debug)]
+struct Fixed {
+    text: String,
+    left: Vec<Found>,
+    fixes: usize,
+}
+
+fn settled(
+    rel: &str,
+    mut text: String,
+    mut found: Vec<Found>,
+    check: impl Fn(&str) -> Vec<Found>,
+) -> Result<Fixed> {
+    let mut fixes = 0;
+    for _ in 0..MOST_PASSES {
+        let Some((updated, applied)) = apply_counted(&text, wanted_fixes(&text, &found)) else {
+            return Ok(Fixed {
+                text,
+                left: found,
+                fixes,
+            });
+        };
+        found = check(&updated);
+        text = updated;
+        fixes += applied;
+    }
+    Err(FixFailure::new(
+        "check",
+        format!("{rel} still changes after {MOST_PASSES} passes and was left as it was"),
+    )
+    .into())
+}
+
+pub(crate) fn wanted_fixes(text: &str, found: &[Found]) -> Vec<Fix> {
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
     let names = names(&suppressed);
@@ -1194,11 +1333,7 @@ pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) ->
         .collect()
 }
 
-pub(crate) fn to_diagnostics(
-    rel: &str,
-    text: &str,
-    found: Vec<(String, Severity, Finding)>,
-) -> Vec<Diagnostic> {
+pub(crate) fn to_diagnostics(rel: &str, text: &str, found: Vec<Found>) -> Vec<Diagnostic> {
     if found.is_empty() {
         return Vec::new();
     }
@@ -1234,13 +1369,23 @@ pub(crate) fn to_diagnostics(
 }
 
 impl FilePlan<'_> {
-    fn analyze(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
-        let ctx = FileCtx {
-            path: rel,
-            text,
-            lang,
-        };
-        let mut out: Vec<(String, Severity, Finding)> = Vec::new();
+    fn analyze(&self, rel: &str, text: &str) -> Vec<Found> {
+        let mut out = self.built_in(rel, text, Lang::detect(rel));
+        for custom in self.custom_rules(rel) {
+            out.extend(self.custom_findings(custom, text));
+        }
+        let is_fixable = out.iter().any(|(_, _, finding)| finding.fix.is_some());
+        if is_fixable && (self.plan.is_recorded || kept_spaces::is_recorded(rel)) {
+            for (_, _, finding) in &mut out {
+                finding.fix = None;
+            }
+        }
+        out
+    }
+
+    fn built_in(&self, rel: &str, text: &str, lang: Lang) -> Vec<Found> {
+        let ctx = FileCtx::new(rel, text, lang);
+        let mut out: Vec<Found> = Vec::new();
         let mut run = |id: &'static str, check: &dyn Fn(&mut Vec<Finding>)| {
             let level = self.level(id);
             if level == Severity::Off {
@@ -1263,7 +1408,10 @@ impl FilePlan<'_> {
         run("trailing-whitespace", &|o| {
             rules::trailing_whitespace(&ctx, o);
         });
-        run("final-newline", &|o| rules::final_newline(&ctx, o));
+        let converts_to_lf = self.level("no-crlf") != Severity::Off;
+        run("final-newline", &|o| {
+            rules::final_newline(&ctx, converts_to_lf, o);
+        });
         run("no-crlf", &|o| rules::no_crlf(&ctx, o));
         run("todo-comments", &|o| rules::todo_comments(&ctx, o));
         if lang == Lang::Json {
@@ -1280,67 +1428,84 @@ impl FilePlan<'_> {
                 o,
             );
         });
-        for custom in &self.plan.custom {
-            let skipped = custom.files.as_ref().map_or_else(
+        out
+    }
+
+    fn custom_rules(&self, rel: &str) -> impl Iterator<Item = &CustomCompiled> {
+        self.plan.custom.iter().filter(move |custom| {
+            let is_skipped = custom.files.as_ref().map_or_else(
                 || {
                     let name = rel.rsplit('/').next().unwrap_or(rel);
                     config::is_config_name(name, cfg!(any(target_os = "macos", windows)))
                 },
                 |set| !set.is_match(rel),
             );
-            if skipped {
-                continue;
+            !is_skipped && self.overridden(&custom.id, custom.level) != Severity::Off
+        })
+    }
+
+    fn custom_findings<'t>(
+        &self,
+        custom: &'t CustomCompiled,
+        text: &'t str,
+    ) -> impl Iterator<Item = Found> + use<'t> {
+        let level = self.overridden(&custom.id, custom.level);
+        custom.regex.find_iter(text).map(move |found| {
+            let mut finding = Finding::new(found.start(), found.end(), custom.message.clone());
+            if let Some(replace) = &custom.replace {
+                let replacement = custom
+                    .regex
+                    .replace(found.as_str(), replace.as_str())
+                    .into_owned();
+                finding = finding.with_fix(replacement);
             }
-            let level = self.overridden(&custom.id, custom.level);
-            if level == Severity::Off {
-                continue;
-            }
-            for found in custom.regex.find_iter(text) {
-                let mut finding = Finding::new(found.start(), found.end(), custom.message.clone());
-                if let Some(replace) = &custom.replace {
-                    let replacement = custom
-                        .regex
-                        .replace(found.as_str(), replace.as_str())
-                        .into_owned();
-                    finding = finding.with_fix(replacement);
-                }
-                out.push((format!("custom/{}", custom.id), level, finding));
-            }
-        }
-        out
+            (format!("{CUSTOM}{}", custom.id), level, finding)
+        })
     }
 }
 
-pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String, String)> {
+pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Result<Option<(String, String)>> {
     if skip_by_name(rel) {
-        return None;
+        return Ok(None);
     }
-    let text = std::fs::read_to_string(path).ok()?;
-    let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
-    let edits = wanted_fixes(&text, &found);
-    if edits.is_empty() {
-        return None;
+    let Some(text) = read_bytes(path).and_then(decode) else {
+        return Ok(None);
+    };
+    let plan = plan.for_file(rel);
+    if plan.oversized(rel, text.len() as u64).is_some() {
+        return Ok(None);
     }
-    let updated = apply_fixes(&text, edits)?;
-    Some((text, updated))
+    let found = plan.analyze(rel, &text);
+    let fixed = plan.fixed(rel, &text, &found)?;
+    Ok(fixed.map(|fixed| (text, fixed.text)))
 }
 
-pub(crate) fn apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
+pub(crate) fn apply_fixes(text: &str, edits: Vec<Fix>) -> Option<String> {
+    apply_counted(text, edits).map(|(result, _)| result)
+}
+
+fn apply_counted(text: &str, mut edits: Vec<Fix>) -> Option<(String, usize)> {
     edits.sort_by(|a, b| b.start.cmp(&a.start).then(b.end.cmp(&a.end)));
-    let mut result = text.to_owned();
     let mut floor = usize::MAX;
-    for edit in edits {
-        if edit.end > floor
-            || edit.start > edit.end
-            || !result.is_char_boundary(edit.start)
-            || !result.is_char_boundary(edit.end)
-        {
-            continue;
+    edits.retain(|edit| {
+        let applies = edit.end <= floor
+            && edit.start <= edit.end
+            && text.is_char_boundary(edit.start)
+            && text.is_char_boundary(edit.end);
+        if applies {
+            floor = edit.start;
         }
-        result.replace_range(edit.start..edit.end, &edit.replacement);
-        floor = edit.start;
+        applies
+    });
+    let mut result = String::with_capacity(text.len());
+    let mut from = 0;
+    for edit in edits.iter().rev() {
+        result.push_str(text.get(from..edit.start).unwrap_or(""));
+        result.push_str(&edit.replacement);
+        from = edit.end;
     }
-    (result != text).then_some(result)
+    result.push_str(text.get(from..).unwrap_or(""));
+    (result != text).then_some((result, edits.len()))
 }
 
 #[derive(Debug)]
@@ -1487,7 +1652,8 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_fixes, collect_files};
+    use super::{FixFailure, apply_fixes, collect_files, settled};
+    use crate::diagnostic::{Finding, Severity};
 
     #[test]
     fn many_findings_on_one_long_line_take_little_time() {
@@ -1496,8 +1662,8 @@ mod tests {
             .map(|at| {
                 (
                     "typos".to_owned(),
-                    crate::diagnostic::Severity::Error,
-                    crate::diagnostic::Finding::new(16 * at, 16 * at + 3, String::new()),
+                    Severity::Error,
+                    Finding::new(16 * at, 16 * at + 3, String::new()),
                 )
             })
             .collect();
@@ -1570,6 +1736,31 @@ mod tests {
             .map(|path| super::relative(root, path))
             .collect();
         assert_eq!(files, ["app.py", "envs/readme.md"]);
+    }
+
+    #[test]
+    fn a_file_that_keeps_changing_is_given_up_and_named() {
+        let grow = |text: &str| {
+            let finding = Finding::new(text.len(), text.len(), "grows").with_fix("a");
+            vec![("grows".to_owned(), Severity::Warn, finding)]
+        };
+        let error = settled("a.txt", "a".to_owned(), grow("a"), grow).unwrap_err();
+        assert!(error.downcast_ref::<FixFailure>().is_some());
+        assert!(error.to_string().contains("a.txt still changes"), "{error}");
+    }
+
+    #[test]
+    fn the_fixes_of_all_passes_are_counted() {
+        let grow = |text: &str| {
+            let finding = Finding::new(text.len(), text.len(), "grows").with_fix("a");
+            if text.len() < 4 {
+                vec![("grows".to_owned(), Severity::Warn, finding)]
+            } else {
+                Vec::new()
+            }
+        };
+        let fixed = settled("a.txt", "a".to_owned(), grow("a"), grow).unwrap();
+        assert_eq!((fixed.text.as_str(), fixed.fixes), ("aaaa", 3));
     }
 
     #[test]

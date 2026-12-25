@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -311,16 +311,10 @@ struct Stored {
 
 type Seen = Option<(u64, SystemTime)>;
 
-#[expect(
-    clippy::verbose_file_reads,
-    reason = "the stamp has to come from the file that is read"
-)]
 fn read(path: &Path) -> std::io::Result<(Stamp, Vec<u8>)> {
     let mut file = File::open(path)?;
     let state = FileState::of(path, &file.metadata()?);
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(usize::try_from(state.len).unwrap_or(usize::MAX))?;
-    _ = file.read_to_end(&mut bytes)?;
+    let bytes = crate::engine::read_whole(&mut file, state.len)?;
     Ok((state.stamp, bytes))
 }
 
@@ -719,7 +713,8 @@ impl ResultCache {
         T: Serialize + DeserializeOwned,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
     {
-        self.settle(path, self.lookup(path, rel, |_| true), compute)
+        let read = || crate::engine::read_bytes(path);
+        self.settle(read, self.lookup(path, rel, |_| true), compute)
     }
 
     pub(crate) fn get_or_compute_known<T, F>(
@@ -733,19 +728,23 @@ impl ResultCache {
         T: Serialize + DeserializeOwned,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
     {
-        self.settle(path, self.lookup_known(path, rel, state, |_| true), compute)
+        let read = || crate::engine::read_known(path, state.len);
+        self.settle(read, self.lookup_known(path, rel, state, |_| true), compute)
     }
 
-    fn settle<T, F>(&self, path: &Path, found: Lookup<T>, compute: F) -> Option<T>
+    fn settle<T, F>(
+        &self,
+        read: impl FnOnce() -> Option<Vec<u8>>,
+        found: Lookup<T>,
+        compute: F,
+    ) -> Option<T>
     where
         T: Serialize,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
     {
         match found {
             Lookup::Hit(value) => Some(value),
-            Lookup::Miss(None) => {
-                compute(crate::engine::read_bytes(path)).map(|computed| computed.value)
-            }
+            Lookup::Miss(None) => compute(read()).map(|computed| computed.value),
             Lookup::Miss(Some(mut pending)) => {
                 let computed = compute(Some(std::mem::take(&mut pending.bytes)))?;
                 if computed.cacheable {

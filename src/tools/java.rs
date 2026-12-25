@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Output;
+use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::iter::Either;
@@ -762,8 +763,10 @@ fn run_chunks(
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
 ) -> Result<Linted> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let probe = OnceLock::new();
+    let works = || *probe.get_or_init(|| can_run(&run));
     let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
-        run_halves(tool, sources, &run)
+        run_parts(tool, sources, &run, &works)
     });
     let mut linted = Linted::default();
     for run in runs {
@@ -774,32 +777,52 @@ fn run_chunks(
     Ok(linted)
 }
 
-fn run_halves(
+fn can_run(run: &impl Fn(&[String]) -> Result<Linted>) -> bool {
+    let probe = || -> Result<Linted> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Probe.java");
+        std::fs::write(&path, "class Probe {}\n")?;
+        run(&[path.to_string_lossy().into_owned()])
+    };
+    probe().is_ok_and(|linted| linted.failed.is_empty())
+}
+
+fn run_parts(
     tool: &'static str,
     sources: &[String],
     run: &impl Fn(&[String]) -> Result<Linted>,
+    works: &impl Fn() -> bool,
 ) -> Result<Linted> {
-    let (reason, stopped) = match run(sources) {
+    let error = match run(sources) {
         Ok(linted) => return Ok(linted),
-        Err(error) => match error.downcast::<Crashed>() {
-            Ok(crashed) => (crashed.to_string(), false),
-            Err(other) => (other.downcast::<crate::child::Stopped>()?.to_string(), true),
-        },
+        Err(error) => error,
     };
+    let Some(reason) = gave_up(&error) else {
+        return Err(error);
+    };
+    if !works() {
+        return Err(error);
+    }
+    let limit = error.downcast_ref::<crate::child::Stopped>();
     let mut linted = Linted::default();
     if let [path] = sources {
         linted.failed.push(FileFailure {
             tool,
             path: path.clone(),
             reason,
-            stopped,
+            stopped: limit.is_some(),
         });
         return Ok(linted);
     }
-    for half in sources.chunks(sources.len().div_ceil(2)) {
-        let half = run_halves(tool, half, run)?;
-        linted.found.extend(half.found);
-        linted.failed.extend(half.failed);
+    let size = if limit.is_some_and(crate::child::Stopped::ran_out_of_time) {
+        1
+    } else {
+        sources.len().div_ceil(2)
+    };
+    for part in sources.chunks(size) {
+        let part = run_parts(tool, part, run, works)?;
+        linted.found.extend(part.found);
+        linted.failed.extend(part.failed);
     }
     Ok(linted)
 }
@@ -822,6 +845,28 @@ fn crashed(stderr: &str) -> Option<Crashed> {
         .into_iter()
         .find(|error| stderr.contains(error))
         .map(|error| Crashed(error.into()))
+}
+
+const FATAL: [(&str, &str); 2] = [
+    (
+        "A fatal error has been detected by the Java Runtime Environment",
+        "a fatal error of the Java Runtime Environment",
+    ),
+    (
+        "There is insufficient memory for the Java Runtime Environment",
+        "too little memory for the Java Runtime Environment",
+    ),
+];
+
+fn fatal(output: &Output) -> Option<Crashed> {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    stdout
+        .lines()
+        .chain(stderr.lines())
+        .filter(|line| line.starts_with('#'))
+        .find_map(|line| FATAL.iter().find(|(said, _)| line.contains(said)))
+        .map(|(_, reason)| Crashed((*reason).into()))
 }
 
 fn uncaught(stderr: &str) -> Option<Crashed> {
@@ -992,14 +1037,24 @@ fn checkstyle_until_stopped(
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
     if stopped.is_none() {
-        let died = !report.finished && output.status.code().is_none();
-        if let Some(crash) = crashed(&stderr).or_else(|| died.then_some(ENDED_EARLY)) {
+        let died = output.status.code().is_none();
+        let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
+        let unfinished = || {
+            fatal(&output)
+                .or_else(thrown)
+                .or_else(|| died.then_some(ENDED_EARLY))
+        };
+        if let Some(crash) =
+            crashed(&stderr).or_else(|| (!report.finished).then(unfinished).flatten())
+        {
             return Err(crash.into());
         }
         if !report.finished || stderr.contains("CheckstyleException") {
             bail!("checkstyle failed: {}", super::reason(&output));
         }
-        if let Some(crash) = uncaught(&stderr) {
+        if stderr.contains("Exception in thread \"main\" ")
+            && let Some(crash) = uncaught(&stderr)
+        {
             return Err(crash.into());
         }
     }
@@ -1377,6 +1432,7 @@ fn run_pmd(
         let died = output.status.code().is_none();
         let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
         if let Some(crash) = crash
+            .or_else(|| fatal(&output))
             .or_else(thrown)
             .or_else(|| died.then_some(ENDED_EARLY))
         {
@@ -1384,8 +1440,9 @@ fn run_pmd(
         }
         bail!("pmd failed: {}", super::reason(&output));
     };
+    let is_done = matches!(output.status.code(), Some(0 | 4 | 5));
     if (sources.len() > 1 || report.processing_errors.is_empty())
-        && let Some(crash) = crash.or_else(|| uncaught(&stderr))
+        && let Some(crash) = uncaught(&stderr).or_else(|| crash.filter(|_| !is_done))
     {
         return Err(crash.into());
     }

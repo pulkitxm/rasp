@@ -212,6 +212,16 @@ pub(crate) struct FixFailure {
     stopped: bool,
 }
 
+impl FixFailure {
+    pub(crate) const fn new(tool: &'static str, reason: String) -> Self {
+        Self {
+            tool,
+            reason,
+            stopped: false,
+        }
+    }
+}
+
 impl std::fmt::Display for FixFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} could not fix its files: {}", self.tool, self.reason)
@@ -562,7 +572,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if kotlin::is_kotlin(name) {
         return Some(Linter::Ktlint);
     }
-    if dart::is_dart(name) || dart::is_dart_config(name) {
+    if dart::is_dart(name) || (dart::is_dart_config(name) && dart::available()) {
         return Some(Linter::Dart);
     }
     if rust::is_rust(name) {
