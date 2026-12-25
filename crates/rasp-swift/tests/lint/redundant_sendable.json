@@ -1,0 +1,15 @@
+[
+{"config": "only_rules:\n  - redundant_sendable\n", "examples": [
+{"path": "1.swift", "source": "struct S: Sendable {}", "findings": []},
+{"path": "2.swift", "source": "class C: Sendable {}", "findings": []},
+{"path": "3.swift", "source": "actor A {}", "findings": []},
+{"path": "4.swift", "source": "@MainActor struct S {}", "findings": []},
+{"path": "5.swift", "source": "@MyActor enum E: Sendable { case a }", "findings": []},
+{"path": "6.swift", "source": "@MainActor protocol P: Sendable {}", "findings": []},
+{"path": "7.swift", "source": "@MainActor struct S: Sendable {}", "findings": ["1:19 warning: Sendable conformance is redundant on an actor-isolated type"], "fixed": "@MainActor struct S {}"},
+{"path": "8.swift", "source": "actor A: Sendable {}", "findings": ["1:7 warning: Sendable conformance is redundant on an actor-isolated type"], "fixed": "actor A {}"}
+]},
+{"config": "only_rules:\n  - redundant_sendable\nredundant_sendable:\n  global_actors: [\"MyActor\"]\n", "examples": [
+{"path": "9.swift", "source": "//\n// global_actors: [\"MyActor\"]\n//\n\n@MyActor enum E: Sendable { case a }\n", "findings": ["5:15 warning: Sendable conformance is redundant on an actor-isolated type"], "fixed": "//\n// global_actors: [\"MyActor\"]\n//\n\n@MyActor enum E { case a }\n"}
+]}
+]

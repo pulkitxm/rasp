@@ -1,0 +1,10 @@
+This crate is a port of source code from the Rust project, https://github.com/rust-lang/rust, version 1.100.1.
+
+src/syntax comes from compiler/rustc_lexer, compiler/rustc_ast, compiler/rustc_ast_pretty, compiler/rustc_parse and compiler/rustc_span.
+Everything else under src comes from src/tools/rustfmt, version 1.11.0, except the files whose first line says that they were written for rasp.
+
+Copyright The Rust Project Contributors
+
+The Rust project is licensed under either of the Apache License, Version 2.0 (LICENSE-APACHE) or the MIT license (LICENSE-MIT), at your option, and so is this crate.
+The code was changed: it builds on stable Rust, it has no error recovery, macro expansion or module resolution, and its comments were removed.
+The first lines of every file under src name the files it was ported from and say that it was changed, or that it was written for rasp.

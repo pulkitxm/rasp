@@ -1,119 +1,26 @@
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::OnceLock;
 
-use anyhow::{Context as _, Result, bail};
-use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use anyhow::{Context as _, Result, anyhow};
+use rasp_swift::format::config::{Configuration as FormatConfiguration, config_path};
+use rasp_swift::format::ignore::is_ignored;
+use rasp_swift::lint;
+use rasp_swift::lint::LintError;
+use rasp_swift::lint::config::Configuration;
+use rasp_swift::lint::config_file::CONFIG_FILE_NAME;
+use rasp_swift::lint::options::Severity as RuleSeverity;
+use rasp_swift::lint::project::{Folder, Project};
 use rayon::prelude::*;
-use serde::Deserialize;
 
-use super::batch::{self, Batch};
 use super::lint_cache::Linted;
-use super::managed::{Archive, Asset, Tool};
-use super::relative::Relative;
-use super::tool_key::Key;
-use super::{Crashed, Found, run_tool};
+use super::{FileFailure, Fixed, Found, note};
 use crate::diagnostic::Severity;
+use crate::engine::Unsaved;
 
-pub(crate) static SWIFTLINT: Tool = Tool {
-    name: "swiftlint",
-    version: "0.65.1",
-    env: "RASP_SWIFTLINT",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip",
-            sha256: "7daac8a329d1300f9d7c40626283fd2a19f58c10166de11affba798a5f0f3030",
-            archive: Archive::ZipSpans(&[(32_512_600, 67_120_536)], &[]),
-            member: "swiftlint-static",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_arm64.zip",
-            sha256: "ea6a0d7141584244897ad7c2de9f187fb8f8f655912310eec9a163e34f9bca57",
-            archive: Archive::ZipSpans(&[(31_525_689, 64_442_745)], &[]),
-            member: "swiftlint-static",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip",
-            sha256: "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0",
-            archive: Archive::Zip,
-            member: "swiftlint",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip",
-            sha256: "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0",
-            archive: Archive::Zip,
-            member: "swiftlint",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/SwiftLint.amd64.zip",
-            sha256: "7bc65a2eb0829cb16c358ec1725577b9dbd2bb987e924193f1e12f45b458e074",
-            archive: Archive::Zip,
-            member: "swiftlint.exe",
-        },
-    ],
-};
+pub(crate) use rasp_swift::lint::config::SWIFTLINT_VERSION;
 
 pub(crate) fn is_swift(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "swift")
-}
-
-fn swift_format() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
-    FOUND
-        .get_or_init(|| {
-            std::env::var_os("RASP_SWIFT_FORMAT")
-                .map(PathBuf::from)
-                .or_else(|| crate::child::on_path("swift-format"))
-                .or_else(|| crate::child::on_path("swift").map(|swift| bundled(&swift)))
-        })
-        .as_ref()
-}
-
-fn bundled(swift: &Path) -> PathBuf {
-    let sibling = std::fs::canonicalize(swift)
-        .ok()
-        .map(|real| real.with_file_name(format!("swift-format{}", std::env::consts::EXE_SUFFIX)))
-        .filter(|path| path.is_file());
-    sibling
-        .or_else(|| xcode(swift))
-        .unwrap_or_else(|| swift.to_path_buf())
-}
-
-fn xcode(swift: &Path) -> Option<PathBuf> {
-    if swift != Path::new("/usr/bin/swift") {
-        return None;
-    }
-    let output = Command::new("/usr/bin/xcrun")
-        .args(["--find", "swift-format"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
-    let path = PathBuf::from(String::from_utf8(output.stdout).ok()?.trim());
-    path.is_file().then_some(path)
-}
-
-pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
-    let binary = swift_format()?;
-    key.binary(binary)?;
-    let standalone = binary
-        .file_stem()
-        .is_some_and(|stem| stem.to_string_lossy().starts_with("swift-format"));
-    let args: &[&str] = if standalone {
-        &["--version"]
-    } else {
-        &["format", "--version"]
-    };
-    key.probe(binary, args, root)
-}
-
-pub(crate) fn can_format() -> bool {
-    swift_format().is_some()
 }
 
 fn swiftformat_config(path: &Path) -> Option<PathBuf> {
@@ -127,7 +34,7 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     find(".swiftformat").filter(|_| find(".swift-format").is_none())
 }
 
-pub(super) fn by_swift_format(path: &Path) -> Result<(), crate::fmt::LeftAlone> {
+fn by_swift_format(path: &Path) -> Result<(), crate::fmt::LeftAlone> {
     swiftformat_config(path).map_or(Ok(()), |config| {
         Err(super::project_formatter::formatted_by(
             "SwiftFormat",
@@ -143,13 +50,21 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if !text.starts_with("#!") {
         return format_code(path, text);
     }
-    let (shebang, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let is_line_break = |next: char| matches!(next, '\n' | '\r');
+    let (shebang, rest) = text.split_at(text.find(is_line_break).unwrap_or(text.len()));
+    let rest = rest
+        .strip_prefix("\r\n")
+        .or_else(|| rest.strip_prefix(is_line_break))
+        .unwrap_or(rest);
     let formatted = format_code(path, &format!("\n{rest}"))?;
-    let formatted = formatted.trim_start_matches('\n');
-    if formatted == rest.trim_start() && rest.contains("// swift-format-ignore-file") {
+    if formatted.trim_start() == rest.trim_start() && rest.contains("swift-format-ignore-file") {
         return Ok(text.to_owned());
     }
-    let gap = if rest.trim_start_matches([' ', '\t', '\r']).starts_with('\n') {
+    let formatted = formatted.trim_start_matches(is_line_break);
+    let gap = if rest
+        .trim_start_matches([' ', '\t'])
+        .starts_with(is_line_break)
+    {
         "\n\n"
     } else {
         "\n"
@@ -163,425 +78,305 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 fn format_code(path: &Path, text: &str) -> Result<String> {
-    let Some(binary) = swift_format() else {
-        bail!("swift-format is not installed; install a Swift toolchain or set RASP_SWIFT_FORMAT");
+    if is_ignored(path) {
+        return Ok(text.to_owned());
+    }
+    rasp_swift::format::format(text, &format_configuration(path)?)
+        .map_err(|error| anyhow!("{error}"))
+}
+
+fn format_configuration(path: &Path) -> Result<FormatConfiguration> {
+    let Some(config) = config_path(path) else {
+        return Ok(FormatConfiguration::default());
     };
-    let mut command = Command::new(binary);
-    _ = command
-        .arg("format")
-        .arg(format!("--assume-filename={}", path.display()))
-        .current_dir(path.parent().unwrap_or_else(|| Path::new(".")));
-    let output = crate::child::output(&mut command, Some(text), crate::child::Limits::per_file(1))
-        .with_context(|| format!("cannot run {}", binary.display()))?;
-    if !output.status.success() {
-        bail!("{}", super::reason_from(&output, ": error: "));
-    }
-    Ok(String::from_utf8(output.stdout)?)
+    let text = std::fs::read_to_string(&config)
+        .with_context(|| format!("cannot read {}", config.display()))?;
+    FormatConfiguration::from_json(&text)
+        .map_err(|error| anyhow!("cannot read {}: {error}", config.display()))
 }
 
-const BATCH: usize = if cfg!(windows) { 64 } else { 256 };
-
-const CANARY: &str = "let  canary = 1\n";
-
-pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
-    let Some(binary) = swift_format() else {
-        bail!("swift-format is not installed; install a Swift toolchain or set RASP_SWIFT_FORMAT");
-    };
-    let mut groups: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
-    let mut single = Vec::new();
-    for (index, (path, text)) in files.iter().enumerate() {
-        if text.starts_with("#!")
-            || text.starts_with('\u{feff}')
-            || swiftformat_config(path).is_some()
-        {
-            single.push(index);
-            continue;
-        }
-        let path = std::path::absolute(path)?;
-        let cwd = batch::nearest(&path, &[".swift-version"])
-            .unwrap_or_else(|| path.ancestors().last().unwrap_or(&path).to_path_buf());
-        groups.entry(cwd).or_default().push(index);
-    }
-    if groups.is_empty() {
-        return Ok(batch::alone(files, format));
-    }
-    let Some(mirror) = batch::mirror(files, &[".swift-format"]) else {
-        return Ok(batch::alone(files, format));
-    };
-    let in_place = |cwd: &Path, targets: &[PathBuf]| -> Result<bool> {
-        let canary = tempfile::Builder::new()
-            .prefix("canary")
-            .suffix(".swift")
-            .tempfile_in(mirror.root())?
-            .into_temp_path();
-        std::fs::write(&canary, CANARY)?;
-        let mut command = Command::new(binary);
-        _ = command
-            .args(["format", "--in-place", "--parallel"])
-            .args(targets)
-            .arg(&canary)
-            .current_dir(cwd);
-        let limits = crate::child::Limits::per_batch(targets.len());
-        let output = crate::child::output(&mut command, None, limits)?;
-        Ok(output.status.success() && std::fs::read_to_string(&canary)? != CANARY)
-    };
-    let mut results: Vec<_> = single
-        .into_par_iter()
-        .filter_map(|index| {
-            let (path, text) = files.get(index)?;
-            Some((index, format(path, text)))
-        })
-        .collect();
-    for (cwd, indices) in &groups {
-        let batch = Batch {
-            mirror: &mirror,
-            files,
-            in_place: &|targets| in_place(cwd, targets),
-            alone: &format,
-        };
-        for chunk in indices.chunks(BATCH) {
-            results.extend(batch.format(chunk));
-        }
-    }
-    Ok(batch::in_order(files.len(), results))
+fn open(root: &Path) -> Result<Project> {
+    Project::open(root).map_err(|error| anyhow!("{error}"))
 }
 
-fn failure(output: &Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let message = super::reason(output);
-    if stderr.contains("sourcekitdInProc") {
-        format!(
-            "{message}; SwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
-        )
-    } else {
-        message
-    }
+enum Read<T> {
+    Done(T),
+    Skipped,
+    LeftOut,
+    Failed(FileFailure),
 }
 
-#[derive(Debug, Deserialize)]
-struct Violation {
-    character: Option<usize>,
-    #[serde(default)]
-    file: String,
-    line: Option<usize>,
-    #[serde(default)]
-    reason: String,
-    #[serde(default)]
-    rule_id: String,
-    #[serde(default)]
-    severity: String,
-}
-
-fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
-    let violations: Vec<Violation> =
-        serde_json::from_slice(stdout).context("swiftlint failed: its report cannot be read")?;
-    let mut relative = Relative::new(root);
-    Ok(violations
-        .into_iter()
-        .map(|violation| {
-            let path = relative.path(Path::new(&violation.file));
-            let line = violation.line.unwrap_or(1).max(1);
-            let column = violation.character.unwrap_or(1).max(1);
-            Found {
-                rule: format!("swiftlint/{}", violation.rule_id),
-                severity: if violation.severity == "Error" {
-                    Severity::Error
-                } else {
-                    Severity::Warn
-                },
-                path,
-                line,
-                column,
-                end_line: line,
-                end_column: column,
-                message: violation.reason,
-                fixes: Vec::new(),
-            }
-        })
-        .collect())
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Scope {
-    included: Option<Paths>,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Paths {
-    One(String),
-    Many(Vec<String>),
-}
-
-impl Paths {
-    fn matcher(self) -> Option<GlobSet> {
-        let paths = match self {
-            Self::One(path) => vec![path],
-            Self::Many(paths) => paths,
-        };
-        if paths.is_empty() || paths.iter().any(|path| path.contains("${")) {
-            return None;
-        }
-        let mut set = GlobSetBuilder::new();
-        for path in &paths {
-            let path = path.trim_start_matches("./").trim_end_matches('/');
-            if matches!(path, "" | ".") {
-                return None;
-            }
-            for pattern in [path.to_owned(), format!("{path}/**")] {
-                _ = set.add(
-                    GlobBuilder::new(&pattern)
-                        .literal_separator(true)
-                        .build()
-                        .ok()?,
+fn for_each<T: Send>(
+    root: &Path,
+    project: &Project,
+    files: &[PathBuf],
+    work: impl Fn(&Path, &str, &str, &Folder) -> Result<Read<T>> + Sync,
+) -> Result<(Vec<T>, Vec<FileFailure>)> {
+    note_problems(project.root_configuration());
+    let read = |file: &PathBuf| -> Result<Read<T>> {
+        let relative = crate::engine::relative(root, file);
+        let folder = match project.folder(Path::new(&relative)) {
+            Ok(Some(folder)) => folder,
+            Ok(None) => return Ok(Read::LeftOut),
+            Err(broken) => {
+                let path = crate::engine::relative(root, &root.join(&broken.path));
+                let reason = format!(
+                    "{}, so the Swift files below it were not linted",
+                    broken.reason
                 );
+                return Ok(failed_file(path, reason));
             }
+        };
+        note_problems(&folder.configuration);
+        let text = match std::fs::read(file).map(String::from_utf8) {
+            Ok(Ok(text)) => text,
+            Ok(Err(_)) => return Ok(failed_file(relative, "it is not valid UTF-8".to_owned())),
+            Err(error) => return Ok(failed_file(relative, error.to_string())),
+        };
+        work(file, &relative, &text, &folder)
+    };
+    let results: Vec<Result<Read<T>>> =
+        crate::fmt::on_large_stacks(|| files.par_iter().map(read).collect())?;
+    let mut done = Vec::with_capacity(files.len());
+    let mut failures = Vec::new();
+    let mut known = BTreeSet::new();
+    let mut left_out = 0;
+    for result in results {
+        match result? {
+            Read::Done(value) => done.push(value),
+            Read::Failed(failure) => {
+                if known.insert((failure.path.clone(), failure.reason.clone())) {
+                    failures.push(failure);
+                }
+            }
+            Read::LeftOut => left_out += 1,
+            Read::Skipped => {}
         }
-        set.build().ok()
     }
-}
-
-fn included(root: &Path) -> Option<GlobSet> {
-    let text = crate::engine::read_text(root.join(".swiftlint.yml")).ok()?;
-    serde_yaml_ng::from_str::<Scope>(&text)
-        .ok()?
-        .included?
-        .matcher()
-}
-
-pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    let included = included(root);
-    files
-        .iter()
-        .filter(|file| {
-            included
-                .as_ref()
-                .is_none_or(|set| set.is_match(crate::engine::relative(root, file)))
-        })
-        .cloned()
-        .collect()
-}
-
-fn nothing_to_lint(output: &Output) -> bool {
-    output.stdout.is_empty()
-        && String::from_utf8_lossy(&output.stderr).contains("No lintable files found")
-}
-
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for chunk in in_scope(root, files).chunks(256) {
-        let rels: Vec<String> = chunk
-            .iter()
-            .map(|file| crate::engine::relative(root, file))
-            .collect();
-        fix_files(root, &rels)?;
+    if left_out > 0 && left_out == files.len() {
+        note(format!(
+            "`{CONFIG_FILE_NAME}` leaves out every Swift file here, so none was linted"
+        ));
     }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+    Ok((done, failures))
 }
 
-fn fix_files(root: &Path, rels: &[String]) -> Result<()> {
-    let mut args = vec![
-        "--fix".to_owned(),
-        "--quiet".to_owned(),
-        "--force-exclude".to_owned(),
-    ];
-    args.extend_from_slice(rels);
-    let output = run_tool(
-        &SWIFTLINT,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(rels.len()),
-    )?;
-    if crashed(&output) {
-        if rels.len() > 1 {
-            let (first, second) = rels.split_at(rels.len().div_ceil(2));
-            fix_files(root, first)?;
-            fix_files(root, second)?;
-        }
-        return Ok(());
-    }
-    if output.status.code().is_none_or(|code| code > 2) {
-        bail!("swiftlint --fix failed: {}", failure(&output));
-    }
-    Ok(())
-}
-
-fn crashed(output: &Output) -> bool {
-    output
-        .status
-        .code()
-        .is_none_or(|code| !(0..=255).contains(&code))
-}
-
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    super::lint_batches(SWIFTLINT.name, root, &in_scope(root, files), |rels| {
-        check(root, rels, None)
+const fn failed_file<T>(path: String, reason: String) -> Read<T> {
+    Read::Failed(FileFailure {
+        tool: "swiftlint",
+        path,
+        reason,
     })
 }
 
-pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &Path) -> Result<Vec<Found>> {
-    let mut found = Vec::new();
-    for chunk in files.chunks(256) {
-        let rels: Vec<String> = chunk
-            .iter()
-            .map(|file| crate::engine::relative(root, file))
-            .collect();
-        found.extend(check(root, &rels, Some(config))?);
-    }
-    Ok(found)
+const fn stopped_file<T>(path: String, reason: String) -> Read<T> {
+    Read::Failed(FileFailure {
+        tool: "swiftlint",
+        path,
+        reason,
+    })
 }
 
-fn crash(mut output: Output) -> String {
-    output.stderr = String::from_utf8_lossy(&output.stderr)
-        .lines()
-        .filter(|line| !line.starts_with("warning: "))
-        .collect::<Vec<_>>()
-        .join("\n")
-        .into_bytes();
-    super::reason(&output)
+fn note_problems(configuration: &Configuration) {
+    for warning in configuration.warnings() {
+        note(warning.clone());
+    }
+    for rule in configuration.unsupported_rules() {
+        note(format!(
+            "the SwiftLint rule `{rule}` needs the Swift compiler, so rasp does not run it"
+        ));
+    }
 }
 
-fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Found>> {
-    let mut args = vec![
-        "lint".to_owned(),
-        "--reporter".to_owned(),
-        "json".to_owned(),
-        "--quiet".to_owned(),
-    ];
-    if let Some(config) = config {
-        args.push("--config".to_owned());
-        args.push(config.display().to_string());
-    } else {
-        args.push("--force-exclude".to_owned());
-    }
-    args.extend_from_slice(rels);
-    let output = run_tool(
-        &SWIFTLINT,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(rels.len()),
-    )?;
-    if crashed(&output) {
-        return Err(Crashed(crash(output)).into());
-    }
-    if nothing_to_lint(&output) {
-        return Ok(Vec::new());
-    }
-    if output.stdout.is_empty() && !output.status.success() {
-        bail!("swiftlint failed: {}", failure(&output));
-    }
-    findings(root, &output.stdout)
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::{can_format, findings, format, format_all};
-
-    #[test]
-    fn a_batch_prints_what_each_file_prints_alone() {
-        if !can_format() {
-            return;
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    let mut fixed = Fixed::default();
+    let results = open(root).and_then(|project| {
+        if project.root_configuration().replaces_contradiction() && !files.is_empty() {
+            fixed.fail(anyhow::Error::new(FileFailure {
+                tool: "swiftlint",
+                path: CONFIG_FILE_NAME.to_owned(),
+                reason: "it contradicts itself, so `rasp lint --fix` changed no Swift file"
+                    .to_owned(),
+            }));
         }
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        std::fs::create_dir_all(root.join("wide/deep")).unwrap();
-        std::fs::write(
-            root.join("wide/.swift-format"),
-            r#"{"version": 1, "indentation": {"spaces": 6}}"#,
-        )
-        .unwrap();
-        std::fs::create_dir_all(root.join("other")).unwrap();
-        std::fs::write(root.join("other/.swiftformat"), "--indent 2\n").unwrap();
-        let good = "struct  A {\nfunc f( ) {\nprint( 1 )\n}\n}";
-        let sources = [
-            ("a.swift", good),
-            ("broken.swift", "struct {{{ let\n"),
-            ("wide/b.swift", good),
-            ("wide/deep/c d.swift", good),
-            ("empty.swift", ""),
-            ("crlf.swift", "let  a = 1\r\nlet b  = 2\r\n"),
-            ("bom.swift", "\u{feff}let  a = 1\n"),
-            ("formatted_crlf.swift", "let a = 1\r\n"),
-            ("formatted_bom.swift", "\u{feff}let a = 1\n"),
-            ("script.swift", "#!/usr/bin/swift\nlet  a = 1\n"),
-            ("other/a.swift", good),
-        ];
-        let paths: Vec<_> = sources.iter().map(|(name, _)| root.join(name)).collect();
-        let files: Vec<(&Path, &str)> = paths
-            .iter()
-            .zip(sources)
-            .map(|(path, (_, text))| (path.as_path(), text))
-            .collect();
-        let batched = format_all(&files).unwrap();
-        for ((path, text), batched) in files.iter().zip(batched) {
-            let alone = format(path, text).map_err(|error| error.to_string());
-            assert_eq!(
-                batched.map_err(|error| error.to_string()),
-                alone,
-                "{path:?}"
-            );
+        for_each(root, &project, files, |file, relative, text, folder| {
+            if folder.configuration.replaces_contradiction() {
+                return Ok(Read::Skipped);
+            }
+            Ok(
+                match fix_file(file, relative, text, &folder.configuration) {
+                    Ok(true) => Read::Done(Ok(())),
+                    Ok(false) => Read::Skipped,
+                    Err(error) => Read::Done(Err(error)),
+                },
+            )
+        })
+    });
+    match results {
+        Ok((results, _)) => {
+            for result in results {
+                match result {
+                    Ok(()) => fixed.files += 1,
+                    Err(error) => fixed.fail(error),
+                }
+            }
         }
-        assert!(
-            format_all(&files).unwrap()[2]
-                .as_ref()
-                .unwrap()
-                .contains("\n      func")
-        );
-        assert!(!root.join("a.swift").exists());
+        Err(error) => fixed.fail(error),
     }
+    fixed
+}
 
-    const WHITESPACE_ONLY_AND_TODO: &str = r#"[
-  {"character": null, "file": "blank.swift", "line": 1, "reason": "Files should not contain leading whitespace", "rule_id": "leading_whitespace", "severity": "Warning", "type": "Leading Whitespace"},
-  {"character": null, "file": "blank.swift", "line": null, "reason": "Limit vertical whitespace to a single empty line; currently 2", "rule_id": "vertical_whitespace", "severity": "Warning", "type": "Vertical Whitespace"},
-  {"character": 4, "file": "a.swift", "line": 1, "reason": "TODOs should be resolved (a)", "rule_id": "todo", "severity": "Warning", "type": "Todo"}
-]"#;
+fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> Result<bool> {
+    let fixed = match lint::fix(file, text, config) {
+        Ok(fixed) => fixed,
+        Err(_)
+            if matches!(
+                lint::check(file, text, config),
+                Err(LintError::InvalidSyntax(_))
+            ) =>
+        {
+            return Ok(false);
+        }
+        Err(error) => {
+            return Err(anyhow::Error::new(FileFailure {
+                tool: "swiftlint",
+                path: relative.to_owned(),
+                reason: format!("lint --fix left it as it is: {error}"),
+            }));
+        }
+    };
+    if fixed == text {
+        return Ok(false);
+    }
+    crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
+    Ok(true)
+}
 
-    #[test]
-    fn a_violation_without_a_line_is_file_level_and_keeps_the_rest() {
-        let found = findings(Path::new("."), WHITESPACE_ONLY_AND_TODO.as_bytes()).unwrap();
-        let shown: Vec<(&str, usize, usize, &str)> = found
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    lint_project(root, &open(root)?, files)
+}
+
+pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &str) -> Result<Linted> {
+    let project = Configuration::from_yaml(config)
+        .and_then(|configuration| Project::with_configuration(root, configuration))
+        .map_err(|error| anyhow!("{error}"))?;
+    if let Some(reason) = project.root_configuration().broken_rules().first() {
+        return Err(anyhow!("{reason}"));
+    }
+    lint_project(root, &project, files)
+}
+
+fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
+    project
+        .broken_rules()
+        .into_iter()
+        .map(|(folder, reason)| FileFailure {
+            tool: "swiftlint",
+            path: crate::engine::relative(root, &root.join(folder).join(CONFIG_FILE_NAME)),
+            reason,
+        })
+        .collect()
+}
+
+fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Linted> {
+    let (found, mut failed) = for_each(root, project, files, |file, relative, text, folder| {
+        let violations = match lint::check(file, text, &folder.configuration) {
+            Ok(checked) => {
+                if !checked.rules_left_out.is_empty() {
+                    note(format!(
+                        "{relative} has code for another compiler version that rasp cannot read, so these rules did not check it: {}",
+                        checked.rules_left_out.join(", ")
+                    ));
+                }
+                checked.violations
+            }
+            Err(LintError::InvalidSyntax(error)) if error.is_nested_too_deeply() => {
+                return Ok(stopped_file(relative.to_owned(), error.to_string()));
+            }
+            Err(LintError::InvalidSyntax(error)) => {
+                return Ok(Read::Done(vec![finding(
+                    relative,
+                    "syntax_error",
+                    Severity::Error,
+                    (error.line, error.column),
+                    format!("this file was not linted: {}", error.message),
+                )]));
+            }
+            Err(LintError::Unfinished(reason)) => {
+                return Ok(stopped_file(relative.to_owned(), reason));
+            }
+        };
+        let violations = folder.without_known(Path::new(relative), text, violations);
+        Ok(Read::Done(
+            violations
+                .into_iter()
+                .map(|violation| {
+                    finding(
+                        relative,
+                        &violation.rule,
+                        if violation.severity == RuleSeverity::Error {
+                            Severity::Error
+                        } else {
+                            Severity::Warn
+                        },
+                        (
+                            violation.location.line,
+                            violation.location.character.unwrap_or(1),
+                        ),
+                        violation.reason,
+                    )
+                })
+                .collect(),
+        ))
+    })?;
+    let mut found: Vec<Found> = found.into_iter().flatten().collect();
+    found.extend(exceeded_thresholds(root, project, &found));
+    let mut linted = Linted::from(found);
+    failed.extend(broken_rules(root, project));
+    linted.failed = failed;
+    Ok(linted)
+}
+
+fn exceeded_thresholds(root: &Path, project: &Project, found: &[Found]) -> Vec<Found> {
+    let exceeded = |(folder, threshold): (PathBuf, usize)| {
+        let warnings = found
             .iter()
-            .map(|f| (f.path.as_str(), f.line, f.column, f.rule.as_str()))
-            .collect();
-        assert_eq!(
-            shown,
-            [
-                ("blank.swift", 1, 1, "swiftlint/leading_whitespace"),
-                ("blank.swift", 1, 1, "swiftlint/vertical_whitespace"),
-                ("a.swift", 1, 4, "swiftlint/todo"),
-            ]
-        );
-    }
+            .filter(|found| found.severity == Severity::Warn)
+            .filter(|found| Path::new(&found.path).starts_with(&folder))
+            .count();
+        (warnings >= threshold).then(|| {
+            finding(
+                &crate::engine::relative(root, &root.join(folder).join(CONFIG_FILE_NAME)),
+                "warning_threshold",
+                Severity::Error,
+                (1, 1),
+                format!("Number of warnings exceeded threshold of {threshold}."),
+            )
+        })
+    };
+    project
+        .thresholds()
+        .into_iter()
+        .filter_map(exceeded)
+        .collect()
+}
 
-    #[test]
-    fn an_absolute_path_with_forward_slashes_is_relative_to_the_root() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("blank.swift"), "   \n\n").unwrap();
-        let file = dunce::canonicalize(dir.path())
-            .unwrap()
-            .join("blank.swift")
-            .to_string_lossy()
-            .replace('\\', "/");
-        let json = serde_json::json!([{
-            "character": null,
-            "file": file,
-            "line": null,
-            "reason": "Limit vertical whitespace to a single empty line; currently 2",
-            "rule_id": "vertical_whitespace",
-            "severity": "Warning",
-        }])
-        .to_string();
-        let found = findings(dir.path(), json.as_bytes()).unwrap();
-        assert_eq!(found.len(), 1);
-        assert_eq!((found[0].path.as_str(), found[0].line), ("blank.swift", 1));
+fn finding(
+    path: &str,
+    rule: &str,
+    severity: Severity,
+    (line, column): (usize, usize),
+    message: String,
+) -> Found {
+    Found {
+        rule: format!("swiftlint/{rule}"),
+        severity,
+        path: path.to_owned(),
+        line,
+        column,
+        end_line: line,
+        end_column: column,
+        message,
+        fixes: Vec::new(),
     }
 }

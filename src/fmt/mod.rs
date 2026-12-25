@@ -782,6 +782,9 @@ pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
         return Some("could not be read as UTF-8 text");
     };
     let kind = Kind::detect(rel)?;
+    if kind == RUST {
+        return None;
+    }
     if engine::is_binary(bytes) {
         return Some("contains a NUL byte");
     }
@@ -837,7 +840,7 @@ pub(crate) fn format_file(
     range: Option<Span>,
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
-        match crate::tools::missing::formatter(path, Some(text)) {
+        match crate::tools::missing::formatter(path) {
             Some(Unavailable::Missing(missing)) if !is_off(resolver, path, missing.formatter) => {
                 bail!("{missing}")
             }
@@ -852,12 +855,18 @@ pub(crate) fn format_file(
         return Ok(None);
     }
     if let Kind::External(formatter) = kind {
+        if formatter == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::leaves_out(path)
+        {
+            return Ok(None);
+        }
         let home = resolver.home(path)?;
-        let settled = settle_external(root, formatter, path, rel, text, &home)?;
-        let printer = external_printer(formatter, path, &home.config.fmt);
-        return settled_text(resolver, rel, text, settled, |formatted| {
-            chosen_lines(path, text, formatted, range, &printer)
-        })
+        return on_large_stack(|| {
+            let settled = settle_external(root, formatter, path, rel, text, &home)?;
+            let printer = external_printer(formatter, path, &home.config.fmt);
+            settled_text(resolver, rel, text, settled, |formatted| {
+                chosen_lines(path, text, formatted, range, &printer)
+            })
+        })?
         .map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
@@ -970,7 +979,7 @@ pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
     let rel = engine::relative(root, path);
     Kind::detect(&rel).is_some()
         || engine::name_skip(&rel).is_some()
-        || crate::tools::missing::formatter(path, None).is_some()
+        || crate::tools::missing::formatter(path).is_some()
 }
 
 impl Report {
@@ -998,6 +1007,47 @@ pub(crate) fn select(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<P
     Ok(engine::flattened(groups))
 }
 
+fn to_format(
+    root: &Path,
+    selected: Vec<PathBuf>,
+    named: &HashSet<&PathBuf>,
+    resolver: &Resolver,
+) -> (Vec<PathBuf>, Vec<Skipped>) {
+    let mut skipped = Vec::new();
+    let selected: Vec<PathBuf> = selected
+        .into_iter()
+        .filter(|path| {
+            let ignored = resolver.ignored(path);
+            if ignored && named.contains(path) {
+                skipped.push(Skipped::by_design(
+                    &engine::relative(root, path),
+                    "is listed in an ignore file",
+                ));
+            }
+            !ignored
+        })
+        .filter(|path| {
+            crate::python::is_python(path)
+                || crate::tools::rust::is_rust(&path.to_string_lossy())
+                || !std::fs::metadata(path)
+                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+        })
+        .collect();
+    let (selected, opted_out) = crate::tools::rustfmt::in_scope(selected);
+    skipped.extend(
+        opted_out
+            .iter()
+            .filter(|path| named.contains(path))
+            .map(|path| {
+                Skipped::by_design(
+                    &engine::relative(root, path),
+                    "is left out by `#[rustfmt::skip]`",
+                )
+            }),
+    );
+    (selected, skipped)
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     selected: Vec<PathBuf>,
@@ -1008,32 +1058,14 @@ pub(crate) fn run(
     let started = Instant::now();
     let view = &mode;
     let named: HashSet<&PathBuf> = request.paths.iter().collect();
-    let mut skipped = Vec::new();
-    let selected: Vec<PathBuf> = selected
-        .into_iter()
-        .filter(|path| {
-            let ignored = resolver.ignored(path);
-            if ignored && named.contains(path) {
-                skipped.push(Skipped::by_design(
-                    &engine::relative(request.root, path),
-                    "is listed in an ignore file",
-                ));
-            }
-            !ignored
-        })
-        .filter(|path| {
-            crate::python::is_python(path)
-                || !std::fs::metadata(path)
-                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
-        })
-        .collect();
+    let (selected, mut skipped) = to_format(request.root, selected, &named, resolver);
     let scoped = crate::tools::in_scope(request.root, selected, true, None)?;
     let mut files = Vec::with_capacity(scoped.len());
     let mut unhandled = Vec::new();
     for path in scoped {
         let rel = engine::relative(request.root, &path);
         match Kind::detect(&rel) {
-            Some(kind) if !engine::skip_by_name(&rel) => {
+            Some(kind) if kind == RUST || !engine::skip_by_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
                 } else if kind.native() {
@@ -1128,6 +1160,8 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
 
 const OFF: &str = "is turned off under [fmt]";
 
+const RUST: Kind = Kind::External(crate::tools::Formatter::Rustfmt);
+
 fn is_text(path: &Path) -> bool {
     std::fs::read(path).ok().and_then(engine::decode).is_some()
 }
@@ -1204,7 +1238,7 @@ impl Unformattable {
 }
 
 fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
-    let missing = crate::tools::missing::formatter(path, None);
+    let missing = crate::tools::missing::formatter(path);
     if let Some(reason) = engine::name_skip(rel)
         && (!asked || reason == "lock file" || Kind::detect(rel).is_some() || missing.is_some())
     {
@@ -1522,6 +1556,9 @@ fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Cache
 }
 
 fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
+    if tool == crate::tools::Formatter::Rustfmt {
+        return engine::read_bytes(path).and_then(|bytes| String::from_utf8(bytes).ok());
+    }
     engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
 }
 
@@ -1552,6 +1589,17 @@ fn external(
     config: &crate::config::FmtConfig,
     mode: &Mode,
 ) -> Option<FileOutcome> {
+    if tool == crate::tools::Formatter::Rustfmt
+        && let Ok(meta) = std::fs::metadata(path)
+        && meta.len() > crate::skipped::MAX_BYTES
+    {
+        return Some(if crate::tools::rustfmt::is_opted_out(path) {
+            FileOutcome::Clean
+        } else {
+            _ = crate::skipped::too_large(path, meta.len());
+            FileOutcome::Ignored
+        });
+    }
     let printer = external_printer(tool, path, config);
     let pending = match caches.lookup(tool, path, rel) {
         external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
@@ -1564,7 +1612,15 @@ fn external(
         external_cache::Cached::Miss(pending) => pending,
     };
     let Some(text) = source(tool, path, rel) else {
-        return (!engine::skip_by_name(rel)).then(|| FileOutcome::unread(path, rel));
+        let is_rust = tool == crate::tools::Formatter::Rustfmt;
+        if !is_rust && engine::skip_by_name(rel) {
+            return None;
+        }
+        return Some(if is_rust && crate::tools::rustfmt::is_opted_out(path) {
+            FileOutcome::Clean
+        } else {
+            FileOutcome::unread(path, rel)
+        });
     };
     let settled = stable::settle(&text, &printer.format).or_else(LeftAlone::settled);
     Some(match settled {
