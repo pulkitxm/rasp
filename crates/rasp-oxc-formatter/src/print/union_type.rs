@@ -449,6 +449,9 @@ fn unhoisted_leading_comments<'a>(
             leading =
                 &leading[comments_before_member_pipe_len(leading, node.span.start, true, f)..];
         }
+        if operator_prints_first_comment(node, leading, f) {
+            return &[];
+        }
         let hoist = comment_hoist(node, f);
         leading = &leading[outer_leading_comments_len(leading, node.span.start, hoist, f)..];
     }
@@ -475,6 +478,43 @@ fn outermost_union<'b, 'a>(
         outermost = parent;
     }
     outermost
+}
+
+/// Whether the operator prints the first of several comments behind the `(` of its operand,
+/// and none of the others stays inside: they follow a printed comment then (`outer_leading_comments_len`).
+/// ```ts
+/// type T = X & (/* a */ /** @type {c} */ A | B);
+/// // will be
+/// type T = X /* a */ & /** @type {c} */ (A | B);
+/// ```
+fn operator_prints_first_comment(
+    node: &AstNode<'_, '_, TSUnionType<'_>>,
+    leading: &[Comment],
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let follows_operator = match effective_parent(node.parent()) {
+        AstNodes::TSUnionType(parent) => !is_first_member(&parent.types, node.span),
+        AstNodes::TSIntersectionType(parent) => !is_first_member(&parent.types, node.span),
+        _ => false,
+    };
+    if !follows_operator {
+        return false;
+    }
+    let first_inside = (1..leading.len())
+        .rev()
+        .find(|&index| {
+            let gap_start = leading[index - 1].span.end;
+            f.source_text().bytes_contain(gap_start, leading[index].span.start, b'(')
+        })
+        .unwrap_or(0);
+    first_inside + 1 < leading.len()
+        && !leading[..=first_inside].iter().any(Comment::preceded_by_newline)
+        && !f.comments().has_type_cast_tag(&leading[first_inside])
+        && trailing_inline_len(leading, node.span.start, f) == 0
+}
+
+fn is_first_member(members: &[TSType<'_>], member: Span) -> bool {
+    members.first().is_some_and(|first| first.span().contains_inclusive(member))
 }
 
 fn follows_a_member(node: &AstNode<'_, '_, TSUnionType<'_>>) -> bool {
