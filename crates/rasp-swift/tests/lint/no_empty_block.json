@@ -1,0 +1,29 @@
+[
+{"config": "only_rules:\n  - no_empty_block\n", "examples": [
+{"path": "1.swift", "source": "func f() {\n    /* do something */\n}\n\nvar flag = true {\n    willSet { /* do something */ }\n}", "findings": []},
+{"path": "2.swift", "source": "class Apple {\n    init() { /* do something */ }\n\n    deinit { /* do something */ }\n}", "findings": []},
+{"path": "3.swift", "source": "for _ in 0..<10 { /* do something */ }\n\ndo {\n    /* do something */\n} catch {\n    /* do something */\n}\n\nfunc f() {\n    defer {\n        /* do something */\n    }\n    print(\"other code\")\n}\n\nif flag {\n    /* do something */\n} else {\n    /* do something */\n}\n\nrepeat { /* do something */ } while (flag)\n\nwhile i < 10 { /* do something */ }", "findings": []},
+{"path": "7.swift", "source": "f { _ in /* comment */ }\nf { _ in // comment\n}\nf { _ in\n    // comment\n}", "findings": []},
+{"path": "10.swift", "source": "func f() {}\n\nvar flag = true {\n    willSet {}\n}", "findings": ["1:10 warning: Code blocks should contain at least one statement or comment", "4:13 warning: Code blocks should contain at least one statement or comment"]},
+{"path": "11.swift", "source": "class Apple {\n    init() {}\n\n    deinit {}\n}", "findings": ["2:12 warning: Code blocks should contain at least one statement or comment", "4:12 warning: Code blocks should contain at least one statement or comment"]},
+{"path": "12.swift", "source": "for _ in 0..<10 {}\n\ndo {\n} catch {\n}\n\nfunc f() {\n    defer {}\n    print(\"other code\")\n}\n\nif flag {\n} else {\n}\n\nrepeat {} while (flag)\n\nwhile i < 10 {}", "findings": ["1:17 warning: Code blocks should contain at least one statement or comment", "3:4 warning: Code blocks should contain at least one statement or comment", "4:9 warning: Code blocks should contain at least one statement or comment", "8:11 warning: Code blocks should contain at least one statement or comment", "12:9 warning: Code blocks should contain at least one statement or comment", "13:8 warning: Code blocks should contain at least one statement or comment", "16:8 warning: Code blocks should contain at least one statement or comment", "18:14 warning: Code blocks should contain at least one statement or comment"]},
+{"path": "13.swift", "source": "f {}", "findings": ["1:3 warning: Code blocks should contain at least one statement or comment"]},
+{"path": "14.swift", "source": "Button {} label: {}", "findings": ["1:8 warning: Code blocks should contain at least one statement or comment", "1:18 warning: Code blocks should contain at least one statement or comment"]}
+]},
+{"config": "only_rules:\n  - no_empty_block\nno_empty_block:\n  disabled_block_types: [function_bodies]\n", "examples": [
+{"path": "4.swift", "source": "//\n// disabled_block_types: [function_bodies]\n//\n\nfunc f() {}\n\nvar flag = true {\n    willSet {}\n}\n", "findings": []}
+]},
+{"config": "only_rules:\n  - no_empty_block\nno_empty_block:\n  disabled_block_types: [initializer_bodies]\n", "examples": [
+{"path": "5.swift", "source": "//\n// disabled_block_types: [initializer_bodies]\n//\n\nclass Apple {\n    init() {}\n\n    deinit {}\n}\n", "findings": []}
+]},
+{"config": "only_rules:\n  - no_empty_block\nno_empty_block:\n  disabled_block_types: [statement_blocks]\n", "examples": [
+{"path": "6.swift", "source": "//\n// disabled_block_types: [statement_blocks]\n//\n\nfor _ in 0..<10 {}\n\ndo {\n} catch {\n}\n\nfunc f() {\n    defer {}\n    print(\"other code\")\n}\n\nif flag {\n} else {\n}\n\nrepeat {} while (flag)\n\nwhile i < 10 {}\n", "findings": []}
+]},
+{"config": "only_rules:\n  - no_empty_block\nno_empty_block:\n  disabled_block_types: [closure_blocks]\n", "examples": [
+{"path": "8.swift", "source": "//\n// disabled_block_types: [closure_blocks]\n//\n\nf {}\n{}()\n", "findings": []}
+]},
+{"config": "only_rules:\n  - no_empty_block\nno_empty_block:\n  allow_compact_empty_blocks: true\n", "examples": [
+{"path": "9.swift", "source": "//\n// allow_compact_empty_blocks: true\n//\n\nfunc f() {}\n\nvar flag = true {\n    willSet {}\n}\n", "findings": []},
+{"path": "15.swift", "source": "//\n// allow_compact_empty_blocks: true\n//\n\nfunc f() { }\n\nvar flag = true {\n    willSet {\n    }\n}\n", "findings": ["5:10 warning: Code blocks should contain at least one statement or comment", "8:13 warning: Code blocks should contain at least one statement or comment"]}
+]}
+]

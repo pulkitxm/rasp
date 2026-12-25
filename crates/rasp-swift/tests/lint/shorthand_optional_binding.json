@@ -1,0 +1,8 @@
+[
+{"config": "only_rules:\n  - shorthand_optional_binding\n", "examples": [
+{"path": "1.swift", "source": "if let i {}\nif let i = a {}\nguard let i = f() else {}\nif var i = i() {}\nif let i = i as? Foo {}\nguard let `self` = self else {}\nwhile var i { i = nil }", "findings": []},
+{"path": "2.swift", "source": "if let i = i {}\nif let self = self {}\nif var `self` = `self` {}\nif i > 0, let j = j {}\nif let i = i, var j = j {}", "findings": ["1:4 warning: Use shorthand syntax for optional binding", "2:4 warning: Use shorthand syntax for optional binding", "3:4 warning: Use shorthand syntax for optional binding", "4:11 warning: Use shorthand syntax for optional binding", "5:4 warning: Use shorthand syntax for optional binding", "5:15 warning: Use shorthand syntax for optional binding"], "fixed": "if let i {}\nif let self {}\nif var `self` {}\nif i > 0, let j {}\nif let i, var j {}"},
+{"path": "3.swift", "source": "guard let i = i else {}\nguard let self = self else {}\nguard var `self` = `self` else {}\nguard i > 0, let j = j else {}\nguard let i = i, var j = j else {}", "findings": ["1:7 warning: Use shorthand syntax for optional binding", "2:7 warning: Use shorthand syntax for optional binding", "3:7 warning: Use shorthand syntax for optional binding", "4:14 warning: Use shorthand syntax for optional binding", "5:7 warning: Use shorthand syntax for optional binding", "5:18 warning: Use shorthand syntax for optional binding"], "fixed": "guard let i else {}\nguard let self else {}\nguard var `self` else {}\nguard i > 0, let j else {}\nguard let i, var j else {}"},
+{"path": "4.swift", "source": "while var i = i { i = nil }", "findings": ["1:7 warning: Use shorthand syntax for optional binding"], "fixed": "while var i { i = nil }"}
+]}
+]

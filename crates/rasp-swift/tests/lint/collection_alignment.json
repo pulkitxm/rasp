@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - collection_alignment\n", "examples": [
+{"path": "1.swift", "source": "doThings(arg: [\n    \"foo\": 1,\n    \"bar\": 2,\n    \"fizz\": 2,\n    \"buzz\": 2\n])", "findings": []},
+{"path": "2.swift", "source": "let abc = [\n    \"alpha\": \"a\",\n    \"beta\": \"b\",\n    \"gamma\": \"g\",\n    \"delta\": \"d\",\n    \"epsilon\": \"e\"\n]", "findings": []},
+{"path": "3.swift", "source": "let meals = [\n                \"breakfast\": \"oatmeal\",\n                \"lunch\": \"sandwich\",\n                \"dinner\": \"burger\"\n]", "findings": []},
+{"path": "4.swift", "source": "NSAttributedString(string: \"…\", attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .regular),\n                                             .foregroundColor: UIColor(white: 0, alpha: 0.2)])", "findings": []},
+{"path": "5.swift", "source": "let coordinates = [\n    CLLocationCoordinate2D(latitude: 0, longitude: 33),\n    CLLocationCoordinate2D(latitude: 0, longitude: 66),\n    CLLocationCoordinate2D(latitude: 0, longitude: 99)\n]", "findings": []},
+{"path": "6.swift", "source": "var evenNumbers: Set<Int> = [\n    2,\n    4,\n    6\n]", "findings": []},
+{"path": "7.swift", "source": "let abc = [1, 2, 3, 4]", "findings": []},
+{"path": "8.swift", "source": "let abc = [\n    1, 2, 3, 4\n]", "findings": []},
+{"path": "9.swift", "source": "let abc = [\n    \"foo\": \"bar\", \"fizz\": \"buzz\"\n]", "findings": []},
+{"path": "10.swift", "source": "doThings(arg: [\n    \"foo\": 1,\n    \"bar\": 2,\n   \"fizz\": 2,\n   \"buzz\": 2\n])", "findings": ["4:4 warning: All elements in a collection literal should be vertically aligned", "5:4 warning: All elements in a collection literal should be vertically aligned"]},
+{"path": "11.swift", "source": "let abc = [\n    \"alpha\": \"a\",\n     \"beta\": \"b\",\n    \"gamma\": \"g\",\n    \"delta\": \"d\",\n  \"epsilon\": \"e\"\n]", "findings": ["3:6 warning: All elements in a collection literal should be vertically aligned", "6:3 warning: All elements in a collection literal should be vertically aligned"]},
+{"path": "12.swift", "source": "let meals = [\n                \"breakfast\": \"oatmeal\",\n                \"lunch\": \"sandwich\",\n    \"dinner\": \"burger\"\n]", "findings": ["4:5 warning: All elements in a collection literal should be vertically aligned"]},
+{"path": "13.swift", "source": "let coordinates = [\n    CLLocationCoordinate2D(latitude: 0, longitude: 33),\n        CLLocationCoordinate2D(latitude: 0, longitude: 66),\n    CLLocationCoordinate2D(latitude: 0, longitude: 99)\n]", "findings": ["3:9 warning: All elements in a collection literal should be vertically aligned"]},
+{"path": "14.swift", "source": "var evenNumbers: Set<Int> = [\n    2,\n  4,\n    6\n]", "findings": ["3:3 warning: All elements in a collection literal should be vertically aligned"]}
+]}
+]

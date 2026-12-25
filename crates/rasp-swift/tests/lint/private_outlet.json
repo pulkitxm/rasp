@@ -1,0 +1,21 @@
+[
+{"config": "only_rules:\n  - private_outlet\n", "examples": [
+{"path": "1.swift", "source": "class Foo { @IBOutlet private var label: UILabel? }", "findings": []},
+{"path": "2.swift", "source": "class Foo { @IBOutlet private var label: UILabel! }", "findings": []},
+{"path": "3.swift", "source": "class Foo { var notAnOutlet: UILabel }", "findings": []},
+{"path": "4.swift", "source": "class Foo { @IBOutlet weak private var label: UILabel? }", "findings": []},
+{"path": "5.swift", "source": "class Foo { @IBOutlet private weak var label: UILabel? }", "findings": []},
+{"path": "6.swift", "source": "class Foo { @IBOutlet fileprivate weak var label: UILabel? }", "findings": []},
+{"path": "12.swift", "source": "class Foo { @IBOutlet var label: UILabel? }", "findings": ["1:23 warning: IBOutlets should be private to avoid leaking UIKit to higher layers"]},
+{"path": "13.swift", "source": "class Foo { @IBOutlet var label: UILabel! }", "findings": ["1:23 warning: IBOutlets should be private to avoid leaking UIKit to higher layers"]},
+{"path": "14.swift", "source": "class Foo { @IBOutlet private(set) var label: UILabel? }", "findings": ["1:36 warning: IBOutlets should be private to avoid leaking UIKit to higher layers"]},
+{"path": "15.swift", "source": "class Foo { @IBOutlet fileprivate(set) var label: UILabel? }", "findings": ["1:40 warning: IBOutlets should be private to avoid leaking UIKit to higher layers"]}
+]},
+{"config": "only_rules:\n  - private_outlet\nprivate_outlet:\n  allow_private_set: true\n", "examples": [
+{"path": "7.swift", "source": "//\n// allow_private_set: true\n//\n\nclass Foo { @IBOutlet private(set) var label: UILabel? }\n", "findings": []},
+{"path": "8.swift", "source": "//\n// allow_private_set: true\n//\n\nclass Foo { @IBOutlet private(set) var label: UILabel! }\n", "findings": []},
+{"path": "9.swift", "source": "//\n// allow_private_set: true\n//\n\nclass Foo { @IBOutlet weak private(set) var label: UILabel? }\n", "findings": []},
+{"path": "10.swift", "source": "//\n// allow_private_set: true\n//\n\nclass Foo { @IBOutlet private(set) weak var label: UILabel? }\n", "findings": []},
+{"path": "11.swift", "source": "//\n// allow_private_set: true\n//\n\nclass Foo { @IBOutlet fileprivate(set) weak var label: UILabel? }\n", "findings": []}
+]}
+]
