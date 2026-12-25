@@ -215,8 +215,11 @@ pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
     {
         return None;
     }
-    let dir = crate::cache::ruff_cache(root)?.to_str()?.to_owned();
-    Some(toml::Table::from_iter([("cache-dir".to_owned(), toml::Value::String(dir))]).to_string())
+    let dir = crate::cache::ruff_cache(root);
+    Some(dir.as_deref().and_then(Path::to_str).map_or_else(
+        || NO_CACHE.to_owned(),
+        |dir| toml::Table::from_iter([("cache-dir".to_owned(), dir.into())]).to_string(),
+    ))
 }
 
 pub(crate) fn overrides(
@@ -298,18 +301,30 @@ fn ruff_sections(python: &toml::Table) -> toml::Table {
     table
 }
 
+const NO_CACHE: &str = "--no-cache";
+
 fn matches(
     mode: Mode,
     user_args: &[OsString],
     overrides: &[String],
 ) -> Result<clap::ArgMatches, clap::Error> {
-    let mut command_line: Vec<OsString> = vec!["rasp".into(), mode.subcommand().into()];
-    for value in overrides {
-        command_line.push("--config".into());
-        command_line.push(value.into());
+    let (flags, configs): (Vec<_>, Vec<_>) = overrides.iter().partition(|value| *value == NO_CACHE);
+    let parse = |flags: &[&String]| {
+        let mut command_line: Vec<OsString> = vec!["rasp".into(), mode.subcommand().into()];
+        command_line.extend(flags.iter().map(OsString::from));
+        for value in &configs {
+            command_line.push("--config".into());
+            command_line.push(value.into());
+        }
+        command_line.extend(user_args.iter().cloned());
+        command(mode).try_get_matches_from(command_line)
+    };
+    if !flags.is_empty()
+        && let Ok(uncached) = parse(&flags)
+    {
+        return Ok(uncached);
     }
-    command_line.extend(user_args.iter().cloned());
-    command(mode).try_get_matches_from(command_line)
+    parse(&[])
 }
 
 static CHECK_COMMAND: std::sync::LazyLock<clap::Command> =

@@ -24,23 +24,26 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
 }
 
 pub(crate) fn walk_error(error: &ignore::Error) {
+    walk_error_at(error.depth().unwrap_or_default(), error);
+}
+
+fn walk_error_at(depth: usize, error: &ignore::Error) {
     match error {
-        ignore::Error::WithPath { path, err } if was_removed(path, err) => {}
+        ignore::Error::WithPath { path, err }
+            if depth > 0 && err.io_error().is_some_and(|err| was_removed(path, err)) => {}
         ignore::Error::WithPath { path, err } => report(path, &reason(err)),
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
-            walk_error(err);
+            walk_error_at(depth, err);
         }
-        ignore::Error::Partial(errors) => errors.iter().for_each(walk_error),
+        ignore::Error::Partial(errors) => errors.iter().for_each(|err| walk_error_at(depth, err)),
         ignore::Error::Loop { child, .. } => report(child, &"it is a symlink loop"),
         other => drop(writeln!(std::io::stderr().lock(), "warning: {other}")),
     }
 }
 
-fn was_removed(path: &Path, error: &ignore::Error) -> bool {
+pub(crate) fn was_removed(path: &Path, error: &std::io::Error) -> bool {
     let missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
-    matches!(error, ignore::Error::WithDepth { depth: 1.., .. })
-        && error.io_error().is_some_and(missing)
-        && path.symlink_metadata().is_err_and(|error| missing(&error))
+    missing(error) && path.symlink_metadata().is_err_and(|error| missing(&error))
 }
 
 pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
@@ -104,24 +107,83 @@ mod tests {
         assert_eq!(reason(&error), "permission denied");
     }
 
-    #[test]
-    fn only_what_was_removed_during_a_walk_is_passed_over() {
+    fn is_reported(path: &Path) -> bool {
+        REPORTED.lock().unwrap().contains(path)
+    }
+
+    fn walked_without_the_sibling(at_once: bool) -> (Vec<ignore::Error>, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let removed = dir.path().join("removed");
-        let below = |kind: std::io::ErrorKind| ignore::Error::WithDepth {
-            depth: 1,
-            err: Box::new(ignore::Error::Io(kind.into())),
+        let folders = ["one", "two"].map(|name| dir.path().join(name));
+        for folder in &folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let removed = Mutex::new(PathBuf::new());
+        let errors = Mutex::new(Vec::new());
+        let visit = |entry: Result<ignore::DirEntry, ignore::Error>| match entry {
+            Err(error) => errors.lock().unwrap().push(error),
+            Ok(entry) => {
+                for folder in &folders {
+                    if entry.depth() == 1 && entry.path() != folder {
+                        std::fs::remove_dir(folder).unwrap();
+                        removed.lock().unwrap().clone_from(folder);
+                    }
+                }
+            }
         };
-        let gone = below(std::io::ErrorKind::NotFound);
-        let refused = below(std::io::ErrorKind::PermissionDenied);
-        assert!(was_removed(&removed, &gone));
-        assert!(!was_removed(&removed, &refused));
-        assert!(!was_removed(dir.path(), &gone), "it is still there");
-        let missing = ignore::Walk::new(&removed).next().unwrap().unwrap_err();
-        let ignore::Error::WithPath { path, err } = &missing else {
-            panic!("{missing:?}");
-        };
-        assert!(!was_removed(path, err), "a missing start is named");
+        let mut walk = ignore::WalkBuilder::new(dir.path());
+        _ = walk.threads(1).sort_by_file_name(Ord::cmp);
+        if at_once {
+            walk.build_parallel().run(|| {
+                Box::new(|entry| {
+                    visit(entry);
+                    ignore::WalkState::Continue
+                })
+            });
+        } else {
+            walk.build().for_each(visit);
+        }
+        (errors.into_inner().unwrap(), removed.into_inner().unwrap())
+    }
+
+    #[test]
+    fn a_folder_removed_during_a_walk_is_passed_over() {
+        for at_once in [false, true] {
+            let (errors, removed) = walked_without_the_sibling(at_once);
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            errors.iter().for_each(walk_error);
+            assert!(!is_reported(&removed), "{errors:?}");
+        }
+    }
+
+    #[test]
+    fn a_missing_start_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        for at_once in [false, true] {
+            let missing = dir.path().join(format!("missing-{at_once}"));
+            let walk = ignore::WalkBuilder::new(&missing);
+            if at_once {
+                walk.build_parallel().run(|| {
+                    Box::new(|entry| {
+                        walk_error(&entry.unwrap_err());
+                        ignore::WalkState::Continue
+                    })
+                });
+            } else {
+                walk.build()
+                    .for_each(|entry| walk_error(&entry.unwrap_err()));
+            }
+            assert!(is_reported(&missing));
+        }
+    }
+
+    #[test]
+    fn what_is_still_there_was_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = std::io::ErrorKind::NotFound.into();
+        let refused = std::io::ErrorKind::PermissionDenied.into();
+        assert!(!was_removed(dir.path(), &missing));
+        assert!(!was_removed(&dir.path().join("gone"), &refused));
+        assert!(was_removed(&dir.path().join("gone"), &missing));
     }
 
     #[test]

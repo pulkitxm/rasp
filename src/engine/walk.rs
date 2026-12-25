@@ -277,7 +277,7 @@ impl Inside<'_> {
         let names = match self.names(dir) {
             Ok(names) => names,
             Err(_) if is_environment() => return None,
-            Err(error) if !is_start && error.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(error) if !is_start && crate::skipped::was_removed(dir, &error) => return None,
             Err(error) => {
                 crate::skipped::report(dir, &error);
                 Vec::new()

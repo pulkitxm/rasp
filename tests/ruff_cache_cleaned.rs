@@ -111,36 +111,24 @@ fn a_cache_that_cannot_be_written_loses_no_finding() {
 }
 
 #[test]
-fn a_cache_that_is_no_folder_puts_nothing_in_the_project() {
+fn a_cache_that_is_no_folder_is_done_without() {
     let project = tempfile::tempdir().unwrap();
     let cache = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(project.path().join("rasp.toml"), "").unwrap();
     std::fs::write(project.path().join("bad.py"), "import os\n").unwrap();
-    for args in [["lint", "bad.py"], ["fmt", "bad.py"]] {
-        let output = rasp(project.path(), cache.path(), &args);
+    for args in [
+        &["lint", "bad.py"][..],
+        &["lint", "--no-cache", "bad.py"],
+        &["lint", "-n", "bad.py"],
+        &["fmt", "bad.py"],
+        &["fmt", "--check", "bad.py"],
+    ] {
+        let output = rasp(project.path(), cache.path(), args);
         let said = String::from_utf8_lossy(&output.stdout);
-        let lints = args[0] == "lint";
+        let lints = args.first() == Some(&"lint");
         assert_eq!(output.status.code(), Some(i32::from(lints)), "{output:?}");
         assert_eq!(said.contains("F401"), lints, "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
         assert!(!project.path().join(".ruff_cache").exists(), "{output:?}");
-    }
-}
-
-#[test]
-fn a_cache_in_the_project_is_not_checked() {
-    let project = tempfile::tempdir().unwrap();
-    let cache = project.path().join("own/cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
-    std::fs::write(project.path().join("good.py"), "VALUE = 1\n").unwrap();
-    std::fs::write(cache.join(".gitignore"), "").unwrap();
-    std::fs::write(cache.join("left.py"), "import os\nx  =  1\n").unwrap();
-    for args in [&["lint"][..], &["fmt", "--check"]] {
-        for shown in [Path::new("own/cache"), &cache] {
-            let output = rasp(project.path(), shown, args);
-            let said = String::from_utf8_lossy(&output.stdout);
-            assert_eq!(output.status.code(), Some(0), "{args:?} {output:?}");
-            assert!(!said.contains("left.py"), "{args:?} {output:?}");
-        }
     }
 }

@@ -192,8 +192,7 @@ pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn ruff_cache(root: &Path) -> Option<PathBuf> {
-    let base = ruff_base(root)?;
-    project_dir(&base, root).or_else(|| Some(base.join(repo_key(root))))
+    project_dir(&ruff_base(root)?, root)
 }
 
 fn project_dir(base: &Path, root: &Path) -> Option<PathBuf> {
@@ -1080,8 +1079,15 @@ pub(crate) struct Cleaned {
 }
 
 fn is_there(path: &Path) -> Result<bool> {
-    match path.try_exists() {
-        Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => Ok(false),
+    match removal::read_patiently(path, || path.try_exists()) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
         found => found.with_context(|| format!("cannot read {}", path.display())),
     }
 }

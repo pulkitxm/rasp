@@ -31,6 +31,7 @@ mod commands;
 mod diagnostics;
 pub mod notebook;
 mod printer;
+mod removed;
 pub mod resolve;
 mod stdin;
 mod unchanged;

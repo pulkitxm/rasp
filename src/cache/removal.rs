@@ -117,17 +117,16 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
 }
 
 pub(crate) fn contents(folder: &Path, kept: impl Fn(&Path) -> bool) -> anyhow::Result<bool> {
-    let entries = match std::fs::read_dir(folder) {
+    let entries = match read_patiently(folder, || {
+        std::fs::read_dir(folder)?.collect::<Result<Vec<_>>>()
+    }) {
         Err(error)
             if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
-                || is_gone(folder)
                 || folder.is_file() =>
         {
             return Ok(false);
         }
-        entries => entries
-            .and_then(Iterator::collect::<Result<Vec<_>>>)
-            .with_context(|| format!("cannot read {}", folder.display()))?,
+        entries => entries.with_context(|| format!("cannot read {}", folder.display()))?,
     };
     let mut removed = false;
     let mut stuck = Vec::new();
@@ -150,6 +149,19 @@ pub(crate) fn contents(folder: &Path, kept: impl Fn(&Path) -> bool) -> anyhow::R
     anyhow::ensure!(stuck.is_empty(), stuck.join("\n"));
     drop(std::fs::remove_dir(folder));
     Ok(removed)
+}
+
+pub(crate) fn read_patiently<T>(path: &Path, read: impl Fn() -> Result<T>) -> Result<T> {
+    let mut left = PATIENTLY;
+    loop {
+        left = left.saturating_sub(1);
+        match read() {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Err(error),
+            Err(_) if is_gone(path) => return Err(ErrorKind::NotFound.into()),
+            Err(error) if left > 0 && may_pass_soon(&error) => std::thread::sleep(PAUSE),
+            result => return result,
+        }
+    }
 }
 
 fn cannot_remove(path: &Path, error: &Error) -> String {
@@ -245,7 +257,12 @@ fn may_pass_soon(error: &Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ASIDE, ONCE, PATIENTLY, contents, file, finish, folder, until_gone};
+    use std::cell::Cell;
+    use std::io::ErrorKind;
+
+    use super::{
+        ASIDE, ONCE, PATIENTLY, contents, file, finish, folder, read_patiently, until_gone,
+    };
 
     #[test]
     fn what_others_removed_is_gone() {
@@ -340,6 +357,41 @@ mod tests {
         std::fs::write(left.join("folder"), "").unwrap();
         assert!(finish(cache.path(), PATIENTLY).unwrap());
         assert!(!left.exists());
+    }
+
+    #[test]
+    fn what_cannot_be_read_for_a_moment_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let reads = Cell::new(0);
+        let fails = |times: usize, kind: ErrorKind| {
+            reads.set(0);
+            let reads = &reads;
+            move || {
+                reads.set(reads.get() + 1);
+                if reads.get() > times {
+                    Ok(())
+                } else {
+                    Err(kind.into())
+                }
+            }
+        };
+        let passing = ErrorKind::DirectoryNotEmpty;
+        read_patiently(dir.path(), fails(2, passing)).unwrap();
+        assert_eq!(reads.get(), 3);
+        assert!(read_patiently(dir.path(), fails(PATIENTLY, passing)).is_err());
+        assert_eq!(reads.get(), PATIENTLY);
+        assert!(read_patiently(dir.path(), fails(1, ErrorKind::InvalidData)).is_err());
+        assert_eq!(reads.get(), 1);
+        for (path, kind) in [
+            (dir.path().join("gone"), ErrorKind::PermissionDenied),
+            (dir.path().to_path_buf(), ErrorKind::NotFound),
+        ] {
+            let error = read_patiently(&path, fails(1, kind)).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::NotFound);
+            assert_eq!(reads.get(), 1);
+        }
+        let refused = read_patiently(dir.path(), fails(1, ErrorKind::PermissionDenied));
+        assert_eq!(refused.is_ok(), cfg!(windows));
     }
 
     #[test]

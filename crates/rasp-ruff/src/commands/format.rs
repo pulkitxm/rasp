@@ -44,6 +44,7 @@ use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
+use crate::removed::was_removed;
 use crate::{ExitStatus, resolve_default_files};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
@@ -76,7 +77,8 @@ pub(crate) fn format(
 ) -> Result<ExitStatus> {
     let mode = FormatMode::from_cli(&cli);
     let files = resolve_default_files(cli.files, false);
-    let (paths, resolver) = project_files_in_path(&files, root_project, config_arguments)?;
+    let (mut paths, resolver) = project_files_in_path(&files, root_project, config_arguments)?;
+    paths.retain(|path| !path.as_ref().is_err_and(was_removed));
 
     let output_format = root_project.project.settings.output_format;
 

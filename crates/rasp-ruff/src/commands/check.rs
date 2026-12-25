@@ -28,6 +28,7 @@ use ruff_workspace::resolver::{
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
+use crate::removed::was_removed;
 
 /// Run the linter over a collection of files.
 pub(crate) fn check(
@@ -53,7 +54,7 @@ pub(crate) fn check(
                     | SourceType::Toml(TomlSourceType::Pyproject | TomlSourceType::Ruff)
             )
         } else {
-            true
+            !path.as_ref().is_err_and(was_removed)
         }
     });
 
