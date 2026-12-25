@@ -112,7 +112,7 @@ fn has_here_document(text: &str) -> bool {
         .lines()
         .enumerate()
         .flat_map(|(at, line)| {
-            let end = line.trim_end();
+            let end = line.trim_end().trim_end_matches(')').trim_end();
             [
                 ((false, end), at),
                 ((true, end.trim_start_matches('\t')), at),
@@ -124,7 +124,7 @@ fn has_here_document(text: &str) -> bool {
         .filter(|(_, line)| !line.starts_with('#') && !line.trim_start().starts_with("//"))
         .any(|(at, line)| {
             here_documents(line).any(|(is_indented, end)| {
-                last.get(&(is_indented, end.trim_end()))
+                last.get(&(is_indented, end.trim_end().trim_end_matches(')')))
                     .is_some_and(|end| *end > at)
             })
         })
