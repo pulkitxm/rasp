@@ -57,8 +57,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Terraform",
-                "tflint 0.66.0",
-                "managed",
+                "the rules of tflint 0.66.0, built in",
+                "compiled in",
                 "`tflint/terraform_required_version`",
               ],
               [
@@ -81,8 +81,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Protocol Buffers",
-                "buf lint 1.76.0",
-                "managed",
+                "the rules of buf lint 1.76.0, built in",
+                "compiled in",
                 "`buf/PACKAGE_DEFINED`",
               ],
               ["PHP", "mago 1.66.3", "managed", "`mago/strict-types`"],
@@ -270,11 +270,15 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.terraform]`",
-              "`config` names a tflint config. The default is `.tflint.hcl` in the project root.",
+              "`config` names a tflint config. Without it each folder uses its own `.tflint.hcl` or `.tflint.json`, or else the one in the project root. `skip_plugins = true` accepts that the rules of plugins such as `aws` do not run, and rasp then never starts tflint.",
+            ],
+            [
+              "`[lint.protobuf]`",
+              "`skip_plugins = true` accepts that the plugins and policies in `buf.yaml` do not run, and rasp then never starts buf.",
             ],
             [
               "`[lint.links]`",
-              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check.',
+              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check. A link such as `/guide/`, from the root of a site, is checked only when `root_dir` in `lychee.toml` names the folder it starts from.',
             ],
             [
               "`[sql]`",
@@ -315,7 +319,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, or a tool that could not run on a file named on the command line. Any other tool that cannot run on files lint found by itself is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, a tool that could not run on a file named on the command line, or a file left unchecked because a tool passed a [limit](/docs/configuration/#limits). Any other tool that cannot run on files lint found by itself is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
               ],
             ],
           },
@@ -327,7 +331,7 @@ const guide: CommandGuide = {
       blocks: [
         "Inside GitHub Actions the official tools' findings become annotations without any flag. The built-in `lint` step of [rasp run](/docs/commands/run/) runs `rasp lint` and collects ruff's and oxlint's findings into the run's reports as `ruff/<code>` and `oxlint/<rule>`.",
         { code: "rasp lint --output-format github" },
-        "Cache the managed tools between CI runs by caching the directory in `RASP_TOOLS_DIR`. A tool download that stalls fails within about two minutes after three attempts, naming the tool and URL with exit 2, instead of holding the job. In a pre-commit hook, lint only what you commit:",
+        "The rasp action keeps the managed tools between runs; on another CI, cache the directory in `RASP_TOOLS_DIR`. A download that sends no data for 30 seconds is tried three times, then rasp names the tool and URL and exits 2 instead of holding the job. In a pre-commit hook, lint only what you commit:",
         {
           code: '[[hooks.pre-commit.commands]]\nname = "lint"\nrun = "rasp lint --fix {staged_files}"',
         },
@@ -397,7 +401,7 @@ const guide: CommandGuide = {
             "`go mod tidy -diff` can need modules that a build does not. When they are missing, a warning says that `go.mod` was not checked for tidiness, and the exit code comes from the other checks, or is `2` when you name `go.mod` itself. Run `go mod tidy -diff` once to download them, or pass `--online`.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
             "`go vet` cannot load Go files that have no `go.mod` above them, such as scripts and test data. rasp runs the checks that need no types on them, reports a syntax error as `govet/compile`, and names their folders in a warning that does not change the exit code. Folders named `testdata` or `vendor` are left out, as Go does, and named in a warning too. `go vet` also skips the files of a module that are not built on your machine, such as `a_windows.go` on Linux or a file with `//go:build ignore`. rasp runs the checks that need no types on those as well. When you name a file that Go always leaves out, such as one in `testdata`, a warning says that `go vet` did not run on it.",
-            "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
+            "`dart analyze` runs per package. Dart files outside a folder with `pubspec.yaml` are analyzed one by one. Problems in `pubspec.yaml` and `analysis_options.yaml` are reported too.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",
           ],
         },

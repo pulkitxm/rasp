@@ -931,6 +931,7 @@ type Crashes = BTreeMap<String, BTreeSet<String>>;
 struct Inspected {
     found: Vec<Found>,
     failed: Option<String>,
+    hit_a_limit: bool,
     unchecked: Option<usize>,
     missing: Option<(Why, usize)>,
     crashes: Crashes,
@@ -1072,6 +1073,7 @@ fn inspect_group(root: &Path, dir: &Path, files: &[&PathBuf], plain: Option<Run>
 fn unable(error: &anyhow::Error) -> Inspected {
     Inspected {
         failed: Some(format!("{error:#}")),
+        hit_a_limit: super::hit_a_limit(error),
         ..Inspected::default()
     }
 }
@@ -1109,9 +1111,20 @@ fn first_of(files: &BTreeSet<String>) -> String {
     }
 }
 
-type Spans<'a> = (Vec<&'a str>, usize);
+#[derive(Default)]
+struct Spans<'a> {
+    spans: Vec<&'a str>,
+    files: usize,
+    hit_a_limit: bool,
+}
 
-fn left_out(groups: &mut [Group]) -> BTreeMap<String, BTreeSet<Option<String>>> {
+#[derive(Default)]
+struct Left {
+    configs: BTreeSet<Option<String>>,
+    hit_a_limit: bool,
+}
+
+fn left_out(groups: &mut [Group]) -> BTreeMap<String, Left> {
     let mut runs: BTreeMap<Option<String>, usize> = BTreeMap::new();
     let mut failed: BTreeMap<(Option<String>, String), Spans<'_>> = BTreeMap::new();
     let mut missing: BTreeMap<Why, (BTreeSet<Option<String>>, usize)> = BTreeMap::new();
@@ -1119,9 +1132,10 @@ fn left_out(groups: &mut [Group]) -> BTreeMap<String, BTreeSet<Option<String>>> 
         *runs.entry(group.config.clone()).or_default() += 1;
         if let Some(reason) = group.inspected.failed.take() {
             let key = (group.config.clone(), reason);
-            let (spans, files) = failed.entry(key).or_default();
-            spans.push(&group.span);
-            *files += group.inspected.unchecked.unwrap_or(group.files);
+            let told = failed.entry(key).or_default();
+            told.spans.push(&group.span);
+            told.files += group.inspected.unchecked.unwrap_or(group.files);
+            told.hit_a_limit |= group.inspected.hit_a_limit;
         }
         if let Some((why, read)) = group.inspected.missing.take() {
             let (configs, files) = missing.entry(why).or_default();
@@ -1129,18 +1143,26 @@ fn left_out(groups: &mut [Group]) -> BTreeMap<String, BTreeSet<Option<String>>> 
             *files += read;
         }
     }
-    let mut left: BTreeMap<String, BTreeSet<Option<String>>> = BTreeMap::new();
+    let mut left: BTreeMap<String, Left> = BTreeMap::new();
     for (why, (configs, files)) in missing {
-        left.entry(why.told(files)).or_default().extend(configs);
+        let told = left.entry(why.told(files)).or_default();
+        told.configs.extend(configs);
     }
-    for ((config, reason), (spans, files)) in failed {
+    for ((config, reason), told) in failed {
+        let Spans {
+            spans,
+            files,
+            hit_a_limit,
+        } = told;
         let reason = format!("{reason}; {} not checked", plural(files, "file"));
         let reason = if runs.get(&config) == Some(&spans.len()) {
             reason
         } else {
             format!("{reason}; this is about {}", spans.join(", "))
         };
-        _ = left.entry(reason).or_default().insert(config);
+        let told = left.entry(reason).or_default();
+        told.hit_a_limit |= hit_a_limit;
+        _ = told.configs.insert(config);
     }
     left
 }
@@ -1160,9 +1182,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .flat_map(|(dir, chunk)| lint_chunk(root, dir, chunk))
         .collect();
     let left = left_out(&mut groups);
-    if let Some((reason, configs)) = left.first_key_value()
+    if let Some((reason, told)) = left.first_key_value()
         && left.len() == 1
-        && configs.contains(&None)
+        && !told.hit_a_limit
+        && told.configs.contains(&None)
         && groups.iter().all(|group| !group.inspected.ran)
     {
         bail!("rubocop {reason}");
@@ -1174,19 +1197,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             crashes.entry(cop).or_default().extend(files);
         }
     }
-    let failure = |path, reason| FileFailure {
+    let failure = |path, reason, stopped| FileFailure {
         tool: Linter::Rubocop.tool(),
         path,
         reason,
+        stopped,
     };
-    linted
-        .failed
-        .extend(left.into_iter().map(|(reason, configs)| {
-            let named =
-                |config: Option<String>| config.unwrap_or_else(|| "your RuboCop config".to_owned());
-            let configs: Vec<String> = configs.into_iter().map(named).collect();
-            failure(configs.join(", "), reason)
-        }));
+    linted.failed.extend(left.into_iter().map(|(reason, told)| {
+        let named =
+            |config: Option<String>| config.unwrap_or_else(|| "your RuboCop config".to_owned());
+        let configs: Vec<String> = told.configs.into_iter().map(named).collect();
+        failure(configs.join(", "), reason, told.hit_a_limit)
+    }));
     linted
         .failed
         .extend(crashes.into_iter().map(|(cop, files)| {
@@ -1196,7 +1218,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 String::new()
             };
             let reason = format!("{CRASHED}{cop}, so that cop did not finish{hint}");
-            failure(first_of(&files), reason)
+            failure(first_of(&files), reason, false)
         }));
     Ok(linted)
 }

@@ -42,6 +42,7 @@ fn failure(root: &Path, path: &Path, reason: String) -> FileFailure {
         tool: Linter::Govet.tool(),
         path: shown(root, path),
         reason,
+        stopped: false,
     }
 }
 
