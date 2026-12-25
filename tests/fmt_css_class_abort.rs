@@ -53,6 +53,16 @@ const FORMATTED: &[(&str, &str, &str)] = &[
         ":/**/nth-child(+-1) {\n  b: c;\n}\n",
     ),
     (
+        "a.scss",
+        "a:nth-child(/*/*/+-1){b:c}",
+        "a:nth-child(/*/*/+-1) {\n  b: c;\n}\n",
+    ),
+    (
+        "a.scss",
+        "/*/\"*/a /deep/ b{c:d}",
+        "/*/\"*/\na /deep/ b {\n  c: d;\n}\n",
+    ),
+    (
         "a.css",
         "a:nth-child(+-1){b:c}",
         "a:nth-child(+-1) {\n  b: c;\n}\n",
