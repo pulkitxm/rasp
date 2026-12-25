@@ -1167,7 +1167,7 @@ command = "lint"
 reason = "two files need messages.proto, which does not compile: it and simple_messages.proto declare SimpleRequest in one folder and one package, and buf 1.76.0 reports the same duplicate"
 
 [[known]]
-repos = ["facebookresearch/faiss", "FFmpeg/FFmpeg"]
+repos = ["facebookresearch/faiss", "FFmpeg/FFmpeg", "ggml-org/whisper.cpp"]
 class = "tool failure"
 command = "lint"
 message = "CUDA is not installed"
@@ -1179,3 +1179,10 @@ class = "tool failure"
 command = "lint"
 message = "clang-tidy crashes on it in bugprone-pointer-arithmetic-on-polymorphic-object, cert-ctr56-cpp"
 reason = "clang-tidy 23.1.7 crashes on plugin.cpp in these two names of one check; rasp runs every other check on the file and names the two that did not run"
+
+[[known]]
+repos = ["ggml-org/whisper.cpp", "ollama/ollama"]
+class = "tool failure"
+command = "lint"
+message = "clang-tidy crashes on it in bugprone-pointer-arithmetic-on-polymorphic-object"
+reason = "clang-tidy 23.1.7 crashes in this check on files whose headers it does not find; rasp runs every other check on them and names the one that did not run"
