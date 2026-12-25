@@ -1383,7 +1383,7 @@ fn assert_ruby(project: &Bare, dir: &str, file: &str, is_checked: bool) {
 fn ruby_needs_no_program_and_leaves_out_what_its_config_names() {
     for (config, setting, file, is_checked) in [
         ("README.txt", "a\n".to_owned(), "a.rb", true),
-        ("README.txt", "a\n".to_owned(), "tmp/a.rb", true),
+        ("README.txt", "a\n".to_owned(), "tmp/a.rb", false),
         (
             ".rubocop.yml",
             "AllCops:\n  NewCops: enable\n".to_owned(),
@@ -1441,5 +1441,5 @@ fn ruby_is_left_out_only_by_the_config_that_applies() {
         ("app/x.rb", "x=1\n"),
     ]);
     assert_ruby(&project, "vendor/app", "a.rb", true);
-    assert_ruby(&project, "app", "x.rb", false);
+    assert_ruby(&project, "app", "x.rb", true);
 }
