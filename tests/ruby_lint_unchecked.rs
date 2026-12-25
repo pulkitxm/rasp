@@ -373,12 +373,12 @@ fn told(report: &Report, wanted: &str) {
 #[test]
 fn a_batch_that_rubocop_never_finished_is_told_next_to_the_others() {
     let stop = "exit!(3) if ARGV.any? { |file| file.end_with?('z.rb') }\n";
-    let folder = if cfg!(windows) {
-        String::new()
+    let (folder, count) = if cfg!(windows) {
+        (String::new(), 266)
     } else {
-        format!("{}/", "d".repeat(240)).repeat(8)
+        (format!("{}/", "d".repeat(240)).repeat(3), 720)
     };
-    let names: Vec<String> = (0..266)
+    let names: Vec<String> = (0..count)
         .map(|index| format!("{folder}a{index:03}.rb"))
         .collect();
     for (plugin, all) in [("", 1), ("plugins: rubocop-graphql\n", 2)] {
