@@ -88,8 +88,7 @@ fn failures(report: &serde_json::Value) -> Vec<&str> {
 fn tflint_starts_only_for_folders_with_a_module() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let modules = ["", ".hidden/", "infra/", "infra/two words/"];
-    let project = project(&root, &modules);
+    let project = project(&root, &["", ".hidden/", "infra/", "infra/two words/"]);
     write(&project, ".tflint.hcl", PLUGIN);
     for at in 0..40 {
         write(&project, &format!("node_modules/p{at}/lib/index.txt"), "");
@@ -104,7 +103,13 @@ fn tflint_starts_only_for_folders_with_a_module() {
     let (report, calls) = lint(&root, &project, &[]);
     assert_eq!(
         paths(&report, "tflint/fake"),
-        modules.map(|module| format!("{module}main.tf")),
+        [
+            ".hidden/main.tf",
+            "infra/main.tf",
+            "infra/two words/main.tf",
+            "json/main.tf",
+            "main.tf",
+        ],
         "{report}"
     );
     assert_eq!(calls, ["", ".hidden", "infra", "infra/two words", "json"]);
