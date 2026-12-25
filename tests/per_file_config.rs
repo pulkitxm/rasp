@@ -1507,3 +1507,63 @@ fn the_sql_dialect_follows_the_config_of_each_file() {
     let only = repo.rasp("", &["--config", "rasp.toml", "lint", "free"]);
     assert!(!only.both().contains("mysql for"), "{}", only.both());
 }
+
+#[test]
+fn a_package_can_skip_the_buf_plugins_from_any_directory() {
+    let config = "version: v2\nplugins:\n  - plugin: buf-plugin-shop\n";
+    let proto = "syntax = \"proto3\";\n\npackage shop.v1;\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("api/rasp.toml", "[lint.protobuf]\nskip_plugins = true\n"),
+        ("api/buf.yaml", config),
+        ("api/shop/v1/cart.proto", proto),
+        ("web/buf.yaml", config),
+        ("web/shop/v1/cart.proto", proto),
+    ]);
+    let lint = |dir: &str, path: &str| {
+        repo.rasp_with(dir, &["lint", path], "", |command| {
+            _ = command
+                .env("RASP_NO_CACHE", "1")
+                .env("PATH", "")
+                .env_remove("RASP_BUF");
+        })
+        .both()
+    };
+    let everything = lint("", ".");
+    assert!(
+        everything.contains("in api/buf.yaml did not run, because `skip_plugins` is set"),
+        "{everything}"
+    );
+    assert!(
+        !everything.contains("in web/buf.yaml did not run, because `skip_plugins` is set"),
+        "{everything}"
+    );
+    assert!(everything.contains("RASP_BUF"), "{everything}");
+    for (dir, path) in [("", "api"), ("api", "."), ("api/shop", ".")] {
+        let text = lint(dir, path);
+        assert!(
+            text.contains("because `skip_plugins` is set"),
+            "{dir}: {text}"
+        );
+        assert!(!text.contains("RASP_BUF"), "{dir}: {text}");
+    }
+}
+
+#[test]
+fn unchecked_site_links_follow_the_config_of_their_file() {
+    let off = "[rules]\n\"links/broken\" = \"off\"\n\"links/missing-file\" = \"off\"\n\"links/missing-fragment\" = \"off\"\n";
+    let page = "# Start\n\n[Prices](/prices)\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("docs/start.md", page),
+        ("notes/rasp.toml", off),
+        ("notes/start.md", page),
+    ]);
+    let text = repo.rasp("", &["lint", "."]).both();
+    assert!(
+        text.contains("1 link starts at the root of a website, like the one at docs/start.md:3"),
+        "{text}"
+    );
+    let text = repo.rasp("", &["lint", "notes"]).both();
+    assert!(!text.contains("root of a website"), "{text}");
+}
