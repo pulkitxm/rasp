@@ -472,6 +472,7 @@ struct Told {
     failed: BTreeSet<String>,
     skipped: BTreeSet<String>,
     found: BTreeSet<String>,
+    without_program: BTreeSet<String>,
     checked: usize,
     miscounted: Option<String>,
     code: Option<i32>,
@@ -495,6 +496,14 @@ impl Told {
                 .collect(),
             skipped: paths("skipped"),
             found: paths("diagnostics"),
+            without_program: list("skipped")
+                .iter()
+                .filter(|file| {
+                    let reason = file["reason"].as_str().unwrap();
+                    reason.starts_with("not linted without ")
+                })
+                .map(|file| file["path"].as_str().unwrap().to_owned())
+                .collect(),
             checked: report["filesChecked"].as_u64().unwrap().try_into().unwrap(),
             miscounted: None,
             code,
@@ -558,6 +567,10 @@ fn fmt(project: &Project) -> Told {
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
+        let message = item["message"].as_str().unwrap_or_default();
+        if message.contains(" is not installed; ") {
+            _ = told.without_program.insert(path.clone());
+        }
         let paths = match item["code"].as_str() {
             Some("unformatted") => &mut told.found,
             _ => &mut told.failed,
@@ -571,6 +584,12 @@ fn problems(told: &Told, expect: Expect, condition: &str, command: &str) -> Vec<
     let mut problems = Vec::new();
     for it in languages() {
         let has = |paths: &BTreeSet<String>| paths.contains(it.file);
+        if has(&told.without_program) {
+            if std::env::var_os("CI").is_some() {
+                problems.push(format!("{} was not read, its program is missing", it.file));
+            }
+            continue;
+        }
         let is_fmt = command == "fmt";
         let reads = if is_fmt { it.fmt } else { it.lint };
         let is_told = has(&told.failed) || has(&told.skipped) || (!is_fmt && has(&told.found));
@@ -608,11 +627,12 @@ fn wrong_answers((condition, expect, make): &(&str, Expect, Make)) -> String {
                 "{condition}, {command}: the second run differs: {first:?} {second:?}"
             );
         }
-        if first.failed.is_empty() == (first.code == Some(2)) {
+        let all_read = first.failed.is_empty() && first.without_program.is_empty();
+        if all_read == (first.code == Some(2)) {
             _ = writeln!(
                 wrong,
-                "{condition}, {command}: exit {:?} with failures {:?}",
-                first.code, first.failed
+                "{condition}, {command}: exit {:?} with failures {:?} and no program for {:?}",
+                first.code, first.failed, first.without_program
             );
         }
         if let Some(count) = &first.miscounted {
