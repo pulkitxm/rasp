@@ -12,7 +12,9 @@ use crate::{
     source_text::SourceTextExt,
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
-        statement_span, suppressed::write_suppressed_content, typecast::cast_target_end,
+        statement_span,
+        suppressed::write_suppressed_content,
+        typecast::{cast_target_end, is_cast_target},
     },
     write,
 };
@@ -136,6 +138,8 @@ pub fn assignment_chain_leaf_end(expr: &Expression<'_>, f: &JsFormatter<'_, '_>)
     let mut leaf = expr;
     loop {
         match leaf {
+            // The parentheses of a cast survive, and the comment in them
+            leaf if is_cast_target(leaf.span(), f) => break,
             Expression::AssignmentExpression(assignment) => leaf = &assignment.right,
             Expression::ArrowFunctionExpression(arrow) => match arrow.get_expression() {
                 Some(body) if !arrow_body_keeps_trailing_comment_inside_parens(body) => {
@@ -258,11 +262,16 @@ pub struct FormatContentWithSemicolon<'b, T> {
     content_end: u32,
     /// End position of the whole node, after the semicolon if it exists.
     node_end: u32,
+    keeps_block_comments: bool,
 }
 
 impl<'b, T> FormatContentWithSemicolon<'b, T> {
     pub fn new(content: &'b T, content_end: u32, node_end: u32) -> Self {
-        Self { content, content_end, node_end }
+        Self { content, content_end, node_end, keeps_block_comments: false }
+    }
+
+    pub fn keeping_block_comments(self) -> Self {
+        Self { keeps_block_comments: true, ..self }
     }
 }
 
@@ -278,14 +287,26 @@ where
         } else {
             trailing_comments_to_move_behind_semicolon(f, self.content_end, self.node_end)
         };
-        let Some(trailing_comments) = trailing_comments else {
+        let ends_in_block_comments = self.keeps_block_comments
+            && f.comments()
+                .comments_in_range(self.content_end, self.node_end)
+                .iter()
+                .all(|comment| comment.is_block() && !comment.preceded_by_newline());
+        let Some(comments) = trailing_comments.filter(|_| !ends_in_block_comments) else {
             write!(f, [self.content, semicolon]);
             return;
         };
+        let kept = if self.keeps_block_comments {
+            comments.iter().take_while(|comment| comment.is_block()).count()
+        } else {
+            0
+        };
+        let (kept, trailing_comments) = comments.split_at(kept);
 
         // Hide the trailing comments while formatting the content.
         // So they are not printed before the semicolon.
         format_content_without_comments_after(self.content, self.content_end, f);
+        FormatTrailingComments::Comments(kept).fmt(f);
 
         write!(f, [semicolon, FormatTrailingComments::Comments(trailing_comments)]);
     }

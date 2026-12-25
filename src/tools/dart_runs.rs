@@ -54,8 +54,15 @@ const PLUGINS: &str = "; the analyzer plugins that its analysis_options.yaml tur
 
 pub(super) struct Analyzed {
     pub(super) texts: Vec<String>,
-    pub(super) stopped: Vec<(PathBuf, String)>,
+    pub(super) stopped: Vec<Unanalyzed>,
     pub(super) crash: Option<anyhow::Error>,
+}
+
+#[derive(Clone)]
+pub(super) struct Unanalyzed {
+    pub(super) path: PathBuf,
+    pub(super) reason: String,
+    pub(super) is_limit: bool,
 }
 
 pub(super) fn size(run: &[Target]) -> usize {
@@ -220,11 +227,17 @@ pub(super) fn analyze(
     let mut most = usize::MAX;
     let mut failing = 0;
     while let Some(mut run) = queue.pop_front() {
-        if let Some((_, reason)) = analyzed.stopped.last().filter(|_| failing >= GIVE_UP) {
-            let reason = format!("rasp gave up after {GIVE_UP} runs in a row failed; {reason}");
+        if let Some(last) = analyzed.stopped.last().filter(|_| failing >= GIVE_UP) {
+            let reason = &last.reason;
+            let last = Unanalyzed {
+                reason: format!("rasp gave up after {GIVE_UP} runs in a row failed; {reason}"),
+                ..last.clone()
+            };
             let left = std::iter::once(run).chain(queue).flatten();
-            let left = left.map(|target| (target.path, reason.clone()));
-            analyzed.stopped.extend(left);
+            analyzed.stopped.extend(left.map(|target| Unanalyzed {
+                path: target.path,
+                ..last.clone()
+            }));
             break;
         }
         let files = size(&run);
@@ -267,14 +280,19 @@ pub(super) fn analyze(
             },
         };
         failing += 1;
+        let is_limit = stopped.is::<Stopped>();
         let reason = stopped
             .downcast_ref::<Stopped>()
             .map_or_else(|| format!("{stopped:#}"), ToString::to_string);
         analyzed.stopped.extend(run.into_iter().map(|target| {
             let whole = if target.whole { PLUGINS } else { "" };
-            (target.path, format!("{reason}{whole}"))
+            Unanalyzed {
+                path: target.path,
+                reason: format!("{reason}{whole}"),
+                is_limit,
+            }
         }));
-        if !stopped.is::<Stopped>() {
+        if !is_limit {
             _ = analyzed.crash.get_or_insert(stopped);
         }
     }
@@ -318,7 +336,7 @@ mod tests {
         let stopped = analyzed
             .stopped
             .iter()
-            .map(|(path, _)| path.to_string_lossy().replace('\\', "/"))
+            .map(|failure| failure.path.to_string_lossy().replace('\\', "/"))
             .collect();
         (done.into_inner(), stopped)
     }
@@ -436,8 +454,11 @@ mod tests {
             Err(Limits::per_file(1).timed_out("dart".as_ref()))
         });
         assert!(runs.into_inner() < 30);
-        let paths: std::collections::BTreeSet<&PathBuf> =
-            analyzed.stopped.iter().map(|(path, _)| path).collect();
+        let paths: std::collections::BTreeSet<&PathBuf> = analyzed
+            .stopped
+            .iter()
+            .map(|failure| &failure.path)
+            .collect();
         assert!(paths.len() > 8, "{paths:?}");
         let covered = |file: &str| {
             let file = PathBuf::from("app").join(file);
@@ -445,8 +466,12 @@ mod tests {
         };
         assert!(names.iter().all(|name| covered(name)));
         assert!(paths.contains(&PathBuf::from("other")));
-        let (_, reason) = analyzed.stopped.last().unwrap();
-        assert!(reason.starts_with("rasp gave up after 8 runs in a row failed; dart timed out"));
+        let last = analyzed.stopped.last().unwrap();
+        assert!(last.is_limit);
+        assert!(
+            last.reason
+                .starts_with("rasp gave up after 8 runs in a row failed; dart timed out")
+        );
     }
 
     #[test]
