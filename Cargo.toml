@@ -83,6 +83,7 @@ argmax = "0.4"
 ctrlc = "3.5"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 normpath = "1.5"
+notify = "9.0"
 notify-debouncer-mini = "0.8"
 crossbeam-channel = "0.5"
 faccess = "0.2"
@@ -183,7 +184,6 @@ sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs", "resource", "socket"] }
-notify = "9.0"
 signal-hook = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
