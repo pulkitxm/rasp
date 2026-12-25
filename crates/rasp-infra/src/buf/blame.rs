@@ -2,7 +2,7 @@
 Finds the imports that rasp guessed and that can be the reason of an error.
 */
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque, hash_map};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::compile::{Clashes, Error, import_key, import_line};
 use super::eval::Evaluated;
@@ -77,39 +77,50 @@ impl<'b, 'a> Blame<'b, 'a> {
         }
     }
 
-    fn holding(&self, units: &BTreeSet<usize>) -> HashSet<usize> {
-        let mut found: HashSet<usize> = units.iter().copied().collect();
-        let mut waiting: Vec<usize> = units.iter().copied().collect();
-        while let Some(at) = waiting.pop() {
-            if limit::step() {
-                break;
-            }
-            let users = self.users.get(at).into_iter().flatten();
-            waiting.extend(users.filter(|user| found.insert(**user)));
+    fn seen_by(&self, at: usize) -> BTreeSet<usize> {
+        let owned = |at: usize| self.owned.get(&at).into_iter().flatten().copied();
+        let mut found: BTreeSet<usize> = owned(at).collect();
+        for next in self.needs.get(at).into_iter().flatten() {
+            let (mut through, _) = self.program.public_imports(*next);
+            through.insert(*next);
+            found.extend(through.into_iter().flat_map(owned).filter(|loan| {
+                let loan = self.loans.get(*loan);
+                loan.is_some_and(|(_, loan)| loan.is_public)
+            }));
         }
         found
     }
 
     fn related(&self, units: &BTreeSet<usize>) -> BTreeSet<usize> {
-        let of = |known: &HashMap<usize, Vec<usize>>, at: usize| {
-            known.get(&at).cloned().unwrap_or_default()
-        };
         let mut found = BTreeSet::new();
-        for at in self.holding(units) {
-            found.extend(of(&self.into, at));
+        for at in holding(&self.users, units) {
+            found.extend(self.into.get(&at).into_iter().flatten());
         }
         for at in units {
-            found.extend(of(&self.owned, *at));
-            for next in self.needs.get(*at).into_iter().flatten() {
-                let (mut through, _) = self.program.public_imports(*next);
-                through.insert(*next);
-                let owned = through.into_iter().flat_map(|at| of(&self.owned, at));
-                found.extend(owned.filter(|loan| {
-                    let loan = self.loans.get(*loan);
-                    loan.is_some_and(|(_, loan)| loan.is_public)
-                }));
+            found.extend(self.seen_by(*at));
+        }
+        found
+    }
+
+    pub(super) fn doubtful(&self, links: &[Option<Linked<'_>>]) -> BTreeSet<usize> {
+        let mut found = BTreeSet::new();
+        if self.loans.is_empty() {
+            return found;
+        }
+        for (at, linked) in links.iter().enumerate() {
+            if linked
+                .as_ref()
+                .is_some_and(|linked| linked.has_unknown_name)
+            {
+                found.extend(self.seen_by(at));
             }
         }
+        found.retain(|index| {
+            let loan = self.loans.get(*index);
+            loan.is_some_and(|(owner, loan)| {
+                self.program.public_imports(loan.target).1.is_none() && !self.fits(*owner, loan)
+            })
+        });
         found
     }
 
@@ -159,6 +170,19 @@ pub(super) fn users(needs: &[Vec<usize>]) -> Vec<Vec<usize>> {
     users
 }
 
+fn holding(users: &[Vec<usize>], units: &BTreeSet<usize>) -> HashSet<usize> {
+    let mut found: HashSet<usize> = units.iter().copied().collect();
+    let mut waiting: Vec<usize> = units.iter().copied().collect();
+    while let Some(at) = waiting.pop() {
+        if limit::step() {
+            break;
+        }
+        let users = users.get(at).into_iter().flatten();
+        waiting.extend(users.filter(|user| found.insert(**user)));
+    }
+    found
+}
+
 type Open = [Vec<(usize, Unresolved)>];
 
 pub(super) struct Unknowns<'u, 'a> {
@@ -169,35 +193,6 @@ pub(super) struct Unknowns<'u, 'a> {
 }
 
 impl Unknowns<'_, '_> {
-    fn misfits<'o>(&self, open: &'o Open) -> HashMap<usize, &'o Unresolved> {
-        let mut found: HashMap<usize, &Unresolved> = HashMap::new();
-        let mut waiting = VecDeque::new();
-        let hidden = open.iter().zip(self.parsed).enumerate();
-        for (at, (open, _)) in hidden.filter(|(_, (_, parsed))| parsed.slot.is_hidden) {
-            let mut open = open.iter().map(|(_, open)| open);
-            if let Some(open) = open.find(|open| matches!(open.reason, Reason::Misfit { .. })) {
-                found.insert(at, open);
-                waiting.push_back(at);
-            }
-        }
-        if found.is_empty() {
-            return found;
-        }
-        let users = users(self.needs);
-        while let Some(at) = waiting.pop_front() {
-            let Some(open) = found.get(&at).copied() else {
-                continue;
-            };
-            for user in users.get(at).into_iter().flatten() {
-                if let hash_map::Entry::Vacant(place) = found.entry(*user) {
-                    place.insert(open);
-                    waiting.push_back(*user);
-                }
-            }
-        }
-        found
-    }
-
     fn unknown_public<'o>(&self, open: &'o Open, start: usize) -> Option<&'o Unresolved> {
         let [holder, index] = self.program.public_imports(start).1?;
         let mut found = open.get(holder)?.iter();
@@ -220,26 +215,22 @@ impl Unknowns<'_, '_> {
         order
     }
 
-    fn in_options(&self, open: &Open, at: usize) -> Vec<(usize, Unresolved)> {
-        let evaluated = self.evaluated.get(at).and_then(Option::as_ref);
-        let holders = evaluated.into_iter().flat_map(|found| &found.unknown);
-        let holders: Vec<usize> = holders.copied().filter(|holder| *holder != at).collect();
-        if holders.is_empty() {
-            return Vec::new();
-        }
-        let targets = self.needs.get(at).into_iter().flatten();
-        let reached: Vec<(usize, HashSet<usize>)> = targets
-            .map(|target| (*target, self.reachable(*target).into_iter().collect()))
+    fn hiding<'o>(&self, open: &'o Open) -> HashMap<usize, (HashSet<usize>, &'o Unresolved)> {
+        let evaluated = self.evaluated.iter().flatten();
+        let holders: BTreeSet<usize> = evaluated
+            .flat_map(|found| &found.unknown)
+            .copied()
             .collect();
-        let named = holders.into_iter().filter_map(|holder| {
-            let (target, _) = reached
-                .iter()
-                .find(|(_, reached)| reached.contains(&holder))?;
+        if holders.is_empty() {
+            return HashMap::new();
+        }
+        let users = users(self.needs);
+        let hiding = holders.into_iter().filter_map(|holder| {
             let mut behind = self.reachable(holder).into_iter();
             let (_, behind) = behind.find_map(|at| open.get(at)?.first())?;
-            Some((*target, behind.clone()))
+            Some((holder, (holding(&users, &BTreeSet::from([holder])), behind)))
         });
-        named.collect()
+        hiding.collect()
     }
 
     pub(super) fn unresolved(&self, open: Vec<Vec<(usize, Unresolved)>>) -> Vec<Unresolved> {
@@ -247,14 +238,22 @@ impl Unknowns<'_, '_> {
         if open.iter().all(Vec::is_empty) {
             return output;
         }
-        let misfits = self.misfits(&open);
+        let hiding = self.hiding(&open);
         let mut public: HashMap<usize, Option<&Unresolved>> = HashMap::new();
         let units = self.program.units.iter().zip(&self.program.targets);
         let units = units.zip(self.parsed).enumerate();
         for (at, ((unit, targets), parsed)) in
             units.filter(|(_, (_, parsed))| !parsed.slot.is_hidden)
         {
-            let in_options = self.in_options(&open, at);
+            let evaluated = self.evaluated.get(at).and_then(Option::as_ref);
+            let holders = evaluated.into_iter().flat_map(|found| &found.unknown);
+            let holders = holders.filter(|holder| **holder != at);
+            let in_options = holders.filter_map(|holder| {
+                let (reaching, behind) = hiding.get(holder)?;
+                let mut needs = self.needs.get(at)?.iter();
+                Some((*needs.find(|need| reaching.contains(need))?, *behind))
+            });
+            let in_options: Vec<(usize, &Unresolved)> = in_options.collect();
             for (import, target) in unit.imports.iter().zip(targets) {
                 let Target::Unit(target) = target else {
                     continue;
@@ -262,9 +261,9 @@ impl Unknowns<'_, '_> {
                 let public = public
                     .entry(*target)
                     .or_insert_with(|| self.unknown_public(&open, *target));
-                let behind = public.or_else(|| misfits.get(target).copied()).into_iter();
                 let in_options = in_options.iter().filter(|(at, _)| at == target);
-                for behind in behind.chain(in_options.map(|(_, behind)| behind)) {
+                let in_options = in_options.map(|(_, behind)| *behind);
+                for behind in public.iter().copied().chain(in_options) {
                     output.push(Unresolved {
                         path: parsed.slot.external.clone(),
                         line: import_line(unit, import),

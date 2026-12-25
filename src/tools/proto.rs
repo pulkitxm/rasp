@@ -245,6 +245,9 @@ fn why_unresolved(import: &str, reason: &Reason) -> String {
                 "imports {import}, which does not seem to be {candidate}: with it, line {line} of {path} has an error: {message}{more}"
             )
         }
+        Reason::Untaken(candidate) => {
+            format!("imports {import}, which may not be {candidate}, as nothing is taken from it")
+        }
         Reason::Behind(behind) => format!(
             "imports {import}, and line {} of {}, which is behind it, {}",
             behind.line,
@@ -256,7 +259,7 @@ fn why_unresolved(import: &str, reason: &Reason) -> String {
 
 fn is_misfit(reason: &Reason) -> bool {
     match reason {
-        Reason::Absent | Reason::Several(_) => false,
+        Reason::Absent | Reason::Several(_) | Reason::Untaken(_) => false,
         Reason::Misfit { .. } => true,
         Reason::Behind(behind) => is_misfit(&behind.reason),
     }

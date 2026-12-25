@@ -1118,10 +1118,7 @@ files = [
 ]
 
 [[known]]
-repos = [
-  "lichess-org/lila",
-  "software-mansion/react-native-reanimated",
-]
+repos = ["lichess-org/lila", "software-mansion/react-native-reanimated"]
 class = "tool failure"
 command = "lint"
 message = "oxlint left out the type-aware rules"

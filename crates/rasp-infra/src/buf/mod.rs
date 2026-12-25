@@ -261,6 +261,7 @@ fn attempt(
     let causes = causes(&needs, &errors);
     let blame = Blame::new(&program, &links, &needs, &loans);
     let blamed = blame.all(&errors, &clashes, &externals);
+    let doubtful = blame.doubtful(&links);
     run.add_errors(errors);
     run.rules(&causes)?;
     let report = run.finish();
@@ -272,6 +273,7 @@ fn attempt(
         report,
         loans: loans.into_iter().flatten().collect(),
         blamed,
+        doubtful,
     })
 }
 

@@ -156,10 +156,11 @@ impl Compiled<'_> {
     fn is_open(&self, slot: &Slot, key: &str) -> bool {
         self.unknown
             || self.guess.is_some_and(|(guess, _)| {
-                is_searched(key) && (guess.build_adds_imports)(&slot.external)
-                    || slot.is_borrowed
-                    || self.several.contains_key(key)
-                    || self.refused(slot, key).is_some()
+                is_searched(key)
+                    && ((guess.build_adds_imports)(&slot.external)
+                        || slot.is_borrowed
+                        || self.several.contains_key(key)
+                        || self.refused(slot, key).is_some())
             })
     }
 
@@ -265,11 +266,30 @@ impl Compiler<'_, '_> {
         users(&units.collect::<Vec<Vec<usize>>>())
     }
 
+    fn sharing_numbers(&self) -> HashSet<usize> {
+        let mut first: HashMap<(Found, i128), usize> = HashMap::new();
+        let mut shared = HashSet::new();
+        for (at, unit) in self.program.units.iter().enumerate() {
+            let linked = self.links.get(at).and_then(Option::as_ref);
+            let extended = linked.into_iter().flat_map(|linked| &linked.extended);
+            for (extend, found) in unit.extends.iter().zip(extended) {
+                let members = extend.members.iter();
+                let members = members.filter_map(|member| unit.members.get(*member)?.def);
+                let values = members.filter_map(|def| def.value.as_ref());
+                for number in values.filter_map(|value| integer_of(unit.tokens(), value)) {
+                    let other = *first.entry((*found, number)).or_insert(at);
+                    if other != at {
+                        shared.extend([other, at]);
+                    }
+                }
+            }
+        }
+        shared
+    }
+
     fn sources(&self, local: &[usize]) -> Sources<'_, '_, '_> {
         let users = self.is_guessed.then(|| {
-            let units = self.program.units.iter().enumerate();
-            let extending = units.filter(|(_, unit)| !unit.extends.is_empty());
-            let mut shared: HashSet<usize> = extending.map(|(at, _)| at).collect();
+            let mut shared = self.sharing_numbers();
             for name in &self.program.repeated {
                 shared.extend(self.program.symbol(name).map(|symbol| symbol.unit));
             }

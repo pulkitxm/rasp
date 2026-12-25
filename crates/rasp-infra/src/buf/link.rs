@@ -862,6 +862,7 @@ impl<'a> Linker<'_, 'a> {
                 Some((_, name)) => self.resolve(scope, name, after_slash(tokens, span), ANY),
                 None => self.resolve(scope, &name, span, KEY),
             };
+            self.has_unknown_name |= found == Found::Unknown;
             self.keys.insert(span.start, found);
         }
         if let Some(value) = &field.value {

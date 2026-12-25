@@ -516,3 +516,184 @@ fn many_users_of_one_hub_are_checked_in_reasonable_time() {
     assert_eq!(errors(&report).len(), 1, "{:?}", errors(&report));
     assert!(started.elapsed().as_secs() < 15, "{:?}", started.elapsed());
 }
+
+fn proto(package: &str, rest: &str) -> String {
+    format!("syntax = \"proto2\";\npackage {package};\n{rest}\n")
+}
+
+fn guessed_texts(files: &[(&str, String)], input: &str, has_build: bool) -> Report {
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (*path, text.as_str()))
+        .collect();
+    guessed(&files, input, has_build)
+}
+
+fn unresolved_paths(report: &Report) -> Vec<&str> {
+    report
+        .unresolved
+        .iter()
+        .map(|item| item.path.as_str())
+        .collect()
+}
+
+#[test]
+fn an_import_without_the_proto_ending_behind_a_borrowed_file_is_an_error() {
+    let user = "import \"x/v1/p.proto\";\nmessage A { optional x.v1.P p = 1; }";
+    let wrong = user.replace("p = 1;", "p = 1; optional Nope n = 2;");
+    let public = "import public \"x/v1/q.protodevel\";\nmessage P {}";
+    for (text, found, unchecked) in [(user, 0, 1), (&wrong, 1, 0)] {
+        let files = [
+            ("app/a/v1/a.proto", proto("a.v1", text)),
+            ("lib/x/v1/p.proto", proto("x.v1", public)),
+        ];
+        for has_build in [false, true] {
+            let report = guessed_texts(&files, "app", has_build);
+            assert_eq!(errors(&report).len(), found, "{report:?}");
+            assert_eq!(report.unchecked.len(), unchecked, "{report:?}");
+        }
+    }
+}
+
+#[test]
+fn an_extension_of_an_unknown_message_is_named_where_an_option_uses_it() {
+    for option in [
+        "(o.v1.x).(u.v1.ext) = 5",
+        "(o.v1.x) = { [u.v1.ext]: \"v\" }",
+    ] {
+        let files = [
+            (
+                "m/v1/m.proto",
+                proto("m.v1", "message M { extensions 100 to max; }"),
+            ),
+            (
+                "u/v1/u.proto",
+                proto(
+                    "u.v1",
+                    "import \"dep/v1/hub.proto\";\nextend m.v1.M { optional string ext = 100; }",
+                ),
+            ),
+            (
+                "o/v1/o.proto",
+                proto(
+                    "o.v1",
+                    "import \"m/v1/m.proto\";\nimport \"google/protobuf/descriptor.proto\";\nextend google.protobuf.MessageOptions { optional m.v1.M x = 50000; }",
+                ),
+            ),
+            (
+                "us/v1/user.proto",
+                proto(
+                    "us.v1",
+                    &format!(
+                        "import \"o/v1/o.proto\";\nimport \"u/v1/u.proto\";\nmessage U {{ option {option}; }}"
+                    ),
+                ),
+            ),
+        ];
+        let report = guessed_texts(&files, ".", true);
+        assert_eq!(errors(&report), Vec::<String>::new());
+        assert_eq!(
+            unresolved_paths(&report),
+            ["u/v1/u.proto", "us/v1/user.proto"]
+        );
+    }
+}
+
+#[test]
+fn a_borrowed_file_that_gives_nothing_beside_an_unknown_import_is_named() {
+    let files = [
+        (
+            "app/a/v1/a.proto",
+            proto(
+                "a.v1",
+                "import \"x/v1/p.proto\";\nimport \"q/none.proto\";\nmessage A { optional x.v1.P p = 1; optional q.Foo q = 2; }",
+            ),
+        ),
+        ("tools/x/v1/p.proto", proto("demo.x.v1", "message Other {}")),
+    ];
+    let report = guessed_texts(&files, "app", true);
+    assert_eq!(rules(&report, "IMPORT_USED").len(), 0, "{report:?}");
+    let reasons: Vec<&Reason> = report.unresolved.iter().map(|item| &item.reason).collect();
+    let untaken = Reason::Untaken("tools/x/v1/p.proto".to_owned());
+    assert_eq!(reasons, [&untaken, &Reason::Absent]);
+}
+
+#[test]
+fn a_key_of_an_unknown_import_keeps_its_import_used() {
+    let files = [
+        (
+            "a/v1/hub.proto",
+            proto("a.v1", "import public \"q/none.proto\";\nmessage H {}"),
+        ),
+        (
+            "a/v1/o.proto",
+            proto(
+                "a.v1",
+                "import \"google/protobuf/descriptor.proto\";\nmessage M { extensions 100 to max; }\nextend google.protobuf.MessageOptions { optional M m = 50000; }",
+            ),
+        ),
+        (
+            "a/v1/u.proto",
+            proto(
+                "a.v1",
+                "import \"a/v1/hub.proto\";\nimport \"a/v1/o.proto\";\nmessage U { option (m) = { [q.ext]: \"v\" }; }",
+            ),
+        ),
+    ];
+    let report = guessed_texts(&files, ".", true);
+    assert_eq!(errors(&report), Vec::<String>::new());
+    assert_eq!(rules(&report, "IMPORT_USED").len(), 0, "{report:?}");
+}
+
+#[test]
+fn a_wrong_file_behind_an_import_does_not_fail_a_file_that_it_cannot_change() {
+    let files = [
+        (
+            "s/b/v1/b.proto",
+            proto(
+                "b.v1",
+                "import \"o/v1/o.proto\";\nmessage B { optional o.v1.K k = 1; }",
+            ),
+        ),
+        (
+            "t/o/v1/o.proto",
+            proto(
+                "o.v1",
+                "import \"q/v1/q.proto\";\nmessage K {}\nmessage L { optional q.v1.Q q = 1; }",
+            ),
+        ),
+        ("w/q/v1/q.proto", proto("other.v1", "message Z {}")),
+    ];
+    let report = guessed_texts(&files, "s", false);
+    assert_eq!(errors(&report), Vec::<String>::new());
+    assert_eq!(report.unresolved, []);
+    assert_eq!(report.unchecked, []);
+}
+
+#[test]
+fn chains_of_files_with_options_are_checked_in_reasonable_time() {
+    let count = 3000;
+    let mut files: Vec<(String, String)> = Vec::new();
+    for at in 0..count {
+        let next = format!("import \"p/f{}.proto\";\n", at + 1);
+        let next = if at + 1 < count { next.as_str() } else { "" };
+        let number = 50000 + at;
+        let own = format!(
+            "import \"google/protobuf/descriptor.proto\";\nimport \"o/o.proto\";\n{next}extend google.protobuf.MessageOptions {{ optional string e{at} = {number}; }}\nmessage M{at} {{ option (o.opt) = {{ d {{ a: 1 }} }}; }}"
+        );
+        files.push((format!("p/f{at}.proto"), proto("p", &own)));
+    }
+    let option = proto(
+        "o",
+        "import \"google/protobuf/descriptor.proto\";\nimport \"far/d.proto\";\nmessage O { optional far.D d = 1; }\nextend google.protobuf.MessageOptions { optional O opt = 40000; }",
+    );
+    files.push(("o/o.proto".to_owned(), option));
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let started = std::time::Instant::now();
+    let report = guessed(&files, ".", true);
+    assert_eq!(report.unresolved.len(), count + 1);
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}

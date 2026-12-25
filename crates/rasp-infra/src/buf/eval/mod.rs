@@ -214,6 +214,20 @@ impl<'v, 'a> Evaluator<'v, 'a> {
         found
     }
 
+    fn has_unknown_owner(&mut self, member: Symbol) -> bool {
+        let unit = self.program.units.get(member.unit);
+        let extend = unit.and_then(|unit| unit.members.get(member.at)?.extend);
+        let linked = self.links.get(member.unit).and_then(Option::as_ref);
+        let owner = linked
+            .zip(extend)
+            .and_then(|(linked, at)| linked.extendees.get(at));
+        let is_unknown = owner == Some(&Found::Unknown);
+        if is_unknown {
+            self.unknown.insert(member.unit);
+        }
+        is_unknown
+    }
+
     fn root(&mut self, place: Place) -> Option<Symbol> {
         let unit = self.unit;
         let is_enum = |at: usize| unit.types.get(at).is_some_and(|ty| ty.is_enum);
@@ -502,6 +516,9 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             let Found::Symbol(member) = found else {
                 return None;
             };
+            if self.has_unknown_owner(member) {
+                return None;
+            }
             let container = container(self.links, self.program, member)?;
             if container != message {
                 let wanted = self.program.full_name(message);

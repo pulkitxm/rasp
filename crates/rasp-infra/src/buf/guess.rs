@@ -2,7 +2,7 @@
 Decides what an import means when no buf.yaml says where the sources start.
 */
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use super::files::Files;
@@ -38,6 +38,7 @@ pub enum Reason {
         message: String,
         others: usize,
     },
+    Untaken(String),
     Behind(Box<Unresolved>),
 }
 
@@ -90,6 +91,7 @@ pub(super) struct Attempt {
     pub(super) report: Report,
     pub(super) loans: Vec<Loan>,
     pub(super) blamed: BTreeMap<Error, Vec<usize>>,
+    pub(super) doubtful: BTreeSet<usize>,
 }
 
 impl Attempt {
@@ -123,6 +125,11 @@ impl Attempt {
                     others: errors.len() - 1,
                 });
         }
+        for loan in self.doubtful.iter().filter_map(|at| self.loans.get(*at)) {
+            let candidate = loan.candidate.clone();
+            let refused = refused.entry(loan.edge.clone());
+            refused.or_insert(Reason::Untaken(candidate));
+        }
         refused.len() > before
     }
 }
@@ -145,11 +152,16 @@ pub(super) fn lint(
     };
     let mut refused = Refused::new();
     let mut tried = run(&refused)?;
-    if tried.blamed.values().all(Vec::is_empty) {
+    let is_blamed = !tried.blamed.values().all(Vec::is_empty);
+    if !is_blamed && tried.doubtful.is_empty() {
         return Ok(tried.report);
     }
-    let edges = tried.loans.iter().map(|loan| loan.edge.clone());
-    let certain = run(&edges.map(|edge| (edge, Reason::Absent)).collect())?.blamed;
+    let certain = if is_blamed {
+        let edges = tried.loans.iter().map(|loan| loan.edge.clone());
+        run(&edges.map(|edge| (edge, Reason::Absent)).collect())?.blamed
+    } else {
+        BTreeMap::new()
+    };
     for _ in 0..MAX_ROUNDS {
         if !tried.refuse(&certain, &mut refused) {
             break;
