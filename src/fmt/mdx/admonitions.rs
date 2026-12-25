@@ -145,6 +145,19 @@ impl Admonitions {
         })
     }
 
+    fn open_with(&mut self, new: Open) {
+        let beside = || {
+            self.open
+                .iter()
+                .filter(|open| open.quotes == new.quotes && open.indent == new.indent)
+        };
+        let never_closes = beside().any(|open| open.size <= new.size);
+        let holds_no_more = beside().any(|open| open.column >= new.column);
+        if !(never_closes && holds_no_more) {
+            self.open.push(new);
+        }
+    }
+
     pub(super) const fn is_in_code(&self) -> bool {
         self.fence.is_some()
     }
@@ -259,7 +272,7 @@ impl Admonitions {
             && is_admonition(text, name, before)
         {
             self.is_below_text = false;
-            self.open.push(Open {
+            self.open_with(Open {
                 size,
                 quotes: self.quotes,
                 indent: self.items.last().map_or(0, |item| item.start),
@@ -275,5 +288,28 @@ impl Admonitions {
         } else {
             Line::Plain
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Admonitions, Line};
+
+    fn read(text: &str) -> (usize, usize) {
+        let mut admonitions = Admonitions::default();
+        let markers = text
+            .lines()
+            .filter(|line| matches!(admonitions.read(line), Ok(Line::Marker { .. })))
+            .count();
+        (markers, admonitions.open.len())
+    }
+
+    #[test]
+    fn a_marker_that_an_earlier_one_covers_is_not_kept_open() {
+        assert_eq!(read(&":::a\nx\n\n".repeat(1000)), (1000, 1));
+        assert_eq!(read(&"::::a\n\n  :::b\n\n".repeat(1000)), (2000, 2));
+        assert_eq!(read("::::a\n:::b\n"), (2, 2));
+        assert_eq!(read("::::a\n:::b\nx\n:::\n::::\n"), (4, 0));
+        assert_eq!(read(":::a\n::::b\nx\n::::\n:::\n"), (3, 0));
     }
 }
