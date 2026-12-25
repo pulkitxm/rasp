@@ -11,6 +11,7 @@ use crate::diagnostic::Severity;
 use crate::engine::{self, Request};
 use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
+use crate::write::{Fix, update_all};
 
 pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. `spell`, `deadcode` and `audit` (Lighthouse on every page of a built site) are for when you need them, `explain` is for any rule id.";
 pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get";
@@ -167,7 +168,7 @@ fn tools() -> Value {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
-                    "failed": failed_schema("What could not be read; these files were not fixed")
+                    "failed": failed_schema("What could not be read or written; these files were not fixed")
                 },
                 "required": ["dry_run", "files", "omitted", "failed"]
             },
@@ -491,30 +492,51 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     };
     let files = engine::select_planned(&request).map_err(|e| fail(&e))?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    let mut updates = Vec::new();
     let mut changed = Vec::new();
     let mut left = FIX_DIFF_BUDGET;
-    for (home, plan, path) in files {
+    for (home, plan, path) in &files {
         if cancelled.load(Ordering::Acquire) {
             return Err(ToolError(CANCELLED.to_owned()));
         }
-        let rel = engine::relative(&root, &path);
-        let Some((before, after)) = engine::preview_fix(&path, &home.rel(&path), &plan) else {
+        let rel = engine::relative(&root, path);
+        let Some((before, after)) = engine::preview_fix(path, &home.rel(path), plan) else {
             continue;
         };
-        if !dry_run {
-            crate::write::update(&path, &before, &after)
-                .map_err(|e| ToolError(format!("cannot write {rel}: {e}")))?;
-        }
         let diff = similar::TextDiff::from_lines(&before, &after)
             .unified_diff()
             .header(&format!("a/{rel}"), &format!("b/{rel}"))
             .to_string();
         let diff = shorten(&diff, left);
         left = left.saturating_sub(diff.len());
-        changed.push(json!({ "path": rel, "diff": diff }));
+        changed.push((rel, diff));
+        updates.push(Fix::new(path, before, after));
     }
+    let mut failed = Vec::new();
+    if !dry_run {
+        let checked = files
+            .iter()
+            .filter(|(home, _, path)| !engine::skip_by_name(&home.rel(path)))
+            .map(|(.., path)| path.as_path());
+        let written = update_all(&updates, checked);
+        let mut saved = Vec::new();
+        for ((rel, diff), written) in changed.into_iter().zip(written) {
+            match written {
+                Ok(()) => saved.push((rel, diff)),
+                Err(error) => failed.push(format!("cannot write {rel}: {error}")),
+            }
+        }
+        changed = saved;
+    }
+    let changed = changed
+        .into_iter()
+        .map(|(rel, diff)| json!({ "path": rel, "diff": diff }))
+        .collect();
     let (changed, omitted) = limited(changed);
-    let failed = crate::skipped::unread_so_far();
+    let failed: Vec<String> = crate::skipped::unread_so_far()
+        .into_iter()
+        .chain(failed)
+        .collect();
     Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted, "failed": failed }))
 }
 

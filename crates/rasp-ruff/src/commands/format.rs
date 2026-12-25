@@ -36,13 +36,14 @@ use ruff_python_ast::{PySourceType, SourceType};
 use ruff_python_formatter::{FormatModuleError, QuoteStyle, format_module_source, format_range};
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
 use ruff_text_size::{TextLen, TextRange, TextSize};
-use ruff_workspace::resolver::{Project, ResolvedFile, Resolver, match_exclusion};
+use ruff_workspace::resolver::{Project, ResolvedFile, Resolver};
 use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
+use crate::linked::{Linked, Unwritten, is_excluded, update};
 use crate::session::{DepthLimit, Formatted};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
@@ -118,7 +119,8 @@ pub(crate) fn format(
     };
 
     let start = Instant::now();
-    let (results, mut errors): (Vec<_>, Vec<_>) = paths
+    let linked = Linked::new();
+    let mut formatted: Vec<_> = paths
         .par_iter()
         .filter_map(|entry| {
             match entry {
@@ -134,13 +136,7 @@ pub(crate) fn format(
                     }
 
                     // Ignore files that are excluded from formatting
-                    if (settings.file_resolver.force_exclude || !resolved_file.is_root())
-                        && match_exclusion(
-                            path,
-                            resolved_file.file_name(),
-                            &settings.formatter.exclude,
-                        )
-                    {
+                    if is_excluded(resolved_file, settings, &settings.formatter.exclude) {
                         return None;
                     }
 
@@ -153,34 +149,50 @@ pub(crate) fn format(
                         .unwrap_or_else(|| path.parent().unwrap_or(path));
                     let cache = caches.get(cache_root);
 
-                    Some(
-                        match catch_unwind(|| {
-                            format_path(
-                                path,
-                                project,
-                                config_arguments,
-                                source_type,
-                                mode,
-                                cli.range,
-                                cache,
-                                limit,
-                            )
-                        }) {
-                            Ok(inner) => inner.map(|result| FormatPathResult {
-                                path: resolved_file.path().to_path_buf(),
-                                result,
-                            }),
-                            Err(error) => Err(FormatCommandError::Panic(
-                                Some(resolved_file.path().to_path_buf()),
-                                Box::new(error),
-                            )),
-                        },
-                    )
+                    let unwritten = Unwritten::new();
+                    let formatted = match catch_unwind(|| {
+                        format_path(
+                            path,
+                            project,
+                            config_arguments,
+                            source_type,
+                            mode,
+                            cli.range,
+                            cache,
+                            limit,
+                            &unwritten,
+                        )
+                    }) {
+                        Ok(inner) => inner.map(|result| FormatPathResult {
+                            path: resolved_file.path().to_path_buf(),
+                            result,
+                        }),
+                        Err(error) => Err(FormatCommandError::Panic(
+                            Some(resolved_file.path().to_path_buf()),
+                            Box::new(error),
+                        )),
+                    };
+                    linked.hold(unwritten, formatted)
                 }
                 Err(err) => Some(Err(FormatCommandError::Ignore(err.clone()))),
             }
         })
-        .partition_map(|result| match result {
+        .collect();
+    let checked = paths.iter().flatten().filter(|file| {
+        let settings = resolver.resolve(file.path());
+        !settings
+            .formatter
+            .extension
+            .get_source_type(file.path())
+            .is_toml()
+            && !is_excluded(file, settings, &settings.formatter.exclude)
+    });
+    for (fix, outcome, written) in linked.write(checked) {
+        let failed = |error: io::Error| FormatCommandError::Write(Some(fix.path), error.into());
+        formatted.push(written.map_err(failed).and(outcome));
+    }
+    let (results, mut errors): (Vec<_>, Vec<_>) =
+        formatted.into_iter().partition_map(|result| match result {
             Ok(diagnostic) => Left(diagnostic),
             Err(err) => Right(err),
         });
@@ -270,6 +282,7 @@ pub(crate) fn format_path(
     range: Option<FormatRange>,
     cache: Option<&Cache>,
     limit: &DepthLimit,
+    unwritten: &Unwritten,
 ) -> Result<FormatResult, FormatCommandError> {
     let script_mode = ScriptCacheMode::new(project.settings.preview, source_type, overrides);
     let caching = cache.and_then(|cache| {
@@ -338,11 +351,13 @@ pub(crate) fn format_path(
                 if unformatted.as_ipy_notebook().is_some() {
                     text = crate::notebook::in_order(read, text);
                 }
-                rasp_write::update(path, read, &text).map_err(|err| {
+                update(path, read, text.as_slice(), unwritten).map_err(|err| {
                     FormatCommandError::Write(Some(path.to_path_buf()), err.into())
                 })?;
-                let reads_the_same = matches!(script_mode, ScriptCacheMode::MetadataDisabled)
-                    || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none());
+                let reads_the_same = unwritten.get().is_none()
+                    && (matches!(script_mode, ScriptCacheMode::MetadataDisabled)
+                        || (script.is_none()
+                            && ScriptTag::parse(formatted.source_code()).is_none()));
                 if let Some((cache, relative_path, _)) = caching.filter(|_| reads_the_same)
                     && let Ok(key) =
                         FileCacheKey::from_path(path, script_mode, &project.settings, cache)

@@ -1036,7 +1036,8 @@ pub(crate) fn available() -> bool {
 const FIX_PASSES: usize = 4;
 
 struct Edit {
-    package: String,
+    packages: BTreeSet<String>,
+    names: Vec<String>,
     before: String,
     after: String,
 }
@@ -1078,7 +1079,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             .flatten();
         checked.push((workspace, own, offered));
     }
-    let shared = held_by_several(&checked);
+    let held = held(&checked);
+    let mut shared = held_by_several(&held);
+    shared.extend(linked_to_several(files, &checked, &held));
     let mut fixed = BTreeSet::new();
     let mut left = Left::new();
     for (workspace, own, offered) in checked {
@@ -1102,6 +1105,63 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
         result.fail(Unsaved::new(&root.join(path), error));
     }
     result
+}
+
+fn linked_to_several(
+    files: &[PathBuf],
+    checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)],
+    held: &[BTreeSet<PathBuf>],
+) -> Vec<PathBuf> {
+    let homes = |file: &Path| {
+        let at_home = |own: &[PathBuf]| own.iter().any(|path| path == file);
+        let real = canonical(file);
+        let mut homes: BTreeSet<Option<usize>> = checked
+            .iter()
+            .enumerate()
+            .filter(|(index, (_, own, _))| {
+                at_home(own) || held.get(*index).is_some_and(|held| held.contains(&real))
+            })
+            .map(|(index, _)| Some(index))
+            .collect();
+        if homes.is_empty() && manifest_of(&real).is_some() {
+            _ = homes.insert(None);
+        }
+        homes
+    };
+    rasp_write::names_of_linked(files.iter().map(PathBuf::as_path))
+        .into_iter()
+        .filter(|names| {
+            let homes: BTreeSet<_> = names.iter().flat_map(|name| homes(name)).collect();
+            homes.len() > 1
+        })
+        .flatten()
+        .map(canonical)
+        .collect()
+}
+
+type Twins = BTreeMap<String, Vec<String>>;
+
+fn twins<'a>(root: &Path, files: impl Iterator<Item = &'a String>) -> Twins {
+    let files: Vec<PathBuf> = files.map(|path| root.join(path)).collect();
+    let mut twins = Twins::new();
+    for names in rasp_write::names_of_linked(files.iter().map(PathBuf::as_path)) {
+        let mut names: Vec<String> = names
+            .into_iter()
+            .map(|name| crate::engine::relative(root, name))
+            .collect();
+        names.sort();
+        twins.extend(names.iter().map(|name| (name.clone(), names.clone())));
+    }
+    twins
+}
+
+fn package_id(workspace: &Workspace, file: &Path) -> Option<String> {
+    let manifest = canonical(&manifest_of(file)?);
+    let package = workspace
+        .packages
+        .iter()
+        .find(|package| canonical(&package.manifest_path) == manifest)?;
+    Some(package.id.clone())
 }
 
 fn by_manifest(files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
@@ -1149,13 +1209,11 @@ fn check(
     Ok((before, clippy(cargo, root, workspace, online)?))
 }
 
-fn held_by_several(checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)]) -> BTreeSet<PathBuf> {
-    let mut shared = BTreeSet::new();
+fn held(checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)]) -> Vec<BTreeSet<PathBuf>> {
     if checked.len() < 2 {
-        return shared;
+        return Vec::new();
     }
-    let mut held = BTreeSet::new();
-    for (workspace, _, offered) in checked {
+    let of_workspace = |(workspace, _, offered): &(Workspace, _, Option<Checked>)| {
         let mut own: BTreeSet<PathBuf> = workspace
             .packages
             .iter()
@@ -1166,8 +1224,18 @@ fn held_by_several(checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)]) -> BT
             let listed = super::rust_modules::listed_by_rustc(artifact, &workspace.root);
             own.extend(listed.into_iter().flatten());
         }
-        shared.extend(held.intersection(&own).cloned());
-        held.extend(own);
+        own
+    };
+    checked.iter().map(of_workspace).collect()
+}
+
+fn held_by_several(held: &[BTreeSet<PathBuf>]) -> BTreeSet<PathBuf> {
+    let mut shared = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    for file in held.iter().flatten() {
+        if !seen.insert(file) {
+            _ = shared.insert(file.clone());
+        }
     }
     shared
 }
@@ -1181,8 +1249,9 @@ fn fix_workspace(
     (fixed, left): (&mut BTreeSet<String>, &mut Left),
 ) -> Result<()> {
     let mut known = (offered.broken.clone(), offered.unchecked(workspace));
+    let twins = twins(root, before.keys());
     for _ in 0..FIX_PASSES {
-        let applied = apply(root, &workspace.root, &wanted, &before, offered);
+        let applied = apply(root, (workspace, &twins), &wanted, &before, offered);
         left.extend(applied.left);
         wanted.retain(|path| !left.contains_key(path));
         let mut edits = applied.done;
@@ -1218,11 +1287,17 @@ fn fix_workspace(
             (taken_back, edits) = edits
                 .into_iter()
                 .partition(|(path, _)| guilty.contains(path));
+            for name in taken_back.values().flat_map(|edit| &edit.names) {
+                _ = wanted.remove(name);
+            }
             undo(root, taken_back, left);
-            wanted.retain(|path| !guilty.contains(path));
         };
         known = (offered.broken.clone(), offered.unchecked(workspace));
-        fixed.extend(edits.into_keys());
+        fixed.extend(
+            edits
+                .into_values()
+                .filter_map(|edit| edit.names.into_iter().next()),
+        );
     }
     Ok(())
 }
@@ -1233,9 +1308,12 @@ fn unverified(root: &Path, workspace: &Workspace, run: &Run, edits: &Edits) -> V
     }
     let holders = Holders::of(workspace, run);
     edits
-        .keys()
-        .filter(|path| !holders.missed(&root.join(path)).is_empty())
-        .cloned()
+        .iter()
+        .filter(|(_, edit)| {
+            let mut names = edit.names.iter();
+            names.any(|name| !holders.missed(&root.join(name)).is_empty())
+        })
+        .map(|(path, _)| path.clone())
         .collect()
 }
 
@@ -1253,28 +1331,30 @@ fn undo(root: &Path, edits: Edits, left: &mut Left) {
 type Broke = (BTreeSet<(String, String)>, BTreeSet<String>);
 
 fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> Vec<String> {
-    let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
+    let of = |guilty: &dyn Fn(&Edit) -> bool| -> Vec<String> {
         edits
             .iter()
-            .filter(|(path, edit)| guilty(&edit.package, path))
+            .filter(|(_, edit)| guilty(edit))
             .map(|(path, _)| path.clone())
             .collect()
     };
-    let by_file = of(&|_, path| broken.iter().any(|(_, at)| at == path));
+    let by_file = of(&|edit| broken.iter().any(|(_, at)| edit.names.contains(at)));
     if !by_file.is_empty() {
         return by_file;
     }
-    let by_package =
-        of(&|package, _| unchecked.contains(package) || broken.iter().any(|(at, _)| at == package));
+    let by_package = of(&|edit| {
+        !unchecked.is_disjoint(&edit.packages)
+            || broken.iter().any(|(at, _)| edit.packages.contains(at))
+    });
     if !by_package.is_empty() {
         return by_package;
     }
-    of(&|_, _| true)
+    of(&|_| true)
 }
 
 fn apply(
     root: &Path,
-    workspace: &Path,
+    (workspace, twins): (&Workspace, &Twins),
     wanted: &BTreeSet<String>,
     read: &Digests,
     fixes: Run,
@@ -1288,7 +1368,7 @@ fn apply(
             .solutions
             .iter()
             .flat_map(|solution| &solution.replacements)
-            .map(|replacement| told_path(root, workspace, &replacement.snippet.file_name))
+            .map(|replacement| told_path(root, &workspace.root, &replacement.snippet.file_name))
             .collect();
         if paths.len() > 1 {
             continue;
@@ -1303,6 +1383,13 @@ fn apply(
     }
     let mut applied = Applied::default();
     for (path, (package, suggestions)) in by_file {
+        let names = twins
+            .get(&path)
+            .cloned()
+            .unwrap_or_else(|| vec![path.clone()]);
+        if names.iter().any(|name| applied.done.contains_key(name)) {
+            continue;
+        }
         let Some(digest) = read.get(&path) else {
             continue;
         };
@@ -1319,8 +1406,14 @@ fn apply(
             if after != before {
                 crate::write::update(&file, &before, &after)?;
             }
+            let twins = names.iter().filter(|name| **name != path);
+            let packages = twins
+                .filter_map(|name| package_id(workspace, &root.join(name)))
+                .chain([package])
+                .collect();
             Ok(Edit {
-                package,
+                packages,
+                names,
                 before,
                 after,
             })

@@ -24,6 +24,7 @@ pub(crate) struct Invocation {
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
     pub(crate) one_config: bool,
+    pub(crate) dry: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -212,6 +213,7 @@ pub(crate) fn parse(
         range: None,
         standalone: false,
         one_config: false,
+        dry: true,
     })
 }
 
@@ -251,6 +253,10 @@ pub(crate) fn run_here(_: Invocation) -> Result<u8> {
     Ok(0)
 }
 
+pub(crate) fn rehearse(runs: Vec<Invocation>) {
+    drop(runs);
+}
+
 impl Invocation {
     pub(crate) const fn maps(&self, _: &Path) -> Result<bool> {
         Ok(false)
@@ -266,6 +272,7 @@ impl Invocation {
             range: self.range.clone(),
             standalone: self.standalone,
             one_config: self.one_config,
+            dry: self.dry,
         })
     }
 }

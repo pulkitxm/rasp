@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 use std::sync::atomic::AtomicBool;
@@ -237,7 +238,7 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             files.push(path);
         }
     }
-    let mut result = json!({ "dry_run": dry_run, "failed": failed, "skipped": limited(skipped).0 });
+    let mut result = json!({ "dry_run": dry_run, "skipped": limited(skipped).0 });
     if dry_run {
         let printed = runner.run(&["fmt", "--diff"], false)?;
         let diff: String = String::from_utf8_lossy(&printed.stdout)
@@ -249,10 +250,33 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             drop(result.insert("diff".to_owned(), json!(diff)));
         }
     } else if !files.is_empty() {
-        drop(runner.run(&["fmt", "--log-level", "error"], true)?);
+        let written = runner.run(&["fmt", "--log-level", "error"], true)?;
+        if !written.status.success() {
+            let reasons = String::from_utf8_lossy(&written.stderr);
+            let report = runner.json(&["fmt", "--check", "--output-format", "json"], false)?;
+            let left = |entry: &Value| {
+                let name = entry.get("filename").and_then(Value::as_str)?;
+                Some(engine::relative(&runner.root, Path::new(name)))
+            };
+            let left: BTreeSet<String> = items(report.get("diagnostics"))
+                .iter()
+                .filter_map(left)
+                .collect();
+            for path in files.extract_if(.., |path| left.contains(path)) {
+                let named = ["", "Failed to write "].map(|start| format!("error: {start}{path}: "));
+                let reason = reasons.lines().find_map(|line| {
+                    let told = line.replace('\\', "/");
+                    let start = named.iter().find(|start| told.starts_with(*start))?;
+                    line.get(start.len()..)
+                });
+                let reason = reason.unwrap_or("it could not be written");
+                failed.push(json!({ "path": path, "message": reason }));
+            }
+        }
     }
     let (files, omitted) = limited(files.into_iter().map(Value::String).collect());
     if let Some(result) = result.as_object_mut() {
+        drop(result.insert("failed".to_owned(), json!(failed)));
         drop(result.insert("files".to_owned(), json!(files)));
         drop(result.insert("omitted".to_owned(), json!(omitted)));
     }

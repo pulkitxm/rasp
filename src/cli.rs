@@ -2510,24 +2510,43 @@ fn lint_with(
 fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
     let format = output_format(args).filter(|format| crate::ruff_reports::joins(format));
     let Some(format) = format.filter(|_| runs.len() > 1) else {
-        return runs
-            .into_iter()
-            .try_fold(0, |worst, run| Ok(worst.max(python::run(run)?)));
+        let (codes, failed) = in_every_folder(runs, python::run)?;
+        return Ok(codes.into_iter().fold(failed, u8::max));
     };
     let folder = tempfile::tempdir()?;
     let file = folder.path().join("report");
-    let mut worst = 0;
-    let mut reports = Vec::with_capacity(runs.len());
-    for run in runs {
+    let run = |run: python::Invocation| {
         let mut args = vec!["--output-file".into(), file.clone().into_os_string()];
         args.extend(run.user_args.iter().cloned());
-        worst = worst.max(python::run(run.with_args(&args)?)?);
-        reports.push(std::fs::read_to_string(&file)?);
-    }
-    let texts: Vec<&str> = reports.iter().map(String::as_str).collect();
-    let report = crate::ruff_reports::join(format, &texts).unwrap_or_else(|| reports.concat());
+        let code = python::run(run.with_args(&args)?)?;
+        Ok((code, std::fs::read_to_string(&file)?))
+    };
+    let (reports, failed) = in_every_folder(runs, run)?;
+    let texts: Vec<&str> = reports.iter().map(|(_, text)| text.as_str()).collect();
+    let report = crate::ruff_reports::join(format, &texts).unwrap_or_else(|| texts.concat());
     std::io::stdout().lock().write_all(report.as_bytes())?;
-    Ok(worst)
+    Ok(reports.iter().map(|(code, _)| *code).fold(failed, u8::max))
+}
+
+fn in_every_folder<T>(
+    runs: Vec<python::Invocation>,
+    run: impl Fn(python::Invocation) -> Result<T>,
+) -> Result<(Vec<T>, u8)> {
+    let mut done = Vec::new();
+    let mut failed = BTreeSet::new();
+    for invocation in runs {
+        match run(invocation) {
+            Ok(ran) => done.push(ran),
+            Err(error) if crate::closed_stdout(&error) => return Err(error),
+            Err(error) => {
+                let error = format!("rasp: {error:#}");
+                if failed.insert(error.clone()) {
+                    writeln!(std::io::stderr().lock(), "{error}")?;
+                }
+            }
+        }
+    }
+    Ok((done, if failed.is_empty() { 0 } else { 2 }))
 }
 
 fn languages(targets: &[PathBuf]) -> Languages {
@@ -3014,11 +3033,42 @@ fn ruff_runs(
             let overrides = home_overrides(&home, &prepared.root);
             parse_for(mode, &args, &overrides, &home)
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<_>>>()?;
+    if runs.iter().any(|run| !run.dry) {
+        python::rehearse(with_names_of_other_runs(&runs)?);
+    }
     Ok(Split {
         runs: Some(runs),
         asked,
     })
+}
+
+fn with_names_of_other_runs(runs: &[python::Invocation]) -> Result<Vec<python::Invocation>> {
+    let run_of: HashMap<&Path, usize> = runs
+        .iter()
+        .enumerate()
+        .flat_map(|(run, invocation)| invocation.files.iter().map(move |file| (&**file, run)))
+        .collect();
+    let shared: HashSet<&Path> = rasp_write::names_of_linked(run_of.keys().copied())
+        .into_iter()
+        .filter(|names| {
+            let mut runs = names.iter().map(|name| run_of.get(name));
+            let first = runs.next();
+            runs.any(|run| Some(run) != first)
+        })
+        .flatten()
+        .collect();
+    let is_shared = |file: &&PathBuf| shared.contains(file.as_path());
+    runs.iter()
+        .filter(|run| run.files.iter().any(|file| is_shared(&file)))
+        .map(|run| {
+            let options = run.user_args.len() - run.files.len();
+            let mut args: Vec<OsString> = run.user_args.iter().take(options).cloned().collect();
+            let files = run.files.iter().filter(is_shared);
+            args.extend(files.map(|file| file.as_os_str().to_owned()));
+            Ok(run.with_args(&args)?)
+        })
+        .collect()
 }
 
 fn force_excludes(args: &mut Vec<OsString>) {

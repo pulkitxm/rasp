@@ -32,8 +32,9 @@ mod checker {
     use crate::cache::Computed;
     use crate::config::Group;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
-    use crate::engine::{self, IgnoreRules, Outcome, Request};
+    use crate::engine::{self, IgnoreRules, Outcome, Request, push, unlocked};
     use crate::skipped::Skipped;
+    use crate::write::{Fix, Linked, update_linked, update_unless_linked};
 
     use super::RULE;
     use super::dictionary::Spelling;
@@ -388,6 +389,10 @@ mod checker {
             .collect()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "reads, fixes and reports in one parallel pass"
+    )]
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
@@ -406,6 +411,15 @@ mod checker {
             push(&left_out, Skipped::new(rel, reason));
         };
         let unsaved = std::sync::Mutex::new(Vec::new());
+        let linked = std::sync::Mutex::new(Vec::new());
+        let fail = |path: &Path, error| {
+            let error = engine::Unsaved::new(path, error).into();
+            push(&unsaved, engine::ToolFailure::new("spell", &error));
+        };
+        let settle = |count| {
+            _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+            _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
+        };
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
             .flat_map_iter(|(scope, path)| {
@@ -463,14 +477,19 @@ mod checker {
                     let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
                     let count = edits.len();
                     let updated = engine::apply_fixes(&text, edits).filter(|_| lossless);
-                    let Some(updated) =
-                        updated.filter(|updated| is_saved(path, &text, updated, &unsaved))
-                    else {
+                    let Some(updated) = updated else {
                         return cached;
                     };
-                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                    _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                    diagnose(
+                    let is_written = match update_unless_linked(path, &text, &updated) {
+                        Ok(is_written) => is_written,
+                        Err(error) => {
+                            fail(path, error);
+                            return cached;
+                        }
+                    };
+                    let fix =
+                        (!is_written).then(|| Fix::new(path.as_path(), text, updated.as_str()));
+                    let mut left = diagnose(
                         path,
                         &rel,
                         level,
@@ -480,12 +499,43 @@ mod checker {
                             raw: None,
                             lossless,
                         }),
-                    )
+                    );
+                    let Some(fix) = fix else {
+                        settle(count);
+                        return left;
+                    };
+                    let mut cached = cached;
+                    engine::show_from(request.root, scope, &mut left);
+                    engine::show_from(request.root, scope, &mut cached);
+                    let held = (count, left, cached);
+                    push(&linked, Linked { fix, held });
+                    Vec::new()
                 })();
                 engine::show_from(request.root, scope, &mut found);
                 found
             })
             .collect();
+        let linked = unlocked(linked);
+        let examined = files
+            .iter()
+            .filter(|(scope, path)| {
+                let level = scope.plan.engine_level(RULE, &scope.group.home.rel(path));
+                let resolved = speller.policy(path).filter(|_| level != Severity::Off);
+                resolved.is_some_and(|resolved| resolved.policy.check_files)
+            })
+            .map(|(_, path)| path.as_path());
+        for ((count, fixed, left), path, written) in update_linked(linked, examined) {
+            diagnostics.extend(match written {
+                Ok(()) => {
+                    settle(count);
+                    fixed
+                }
+                Err(error) => {
+                    fail(&path, error);
+                    left
+                }
+            });
+        }
         progress(files.len());
         diagnostics.sort();
         let mut notes = unlocked(too_big);
@@ -509,20 +559,6 @@ mod checker {
         })
     }
 
-    fn is_saved(
-        path: &Path,
-        text: &str,
-        updated: &str,
-        unsaved: &std::sync::Mutex<Vec<engine::ToolFailure>>,
-    ) -> bool {
-        crate::write::update(path, text, updated)
-            .map_err(|error| {
-                let error = engine::Unsaved::new(path, error).into();
-                push(unsaved, engine::ToolFailure::new("spell", &error));
-            })
-            .is_ok()
-    }
-
     fn too_large(rel: &str, size: u64) -> String {
         format!(
             "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
@@ -541,17 +577,6 @@ mod checker {
 
     fn is_gone(error: &std::io::Error) -> bool {
         error.kind() == std::io::ErrorKind::NotFound
-    }
-
-    fn push<T>(list: &std::sync::Mutex<Vec<T>>, item: T) {
-        list.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(item);
-    }
-
-    fn unlocked<T>(list: std::sync::Mutex<Vec<T>>) -> Vec<T> {
-        list.into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn unread_kind(rel: &str, policy: &Policy<'_>) -> Option<&'static str> {

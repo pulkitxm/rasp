@@ -292,16 +292,22 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     Ok(findings)
 }
 
-pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
+pub(crate) fn fix(
+    findings: &[Finding],
+    roots: &[PathBuf],
+    cwd: &Path,
+    unsaved: &mut Vec<String>,
+) -> Result<usize> {
     let mut by_file: BTreeMap<&str, Vec<&Finding>> = BTreeMap::new();
-    for finding in findings.iter().filter(|f| f.lang == "rust") {
+    for finding in findings {
         by_file
             .entry(finding.file.as_str())
             .or_default()
             .push(finding);
     }
-    let mut removed = 0;
+    let mut fixes = Vec::new();
     for (file, list) in by_file {
+        let mut removed = 0;
         let path = cwd.join(file);
         let text = crate::deadcode::read_text(&path)?;
         let mut doc: toml_edit::DocumentMut = text.parse()?;
@@ -322,10 +328,18 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
                 removed += 1;
             }
         }
-        crate::write::amend(&path, Some(&text), &doc.to_string())
-            .with_context(|| format!("cannot write {}", path.display()))?;
+        let fix = crate::write::amended(&path, &text, &doc.to_string())
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        fixes.push((fix, removed));
     }
-    Ok(removed)
+    let manifests: Vec<PathBuf> = roots
+        .iter()
+        .filter_map(|root| manifest_root(root))
+        .flat_map(|root| members(&root))
+        .map(|dir| dir.join("Cargo.toml"))
+        .collect();
+    let manifests = manifests.iter().map(PathBuf::as_path);
+    Ok(super::save(fixes, manifests, unsaved))
 }
 
 fn split_section(section: &str) -> Vec<String> {

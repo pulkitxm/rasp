@@ -722,6 +722,41 @@ fn fmt_matches_swift_format() {
 }
 
 #[test]
+fn lint_fix_keeps_the_names_of_a_file_together() {
+    let text = "let value: Int = 1;\n";
+    let fix = |config: &str| {
+        let (_dir, root) = project_with(&[
+            ("Sources/a.swift", text),
+            ("alone.swift", text),
+            ("other/.swiftlint.yml", config),
+        ]);
+        std::fs::hard_link(root.join("Sources/a.swift"), root.join("other/b.swift")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "."])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+        assert_eq!(read("alone.swift"), "let value: Int = 1\n", "{output:?}");
+        std::fs::write(root.join("Sources/a.swift"), read("Sources/a.swift") + "\n").unwrap();
+        assert_eq!(read("other/b.swift"), read("Sources/a.swift"), "one file");
+        (output.status.code(), read("other/b.swift"))
+    };
+    assert_eq!(
+        fix("disabled_rules: [todo]\n"),
+        (Some(0), "let value: Int = 1\n\n".to_owned())
+    );
+    assert_eq!(
+        fix("excluded: [b.swift]\n"),
+        (Some(0), "let value: Int = 1\n\n".to_owned())
+    );
+    assert_eq!(
+        fix("disabled_rules: [trailing_semicolon]\n"),
+        (Some(0), "let value: Int = 1\n\n".to_owned())
+    );
+}
+
+#[test]
 fn fmt_keeps_the_shebang_line_of_a_script() {
     let fmt = |root: &Path, text: &str| {
         let path = root.join("run.swift");

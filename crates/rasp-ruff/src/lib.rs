@@ -25,6 +25,7 @@ use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
 pub use crate::findings::{Finding, Position};
+pub use crate::linked::rehearse;
 pub use crate::logging::repeatable_warnings;
 use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;
@@ -35,6 +36,7 @@ mod cache;
 mod commands;
 mod diagnostics;
 mod findings;
+mod linked;
 mod logging;
 pub mod notebook;
 mod printer;
@@ -278,7 +280,9 @@ fn check_with(
     // files are present, or files are injected from outside of the hierarchy.
     let root_project = resolve::resolve(&config_arguments, cli.stdin_filename.as_deref())?;
 
+    let is_rehearsing = logging::is_rehearsing();
     let mut writer: Box<dyn Write> = match cli.output_file {
+        _ if is_rehearsing => Box::new(io::sink()),
         Some(path) if !cli.watch => {
             colored::control::set_override(false);
             if let Some(parent) = path.parent() {
@@ -384,7 +388,7 @@ fn check_with(
             reason_opt,
             suppression_kind,
         )?;
-        if modifications > 0 && config_arguments.log_level >= LogLevel::Default {
+        if modifications > 0 && !is_rehearsing && config_arguments.log_level >= LogLevel::Default {
             let s = if modifications == 1 { "" } else { "s" };
             let suppression = match suppression_kind {
                 SuppressionKind::Noqa => "noqa directive",

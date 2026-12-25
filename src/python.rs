@@ -70,6 +70,7 @@ pub(crate) struct Invocation {
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
     pub(crate) one_config: bool,
+    pub(crate) dry: bool,
 }
 
 static MAPPED_EXTENSIONS: OnceLock<Vec<String>> = OnceLock::new();
@@ -943,6 +944,7 @@ pub(crate) fn parse(
         range,
         standalone,
         one_config,
+        dry: check || diff,
     })
 }
 
@@ -1026,6 +1028,34 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
         return relay(invocation.mode, &invocation.user_args);
     }
     run_here(invocation)
+}
+
+pub(crate) fn rehearse(runs: Vec<Invocation>) {
+    if runs.is_empty() {
+        return;
+    }
+    ruff::rehearse(|| {
+        for mut run in runs {
+            run.args.leave_cache();
+            drop(rehearsed(run));
+        }
+    });
+}
+
+fn rehearsed(run: Invocation) -> Result<()> {
+    if run.mode == Mode::Format {
+        drop(Session::start(run)?.find()?.format(&mut std::io::sink())?);
+        return Ok(());
+    }
+    let hooks = ruff::Hooks {
+        findings: None,
+        reach: None,
+    };
+    crate::fmt::on_large_stacks(|| {
+        set_up(&run.args)?;
+        ruff::run_with(run.args, hooks)
+    })?
+    .map(drop)
 }
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {

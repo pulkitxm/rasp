@@ -23,6 +23,7 @@ pub(crate) use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use crate::skipped::Skipped;
+use crate::write::Linked;
 use walk::Walk;
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
@@ -1231,6 +1232,23 @@ pub(crate) fn scoped_files<'a>(scopes: &'a [Planned<'a>]) -> Vec<(&'a Planned<'a
 
 const STATES_AT_ONCE: usize = 256;
 
+fn examined<'a>(scopes: &'a [Planned<'a>]) -> impl Iterator<Item = &'a Path> {
+    scoped_files(scopes)
+        .into_iter()
+        .filter(|(scope, path)| !skip_by_name(&scope.group.home.rel(path)))
+        .map(|(_, path)| path.as_path())
+}
+
+pub(crate) fn push<T>(list: &Mutex<Vec<T>>, item: T) {
+    list.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(item);
+}
+
+pub(crate) fn unlocked<T>(list: Mutex<Vec<T>>) -> Vec<T> {
+    list.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
 pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
     let started = Instant::now();
     let shared = ResultCache::open(request.root, "check", 0);
@@ -1251,6 +1269,19 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let fixes_applied = AtomicUsize::new(0);
     let unread = AtomicUsize::new(0);
     let unsaved = Mutex::new(Vec::new());
+    let settle = |scope: &Planned<'_>, file: FileResult| {
+        if file.fixes > 0 {
+            _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+            _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
+        }
+        if let Some(error) = file.unsaved {
+            push(&unsaved, ToolFailure::new("check", &error.into()));
+        }
+        let mut found = file.diagnostics;
+        show_from(request.root, scope, &mut found);
+        found
+    };
+    let linked = Mutex::new(Vec::new());
     let skipped = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = scopes
         .par_iter()
@@ -1278,36 +1309,36 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
             if done.is_multiple_of(64) {
                 progress(done);
             }
-            let mut found = match result {
-                Checked::Skipped(reason) => {
-                    skipped
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(Skipped::new(&slot, reason));
+            match result {
+                Checked::File(file) => settle(scope, file),
+                Checked::Linked(Linked { fix, held }) => {
+                    let held = (scope, held);
+                    push(&linked, Linked { fix, held });
                     Vec::new()
                 }
-                Checked::File(file) => {
-                    if file.fixes > 0 {
-                        _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                        _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
-                    }
-                    if let Some(error) = file.unsaved {
-                        unsaved
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .push(ToolFailure::new("check", &error.into()));
-                    }
-                    file.diagnostics
+                Checked::Skipped(reason) => {
+                    push(&skipped, Skipped::new(&slot, reason));
+                    Vec::new()
                 }
                 Checked::Unread => {
                     _ = unread.fetch_add(1, Ordering::Relaxed);
                     Vec::new()
                 }
-            };
-            show_from(request.root, scope, &mut found);
-            found
+            }
         })
         .collect();
+    let linked = unlocked(linked);
+    for ((scope, held), path, written) in crate::write::update_linked(linked, examined(&scopes)) {
+        let file = match written {
+            Ok(()) => held.fixed,
+            Err(error) => FileResult {
+                diagnostics: held.left,
+                fixes: 0,
+                unsaved: Some(Unsaved::new(&path, error)),
+            },
+        };
+        diagnostics.extend(settle(scope, file));
+    }
     for scope in &scopes {
         let home = &scope.group.home;
         diagnostics.extend(
@@ -1318,11 +1349,11 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     }
     diagnostics.sort();
     progress(files);
-    let mut skipped = skipped.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let mut skipped = unlocked(skipped);
     let files_checked = files.saturating_sub(skipped.len() + unread.into_inner());
     skipped.extend(crate::skipped::reported(request.root));
     skipped.sort();
-    let mut failed = unsaved.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let mut failed = unlocked(unsaved);
     failed.extend(crate::skipped::failures("check"));
     Ok(Outcome {
         notes: Vec::new(),
@@ -1337,6 +1368,11 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     })
 }
 
+struct Held {
+    fixed: FileResult,
+    left: Vec<Diagnostic>,
+}
+
 #[derive(Debug)]
 struct FileResult {
     diagnostics: Vec<Diagnostic>,
@@ -1346,6 +1382,7 @@ struct FileResult {
 
 enum Checked {
     File(FileResult),
+    Linked(Linked<Held>),
     Skipped(&'static str),
     Unread,
 }
@@ -1401,7 +1438,7 @@ fn cached_check(
         && found.iter().any(|d| d.fixable)
         && let Some(fixed) = file.fix(path, rel)
     {
-        return Checked::File(fixed);
+        return fixed;
     }
     Checked::File(FileResult {
         diagnostics: found,
@@ -1439,31 +1476,39 @@ impl FilePlan<'_> {
         to_diagnostics(rel, text, self.analyze(rel, text, Lang::detect(rel)))
     }
 
-    fn fix(&self, path: &Path, rel: &str) -> Option<FileResult> {
+    fn fix(&self, path: &Path, rel: &str) -> Option<Checked> {
         let text = decode(read_bytes(path)?)?;
         let found = self.analyze(rel, &text, Lang::detect(rel));
         let edits = wanted_fixes(&text, &found);
-        let fixes = edits.len();
+        let count = edits.len();
         let mut unsaved = None;
-        if fixes > 0
+        if count > 0
             && let Some(updated) = apply_fixes(&text, edits)
         {
-            match crate::write::update(path, &text, &updated) {
-                Ok(()) => {
-                    return Some(FileResult {
+            match crate::write::update_unless_linked(path, &text, &updated) {
+                Ok(is_written) => {
+                    let fixed = FileResult {
                         diagnostics: self.check(rel, &updated),
-                        fixes,
+                        fixes: count,
                         unsaved,
-                    });
+                    };
+                    if is_written {
+                        return Some(Checked::File(fixed));
+                    }
+                    let left = to_diagnostics(rel, &text, found);
+                    return Some(Checked::Linked(Linked {
+                        fix: crate::write::Fix::new(path, text, updated),
+                        held: Held { fixed, left },
+                    }));
                 }
                 Err(error) => unsaved = Some(Unsaved::new(path, error)),
             }
         }
-        Some(FileResult {
+        Some(Checked::File(FileResult {
             diagnostics: to_diagnostics(rel, &text, found),
             fixes: 0,
             unsaved,
-        })
+        }))
     }
 }
 

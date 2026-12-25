@@ -13,9 +13,8 @@ use rasp_swift::lint::project::{Folder, Project};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Fixed, Found, note};
+use super::{Corrected, FileFailure, Fixed, Found, note};
 use crate::diagnostic::Severity;
-use crate::engine::Unsaved;
 
 pub(crate) use rasp_swift::lint::config::SWIFTLINT_VERSION;
 
@@ -205,8 +204,12 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
             }
             Ok(
                 match fix_file(file, relative, text, &folder.configuration) {
-                    Ok(true) => Read::Done(Ok(())),
-                    Ok(false) => Read::Skipped,
+                    Ok(Some(after)) => Read::Done(Ok(Corrected {
+                        path: file.to_path_buf(),
+                        before: text.as_bytes().to_vec(),
+                        after: after.into_bytes(),
+                    })),
+                    Ok(None) => Read::Skipped,
                     Err(error) => Read::Done(Err(error)),
                 },
             )
@@ -214,19 +217,26 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     });
     match results {
         Ok((results, _)) => {
+            let mut corrected = Vec::new();
             for result in results {
                 match result {
-                    Ok(()) => fixed.files += 1,
+                    Ok(file) => corrected.push(file),
                     Err(error) => fixed.fail(error),
                 }
             }
+            fixed.save(corrected);
         }
         Err(error) => fixed.fail(error),
     }
     fixed
 }
 
-fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> Result<bool> {
+fn fix_file(
+    file: &Path,
+    relative: &str,
+    text: &str,
+    config: &Configuration,
+) -> Result<Option<String>> {
     let fixed = match lint::fix(file, text, config) {
         Ok(fixed) => fixed,
         Err(_)
@@ -235,7 +245,7 @@ fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> 
                 Err(LintError::InvalidSyntax(_))
             ) =>
         {
-            return Ok(false);
+            return Ok(None);
         }
         Err(error) => {
             return Err(anyhow::Error::new(FileFailure {
@@ -245,11 +255,7 @@ fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> 
             }));
         }
     };
-    if fixed == text {
-        return Ok(false);
-    }
-    crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
-    Ok(true)
+    Ok((fixed != text).then_some(fixed))
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {

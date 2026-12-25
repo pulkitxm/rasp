@@ -6,6 +6,8 @@ use serde::Serialize;
 
 use super::config::KeyStyle;
 use super::formats::Message;
+use crate::style::plural;
+use crate::write::{Fix, update_all};
 
 pub(crate) const DEFAULT_ATTRIBUTES: &[&str] = &[
     "alt",
@@ -943,8 +945,8 @@ fn existing_parent(taken: &HashMap<String, String>, key: &str, separator: &str) 
             .any(|(i, _)| taken.contains_key(key.get(..i).unwrap_or("")))
 }
 
-pub(crate) fn rewrite(plan: &Plan) -> Result<usize> {
-    let mut written = 0;
+pub(crate) fn rewrite(plan: &Plan, files: &[(PathBuf, String)]) -> Result<usize> {
+    let mut updates = Vec::new();
     for (path, indexes) in &plan.files {
         let read = std::fs::read_to_string(path)?;
         if plan.sources.get(path) != Some(&read) {
@@ -962,11 +964,25 @@ pub(crate) fn rewrite(plan: &Plan) -> Result<usize> {
             }
             source.replace_range(finding.start..finding.end, &finding.replacement);
         }
-        crate::write::update(path, read, source)
-            .with_context(|| format!("cannot write {}", path.display()))?;
-        written += 1;
+        updates.push(Fix::new(path, read, source));
     }
-    Ok(written)
+    let checked = files
+        .iter()
+        .map(|(path, _)| path.as_path())
+        .filter(|path| syntax_of(path).is_some());
+    let unsaved: Vec<_> = updates
+        .iter()
+        .zip(update_all(&updates, checked))
+        .filter_map(|(fix, written)| {
+            let error = written.err()?;
+            Some(format!("cannot write {}: {error}", fix.path.display()))
+        })
+        .collect();
+    if !unsaved.is_empty() {
+        let saved = plural(updates.len() - unsaved.len(), "other file");
+        bail!("{}\n{saved} rewritten", unsaved.join("\n"));
+    }
+    Ok(updates.len())
 }
 
 #[cfg(test)]

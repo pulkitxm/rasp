@@ -955,8 +955,13 @@ pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
 }
 
 impl Report {
-    fn close(&mut self, root: &Path, saves: Option<crate::write::Writers>) {
-        let unsaved = saves.map_or_else(Vec::new, crate::write::Writers::finish);
+    fn close<'a>(
+        &mut self,
+        root: &Path,
+        saves: Option<crate::write::Writers>,
+        checked: impl IntoIterator<Item = &'a Path>,
+    ) {
+        let unsaved = saves.map_or_else(Vec::new, |saves| saves.finish_among(checked));
         let failed: Vec<Failed> = unsaved
             .iter()
             .map(|unsaved| Failed::unsaved(&engine::relative(root, &unsaved.path), &unsaved.error))
@@ -1121,9 +1126,25 @@ pub(crate) fn run(
             .map(|(_, outcome)| outcome)
             .chain(batched_outcomes),
     );
-    report.close(request.root, mode.saves);
+    let checked = files
+        .iter()
+        .chain(batched.iter().flat_map(|(_, batch)| batch))
+        .filter(|file| is_examined(resolver, file))
+        .map(|(path, ..)| path.as_path());
+    report.close(request.root, mode.saves, checked);
     report.duration = started.elapsed();
     Ok(report)
+}
+
+fn is_examined(resolver: &Resolver, (path, rel, kind): &(PathBuf, String, Kind)) -> bool {
+    !engine::skip_by_name(rel) && !is_left_out(resolver, path, *kind)
+}
+
+fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
+    !matches!(kind, Kind::External(_))
+        && resolver
+            .resolve(path, kind.group())
+            .is_ok_and(|settings| settings.skip)
 }
 
 pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {

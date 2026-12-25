@@ -3037,7 +3037,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let used = marker.used;
 
     let mut issues: Vec<Issue> = Vec::new();
-    let mut plan = fix::Plan::default();
+    let manifests = workspaces.iter().map(|w| w.dir.join("package.json"));
+    let mut plan = fix::Plan {
+        checked: project_sets
+            .iter()
+            .flatten()
+            .cloned()
+            .chain(manifests)
+            .collect(),
+        ..fix::Plan::default()
+    };
     let ws_of = |node: &Node| node.ws.and_then(|w| workspaces.get(w));
     let ignored = |node: &Node| {
         root_ignore.matches(&node.rel)

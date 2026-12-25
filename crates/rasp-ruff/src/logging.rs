@@ -38,8 +38,47 @@ fn note(record: &log::Record<'_>, shown: bool) {
     }
 }
 
+static REHEARSED: Mutex<(bool, Vec<String>)> = Mutex::new((false, Vec::new()));
+
+pub(crate) fn rehearse(on: bool) {
+    let mut rehearsed = REHEARSED.lock().unwrap_or_else(PoisonError::into_inner);
+    rehearsed.0 = on;
+    if on {
+        rehearsed.1.clear();
+    }
+}
+
+pub(crate) fn is_rehearsing() -> bool {
+    REHEARSED.lock().unwrap_or_else(PoisonError::into_inner).0
+}
+
+fn is_told_elsewhere(record: &log::Record<'_>) -> bool {
+    let mut rehearsed = REHEARSED.lock().unwrap_or_else(PoisonError::into_inner);
+    let (is_on, told) = &mut *rehearsed;
+    if *is_on {
+        if record.level() == Level::Warn {
+            told.push(record.args().to_string());
+        }
+        return record.level() != Level::Warn;
+    }
+    if told.is_empty() {
+        return false;
+    }
+    let text = record.args().to_string();
+    let known = told.iter().position(|told| *told == text);
+    known.map(|known| told.swap_remove(known)).is_some()
+}
+
 thread_local! {
     static WARNINGS: Cell<usize> = const { Cell::new(0) };
+    static REPEATS: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) fn repeating<T>(run: impl FnOnce() -> T) -> T {
+    REPEATS.set(true);
+    let done = run();
+    REPEATS.set(false);
+    done
 }
 
 pub(crate) fn warnings() -> usize {
@@ -85,6 +124,11 @@ pub(crate) fn set_up_logging(level: LogLevel) -> Result<()> {
         .chain(fern::Output::call(move |record| {
             if record.level() <= Level::Warn {
                 WARNINGS.set(WARNINGS.get() + 1);
+            }
+            if REPEATS.get() || is_told_elsewhere(record) {
+                return;
+            }
+            if record.level() <= Level::Warn {
                 note(record, shown);
             }
             if shown {

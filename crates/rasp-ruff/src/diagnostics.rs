@@ -32,6 +32,7 @@ use rustc_hash::FxHashMap;
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
 use crate::findings::Finding;
+use crate::linked::{Unwritten, save};
 use crate::reach::Reach;
 use crate::recall;
 
@@ -204,6 +205,7 @@ pub(crate) fn lint_path(
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
     recalls: bool,
+    unwritten: &Unwritten,
 ) -> Result<Diagnostics> {
     let settings = &project.settings.linter;
     let source_type = settings.extension.get_source_type(path);
@@ -273,7 +275,7 @@ pub(crate) fn lint_path(
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
-                                crate::undone::save(path, &contents, transformed.as_bytes())?;
+                                save(path, contents.as_bytes(), transformed.as_bytes(), unwritten)?;
                             }
                             flags::FixMode::Diff => {
                                 write!(
@@ -387,7 +389,7 @@ pub(crate) fn lint_path(
                             if source_kind.as_ipy_notebook().is_some() {
                                 fixed = crate::notebook::in_order(read, fixed);
                             }
-                            crate::undone::save(path, read, fixed)?;
+                            save(path, read, fixed, unwritten)?;
                         }
                         flags::FixMode::Diff => {
                             write!(
