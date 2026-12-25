@@ -1,0 +1,31 @@
+[
+{"config": "only_rules:\n  - prefixed_toplevel_constant\n", "examples": [
+{"path": "1.swift", "source": "private let kFoo = 20.0", "findings": []},
+{"path": "2.swift", "source": "public let kFoo = false", "findings": []},
+{"path": "3.swift", "source": "internal let kFoo = \"Foo\"", "findings": []},
+{"path": "4.swift", "source": "let kFoo = true", "findings": []},
+{"path": "6.swift", "source": "struct Foo {\n    let bar = 20.0\n}", "findings": []},
+{"path": "7.swift", "source": "private var foo = 20.0", "findings": []},
+{"path": "8.swift", "source": "public var foo = false", "findings": []},
+{"path": "9.swift", "source": "internal var foo = \"Foo\"", "findings": []},
+{"path": "10.swift", "source": "var foo = true", "findings": []},
+{"path": "11.swift", "source": "var foo = true, bar = true", "findings": []},
+{"path": "12.swift", "source": "var foo = true, let kFoo = true", "findings": []},
+{"path": "13.swift", "source": "let\n    kFoo = true", "findings": []},
+{"path": "14.swift", "source": "var foo: Int {\n    return a + b\n}", "findings": []},
+{"path": "15.swift", "source": "let kFoo = {\n    return a + b\n}()", "findings": []},
+{"path": "16.swift", "source": "var foo: String {\n    let bar = \"\"\n    return bar\n}", "findings": []},
+{"path": "17.swift", "source": "if condition() {\n    let result = somethingElse()\n    print(result)\n    exit()\n}", "findings": []},
+{"path": "18.swift", "source": "[1, 2, 3, 1000, 4000].forEach { number in\n    let isSmall = number < 10\n    if isSmall {\n        print(\"\\(number) is a small number\")\n    }\n}", "findings": []},
+{"path": "19.swift", "source": "private let Foo = 20.0", "findings": ["1:13 warning: Top-level constants should be prefixed by `k`"]},
+{"path": "20.swift", "source": "public let Foo = false", "findings": ["1:12 warning: Top-level constants should be prefixed by `k`"]},
+{"path": "21.swift", "source": "internal let Foo = \"Foo\"", "findings": ["1:14 warning: Top-level constants should be prefixed by `k`"]},
+{"path": "22.swift", "source": "let Foo = true", "findings": ["1:5 warning: Top-level constants should be prefixed by `k`"]},
+{"path": "23.swift", "source": "let foo = 2, bar = true", "findings": ["1:5 warning: Top-level constants should be prefixed by `k`", "1:14 warning: Top-level constants should be prefixed by `k`"]},
+{"path": "24.swift", "source": "let\n    foo = true", "findings": ["2:5 warning: Top-level constants should be prefixed by `k`"]},
+{"path": "25.swift", "source": "let foo = {\n    return a + b\n}()", "findings": ["1:5 warning: Top-level constants should be prefixed by `k`"]}
+]},
+{"config": "only_rules:\n  - prefixed_toplevel_constant\nprefixed_toplevel_constant:\n  only_private: true\n", "examples": [
+{"path": "5.swift", "source": "//\n// only_private: true\n//\n\nlet Foo = true\n", "findings": []}
+]}
+]

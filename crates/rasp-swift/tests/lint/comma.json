@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - comma\n", "examples": [
+{"path": "1.swift", "source": "func abc(a: String, b: String) { }", "findings": []},
+{"path": "3.swift", "source": "enum a { case a, b, c }", "findings": []},
+{"path": "4.swift", "source": "func abc(\n  a: String,  // comment\n  bcd: String // comment\n) {\n}", "findings": []},
+{"path": "5.swift", "source": "func abc(\n  a: String,\n  bcd: String\n) {\n}", "findings": []},
+{"path": "6.swift", "source": "#imageLiteral(resourceName: \"foo,bar,baz\")", "findings": []},
+{"path": "7.swift", "source": "kvcStringBuffer.advanced(by: rootKVCLength)\n  .storeBytes(of: 0x2E /* '.' */, as: CChar.self)", "findings": []},
+{"path": "8.swift", "source": "func abc(a: String ,b: String) { }", "findings": ["1:19 warning: There should be no space before and one after any comma"], "fixed": "func abc(a: String, b: String) { }"},
+{"path": "9.swift", "source": "func abc(a: String ,b: String ,c: String ,d: String) { }", "findings": ["1:19 warning: There should be no space before and one after any comma", "1:30 warning: There should be no space before and one after any comma", "1:41 warning: There should be no space before and one after any comma"], "fixed": "func abc(a: String, b: String, c: String, d: String) { }"},
+{"path": "11.swift", "source": "enum a { case a ,b }", "findings": ["1:16 warning: There should be no space before and one after any comma"], "fixed": "enum a { case a, b }"},
+{"path": "12.swift", "source": "let result = plus(\n    first: 3 , // #683\n    second: 4\n)", "findings": ["2:13 warning: There should be no space before and one after any comma"], "fixed": "let result = plus(\n    first: 3, // #683\n    second: 4\n)"},
+{"path": "13.swift", "source": "Foo(\n  parameter: a.b.c,\n  tag: a.d,\n  value: a.identifier.flatMap { Int64($0) } ,\n  reason: Self.abcd()\n)", "findings": ["4:44 warning: There should be no space before and one after any comma"], "fixed": "Foo(\n  parameter: a.b.c,\n  tag: a.d,\n  value: a.identifier.flatMap { Int64($0) },\n  reason: Self.abcd()\n)"},
+{"path": "14.swift", "source": "return Foo(bar: .baz, title: fuzz,\n          message: My.Custom.message ,\n          another: parameter, doIt: true,\n          alignment: .center)", "findings": ["2:37 warning: There should be no space before and one after any comma"], "fixed": "return Foo(bar: .baz, title: fuzz,\n          message: My.Custom.message,\n          another: parameter, doIt: true,\n          alignment: .center)"},
+{"path": "15.swift", "source": "Logger.logError(\"Hat is too large\",  info: [])", "findings": ["1:35 warning: There should be no space before and one after any comma"], "fixed": "Logger.logError(\"Hat is too large\", info: [])"}
+]}
+]

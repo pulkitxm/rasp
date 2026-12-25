@@ -1,0 +1,21 @@
+[
+{"config": "only_rules:\n  - implicitly_unwrapped_optional\n", "examples": [
+{"path": "1.swift", "source": "@IBOutlet private var label: UILabel!", "findings": []},
+{"path": "2.swift", "source": "@IBOutlet var label: UILabel!", "findings": []},
+{"path": "3.swift", "source": "@IBOutlet var label: [UILabel!]", "findings": []},
+{"path": "4.swift", "source": "if !boolean {}", "findings": []},
+{"path": "5.swift", "source": "let int: Int? = 42", "findings": []},
+{"path": "6.swift", "source": "let int: Int? = nil", "findings": []},
+{"path": "7.swift", "source": "let label: UILabel!", "findings": ["1:12 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "8.swift", "source": "let IBOutlet: UILabel!", "findings": ["1:15 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "9.swift", "source": "let labels: [UILabel!]", "findings": ["1:14 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "10.swift", "source": "var ints: [Int!] = [42, nil, 42]", "findings": ["1:12 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "11.swift", "source": "let label: IBOutlet!", "findings": ["1:12 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "12.swift", "source": "let int: Int! = 42", "findings": ["1:10 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "13.swift", "source": "let int: Int! = nil", "findings": ["1:10 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "14.swift", "source": "var int: Int! = 42", "findings": ["1:10 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "15.swift", "source": "let collection: AnyCollection<Int!>", "findings": ["1:31 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "16.swift", "source": "func foo(int: Int!) {}", "findings": ["1:15 warning: Implicitly unwrapped optionals should be avoided when possible"]},
+{"path": "17.swift", "source": "class MyClass {\n    weak var bar: SomeObject!\n}", "findings": ["2:19 warning: Implicitly unwrapped optionals should be avoided when possible"]}
+]}
+]

@@ -199,10 +199,6 @@ fn ktlint_leaves_the_old_or_the_new_text() {
 
 #[test]
 fn swiftlint_leaves_the_old_or_the_new_text() {
-    let Some(swiftlint) = official("RASP_PARITY_SWIFTLINT") else {
-        return;
-    };
     let files = [("a.swift", repeated("let aVALUE : Int=1 ;\n", 100))];
-    let env = [("RASP_SWIFTLINT", swiftlint)];
-    old_or_new(&files, "lint --fix .", &env, &CAPS);
+    old_or_new(&files, "lint --fix .", &[], &CAPS);
 }

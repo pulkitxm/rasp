@@ -1,0 +1,10 @@
+[
+{"config": "only_rules:\n  - compiler_protocol_init\n", "examples": [
+{"path": "1.swift", "source": "let set: Set<Int> = [1, 2]", "findings": []},
+{"path": "2.swift", "source": "let set = Set(array)", "findings": []},
+{"path": "3.swift", "source": "let set = Set(arrayLiteral: 1, 2)", "findings": ["1:11 warning: Initializers declared in compiler protocol ExpressibleByArrayLiteral shouldn't be called directly"]},
+{"path": "4.swift", "source": "let set = Set (arrayLiteral: 1, 2)", "findings": ["1:11 warning: Initializers declared in compiler protocol ExpressibleByArrayLiteral shouldn't be called directly"]},
+{"path": "5.swift", "source": "let set = Set.init(arrayLiteral: 1, 2)", "findings": ["1:11 warning: Initializers declared in compiler protocol ExpressibleByArrayLiteral shouldn't be called directly"]},
+{"path": "6.swift", "source": "let set = Set.init(arrayLiteral : 1, 2)", "findings": ["1:11 warning: Initializers declared in compiler protocol ExpressibleByArrayLiteral shouldn't be called directly"]}
+]}
+]
