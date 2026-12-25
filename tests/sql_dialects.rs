@@ -3795,3 +3795,23 @@ fn many_files_around_a_file_spare_its_sql_the_proof() {
         assert_eq!(unread(dir.path()).len(), unclear, "{count}");
     }
 }
+
+#[test]
+fn a_kept_result_of_a_pipeline_is_dropped_when_a_config_below_sets_another_dialect() {
+    let set = |dialect: &str| format!("[sql]\ndialect = \"{dialect}\"\n");
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.sql]\nstep = \"lint\"\ninputs = [\"**/*.sql\"]\n",
+        ),
+        ("old/rasp.toml", &set("mysql")),
+        ("old/a.sql", "INSERT IGNORE INTO t (a) VALUES (1);\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "sql"]);
+    let first = run();
+    assert!(first.status.success(), "{first:?}");
+    assert!(stdout(&run()).contains("cached"));
+    write(dir.path(), "old/rasp.toml", &set("postgres"));
+    let after = run();
+    assert!(!after.status.success(), "{after:?}");
+}
