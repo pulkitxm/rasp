@@ -1122,3 +1122,31 @@ fn steps_in_comments_strings_and_other_languages_do_not_count() {
     ];
     assert_eq!(formatted(&files, OWN_ORDER), GOOGLE_ORDER);
 }
+
+#[test]
+fn a_changed_step_is_seen_beside_a_file_that_the_build_leaves_out() {
+    let build = |step: &str| {
+        format!("spotless {{ java {{ targetExclude '**/B.java'; googleJavaFormat(){step} }} }}\n")
+    };
+    let two = "class A {\n  int a;\n}\n";
+    for (kept, own) in [("A.java", "Z.java"), ("Z.java", "A.java")] {
+        let script = build("").replace("B.java", kept);
+        let (_dir, root) = project(&[
+            ("build.gradle", &script),
+            ("src/A.java", two),
+            ("src/Z.java", two),
+        ]);
+        for _ in 0..2 {
+            let (code, stdout, stderr) = rasp(&root, &["--check"]);
+            assert_eq!(code, Some(0), "{stdout}{stderr}");
+            assert!(
+                stderr.contains("under the Spotless `targetExclude` of build.gradle"),
+                "{kept}: {stderr}"
+            );
+        }
+        let script = build(".aosp()").replace("B.java", kept);
+        std::fs::write(root.join("build.gradle"), script).unwrap();
+        let (code, stdout, stderr) = rasp(&root, &["--check"]);
+        assert_eq!(code, Some(1), "{own}: {stdout}{stderr}");
+    }
+}

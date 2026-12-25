@@ -820,3 +820,39 @@ fn a_linked_biome_config_extends_the_file_beside_the_link() {
     let text = std::fs::read_to_string(root.join("a.js")).unwrap();
     assert_eq!(text, "const a = 'x';\n");
 }
+
+#[test]
+fn a_setup_that_is_not_read_is_named_on_every_run() {
+    let (_dir, root) = project(&[
+        ("a.py", "x = 1\n"),
+        ("web/a.js", "export const a = 1;\n"),
+        ("eslint.config.mjs", "export default [];\n"),
+        (".stylelintrc.json", "{}\n"),
+    ]);
+    let old = std::time::SystemTime::now() - std::time::Duration::from_mins(1);
+    for name in ["a.py", "web/a.js", "eslint.config.mjs", ".stylelintrc.json"] {
+        let file = std::fs::File::options().write(true).open(root.join(name));
+        file.unwrap().set_modified(old).unwrap();
+    }
+    for run in 0..4 {
+        let shown = warnings(&rasp(&root, &["lint"]));
+        assert_eq!(shown.len(), 2, "{run}: {shown:?}");
+        assert!(shown[0].contains("ESLint and is not read"), "{shown:?}");
+        assert!(shown[1].contains("Stylelint and is not read"), "{shown:?}");
+    }
+}
+
+#[test]
+fn a_setup_above_nested_configs_is_named_once() {
+    let clean = "<?php\n\ndeclare(strict_types=1);\n";
+    let (_dir, root) = project(&[
+        ("phpcs.xml", "<ruleset name=\"a\"/>\n"),
+        ("rasp.toml", ""),
+        ("a.php", clean),
+        ("sub/rasp.toml", ""),
+        ("sub/a.php", clean),
+    ]);
+    let shown = warnings(&rasp(&root, &["lint"]));
+    let named = shown.iter().filter(|line| line.contains("PHP_CodeSniffer"));
+    assert_eq!(named.count(), 1, "{shown:?}");
+}

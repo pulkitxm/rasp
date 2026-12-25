@@ -148,7 +148,7 @@ fn folders_of_project(path: &Path) -> Vec<&Path> {
     dirs
 }
 
-fn project(path: &Path) -> Option<&Path> {
+pub(super) fn project(path: &Path) -> Option<&Path> {
     let dirs = folders_of_project(path);
     let nearest = |wanted: &dyn Fn(&Path) -> bool| dirs.iter().find(|dir| wanted(dir));
     let topmost = |names: &[&str]| dirs.iter().rfind(|dir| has(dir, names));

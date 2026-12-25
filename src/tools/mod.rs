@@ -1207,7 +1207,13 @@ fn selected(lintable: &Lintable<'_>, collected: &mut Collected) -> Shares {
         let Some(program) = missing::for_linter(*linter).filter(|_| is_needed) else {
             return true;
         };
-        let files = needed::to_lint(root, *linter, std::mem::take(files), &mut collected.skipped);
+        let linter_of = (*linter, &home.config.lint.java);
+        let files = needed::to_lint(
+            root,
+            linter_of,
+            std::mem::take(files),
+            &mut collected.skipped,
+        );
         let absent = missing::Absent::new(program, files);
         collected.absent(*linter, &home.config, lintable, &absent);
         false

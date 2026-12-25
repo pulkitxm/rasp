@@ -119,6 +119,7 @@ pub(crate) struct JavaLint {
     pub(super) config: Option<String>,
 }
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 pub(crate) static CHECKSTYLE: Tool = Tool {
     name: "checkstyle",
@@ -332,10 +333,10 @@ impl Steps {
             reflow_long_strings: self.reflow_long_strings,
             format_javadoc: self.format_javadoc,
             clean_up: self.cleanup,
-            max_width: self
-                .line_length
-                .and_then(|length| i32::try_from(length).ok())
-                .unwrap_or(rasp_java::MAX_WIDTH),
+            max_width: self.line_length.map_or(rasp_java::MAX_WIDTH, |length| {
+                i32::try_from(length)
+                    .map_or(rasp_java::WIDEST, |length| length.min(rasp_java::WIDEST))
+            }),
             ..rasp_java::Options::default()
         }
     }
@@ -347,8 +348,8 @@ pub(crate) fn format_identity(
     options: &JavaFormat,
 ) -> Option<()> {
     key.part(Some(super::project_formatter::identity(files, |path| {
-        let excludes = super::project_formatter::java_excludes(path);
-        format!("{:?} {excludes:?}", steps(path, options))
+        let setup = super::project_formatter::java_setup(path);
+        format!("{:?} {setup:?}", steps(path, options))
     })))
 }
 
@@ -694,7 +695,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     Ok(linted)
 }
 
-fn lint_modules(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
+pub(super) const LEFT_OUT: &str = "left out by the settings of the build";
+
+fn modules<'a>(
+    root: &Path,
+    files: &'a [PathBuf],
+    options: &JavaLint,
+) -> Vec<(build_options::Options, Vec<&'a PathBuf>)> {
     let build = build_options::declared(root, options.engine);
     let mut groups: Vec<(build_options::Options, Vec<&PathBuf>)> = Vec::new();
     for (set, files) in build_options::by_module(root, files, options.engine) {
@@ -704,8 +711,26 @@ fn lint_modules(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Li
             None => groups.push((own, files)),
         }
     }
+    groups
+}
+
+pub(super) fn left_out(root: &Path, files: &[PathBuf], options: &JavaLint) -> HashSet<PathBuf> {
+    if options.config.is_some() {
+        return HashSet::new();
+    }
+    let groups = modules(root, files, options).into_iter();
+    groups
+        .flat_map(|(build, files)| {
+            let files = files.into_iter();
+            files.filter(move |file| build.leaves_out(root, file))
+        })
+        .cloned()
+        .collect()
+}
+
+fn lint_modules(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
     let mut linted = Linted::default();
-    for (build, files) in &groups {
+    for (build, files) in &modules(root, files, options) {
         let own = lint_alike(root, files, options, build)?;
         linted.append(own);
     }
@@ -719,11 +744,10 @@ fn lint_alike(
     build: &build_options::Options,
 ) -> Result<Linted> {
     let chosen = chosen(root, options, build)?;
-    let files: Vec<&PathBuf> = files
+    let (left_out, files): (Vec<&PathBuf>, Vec<&PathBuf>) = files
         .iter()
         .copied()
-        .filter(|file| !build.leaves_out(root, file))
-        .collect();
+        .partition(|file| build.leaves_out(root, file));
     let tool = match options.engine {
         Engine::Checkstyle => CHECKSTYLE.name,
         Engine::Pmd => PMD.name,
@@ -735,6 +759,10 @@ fn lint_alike(
         lint_open(root, &open, options.engine, chosen)?
     };
     linted.failed.extend(closed);
+    linted.skipped.extend(left_out.into_iter().map(|file| {
+        let path = crate::engine::relative(root, file);
+        Skipped::by_design(&path, LEFT_OUT)
+    }));
     linted.found = build.without_ignored(linted.found);
     Ok(linted)
 }

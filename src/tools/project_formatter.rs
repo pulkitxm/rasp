@@ -926,13 +926,9 @@ fn included_projects(root: &Path) -> Projects {
     projects
 }
 
-pub(super) fn java_excludes(path: &Path) -> Option<String> {
+pub(super) fn java_setup(path: &Path) -> Option<String> {
     let build = build_of(&folder(path)?);
-    let setup = build.java?;
-    Some(format!(
-        "{:?} {:?} {:?}",
-        setup.targets, setup.excludes, build.project
-    ))
+    Some(format!("{:?} {:?}", build.java?, build.project))
 }
 
 fn ktlint_line(build: &str, names: &BTreeSet<String>) -> String {

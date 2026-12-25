@@ -15,6 +15,7 @@ use std::ops::Range;
 
 const MAX_RUNS: usize = 8;
 pub const MAX_WIDTH: i32 = 100;
+pub const WIDEST: i32 = crate::layout::MAX_LINE_WIDTH - 1;
 
 #[derive(Debug)]
 pub struct Parsed<'s> {
