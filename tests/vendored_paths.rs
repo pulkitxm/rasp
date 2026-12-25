@@ -51,9 +51,8 @@ fn check(root: &Path, paths: &[&str]) -> String {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    text.lines()
+    text.split_inclusive('\n')
         .filter(|line| !line.starts_with("Left out "))
-        .map(|line| format!("{line}\n"))
         .collect()
 }
 
