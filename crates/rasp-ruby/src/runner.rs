@@ -120,6 +120,7 @@ impl Session<'_> {
         visit: impl for<'a> FnOnce(&'a SourceFile<'a>, &'a CommentConfig<'a>, &'a Config) -> T,
     ) -> Result<T, Vec<SyntaxError>> {
         let mut src = Source::new(self.path, text.to_owned());
+        src.heredocs_like_ruby = self.request.options.keep_code;
         src.has_standard_directives = self.config.has_extension("standard");
         let parsed = parse(&src, self.config.target_ruby_version());
         if !parsed.is_valid() {

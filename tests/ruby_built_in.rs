@@ -185,6 +185,57 @@ OUT
 }
 
 #[test]
+fn a_heredoc_keeps_the_text_that_ruby_reads() {
+    let cases = [
+        (
+            "def m\n    p  <<B\n      B\nB\nend\nm\n",
+            "def m\n  p <<B\n      B\nB\nend\nm\n",
+        ),
+        ("p  <<~B\n    \n  \nB\n", "p <<~B\n    \n  \nB\n"),
+        (
+            "p  <<~SQL\n  \n    in\n\ta\nSQL\n",
+            "p <<~SQL\n  \n    in\n\ta\nSQL\n",
+        ),
+        (
+            "p  <<SQL\n  in #{<<~B} t\n  q\n \t  \na\n    B\nSQL\n",
+            "p <<SQL\n  in #{<<~B} t\n  q\n \t  \na\n  B\nSQL\n",
+        ),
+        ("p  <<-' B'\n B\n", "p <<-' B'\n B\n"),
+        (
+            "p  <<~'A'\n    \n  x\n      y\nA\n",
+            "p <<~'A'\n    \n  x\n      y\nA\n",
+        ),
+        ("p  <<-B\n\\  b\n x\nB\n", "p <<~B\n  \\  b\n   x\nB\n"),
+        ("p  <<~A\n    a \\\n  b\nA\n", "p <<~A\n    a \\\n  b\nA\n"),
+        ("p  <<~A\n    a\n      b\nA\n", "p <<~A\n  a\n    b\nA\n"),
+        ("p  <<~A\n    \\\n\\t c\nA\n", "p <<~A\n    \\\n\\t c\nA\n"),
+        (
+            "p  <<~A\n      a\n    \n    b\nA\n",
+            "p <<~A\n    a\n  \n  b\nA\n",
+        ),
+    ];
+    for version in ["2.7", "3.3"] {
+        let config = format!("AllCops:\n  NewCops: enable\n  TargetRubyVersion: {version}\n");
+        for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+            let project = Project::new(&[(".rubocop.yml", &config)]);
+            let head = "# frozen_string_literal: true\n\n";
+            for (index, (source, _)) in cases.iter().enumerate() {
+                project.write(&format!("a{index}.rb"), &format!("{head}{source}"));
+            }
+            let output = project.rasp(args);
+            for (index, (source, expected)) in cases.iter().enumerate() {
+                assert_eq!(
+                    project.read(&format!("a{index}.rb")),
+                    format!("{head}{expected}"),
+                    "{version} {args:?} {source}{}",
+                    shown(&output)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn corrections_that_break_the_syntax_are_left_out_alone() {
     let project = Project::new(&[
         (

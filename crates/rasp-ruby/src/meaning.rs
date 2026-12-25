@@ -2,6 +2,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use crate::ast::{Child, Node};
+use crate::cops::shared::heredoc::other_readings;
 use crate::kind::Kind;
 
 #[must_use]
@@ -21,7 +22,22 @@ fn hash(root: Option<Node<'_>>, folds: bool) -> u64 {
         folds,
     };
     root.map(|node| meaning.add(node)).hash(meaning.hasher);
+    if let Some(root) = root {
+        add_heredocs_with_two_readings(root, folds, &mut hasher);
+    }
     hasher.finish()
+}
+
+fn add_heredocs_with_two_readings(root: Node<'_>, folds: bool, hasher: &mut DefaultHasher) {
+    if !root.src().heredocs_like_ruby || !root.source().contains("<<~") {
+        return;
+    }
+    root.each_node()
+        .filter(|node| node.is_heredoc() && node.source().starts_with("<<~"))
+        .filter(|node| !(folds && node.parent().is_some_and(is_squished)))
+        .map(other_readings)
+        .filter(|readings| !readings.is_empty())
+        .for_each(|readings| readings.hash(hasher));
 }
 
 fn text_parts<'a>(node: Node<'a>, out: &mut Vec<Child<'a>>) {

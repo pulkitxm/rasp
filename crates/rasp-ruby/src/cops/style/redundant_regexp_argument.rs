@@ -3,7 +3,6 @@ use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 use crate::meaning::fingerprint;
 use crate::parse::parse;
-use crate::source::Source;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Csend, Kind::Send],
@@ -84,7 +83,7 @@ fn is_double_quotes_enforced(cx: &Cx<'_>) -> bool {
 }
 
 fn meaning(cx: &Cx<'_>, literal: String) -> Option<u64> {
-    let source = Source::new(cx.path(), literal);
+    let source = cx.src.read_alike(literal);
     let parsed = parse(&source, cx.ruby);
     parsed.is_valid().then(|| fingerprint(parsed.tree.root()))
 }

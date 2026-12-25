@@ -22,6 +22,10 @@ pub struct ParserOptions {
     /// encoding, where only ASCII letters are uppercase
     pub is_binary: bool,
 
+    /// Whether a heredoc ends where Ruby ends it. The parser gem also ends `<<A` at an indented `A`
+    /// and reads the lines of a heredoc inside another one twice
+    pub heredocs_like_ruby: bool,
+
     /// Called with every regular expression, whose problem becomes a syntax error
     pub check_regexp: Option<CheckRegexp>,
 }
@@ -35,6 +39,7 @@ impl Default for ParserOptions {
             record_tokens: true,
             version: 31,
             is_binary: false,
+            heredocs_like_ruby: false,
             check_regexp: None,
         }
     }
