@@ -102,6 +102,14 @@ use crate::fmt::stable::Settled;
 use crate::lsp::details::Detail;
 use crate::skipped::Skipped;
 
+pub(crate) fn stops_the_build(rule: &str) -> bool {
+    rule == golang::COMPILE || rust::stops_the_build(rule)
+}
+
+pub(crate) fn waits_for_the_build(reason: &str) -> bool {
+    golang::waits_for_the_build(reason) || rust::waits_for_the_build(reason)
+}
+
 #[derive(
     Debug,
     Clone,
@@ -548,6 +556,16 @@ pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str
         _ = formatted;
     }
     Ok(true)
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn reads_neighbours(path: &Path) -> bool {
+    sql::is_sql(&path.to_string_lossy())
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn reads_neighbours(_: &Path) -> bool {
+    false
 }
 
 #[cfg(feature = "sql")]

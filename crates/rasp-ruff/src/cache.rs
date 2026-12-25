@@ -478,13 +478,8 @@ impl Cache {
 const INIT_RETRIES: usize = 9;
 
 fn was_cleaned(err: &io::Error, folder: &Path) -> bool {
-    match err.kind() {
-        io::ErrorKind::NotFound => true,
-        io::ErrorKind::PermissionDenied => {
-            fs::symlink_metadata(folder).is_err_and(|err| err.kind() == io::ErrorKind::NotFound)
-        }
-        _ => false,
-    }
+    err.kind() == io::ErrorKind::NotFound
+        || fs::symlink_metadata(folder).is_err_and(|err| err.kind() == io::ErrorKind::NotFound)
 }
 
 /// Return a [`NamedTempFile`] in the specified directory.
@@ -640,8 +635,13 @@ impl<'a> PackageCacheMap<'a> {
             let mut outcome = init(path);
             for _ in 0..INIT_RETRIES {
                 let cleaned = outcome.as_ref().is_err_and(|err| {
-                    err.downcast_ref::<io::Error>()
-                        .is_some_and(|err| was_cleaned(err, path))
+                    err.downcast_ref::<io::Error>().is_some_and(|err| {
+                        was_cleaned(err, path)
+                            || matches!(
+                                err.kind(),
+                                io::ErrorKind::AlreadyExists | io::ErrorKind::InvalidInput
+                            )
+                    })
                 });
                 if !cleaned {
                     break;

@@ -890,12 +890,12 @@ pub(crate) fn is_left_out(
         .is_some_and(|(mut matcher, inside)| matcher.matched(inside, false).is_ignore())
 }
 
-pub(crate) fn is_excluded(root: &Path, file: &Path) -> bool {
+pub(crate) fn is_excluded(root: &Path, file: &Path, home: &Home) -> bool {
     let entry = WalkEntry {
         path: file.to_path_buf(),
         is_dir: false,
     };
-    Tree::new(root, None).is_ok_and(|tree| listed(root, vec![entry], &tree).is_empty())
+    home.excludes(file) || file_paths(root, vec![entry]).is_empty()
 }
 
 pub(crate) fn is_vendored(dir: &Path) -> bool {

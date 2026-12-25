@@ -1059,12 +1059,14 @@ impl Setup {
     }
 
     fn languages(&self, targets: &[PathBuf]) -> Languages {
-        if targets.iter().all(|target| target.exists())
-            && let Some(found) = self.survey(targets).languages()
-        {
-            return found;
-        }
-        languages(targets)
+        let known = if targets.iter().all(|target| target.exists()) {
+            self.survey(targets).languages()
+        } else {
+            None
+        };
+        let mut found = known.unwrap_or_else(|| languages(targets));
+        found.python |= targets.iter().any(|target| engine::is_stream(target));
+        found
     }
 
     fn flag(&self, name: &str) -> bool {
@@ -1160,6 +1162,8 @@ fn set_up(opened: Opened, gone: Gone, memory: Option<Memory>) -> Result<Setup> {
         drop(surveys.of(&scope, home.config.files.vendored));
     }
     let own = homes::subject(&extras.rest, &cwd)
+        .filter(|path| !matches!(gone, Gone::Format) || !is_markdown(path))
+        .and_then(|path| homes::folder_of(&path))
         .map_or_else(|| Ok(Arc::clone(&home)), |folder| tree.home(&folder))?;
     let (overrides, mut unreadable) =
         python::overrides(&own.config, &own.base, &scope, &extras.rest, &surveys)?;
@@ -2970,6 +2974,15 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
     Ok((flags, rest))
 }
 
+fn is_markdown(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+}
+
+fn are_plain_files(paths: &[PathBuf]) -> bool {
+    let is_plain = |path: &PathBuf| path.is_file() && !is_markdown(path);
+    !paths.is_empty() && paths.iter().all(is_plain)
+}
+
 fn python_targets(
     invocation: python::Invocation,
     has_dash: bool,
@@ -3257,11 +3270,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if !stdin {
         stay_here(&mut prepared)?;
     }
-    let only_plain_files = !prepared.paths.is_empty()
-        && prepared
-            .paths
-            .iter()
-            .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
+    let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
@@ -3283,6 +3292,9 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         .as_ref()
         .is_some_and(|python| python.user_args == prepared.ruff_args);
     let python_args = python.as_ref().map(|python| python.user_args.clone());
+    if !stdin && !only_plain_files {
+        fmt::on_large_stacks(|| ())?;
+    }
     let mut run = None;
     match python {
         Some(python) if python.stdin => codes.push(python::run(python)?),
@@ -3585,8 +3597,8 @@ fn native_report(
         &flags.ignore_path,
     )?;
     if let Some(path) = flags.stdin_filepath.as_ref() {
-        let blocks = if path.extension().is_some_and(|ext| ext == "md") {
-            python::blocks_for(path, &prepared.ruff_args, &prepared.overrides)
+        let blocks = if is_markdown(path) {
+            homes::stdin_blocks(prepared, path)?
         } else {
             python::Blocks::default()
         };
@@ -3672,7 +3684,9 @@ fn format_stdin(
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = crate::canonical::named(path)?;
-    rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
+    if tools::reads_neighbours(&absolute) {
+        rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
+    }
     let rel = engine::relative(root, &absolute);
     let written = engine::without_parents(&crate::canonical::as_written(root, path)?);
     let ignored = is_left_out(resolver, root, &absolute, &bytes)?
@@ -3683,7 +3697,7 @@ fn format_stdin(
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;
         }
-        if ignored || engine::skip_by_name(&rel) || fmt::left_out(root, &rel, resolver) {
+        if ignored || fmt::skips_the_name(&rel) || fmt::left_out(root, &rel, resolver) {
             return Ok(0);
         }
         let (needed, label) = if flags.dry() {

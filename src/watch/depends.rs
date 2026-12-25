@@ -388,10 +388,6 @@ pub(super) fn is_made_by_a_linter(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == "Cargo.lock")
 }
 
-pub(super) fn is_fixed_in_place(path: &Path) -> bool {
-    extension_in(path, &["swift"])
-}
-
 pub(super) fn is_fixed_at_once(file: &Path) -> bool {
     language(file).is_some_and(is_built_in)
 }

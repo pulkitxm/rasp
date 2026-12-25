@@ -77,13 +77,33 @@ pub(crate) fn no_more_trials() -> impl FnOnce() -> MutexGuard<'static, BTreeMap<
     move || {
         let started = Instant::now();
         for (path, trial) in trials.iter() {
-            while undo(path, trial).is_err_and(|error| error.to_string() == rasp_write::HELD)
+            let mut undone = undo(path, trial);
+            while undone
+                .as_ref()
+                .is_err_and(|error| error.to_string() == rasp_write::HELD)
                 && started.elapsed() < PATIENCE_AT_THE_END
             {
                 std::thread::sleep(BETWEEN_TRIES);
+                undone = undo(path, trial);
+            }
+            if let Err(error) = undone {
+                tell(path, &error);
             }
         }
         trials
+    }
+}
+
+#[cfg(unix)]
+fn tell(path: &Path, error: &io::Error) {
+    use std::os::fd::AsFd as _;
+
+    let text = format!(
+        "rasp: {} has a fix that clippy did not confirm, and {NOT_TAKEN_BACK}: {error}\n",
+        path.display()
+    );
+    if let Ok(unlocked) = io::stderr().as_fd().try_clone_to_owned() {
+        drop(std::fs::File::from(unlocked).write_all(text.as_bytes()));
     }
 }
 
@@ -237,11 +257,12 @@ pub(crate) fn name_left_texts() {
     if let Ok(folder) = std::env::current_dir() {
         rasp_write::sweep(&folder);
     }
-    for path in rasp_write::left_texts() {
+    let left = rasp_write::left_texts();
+    for path in left.iter().filter(|path| path.symlink_metadata().is_ok()) {
         drop(writeln!(
             io::stderr().lock(),
             "warning: a run of rasp that was stopped, or is still running, left a text in {}, and it may be yours; when no rasp is running, move it back or delete it",
-            dunce::simplified(&path).display()
+            dunce::simplified(path).display()
         ));
     }
 }

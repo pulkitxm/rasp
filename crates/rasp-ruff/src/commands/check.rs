@@ -30,6 +30,7 @@ use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
 use crate::linked::{Linked, Unwritten, is_excluded};
 use crate::reach::Reach;
+use crate::removed::was_removed;
 
 static LINTED: AtomicUsize = AtomicUsize::new(0);
 static FOLDERS_READ: LazyLock<Mutex<FxHashSet<OsString>>> = LazyLock::new(Mutex::default);
@@ -91,7 +92,7 @@ pub(crate) fn check(
                     | SourceType::Toml(TomlSourceType::Pyproject | TomlSourceType::Ruff)
             )
         } else {
-            true
+            !path.as_ref().is_err_and(was_removed)
         }
     });
 
@@ -256,6 +257,8 @@ pub(crate) fn check(
 
     // Store the caches.
     caches.persist();
+
+    crate::diffs::print()?;
 
     let duration = start.elapsed();
     debug!("Checked {checked_files:?} files in: {duration:?}");

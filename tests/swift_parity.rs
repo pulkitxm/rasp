@@ -634,14 +634,10 @@ fn lint_fix_matches_swiftlint_fix() {
 
 #[test]
 fn a_syntax_error_is_the_first_reason_fmt_gives() {
-    let Some(swift_format) = official_format() else {
-        return;
-    };
     let (_dir, root) = project_with(&[("a.swift", "func a( {\n")]);
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(&root)
-        .env("RASP_SWIFT_FORMAT", &swift_format)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);

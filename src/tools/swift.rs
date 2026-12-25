@@ -389,3 +389,28 @@ fn finding(
         fixes: Vec::new(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rasp_swift::lint::config::Configuration;
+
+    use super::{Fixed, fix_file};
+
+    #[test]
+    fn a_file_edited_while_it_is_fixed_keeps_the_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.swift");
+        let (read, edited) = ("let a = 1;\n", "let edited = 2;\n");
+        let config = Configuration::default();
+        let save = |text: &str| {
+            let mut fixed = Fixed::default();
+            fixed.save(fix_file(&file, "a.swift", text, &config).unwrap());
+            (fixed.files, fixed.failures.len())
+        };
+        std::fs::write(&file, edited).unwrap();
+        assert_eq!(save(read), (0, 1));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
+        assert_eq!(save(edited), (1, 0));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "let edited = 2\n");
+    }
+}

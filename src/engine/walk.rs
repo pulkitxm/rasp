@@ -284,6 +284,7 @@ impl Inside<'_> {
                 self.leave_out(dir);
                 return None;
             }
+            Err(error) if !is_start && crate::skipped::was_removed(dir, &error) => return None,
             Err(error) => {
                 crate::skipped::read_error(dir, &error);
                 Vec::new()
@@ -672,6 +673,38 @@ mod tests {
             inside.contains(&(dir.path().join("env/lib/a.py"), false)),
             "a virtual environment named on the command line is walked"
         );
+    }
+
+    #[test]
+    fn a_folder_removed_during_the_walk_is_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["gone", "kept"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+            std::fs::write(dir.path().join(folder).join("a.py"), "").unwrap();
+        }
+        let walk = Walk {
+            start: dir.path(),
+            rules: IgnoreRules {
+                hidden: false,
+                dot_ignore: true,
+                git: true,
+                parents: false,
+            },
+            raspignore: true,
+            chooses_files: true,
+            enters: &|folder| {
+                if folder.ends_with("gone") {
+                    std::fs::remove_dir_all(folder).unwrap();
+                }
+                true
+            },
+            passes_by: &|_| false,
+            wants: &|_| true,
+            configured: &|_| {},
+        };
+        let found: Vec<PathBuf> = walk.run().into_iter().map(|entry| entry.path).collect();
+        let wanted = ["kept", "kept/a.py"].map(|path| dir.path().join(path));
+        assert_eq!(found, wanted);
     }
 
     #[test]

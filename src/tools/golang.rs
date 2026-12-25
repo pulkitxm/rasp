@@ -259,8 +259,25 @@ fn module_of(folder: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-const COMPILE: &str = "govet/compile";
+pub(super) const COMPILE: &str = "govet/compile";
 const COMMENTS: [&str; 2] = ["govet/buildtag", "govet/directive"];
+
+pub(super) fn waits_for_the_build(reason: &str) -> bool {
+    let broken = [
+        vet_output::NOT_COMPILED,
+        packages::NOT_REACHED,
+        packages::NOT_LOADED,
+    ];
+    let missing = [
+        Missing::Module,
+        Missing::Toolchain,
+        Missing::Embedded,
+        Missing::System,
+        Missing::CLibrary,
+    ];
+    broken.contains(&reason) || missing.iter().any(|missing| missing.reason() == reason)
+}
+
 const SYNTAX: &str = "syntax error: ";
 
 fn place(item: &Found) -> (String, usize, usize) {

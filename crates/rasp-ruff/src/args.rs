@@ -125,6 +125,14 @@ impl Args {
         }
     }
 
+    pub fn leave_unnamed_cache(&mut self) {
+        match &mut self.command {
+            Command::Check(check) => check.no_cache |= check.cache_dir.is_none(),
+            Command::Format(format) => format.no_cache |= format.cache_dir.is_none(),
+            _ => {}
+        }
+    }
+
     #[must_use]
     pub fn may_write(&self) -> bool {
         match &self.command {

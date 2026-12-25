@@ -168,6 +168,10 @@ mod tests {
         path: PathBuf,
     }
 
+    fn modified(path: &Path) -> Option<std::time::SystemTime> {
+        std::fs::metadata(path).ok()?.modified().ok()
+    }
+
     impl File {
         fn new() -> Self {
             let folder = tempfile::tempdir().unwrap();
@@ -181,6 +185,10 @@ mod tests {
         fn save(&self, text: &str) {
             let saved = self.path.with_extension("new");
             std::fs::write(&saved, text).unwrap();
+            while modified(&saved) == modified(&self.path) {
+                std::thread::sleep(Duration::from_millis(1));
+                std::fs::write(&saved, text).unwrap();
+            }
             std::fs::rename(saved, &self.path).unwrap();
         }
 

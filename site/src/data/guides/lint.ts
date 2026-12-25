@@ -203,7 +203,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--deny-warnings",
-              text: "Exit `1` on any warning from any linter: oxlint, ruff and every official tool such as shellcheck, hadolint and actionlint.",
+              text: "Exit `1` on any warning from any linter: oxlint, ruff and every other tool such as shellcheck, hadolint and actionlint.",
             },
             {
               flag: "--max-warnings <N>",
