@@ -462,9 +462,9 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
     run is incomplete, and a linter that checks a batch runs the batch's other
     files again, the Java linters by halving the batch until the file is found.
-    A Dockerfile that crashes hadolint is listed the same way. When rasp
-    itself is interrupted or terminated, it stops these processes and their
-    children first.
+    A Dockerfile that crashes hadolint is listed the same way. When rasp itself
+    is interrupted or terminated, it stops these processes and their children
+    first.
   </p>
   <dl>
     <dt>
@@ -731,8 +731,8 @@ level = "warn"`}</code></pre>
           <code>[lint.python]</code>, written like a <code>ruff.toml</code>,
           plus <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
           <code>[lint.terraform]</code>, <code>[lint.protobuf]</code> and{" "}
-          <code>[lint.links]</code> for those engines. <code>strict = true</code> fails a run that left a file
-          unchecked.
+          <code>[lint.links]</code> for those engines.{" "}
+          <code>strict = true</code> fails a run that left a file unchecked.
         </td>
       </tr>
       <tr>
