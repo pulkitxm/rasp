@@ -525,7 +525,14 @@ fn clippy(
 ) -> Result<Vec<Found>> {
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
-    let locked = had_lock && !ignored(root, &lock);
+    let is_kept = !ignored(root, &lock);
+    if !had_lock && is_kept && crate::child::stops_whole_projects() {
+        bail!(
+            "{} has no Cargo.lock, and clippy would write one: run `cargo generate-lockfile` once",
+            workspace.display()
+        );
+    }
+    let locked = had_lock && is_kept;
     let mut command = Command::new(cargo);
     _ = command
         .arg("clippy")
@@ -545,10 +552,9 @@ fn clippy(
     if let Some(target) = private_target(cargo, root, workspace) {
         _ = command.arg("--target-dir").arg(target);
     }
-    let output = command
-        .output()
+    let output = crate::child::whole_project(&mut command)
         .with_context(|| format!("cannot run {}", cargo.display()))?;
-    if !had_lock && lock.is_file() && !ignored(root, &lock) {
+    if !had_lock && lock.is_file() && is_kept {
         drop(std::fs::remove_file(&lock));
     }
     if locked

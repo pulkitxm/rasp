@@ -11,7 +11,7 @@ license = "MIT"
 rust-version = "1.98"
 keywords = ["lint", "monorepo", "ci", "formatter", "code-quality"]
 categories = ["command-line-utilities", "development-tools"]
-exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scripts/", "/flake.*", "/install.*", "tests/fixtures/", "/eval/", "/REPORT.md", "/.claude-plugin/", "/.cargo/"]
+exclude = [".github/", "site/", "bench/", "assets/", "npm/", "editors/", "packaging/", "scripts/", "/flake.*", "/install.*", "tests/fixtures/", "/eval/", "/REPORT.md", "/NOTES.md", "/.claude-plugin/", "/.cargo/"]
 
 [workspace]
 members = [
@@ -83,6 +83,8 @@ ctrlc = "3.5"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 normpath = "1.5"
 crossbeam-channel = "0.5"
+lsp-server = "0.10"
+lsp-types = "0.95.1"
 faccess = "0.2"
 filedescriptor = "0.8"
 jiff = "0.2"

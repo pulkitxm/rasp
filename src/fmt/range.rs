@@ -1,5 +1,6 @@
 use anyhow::Result;
 
+use super::aligned;
 use super::discover::ConfigError;
 use super::stable::MAX_PASSES;
 use crate::child::Stopped;
@@ -24,6 +25,10 @@ impl Span {
             }
         }
     }
+}
+
+fn without_ending(line: &str) -> &str {
+    line.trim_end_matches(['\r', '\n'])
 }
 
 fn essence(line: &str) -> String {
@@ -60,7 +65,9 @@ impl<'t> Hunks<'t> {
                 let (first_old, first_new) = (old_range.start, new_range.start);
                 let (old, new) = (&old, &new);
                 old_range.map(move |line| {
-                    !is_paired || old.get(line) != new.get(first_new + line - first_old)
+                    let (old, new) = (old.get(line), new.get(first_new + line - first_old));
+                    !is_paired
+                        || old.copied().map(without_ending) != new.copied().map(without_ending)
                 })
             })
             .collect();
@@ -172,7 +179,35 @@ pub(super) struct Printer<F> {
     pub(super) format: F,
 }
 
+fn only_ending(text: &str) -> Option<&'static str> {
+    let ends = text.matches('\n').count();
+    match text.matches("\r\n").count() {
+        _ if ends == 0 => None,
+        0 => Some("\n"),
+        windows if windows == ends => Some("\r\n"),
+        _ => None,
+    }
+}
+
 pub(super) fn formatted_part(
+    original: &str,
+    formatted: &str,
+    span: Span,
+    printer: &Printer<impl Fn(&str) -> Result<String>>,
+) -> Result<String> {
+    let part = chosen_part(original, formatted, span, printer)?;
+    let Some(ending) = only_ending(original) else {
+        return Ok(part);
+    };
+    let kept = part.replace("\r\n", "\n").replace('\n', ending);
+    if kept == original || kept == part || becomes(&kept, formatted, &printer.format)? {
+        Ok(kept)
+    } else {
+        Ok(part)
+    }
+}
+
+fn chosen_part(
     original: &str,
     formatted: &str,
     span: Span,
@@ -180,6 +215,14 @@ pub(super) fn formatted_part(
 ) -> Result<String> {
     let hunks = Hunks::new(original, formatted, printer.yaml);
     let (mut start, mut end) = span.lines(original);
+    if hunks.yaml_lines == 0 {
+        for part in aligned::parts(original, formatted, (start, end)) {
+            if part == original || part == formatted || becomes(&part, formatted, &printer.format)?
+            {
+                return Ok(part);
+            }
+        }
+    }
     let mut step = 1;
     loop {
         (start, end) = hunks.whole_runs(start, end);

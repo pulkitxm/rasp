@@ -33,6 +33,11 @@ edits = {
     "npm/rasp/package.json": [r'(?m)(^  "version": ")[^"]*(")']
     + [rf'(?m)(^    "@pulkitxm/rasp-{platform}": ")[^"]*(")' for platform in platforms],
     "plugin/.claude-plugin/plugin.json": [r'(?m)(^  "version": ")[^"]*(")'],
+    "editors/vscode/package.json": [r'(?m)(^  "version": ")[^"]*(")'],
+    "editors/vscode/package-lock.json": [
+        r'(?m)(^  "version": ")[^"]*(")',
+        r'(?m)(^      "version": ")[^"]*(")',
+    ],
 }
 
 

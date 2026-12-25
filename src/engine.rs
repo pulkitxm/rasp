@@ -20,6 +20,7 @@ use crate::config::{self, Config, Group, Home, RuleSetting, Tree};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
+use crate::lsp::details::Detail;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use walk::Walk;
 
@@ -537,30 +538,57 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
 }
 
 pub(crate) fn may_be_ignored(top: &Path, file: &Path, vendored: bool) -> bool {
-    let folders = file.ancestors().skip(1);
-    let pruned = folders
-        .clone()
+    is_in_pruned_dir(top, file, vendored) || is_ignored_below(top, file)
+}
+
+pub(crate) fn is_in_pruned_dir(top: &Path, file: &Path, vendored: bool) -> bool {
+    file.ancestors()
+        .skip(1)
         .take_while(|dir| *dir != top)
-        .any(|dir| is_pruned_dir(top, dir, vendored));
-    pruned
-        || folders
-            .flat_map(|dir| {
-                let above = dir != top && top.starts_with(dir);
-                [
-                    Some(".ignore"),
-                    Some(".raspignore"),
-                    above.then_some(".gitignore"),
-                ]
-                .into_iter()
-                .flatten()
-                .map(|name| dir.join(name))
-            })
-            .any(|rules| {
-                ignore::gitignore::Gitignore::new(rules)
-                    .0
-                    .matched_path_or_any_parents(file, false)
-                    .is_ignore()
-            })
+        .any(|dir| is_pruned_dir(top, dir, vendored))
+}
+
+fn is_ignored_below(top: &Path, file: &Path) -> bool {
+    file.ancestors()
+        .skip(1)
+        .flat_map(|dir| {
+            let above = dir != top && top.starts_with(dir);
+            [
+                Some(".ignore"),
+                Some(".raspignore"),
+                above.then_some(".gitignore"),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|name| dir.join(name))
+        })
+        .any(|rules| {
+            ignore::gitignore::Gitignore::new(rules)
+                .0
+                .matched_path_or_any_parents(file, false)
+                .is_ignore()
+        })
+}
+
+pub(crate) fn is_left_out(
+    start: &Path,
+    file: &Path,
+    configure: impl FnOnce(&mut ignore::WalkBuilder),
+) -> bool {
+    let mut builder = ignore::WalkBuilder::new(start);
+    configure(&mut builder);
+    let matcher = builder.build_matchers().pop();
+    matcher
+        .zip(file.strip_prefix(start).ok())
+        .is_some_and(|(mut matcher, inside)| matcher.matched(inside, false).is_ignore())
+}
+
+pub(crate) fn is_excluded(root: &Path, file: &Path, home: &Home) -> bool {
+    let entry = WalkEntry {
+        path: file.to_path_buf(),
+        is_dir: false,
+    };
+    home.excludes(file) || file_paths(root, vec![entry]).is_empty()
 }
 
 pub(crate) fn is_vendored(dir: &Path) -> bool {
@@ -896,7 +924,7 @@ pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
 }
 
 pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
-    std::fs::read(path)
+    rasp_write::read(path)
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
 }
@@ -1093,8 +1121,9 @@ fn cached_check(
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
     let file = plan.for_file(rel);
-    let found = if state.len > file.options.max_bytes {
-        file.oversized(rel, state.len)
+    let len = rasp_write::held(path).map_or(state.len, |held| held.len() as u64);
+    let found = if len > file.options.max_bytes {
+        file.oversized(rel, len)
     } else {
         results.get_or_compute_known(path, slot, &state, |bytes| {
             Some(Computed::keep(
@@ -1207,8 +1236,9 @@ pub(crate) fn to_diagnostics(
         if shown.0 != line {
             shown = (line, rules::shown_line(index.line_text(text, line)));
         }
-        diagnostics.push(Diagnostic {
-            fixable: finding.fix.is_some_and(|fix| !changes_a_name(&names, &fix)),
+        let fix = finding.fix.filter(|fix| !changes_a_name(&names, fix));
+        let diagnostic = Diagnostic {
+            fixable: fix.is_some(),
             rule,
             severity,
             path: rel.to_owned(),
@@ -1218,7 +1248,11 @@ pub(crate) fn to_diagnostics(
             end_column,
             message: finding.message,
             source: Some(shown.1.clone()),
+        };
+        crate::lsp::details::record(&diagnostic, || {
+            Detail::at(finding.start..finding.end).with_fix(fix.into_iter().collect(), true)
         });
+        diagnostics.push(diagnostic);
     }
     diagnostics
 }

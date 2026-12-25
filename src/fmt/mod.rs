@@ -1,3 +1,4 @@
+mod aligned;
 #[cfg(feature = "js")]
 mod astro;
 #[cfg(feature = "js")]
@@ -652,7 +653,9 @@ pub(crate) fn format_file(
         let kept = Cell::default();
         let printer = Printer {
             yaml: yaml_in(kind),
-            format: |text: &str| format_or_leave(path, kind, text, &settings.options, &kept),
+            format: |text: &str| {
+                format_with_blocks(path, kind, text, &settings.options, &resolver.blocks, &kept)
+            },
         };
         let settled = stable::settle(text, &printer.format)
             .map(|settled| left_for_template(kind, text, &settings.options, settled))?;
@@ -748,15 +751,18 @@ fn template_note(path: &str) -> String {
 }
 
 fn not_text_note(root: &Path, path: &str) -> Option<String> {
-    let bytes = std::fs::read(root.join(path)).ok()?;
-    let reason = if std::str::from_utf8(&bytes).is_err() {
+    Some(not_text(&std::fs::read(root.join(path)).ok()?, path))
+}
+
+pub(crate) fn not_text(bytes: &[u8], path: &str) -> String {
+    let reason = if std::str::from_utf8(bytes).is_err() {
         "could not be read as UTF-8 text"
     } else if bytes.contains(&0) {
         "contains a NUL byte"
     } else {
         "names another encoding than UTF-8"
     };
-    Some(format!("{path} {reason}, so it was left unformatted"))
+    format!("{path} {reason}, so it was left unformatted")
 }
 
 impl Report {
@@ -1028,7 +1034,9 @@ fn native(
     let kept = Cell::default();
     let printer = Printer {
         yaml: yaml_in(kind),
-        format: |text: &str| format_with_blocks(path, kind, text, options, mode, &kept),
+        format: |text: &str| {
+            format_with_blocks(path, kind, text, options, &mode.python_blocks, &kept)
+        },
     };
     let settled = stable::settle(text, &printer.format)
         .map(|settled| left_for_template(kind, text, options, settled));
@@ -1077,15 +1085,14 @@ fn format_with_blocks(
     kind: Kind,
     text: &str,
     options: &Options,
-    mode: &Mode,
+    blocks: &crate::python::Blocks,
     kept: &Cell<Kept>,
 ) -> Result<String> {
     let formatted = format_or_leave(path, kind, text, options, kept)?;
     if !matches!(kind.group(), Group::Markdown) {
         return Ok(formatted);
     }
-    Ok(mode
-        .python_blocks
+    Ok(blocks
         .format(path, &formatted, verbatim_lines)
         .unwrap_or(formatted))
 }

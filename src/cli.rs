@@ -89,6 +89,10 @@ enum Command {
     },
     #[command(about = "Run an MCP server over stdio for coding agents")]
     Mcp,
+    #[command(
+        about = "Run a language server over stdio: findings, formatting and fixes as you type, in any editor"
+    )]
+    Lsp(crate::lsp::LspArgs),
     #[command(about = "Run as a coding agent hook, reading the hook payload on stdin")]
     Hook {
         #[arg(value_enum)]
@@ -268,7 +272,18 @@ pub(crate) struct CheckArgs {
 }
 
 pub(crate) fn run() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    dispatch(Cli::parse())
+}
+
+pub(crate) fn run_with(args: impl IntoIterator<Item = OsString>) -> Result<ExitCode> {
+    dispatch(Cli::try_parse_from(args)?)
+}
+
+pub(crate) fn warm() {
+    <Cli as clap::CommandFactory>::command().build();
+}
+
+fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
         Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
@@ -281,6 +296,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Explain { rule }) => explain(&rule),
         Some(Command::Licenses) => print_licenses(),
         Some(Command::Mcp) => agents::mcp_server::serve(),
+        Some(Command::Lsp(args)) => crate::lsp::run(args),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
             agents,
@@ -915,9 +931,11 @@ fn subject(rest: &[OsString], cwd: &Path) -> Option<PathBuf> {
             path = path.or_else(|| named(rest, cwd).pop());
         }
     }
-    let dir = engine::without_parents(&cwd.join(path?))
-        .parent()?
-        .to_path_buf();
+    folder_of(&cwd.join(path?))
+}
+
+fn folder_of(file: &Path) -> Option<PathBuf> {
+    let dir = engine::without_parents(file).parent()?.to_path_buf();
     Some(dir.canonicalize().unwrap_or(dir))
 }
 
@@ -2275,8 +2293,14 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             "--log-level" => flags.log_level = Some(parse_log_level(&value(&name)?)?),
             "--range" => {
                 let range = value(&name)?;
-                flags.range = Some(parse_line_range(&range)?);
-                rest.push(format!("--range={range}").into());
+                let span = parse_line_range(&range)?;
+                flags.range = Some(span);
+                rest.push(match span {
+                    fmt::Span::Lines(start, end) if !range.contains(':') => {
+                        format!("--range={start}:1-{}:1", end.saturating_add(1)).into()
+                    }
+                    _ => format!("--range={range}").into(),
+                });
             }
             "--config" => {
                 let config = value(&name)?;
@@ -2314,8 +2338,14 @@ fn python_targets(
     python_only(invocation, rest, python::Mode::Format, overrides)
 }
 
+pub(crate) fn formats_as_python(path: &Path) -> bool {
+    python::is_python(path)
+        || cfg!(feature = "python")
+            && (python::is_named(path, python::Mode::Format) || python_script(path))
+}
+
 fn python_script(path: &Path) -> bool {
-    if path.extension().is_some() {
+    if path.extension().is_some() || !path.is_file() {
         return false;
     }
     let Ok(file) = std::fs::File::open(path) else {
@@ -2678,6 +2708,20 @@ fn blocks_by_home(prepared: &Prepared, blocks: &mut python::Blocks) -> Result<()
     Ok(())
 }
 
+fn stdin_blocks(prepared: &Prepared, path: &Path) -> Result<python::Blocks> {
+    let path = engine::without_parents(&std::env::current_dir()?.join(path));
+    let at_root = prepared.tree.home(&prepared.root)?;
+    let home = folder_of(&path).and_then(|dir| prepared.tree.home(&dir).ok());
+    let args = &prepared.ruff_args;
+    let blocks = python::blocks_of(&path, args, &prepared.overrides);
+    Ok(match home {
+        Some(home) if !Arc::ptr_eq(&home, &at_root) && !blocks.files().is_empty() => {
+            python::blocks_of(&path, args, &home_overrides(&home, &prepared.root))
+        }
+        _ => blocks,
+    })
+}
+
 fn splits(setup: &Setup, found: &Scan, ruff: Option<&python::Invocation>) -> Result<bool> {
     let files = ruff
         .filter(|_| found.nested)
@@ -2743,7 +2787,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if let Some(path) = flags
         .stdin_filepath
         .as_ref()
-        .filter(|path| python::is_python(path))
+        .filter(|path| formats_as_python(path))
     {
         rest.insert(0, path.as_os_str().to_owned());
         rest.insert(0, "--stdin-filename".into());
@@ -2765,12 +2809,23 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .paths
             .iter()
             .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
-    let python::Discovered { mut blocks, others } = if stdin || only_plain_files {
+    let markdown = flags
+        .stdin_filepath
+        .as_ref()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"));
+    let python::Discovered { blocks, others } = if let Some(path) = markdown {
+        python::Discovered {
+            blocks: stdin_blocks(&prepared, path)?,
+            others: None,
+        }
+    } else if stdin || only_plain_files {
         python::Discovered::default()
     } else {
-        python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()
+        let mut found =
+            python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_default();
+        blocks_by_home(&prepared, &mut found.blocks)?;
+        found
     };
-    blocks_by_home(&prepared, &mut blocks)?;
     let range = flags.span()?;
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
@@ -3078,8 +3133,9 @@ fn native_report(
     if let Some(path) = flags
         .stdin_filepath
         .as_ref()
-        .filter(|path| !python::is_python(path))
+        .filter(|path| !formats_as_python(path))
     {
+        let resolver = resolver.with_blocks(blocks);
         return format_stdin(flags, &resolver, &prepared.root, path, range, level)
             .map(Native::Stdin);
     }
@@ -3116,26 +3172,30 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) => {
-            if level >= LogLevel::Warn {
-                writeln!(
-                    std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
-                )?;
-            }
-            if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
-            }
-            return Ok(0);
-        }
-    };
     let absolute = engine::without_parents(&std::env::current_dir()?.join(path));
+    if tools::reads_neighbours(&absolute) {
+        rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
+    }
     let rel = engine::relative(root, &absolute);
+    let decoded = engine::decode(bytes.clone());
     let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
+        || tools::in_scope(root, vec![absolute.clone()], true, decoded.as_deref())?.is_empty();
+    let Some(text) = decoded else {
+        let is_unchecked = flags.dry() && !ignored;
+        let (needed, label) = if is_unchecked {
+            (LogLevel::Error, "error")
+        } else {
+            (LogLevel::Warn, "warning")
+        };
+        if level >= needed {
+            let reason = fmt::not_text(&bytes, &path.to_string_lossy());
+            writeln!(std::io::stderr().lock(), "{label}: {reason}")?;
+        }
+        if !flags.dry() {
+            std::io::stdout().lock().write_all(&bytes)?;
+        }
+        return Ok(if is_unchecked { 2 } else { 0 });
+    };
     let formatted = if ignored {
         None
     } else {
@@ -3153,8 +3213,13 @@ fn format_stdin(
             }
         }
     };
+    let unread = resolver.blocks.problem(&text).filter(|_| !ignored);
+    let unread = unread.map(|problem| format!("its Python code was left as written: {problem}"));
+    if let Some(reason) = &unread {
+        resolver.warn(format!("{rel}: {reason}"));
+    }
     if flags.dry()
-        && let Some(reason) = resolver.unchecked()
+        && let Some(reason) = resolver.unchecked().or(unread)
     {
         if level >= LogLevel::Error {
             writeln!(

@@ -305,7 +305,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
+        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code. Text on stdin that is not UTF-8 or holds a NUL byte is printed as it came, and makes `--check`, `--diff` and `-l` exit with `2`.",
         "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx was left unformatted: formatting it would change what MDX reads`. That does not change the exit code.",
         "A YAML file that is no YAML before its `<% %>` tags run, such as a Rails `database.yml`, is left untouched with one line that says so, and that does not change the exit code. A syntax error in a YAML file without such tags still fails.",
       ],

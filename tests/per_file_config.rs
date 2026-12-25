@@ -1567,3 +1567,29 @@ fn unchecked_site_links_follow_the_config_of_their_file() {
     let text = repo.rasp("", &["lint", "notes"]).both();
     assert!(!text.contains("root of a website"), "{text}");
 }
+
+#[test]
+fn python_in_markdown_on_stdin_follows_the_config_of_its_path() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("web/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("web/a.md", ""),
+        ("bad/rasp.toml", "nope = ["),
+        (".prettierignore", "bad/skipped/\n"),
+    ]);
+    let block = |code: &str| format!("```python\n{code}\n```\n");
+    let text = block("x  = \"a\"");
+    for (dir, path, expected) in [
+        ("", "web/a.md", "x = 'a'"),
+        ("", "web/new.md", "x = 'a'"),
+        ("", "web/../web/new.md", "x = 'a'"),
+        ("", "missing/../new.md", "x = \"a\""),
+        ("web", "../new.md", "x = \"a\""),
+        ("", "bad/skipped/a.md", "x  = \"a\""),
+    ] {
+        let run = repo.rasp_with(dir, &["fmt", "--stdin-filepath", path], &text, |_| {});
+        assert_eq!(run.stdout, block(expected), "{dir} {path} {}", run.stderr);
+    }
+    let run = repo.rasp_with("", &["fmt", "--stdin-filepath", "bad/a.md"], &text, |_| {});
+    assert_eq!(run.code, Some(2), "{}", run.both());
+}

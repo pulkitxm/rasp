@@ -24,6 +24,9 @@ for package in tomllib.loads((root / "Cargo.lock").read_text())["package"]:
 npm = json.loads((root / "npm/rasp/package.json").read_text())
 optional = npm.get("optionalDependencies", {})
 plugin = json.loads((root / "plugin/.claude-plugin/plugin.json").read_text())
+vscode = {
+    name: json.loads((root / "editors/vscode" / name).read_text()) for name in ("package.json", "package-lock.json")
+}
 
 
 def locked(name):
@@ -42,6 +45,8 @@ found = {
         for platform in platforms
     },
     "plugin/.claude-plugin/plugin.json version": plugin.get("version"),
+    **{f"editors/vscode/{name} version": data.get("version") for name, data in vscode.items()},
+    "editors/vscode/package-lock.json root package": vscode["package-lock.json"]["packages"][""].get("version"),
 }
 
 want = sys.argv[2].removeprefix("v") or collections.Counter(map(str, found.values())).most_common(1)[0][0]
@@ -82,5 +87,5 @@ for problem in problems:
 if problems:
     print("fix: scripts/bump-version.sh " + want)
     sys.exit(1)
-print(f"rasp-cli, its {len(crates)} workspace crates, npm/rasp/package.json and plugin.json are all at {want}")
+print(f"rasp-cli, its {len(crates)} workspace crates, npm/rasp/package.json, plugin.json and the VS Code extension are all at {want}")
 PY

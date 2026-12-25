@@ -158,6 +158,10 @@ const DEEPEST_YAML: usize = 64;
 const LARGEST_YAML: usize = 128 * 1024;
 
 pub(super) fn read(path: &Path, most: u64) -> Option<String> {
+    if let Some(held) = rasp_write::held(path) {
+        let is_small = u64::try_from(held.len()).is_ok_and(|length| length <= most);
+        return is_small.then(|| String::from_utf8_lossy(&held).into_owned());
+    }
     let known = std::fs::metadata(path).ok()?;
     if !known.is_file() || known.len() > most {
         return None;

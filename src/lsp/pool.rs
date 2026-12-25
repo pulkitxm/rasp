@@ -1,0 +1,348 @@
+use std::collections::{BTreeMap, VecDeque};
+use std::ffi::OsString;
+use std::fmt;
+use std::io::{Read, Write as _};
+use std::process::Stdio;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, Sender, TryRecvError, after, bounded, never, select, unbounded};
+
+use super::worker::{Job, Kind, Source};
+use crate::process_tree::ProcessTree;
+
+const LIMIT: Duration = Duration::from_secs(30);
+const EXTERNAL_LIMIT: Duration = Duration::from_mins(5);
+const CLOSING: Duration = Duration::from_secs(3);
+const GLANCE: Duration = Duration::from_millis(500);
+const LAST_WORDS: Duration = Duration::from_secs(1);
+const MOST_EXTERNAL: usize = 2;
+const REFILL_AFTER: Duration = Duration::from_millis(40);
+const LONGEST_PAUSE: Duration = Duration::from_mins(1);
+
+#[derive(Debug)]
+pub(super) struct Cancel(#[expect(dead_code, reason = "dropping it cancels the run")] Sender<()>);
+
+#[derive(Debug)]
+pub(super) struct Output {
+    pub(super) stdout: Vec<u8>,
+    pub(super) stderr: String,
+    pub(super) code: Option<i32>,
+}
+
+#[derive(Debug)]
+pub(super) enum Ended {
+    Finished(Output),
+    TimedOut,
+    Cancelled,
+    Failed(String),
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum Work {
+    Worker(Kind),
+    Format(Box<Job>, Option<OsString>),
+}
+
+type Digest<R> = Box<dyn FnOnce(Ended) -> R + Send>;
+
+struct Order<R> {
+    work: Work,
+    input: Result<Vec<u8>, String>,
+    external: bool,
+    limit: Duration,
+    urgent: bool,
+    digest: Digest<R>,
+    cancelled: Receiver<()>,
+}
+
+pub(super) struct Pool<R> {
+    orders: Sender<Order<R>>,
+    attendant: JoinHandle<()>,
+}
+
+impl<R> fmt::Debug for Pool<R> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("Pool").finish_non_exhaustive()
+    }
+}
+
+impl<R: Send + 'static> Pool<R> {
+    pub(super) fn new(done: Sender<R>) -> Self {
+        let (orders, waiting) = unbounded();
+        Self {
+            orders,
+            attendant: thread::spawn(move || attend(&waiting, done)),
+        }
+    }
+
+    pub(super) fn close(self) {
+        drop(self.orders);
+        drop(self.attendant.join());
+    }
+
+    pub(super) fn analyze(
+        &self,
+        kind: Kind,
+        job: &Job,
+        urgent: bool,
+        digest: impl FnOnce(Ended) -> R + Send + 'static,
+    ) -> Cancel {
+        let (cancel, cancelled) = bounded(0);
+        drop(self.orders.send(Order {
+            work: Work::Worker(kind),
+            input: serde_json::to_vec(job).map_err(|error| error.to_string()),
+            external: job.source == Source::Disk,
+            limit: limit(job.source == Source::Disk),
+            urgent,
+            digest: Box::new(digest),
+            cancelled,
+        }));
+        Cancel(cancel)
+    }
+
+    pub(super) fn format(
+        &self,
+        mut job: Job,
+        range: Option<OsString>,
+        is_slow: bool,
+        digest: impl FnOnce(Ended) -> R + Send + 'static,
+    ) -> Cancel {
+        let (cancel, cancelled) = bounded(0);
+        let text = std::mem::take(&mut job.text);
+        drop(self.orders.send(Order {
+            work: Work::Format(Box::new(job), range),
+            input: Ok(text.into_bytes()),
+            external: false,
+            limit: limit(is_slow),
+            urgent: true,
+            digest: Box::new(digest),
+            cancelled,
+        }));
+        Cancel(cancel)
+    }
+}
+
+struct Desk<R> {
+    done: Sender<R>,
+    freed: Sender<bool>,
+    queue: VecDeque<Order<R>>,
+    spares: BTreeMap<Kind, ProcessTree>,
+    running: usize,
+    running_external: usize,
+    most: usize,
+    pause: Duration,
+}
+
+const KINDS: [Kind; 3] = [Kind::Check, Kind::Lint, Kind::Spell];
+
+fn attend<R: Send + 'static>(orders: &Receiver<Order<R>>, done: Sender<R>) {
+    let (freed, returned) = unbounded();
+    let mut desk = Desk {
+        done,
+        freed,
+        queue: VecDeque::new(),
+        spares: BTreeMap::new(),
+        running: 0,
+        running_external: 0,
+        most: thread::available_parallelism()
+            .map_or(KINDS.len(), |cores| cores.get().max(KINDS.len())),
+        pause: REFILL_AFTER,
+    };
+    loop {
+        let refill = if desk.running == desk.running_external && desk.missing().is_some() {
+            after(desk.pause)
+        } else {
+            never()
+        };
+        select! {
+            recv(orders) -> order => match order {
+                Ok(order) if order.urgent => desk.queue.push_front(order),
+                Ok(order) => desk.queue.push_back(order),
+                Err(_) => break,
+            },
+            recv(returned) -> external => {
+                desk.running -= 1;
+                desk.running_external -= usize::from(external.unwrap_or_default());
+            }
+            recv(refill) -> _ => desk.refill(),
+        }
+        desk.serve();
+    }
+    for spare in desk.spares.values_mut() {
+        spare.kill();
+    }
+    let patience = after(CLOSING);
+    while desk.running > 0 {
+        select! {
+            recv(returned) -> _ => desk.running -= 1,
+            recv(patience) -> _ => return,
+        }
+    }
+}
+
+impl<R: Send + 'static> Desk<R> {
+    fn missing(&self) -> Option<Kind> {
+        KINDS
+            .into_iter()
+            .find(|kind| !self.spares.contains_key(kind))
+    }
+
+    fn refill(&mut self) {
+        let Some(kind) = self.missing() else {
+            return;
+        };
+        if let Ok(spare) = start(&Work::Worker(kind)) {
+            drop(self.spares.insert(kind, spare));
+            self.pause = REFILL_AFTER;
+        } else {
+            self.pause = (self.pause * 2).min(LONGEST_PAUSE);
+        }
+    }
+
+    fn serve(&mut self) {
+        while self.running < self.most {
+            let Some(order) = self
+                .queue
+                .iter()
+                .position(|order| !order.external || self.running_external < MOST_EXTERNAL)
+                .and_then(|at| self.queue.remove(at))
+            else {
+                return;
+            };
+            self.take(order);
+        }
+    }
+
+    fn take(&mut self, order: Order<R>) {
+        let gone = order.cancelled.try_recv();
+        if gone.is_err_and(|error| error == TryRecvError::Disconnected) {
+            drop(self.done.send((order.digest)(Ended::Cancelled)));
+            return;
+        }
+        let input = match order.input {
+            Ok(input) => input,
+            Err(reason) => {
+                drop(self.done.send((order.digest)(Ended::Failed(reason))));
+                return;
+            }
+        };
+        let spare = match &order.work {
+            Work::Worker(kind) => self.spares.remove(kind).and_then(alive),
+            Work::Format(..) => None,
+        };
+        let child = spare.map_or_else(|| start(&order.work), Ok);
+        let done = self.done.clone();
+        let freed = self.freed.clone();
+        if child.is_ok() {
+            self.pause = REFILL_AFTER;
+        }
+        self.running += 1;
+        self.running_external += usize::from(order.external);
+        drop(thread::spawn(move || {
+            let ended = child.map_or_else(
+                |error| Ended::Failed(format!("cannot start rasp: {error}")),
+                |child| follow(child, input, order.limit, &order.cancelled),
+            );
+            drop(done.send((order.digest)(ended)));
+            _ = freed.send(order.external);
+        }));
+    }
+}
+
+fn alive(mut child: ProcessTree) -> Option<ProcessTree> {
+    matches!(child.try_wait(), Ok(None)).then_some(child)
+}
+
+fn start(work: &Work) -> std::io::Result<ProcessTree> {
+    let mut command = crate::child::rasp()?;
+    match work {
+        Work::Worker(kind) => {
+            _ = command
+                .args(["lsp", "--worker", kind.name()])
+                .env(crate::slash::RELAYED, "1");
+        }
+        Work::Format(job, rest) => {
+            _ = command
+                .args(["lsp", "--format"])
+                .arg(&job.file)
+                .arg("--folder")
+                .arg(&job.folder)
+                .args(job.inside.then_some("--inside"))
+                .arg("--")
+                .args(rest)
+                .current_dir(&job.folder);
+        }
+    }
+    ProcessTree::spawn(
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+}
+
+const fn limit(is_external: bool) -> Duration {
+    if is_external { EXTERNAL_LIMIT } else { LIMIT }
+}
+
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
+    let (send, receive) = bounded(1);
+    drop(thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            drop(pipe.read_to_end(&mut bytes));
+        }
+        drop(send.send(bytes));
+    }));
+    receive
+}
+
+fn follow(
+    mut child: ProcessTree,
+    input: Vec<u8>,
+    limit: Duration,
+    cancelled: &Receiver<()>,
+) -> Ended {
+    let stdin = child.take_stdin();
+    let stdout = drain(child.take_stdout());
+    let stderr = drain(child.take_stderr());
+    drop(thread::spawn(move || {
+        if let Some(mut stdin) = stdin {
+            drop(stdin.write_all(&input));
+        }
+    }));
+    let limit = after(limit);
+    let stopped = |mut child: ProcessTree| {
+        drop(crate::child::end(&mut child));
+        child.kill();
+    };
+    let mut leaving: Option<Instant> = None;
+    let stdout = loop {
+        select! {
+            recv(stdout) -> bytes => break bytes.unwrap_or_default(),
+            recv(cancelled) -> _ => {
+                stopped(child);
+                return Ended::Cancelled;
+            }
+            recv(limit) -> _ => {
+                stopped(child);
+                return Ended::TimedOut;
+            }
+            recv(after(GLANCE)) -> _ => match leaving {
+                Some(since) if since.elapsed() > LAST_WORDS => child.kill(),
+                None if matches!(child.try_wait(), Ok(Some(_))) => leaving = Some(Instant::now()),
+                _ => {}
+            },
+        }
+    };
+    match child.wait() {
+        Ok(status) => Ended::Finished(Output {
+            stdout,
+            stderr: String::from_utf8_lossy(&stderr.recv_timeout(LAST_WORDS).unwrap_or_default())
+                .into_owned(),
+            code: status.code(),
+        }),
+        Err(error) => Ended::Failed(error.to_string()),
+    }
+}

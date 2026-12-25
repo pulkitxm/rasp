@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -15,6 +14,7 @@ use super::graph::Node;
 use crate::canonical::Canonical;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Problem, ToolFailure};
+use crate::lsp::details;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Finished {
@@ -400,13 +400,14 @@ struct Document<'a> {
 }
 
 #[derive(Deserialize)]
-struct RuffItem {
+struct RuffItem<'a> {
     code: Option<String>,
     filename: Option<String>,
     location: Option<Position>,
     end_location: Option<Position>,
     message: Option<String>,
-    fix: Option<IgnoredAny>,
+    #[serde(borrow)]
+    fix: Option<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -432,6 +433,7 @@ struct Label {
 
 #[derive(Deserialize)]
 struct Span {
+    offset: Option<u64>,
     line: Option<u64>,
     column: Option<u64>,
     length: Option<u64>,
@@ -469,7 +471,7 @@ pub(crate) fn parse_lint(
     for document in documents {
         let text = document.get();
         if text.starts_with('[') {
-            let items: Vec<RuffItem> = serde_json::from_str(text).ok()?;
+            let items: Vec<RuffItem<'_>> = serde_json::from_str(text).ok()?;
             found.extend(items.into_iter().map(|item| ruff(item, root, &mut rebase)));
             continue;
         }
@@ -496,10 +498,10 @@ pub(crate) fn parse_lint(
     Some((found, failed))
 }
 
-fn ruff(item: RuffItem, root: &Path, rebase: &mut Rebase) -> Diagnostic {
+fn ruff(item: RuffItem<'_>, root: &Path, rebase: &mut Rebase) -> Diagnostic {
     let location = item.location.as_ref();
     let end = item.end_location.as_ref();
-    Diagnostic {
+    let diagnostic = Diagnostic {
         rule: format!("ruff/{}", item.code.as_deref().unwrap_or("syntax")),
         severity: Severity::Error,
         path: rebase.path(item.filename.as_deref().unwrap_or_default(), root),
@@ -510,7 +512,16 @@ fn ruff(item: RuffItem, root: &Path, rebase: &mut Rebase) -> Diagnostic {
         message: item.message.unwrap_or_default(),
         source: None,
         fixable: item.fix.is_some(),
-    }
+    };
+    details::record(&diagnostic, || {
+        details::ruff(
+            &root.join(item.filename.as_deref().unwrap_or_default()),
+            (diagnostic.line, diagnostic.column),
+            (diagnostic.end_line, diagnostic.end_column),
+            item.fix,
+        )
+    });
+    diagnostic
 }
 
 fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
@@ -525,6 +536,9 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         .and_then(|s| s.length)
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or(0);
+    let offset = span
+        .and_then(|s| s.offset)
+        .and_then(|n| usize::try_from(n).ok());
     let severity = match item.severity.as_deref() {
         Some("error") => Severity::Error,
         _ => Severity::Warn,
@@ -538,7 +552,7 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         message.push_str(": ");
         message.push_str(help);
     }
-    Diagnostic {
+    let diagnostic = Diagnostic {
         rule: format!(
             "oxlint/{}",
             oxlint_rule(item.code.as_deref().unwrap_or("oxlint"))
@@ -552,7 +566,11 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         message,
         source: None,
         fixable: false,
-    }
+    };
+    details::record(&diagnostic, || {
+        details::script(offset, length, &diagnostic.message)
+    });
+    diagnostic
 }
 
 fn unopened(message: &str) -> Option<String> {

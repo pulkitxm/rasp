@@ -17,7 +17,9 @@ use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
 use ruff_workspace::pyproject::find_user_settings_toml;
-use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
+use ruff_workspace::resolver::{
+    ResolvedFile, Resolver, match_any_exclusion, match_exclusion, project_files_in_path,
+};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::cache::{Computed, ResultCache};
@@ -552,22 +554,25 @@ impl HiddenFences {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Blocks(HashMap<PathBuf, FormatterSettings>);
+pub(crate) struct Blocks {
+    settings: HashMap<PathBuf, FormatterSettings>,
+    problem: Option<String>,
+}
 
 impl Blocks {
     fn settings(&self, path: &Path) -> Option<&FormatterSettings> {
-        if self.0.is_empty() {
+        if self.settings.is_empty() {
             return None;
         }
-        self.0.get(&path.canonicalize().ok()?)
+        self.settings.get(&place(path))
     }
 
     pub(crate) fn files(&self) -> Vec<PathBuf> {
-        self.0.keys().cloned().collect()
+        self.settings.keys().cloned().collect()
     }
 
     pub(crate) fn extend(&mut self, other: Self) {
-        self.0.extend(other.0);
+        self.settings.extend(other.settings);
     }
 
     pub(crate) fn format(
@@ -590,10 +595,109 @@ impl Blocks {
         format(&hidden.hide(text, &verbatim)).map(|formatted| hidden.restore(&formatted))
     }
 
+    pub(crate) fn problem(&self, text: &str) -> Option<&str> {
+        let has_python = text.lines().any(|line| {
+            let line = line.trim_start_matches([' ', '\t', '>', '-', '*', '+']);
+            let info = line
+                .strip_prefix("```")
+                .or_else(|| line.strip_prefix("~~~"));
+            info.is_some_and(is_python_info)
+        });
+        self.problem.as_deref().filter(|_| has_python)
+    }
+
     pub(crate) fn key(&self, path: &Path) -> String {
         self.settings(path)
             .map_or_else(String::new, |settings| format!("{settings:?}"))
     }
+}
+
+fn is_python_info(info: &str) -> bool {
+    let info = info.trim_start_matches(['`', '~', ' ', '\t', '{']);
+    let language = info
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        language.as_str(),
+        "python" | "py" | "python3" | "py3" | "pyi" | "pycon"
+    )
+}
+
+fn place(path: &Path) -> PathBuf {
+    path.canonicalize()
+        .or_else(|_| std::path::absolute(path))
+        .unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub(crate) fn blocks_of(path: &Path, user_args: &[OsString], overrides: &[String]) -> Blocks {
+    settings_of(path, user_args, overrides).map_or_else(
+        |error| Blocks {
+            settings: HashMap::new(),
+            problem: Some(format!("{error:#}")),
+        },
+        |settings| Blocks {
+            settings: settings
+                .into_iter()
+                .map(|settings| (place(path), settings))
+                .collect(),
+            problem: None,
+        },
+    )
+}
+
+fn settings_of(
+    path: &Path,
+    user_args: &[OsString],
+    overrides: &[String],
+) -> Result<Option<FormatterSettings>> {
+    let path = std::path::absolute(path)?;
+    let mut args = user_args.to_vec();
+    args.push(path.as_os_str().to_owned());
+    if path.exists() {
+        let mut found = candidates(&args, overrides, |_, settings| {
+            Some(settings.formatter.clone())
+        })?;
+        Ok(found.pop())
+    } else {
+        discover(&args, overrides, |_, resolver| {
+            let settings = resolver.resolve(&path);
+            let name = path.file_name().unwrap_or_default();
+            let is_excluded = settings.file_resolver.force_exclude
+                && (match_any_exclusion(&path, &settings.file_resolver, None, None).is_some()
+                    || match_exclusion(&path, name, &settings.formatter.exclude));
+            (!is_excluded).then(|| settings.formatter.clone())
+        })
+    }
+}
+
+pub(crate) fn is_left_out(
+    mode: Mode,
+    base: &Path,
+    file: &Path,
+    config: &Config,
+    is_ignored: impl FnOnce() -> bool,
+) -> bool {
+    discover(&[file.into()], &settings(config), |_, resolver| {
+        let is_excluded = |path: &Path| {
+            let settings = resolver.resolve(path);
+            let own = match mode {
+                Mode::Check => &settings.linter.exclude,
+                Mode::Format => &settings.formatter.exclude,
+            };
+            let name = path.file_name().unwrap_or_default();
+            match_exclusion(path, name, &settings.file_resolver.exclude)
+                || match_exclusion(path, name, &settings.file_resolver.extend_exclude)
+                || path == file && match_exclusion(path, name, own)
+        };
+        resolver.root_settings().file_resolver.respect_gitignore && is_ignored()
+            || file
+                .ancestors()
+                .take_while(|path| *path != base)
+                .any(is_excluded)
+    })
+    .unwrap_or_default()
 }
 
 #[derive(Debug, Default)]
@@ -624,12 +728,13 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
             .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
     });
     Ok(Discovered {
-        blocks: Blocks(
-            markdown
+        blocks: Blocks {
+            settings: markdown
                 .into_iter()
                 .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings?)))
                 .collect(),
-        ),
+            problem: None,
+        },
         others: (!below_markdown_dir).then(|| Others {
             user_args: user_args.to_vec(),
             paths: others.into_iter().map(|(path, _)| path).collect(),
@@ -957,7 +1062,11 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
         drop(stdin.write_all(&input));
     }
     let output = child.wait_with_output()?;
-    let stdout = ruff::notebook::in_order(&input, output.stdout);
+    let stdout = if output.stdout == input {
+        output.stdout
+    } else {
+        ruff::notebook::in_order(&input, output.stdout)
+    };
     std::io::stdout().lock().write_all(&stdout)?;
     Ok(output
         .status

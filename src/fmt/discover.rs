@@ -377,9 +377,14 @@ pub(crate) struct Resolver {
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     left: Mutex<Option<String>>,
+    pub(crate) blocks: crate::python::Blocks,
 }
 
 impl Resolver {
+    pub(crate) fn with_blocks(self, blocks: crate::python::Blocks) -> Self {
+        Self { blocks, ..self }
+    }
+
     pub(crate) fn new(
         root: &Path,
         tree: Arc<Tree>,
@@ -423,6 +428,7 @@ impl Resolver {
             ignores,
             notes: Mutex::new(BTreeSet::new()),
             left: Mutex::new(None),
+            blocks: crate::python::Blocks::default(),
         })
     }
 
@@ -745,7 +751,8 @@ impl Resolver {
 }
 
 fn ignores(ignore: &Gitignore, path: &Path) -> bool {
-    let Ok(rel) = path.strip_prefix(ignore.path()) else {
+    let base = dunce::simplified(ignore.path());
+    let Ok(rel) = dunce::simplified(path).strip_prefix(base) else {
         return false;
     };
     let mut current = ignore.path().to_path_buf();
