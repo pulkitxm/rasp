@@ -400,7 +400,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                     f.context().comments().comments_before_character(e.span().end, b'}');
                 FormatTrailingComments::Comments(trailing_comments).fmt(f);
             }
-            TemplateExpression::TSType(t) => write!(f, t),
+            TemplateExpression::TSType(t) => {
+                FormatNodeWithoutTrailingComments(t).fmt(f);
+                let trailing_comments =
+                    f.context().comments().comments_before_character(t.span().end, b'}');
+                FormatTrailingComments::Comments(trailing_comments).fmt(f);
+            }
         });
 
         // Intern the expression to check if it will break

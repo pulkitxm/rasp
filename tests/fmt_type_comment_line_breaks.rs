@@ -187,3 +187,39 @@ fn line_comments_behind_a_check_type_of_several_lines_print_as_in_prettier() {
 ",
     );
 }
+
+#[test]
+fn a_comment_in_the_braces_of_a_template_type_stays_in_them() {
+    assert_formats(&[
+        (
+            "type A = `x${| (B | C)\n// c\n}y${D}`;\n",
+            "type A = `x${\n  | B\n  | C\n// c\n}y${D}`;\n",
+        ),
+        (
+            "type A = `x${| B // prettier-ignore\n}y`;\n",
+            "type A =\n  `x${B // prettier-ignore\n  }y`;\n",
+        ),
+        (
+            "type A = `x${B /* c */ }y${/* d */ D}`;\n",
+            "type A = `x${B /* c */}y${/* d */ D}`;\n",
+        ),
+    ]);
+}
+
+#[test]
+fn every_comment_around_an_ignored_member_prints_once() {
+    assert_formats(&[
+        (
+            "type A = // a\n| ( /* prettier-ignore */\nB  |  C ) /* c */ ;\n",
+            "type A =\n  // a\n  /* prettier-ignore */\n  B  |  C /* c */;\n",
+        ),
+        (
+            "type A = ( | // prettier-ignore\n( B  |  C ) /* c */\n) [ ] ;\n",
+            "type A = // prettier-ignore\n  (B  |  C) /* c */[];\n",
+        ),
+        (
+            "type A = // prettier-ignore\n| ( B  |  C /* b */ ) /* c */ ;\n",
+            "type A = // prettier-ignore\n  B  |  C /* b */ /* c */;\n",
+        ),
+    ]);
+}
