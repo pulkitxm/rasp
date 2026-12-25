@@ -106,13 +106,13 @@ impl Captured {
             out.write_all(line.as_bytes())?;
         }
         out.flush()?;
-        std::io::stderr().lock().write_all(&self.summary)?;
+        rasp_write::stderr().lock().write_all(&self.summary)?;
         Ok(())
     }
 
     pub(crate) fn print_terse(&self, paths: bool, errors: bool) -> Result<()> {
         let mut out = std::io::BufWriter::with_capacity(1 << 16, rasp_write::stdout().lock());
-        let mut err = std::io::stderr().lock();
+        let mut err = rasp_write::stderr().lock();
         for line in self.stdout.lines() {
             if line.trim().is_empty() || summary(line).is_some() {
                 continue;

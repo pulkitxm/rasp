@@ -26,7 +26,7 @@ use std::time::Duration;
 use tempfile::{NamedTempFile, TempPath};
 
 pub use crate::leftover::left_texts;
-pub use crate::output::{Output, stdout};
+pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;

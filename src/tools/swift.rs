@@ -13,106 +13,11 @@ use rasp_swift::lint::project::{Folder, Project};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Fixed, Found, note};
+use super::{Corrected, FileFailure, Fixed, Found, note};
 use crate::diagnostic::Severity;
-use crate::engine::Unsaved;
+use crate::skipped::Skipped;
 
 pub(crate) use rasp_swift::lint::config::SWIFTLINT_VERSION;
-
-const FIXABLE: &[&str] = &[
-    "async_without_await",
-    "attribute_name_spacing",
-    "closing_brace",
-    "closure_end_indentation",
-    "closure_spacing",
-    "colon",
-    "comma",
-    "comma_inheritance",
-    "comment_spacing",
-    "contrasted_opening_brace",
-    "control_statement",
-    "direct_return",
-    "duplicate_imports",
-    "empty_count",
-    "empty_enum_arguments",
-    "empty_parameters",
-    "empty_parentheses_with_trailing_closure",
-    "explicit_init",
-    "final_test_case",
-    "function_name_whitespace",
-    "implicit_optional_initialization",
-    "implicit_return",
-    "incompatible_concurrency_annotation",
-    "invisible_character",
-    "joined_default_parameter",
-    "leading_whitespace",
-    "legacy_cggeometry_functions",
-    "legacy_constant",
-    "legacy_constructor",
-    "legacy_nsgeometry_functions",
-    "legacy_swiftui_aspect_ratio",
-    "literal_expression_end_indentation",
-    "lower_acl_than_parent",
-    "mark",
-    "modifier_order",
-    "nimble_operator",
-    "no_space_in_method_call",
-    "non_overridable_class_declaration",
-    "number_separator",
-    "opening_brace",
-    "operator_usage_whitespace",
-    "optional_enum_case_matching",
-    "period_spacing",
-    "prefer_condition_list",
-    "prefer_key_path",
-    "prefer_self_in_static_references",
-    "prefer_self_type_over_type_of_self",
-    "prefer_type_checking",
-    "prefer_zero_over_explicit_init",
-    "private_over_fileprivate",
-    "private_swiftui_state",
-    "private_unit_test",
-    "protocol_property_accessors_order",
-    "redundant_discardable_let",
-    "redundant_final",
-    "redundant_nil_coalescing",
-    "redundant_objc_attribute",
-    "redundant_self",
-    "redundant_sendable",
-    "redundant_type_annotation",
-    "redundant_void_return",
-    "return_arrow_whitespace",
-    "return_value_from_void_function",
-    "self_binding",
-    "shorthand_optional_binding",
-    "sorted_imports",
-    "statement_position",
-    "strong_iboutlet",
-    "superfluous_else",
-    "syntactic_sugar",
-    "test_case_accessibility",
-    "toggle_bool",
-    "trailing_closure",
-    "trailing_comma",
-    "trailing_newline",
-    "trailing_semicolon",
-    "trailing_whitespace",
-    "unneeded_break_in_switch",
-    "unneeded_escaping",
-    "unneeded_override",
-    "unneeded_parentheses_in_closure_argument",
-    "unneeded_synthesized_initializer",
-    "unneeded_throws_rethrows",
-    "untyped_error_in_catch",
-    "unused_closure_parameter",
-    "unused_control_flow_label",
-    "unused_parameter",
-    "vertical_whitespace",
-    "vertical_whitespace_between_cases",
-    "vertical_whitespace_closing_braces",
-    "vertical_whitespace_opening_braces",
-    "void_return",
-];
 
 pub(crate) fn is_swift(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "swift")
@@ -174,7 +79,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 fn format_code(path: &Path, text: &str) -> Result<String> {
     if is_ignored(path) {
-        return Ok(text.to_owned());
+        return Err(crate::fmt::LeftAlone::new(crate::skipped::IGNORED).into());
     }
     rasp_swift::format::format(text, &format_configuration(path)?)
         .map_err(|error| anyhow!("{error}"))
@@ -197,8 +102,14 @@ fn open(root: &Path) -> Result<Project> {
 enum Read<T> {
     Done(T),
     Skipped,
-    LeftOut,
+    LeftOut(String),
     Failed(FileFailure),
+}
+
+struct Outcome<T> {
+    done: Vec<T>,
+    failures: Vec<FileFailure>,
+    left_out: Vec<String>,
 }
 
 fn for_each<T: Send>(
@@ -206,13 +117,13 @@ fn for_each<T: Send>(
     project: &Project,
     files: &[PathBuf],
     work: impl Fn(&Path, &str, &str, &Folder) -> Result<Read<T>> + Sync,
-) -> Result<(Vec<T>, Vec<FileFailure>)> {
+) -> Result<Outcome<T>> {
     note_problems(project.root_configuration());
     let read = |file: &PathBuf| -> Result<Read<T>> {
         let relative = crate::engine::relative(root, file);
         let folder = match project.folder(Path::new(&relative)) {
             Ok(Some(folder)) => folder,
-            Ok(None) => return Ok(Read::LeftOut),
+            Ok(None) => return Ok(Read::LeftOut(relative)),
             Err(broken) => {
                 let path = crate::engine::relative(root, &root.join(&broken.path));
                 let reason = format!(
@@ -235,7 +146,7 @@ fn for_each<T: Send>(
     let mut done = Vec::with_capacity(files.len());
     let mut failures = Vec::new();
     let mut known = BTreeSet::new();
-    let mut left_out = 0;
+    let mut left_out = Vec::new();
     for result in results {
         match result? {
             Read::Done(value) => done.push(value),
@@ -244,16 +155,20 @@ fn for_each<T: Send>(
                     failures.push(failure);
                 }
             }
-            Read::LeftOut => left_out += 1,
+            Read::LeftOut(path) => left_out.push(path),
             Read::Skipped => {}
         }
     }
-    if left_out > 0 && left_out == files.len() {
+    if !left_out.is_empty() && left_out.len() == files.len() {
         note(format!(
             "`{CONFIG_FILE_NAME}` leaves out every Swift file here, so none was linted"
         ));
     }
-    Ok((done, failures))
+    Ok(Outcome {
+        done,
+        failures,
+        left_out,
+    })
 }
 
 const fn failed_file<T>(path: String, reason: String) -> Read<T> {
@@ -295,60 +210,75 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
             }));
         }
         for_each(root, &project, files, |file, relative, text, folder| {
-            if folder.configuration.replaces_contradiction() {
-                return Ok(Read::Skipped);
+            let config = &folder.configuration;
+            if !config.replaces_contradiction() {
+                let corrected = corrected(file, relative, text, config).transpose();
+                return Ok(corrected.map_or(Read::Skipped, Read::Done));
             }
-            Ok(
-                match fix_file(file, relative, text, &folder.configuration) {
-                    Ok(true) => Read::Done(Ok(())),
-                    Ok(false) => Read::Skipped,
-                    Err(error) => Read::Done(Err(error)),
-                },
-            )
+            Ok(if project.root_configuration().replaces_contradiction() {
+                Read::Skipped
+            } else {
+                let reason = format!("its {CONFIG_FILE_NAME} contradicts itself");
+                Read::Done(Err(not_fixed(relative, &reason)))
+            })
         })
     });
     match results {
-        Ok((results, _)) => {
-            for result in results {
-                match result {
-                    Ok(()) => fixed.files += 1,
-                    Err(error) => fixed.fail(error),
-                }
-            }
+        Ok(results) => {
+            let (done, failed): (Vec<_>, Vec<_>) =
+                results.done.into_iter().partition(Result::is_ok);
+            failed
+                .into_iter()
+                .filter_map(Result::err)
+                .for_each(|error| fixed.fail(error));
+            fixed.save(done.into_iter().flatten());
         }
         Err(error) => fixed.fail(error),
     }
     fixed
 }
 
-fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> Result<bool> {
-    let fixed = match lint::fix(file, text, config) {
-        Ok(fixed) => fixed,
+fn not_fixed(relative: &str, reason: &dyn std::fmt::Display) -> anyhow::Error {
+    anyhow::Error::new(FileFailure {
+        tool: "swiftlint",
+        path: relative.to_owned(),
+        reason: format!("lint --fix left it as it is: {reason}"),
+    })
+}
+
+fn corrected(
+    file: &Path,
+    relative: &str,
+    text: &str,
+    config: &Configuration,
+) -> Result<Option<Corrected>> {
+    match lint::fix(file, text, config) {
+        Ok(fixed) => Ok((fixed != text).then(|| Corrected {
+            path: file.to_owned(),
+            before: text.as_bytes().to_vec(),
+            after: fixed.into_bytes(),
+        })),
         Err(_)
             if matches!(
                 lint::check(file, text, config),
                 Err(LintError::InvalidSyntax(_))
             ) =>
         {
-            return Ok(false);
+            Ok(None)
         }
-        Err(error) => {
-            return Err(anyhow::Error::new(FileFailure {
-                tool: "swiftlint",
-                path: relative.to_owned(),
-                reason: format!("lint --fix left it as it is: {error}"),
-            }));
-        }
-    };
-    if fixed == text {
-        return Ok(false);
+        Err(error) => Err(not_fixed(relative, &error)),
     }
-    if let Some(keep) = crate::keep::damaged(text, &fixed) {
-        crate::keep::note_left(file, keep);
-        return Ok(false);
-    }
-    crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
-    Ok(true)
+}
+
+pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(String, String)>> {
+    let corrected = for_each(root, &open(root)?, files, |file, relative, text, folder| {
+        let rules = lint::correct(file, text, &folder.configuration)
+            .map(|corrected| corrected.rules)
+            .unwrap_or_default();
+        let named = |rule: &str| (relative.to_owned(), format!("swiftlint/{rule}"));
+        Ok(Read::Done(rules.into_iter().map(named).collect::<Vec<_>>()))
+    })?;
+    Ok(corrected.done.into_iter().flatten().collect())
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -378,7 +308,7 @@ fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
 }
 
 fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Linted> {
-    let (found, mut failed) = for_each(root, project, files, |file, relative, text, folder| {
+    let results = for_each(root, project, files, |file, relative, text, folder| {
         let violations = match lint::check(file, text, &folder.configuration) {
             Ok(checked) => {
                 if !checked.rules_left_out.is_empty() {
@@ -428,11 +358,15 @@ fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Lin
                 .collect(),
         ))
     })?;
-    let mut found: Vec<Found> = found.into_iter().flatten().collect();
+    let mut found: Vec<Found> = results.done.into_iter().flatten().collect();
     found.extend(exceeded_thresholds(root, project, &found));
     let mut linted = Linted::from(found);
-    failed.extend(broken_rules(root, project));
-    linted.failed = failed;
+    linted.failed = results.failures;
+    linted.failed.extend(broken_rules(root, project));
+    let left_out = results.left_out.iter();
+    linted.skipped = left_out
+        .map(|path| Skipped::new(path, crate::skipped::LEFT_OUT_BY_SWIFTLINT))
+        .collect();
     Ok(linted)
 }
 
@@ -476,7 +410,26 @@ fn finding(
         end_line: line,
         end_column: column,
         message,
-        has_fix: FIXABLE.contains(&rule),
+        has_fix: true,
         fixes: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fix_does_not_write_over_an_edit_made_while_rasp_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.swift");
+        let edited = "let a = 1  \n// my edit\n";
+        std::fs::write(&file, edited).unwrap();
+        let config = Configuration::default();
+        let made = corrected(&file, "a.swift", "let a = 1  \n", &config).unwrap();
+        let mut fixed = Fixed::default();
+        fixed.save(made);
+        assert_eq!((fixed.files, fixed.failures.len()), (0, 1));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
     }
 }

@@ -309,7 +309,7 @@ pub(crate) fn verify(args: &VerifyArgs) -> Result<ExitCode> {
     let project = super::update::project(args.config.as_deref())?;
     let Some(lock) = lock::read(&project.root)? else {
         writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "rasp: there is no {}, so there is nothing to verify; run rasp doctor update and commit it",
             lock::PATH
         )?;

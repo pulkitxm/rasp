@@ -692,8 +692,8 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
 
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
 
-pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<HashSet<(String, String)>> {
-    let mut found = HashSet::new();
+pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(String, String)>> {
+    let mut found = BTreeSet::new();
     for (folder, files) in by_project(root, files) {
         for chunk in files.chunks(256) {
             let dir = crate::child::private_temp_folder()?;

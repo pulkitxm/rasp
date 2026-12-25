@@ -1,20 +1,48 @@
-use std::io::{ErrorKind, Result, Stdout, StdoutLock, Write};
+use std::io::{ErrorKind, Result, Stderr, StderrLock, Stdout, StdoutLock, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-static HAS_READER: AtomicBool = AtomicBool::new(true);
+static STDOUT_HAS_READER: AtomicBool = AtomicBool::new(true);
+static STDERR_HAS_READER: AtomicBool = AtomicBool::new(true);
 
 #[derive(Debug)]
-pub struct Output<W>(W);
+pub struct Output<W> {
+    stream: W,
+    has_reader: &'static AtomicBool,
+}
 
 #[must_use]
 pub fn stdout() -> Output<Stdout> {
-    Output(std::io::stdout())
+    Output {
+        stream: std::io::stdout(),
+        has_reader: &STDOUT_HAS_READER,
+    }
+}
+
+#[must_use]
+pub fn stderr() -> Output<Stderr> {
+    Output {
+        stream: std::io::stderr(),
+        has_reader: &STDERR_HAS_READER,
+    }
 }
 
 impl Output<Stdout> {
     #[must_use]
     pub fn lock(self) -> Output<StdoutLock<'static>> {
-        Output(self.0.lock())
+        Output {
+            stream: self.stream.lock(),
+            has_reader: self.has_reader,
+        }
+    }
+}
+
+impl Output<Stderr> {
+    #[must_use]
+    pub fn lock(self) -> Output<StderrLock<'static>> {
+        Output {
+            stream: self.stream.lock(),
+            has_reader: self.has_reader,
+        }
     }
 }
 
@@ -24,12 +52,12 @@ impl<W: Write> Output<W> {
         closed: T,
         write: impl FnOnce(&mut W) -> Result<T>,
     ) -> Result<T> {
-        if !HAS_READER.load(Ordering::Relaxed) {
+        if !self.has_reader.load(Ordering::Relaxed) {
             return Ok(closed);
         }
-        match write(&mut self.0) {
+        match write(&mut self.stream) {
             Err(error) if error.kind() == ErrorKind::BrokenPipe => {
-                HAS_READER.store(false, Ordering::Relaxed);
+                self.has_reader.store(false, Ordering::Relaxed);
                 Ok(closed)
             }
             written => written,

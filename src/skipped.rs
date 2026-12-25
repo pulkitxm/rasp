@@ -92,7 +92,11 @@ pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
 pub(crate) const TURNED_OFF: &str = "turned off in the config";
 pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
 
-const BY_DESIGN: [&str; 8] = [
+pub(crate) const IGNORED: &str = "is listed in an ignore file";
+pub(crate) const IGNORED_BY_RUSTFMT: &str = "is left out by `ignore` in the rustfmt config";
+pub(crate) const LEFT_OUT_BY_SWIFTLINT: &str = "left out by .swiftlint.yml";
+
+const BY_DESIGN: [&str; 11] = [
     "lock file",
     "minified",
     "generated",
@@ -101,6 +105,9 @@ const BY_DESIGN: [&str; 8] = [
     REMOVED,
     LEFT_OUT_BY_TYPOS,
     TURNED_OFF,
+    IGNORED,
+    IGNORED_BY_RUSTFMT,
+    LEFT_OUT_BY_SWIFTLINT,
 ];
 
 impl Skipped {
@@ -397,7 +404,7 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     if enter(&REPORTED, path, reason) {
         drop(writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "warning: skipped {}: {reason}",
             shown(path)
         ));
@@ -420,14 +427,14 @@ pub(crate) fn walk_error(error: &ignore::Error) {
         }
         ignore::Error::Partial(errors) => errors.iter().for_each(walk_error),
         ignore::Error::Loop { child, .. } => walk_warning(child, &"it is a symlink loop"),
-        other => drop(writeln!(std::io::stderr().lock(), "warning: {other}")),
+        other => drop(writeln!(rasp_write::stderr().lock(), "warning: {other}")),
     }
 }
 
 fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
     if enter(&WALK, path, reason) {
         drop(writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "warning: {}: {reason}",
             shown(path)
         ));

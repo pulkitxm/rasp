@@ -283,7 +283,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     }
     report.outcome.failed = crate::skipped::failures("i18n");
     for failure in &report.outcome.failed {
-        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
     }
     if args.quiet {
         output::render_quiet(

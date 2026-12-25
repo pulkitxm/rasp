@@ -118,7 +118,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     }
     command.handle_threads();
     let mut stdout = BufWriter::new(rasp_write::stdout());
-    let mut stderr = BufWriter::new(std::io::stderr());
+    let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stdout.flush()?;
@@ -190,7 +190,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     crate::child::watch_signals();
     command.handle_threads();
     let mut stdout = Vec::new();
-    let mut stderr = BufWriter::new(std::io::stderr());
+    let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stderr.flush()?;

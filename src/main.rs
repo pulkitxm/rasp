@@ -112,7 +112,7 @@ fn main() -> ExitCode {
             with_unread(code, true)
         }
         Err(error) => {
-            let mut err = std::io::stderr().lock();
+            let mut err = rasp_write::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));
             drop(err);
             with_unread(ExitCode::from(2), true)
@@ -121,12 +121,12 @@ fn main() -> ExitCode {
 }
 
 fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
-    let code = keep::settle(&mut std::io::stderr().lock(), code);
+    let code = keep::settle(&mut rasp_write::stderr().lock(), code);
     let unread = skipped::failures("rasp");
     if unread.is_empty() && !(gate && python::has_unread()) {
         return code;
     }
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     for failure in &unread {
         drop(writeln!(
             err,

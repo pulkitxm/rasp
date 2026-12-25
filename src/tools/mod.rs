@@ -1464,10 +1464,15 @@ fn fixes_on_its_own(path: &Path) -> bool {
     )
 }
 
-fn ask_rubocop(root: &Path, found: &mut [Found]) {
+fn ask_fixer(
+    root: &Path,
+    found: &mut [Found],
+    prefix: &str,
+    ask: impl Fn(&Path, &[PathBuf]) -> Result<BTreeSet<(String, String)>>,
+) {
     let paths: HashSet<&str> = found
         .iter()
-        .filter(|item| item.has_fix && item.rule.starts_with("rubocop/"))
+        .filter(|item| item.has_fix && item.rule.starts_with(prefix))
         .map(|item| item.path.as_str())
         .collect();
     let refused: Vec<PathBuf> = paths
@@ -1483,7 +1488,7 @@ fn ask_rubocop(root: &Path, found: &mut [Found]) {
     if refused.is_empty() {
         return;
     }
-    let Ok(made) = ruby::would_correct(root, &refused) else {
+    let Ok(made) = ask(root, &refused) else {
         return;
     };
     let refused: HashSet<String> = refused
@@ -1491,7 +1496,7 @@ fn ask_rubocop(root: &Path, found: &mut [Found]) {
         .map(|path| engine::relative(root, path))
         .collect();
     for item in found {
-        if refused.contains(&item.path) && item.rule.starts_with("rubocop/") {
+        if refused.contains(&item.path) && item.rule.starts_with(prefix) {
             item.has_fix &= made.contains(&(item.path.clone(), item.rule.clone()));
         }
     }
@@ -1501,7 +1506,8 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
     use crate::keep::{Change, of};
 
     if fix {
-        ask_rubocop(root, found);
+        ask_fixer(root, found, "rubocop/", ruby::would_correct);
+        ask_fixer(root, found, "swiftlint/", swift::would_correct);
     }
     let could_change = |item: &Found| {
         !item.fixes.is_empty() || fix && item.has_fix && fixes_on_its_own(&root.join(&item.path))

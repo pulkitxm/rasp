@@ -673,7 +673,7 @@ fn staged_on_disk(
     let entries = hooks::git::index(&top)?;
     if hooks::git::is_elsewhere(&top, &entries) {
         writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "warning: {}: files that git lists are not here, so GIT_DIR belongs to another folder and staged files may be unchecked",
             crate::skipped::shown(&top)
         )?;
@@ -828,7 +828,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     };
     let outcome = run(&request, &|done| spinner.files(done))?;
     spinner.finish();
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     for note in &outcome.notes {
         writeln!(err, "warning: {note}")?;
     }
@@ -1355,7 +1355,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, Some(scripts)) => scripts.paths(),
         (None, None) => &[],
     };
-    let missing = |path: &PathBuf| setup.cwd.join(path).symlink_metadata().is_err();
+    let missing = |path: &PathBuf| !setup.cwd.join(path).exists();
     let nothing_given = !setup.exits_zero() && !setup.extras.scoped() && given.iter().all(missing);
     let left_to_oxlint = nothing_given
         || setup.flag("--no-error-on-unmatched-pattern")
@@ -1481,9 +1481,6 @@ fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
 fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = named(rest, cwd);
     targets.retain(|path| path.exists());
-    if targets.is_empty() {
-        targets.push(cwd.to_path_buf());
-    }
     targets
 }
 
@@ -2020,7 +2017,7 @@ fn lint_python(
         match python::lint(run, &setup.root) {
             Ok(linted) => all.add(linted),
             Err(error) => {
-                writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+                writeln!(rasp_write::stderr().lock(), "rasp: {error:#}")?;
                 let failed = vec![engine::ToolFailure::new("ruff", &error)];
                 all.add(python::Linted {
                     code: 2,
@@ -2055,7 +2052,7 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
         }
         Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
     };
-    writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+    writeln!(rasp_write::stderr().lock(), "rasp: {error:#}")?;
     let mut failure = engine::ToolFailure::new("oxlint", &error);
     if is_partial {
         failure.problem = engine::Problem::RulesLeftOut;
@@ -2088,7 +2085,7 @@ fn note_unread_python(setup: &Setup, found: &[Diagnostic]) {
 fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
     let unread = crate::skipped::failures("lint");
     for failure in &unread {
-        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
     }
     let code = if unread.is_empty() && !python::has_unread() {
         code
@@ -2350,7 +2347,7 @@ impl External {
         if !setup.extras.rest.iter().any(|arg| is_quiet(arg)) {
             tools::say_sql_dialects();
         }
-        let mut err = std::io::stderr().lock();
+        let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
             writeln!(err, "warning: {warning}")?;
         }
@@ -2470,7 +2467,7 @@ fn unreadable_failures(
 }
 
 fn say_unreadable(configs: &[Unreadable], root: &Path, undone: &str) -> Result<()> {
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     for config in configs {
         writeln!(err, "error: {}", config.message(root, undone))?;
     }
@@ -2917,7 +2914,7 @@ fn say_too_deep(paths: &[PathBuf], level: LogLevel) -> Result<()> {
         return Ok(());
     }
     let cwd = std::env::current_dir()?;
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     for path in paths {
         writeln!(
             err,
@@ -3341,7 +3338,7 @@ fn ruff_report(
         Err(error) => {
             codes.push(2);
             if level >= LogLevel::Error {
-                writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+                writeln!(rasp_write::stderr().lock(), "error: {error:#}")?;
             }
             summarized.then_some(Ruff {
                 captured: None,
@@ -3496,7 +3493,7 @@ const MANY_SKIPPED: usize = 10;
 
 fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
     if level >= LogLevel::Warn {
-        let mut err = std::io::stderr().lock();
+        let mut err = rasp_write::stderr().lock();
         for note in &report.notes {
             writeln!(err, "warning: {note}")?;
         }
@@ -3610,7 +3607,7 @@ fn web_code(
     let dry = flags.dry();
     warn_notes(&report, level)?;
     let mut out = rasp_write::stdout().lock();
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     if level >= LogLevel::Debug {
         for (path, source) in &report.sources {
             writeln!(err, "debug: {path} uses {source}")?;
@@ -3758,7 +3755,7 @@ fn fmt_json(
             ),
         ));
     }
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     for failed in &report.failed {
         writeln!(err, "error: {}: {}", failed.path, failed.message)?;
         items.push(unformatted(
@@ -3893,7 +3890,7 @@ fn is_left_out(resolver: &fmt::Resolver, root: &Path, path: &Path, bytes: &[u8])
 fn piped_error(level: LogLevel, path: &Path, reason: &str) -> Result<()> {
     if level >= LogLevel::Error {
         writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "error: {}: {reason}",
             path.display()
         )?;
@@ -3932,7 +3929,7 @@ fn format_stdin(
         }
         if level >= LogLevel::Warn {
             writeln!(
-                std::io::stderr().lock(),
+                rasp_write::stderr().lock(),
                 "warning: {}",
                 fmt::left_unformatted(&path.display().to_string(), reason)
             )?;
@@ -3990,7 +3987,7 @@ fn format_stdin(
             .flatten()
             .and_then(|included| crate::keep::Keep::skips_layout(&rel, &text, included))
             .map_or_default(|keep| crate::keep::summary("skipped", &[(keep, rel.clone())]));
-        let mut err = std::io::stderr().lock();
+        let mut err = rasp_write::stderr().lock();
         for note in resolver
             .notes()
             .into_iter()

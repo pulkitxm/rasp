@@ -997,9 +997,9 @@ fn to_format(
         .filter(|path| {
             let ignored = resolver.ignored(path);
             if ignored && named.contains(path) && !crate::python::is_python(path) {
-                skipped.push(Skipped::by_design(
+                skipped.push(Skipped::new(
                     &engine::relative(root, path),
-                    "is listed in an ignore file",
+                    crate::skipped::IGNORED,
                 ));
             }
             !ignored

@@ -406,7 +406,7 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             if text.trim().is_empty() {
                 bail!("ruff failed: {}", reason.trim());
             }
-            write!(std::io::stderr().lock(), "{reason}")?;
+            write!(rasp_write::stderr().lock(), "{reason}")?;
         }
         let (diagnostics, _) = crate::pipeline::parse_lint(&text, root, root)
             .context("ruff printed output rasp cannot read")?;

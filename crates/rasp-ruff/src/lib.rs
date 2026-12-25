@@ -169,7 +169,7 @@ pub fn set_up(args: &Args) -> Result<()> {
         let default_panic_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             writeln!(
-                io::stderr().lock(),
+                rasp_write::stderr().lock(),
                 r#"
 {}{} {} If you could open an issue at:
 
@@ -293,7 +293,7 @@ fn check_with(
     if hooks.findings.is_some() {
         colored::control::set_override(false);
     }
-    let stderr_writer = Box::new(BufWriter::new(io::stderr()));
+    let stderr_writer = Box::new(BufWriter::new(rasp_write::stderr()));
 
     let is_stdin = is_stdin(&cli.files, cli.stdin_filename.as_deref());
     let files = resolve_default_files(cli.files, is_stdin);
