@@ -7,8 +7,6 @@ use anyhow::Result;
 use colored::Colorize;
 use ignore::Error;
 use log::{debug, warn};
-#[cfg(not(target_family = "wasm"))]
-use rayon::prelude::*;
 use ruff_linter::message::{RenderContext, create_panic_diagnostic};
 use ruff_python_ast::{SourceType, TomlSourceType};
 use rustc_hash::FxHashMap;
@@ -28,6 +26,7 @@ use crate::args::ConfigArguments;
 use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
 use crate::reach::Reach;
+use crate::spread;
 
 /// Run the linter over a collection of files.
 pub(crate) fn check(
@@ -84,7 +83,7 @@ pub(crate) fn check(
     };
 
     let start = Instant::now();
-    let diagnostics_per_file = paths.par_iter().filter_map(|resolved_file| {
+    let diagnostics_per_file = spread::over_files(&paths, |resolved_file| {
         let result = match resolved_file {
             Ok(resolved_file) => {
                 let path = resolved_file.path();
@@ -159,19 +158,10 @@ pub(crate) fn check(
         }))
     });
 
-    // Aggregate the diagnostics of all checked files and count the checked files.
-    // This can't be a regular for loop because we use `par_iter`.
-    let (mut all_diagnostics, checked_files) = diagnostics_per_file
-        .fold(
-            || (Diagnostics::default(), 0u64),
-            |(all_diagnostics, checked_files), file_diagnostics| {
-                (all_diagnostics + file_diagnostics, checked_files + 1)
-            },
-        )
-        .reduce(
-            || (Diagnostics::default(), 0u64),
-            |a, b| (a.0 + b.0, a.1 + b.1),
-        );
+    let checked_files = diagnostics_per_file.len();
+    let mut all_diagnostics = diagnostics_per_file
+        .into_iter()
+        .fold(Diagnostics::default(), |all, more| all + more);
 
     let context = RenderContext::new(&all_diagnostics.notebook_indexes);
     all_diagnostics.inner.sort_by(|a, b| {

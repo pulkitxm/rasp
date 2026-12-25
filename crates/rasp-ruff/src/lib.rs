@@ -42,6 +42,7 @@ mod reach;
 mod recall;
 pub mod resolve;
 mod session;
+mod spread;
 mod stdin;
 mod unchanged;
 pub mod undone;

@@ -6,10 +6,9 @@ use std::time::Instant;
 
 use anyhow::Result;
 use colored::Colorize;
+use itertools::Either::{Left, Right};
 use itertools::Itertools;
 use log::{error, warn};
-use rayon::iter::Either::{Left, Right};
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use ruff_db::diagnostic::{
     Annotation, Diagnostic, DiagnosticId, DisplayDiagnosticConfig, Severity, Span,
 };
@@ -44,6 +43,7 @@ use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
 use crate::session::{DepthLimit, Formatted};
+use crate::spread;
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
 pub(crate) enum FormatMode {
@@ -118,72 +118,67 @@ pub(crate) fn format(
     };
 
     let start = Instant::now();
-    let (results, mut errors): (Vec<_>, Vec<_>) = paths
-        .par_iter()
-        .filter_map(|entry| {
-            match entry {
-                Ok(resolved_file) => {
-                    let path = resolved_file.path();
-                    let project = resolver.resolve_with_path(path);
-                    let settings = &project.settings;
+    let (results, mut errors): (Vec<_>, Vec<_>) = spread::over_files(&paths, |entry| {
+        match entry {
+            Ok(resolved_file) => {
+                let path = resolved_file.path();
+                let project = resolver.resolve_with_path(path);
+                let settings = &project.settings;
 
-                    let source_type = settings.formatter.extension.get_source_type(path);
-                    if source_type.is_toml() {
-                        // Ignore TOML files.
-                        return None;
-                    }
-
-                    // Ignore files that are excluded from formatting
-                    if (settings.file_resolver.force_exclude || !resolved_file.is_root())
-                        && match_exclusion(
-                            path,
-                            resolved_file.file_name(),
-                            &settings.formatter.exclude,
-                        )
-                    {
-                        return None;
-                    }
-
-                    let package = path
-                        .parent()
-                        .and_then(|parent| package_roots.get(parent).copied())
-                        .flatten();
-                    let cache_root = package
-                        .map(PackageRoot::path)
-                        .unwrap_or_else(|| path.parent().unwrap_or(path));
-                    let cache = caches.get(cache_root);
-
-                    Some(
-                        match catch_unwind(|| {
-                            format_path(
-                                path,
-                                project,
-                                config_arguments,
-                                source_type,
-                                mode,
-                                cli.range,
-                                cache,
-                                limit,
-                            )
-                        }) {
-                            Ok(inner) => inner.map(|result| FormatPathResult {
-                                path: resolved_file.path().to_path_buf(),
-                                result,
-                            }),
-                            Err(error) => Err(FormatCommandError::Panic(
-                                Some(resolved_file.path().to_path_buf()),
-                                Box::new(error),
-                            )),
-                        },
-                    )
+                let source_type = settings.formatter.extension.get_source_type(path);
+                if source_type.is_toml() {
+                    // Ignore TOML files.
+                    return None;
                 }
-                Err(err) => Some(Err(FormatCommandError::Ignore(err.clone()))),
+
+                // Ignore files that are excluded from formatting
+                if (settings.file_resolver.force_exclude || !resolved_file.is_root())
+                    && match_exclusion(path, resolved_file.file_name(), &settings.formatter.exclude)
+                {
+                    return None;
+                }
+
+                let package = path
+                    .parent()
+                    .and_then(|parent| package_roots.get(parent).copied())
+                    .flatten();
+                let cache_root = package
+                    .map(PackageRoot::path)
+                    .unwrap_or_else(|| path.parent().unwrap_or(path));
+                let cache = caches.get(cache_root);
+
+                Some(
+                    match catch_unwind(|| {
+                        format_path(
+                            path,
+                            project,
+                            config_arguments,
+                            source_type,
+                            mode,
+                            cli.range,
+                            cache,
+                            limit,
+                        )
+                    }) {
+                        Ok(inner) => inner.map(|result| FormatPathResult {
+                            path: resolved_file.path().to_path_buf(),
+                            result,
+                        }),
+                        Err(error) => Err(FormatCommandError::Panic(
+                            Some(resolved_file.path().to_path_buf()),
+                            Box::new(error),
+                        )),
+                    },
+                )
             }
-        })
-        .partition_map(|result| match result {
-            Ok(diagnostic) => Left(diagnostic),
-            Err(err) => Right(err),
-        });
+            Err(err) => Some(Err(FormatCommandError::Ignore(err.clone()))),
+        }
+    })
+    .into_iter()
+    .partition_map(|result| match result {
+        Ok(diagnostic) => Left(diagnostic),
+        Err(err) => Right(err),
+    });
     let duration = start.elapsed();
 
     debug!(
