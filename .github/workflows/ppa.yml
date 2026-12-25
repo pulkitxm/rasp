@@ -11,6 +11,11 @@ on:
       tag:
         description: Release tag to upload, such as v0.1.2
         required: true
+  pull_request:
+    paths:
+      - ".github/workflows/ppa.yml"
+      - "scripts/build-ppa-sources.sh"
+      - "scripts/test-ppa-package.sh"
 
 permissions:
   contents: read
