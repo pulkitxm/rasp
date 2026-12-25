@@ -130,11 +130,11 @@ fn header(text: &str) -> Header<'_> {
     }
 }
 
-pub(super) fn is_never_built(source: &Source<'_>) -> bool {
+#[must_use]
+pub fn is_never_built(source: &Source<'_>) -> bool {
     let header = header(source.text);
-    let names_ignore = |line: &str| {
-        line.split(|part: char| !(part.is_alphanumeric() || part == '_'))
-            .any(|word| word == "ignore")
+    let needs_ignore = |line: &str| {
+        constraint::parse(line.trim()).is_ok_and(|expr| !expr.can_match_without("ignore"))
     };
     let is_constraint = |line: &&str| constraint::is_plus_build(line.trim());
     header.go_build.map_or_else(
@@ -143,9 +143,9 @@ pub(super) fn is_never_built(source: &Source<'_>) -> bool {
                 .leading
                 .lines()
                 .filter(is_constraint)
-                .any(names_ignore)
+                .any(needs_ignore)
         },
-        names_ignore,
+        needs_ignore,
     )
 }
 

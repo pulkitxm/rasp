@@ -21,7 +21,7 @@ use crate::source::{Lines, Pos};
 use crate::{DEEP_STACK, DEEPEST_NESTING, printer};
 
 use names::{Names, Package};
-pub use platform::Platform;
+pub use platform::{Platform, is_never_built};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Source<'a> {
