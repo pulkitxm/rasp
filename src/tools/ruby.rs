@@ -246,7 +246,19 @@ fn run_folder(path: &Path) -> (&Path, String) {
     let dir = nearest_folder(path, |dir| holds(dir, &CONFIGS))
         .filter(|_| !globbed)
         .unwrap_or(parent);
-    (dir, format!("./{}", crate::engine::relative(dir, path)))
+    let name = format!("./{}", crate::engine::relative(dir, path));
+    (dir, if globbed { escaped(&name) } else { name })
+}
+
+fn escaped(name: &str) -> String {
+    let mut escaped = String::with_capacity(name.len());
+    for letter in name.chars() {
+        if "\\*?[]{}".contains(letter) {
+            escaped.push('\\');
+        }
+        escaped.push(letter);
+    }
+    escaped
 }
 
 fn by_project<'a>(root: &'a Path, files: &'a [PathBuf]) -> BTreeMap<&'a Path, Vec<PathBuf>> {
@@ -355,6 +367,9 @@ fn syntax_error(error: &str) -> anyhow::Error {
             "holds characters that RuboCop cannot read ({reason})"
         ))
         .into();
+    }
+    if let Some(cop) = error.strip_prefix("crashed: ") {
+        return anyhow!("{CRASHED}{cop}, so that cop did not finish");
     }
     anyhow!("rubocop cannot parse it: {error}")
 }

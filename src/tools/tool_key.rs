@@ -146,7 +146,7 @@ impl Key {
                         continue;
                     }
                     if RUBY_CODE.contains(key) {
-                        self.ruby_code(dir, &reference);
+                        self.ruby_code(dir, &reference)?;
                     }
                     let target = dir.join(&reference);
                     if self.candidates.insert(target.clone()) {
@@ -158,9 +158,9 @@ impl Key {
         Some(())
     }
 
-    fn ruby_code(&mut self, dir: &Path, reference: &str) {
+    fn ruby_code(&mut self, dir: &Path, reference: &str) -> Option<()> {
         let Some(code) = ruby_file(dir, reference) else {
-            return;
+            return Some(());
         };
         let folder = code.parent().and_then(|folder| folder.canonicalize().ok());
         let own = dir.canonicalize().is_ok_and(|dir| {
@@ -168,9 +168,10 @@ impl Key {
                 .as_ref()
                 .is_some_and(|folder| dir.starts_with(folder))
         });
-        self.required_code(code);
-        let Some(folder) = folder.filter(|_| !own) else {
-            return;
+        let folder = folder.filter(|_| !own);
+        self.required_code(code, folder.as_deref())?;
+        let Some(folder) = folder else {
+            return Some(());
         };
         let beside = ignore::WalkBuilder::new(folder)
             .standard_filters(false)
@@ -183,21 +184,32 @@ impl Key {
                     .is_some_and(|ext| ["rb", "yml", "yaml"].iter().any(|read| ext == *read))
             });
         self.files(beside);
+        Some(())
     }
 
-    fn required_code(&mut self, named: PathBuf) {
+    fn required_code(&mut self, named: PathBuf, walked: Option<&Path>) -> Option<()> {
         let mut found = vec![named];
         let mut next = 0;
         while let Some(path) = found.get(next).cloned() {
             next += 1;
             let text = std::fs::read(&path).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text);
+            let is_walked = !text.contains("..")
+                && walked.is_some_and(|walked| {
+                    path.canonicalize()
+                        .is_ok_and(|path| path.starts_with(walked))
+                });
+            if !is_walked && loads_what_it_does_not_name(&text) {
+                return None;
+            }
             let folder = path.parent().unwrap_or_else(|| Path::new(""));
-            for name in required_beside(&String::from_utf8_lossy(&text)) {
+            for name in required_beside(&text) {
                 let code = ruby_file(folder, name).and_then(|code| code.canonicalize().ok());
                 found.extend(code.filter(|code| !found.contains(code)));
             }
         }
         self.files(found);
+        Some(())
     }
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
@@ -254,6 +266,36 @@ fn required_beside(code: &str) -> impl Iterator<Item = &str> {
         let quote = after.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
         after.get(1..)?.split(quote).next()
     })
+}
+
+fn loads_what_it_does_not_name(code: &str) -> bool {
+    let is_word = |letter: char| letter.is_alphanumeric() || letter == '_';
+    let loads = |line: &str, word: &str| {
+        line.match_indices(word).any(|(at, _)| {
+            let (before, after) = (line.get(..at), line.get(at + word.len()..));
+            let after = after.unwrap_or_default();
+            if before.is_some_and(|before| before.ends_with(is_word)) || after.starts_with(is_word)
+            {
+                return false;
+            }
+            let named = after.trim_start_matches([' ', '\t', '(']);
+            let quote = named.chars().next().filter(|c| matches!(c, '\'' | '"'));
+            let name = quote.and_then(|quote| named.get(1..)?.split(quote).next());
+            name.is_none_or(|name| {
+                name.contains("#{") || (word != "require_relative" && name.starts_with(['.', '/']))
+            })
+        })
+    };
+    code.lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .any(|line| {
+            ["__dir__", "__FILE__", "Dir[", "Dir.glob"]
+                .iter()
+                .any(|own| line.contains(own))
+                || ["require", "require_relative", "load", "autoload"]
+                    .iter()
+                    .any(|word| loads(line, word))
+        })
 }
 
 fn reference(item: &serde_yaml_ng::Value) -> Option<String> {

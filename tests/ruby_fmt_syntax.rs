@@ -39,8 +39,11 @@ impl Project {
     }
 
     fn fmt(&self, args: &[&str]) -> Output {
+        self.rasp(&[&["fmt"], args].concat())
+    }
+
+    fn rasp(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .arg("fmt")
             .args(args)
             .current_dir(self.dir.path())
             .env("RASP_RUBOCOP", &self.rubocop)
@@ -433,4 +436,74 @@ fn new_syntax_is_read_when_no_file_names_the_ruby_version() {
     }
     let checked = project.fmt(&["--check", "endless.rb", "it.rb", "match.rb", "old.rb"]);
     assert_eq!(checked.status.code(), Some(0), "{}", told(&checked));
+}
+
+#[test]
+fn a_layout_cop_that_crashes_is_named_and_its_file_is_never_called_formatted() {
+    let config = format!("require: ./cops/mine.rb\n{QUIET}");
+    let cop = "module RuboCop\n  module Cop\n    module Layout\n      class Mine < Base\n        def on_def(_)\n          raise 'no'\n        end\n      end\n    end\n  end\nend\n";
+    let text = "def a\n1\nend\n";
+    let files = [
+        (".rubocop.yml", &*config),
+        ("cops/mine.rb", cop),
+        ("a b/bad.rb", text),
+        ("a b/good.rb", "x  =  1\n"),
+        ("a b/broken.rb", BROKEN),
+    ];
+    let Some(project) = Project::new(&files) else {
+        return;
+    };
+    for args in [
+        &["--check", "."][..],
+        &["."],
+        &["."],
+        &["a b/bad.rb"],
+        &["--check", "a b/bad.rb"],
+    ] {
+        let output = project.fmt(args);
+        let told = told(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {told}");
+        let line = told.lines().find(|line| line.contains("bad.rb"));
+        assert!(
+            line.is_some_and(|line| line.contains("RuboCop itself failed in Layout/Mine")),
+            "{args:?}: {told}"
+        );
+        let broken = told.lines().find(|line| line.contains("broken.rb"));
+        assert!(
+            broken.is_none_or(|line| line.contains("cannot parse it")),
+            "{told}"
+        );
+    }
+    assert_eq!(project.read("a b/bad.rb"), text);
+    assert_eq!(project.read("a b/good.rb"), "x = 1\n");
+}
+
+#[test]
+fn a_space_after_the_end_mark_does_not_turn_code_into_data() {
+    let text = "# frozen_string_literal: true\n\nputs 1\n__END__ \nputs 2\n";
+    let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", text)]) else {
+        return;
+    };
+    for args in [&["lint", "--fix", "."][..], &["fmt", "."]] {
+        let output = project.rasp(args);
+        assert_eq!(project.read("a.rb"), text, "{args:?}: {}", told(&output));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_name_that_reads_like_a_pattern_is_formatted() {
+    let names = ["back\\s*.rb", "one[1]*.rb", "{a,b}*.rb", "o*.rb"];
+    let mut files = vec![(".rubocop.yml", QUIET), ("one.rb", "x = 1\n")];
+    files.extend(names.map(|name| (name, "x  =  1\n")));
+    let Some(project) = Project::new(&files) else {
+        return;
+    };
+    let output = project.fmt(&["--check", "."]);
+    assert_eq!(output.status.code(), Some(1), "{}", told(&output));
+    let output = project.fmt(&["."]);
+    assert_eq!(output.status.code(), Some(0), "{}", told(&output));
+    for name in names {
+        assert_eq!(project.read(name), "x = 1\n", "{name}");
+    }
 }

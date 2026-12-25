@@ -11,7 +11,8 @@ Choices:
 - A gem that is installed but is no plugin gets advice about its version or about the `require` key.
 - An entry for a RuboCop failure in `eval/wide.toml` names the cause in its message, so another RuboCop failure in the same repository is still new.
 - An installed gem that needs something missing is named with the reason that Ruby gives, and without an install command for the gem itself.
-- `rasp fmt` keeps no cached result of a Ruby file when it cannot tell what RuboCop reads: a config that is a template, that rasp cannot read or that inherits by a pattern, and a `.rubocop` file or `RUBOCOP_OPTS` that names another config or code.
+- `rasp fmt` keeps no cached result of a Ruby file when it cannot tell what RuboCop reads: a config that is a template, that rasp cannot read or that inherits by a pattern, a `.rubocop` file or `RUBOCOP_OPTS` that names another config or code, and code of the project's own cops that finds other files by itself outside a folder that rasp reads whole.
+- A layout cop that crashes on a file makes `rasp fmt` leave that file, name it with the cop and exit 2, as `rasp lint` does.
 
 Found on the way and not changed:
 
@@ -20,6 +21,7 @@ Found on the way and not changed:
 - Syntax warnings can name files that a missing shared style would exclude.
 - Gems that a `.rubocop` options file requires get no second run. RuboCop fails there with its own message, and the files count as not checked.
 - Cops of a plugin that fails halfway through loading still run.
+- When RuboCop dies in the middle of a run, `rasp lint` gives the number of files that it did not reach and not their names, as `main` does for every tool that stops.
 - When a fix run crashes twice for different reasons, rasp tells only the first one.
 
 ## Files that Go, Rust and Ruby tools do not read
