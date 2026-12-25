@@ -13,8 +13,8 @@ use crate::{
         trivia::{format_leading_comments, format_trailing_comments},
     },
     parentheses::{
-        NeedsParentheses, suppressed_intersection_needs_parentheses,
-        suppressed_union_needs_parentheses,
+        NeedsParentheses, suppressed_expression_needs_parentheses,
+        suppressed_intersection_needs_parentheses, suppressed_union_needs_parentheses,
     },
     print::{FormatWrite, semicolon::write_suppressed_statement},
     utils::{
@@ -1181,7 +1181,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TaggedTemplateExpre
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -1278,7 +1278,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ComputedMemberExpre
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -1329,7 +1329,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, StaticMemberExpress
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -1380,7 +1380,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, PrivateFieldExpress
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -1431,7 +1431,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, CallExpression<'a>>
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -1683,7 +1683,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, UpdateExpression<'a
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -1785,7 +1785,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, BinaryExpression<'a
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -1887,7 +1887,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, LogicalExpression<'
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -1938,7 +1938,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ConditionalExpressi
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -1989,7 +1989,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, AssignmentExpressio
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -2361,7 +2361,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, SequenceExpression<
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -2514,7 +2514,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ChainExpression<'a>
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -7726,7 +7726,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSAsExpression<'a>>
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -7777,7 +7777,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSSatisfiesExpressi
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -7956,7 +7956,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSNonNullExpression
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);
@@ -8073,7 +8073,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSInstantiationExpr
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                suppressed_expression_needs_parentheses(self, &self.parent, f),
                 f,
             );
             self.format_trailing_comments(f);

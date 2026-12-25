@@ -3164,6 +3164,16 @@ if (
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
 
+## JavaScript and TypeScript: an ignored expression that starts with `{`, `function` or `class` keeps its parentheses
+
+```js
+const ratio = () =>
+  // prettier-ignore
+  ({}  /  total);
+```
+
+Prettier 3.10.3 removes the parentheses at the start of a statement or of the body of an arrow function. The `{` then opens a block, and the file no longer parses. rasp keeps them around the ignored expression.
+
 ## TypeScript: an ignored union of one member keeps its `|`
 
 ```ts

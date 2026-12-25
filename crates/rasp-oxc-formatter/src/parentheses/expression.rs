@@ -1201,6 +1201,46 @@ pub enum FirstInStatementMode {
     ExpressionOrExportDefault,
 }
 
+/// Whether a suppressed expression needs parentheses.
+/// The object, function or class that it starts with prints verbatim and gets none of its own:
+/// `() => (/* prettier-ignore */ {}  .a)` is no arrow function without them.
+pub fn suppressed_expression_needs_parentheses<'a, 'b, T>(
+    node: &AstNode<'b, 'a, T>,
+    parent: &AstNodes<'b, 'a>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool
+where
+    T: GetSpan,
+    AstNode<'b, 'a, T>: NeedsParentheses<'a>,
+{
+    if node.needs_parentheses(f) {
+        return true;
+    }
+    let text = f.source_text().text_for(&node.span());
+    let starts_with_brace = text.starts_with('{');
+    if !starts_with_brace && !starts_with_declaration_keyword(text) {
+        return false;
+    }
+    // `export default` wraps the whole expression itself
+    leftmost_container(node.span(), parent, f).is_some_and(|LeftmostContainer { node, .. }| {
+        starts_statement(node, f)
+            || (starts_with_brace && matches!(node, AstNodes::ArrowFunctionExpression(_)))
+    })
+}
+
+fn starts_with_declaration_keyword(text: &str) -> bool {
+    let has_keyword = |text: &str, keyword| {
+        text.strip_prefix(keyword).is_some_and(|rest| {
+            !rest.starts_with(|c: char| matches!(c, '$' | '_' | '\\') || c.is_alphanumeric())
+        })
+    };
+    has_keyword(text, "class")
+        || has_keyword(text, "function")
+        || text.strip_prefix("async").is_some_and(|rest| {
+            rest.starts_with(char::is_whitespace) && has_keyword(rest.trim_start(), "function")
+        })
+}
+
 /// Returns `true` if the node at `span` starts a statement (or an arrow body / `export default`, per `mode`).
 fn is_first_in_statement(
     span: Span,
