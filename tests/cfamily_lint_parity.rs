@@ -1102,7 +1102,7 @@ fn a_cpp_header_with_its_cpp_in_an_else_branch_is_read_as_cpp() {
     .unwrap();
     std::fs::write(
         root.join("two.h"),
-        "#pragma once\n#ifdef USE_BOOST\n#include <boost/shared_ptr.hpp>\n#else\n#include <memory>\n#endif\nstruct V {\n  int size() const;\n  strng a;\n  vectr b;\n};\n",
+        "#pragma once\n#ifdef USE_BOOST\n#include <boost/shared_ptr.hpp>\n#else\n#include <memory>\n#endif\nstruct V {\n  int size() const;\n  Missing a;\n  AlsoMissing b;\n};\n",
     )
     .unwrap();
     let value = lint_json(&root, &tidy, false);
