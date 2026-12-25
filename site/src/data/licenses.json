@@ -76,6 +76,11 @@
       "license": "BSD-3-Clause"
     },
     {
+      "name": "Protocol Buffers v36.2",
+      "url": "https://github.com/protocolbuffers/protobuf",
+      "license": "BSD-3-Clause"
+    },
+    {
       "name": "ripgrep",
       "url": "https://github.com/BurntSushi/ripgrep",
       "version": "16.0.0",
