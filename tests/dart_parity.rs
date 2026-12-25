@@ -548,6 +548,57 @@ fn lint_fix_of_the_pubspec_leaves_the_code_alone() {
     assert_eq!(read("lib/main.dart"), code.replace("new ", ""));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_fix_of_a_pubspec_alone_leaves_the_dart_files_of_the_package_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_dir, root) = project();
+    let tools = tempfile::tempdir().unwrap();
+    let fake = tools.path().join("dart");
+    let log = tools.path().join("asked");
+    std::fs::write(
+        &fake,
+        format!("#!/bin/sh\necho \"$*\" >> '{}'\n", log.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let asked = |paths: &[&str]| {
+        if log.exists() {
+            std::fs::remove_file(&log).unwrap();
+        }
+        let args: Vec<&str> = ["lint", "--fix"]
+            .into_iter()
+            .chain(paths.iter().copied())
+            .collect();
+        drop(rasp(&root, &fake, &args));
+        std::fs::read_to_string(&log).unwrap()
+    };
+    let alone = asked(&["pubspec.yaml", "analysis_options.yaml"]);
+    assert!(
+        alone.contains("analyze") && !alone.contains("language-server"),
+        "{alone}"
+    );
+    let all = asked(&["."]);
+    assert_eq!(all.matches("language-server").count(), 1, "{all}");
+}
+
+#[test]
+fn a_pubspec_alone_is_named_as_unchecked_without_a_dart_sdk() {
+    let (_dir, root) = project();
+    let missing = root.join("no-such-folder");
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "pubspec.yaml"])
+        .current_dir(&root)
+        .env("PATH", &missing)
+        .env_remove("RASP_DART")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("the Dart SDK is not installed"), "{stderr}");
+}
+
 #[test]
 fn lint_matches_dart_analyze() {
     let Some(dart) = official() else {

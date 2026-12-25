@@ -9,6 +9,7 @@ pub(crate) const PATIENTLY: usize = 200;
 pub(crate) const ONCE: usize = 1;
 const PAUSE: Duration = Duration::from_millis(5);
 const ASIDE: &str = ".rasp-removed-";
+const IN_USE_ON_WINDOWS: i32 = 32;
 
 pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
     for _ in 0..attempts {
@@ -22,7 +23,7 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
                     .inspect_err(|_| drop(std::fs::rename(&moved, folder)));
             }
             Err(_) if is_gone(folder) => return Ok(()),
-            Err(error) if removed_by_others_too(error.kind()) => std::thread::sleep(PAUSE),
+            Err(error) if removed_by_others_too(&error) => std::thread::sleep(PAUSE),
             Err(_) => break,
         }
     }
@@ -71,7 +72,7 @@ fn until_gone(path: &Path, attempts: usize, remove: impl Fn(&Path) -> Result<()>
     for _ in 1..attempts {
         match remove(path) {
             Err(_) if is_gone(path) => return Ok(()),
-            Err(error) if removed_by_others_too(error.kind()) => std::thread::sleep(PAUSE),
+            Err(error) if removed_by_others_too(&error) => std::thread::sleep(PAUSE),
             result => return result,
         }
     }
@@ -82,11 +83,11 @@ fn is_gone(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == ErrorKind::NotFound)
 }
 
-const fn removed_by_others_too(error: ErrorKind) -> bool {
-    match error {
+fn removed_by_others_too(error: &std::io::Error) -> bool {
+    match error.kind() {
         ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty => true,
         ErrorKind::PermissionDenied => cfg!(windows),
-        _ => false,
+        _ => cfg!(windows) && error.raw_os_error() == Some(IN_USE_ON_WINDOWS),
     }
 }
 
@@ -175,6 +176,33 @@ mod tests {
         assert!(file(dir.path()).is_err());
         assert!(entry.exists());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_another_process_still_holds_is_removed_once_it_lets_go() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("entry");
+        std::fs::write(&entry, "stored").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&entry)
+            .unwrap();
+        assert_eq!(
+            std::fs::remove_file(&entry).unwrap_err().raw_os_error(),
+            Some(super::IN_USE_ON_WINDOWS)
+        );
+        std::thread::scope(|scope| {
+            drop(scope.spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                drop(held);
+            }));
+            file(&entry).unwrap();
+        });
+        assert!(!entry.exists());
     }
 
     #[cfg(unix)]

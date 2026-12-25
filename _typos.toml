@@ -6,7 +6,9 @@ locale = "en"
 
 [default.extend-words]
 abd = "abd"
+edn = "edn"
 fpr = "fpr"
+mak = "mak"
 seh = "seh"
 styl = "styl"
 writeable = "writeable"
