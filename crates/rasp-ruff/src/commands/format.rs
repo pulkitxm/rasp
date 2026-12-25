@@ -17,7 +17,7 @@ use ruff_linter::message::{RenderContext, create_panic_diagnostic, render_diagno
 use ruff_linter::settings::types::OutputFormat;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
-use ruff_python_parser::ParseError;
+use ruff_python_parser::{ParseError, ParseOptions, parse};
 use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 use tracing::debug;
@@ -378,6 +378,26 @@ impl From<FormattedSource> for FormatResult {
     }
 }
 
+fn broken_star(
+    unformatted: &str,
+    formatted: &str,
+    source_type: PySourceType,
+) -> Option<ParseError> {
+    if !unformatted.contains('*') {
+        return None;
+    }
+    let ParseError { error, location } = parse(formatted, ParseOptions::from(source_type)).err()?;
+    let before = formatted.get(..usize::from(location.start()))?;
+    let start = unformatted
+        .match_indices('*')
+        .nth(before.matches('*').count())
+        .map_or(0, |(at, _)| at);
+    Some(ParseError {
+        error,
+        location: TextRange::empty(TextSize::try_from(start).unwrap_or_default()),
+    })
+}
+
 /// Format a [`SourceKind`], returning the transformed [`SourceKind`], or `None` if the source was
 /// unchanged.
 pub(crate) fn format_source(
@@ -422,6 +442,8 @@ pub(crate) fn format_source(
 
             if formatted.len() == unformatted.len() && formatted == *unformatted {
                 Ok(FormattedSource::Unchanged)
+            } else if let Some(err) = broken_star(unformatted, &formatted, py_source_type) {
+                Err(FormatCommandError::parse(err, path, source_kind))
             } else {
                 Ok(FormattedSource::Formatted(SourceKind::Python {
                     code: formatted,
