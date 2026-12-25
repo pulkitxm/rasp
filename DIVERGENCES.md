@@ -796,7 +796,9 @@ project. It takes the first reading that succeeds, in this order:
    dialects are left out when a setting or a name shows the dialect. rasp takes the
    first that can read the whole file. When there is no sign at all, this step comes
    before the second. `sparksql` comes before `clickhouse`, which reads
-   most queries of Spark and for which rasp leaves out `CP03` and `CP05`.
+   most queries of Spark and for which rasp leaves out `CP03` and `CP05`. A query
+   with a function of ClickHouse, such as `toDate`, or with `FINAL` or `GLOBAL`
+   before a join has a sign and is read as `clickhouse`.
 
 For a file in the migrations folder of Prisma, the `out` folder of Drizzle or
 directly in a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting and its close

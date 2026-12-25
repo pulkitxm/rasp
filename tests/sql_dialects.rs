@@ -2123,6 +2123,25 @@ fn a_query_that_spark_and_clickhouse_read_keeps_its_findings_on_function_names()
 }
 
 #[test]
+fn a_query_with_names_of_clickhouse_is_not_read_as_spark() {
+    for query in [
+        "SELECT toDate(a.t) AS t, COUNT(a.d) AS n FROM a LEFT ANTI JOIN b USING (id);\n",
+        "SELECT uniqExact(a.t) AS t, COUNT(a.d) AS n FROM a LEFT ANTI JOIN b USING (id);\n",
+        "SELECT a.id FROM a FINAL LEFT ANTI JOIN b ON a.id = b.id;\n",
+        "SELECT a.id FROM a GLOBAL LEFT ANTI JOIN b ON a.id = b.id;\n",
+    ] {
+        let dir = project(&[("a.sql", query)]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        let found = stdout(&output);
+        assert!(output.status.success(), "{query}{found}");
+        assert!(
+            stderr(&output).contains("clickhouse for 1 file"),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
 fn a_wrong_table_of_a_column_in_sqlite_is_still_reported() {
     let orders = [
         ("x.b", 1),
