@@ -141,10 +141,7 @@ fn an_ignored_type_that_lacks_its_own_parentheses_keeps_the_outer_ones_behind_ex
     let output = prettier::format_stdin(rasp, &["fmt"], "ignored.ts", formatted);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
-    for function in [
-        "() => A | infer U extends X",
-        "() => A & infer U extends X",
-    ] {
+    for function in ["() => A | infer U extends X", "() => A & infer U extends X"] {
         let source = format!("type Z = B extends (/* prettier-ignore */ {function}) ? 1 : 2;\n");
         let formatted = format!("type Z = B extends /* prettier-ignore */ ({function}) ? 1 : 2;\n");
         for text in [&source, &formatted] {
