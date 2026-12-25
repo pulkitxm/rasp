@@ -1,0 +1,48 @@
+[
+{"config": "only_rules:\n  - implicit_optional_initialization\n", "examples": [
+{"path": "1.swift", "source": "var foo: Int? {\n  if bar != nil { }\n  return 0\n}", "findings": []},
+{"path": "2.swift", "source": "var foo: Int? = {\n  if bar != nil { }\n  return 0\n}()", "findings": []},
+{"path": "3.swift", "source": "lazy var test: Int? = nil", "findings": []},
+{"path": "4.swift", "source": "let myVar: String? = nil", "findings": []},
+{"path": "5.swift", "source": "var myVar: Int? { nil }", "findings": []},
+{"path": "6.swift", "source": "var x: Int? = 1", "findings": []}
+]},
+{"config": "only_rules:\n  - implicit_optional_initialization\nimplicit_optional_initialization:\n  style: never\n", "examples": [
+{"path": "7.swift", "source": "//\n// style: never\n//\n\nprivate var myVar: Int? = nil\n", "findings": []},
+{"path": "8.swift", "source": "//\n// style: never\n//\n\nvar myVar: Optional<Int> = nil\n", "findings": []},
+{"path": "9.swift", "source": "//\n// style: never\n//\n\nvar myVar: Int? { nil }, myOtherVar: Int? = nil\n", "findings": []},
+{"path": "10.swift", "source": "//\n// style: never\n//\n\nvar myVar: String? = nil {\n  didSet { print(\"didSet\") }\n}\n", "findings": []},
+{"path": "11.swift", "source": "//\n// style: never\n//\n\nfunc funcName() {\n    var myVar: String? = nil\n}\n", "findings": []},
+{"path": "12.swift", "source": "//\n// style: never\n//\n\nvar x: Int? = nil // comment\n", "findings": []},
+{"path": "21.swift", "source": "//\n// style: never\n//\n\nvar myVar: Int? \n", "findings": ["5:5 warning: Optional should be explicitly initialized to nil"], "fixed": "//\n// style: never\n//\n\nvar myVar: Int? = nil \n"},
+{"path": "22.swift", "source": "//\n// style: never\n//\n\nvar myVar: Optional<Int> \n", "findings": ["5:5 warning: Optional should be explicitly initialized to nil"], "fixed": "//\n// style: never\n//\n\nvar myVar: Optional<Int> = nil \n"},
+{"path": "23.swift", "source": "//\n// style: never\n//\n\nvar myVar: Int? = nil, myOtherVar: Int? \n", "findings": ["5:24 warning: Optional should be explicitly initialized to nil"], "fixed": "//\n// style: never\n//\n\nvar myVar: Int? = nil, myOtherVar: Int? = nil \n"},
+{"path": "24.swift", "source": "//\n// style: never\n//\n\nvar myVar: String? {\n  didSet { print(\"didSet\") }\n}\n", "findings": ["5:5 warning: Optional should be explicitly initialized to nil"], "fixed": "//\n// style: never\n//\n\nvar myVar: String? = nil {\n  didSet { print(\"didSet\") }\n}\n"},
+{"path": "25.swift", "source": "//\n// style: never\n//\n\nfunc funcName() {\n  var myVar: String?\n}\n", "findings": ["6:7 warning: Optional should be explicitly initialized to nil"], "fixed": "//\n// style: never\n//\n\nfunc funcName() {\n  var myVar: String? = nil\n}\n"}
+]},
+{"config": "only_rules:\n  - implicit_optional_initialization\nimplicit_optional_initialization:\n  style: never\n  ignore_attributes: [\"Wrapper\"]\n", "examples": [
+{"path": "13.swift", "source": "//\n// style: never\n// ignore_attributes: [\"Wrapper\"]\n//\n\n@Wrapper(\"name\")\nvar flag: Bool?\n", "findings": []}
+]},
+{"config": "only_rules:\n  - implicit_optional_initialization\nimplicit_optional_initialization:\n  style: always\n", "examples": [
+{"path": "14.swift", "source": "//\n// style: always\n//\n\npublic var myVar: Int?\n", "findings": []},
+{"path": "15.swift", "source": "//\n// style: always\n//\n\nvar myVar: Optional<Int>\n", "findings": []},
+{"path": "17.swift", "source": "//\n// style: always\n//\n\nvar myVar: Int? { nil }, myOtherVar: Int?\n", "findings": []},
+{"path": "18.swift", "source": "//\n// style: always\n//\n\nvar myVar: String? {\n  didSet { print(\"didSet\") }\n}\n", "findings": []},
+{"path": "19.swift", "source": "//\n// style: always\n//\n\nfunc funcName() {\n  var myVar: String?\n}\n", "findings": []},
+{"path": "20.swift", "source": "//\n// style: always\n//\n\nvar x: Int? // comment\n", "findings": []},
+{"path": "27.swift", "source": "//\n// style: always\n//\n\nvar myVar: Int? = nil\n", "findings": ["5:5 warning: Optional should be implicitly initialized without nil"], "fixed": "//\n// style: always\n//\n\nvar myVar: Int?\n"},
+{"path": "28.swift", "source": "//\n// style: always\n//\n\nvar myVar: Optional<Int> = nil\n", "findings": ["5:5 warning: Optional should be implicitly initialized without nil"], "fixed": "//\n// style: always\n//\n\nvar myVar: Optional<Int>\n"},
+{"path": "30.swift", "source": "//\n// style: always\n//\n\nvar myVar: Int?, myOtherVar: Int? = nil\n", "findings": ["5:18 warning: Optional should be implicitly initialized without nil"], "fixed": "//\n// style: always\n//\n\nvar myVar: Int?, myOtherVar: Int?\n"},
+{"path": "31.swift", "source": "//\n// style: always\n//\n\nvar myVar: String? = nil {\n  didSet { print(\"didSet\") }\n}\n", "findings": ["5:5 warning: Optional should be implicitly initialized without nil"], "fixed": "//\n// style: always\n//\n\nvar myVar: String? {\n  didSet { print(\"didSet\") }\n}\n"},
+{"path": "32.swift", "source": "//\n// style: always\n//\n\nfunc funcName() {\n    var myVar: String? = nil\n}\n", "findings": ["6:9 warning: Optional should be implicitly initialized without nil"], "fixed": "//\n// style: always\n//\n\nfunc funcName() {\n    var myVar: String?\n}\n"}
+]},
+{"config": "only_rules:\n  - implicit_optional_initialization\nimplicit_optional_initialization:\n  style: always\n  ignore_attributes: [\"Wrapper\"]\n", "examples": [
+{"path": "16.swift", "source": "//\n// style: always\n// ignore_attributes: [\"Wrapper\"]\n//\n\n@Wrapper(\"name\")\nvar flag: Bool? = nil\n", "findings": []}
+]},
+{"config": "only_rules:\n  - implicit_optional_initialization\nimplicit_optional_initialization:\n  style: never\n  ignore_attributes: [\"State\"]\n", "examples": [
+{"path": "26.swift", "source": "//\n// style: never\n// ignore_attributes: [\"State\"]\n//\n\n@Wrapper(\"name\")\nvar flag: Bool?\n", "findings": ["7:5 warning: Optional should be explicitly initialized to nil"], "fixed": "//\n// style: never\n// ignore_attributes: [\"State\"]\n//\n\n@Wrapper(\"name\")\nvar flag: Bool? = nil\n"}
+]},
+{"config": "only_rules:\n  - implicit_optional_initialization\nimplicit_optional_initialization:\n  style: always\n  ignore_attributes: [\"State\"]\n", "examples": [
+{"path": "29.swift", "source": "//\n// style: always\n// ignore_attributes: [\"State\"]\n//\n\n@Wrapper(\"name\")\nvar flag: Bool? = nil\n", "findings": ["7:5 warning: Optional should be implicitly initialized without nil"], "fixed": "//\n// style: always\n// ignore_attributes: [\"State\"]\n//\n\n@Wrapper(\"name\")\nvar flag: Bool?\n"}
+]}
+]

@@ -1,16 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_yaml_ng::Value as Yaml;
 use twox_hash::XxHash3_128;
 
 use super::SettingsKeys;
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, links, shell};
+use super::{Found, Linter, docker, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
@@ -35,17 +32,10 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: true,
         }),
         Linter::Hadolint => Some(Policy {
-            tools: vec![&docker::HADOLINT],
-            configs: &[".hadolint.yaml", ".hadolint.yml"],
-            home_configs: &[
-                ".config/hadolint.yaml",
-                ".config/hadolint.yml",
-                ".hadolint/hadolint.yaml",
-                ".hadolint/hadolint.yml",
-                "hadolint.yaml",
-                "hadolint.yml",
-            ],
-            env_prefixes: &["HADOLINT_", "NO_COLOR"],
+            tools: vec![&shell::SHELLCHECK],
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &["HADOLINT_", "SHELLCHECK_"],
             whole_run: false,
         }),
         Linter::Ktlint => Some(Policy {
@@ -56,11 +46,11 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: false,
         }),
         Linter::Actionlint => Some(Policy {
-            tools: vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
-            env_prefixes: &["SHELLCHECK_", "ACTIONLINT_"],
-            whole_run: true,
+            tools: vec![&shell::SHELLCHECK],
+            configs: &[".github/actionlint.yaml", ".github/actionlint.yml"],
+            home_configs: &[],
+            env_prefixes: &["SHELLCHECK_"],
+            whole_run: false,
         }),
         Linter::Lychee => Some(Policy {
             tools: vec![&links::LYCHEE],
@@ -96,14 +86,36 @@ pub(crate) struct Dependency {
     state: State,
 }
 
+impl State {
+    fn of(bytes: &[u8]) -> Self {
+        Self::Content(format!("{:x}", XxHash3_128::oneshot(bytes)))
+    }
+}
+
 impl Dependency {
+    pub(crate) fn read(path: PathBuf, bytes: &[u8]) -> Self {
+        Self {
+            path,
+            content: true,
+            state: State::of(bytes),
+        }
+    }
+
+    pub(crate) fn unread(path: PathBuf) -> Self {
+        let mut seen = Self::observe(path, true);
+        if matches!(seen.state, State::Content(_)) {
+            seen.state = State::Missing;
+        }
+        seen
+    }
+
     pub(crate) fn observe(path: PathBuf, content: bool) -> Self {
         let state = match std::fs::metadata(&path) {
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
-            Ok(_) if content => std::fs::read(&path).map_or(State::Missing, |bytes| {
-                State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
-            }),
+            Ok(meta) if content && meta.is_file() => {
+                std::fs::read(&path).map_or(State::Missing, |bytes| State::of(&bytes))
+            }
             Ok(_) => State::File,
         };
         Self {
@@ -129,6 +141,8 @@ pub(crate) struct Linted {
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
     pub(crate) settings: BTreeMap<String, u128>,
+    pub(crate) uncacheable: BTreeSet<String>,
+    pub(crate) unchecked: Option<anyhow::Error>,
 }
 
 impl Linted {
@@ -141,6 +155,9 @@ impl Linted {
         self.absent.extend(other.absent);
         self.unusable.extend(other.unusable);
         self.lasting.extend(other.lasting);
+        self.settings.extend(other.settings);
+        self.uncacheable.extend(other.uncacheable);
+        self.unchecked = self.unchecked.take().or(other.unchecked);
     }
 
     pub(crate) fn fail(
@@ -229,7 +246,9 @@ impl Prepared {
             }
         }
         let is_left_out = |rel: &String| {
-            fresh.unlinted.contains(rel) || fresh.skipped.iter().any(|file| file.path == *rel)
+            fresh.unlinted.contains(rel)
+                || fresh.uncacheable.contains(rel)
+                || fresh.skipped.iter().any(|file| file.path == *rel)
         };
         for (rel, file, pending) in self.pending {
             let failure = fresh
@@ -357,13 +376,8 @@ fn namespace(
     if policy.whole_run {
         key.files(files.iter().cloned());
     }
-    if linter == Linter::Actionlint {
-        key.files(local_references(root, files));
-        key.files(
-            ["actionlint.yaml", "actionlint.yml"]
-                .iter()
-                .map(|name| root.join(".github").join(name)),
-        );
+    if linter == Linter::Hadolint {
+        key.files(docker::config_file(root));
     }
     key.env(policy.env_prefixes);
     key.finish(&format!("lint-{}", linter.tool()), reads_outside_inputs)
@@ -376,105 +390,13 @@ fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
         && String::from_utf8_lossy(bytes).contains("external-sources")
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
-fn uses_pattern() -> Regex {
-    Regex::new(r##"uses:\s*['"]?(\./[^\s'"#]+)"##).expect("uses pattern compiles")
-}
-
-fn add_uses(value: &Yaml, targets: &mut BTreeSet<String>) {
-    match value {
-        Yaml::Mapping(entries) => {
-            for (key, value) in entries {
-                match value.as_str().filter(|_| key.as_str() == Some("uses")) {
-                    Some(target) if target.starts_with("./") => {
-                        _ = targets.insert(target.trim_end().to_owned());
-                    }
-                    _ => add_uses(value, targets),
-                }
-            }
-        }
-        Yaml::Sequence(values) => {
-            for value in values {
-                add_uses(value, targets);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    static USES: LazyLock<Regex> = LazyLock::new(uses_pattern);
-    let mut found = Vec::new();
-    for file in files {
-        let Ok(text) = std::fs::read_to_string(file) else {
-            continue;
-        };
-        let mut targets: BTreeSet<String> = USES
-            .captures_iter(&text)
-            .filter_map(|capture| Some(capture.get(1)?.as_str().to_owned()))
-            .collect();
-        for document in serde_yaml_ng::Deserializer::from_str(&text) {
-            let Ok(document) = Yaml::deserialize(document) else {
-                break;
-            };
-            add_uses(&document, &mut targets);
-        }
-        for target in targets {
-            let target = root.join(target);
-            found.extend(
-                ["action.yml", "action.yaml"]
-                    .iter()
-                    .map(|name| target.join(name)),
-            );
-            found.push(target);
-        }
-    }
-    found
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "sql"))]
 mod tests {
-    use crate::tools::Linter;
-
-    use super::local_references;
-    #[cfg(feature = "sql")]
-    use super::{Prepared, ResultCache, look_up};
-    #[cfg(feature = "sql")]
     use std::path::Path;
 
-    #[test]
-    fn a_local_action_is_found_in_every_way_yaml_can_name_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("w.yml");
-        for (text, name) in [
-            ("- uses: ./act", "act"),
-            ("- uses : ./act # note", "act"),
-            ("- \"uses\": './act'", "act"),
-            ("- {name: a, uses: ./act}", "act"),
-            ("- {\"uses\":\"./act\"}", "act"),
-            ("- uses: >-\n    ./act", "act"),
-            ("- uses: |\n    ./act\n", "act"),
-            ("- uses: \"./my act\"", "my act"),
-            ("- uses: ./my act", "my act"),
-            ("- uses: \"./\\u0061ct\"", "act"),
-            ("- uses: ./act\n- broken: [", "act"),
-        ] {
-            std::fs::write(&file, text).unwrap();
-            let found = local_references(dir.path(), std::slice::from_ref(&file));
-            let action = dir.path().join(name).join("action.yml");
-            assert!(found.contains(&action), "{text}: {found:?}");
-        }
-        std::fs::write(&file, "- uses: actions/checkout@v5\n- run: ./act\n").unwrap();
-        assert_eq!(
-            local_references(dir.path(), &[file]),
-            [""; 0].map(std::path::PathBuf::from)
-        );
-    }
+    use super::{Prepared, ResultCache, look_up};
+    use crate::tools::Linter;
 
-    #[cfg(feature = "sql")]
     fn prepared(root: &Path) -> Prepared {
         let results = ResultCache::at(root.join("cache"), 1);
         look_up(
@@ -486,7 +408,6 @@ mod tests {
         )
     }
 
-    #[cfg(feature = "sql")]
     #[test]
     fn findings_under_settings_that_were_there_for_a_moment_are_not_kept() {
         let dir = tempfile::tempdir().unwrap();

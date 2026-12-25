@@ -1,0 +1,30 @@
+[
+{"config": "only_rules:\n  - unneeded_escaping\n", "examples": [
+{"path": "1.swift", "source": "func outer(completion: @escaping () -> Void) { inner(completion: completion) }", "findings": []},
+{"path": "3.swift", "source": "func outer(closure: @escaping @autoclosure () -> String) {\n    inner(closure: closure())\n}", "findings": []},
+{"path": "4.swift", "source": "func outer(closure: @escaping () -> String) {\n    inner(tuple: (closure, 42))\n}", "findings": []},
+{"path": "5.swift", "source": "func returning(_ work: @escaping () -> Void) -> () -> Void { return work }", "findings": []},
+{"path": "6.swift", "source": "func implicitlyReturning(g: @escaping () -> Void) -> () -> Void { g }", "findings": []},
+{"path": "7.swift", "source": "struct S {\n    var closure: (() -> Void)?\n    mutating func setClosure(_ newValue: @escaping () -> Void) {\n        closure = newValue\n    }\n    mutating func setToSelf(_ newValue: @escaping () -> Void) {\n        self.closure = newValue\n    }\n}", "findings": []},
+{"path": "8.swift", "source": "func closure(completion: @escaping () -> Void) {\n    DispatchQueue.main.async { completion() }\n}", "findings": []},
+{"path": "9.swift", "source": "func capture(completion: @escaping () -> Void) {\n    let closure = { completion() }\n    closure()\n}", "findings": []},
+{"path": "10.swift", "source": "func assignToLocal(completion: @escaping () -> Void) {\n    let (local, _) = (completion, 17)\n    self.local = local\n}", "findings": []},
+{"path": "11.swift", "source": "func assignToLocal(completion: @escaping () -> Void) {\n    let local = (completion, 17)\n    self.local = local\n}", "findings": []},
+{"path": "12.swift", "source": "func assignToLocal(completion: @escaping () -> Void) {\n    let local = (completion, 17)\n    let (c, n) = local\n    self.c = c\n}", "findings": []},
+{"path": "13.swift", "source": "func reassignLocal(completion: @escaping () -> Void) -> () -> Void {\n    var local = { print(\"initial\") }\n    local = completion\n    return local\n}", "findings": []},
+{"path": "14.swift", "source": "func global(completion: @escaping () -> Void) {\n    Global.completion = completion\n}", "findings": []},
+{"path": "15.swift", "source": "func chain(c: @escaping () -> Void) -> () -> Void {\n    let c1 = c\n    if condition {\n        let c2 = c1\n        return c2\n    }\n    let c3 = c1\n    return c3\n}", "findings": []},
+{"path": "16.swift", "source": "func f(c: @escaping () -> Void) {\n    f(true ? c : { })\n}", "findings": []},
+{"path": "17.swift", "source": "func f(c: @escaping () -> Int) {\n    print(c())\n}", "findings": ["1:11 warning: @escaping attribute not required as 'c' does not escape"], "fixed": "func f(c: () -> Int) {\n    print(c())\n}"},
+{"path": "18.swift", "source": "func forEach(action: @escaping (Int) -> Void) {\n    for i in 0..<10 {\n        action(i)\n    }\n}", "findings": ["1:22 warning: @escaping attribute not required as 'action' does not escape"], "fixed": "func forEach(action: (Int) -> Void) {\n    for i in 0..<10 {\n        action(i)\n    }\n}"},
+{"path": "19.swift", "source": "func process(completion: @escaping () -> Void) {\n    completion()\n}", "findings": ["1:26 warning: @escaping attribute not required as 'completion' does not escape"], "fixed": "func process(completion: () -> Void) {\n    completion()\n}"},
+{"path": "20.swift", "source": "func apply(_ transform: @escaping (Int) -> Int) -> Int {\n    return transform(5)\n}", "findings": ["1:25 warning: @escaping attribute not required as 'transform' does not escape"], "fixed": "func apply(_ transform: (Int) -> Int) -> Int {\n    return transform(5)\n}"},
+{"path": "21.swift", "source": "func optional(completion: (@escaping () -> Void)?) {\n    completion?()\n}", "findings": ["1:28 warning: @escaping attribute not required as 'completion' does not escape"], "fixed": "func optional(completion: (() -> Void)?) {\n    completion?()\n}"},
+{"path": "22.swift", "source": "func multiple(first: @escaping () -> Void, second: @escaping () -> Void) {\n    first()\n    second()\n}", "findings": ["1:22 warning: @escaping attribute not required as 'first' does not escape", "1:52 warning: @escaping attribute not required as 'second' does not escape"], "fixed": "func multiple(first: () -> Void, second: () -> Void) {\n    first()\n    second()\n}"},
+{"path": "23.swift", "source": "subscript(transform: @escaping (Int) -> String) -> String {\n    transform(42)\n}", "findings": ["1:22 warning: @escaping attribute not required as 'transform' does not escape"], "fixed": "subscript(transform: (Int) -> String) -> String {\n    transform(42)\n}"},
+{"path": "24.swift", "source": "func assignToLocal(completion: @escaping () -> Void) {\n    let local = completion\n    local()\n}", "findings": ["1:32 warning: @escaping attribute not required as 'completion' does not escape"], "fixed": "func assignToLocal(completion: () -> Void) {\n    let local = completion\n    local()\n}"},
+{"path": "25.swift", "source": "func assignToLocal(completion: @escaping () -> Void) {\n    let (local, _) = (completion, 17)\n    local()\n}", "findings": ["1:32 warning: @escaping attribute not required as 'completion' does not escape"], "fixed": "func assignToLocal(completion: () -> Void) {\n    let (local, _) = (completion, 17)\n    local()\n}"},
+{"path": "26.swift", "source": "func reassignLocal(completion: @escaping () -> Void) {\n    var local = { print(\"initial\") }\n    local = completion\n    local()\n}", "findings": ["1:32 warning: @escaping attribute not required as 'completion' does not escape"]},
+{"path": "27.swift", "source": "func assignToLocal(completion: @escaping () -> Void) {\n    _ = completion\n}", "findings": ["1:32 warning: @escaping attribute not required as 'completion' does not escape"], "fixed": "func assignToLocal(completion: () -> Void) {\n    _ = completion\n}"}
+]}
+]

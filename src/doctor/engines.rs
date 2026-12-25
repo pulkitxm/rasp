@@ -25,7 +25,6 @@ pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
 pub(crate) enum Status {
     Ran,
     Skipped,
-    Unavailable,
     Failed,
 }
 
@@ -64,23 +63,12 @@ impl EngineRun {
         Self::not_run(name, Status::Skipped, reason)
     }
 
-    fn failed(name: &'static str, error: &anyhow::Error) -> Self {
+    pub(crate) fn failed(name: &'static str, error: &anyhow::Error) -> Self {
         Self::not_run(name, Status::Failed, format!("{error:#}"))
     }
 
     pub(crate) const fn did_not_run(&self) -> bool {
-        matches!(self.status, Status::Failed | Status::Unavailable)
-    }
-
-    pub(crate) fn unavailable(name: &'static str) -> Self {
-        Self::not_run(
-            name,
-            Status::Unavailable,
-            format!(
-                "unavailable on this platform: no {name} build for {}; to do without it, turn it off with `{name} = \"off\"` under [rules]",
-                crate::tools::managed::target()
-            ),
-        )
+        matches!(self.status, Status::Failed)
     }
 }
 
@@ -218,13 +206,10 @@ pub(crate) fn run(
         Some(_) if files.swift.is_empty() => collected
             .engines
             .push(EngineRun::skipped("swiftlint", "no Swift files")),
-        Some(_) if !crate::tools::swift::SWIFTLINT.native() => {
-            collected.engines.push(EngineRun::unavailable("swiftlint"));
-        }
         Some(config) => collected.record(
             "swiftlint",
-            Some(crate::tools::swift::SWIFTLINT.version.to_owned()),
-            swiftlint(root, &files.swift, config).map_err(crate::tools::missing::without_swiftlint),
+            Some(crate::tools::swift::SWIFTLINT_VERSION.to_owned()),
+            swiftlint(root, &files.swift, config),
         ),
         None => {}
     }
@@ -451,15 +436,21 @@ fn swiftlint(
     files: &[PathBuf],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
-    let mut files = files.to_vec();
-    files.retain(|path| crate::tools::readable(root, path, "swiftlint"));
-    if files.is_empty() {
-        return Ok(Vec::new());
-    }
-    let dir = crate::crash::folder()?;
-    let file = dir.path().join("swiftlint.yml");
-    std::fs::write(&file, swiftlint_yaml(config)?)?;
-    Ok(crate::tools::swift::lint_with(root, &files, &file)?
+    let linted = crate::tools::swift::lint_with(root, files, &swiftlint_yaml(config)?)?;
+    let unread = linted.failed.into_iter().map(|failure| Diagnostic {
+        rule: "swiftlint/syntax_error".to_owned(),
+        severity: Severity::Error,
+        path: failure.path,
+        line: 1,
+        column: 1,
+        end_line: 1,
+        end_column: 1,
+        message: format!("this file was not linted: {}", failure.reason),
+        source: Some("swiftlint".to_owned()),
+        fixable: false,
+    });
+    Ok(linted
+        .found
         .into_iter()
         .map(|found| Diagnostic {
             rule: found.rule,
@@ -473,6 +464,7 @@ fn swiftlint(
             source: Some("swiftlint".to_owned()),
             fixable: false,
         })
+        .chain(unread)
         .collect())
 }
 

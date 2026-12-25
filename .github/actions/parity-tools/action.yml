@@ -13,6 +13,18 @@ runs:
         CARGO_NET_RETRY: "4"
         CARGO_HTTP_TIMEOUT: "20"
       run: cargo install tokei --version 15.0.0 --locked
+    - name: Install the rustfmt that rasp's Rust formatter follows, stable and nightly
+      shell: bash
+      env:
+        RUST_VERSION: 1.100.1
+        RUST_NIGHTLY_VERSION: nightly-2026-09-25
+        RUSTUP_MAX_RETRIES: "4"
+      run: |
+        for version in "$RUST_VERSION" "$RUST_NIGHTLY_VERSION"; do
+          rustup toolchain install "$version" --profile minimal --component rustfmt --no-self-update
+        done
+        echo "RASP_PARITY_RUSTFMT=$(rustup which rustfmt --toolchain "$RUST_VERSION")" >> "$GITHUB_ENV"
+        echo "RASP_PARITY_RUSTFMT_NIGHTLY=$(rustup which rustfmt --toolchain "$RUST_NIGHTLY_VERSION")" >> "$GITHUB_ENV"
     - name: Install ripgrep for the grep parity tests
       shell: bash
       env:
@@ -134,6 +146,19 @@ runs:
         curl -sSfL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 180 -o "$dir/hadolint$exe" "https://github.com/hadolint/hadolint/releases/download/v$HADOLINT_VERSION/$asset"
         chmod +x "$dir/hadolint$exe"
         echo "RASP_PARITY_HADOLINT=$dir/hadolint$exe" >> "$GITHUB_ENV"
+    - name: Install pip and dnf for the tests of the Dockerfile options
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        PIP_VERSION: 26.3.1
+      run: |
+        dir="$RUNNER_TEMP/options"
+        python3 -m venv "$dir"
+        "$dir/bin/python" -m pip install --quiet --retries 4 --timeout 20 "pip==$PIP_VERSION"
+        sudo apt-get -o Acquire::Retries=4 update -qq
+        sudo apt-get -o Acquire::Retries=4 install -y -qq --no-install-recommends dnf > /dev/null
+        echo "RASP_PARITY_PIP=$dir/bin/pip" >> "$GITHUB_ENV"
+        echo "RASP_PARITY_DNF=/usr/bin/dnf" >> "$GITHUB_ENV"
     - name: Install typos for the spell parity tests
       shell: bash
       env:
@@ -226,12 +251,39 @@ runs:
           Windows) curl -sSfL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 180 -o s.zip "$base/SwiftLint.amd64.zip"; 7z x -y s.zip > /dev/null; exe="$dir/swiftlint.exe" ;;
         esac
         echo "RASP_PARITY_SWIFTLINT=$exe" >> "$GITHUB_ENV"
-        if [ "$RUNNER_OS" = Windows ]; then exit 0; fi
-        if command -v swift-format > /dev/null; then
-          echo "RASP_PARITY_SWIFT_FORMAT=$(command -v swift-format)" >> "$GITHUB_ENV"
-        else
-          echo "RASP_PARITY_SWIFT_FORMAT=$(xcrun --find swift-format 2> /dev/null || command -v swift)" >> "$GITHUB_ENV"
+        if [ "$RUNNER_OS" = Windows ]; then
+          format=$(command -v swift-format.exe)
+          echo "RASP_PARITY_SWIFT_FORMAT=$(cygpath -w "$format")" >> "$GITHUB_ENV"
         fi
+        if [ "$RUNNER_OS" = Linux ]; then
+          image=public.ecr.aws/docker/library/swift:6.4.4-noble
+          docker pull --quiet "$image"
+          container=$(docker create "$image")
+          mkdir -p swift/lib
+          docker cp "$container:/usr/bin/swift-format" swift/swift-format
+          docker cp --follow-link "$container:/usr/lib/swift/linux" swift/lib/linux
+          docker cp --follow-link "$container:/usr/lib/swift/host" swift/lib/host
+          docker rm "$container" > /dev/null
+          printf '#!/bin/sh\nLD_LIBRARY_PATH="%s" exec "%s" "$@"\n' "$dir/swift/lib/linux:$dir/swift/lib/host" "$dir/swift/swift-format" > swift-format
+          chmod +x swift-format
+          ./swift-format --version
+          echo "RASP_PARITY_SWIFT_FORMAT=$dir/swift-format" >> "$GITHUB_ENV"
+        fi
+    - name: Install swift-format from the swift.org toolchain on macOS
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        SWIFT_VERSION: 6.4.4
+      run: |
+        release="swift-$SWIFT_VERSION-RELEASE"
+        cd "$RUNNER_TEMP"
+        curl -sSfL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 900 -o swift.pkg "https://download.swift.org/swift-$SWIFT_VERSION-release/xcode/$release/$release-osx.pkg"
+        pkgutil --check-signature swift.pkg
+        installer -pkg swift.pkg -target CurrentUserHomeDirectory
+        rm swift.pkg
+        format="$HOME/Library/Developer/Toolchains/$release.xctoolchain/usr/bin/swift-format"
+        "$format" --version
+        echo "RASP_PARITY_SWIFT_FORMAT=$format" >> "$GITHUB_ENV"
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin

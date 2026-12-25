@@ -24,7 +24,7 @@ pub(crate) fn is_kotlin(name: &str) -> bool {
 
 fn load(path: &Path) -> Result<Config, ConfigFailure> {
     let mut config = LOADER.load(path)?;
-    let (time, memory) = Limits::per_file(1).within();
+    let (time, memory) = Limits::per_file(1).bounds();
     config.limits = rasp_kotlin::Limits { time, memory };
     Ok(config)
 }
