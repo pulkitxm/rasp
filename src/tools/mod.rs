@@ -779,9 +779,13 @@ impl<'a> Lintable<'a> {
             without_shellcheck: BTreeSet::new(),
         };
         let mut kept = Vec::new();
+        let mut off = Vec::new();
         for (home, linter, mut files) in by_home(levels.root, levels.tree, files)? {
             let plan = levels.plan(&home)?;
-            lintable.turn_off(&home, &plan, linter, &mut files);
+            let turned_off = lintable.turn_off(&home, &plan, linter, &mut files);
+            if linter == Linter::Shellcheck {
+                off.extend(turned_off);
+            }
             if linter == Linter::Actionlint {
                 lintable.turn_off_shellcheck(&home, &plan, &files);
             }
@@ -801,27 +805,43 @@ impl<'a> Lintable<'a> {
                 all.sort();
             }
         }
+        lintable.source(off);
         Ok(lintable)
     }
 
-    fn turn_off(&mut self, home: &Home, plan: &Plan, linter: Linter, files: &mut Vec<PathBuf>) {
+    fn source(&mut self, mut off: Vec<PathBuf>) {
+        let mut shares = self.shares.iter_mut();
+        if let Some((_, (_, files))) = shares.find(|((linter, _), _)| *linter == Linter::Shellcheck)
+        {
+            off.retain(|file| std::fs::File::open(file).is_ok());
+            self.only_sourced.extend(
+                off.iter()
+                    .map(|file| engine::relative(self.levels.root, file)),
+            );
+            files.append(&mut off);
+            files.sort();
+        }
+    }
+
+    fn turn_off(
+        &mut self,
+        home: &Home,
+        plan: &Plan,
+        linter: Linter,
+        files: &mut Vec<PathBuf>,
+    ) -> Vec<PathBuf> {
         let Some(switch) = plan.switch(linter.families(&home.config)) else {
-            return;
+            return Vec::new();
         };
         let relative = |file: &PathBuf| engine::relative(self.levels.root, file);
-        let mut off: Vec<PathBuf> = files
+        let off: Vec<PathBuf> = files
             .extract_if(.., |file| switch.is_off(&home.rel(file)))
             .collect();
         self.turned_off.extend(
             off.iter()
                 .map(|file| Skipped::new(&relative(file), crate::skipped::TURNED_OFF)),
         );
-        if linter == Linter::Shellcheck {
-            off.retain(|file| std::fs::File::open(file).is_ok());
-            self.only_sourced.extend(off.iter().map(relative));
-            files.append(&mut off);
-            files.sort();
-        }
+        off
     }
 
     fn turn_off_shellcheck(&mut self, home: &Home, plan: &Plan, files: &[PathBuf]) {

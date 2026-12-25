@@ -862,7 +862,10 @@ fn recorder(repo: &Repo, name: &str) -> (PathBuf, PathBuf) {
     use std::os::unix::fs::PermissionsExt as _;
     let folder = repo.root.parent().unwrap();
     let (tool, log) = (folder.join(name), folder.join(format!("{name}.log")));
-    let script = format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display());
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{}'\ncase $1 in --format=json1) echo '{{\"comments\":[]}}' ;; esac\n",
+        log.display()
+    );
     std::fs::write(&tool, script).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     (tool, log)

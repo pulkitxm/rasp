@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{IsTerminal, Read, Write};
 use std::ops::ControlFlow;
@@ -1883,7 +1883,7 @@ fn lint_python(
     let Some(invocation) = prepared.invocation.take() else {
         return Ok((python::Linted::default(), None));
     };
-    let (runs, one_config) = check_runs(invocation, scan, &prepared)?;
+    let (runs, asked) = check_runs(invocation, scan, &prepared)?;
     let mut all = python::Linted::default();
     for run in runs {
         match python::lint(run, &setup.root) {
@@ -1899,11 +1899,12 @@ fn lint_python(
             }
         }
     }
-    let recall = prepared
-        .memory
-        .filter(|_| one_config)
-        .zip(all.reach.take())
-        .map(|((memory, trail), reach)| (memory, trail, reach));
+    let recall = prepared.memory.zip(all.reach.take()).zip(asked).map(
+        |(((memory, mut trail), reach), asked)| {
+            trail.ask(&asked);
+            (memory, trail, reach)
+        },
+    );
     Ok((all, recall))
 }
 
@@ -2686,14 +2687,23 @@ struct RuffHome {
 
 enum Homes {
     One,
-    Alike,
+    Alike(Vec<PathBuf>),
     Several(Vec<RuffHome>),
 }
 
-#[derive(Default)]
+impl Homes {
+    fn asked(&self) -> Option<Vec<PathBuf>> {
+        match self {
+            Self::One => Some(Vec::new()),
+            Self::Alike(folders) => Some(folders.clone()),
+            Self::Several(_) => None,
+        }
+    }
+}
+
 struct Split {
     runs: Option<Vec<python::Invocation>>,
-    one_config: bool,
+    asked: Option<Vec<PathBuf>>,
 }
 
 fn one_home(tree: &config::Tree, root: &Path, cwd: &Path, files: &[PathBuf]) -> Result<bool> {
@@ -2776,7 +2786,10 @@ fn ruff_homes(
         }
     }
     if kept == files.len() && keyed.keys().all(|(settings, _)| *settings == at_root) {
-        return Ok(Homes::Alike);
+        let folders: BTreeSet<&Path> = given.keys().filter_map(|path| path.parent()).collect();
+        return Ok(Homes::Alike(
+            folders.into_iter().map(Path::to_path_buf).collect(),
+        ));
     }
     for run in keyed.values_mut() {
         run.files.sort();
@@ -2788,7 +2801,7 @@ fn check_runs(
     invocation: python::Invocation,
     scan: &Scan,
     prepared: &Prepared,
-) -> Result<(Vec<python::Invocation>, bool)> {
+) -> Result<(Vec<python::Invocation>, Option<Vec<PathBuf>>)> {
     let files = if scan.nested {
         ruff_files(&invocation)
     } else {
@@ -2796,7 +2809,7 @@ fn check_runs(
     };
     let split = ruff_runs(python::Mode::Check, &invocation.user_args, &files, prepared)?;
     let runs = split.runs.unwrap_or_else(|| vec![invocation]);
-    Ok((runs, split.one_config))
+    Ok((runs, split.asked))
 }
 
 fn ruff_runs(
@@ -2808,12 +2821,9 @@ fn ruff_runs(
     let forced = python::forces_excludes(user_args);
     let named = if forced { &[] } else { prepared.typed() };
     let homes = ruff_homes(&prepared.tree, &prepared.root, files, named)?;
-    let one_config = matches!(homes, Homes::One);
+    let asked = homes.asked();
     let Homes::Several(mut homes) = homes else {
-        return Ok(Split {
-            runs: None,
-            one_config,
-        });
+        return Ok(Split { runs: None, asked });
     };
     let invocation = python::parse(mode, user_args, &prepared.overrides)?;
     let options = python::without_files(mode, &invocation);
@@ -2827,7 +2837,7 @@ fn ruff_runs(
         args.extend(named.iter().map(|path| path.as_os_str().to_owned()));
         return Ok(Split {
             runs: Some(vec![python::parse(mode, &args, &prepared.overrides)?]),
-            one_config,
+            asked,
         });
     }
     let runs = homes
@@ -2844,7 +2854,7 @@ fn ruff_runs(
         .collect::<Result<_>>()?;
     Ok(Split {
         runs: Some(runs),
-        one_config,
+        asked,
     })
 }
 
@@ -2939,11 +2949,14 @@ fn home_overrides(home: &config::Home, root: &Path) -> Vec<String> {
     overrides
 }
 
-fn blocks_by_home(prepared: &Prepared, blocks: &mut python::Blocks) -> Result<bool> {
-    let homes = match ruff_homes(&prepared.tree, &prepared.root, &blocks.files(), &[])? {
-        Homes::One => return Ok(true),
-        Homes::Alike => return Ok(false),
-        Homes::Several(homes) => homes,
+fn blocks_by_home(
+    prepared: &Prepared,
+    blocks: &mut python::Blocks,
+) -> Result<Option<Vec<PathBuf>>> {
+    let homes = ruff_homes(&prepared.tree, &prepared.root, &blocks.files(), &[])?;
+    let asked = homes.asked();
+    let Homes::Several(homes) = homes else {
+        return Ok(asked);
     };
     let mode = python::Mode::Format;
     let invocation = python::parse(mode, &prepared.ruff_args, &prepared.overrides)?;
@@ -2956,7 +2969,7 @@ fn blocks_by_home(prepared: &Prepared, blocks: &mut python::Blocks) -> Result<bo
             &home_overrides(&home, &prepared.root),
         )?);
     }
-    Ok(false)
+    Ok(asked)
 }
 
 fn format_homes(
@@ -3160,20 +3173,29 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             _ => python::blocks(&prepared.ruff_args, &prepared.overrides).unwrap_or_default(),
         }
     };
-    let mut one_config = blocks_by_home(&prepared, &mut blocks)?;
-    let mut split = Split::default();
+    let mut asked = blocks_by_home(&prepared, &mut blocks)?;
+    let mut runs = None;
     if let Some(Ok((_, found))) = found.as_ref().filter(|_| native) {
-        split = ruff_runs(python::Mode::Format, &user_args, &found.files(), &prepared)?;
-        one_config &= split.one_config;
+        let split = ruff_runs(python::Mode::Format, &user_args, &found.files(), &prepared)?;
+        runs = split.runs;
+        asked = asked.zip(split.asked).map(|(mut folders, more)| {
+            folders.extend(more);
+            folders
+        });
+    }
+    if let Some((_, trail)) = &mut prepared.memory {
+        trail.ask(asked.as_deref().unwrap_or_default());
     }
     let known = match &found {
-        Some(Ok((_, found))) if whole && summarized && one_config && prepared.memory.is_some() => {
+        Some(Ok((_, found)))
+            if whole && summarized && asked.is_some() && prepared.memory.is_some() =>
+        {
             Some((found.reach(), blocks.keys()))
         }
         _ => None,
     };
     let ruff = if let Some(found) = found {
-        let formatted = found.and_then(|(run, found)| match split.runs {
+        let formatted = found.and_then(|(run, found)| match runs {
             Some(runs) => format_homes(
                 runs,
                 (summarized, terse),

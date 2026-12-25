@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ignore::{DirEntry, WalkState};
 
 use crate::cache::{FileState, Stamp, look_into};
-use crate::{engine, memory, oxlint, python, tools};
+use crate::{config, engine, memory, oxlint, python, tools};
 
 #[derive(Debug)]
 pub(crate) struct Entry {
@@ -81,9 +81,23 @@ pub(crate) struct Trail {
     pub(crate) files: Vec<(PathBuf, Stamp)>,
     pub(crate) packages: Vec<(PathBuf, bool)>,
     pub(crate) environments: Vec<(PathBuf, bool)>,
+    pub(crate) configs: BTreeSet<PathBuf>,
 }
 
 impl Trail {
+    pub(crate) fn ask(&mut self, folders: &[PathBuf]) {
+        let above: HashSet<&Path> = folders
+            .iter()
+            .flat_map(|folder| folder.ancestors())
+            .collect();
+        self.configs.extend(above.into_iter().flat_map(|folder| {
+            config::FILE_NAMES
+                .iter()
+                .chain(&[".git"])
+                .map(|name| folder.join(name))
+        }));
+    }
+
     fn follow(&mut self, path: &Path, is_dir: bool) {
         if !is_dir {
             let probed = |name: &OsStr| {
