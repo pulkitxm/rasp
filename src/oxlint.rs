@@ -55,20 +55,15 @@ fn paths_in(args: &[&str]) -> Option<Vec<PathBuf>> {
 }
 
 pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
-    if paths_in(&[flag]).is_some() {
-        return Some(false);
+    let args = [flag];
+    match lint_command().run_inner(bpaf::Args::from(args.as_slice())) {
+        Ok(_) => Some(false),
+        Err(bpaf::ParseFailure::Stderr(reason)) => reason
+            .monochrome(false)
+            .contains("requires an argument")
+            .then_some(true),
+        Err(_) => None,
     }
-    let probe = "rasp-flag-probe";
-    paths_in(&[flag, probe]).map_or_else(
-        || {
-            let takes = |value: &&str| paths_in(&[flag, value]).is_some();
-            ["1", "warn", "json", "timings"]
-                .iter()
-                .any(takes)
-                .then_some(true)
-        },
-        |paths| Some(!paths.iter().any(|path| path == Path::new(probe))),
-    )
 }
 
 pub(crate) fn is_name(text: &str) -> bool {
@@ -315,17 +310,34 @@ mod tests {
             .unwrap_stdout();
         let is_option = |word: &&str| word.starts_with("--");
         let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-';
-        let options: Vec<&str> = help
+        let options: Vec<(&str, bool)> = help
             .lines()
             .filter(|line| line.starts_with("  "))
             .flat_map(str::split_whitespace)
             .filter(is_option)
-            .map(|word| word.split(|c| !is_name(c)).next().unwrap_or_default())
+            .map(|word| {
+                let name = word.split(|c| !is_name(c)).next().unwrap_or_default();
+                (name, word.contains('='))
+            })
             .collect();
         assert!(options.len() > 30, "{options:?}");
         let ends_the_run = ["--help", "--version"];
-        for option in options.iter().filter(|name| !ends_the_run.contains(name)) {
-            assert!(super::flag_takes_value(option).is_some(), "{option}");
+        for option in options
+            .iter()
+            .filter(|(name, _)| !ends_the_run.contains(name))
+        {
+            let (name, takes_value) = option;
+            assert_eq!(super::flag_takes_value(name), Some(*takes_value), "{name}");
+        }
+        for (name, takes_value) in [
+            ("-A", Some(true)),
+            ("-D", Some(true)),
+            ("-c", Some(true)),
+            ("-f", Some(true)),
+            ("--check", None),
+            ("--select", None),
+        ] {
+            assert_eq!(super::flag_takes_value(name), takes_value, "{name}");
         }
     }
 }
