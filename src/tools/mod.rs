@@ -1824,7 +1824,11 @@ fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
                 .filter(|linter| {
                     !matches!(
                         linter,
-                        Linter::Java | Linter::Ktlint | Linter::Tflint | Linter::Buf
+                        Linter::Java
+                            | Linter::Ktlint
+                            | Linter::Tflint
+                            | Linter::Buf
+                            | Linter::Rubocop
                     )
                 })
                 .is_none_or(|linter| readable(root, file, linter.tool()))

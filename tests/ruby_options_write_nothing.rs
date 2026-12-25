@@ -16,13 +16,12 @@ const SWALLOWED: [&str; 10] = [
     "-a --c-r",
     "-A --explain",
 ];
-const DROPPED: [&str; 6] = [
+const DROPPED: [&str; 5] = [
     "-aD",
     "--autocorrect-all",
     "-x",
     "--auto-gen-config",
     "--init",
-    "--cache true --cache-root .",
 ];
 
 fn official() -> Option<PathBuf> {

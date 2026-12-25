@@ -951,7 +951,16 @@ fn lint_chunk(root: &Path, dir: &Path, rels: &[String]) -> Result<Vec<Found>> {
         }
         note_broken_cops(&output);
     }
-    for file in report.files {
+    let asked: BTreeSet<PathBuf> = rels
+        .iter()
+        .filter_map(|rel| std::fs::canonicalize(root.join(rel)).ok())
+        .collect();
+    let is_asked = |file: &FileReport| {
+        file.offenses.is_empty()
+            || std::fs::canonicalize(dir.join(&file.path))
+                .map_or(true, |file| asked.contains(&file))
+    };
+    for file in report.files.into_iter().filter(is_asked) {
         let path = crate::engine::relative(root, &dir.join(&file.path));
         for offense in file.offenses {
             found.push(Found {
