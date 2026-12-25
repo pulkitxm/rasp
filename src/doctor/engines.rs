@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -138,14 +139,14 @@ impl Files {
 
     pub(crate) fn turn_off(&mut self, root: &Path, excluded: &Excluded<'_>) -> Result<()> {
         let project = excluded.tree.home(excluded.root)?;
-        let turned_off = crate::engine::Plan::new(&project.config, &[])?
+        let turned_off = crate::engine::Plan::new(&project, &[])?
             .switch(&["swiftlint"])
             .is_some();
         let any = turned_off || !self.swift.is_empty();
         let mut kept = Vec::with_capacity(self.swift.len());
         for file in std::mem::take(&mut self.swift) {
             let (seen, home) = excluded.home_of(root, &file)?;
-            let plan = crate::engine::Plan::new(&home.config, &[])?;
+            let plan = crate::engine::Plan::new(&home, &[])?;
             let is_off = plan
                 .switch(&["swiftlint"])
                 .is_some_and(|swiftlint| swiftlint.is_off(&home.rel(&seen)));
@@ -414,13 +415,14 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             .current_dir(root)
             .stdin(std::process::Stdio::null())
             .output()?;
-        if !output.status.success() {
-            bail!(
-                "ruff failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
-        }
         let text = String::from_utf8_lossy(&output.stdout);
+        if !output.status.success() {
+            let reason = String::from_utf8_lossy(&output.stderr);
+            if text.trim().is_empty() {
+                bail!("ruff failed: {}", reason.trim());
+            }
+            write!(std::io::stderr().lock(), "{reason}")?;
+        }
         let (diagnostics, _) = crate::pipeline::parse_lint(&text, root, root)
             .context("ruff printed output rasp cannot read")?;
         found.extend(diagnostics.into_iter().map(|mut diagnostic| {

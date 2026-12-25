@@ -71,12 +71,15 @@ struct Folder {
 
 struct Listed {
     entries: Vec<WalkEntry>,
+    notable: Vec<String>,
     layer: Option<Arc<Layer>>,
 }
 
 pub(super) struct Walk<'a> {
     pub(super) start: &'a Path,
     pub(super) rules: IgnoreRules,
+    pub(super) is_whole: bool,
+    pub(super) is_quiet: bool,
     pub(super) raspignore: bool,
     pub(super) enters: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(super) wants: &'a (dyn Fn(&Path) -> bool + Sync),
@@ -84,6 +87,12 @@ pub(super) struct Walk<'a> {
 }
 
 impl Walk<'_> {
+    fn report(&self, path: &Path, error: &std::io::Error) {
+        if !self.is_quiet {
+            crate::skipped::read_error(path, error);
+        }
+    }
+
     pub(super) fn run(&self) -> Vec<WalkEntry> {
         rasp_write::sweep(self.start);
         let real = self.start.canonicalize().ok();
@@ -110,7 +119,7 @@ impl Walk<'_> {
         folders.reverse();
         folders.into_iter().fold(None, |up, folder| {
             let (layer, errors) = self.layer(folder, |_| true, up, true);
-            for error in &errors {
+            for error in errors.iter().filter(|_| !self.is_quiet) {
                 crate::skipped::walk_error(error);
             }
             layer
@@ -220,13 +229,24 @@ impl Inside<'_> {
         each: fn(&[Folder], List<'_>) -> Listing,
     ) -> Vec<WalkEntry> {
         let mut levels = Vec::new();
+        let mut walked = Vec::new();
         let mut folders = vec![Folder {
             path: self.walk.start.to_path_buf(),
             layer: above,
         }];
         while !folders.is_empty() {
             let is_start = levels.is_empty();
-            let listing = each(&folders, &|folder| self.list(folder, is_start));
+            let mut listing = each(&folders, &|folder| self.list(folder, is_start));
+            let notable = listing.iter_mut().map(|listed| {
+                let listed = listed.as_mut();
+                listed.map(|listed| std::mem::take(&mut listed.notable))
+            });
+            let paths = folders.into_iter().map(|folder| folder.path);
+            walked.extend(
+                paths
+                    .zip(notable)
+                    .filter_map(|(path, notable)| Some((path, notable?))),
+            );
             folders = listing
                 .iter()
                 .flatten()
@@ -240,6 +260,10 @@ impl Inside<'_> {
                 .collect();
             levels.push(listing.into_iter());
         }
+        crate::keep::walked(crate::keep::Walked {
+            folders: walked,
+            is_whole: self.walk.is_whole,
+        });
         in_order(levels)
     }
 
@@ -278,7 +302,7 @@ impl Inside<'_> {
             Ok(names) => names,
             Err(_) if is_environment() => return None,
             Err(error) => {
-                crate::skipped::read_error(dir, &error);
+                self.walk.report(dir, &error);
                 Vec::new()
             }
         };
@@ -306,7 +330,9 @@ impl Inside<'_> {
         };
         let entries = names
             .iter()
-            .filter(|found| found.kind.is_dir() || is_regular_file(found.kind))
+            .filter(|found| {
+                found.kind.is_dir() || !self.walk.is_quiet && is_regular_file(found.kind)
+            })
             .map(|found| (dir.join(&found.name), found))
             .filter(|(path, found)| {
                 (self.walk.wants)(path)
@@ -318,7 +344,14 @@ impl Inside<'_> {
                 is_dir: found.kind.is_dir(),
             })
             .collect();
-        Some(Listed { entries, layer })
+        let notable = names.iter().map(|found| found.name.as_os_str());
+        let notable = notable.filter(|name| crate::keep::is_notable(name.as_encoded_bytes()));
+        let notable = notable.filter_map(OsStr::to_str);
+        Some(Listed {
+            entries,
+            notable: notable.map(str::to_owned).collect(),
+            layer,
+        })
     }
 
     fn names(&self, dir: &Path) -> std::io::Result<Vec<Found>> {
@@ -327,7 +360,7 @@ impl Inside<'_> {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    crate::skipped::read_error(dir, &error);
+                    self.walk.report(dir, &error);
                     continue;
                 }
             };
@@ -345,10 +378,12 @@ impl Inside<'_> {
                     hidden: self.walk.rules.hidden && is_hidden(&entry),
                     name,
                 }),
-                Err(error) => crate::skipped::read_error(&entry.path(), &error),
+                Err(error) => self.walk.report(&entry.path(), &error),
             }
         }
-        names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));
+        if !self.walk.is_quiet {
+            names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));
+        }
         Ok(names)
     }
 }

@@ -261,6 +261,7 @@ fn lint_one(
             end_line: finding.line,
             end_column: finding.end_column,
             message: finding.message,
+            has_fix: false,
             fixes: Vec::new(),
         })
         .collect())

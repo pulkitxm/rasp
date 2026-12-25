@@ -107,10 +107,12 @@ fn rasp(root: &Path, args: &[&str]) -> std::process::Output {
 
 fn rasp_findings(root: &Path) -> BTreeSet<Key> {
     let output = rasp(root, &["lint", "--output-format", "json", "."]);
-    assert!(
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let is_whole = !stderr.contains("could not lint");
+    assert_eq!(
         output.status.code().is_some_and(|code| code < 2),
-        "rasp lint failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        is_whole,
+        "{stderr}"
     );
     findings_of(&output)
 }
@@ -323,6 +325,32 @@ fn lint_fix_does_not_write_files_the_swiftlint_config_leaves_out() {
             );
         }
     }
+}
+
+#[test]
+fn lint_fix_does_not_change_the_text_of_a_string() {
+    if official().is_none() {
+        return;
+    }
+    let text = "let foo = \"\"\"\nx  \n\"\"\"\n";
+    let code = "let foo = \"\"\"\n\\(bar(1 ,2))\n\"\"\"\nlet bar = 1  \n";
+    let files = [
+        ("a.swift", text),
+        ("b.swift", "let bar = 1  \n"),
+        ("c.swift", code),
+    ];
+    let (_dir, root) = project_with(&files);
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("changes the text of a string in a.swift"),
+        "{stderr}"
+    );
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_eq!(read("a.swift"), text);
+    assert_eq!(read("b.swift"), "let bar = 1\n");
+    assert!(read("c.swift").ends_with("let bar = 1\n"), "{stderr}");
 }
 
 #[test]

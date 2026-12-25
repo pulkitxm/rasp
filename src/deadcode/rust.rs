@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result};
 use regex::Regex;
@@ -22,7 +23,7 @@ fn manifest_root(start: &Path) -> Option<PathBuf> {
     while let Some(current) = dir {
         let manifest = current.join("Cargo.toml");
         if manifest.is_file() {
-            let text = crate::deadcode::read_text(&manifest).unwrap_or_default();
+            let text = crate::skipped::text(&manifest).unwrap_or_default();
             if text.contains("[workspace]") {
                 return Some(current.to_path_buf());
             }
@@ -37,10 +38,11 @@ fn manifest_root(start: &Path) -> Option<PathBuf> {
 
 fn members(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let Ok(text) = crate::deadcode::read_text(root.join("Cargo.toml")) else {
+    let manifest = root.join("Cargo.toml");
+    let Some(text) = crate::skipped::text(&manifest) else {
         return out;
     };
-    let Ok(doc) = text.parse::<toml::Table>() else {
+    let Some(doc) = crate::skipped::parsed(&manifest, &text, text.parse::<toml::Table>()) else {
         return out;
     };
     if doc.contains_key("package") {
@@ -123,8 +125,8 @@ fn line_of(text: &str, section_header: &str, key: &str) -> usize {
     1
 }
 
-fn dependencies(text: &str) -> Vec<Dependency> {
-    let Ok(doc) = text.parse::<toml::Table>() else {
+fn dependencies(manifest: &Path, text: &str) -> Vec<Dependency> {
+    let Some(doc) = crate::skipped::parsed(manifest, text, text.parse::<toml::Table>()) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -183,6 +185,73 @@ fn ignored(text: &str) -> BTreeSet<String> {
     out
 }
 
+const GAP: &str = r"(?:\s|//[^\n]*\n|/\*(?s:.*?)\*/)";
+
+static GROUPS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(&format!(r"\buse{GAP}*(?:::{GAP}*)?\{{")).ok());
+static TOKENS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(&format!("{GAP}|[A-Za-z_][A-Za-z0-9_]*|::|[{{}},;]")).ok());
+
+fn grouped_uses(code: &str) -> BTreeSet<&str> {
+    let mut found = BTreeSet::new();
+    let (Some(groups), Some(tokens)) = (GROUPS.as_ref(), TOKENS.as_ref()) else {
+        return found;
+    };
+    for group in groups.find_iter(code) {
+        let mut roots = vec![true];
+        let mut starts = true;
+        for token in tokens.find_iter(code.get(group.end()..).unwrap_or("")) {
+            match token.as_str() {
+                "{" => roots.push(starts && roots.last() == Some(&true)),
+                "}" => {
+                    _ = roots.pop();
+                    starts = false;
+                    if roots.is_empty() {
+                        break;
+                    }
+                }
+                "," => starts = true,
+                ";" | "use" => break,
+                "::" => {}
+                word if word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') => {
+                    if starts && roots.last() == Some(&true) {
+                        _ = found.insert(word);
+                    }
+                    starts = word == "r";
+                }
+                _ => {}
+            }
+            if token.as_str() == "{" {
+                starts = true;
+            }
+        }
+    }
+    found
+}
+
+fn named_by_features(text: &str) -> BTreeSet<String> {
+    let doc = text.parse::<toml::Table>().unwrap_or_default();
+    let Some(features) = doc.get("features").and_then(toml::Value::as_table) else {
+        return BTreeSet::new();
+    };
+    let named = features
+        .values()
+        .filter_map(toml::Value::as_array)
+        .flatten()
+        .filter_map(toml::Value::as_str);
+    named
+        .filter_map(|name| {
+            if let Some(dependency) = name.strip_prefix("dep:") {
+                return Some(dependency.to_owned());
+            }
+            match name.split_once('/') {
+                Some((dependency, _)) => Some(dependency.trim_end_matches('?').to_owned()),
+                None => (!features.contains_key(name)).then(|| name.to_owned()),
+            }
+        })
+        .collect()
+}
+
 fn lib_name(key: &str) -> String {
     key.replace('-', "_")
 }
@@ -193,11 +262,7 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
         .hidden(false)
         .filter_entry(|e| e.file_name() != "target" && e.file_name() != ".git")
         .build();
-    for entry in walker.filter_map(|entry| {
-        entry
-            .map_err(|error| crate::skipped::walk_error(&error))
-            .ok()
-    }) {
+    for entry in walker.filter_map(crate::skipped::or_walk_error) {
         let path = entry.path();
         if nested
             .iter()
@@ -206,7 +271,9 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
             continue;
         }
         if path.extension().is_some_and(|e| e == "rs")
-            && let Ok(content) = crate::deadcode::read_text(path)
+            && let Some(content) = std::fs::read_to_string(path)
+                .map_err(|error| crate::skipped::unchecked(path, &error))
+                .ok()
         {
             text.push_str(&content);
             text.push('\n');
@@ -219,17 +286,16 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let Some(root) = manifest_root(start) else {
         return Ok(Vec::new());
     };
-    let root_text = crate::deadcode::read_text(root.join("Cargo.toml")).unwrap_or_default();
+    let root_text = crate::skipped::text(&root.join("Cargo.toml")).unwrap_or_default();
     let workspace_ignored = ignored(&root_text);
     let packages = members(&root);
     let mut findings = Vec::new();
     for dir in &packages {
         let manifest = dir.join("Cargo.toml");
-        let text = match crate::deadcode::read_text(&manifest) {
-            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => continue,
-            text => text.with_context(|| format!("cannot read {}", manifest.display()))?,
+        let Some(text) = crate::skipped::text(&manifest) else {
+            continue;
         };
-        let deps = dependencies(&text);
+        let deps = dependencies(&manifest, &text);
         if deps.is_empty() {
             continue;
         }
@@ -244,16 +310,23 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .map(|i| regex::escape(i))
             .collect::<Vec<_>>()
             .join("|");
-        let path_use = Regex::new(&format!(r"(?:^|[^A-Za-z0-9_:$])({alternation})\s*::"))?;
-        let item_use = Regex::new(&format!(r"\b(?:use|crate)\s+::?\s*({alternation})\b"))?;
+        let path_use = Regex::new(&format!(
+            r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({alternation})\s*(?:::|\bas\s)"
+        ))?;
+        let string_use = Regex::new(&format!(r#"=\s*"({alternation})""#))?;
+        let item_use = Regex::new(&format!(
+            r"\b(?:use|crate){GAP}+(?:::{GAP}*)?(?:r#)?({alternation})\b"
+        ))?;
         let mut used: BTreeSet<&str> = BTreeSet::new();
-        for regex in [&path_use, &item_use] {
+        for regex in [&path_use, &item_use, &string_use] {
             for capture in regex.captures_iter(&code) {
                 if let Some(m) = capture.get(1) {
                     _ = used.insert(m.as_str());
                 }
             }
         }
+        used.extend(grouped_uses(&code));
+        let features = named_by_features(&text);
         let rel = manifest
             .strip_prefix(cwd)
             .unwrap_or(&manifest)
@@ -263,6 +336,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
         for dep in &deps {
             let ident = idents.get(&dep.key).map_or("", String::as_str);
             if used.contains(ident)
+                || features.contains(&dep.key)
                 || skip.contains(&dep.key)
                 || workspace_ignored.contains(&dep.key)
             {
@@ -303,7 +377,11 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
     let mut removed = 0;
     for (file, list) in by_file {
         let path = cwd.join(file);
-        let text = crate::deadcode::read_text(&path)?;
+        let bytes = std::fs::read(&path)?;
+        let text = crate::engine::text_of(&bytes)?;
+        if crate::keep::leaves_alone(&path, text, crate::keep::Change::Content) {
+            continue;
+        }
         let mut doc: toml_edit::DocumentMut = text.parse()?;
         for finding in list {
             let section = finding
@@ -322,7 +400,7 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
                 removed += 1;
             }
         }
-        crate::write::amend(&path, Some(&text), &doc.to_string())
+        crate::engine::rewrite(&path, &bytes, &doc.to_string())
             .with_context(|| format!("cannot write {}", path.display()))?;
     }
     Ok(removed)

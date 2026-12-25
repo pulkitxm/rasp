@@ -38,6 +38,7 @@ mod github;
 mod hooks;
 mod i18n;
 mod jvm_package;
+mod keep;
 mod lang;
 mod loc;
 mod memory;
@@ -73,6 +74,7 @@ mod timings;
 mod tools;
 mod workspaces;
 mod write;
+mod yaml_quotes;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -105,7 +107,11 @@ fn main() -> ExitCode {
             footer::finish();
             with_unread(finished.code, finished.gate)
         }
-        Err(error) if closed_stdout(&error) => write::name_unsaved(),
+        Err(error) if closed_stdout(&error) => {
+            let code = write::name_unsaved();
+            let has_failed = skipped::has_failed();
+            with_unread(if has_failed { ExitCode::from(2) } else { code }, true)
+        }
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));
@@ -116,8 +122,9 @@ fn main() -> ExitCode {
 }
 
 fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
+    let code = keep::settle(&mut std::io::stderr().lock(), code);
     let unread = skipped::failures("rasp");
-    if unread.is_empty() {
+    if unread.is_empty() && !(gate && python::has_unread()) {
         return code;
     }
     let mut err = std::io::stderr().lock();

@@ -73,17 +73,18 @@ pub(super) fn tools() -> Vec<Value> {
                             "required": ["path", "message"]
                         }
                     },
+                    "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files that may not be formatted, such as signed files, with the reason" },
                     "skipped": skipped_schema(),
                     "diff": { "type": "string", "description": "Only with `dry_run`" }
                 },
-                "required": ["dry_run", "files", "omitted", "failed"]
+                "required": ["dry_run", "files", "omitted", "failed", "left_alone", "skipped"]
             },
             "annotations": writes
         }),
         json!({
             "name": "spell",
             "title": "Check spelling",
-            "description": "Find misspelled words in code and prose. Set `fix: true` to write the unambiguous corrections.",
+            "description": "Find misspelled words in code and prose. Set `fix: true` to write the unambiguous corrections in comments and prose. Names, strings and code are only reported.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -172,19 +173,25 @@ impl<'a> Runner<'a> {
     }
 
     fn json(&self, args: &[&str], writes: bool) -> Result<Value, ToolError> {
+        self.json_and_warnings(args, writes)
+            .map(|(report, _)| report)
+    }
+
+    fn json_and_warnings(&self, args: &[&str], writes: bool) -> Result<(Value, String), ToolError> {
         let finished = self.run(args, writes)?;
+        let stderr = String::from_utf8_lossy(&finished.stderr).into_owned();
         if finished.status.success() && finished.stdout.trim_ascii().is_empty() {
-            return Ok(json!({}));
+            return Ok((json!({}), stderr));
         }
-        serde_json::from_slice(&finished.stdout).map_err(|_| {
-            let stderr = String::from_utf8_lossy(&finished.stderr);
+        let report = serde_json::from_slice(&finished.stdout).map_err(|_| {
             let reason = if stderr.trim().is_empty() {
                 finished.status.to_string()
             } else {
                 shorten(stderr.trim(), 2000)
             };
             ToolError(format!("rasp {} failed: {reason}", args.join(" ")))
-        })
+        })?;
+        Ok((report, stderr))
     }
 }
 
@@ -224,6 +231,7 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let report = runner.json(&["fmt", "--check", "--output-format", "json"], false)?;
     let mut files: Vec<String> = Vec::new();
     let mut failed = Vec::new();
+    let mut left_alone: Vec<String> = Vec::new();
     let mut skipped = Vec::new();
     for entry in items(report.get("skipped")) {
         skipped.push(json!({ "path": entry.get("path"), "reason": entry.get("reason") }));
@@ -233,11 +241,18 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         let path = engine::relative(&runner.root, Path::new(text("filename")));
         if text("code") != "unformatted" {
             failed.push(json!({ "path": path, "message": text("message") }));
+        } else if let Some(keep) = crate::keep::named_in(text("message")) {
+            left_alone.push(format!("{path}: {}", keep.note()));
         } else if !files.contains(&path) {
             files.push(path);
         }
     }
-    let mut result = json!({ "dry_run": dry_run, "failed": failed, "skipped": limited(skipped).0 });
+    let mut result = json!({
+        "dry_run": dry_run,
+        "failed": failed,
+        "left_alone": left_alone,
+        "skipped": limited(skipped).0
+    });
     if dry_run {
         let printed = runner.run(&["fmt", "--diff"], false)?;
         let diff: String = String::from_utf8_lossy(&printed.stdout)
