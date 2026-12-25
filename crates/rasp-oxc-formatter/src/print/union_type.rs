@@ -15,7 +15,7 @@ use crate::{
         },
     },
     parentheses::{NeedsParentheses, effective_parent},
-    print::FormatWrite,
+    print::{FormatWrite, sole_member, union_operand},
     utils::{
         suppressed::write_suppressed_expression,
         typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
@@ -58,16 +58,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             return format_union_types(&self.types(), Span::default(), true, f);
         }
 
-        // Find the head of the nested union type chain.
-        // ```js
-        // type Foo = | (| (A | B))
-        //                  ^^^^^
-        // ```
-        // If the current union type is `A | B`
-        // - `A | B` is the inner union type of `| (A | B)`
-        // - `| (A | B)` is the inner union type of `| (| (A | B))`
-        //
-        // So the head of the current nested union type chain is `| (| (A | B))`.
         // If we encounter a leading comment when navigating up the chain,
         // we consider the current union type as having leading comments.
         // For a single plain member at the alias level,
@@ -465,6 +455,16 @@ fn unhoisted_leading_comments<'a>(
     leading
 }
 
+/// Find the head of the nested union type chain.
+/// ```js
+/// type Foo = | (| (A | B))
+///                  ^^^^^
+/// ```
+/// If the current union type is `A | B`
+/// - `A | B` is the inner union type of `| (A | B)`
+/// - `| (A | B)` is the inner union type of `| (| (A | B))`
+///
+/// So the head of the current nested union type chain is `| (| (A | B))`.
 fn outermost_union<'b, 'a>(
     node: &'b AstNode<'b, 'a, TSUnionType<'a>>,
 ) -> &'b AstNode<'b, 'a, TSUnionType<'a>> {
@@ -767,12 +767,27 @@ fn should_indent_alias_union<'a>(
     )
 }
 
+/// Where the comments that lead `member` end: a type in a union or an intersection of one member prints alone,
+/// so the ones behind that operator (`X | (| // c⏎ A)`) lead it like any other.
+fn comments_end_before_member(member: &TSType<'_>, f: &JsFormatter<'_, '_>) -> u32 {
+    let start = member.span().start;
+    if union_operand(member).is_some() {
+        return start;
+    }
+    let sole_start = sole_member(member).span().start;
+    let comments = f.context().comments().comments_before(sole_start);
+    if comments.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
+        return start;
+    }
+    sole_start
+}
+
 fn has_comment_before_member<'a>(
     member: &AstNode<'_, 'a, TSType<'a>>,
     hoist: CommentHoist,
     f: &JsFormatter<'_, 'a>,
 ) -> bool {
-    let start = member.span().start;
+    let start = comments_end_before_member(member.as_ref(), f);
     let comments = f.context().comments().comments_before(start);
     let keeps_parentheses =
         union_prints_itself(member.as_ref(), f.comments()) && member.needs_parentheses(f);
@@ -809,7 +824,9 @@ fn format_union_types<'a>(
             write!(f, [align(2, &element)]);
         }
 
-        if let Some(next_node_span) = node_iter.peek().map(GetSpan::span) {
+        if let Some((next_node_span, next_start)) =
+            node_iter.peek().map(|next| (next.span(), comments_end_before_member(next.as_ref(), f)))
+        {
             let comments_before_separator =
                 f.context().comments().comments_before_character(element_span.end, b'|');
 
@@ -851,13 +868,13 @@ fn format_union_types<'a>(
             // only its trailing-comment printer preserves the empty line (`printTrailingComment`),
             // and this comment attaches as trailing there, leading in binary-like chains.
             let separator_len = comments_before_separator.len();
-            let comments = f.context().comments().comments_before(next_node_span.start);
+            let comments = f.context().comments().comments_before(next_start);
             let (_, behind) = comments.split_at(separator_len);
             let hoisted_len = if behind.iter().any(|comment| goes_before_member_pipe(comment, f)) {
                 let keeps_parentheses = node_iter.peek().is_some_and(|next| {
                     union_prints_itself(next.as_ref(), f.comments()) && next.needs_parentheses(f)
                 });
-                comments_before_member_pipe_len(behind, next_node_span.start, keeps_parentheses, f)
+                comments_before_member_pipe_len(behind, next_start, keeps_parentheses, f)
             } else {
                 0
             };

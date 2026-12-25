@@ -1329,7 +1329,7 @@ Prettier prints the following, and rasp prints the source:
 
 ## HTML: pages of October CMS and Winter CMS stay as written
 
-A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`.
+A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`, or would get one where a long line breaks.
 
 With the source:
 
@@ -2920,6 +2920,8 @@ type Rows = (
 
 This holds for a comment that starts on the line of the last member. Prettier 3.10.3 moves it behind the `)`. The `[]` then stands on a new line, and TypeScript ends the type before it: the second run of Prettier prints `type Rows = Row | null;` and `[];`. rasp keeps the comment inside and puts every member on its own line, also before `["a"]` and before the `?` of a tuple element.
 
+In two pairs of parentheses, as in `((Row | Cell) /* one`, `two */)[]`, both keep the comment inside, and Prettier leaves `Row | Cell` on one line.
+
 ## TypeScript: a comment of several lines between a type and its `[` goes into the brackets
 
 ```ts
@@ -2962,6 +2964,8 @@ class Table</* the row */ Row> {}
 
 For `class Table /* the row */ <Row> {}` Prettier 3.10.3 prints `class Table/* the row */ <Row> {}`. The same goes for an interface.
 
+After `interface Table // the row` with `<Row> extends Rows {}` on the next line, Prettier prints the comment behind the `>` and breaks the line there. rasp prints `interface Table<Row> extends Rows {} // the row`, or the comment as the first line of the body when the interface has members. A class prints as in Prettier.
+
 ## JavaScript: a comment in front of an argument list makes no type cast
 
 ```js
@@ -2975,17 +2979,6 @@ node = new Node(/** @type {Options} */ { value });
 ```
 
 rasp leaves the comment in front of the `(`, so formatting adds no cast of the first argument.
-
-## TypeScript: a comment of several lines inside two pairs of parentheses
-
-With the source:
-
-```text
-type A = ((B | C) /* one
- two */)[];
-```
-
-Prettier 3.10.3 prints `B | C` on one line. rasp breaks the union, one member to a line. Both keep the comment behind `C`.
 
 ## TypeScript: a comment inside a negative number type stays there
 

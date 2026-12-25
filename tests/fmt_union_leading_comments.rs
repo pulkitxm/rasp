@@ -694,3 +694,29 @@ fn a_comment_behind_the_parenthesis_of_an_operand_stays_behind_the_pipe() {
         &BEHIND_AN_OPERAND_PARENTHESIS.replace("LONG", LONG),
     );
 }
+
+#[test]
+fn a_comment_in_a_union_of_one_member_leads_that_member() {
+    assert_matches_prettier(
+        "input.ts",
+        "type A1 = X | (|
+// @ts-ignore
+ A);
+type A2 = X | (& // a
+ A);
+type A3 = X | (| /* a */ A);
+type A4 = X | (|
+/** a */
+ A) | (&
+// b
+// c
+ B);
+type A5 = (|
+// a
+ A) | X;
+type A6 = X | (|
+// a
+ (A | B));
+",
+    );
+}

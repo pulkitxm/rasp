@@ -52,3 +52,13 @@ fn a_page_with_a_section_mark_stays_as_written() {
     assert_eq!(formatted, text);
     assert!(report.contains("a.htm holds template code"), "{report}");
 }
+
+#[test]
+fn a_code_block_follows_the_rule_of_its_language() {
+    let (formatted, _) = fmt(
+        "a.md",
+        "```vue\ntext\n==\n<p   >x</p>\n```\n\n```html\ntext\n==\n<p   >x</p>\n```\n",
+    );
+    assert_eq!(formatted.matches("<p   >x</p>").count(), 1, "{formatted}");
+    assert!(formatted.ends_with("```html\ntext\n==\n<p   >x</p>\n```\n"));
+}
