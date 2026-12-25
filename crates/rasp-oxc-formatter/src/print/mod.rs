@@ -84,7 +84,7 @@ use crate::{
         conditional::ConditionalLike,
         expression::ExpressionLeftSide,
         format_node_without_trailing_comments::{
-            FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
+            FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments, format_before_directive,
             format_content_without_comments_after, is_suppressed_across_lines,
             write_type_behind_keyword, write_type_behind_line_comments,
         },
@@ -1580,7 +1580,8 @@ fn line_comment_behind_colon<'a>(
             if !keeps_comment
                 && comment.is_line()
                 && !comment.preceded_by_newline()
-                && !f.comments().is_suppression_comment(comment) =>
+                && !f.comments().is_suppression_comment(comment)
+                && !f.comments().is_next_line_directive(comment) =>
         {
             comments
         }
@@ -1741,11 +1742,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexedAccessType<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSNamedTupleMember<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, self.label());
+        let element_type = self.element_type();
+        let label = self.label();
+        format_before_directive(&label, label.span().end, element_type.span().start, f);
         if self.optional() {
             write!(f, "?");
         }
-        write!(f, [":", space(), self.element_type()]);
+        write!(f, [":", space(), element_type]);
     }
 }
 
@@ -2074,8 +2077,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
         if self.readonly() {
             write!(f, ["readonly", space()]);
         }
-        format_property_key(&self.key(), f);
         let end = self.type_annotation.as_ref().map(|annotation| annotation.span.start);
+        let key_end = self.key.span().end;
+        let key = format_with(|f| format_property_key(&self.key(), f));
+        format_before_directive(&key, key_end, end.unwrap_or(key_end), f);
         if self.optional() {
             write_optional_marker(end.unwrap_or(self.span.end), f);
         } else if let Some(end) = end {

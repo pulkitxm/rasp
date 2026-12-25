@@ -71,3 +71,69 @@ fn a_comment_before_a_non_null_assertion_keeps_it_on_its_line() {
         "a.b() /* c */!\n  .d(() => {\n    e;\n  })\n  .f(() => {\n    g;\n  })\n  .h(() => {\n    i;\n  });\n",
     );
 }
+
+#[test]
+fn a_directive_stays_above_the_type_of_a_member() {
+    for directive in [
+        "@ts-ignore",
+        "@ts-expect-error",
+        "eslint-disable-next-line no-x",
+        "oxlint-disable-next-line no-x",
+        "biome-ignore lint: x",
+        "deno-lint-ignore no-x",
+    ] {
+        let line = format!("\n    // {directive}\n    Missing");
+        let kept = format!(" // {directive}\n  Missing");
+        for (before, after) in [
+            ("interface I {\n  a:", ";\n}\n"),
+            ("interface I {\n  a?:", ";\n}\n"),
+            ("type T = [\n  a:", ",\n];\n"),
+            ("type T = [\n  a?:", ",\n];\n"),
+            ("type T = {\n  [K in Keys]:", ";\n};\n"),
+            ("type T = {\n  [K in Keys as Name]:", ";\n};\n"),
+            ("class C {\n  a:", ";\n}\n"),
+        ] {
+            assert_formats(
+                &format!("{before}{line}{after}"),
+                &format!("{before}{kept}{after}"),
+            );
+        }
+        for before in ["K in", "K in Keys as"] {
+            assert_formats(
+                &format!("type T = {{\n  [{before}{line}]: 1;\n}};\n"),
+                &format!(
+                    "type T = {{\n  [\n    {before} // {directive}\n    Missing\n  ]: 1;\n}};\n"
+                ),
+            );
+        }
+        for before in [
+            "class C {\n  a",
+            "class C {\n  accessor a",
+            "interface I {\n  a",
+        ] {
+            assert_formats(
+                &format!("{before}\n    // {directive}\n    : Missing;\n}}\n"),
+                &format!("{before} // {directive}\n  : Missing;\n}}\n"),
+            );
+        }
+        for kept in [
+            format!("client\n  // {directive}\n  .internal.reset();\n"),
+            format!("type T = Row[\n  // {directive}\n  \"missing\"\n];\n"),
+            format!("type T = A extends\n  // {directive}\n  Missing\n  ? 1\n  : 2;\n"),
+        ] {
+            assert_formats(&kept, &kept);
+        }
+    }
+    assert_formats(
+        "type T = {\n  [K in Keys]:\n    // @ts-ignore\n    // eslint-disable-next-line no-x\n    Missing;\n};\n",
+        "type T = {\n  [K in Keys]: // @ts-ignore\n  // eslint-disable-next-line no-x\n  Missing;\n};\n",
+    );
+    assert_formats(
+        "interface I {\n  a: // biome-ignore-end lint: x\n    B;\n}\n",
+        "interface I {\n  a: B; // biome-ignore-end lint: x\n}\n",
+    );
+    assert_formats(
+        "interface I {\n  a: // plain\n    B;\n}\ntype T = [\n  a: // plain\n    B,\n];\n",
+        "interface I {\n  a: B; // plain\n}\ntype T = [\n  a: B, // plain\n];\n",
+    );
+}

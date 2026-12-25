@@ -1,4 +1,5 @@
 use oxc_ast::ast::{TSMappedType, TSMappedTypeModifierOperator};
+use oxc_span::GetSpan;
 
 use crate::{
     ast_nodes::AstNode,
@@ -9,7 +10,10 @@ use crate::{
     },
     options::ObjectWrap,
     print::semicolon::OptionalSemicolon,
-    utils::suppressed::FormatSuppressedNode,
+    utils::{
+        format_node_without_trailing_comments::format_before_directive,
+        suppressed::FormatSuppressedNode,
+    },
     write,
 };
 
@@ -85,14 +89,24 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSMappedType<'a>> {
             }
 
             let format_key_in_constraint = format_with(|f| {
-                write!(f, [key, space(), "in", space(), constraint]);
+                format_before_directive(&key, key.span().end, constraint.span().start, f);
+                write!(f, [space(), "in", space()]);
+                let end = constraint.span().end;
+                let next_start = name_type.as_ref().map_or(end, |name_type| name_type.span().start);
+                format_before_directive(&constraint, end, next_start, f);
                 if let Some(name_type) = &name_type {
                     write!(f, [space(), "as", space(), name_type]);
                 }
                 key.format_trailing_comments(f);
             });
 
-            write!(f, ["[", group(&soft_block_indent(&format_key_in_constraint)), "]"]);
+            let bracketed = format_with(|f| {
+                write!(f, ["[", group(&soft_block_indent(&format_key_in_constraint)), "]"]);
+            });
+            let end = name_type.as_ref().unwrap_or(&constraint).span().end;
+            let type_start =
+                self.type_annotation.as_ref().map_or(end, |annotation| annotation.span().start);
+            format_before_directive(&bracketed, end, type_start, f);
             if let Some(optional) = self.optional() {
                 write!(
                     f,

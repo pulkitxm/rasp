@@ -39,6 +39,21 @@ where
     }
 }
 
+pub fn format_before_directive<'a>(
+    content: &impl Format<'a, JsFormatContext<'a>>,
+    end: u32,
+    next_start: u32,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let Some(directive) = f.comments().next_line_directive_before(end, next_start) else {
+        content.fmt(f);
+        return;
+    };
+    let previous_limit = f.context_mut().comments_mut().limit_comments_up_to(directive);
+    content.fmt(f);
+    f.context_mut().comments_mut().restore_view_limit(previous_limit);
+}
+
 pub fn is_suppressed_across_lines(start: u32, next_start: u32, f: &JsFormatter<'_, '_>) -> bool {
     let comments = f.comments().comments_in_range(start, next_start);
     if !comments.iter().any(Comment::is_multiline_block) {
