@@ -45,17 +45,17 @@ fn size(file: &Listed) -> u64 {
         .map_or(0, |metadata| metadata.len())
 }
 
-pub(crate) fn over_files<R: Send>(
-    files: &[Listed],
-    work: impl Fn(&Listed) -> Option<R> + Sync,
+pub(crate) fn over_files<'f, R: Send>(
+    files: &'f [Listed],
+    work: impl Fn(&'f Listed) -> Option<R> + Sync,
 ) -> Vec<R> {
     largest_first(files, size, work)
 }
 
-fn largest_first<T: Sync, R: Send>(
-    items: &[T],
+fn largest_first<'i, T: Sync, R: Send>(
+    items: &'i [T],
     size: impl Fn(&T) -> u64 + Sync,
-    work: impl Fn(&T) -> Option<R> + Sync,
+    work: impl Fn(&'i T) -> Option<R> + Sync,
 ) -> Vec<R> {
     let mut order: Vec<(Reverse<u64>, usize)> = items
         .par_iter()
