@@ -202,6 +202,7 @@ pub(crate) fn write_plan(plan: &SplitPlan, indent: &str) -> Result<()> {
         plan.dir.join(ORDER_FILE),
         serde_json::json!({ "order": plan.order }),
     );
+    crate::keep::refuse_now(plan.outputs.keys().chain([&order.0]))?;
     let outputs = plan.outputs.iter().chain([(&order.0, &order.1)]);
     let texts = outputs
         .map(|(path, value)| {

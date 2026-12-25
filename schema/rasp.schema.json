@@ -40,6 +40,9 @@
     "agents": {
       "$ref": "#/$defs/Agents"
     },
+    "fix": {
+      "$ref": "#/$defs/FixConfig"
+    },
     "fmt": {
       "$ref": "#/$defs/FmtConfig"
     },
@@ -257,6 +260,29 @@
           "default": true
         }
       }
+    },
+    "FixConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "include": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Category"
+          }
+        }
+      }
+    },
+    "Category": {
+      "type": "string",
+      "enum": [
+        "migrations",
+        "snapshots",
+        "fixtures",
+        "generated",
+        "licences",
+        "minified"
+      ]
     },
     "FmtConfig": {
       "type": "object",

@@ -10,7 +10,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::agents::{self, hook};
 use crate::config;
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
 use crate::fmt;
@@ -72,7 +72,7 @@ enum Command {
         args: Vec<OsString>,
     },
     #[command(
-        about = "Find misspelled words, honoring the project's typos config (_typos.toml, typos.toml, .typos.toml or [tool.typos])"
+        about = "Find misspelled words, honoring the project's typos config (_typos.toml, typos.toml, .typos.toml or [tool.typos]). `--fix` corrects comments and prose, never names or strings"
     )]
     Spell(CheckArgs),
     #[command(
@@ -239,7 +239,10 @@ enum CacheCommand {
 pub(crate) struct CheckArgs {
     #[arg(help = "Files or directories to check, defaults to the project root")]
     paths: Vec<PathBuf>,
-    #[arg(long, help = "Apply safe fixes in place")]
+    #[arg(
+        long,
+        help = "Apply safe fixes in place; exit 1 when a file with a problem has to stay as it is"
+    )]
     fix: bool,
     #[arg(
         long,
@@ -269,6 +272,18 @@ pub(crate) struct CheckArgs {
 
 pub(crate) fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
+    if matches!(
+        cli.command,
+        None | Some(
+            Command::Check(_)
+                | Command::Lint { .. }
+                | Command::Spell(_)
+                | Command::Fmt { .. }
+                | Command::Deadcode(_)
+        )
+    ) {
+        crate::skipped::must_read_all();
+    }
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
         Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
@@ -675,6 +690,19 @@ fn selection(
     changed: Option<&str>,
     affected: Option<&str>,
 ) -> Result<Option<HashSet<PathBuf>>> {
+    let selected = selected(root, staged, changed, affected)?;
+    if let Some(files) = &selected {
+        crate::skipped::want_only(files);
+    }
+    Ok(selected)
+}
+
+fn selected(
+    root: &Path,
+    staged: bool,
+    changed: Option<&str>,
+    affected: Option<&str>,
+) -> Result<Option<HashSet<PathBuf>>> {
     let scoped = match affected {
         Some(base) => match workspaces::affected_files(root, base)? {
             Some(files) => Some(files),
@@ -782,7 +810,13 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     for failure in &outcome.failed {
         writeln!(err, "rasp: {}", failure.message)?;
     }
+    if !outcome.failed.is_empty() {
+        crate::skipped::mark_unchecked();
+    }
     drop(err);
+    if args.fix {
+        crate::keep::note_findings(&scope.root, &outcome.diagnostics, !args.quiet);
+    }
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     if args.quiet {
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
@@ -887,8 +921,21 @@ impl Setup {
         self.extras.rest.iter().any(|arg| arg == name)
     }
 
+    fn tell_what_to_name(&self) {
+        if self.exits_zero() {
+            crate::keep::forgive();
+        }
+        if ["-q", "--quiet"].iter().any(|flag| self.flag(flag)) {
+            crate::skipped::name_unread();
+        }
+    }
+
+    fn exits_zero(&self) -> bool {
+        self.flag("--exit-zero") || self.flag("-e")
+    }
+
     fn forgiven(&self, code: u8) -> u8 {
-        if code == 1 && self.flag("--exit-zero") {
+        if code == 1 && self.exits_zero() {
             0
         } else {
             code
@@ -897,7 +944,7 @@ impl Setup {
 
     fn settle(&self, script: oxlint::Finished) -> u8 {
         match script {
-            oxlint::Finished::Broken if self.flag("--exit-zero") => 2,
+            oxlint::Finished::Broken if self.exits_zero() => 2,
             oxlint::Finished::Broken => 1,
             oxlint::Finished::Linted(code) => self.forgiven(code),
         }
@@ -1076,7 +1123,31 @@ fn combine(codes: &[u8]) -> ExitCode {
 
 const DENY_WARNINGS: &str = "--deny-warnings";
 
+fn short_flags_apart(raw: Vec<OsString>) -> Vec<OsString> {
+    let mut is_path = false;
+    raw.into_iter()
+        .flat_map(|arg| {
+            is_path |= arg == "--";
+            let short = arg
+                .to_str()
+                .and_then(|arg| arg.strip_prefix('-'))
+                .filter(|short| !is_path && short.len() > 1)
+                .filter(|short| short.bytes().all(|flag| b"enqsvw".contains(&flag)));
+            short.map_or_else(
+                || vec![arg.clone()],
+                |short| {
+                    short
+                        .chars()
+                        .map(|flag| format!("-{flag}").into())
+                        .collect()
+                },
+            )
+        })
+        .collect()
+}
+
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    let raw = short_flags_apart(raw);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
         let Some(rule) = raw.get(at + 1).and_then(|r| r.to_str()) else {
             bail!("--explain needs a rule code, like `rasp lint --explain F401`");
@@ -1101,6 +1172,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         None => (None, raw),
     };
     let setup = setup(raw, Gone::Lint)?;
+    setup.tell_what_to_name();
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
@@ -1755,6 +1827,18 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
     Ok(2)
 }
 
+fn note_unread_python(root: &Path, found: &[Diagnostic]) {
+    if python::has_unread() {
+        crate::skipped::mark_unchecked();
+    }
+    for (path, reason) in python::unread() {
+        let rel = engine::relative(root, &path);
+        if found.iter().all(|diagnostic| diagnostic.path != rel) {
+            crate::skipped::note_unread(&path, &reason);
+        }
+    }
+}
+
 fn merged_lint(
     setup: &Setup,
     ruff: Option<python::Invocation>,
@@ -1778,6 +1862,7 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
+    note_unread_python(&setup.root, &found.diagnostics);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -1862,6 +1947,7 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
+    note_unread_python(&setup.root, &found.diagnostics);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -1925,6 +2011,15 @@ struct External {
 }
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
+    let files: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| {
+            std::fs::File::open(file)
+                .map_err(|error| crate::skipped::read_error(file, &error))
+                .is_ok()
+        })
+        .cloned()
+        .collect();
     if files.is_empty() {
         return Ok(None);
     }
@@ -1932,7 +2027,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.tree, files, options)?;
+    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.tree, &files, options)?;
     Ok(Some(External {
         outcome,
         failures,
@@ -1961,6 +2056,9 @@ impl External {
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
             });
+        let has_unchecked = skipped
+            .iter()
+            .any(|(linter, error)| tools::left_out(*linter, error));
         if !setup.extras.rest.iter().any(|arg| is_quiet(arg)) {
             tools::say_sql_dialects();
         }
@@ -1991,16 +2089,12 @@ impl External {
         for (_, failure) in &fatal {
             writeln!(err, "rasp: {failure:#}")?;
         }
-        if !fatal.is_empty() {
+        if has_unchecked || !fatal.is_empty() {
             return Ok(2);
         }
-        let leaves_sql_unread = skipped.iter().any(|(linter, error)| {
-            linter.tool() == "sqruff"
-                && !error.is::<tools::FixFailure>()
-                && error
-                    .downcast_ref::<tools::FileFailure>()
-                    .is_none_or(tools::FileFailure::leaves_sql_unread)
-        });
+        let leaves_sql_unread = skipped
+            .iter()
+            .any(|(linter, error)| linter.tool() == "sqruff" && !error.is::<tools::FixFailure>());
         let failing = self.outcome.count(Severity::Error) > 0
             || leaves_sql_unread
             || skipped
@@ -2015,9 +2109,17 @@ fn is_quiet(arg: &OsStr) -> bool {
     let Some(arg) = arg.to_str() else {
         return false;
     };
+    arg == "--quiet" || has_flag(arg, 'q') || is_silent(OsStr::new(arg))
+}
+
+fn is_silent(arg: &OsStr) -> bool {
+    arg.to_str()
+        .is_some_and(|arg| arg == "--silent" || has_flag(arg, 's'))
+}
+
+fn has_flag(arg: &str, flag: char) -> bool {
     let flags = arg.strip_prefix('-').unwrap_or_default();
-    matches!(arg, "--quiet" | "--silent")
-        || (flags.contains(['q', 's']) && flags.chars().all(|flag| SHORT_FLAGS.contains(flag)))
+    flags.contains(flag) && flags.chars().all(|flag| SHORT_FLAGS.contains(flag))
 }
 
 fn without_colors(text: &str) -> String {
@@ -2159,6 +2261,9 @@ fn lint_with(
         &mut std::io::stdout().lock(),
     )?;
     let quiet = setup.extras.rest.iter().any(|arg| is_quiet(arg));
+    if setup.extras.rest.iter().any(|arg| is_silent(arg)) {
+        crate::keep::hush();
+    }
     let linted = (!quiet
         && std::io::stderr().is_terminal()
         && matches!(
@@ -2396,6 +2501,9 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
                 rest.push(arg);
             }
         }
+    }
+    if flags.level() < LogLevel::Error {
+        crate::keep::hush();
     }
     Ok((flags, rest))
 }
@@ -2985,8 +3093,9 @@ fn format_python(
     let (runs, code, files) = without_too_deep(invocation, prepared, flags.level(), others)?;
     let mut codes = vec![code];
     let mut captured = Vec::new();
-    for run in runs {
+    for mut run in runs {
         if summarized {
+            ruff_capture::use_json(&mut run.user_args);
             let run = ruff_capture::run_captured(&run, terse)?;
             codes.push(run.code);
             captured.push(run);
@@ -2994,7 +3103,11 @@ fn format_python(
             codes.push(python::run(run)?);
         }
     }
-    let captured = ruff_capture::merge(captured, output_format(&prepared.ruff_args));
+    let format = match ruff_json(&prepared.ruff_args) {
+        Some(JsonStyle::Report(_)) => Some("json"),
+        _ => output_format(&prepared.ruff_args),
+    };
+    let captured = ruff_capture::merge(captured, format);
     let ruff = summarized.then(|| Ruff {
         others: python_tally(files, captured.as_ref()),
         captured,
@@ -3088,6 +3201,7 @@ fn format_web(
 enum JsonStyle {
     Array,
     Lines,
+    Report(Format),
 }
 
 fn output_format(args: &[OsString]) -> Option<&str> {
@@ -3107,8 +3221,35 @@ fn ruff_json(args: &[OsString]) -> Option<JsonStyle> {
     match output_format(args) {
         Some("json") => Some(JsonStyle::Array),
         Some("json-lines") => Some(JsonStyle::Lines),
+        Some("sarif") => Some(JsonStyle::Report(Format::Sarif)),
+        Some("github") => Some(JsonStyle::Report(Format::Github)),
+        Some("junit") => Some(JsonStyle::Report(Format::Junit)),
+        Some("gitlab") => Some(JsonStyle::Report(Format::Gitlab)),
         _ => None,
     }
+}
+
+fn unformatted_files(root: &Path, items: &[serde_json::Value]) -> Vec<Diagnostic> {
+    let position = |item: &serde_json::Value, place: &str, key: &str| {
+        let number = item.get(place).and_then(|place| place.get(key));
+        let number = number.and_then(serde_json::Value::as_u64).unwrap_or(1);
+        usize::try_from(number).unwrap_or(1)
+    };
+    items
+        .iter()
+        .map(|item| Diagnostic {
+            rule: item["code"].as_str().unwrap_or("unformatted").to_owned(),
+            severity: Severity::Error,
+            path: engine::relative(root, Path::new(item["filename"].as_str().unwrap_or(""))),
+            line: position(item, "location", "row"),
+            column: position(item, "location", "column"),
+            end_line: position(item, "end_location", "row"),
+            end_column: position(item, "end_location", "column"),
+            message: item["message"].as_str().unwrap_or_default().to_owned(),
+            source: None,
+            fixable: false,
+        })
+        .collect()
 }
 
 fn unformatted(root: &Path, path: &str, code: &str, message: &str) -> serde_json::Value {
@@ -3149,7 +3290,10 @@ fn fmt_json(
             root,
             &changed.path,
             "unformatted",
-            "File would be reformatted",
+            &changed.kept.map_or_else(
+                || "File would be reformatted".to_owned(),
+                |reason| format!("File would be reformatted ({reason})"),
+            ),
         ));
     }
     let mut err = std::io::stderr().lock();
@@ -3161,6 +3305,10 @@ fn fmt_json(
             "failed-to-format",
             &failed.message,
         ));
+    }
+    for (path, reason) in crate::skipped::unread() {
+        let rel = engine::relative(root, &path);
+        items.push(unformatted(root, &rel, "failed-to-format", &reason));
     }
     let base = dunce::simplified(root);
     items.sort_by_cached_key(|item| {
@@ -3184,6 +3332,17 @@ fn fmt_json(
                 serde_json::to_writer(&mut out, item)?;
                 writeln!(out)?;
             }
+        }
+        JsonStyle::Report(format) => {
+            let diagnostics = unformatted_files(root, &items);
+            let named: BTreeSet<&str> = diagnostics.iter().map(|item| &*item.path).collect();
+            let outcome = engine::Outcome {
+                files_checked: report.files.max(named.len()),
+                diagnostics,
+                duration: report.duration,
+                ..engine::Outcome::default()
+            };
+            output::render(&mut out, format, &outcome, &root.to_string_lossy())?;
         }
     }
     Ok(if report.failed.is_empty() {
@@ -3252,24 +3411,34 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) => {
-            if level >= LogLevel::Warn {
-                writeln!(
-                    std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
-                )?;
-            }
-            if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
-            }
-            return Ok(0);
-        }
-    };
     let absolute = engine::without_parents(&std::env::current_dir()?.join(path));
     let rel = engine::relative(root, &absolute);
+    let text = match String::from_utf8(bytes) {
+        Ok(text) if !text.contains('\0') || !fmt::has_formatter(&rel) => text,
+        unread => {
+            let (bytes, reason) = match unread {
+                Ok(text) => (text.into_bytes(), fmt::HOLDS_NUL),
+                Err(error) => (error.into_bytes(), fmt::NOT_UTF8),
+            };
+            if !flags.dry() {
+                std::io::stdout().lock().write_all(&bytes)?;
+            }
+            let ignored = resolver.ignored(&absolute)
+                || tools::in_scope(root, vec![absolute], true, None)?.is_empty();
+            if ignored || !fmt::has_formatter(&rel) {
+                return Ok(0);
+            }
+            if level >= LogLevel::Error {
+                writeln!(
+                    std::io::stderr().lock(),
+                    "error: {}: {}",
+                    path.display(),
+                    fmt::left_unformatted(reason)
+                )?;
+            }
+            return Ok(2);
+        }
+    };
     let ignored = resolver.ignored(&absolute)
         || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
     let formatted = if ignored {
@@ -3285,33 +3454,46 @@ fn format_stdin(
                         path.display()
                     )?;
                 }
+                if error.is::<fmt::Left>() {
+                    if level >= LogLevel::Log {
+                        tools::say_sql_dialects();
+                    }
+                    if !flags.dry() {
+                        std::io::stdout().lock().write_all(text.as_bytes())?;
+                    }
+                }
                 return Ok(2);
             }
         }
     };
-    if level >= LogLevel::Log && resolver.unchecked().is_some() {
-        tools::say_sql_dialects();
+    let layout = crate::keep::Change::Layout;
+    let kept = formatted
+        .as_ref()
+        .filter(|formatted| **formatted != text)
+        .and_then(|formatted| crate::keep::refused(&absolute, &text, formatted, layout));
+    if let Some(keep) = kept {
+        crate::keep::note_left(&absolute, keep);
     }
-    if flags.dry()
-        && let Some(reason) = resolver.unchecked()
-    {
-        if level >= LogLevel::Error {
-            writeln!(
-                std::io::stderr().lock(),
-                "error: {}: {reason}",
-                path.display()
-            )?;
-        }
-        return Ok(2);
-    }
-    let formatted = formatted.unwrap_or_else(|| text.clone());
+    let formatted = formatted
+        .filter(|_| kept.is_none())
+        .unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
+        let built = (!ignored)
+            .then(|| resolver.included(&absolute).ok())
+            .flatten()
+            .and_then(|included| crate::keep::Keep::skips_layout(&rel, &text, included))
+            .map_or_default(|keep| crate::keep::summary("skipped", &[(keep, rel.clone())]));
         let mut err = std::io::stderr().lock();
-        for note in resolver.notes().into_iter().chain(tools::take_notes()) {
+        for note in resolver
+            .notes()
+            .into_iter()
+            .chain(tools::take_notes())
+            .chain(built)
+        {
             writeln!(err, "warning: {note}")?;
         }
     }
-    let differs = formatted != text;
+    let differs = kept.is_some() || formatted != text;
     let mut out = std::io::stdout().lock();
     if flags.list_different {
         if differs {
@@ -3326,7 +3508,7 @@ fn format_stdin(
     } else {
         out.write_all(formatted.as_bytes())?;
     }
-    Ok(u8::from(flags.dry() && differs))
+    Ok(u8::from(kept.is_some() || flags.dry() && differs))
 }
 
 fn print_licenses() -> Result<ExitCode> {

@@ -37,6 +37,7 @@ mod github;
 mod hooks;
 mod i18n;
 mod jvm_package;
+mod keep;
 mod lang;
 mod loc;
 mod migrate;
@@ -68,6 +69,7 @@ mod style;
 mod tools;
 mod workspaces;
 mod write;
+mod yaml_quotes;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -97,16 +99,29 @@ fn main() -> ExitCode {
     write::name_left_texts();
     match ran {
         Ok(code) => {
+            let code = settle(code);
             footer::finish();
             code
         }
-        Err(error) if closed_stdout(&error) => write::name_unsaved(),
+        Err(error) if closed_stdout(&error) => settle(write::name_unsaved()),
         Err(error) => {
-            let mut err = std::io::stderr().lock();
-            drop(writeln!(err, "rasp: {error:#}"));
-            ExitCode::from(2)
+            let code = settle(ExitCode::from(2));
+            drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));
+            code
         }
     }
+}
+
+fn settle(code: ExitCode) -> ExitCode {
+    if python::has_unread() {
+        skipped::mark_unchecked();
+    }
+    if skipped::names_unread() {
+        for (path, reason) in python::unread() {
+            skipped::report(&path, &reason);
+        }
+    }
+    skipped::settle(keep::settle(&mut std::io::stderr().lock(), code))
 }
 
 fn enter_real_folder() {

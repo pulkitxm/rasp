@@ -98,10 +98,11 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
             run.report
         );
         assert!(
-            run.report.contains(&format!(
-                "Slow.{ext}  formatter timed out after {}s",
-                run.limit
-            )),
+            run.report.contains(&format!("Slow.{ext}  "))
+                && run.report.contains(&format!(
+                    "timed out after {}s, so it was left unformatted",
+                    run.limit
+                )),
             "{ext}: {}",
             run.report
         );

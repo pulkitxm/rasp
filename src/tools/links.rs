@@ -361,6 +361,7 @@ pub(crate) fn lint(
                         entry.status.text.trim_end_matches('.'),
                         target(root, &entry.url)
                     ),
+                    has_fix: false,
                     fixes: Vec::new(),
                 });
             }

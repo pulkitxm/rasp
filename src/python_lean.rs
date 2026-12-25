@@ -193,6 +193,14 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     Ok(0)
 }
 
+pub(crate) const fn has_unread() -> bool {
+    false
+}
+
+pub(crate) const fn unread() -> Vec<(PathBuf, String)> {
+    Vec::new()
+}
+
 pub(crate) fn run_here(_: Invocation) -> Result<u8> {
     Ok(0)
 }

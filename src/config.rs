@@ -179,6 +179,8 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) agents: Agents,
     #[serde(default)]
+    pub(crate) fix: crate::keep::FixConfig,
+    #[serde(default)]
     pub(crate) fmt: FmtConfig,
     #[serde(default)]
     pub(crate) loc: crate::loc::LocConfig,
@@ -408,11 +410,10 @@ fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
 pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
+        let config = Config::default();
         crate::tools::configure_sql(&root, None);
-        return Ok(Loaded {
-            config: Config::default(),
-            root,
-        });
+        crate::keep::start(&root, None, false);
+        return Ok(Loaded { config, root });
     };
     let tables = files
         .into_iter()
@@ -421,6 +422,7 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let config = Config::from_table(merged(tables.into_iter()), &origin)?;
     crate::child::configure(config.limits);
     crate::tools::configure_sql(&root, explicit.map(|_| &config.sql));
+    crate::keep::start(&root, explicit, true);
     Ok(Loaded { config, root })
 }
 

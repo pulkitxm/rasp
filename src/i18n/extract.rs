@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::config::KeyStyle;
 use super::formats::Message;
+use crate::keep::Change;
 
 pub(crate) const DEFAULT_ATTRIBUTES: &[&str] = &[
     "alt",
@@ -777,8 +778,9 @@ pub(crate) struct Plan {
     pub(crate) findings: Vec<Finding>,
     pub(crate) additions: Vec<(String, Message)>,
     pub(crate) files: BTreeMap<PathBuf, Vec<usize>>,
-    pub(crate) sources: BTreeMap<PathBuf, String>,
+    pub(crate) digests: BTreeMap<PathBuf, u128>,
     pub(crate) skipped: Vec<String>,
+    pub(crate) has_left: bool,
 }
 
 pub(crate) struct Options<'a> {
@@ -787,6 +789,7 @@ pub(crate) struct Options<'a> {
     pub(crate) style: KeyStyle,
     pub(crate) separator: &'a str,
     pub(crate) function: Option<&'a str>,
+    pub(crate) writes: bool,
 }
 
 pub(crate) fn plan(
@@ -805,13 +808,15 @@ pub(crate) fn plan(
     let mut findings = Vec::new();
     let mut additions = Vec::new();
     let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
-    let mut sources = BTreeMap::new();
+    let mut digests = BTreeMap::new();
     let mut skipped = Vec::new();
+    let mut has_left = false;
     for (path, rel) in files {
         let Some(syntax) = syntax_of(path) else {
             continue;
         };
         let source = std::fs::read_to_string(path).with_context(|| format!("cannot read {rel}"))?;
+        _ = digests.insert(path.clone(), crate::cache::content(source.as_bytes()));
         let candidates = match collect(path, &source, &options.attributes, &options.ignore) {
             Ok(c) => c,
             Err(error) if syntax == Syntax::Jsx => {
@@ -820,6 +825,13 @@ pub(crate) fn plan(
             }
             Err(error) => return Err(error),
         };
+        if options.writes
+            && !candidates.is_empty()
+            && crate::keep::leaves_alone(path, &source, Change::Content)
+        {
+            has_left = true;
+            continue;
+        }
         let scope = options.style.render(&scope_of(rel));
         let function = options.function.unwrap_or("t");
         let translators = if syntax == Syntax::Jsx {
@@ -842,6 +854,7 @@ pub(crate) fn plan(
                 }
                 _ => None,
             };
+            let line = super::formats::line_at(&source, candidate.start);
             let reusable = reusable_key(namespace.as_deref(), &by_text, &taken, &candidate.message);
             let (key, reused) = if let Some(key) = reusable {
                 (key, true)
@@ -853,14 +866,13 @@ pub(crate) fn plan(
                         .unwrap_or_else(|| format!("{scope}{}", options.separator)),
                     options.style.render(&words(&candidate.message))
                 );
-                let mut key = base.clone();
-                let mut n = 2;
-                while taken.get(&key).is_some_and(|v| *v != candidate.message)
-                    || existing_parent(&taken, &key, options.separator)
-                {
-                    key = format!("{base}{n}");
-                    n += 1;
-                }
+                let key = match free_key(&taken, &base, options.separator, &candidate.message) {
+                    Ok(key) => key,
+                    Err(why) => {
+                        skipped.push(format!("{rel}:{line}: {why}"));
+                        continue;
+                    }
+                };
                 drop(taken.insert(key.clone(), candidate.message.clone()));
                 _ = by_text
                     .entry(candidate.message.clone())
@@ -868,14 +880,7 @@ pub(crate) fn plan(
                 additions.push((key.clone(), Message::Text(candidate.message.clone())));
                 (key, false)
             };
-            let line = super::formats::line_at(&source, candidate.start);
-            let line_start = source
-                .get(..candidate.start)
-                .and_then(|p| p.rfind('\n'))
-                .map_or(0, |i| i + 1);
-            let column = source
-                .get(line_start..candidate.start)
-                .map_or(1, |s| s.chars().count() + 1);
+            let column = column_at(&source, candidate.start);
             let relative = namespace
                 .as_ref()
                 .and_then(|prefix| key.strip_prefix(prefix.as_str()))
@@ -903,17 +908,21 @@ pub(crate) fn plan(
                 reused,
             });
         }
-        if by_file.contains_key(path) {
-            drop(sources.insert(path.clone(), source));
-        }
     }
     Ok(Plan {
         findings,
         additions,
         files: by_file,
-        sources,
+        digests,
         skipped,
+        has_left,
     })
+}
+
+fn column_at(source: &str, at: usize) -> usize {
+    let before = source.get(..at).unwrap_or("");
+    let line = before.rsplit('\n').next().unwrap_or("");
+    line.chars().count() + 1
 }
 
 fn reusable_key(
@@ -938,17 +947,39 @@ fn existing_parent(taken: &HashMap<String, String>, key: &str, separator: &str) 
     taken
         .keys()
         .any(|k| k.starts_with(&format!("{key}{separator}")))
-        || key
-            .match_indices(separator)
-            .any(|(i, _)| taken.contains_key(key.get(..i).unwrap_or("")))
+}
+
+fn free_key(
+    taken: &HashMap<String, String>,
+    base: &str,
+    separator: &str,
+    message: &str,
+) -> Result<String, String> {
+    let mut above = base
+        .match_indices(separator)
+        .filter_map(|(at, _)| base.get(..at));
+    if let Some(above) = above.find(|above| taken.contains_key(*above)) {
+        return Err(format!(
+            "the key `{base}` does not fit below the message `{above}`, so extract `{message}` by hand"
+        ));
+    }
+    let is_free = |key: &String| {
+        taken.get(key).is_none_or(|text| text == message) && !existing_parent(taken, key, separator)
+    };
+    let numbered = (2_u64..).map(|n| format!("{base}{n}"));
+    let mut keys = std::iter::once(base.to_owned()).chain(numbered);
+    Ok(keys.find(is_free).unwrap_or_else(|| base.to_owned()))
 }
 
 pub(crate) fn rewrite(plan: &Plan) -> Result<usize> {
     let mut written = 0;
     for (path, indexes) in &plan.files {
         let read = std::fs::read_to_string(path)?;
-        if plan.sources.get(path) != Some(&read) {
-            bail!("{} changed while extracting", path.display());
+        if plan.digests.get(path) != Some(&crate::cache::content(read.as_bytes())) {
+            bail!(
+                "{} changed while rasp was running, so it was left alone; run rasp again",
+                path.display()
+            );
         }
         let mut source = read.clone();
         let mut edits: Vec<&Finding> = indexes
@@ -957,12 +988,9 @@ pub(crate) fn rewrite(plan: &Plan) -> Result<usize> {
             .collect();
         edits.sort_by_key(|f| std::cmp::Reverse(f.start));
         for finding in edits {
-            if source.get(finding.start..finding.end).is_none() {
-                bail!("{} changed while extracting", path.display());
-            }
             source.replace_range(finding.start..finding.end, &finding.replacement);
         }
-        crate::write::update(path, read, source)
+        crate::engine::overwrite(path, read, source, Change::Content)
             .with_context(|| format!("cannot write {}", path.display()))?;
         written += 1;
     }

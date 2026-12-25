@@ -99,8 +99,9 @@ fn the_parser_option_picks_the_language_as_in_prettier() {
         .env("NO_COLOR", "1")
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
+    let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
 
     for rel in [
         "lerna.json",
@@ -126,8 +127,8 @@ fn the_parser_option_picks_the_language_as_in_prettier() {
         "a file set to an unsupported parser is left as written"
     );
     assert!(
-        stderr.contains("lwc/card.html is set to prettier's `lwc` parser"),
-        "{stderr}"
+        stdout.contains("lwc/card.html  is set to prettier's `lwc` parser"),
+        "{stdout}"
     );
     assert!(!stderr.contains("option `parser`"), "{stderr}");
 }

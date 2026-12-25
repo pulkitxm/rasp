@@ -424,7 +424,11 @@ fn encode(entries: &[(u64, &str, Entry<'_>)]) -> Vec<u8> {
             &small(entry.payload.len()),
             &small(space),
         ];
-        put(&mut record, 0, &fields.concat());
+        let mut at = 0;
+        for field in fields {
+            put(&mut record, at, field);
+            at += field.len();
+        }
         let sum = checksum(*hash, &record, &joined);
         put(&mut record, SUMMED, &sum.to_le_bytes());
         out.extend_from_slice(&record);

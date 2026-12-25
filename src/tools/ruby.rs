@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{LazyLock, OnceLock};
@@ -539,6 +539,10 @@ struct Offense {
     severity: String,
     message: String,
     cop_name: String,
+    #[serde(default)]
+    correctable: bool,
+    #[serde(default)]
+    corrected: bool,
     location: Location,
 }
 
@@ -616,6 +620,37 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
 }
 
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
+
+pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<HashSet<(String, String)>> {
+    let mut found = HashSet::new();
+    for (folder, files) in by_project(root, files) {
+        for chunk in files.chunks(256) {
+            let dir = tempfile::tempdir()?;
+            let script = dir.path().join("corrections.rb");
+            let report = dir.path().join("report.json");
+            std::fs::write(&script, CORRECTIONS)?;
+            std::fs::create_dir_all(dir.path().join("corrected"))?;
+            let mut args = vec![
+                "--require".to_owned(),
+                script.display().to_string(),
+                "--autocorrect".to_owned(),
+                "--force-exclusion".to_owned(),
+                "--format=json".to_owned(),
+                format!("--out={}", report.display()),
+            ];
+            args.extend(chunk.iter().map(|path| argument(folder, path)));
+            let limits = crate::child::Limits::per_file(chunk.len());
+            drop(run_correction(&args, None, folder, limits)?);
+            let report: Report = serde_json::from_slice(&std::fs::read(&report)?)?;
+            for file in report.files {
+                let path = crate::engine::relative(root, &folder.join(&file.path));
+                let made = file.offenses.into_iter().filter(|made| made.corrected);
+                found.extend(made.map(|made| (path.clone(), format!("rubocop/{}", made.cop_name))));
+            }
+        }
+    }
+    Ok(found)
+}
 
 fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -736,6 +771,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> 
                 end_line: offense.location.last_line,
                 end_column: offense.location.last_column,
                 message: offense.message,
+                has_fix: offense.correctable,
                 fixes: Vec::new(),
             });
         }

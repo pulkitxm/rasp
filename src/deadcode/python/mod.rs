@@ -1,7 +1,7 @@
 mod declared;
 mod deps;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -932,10 +932,10 @@ fn scan(
     Ok(scanner.result)
 }
 
-fn read_source(path: &Path) -> Option<String> {
-    decode(&crate::engine::read_bytes(path)?)
-        .map_err(|error| crate::skipped::report(path, &error))
-        .ok()
+fn read(path: &Path) -> Result<Option<String>> {
+    crate::engine::read_bytes(path)
+        .map(|bytes| decode(&bytes))
+        .transpose()
 }
 
 fn decode(bytes: &[u8]) -> Result<String> {
@@ -972,6 +972,95 @@ fn is_test_file(path: &Path) -> bool {
         .any(|r| r.is_match(&text))
 }
 
+#[derive(Debug)]
+struct LeftOut<'a> {
+    paths: &'a [PathBuf],
+    unreported: HashSet<PathBuf>,
+}
+
+impl<'a> LeftOut<'a> {
+    fn new(paths: &'a [PathBuf], files: &[PathBuf]) -> Self {
+        let mut unreported = HashSet::new();
+        if may_be_ignored(paths, files) {
+            unreported.extend(files.iter().cloned());
+            for path in walked(paths, None) {
+                _ = unreported.remove(&path);
+            }
+        }
+        Self { paths, unreported }
+    }
+
+    fn is_unreported(&self, path: &Path) -> bool {
+        self.unreported.contains(path)
+    }
+
+    fn unchecked(&self, path: &Path, error: &dyn std::fmt::Display) {
+        if walked(self.paths, Some(path)).any(|walked| walked == path) {
+            crate::skipped::unchecked(path, error);
+        }
+    }
+}
+
+fn may_be_ignored(paths: &[PathBuf], files: &[PathBuf]) -> bool {
+    let mut seen = HashSet::new();
+    let has_rules = |dir: &Path| dir.join(".raspignore").exists();
+    files.iter().any(|file| {
+        let above = file.ancestors().skip(1);
+        above.take_while(|dir| seen.insert(*dir)).any(has_rules)
+    }) || paths.iter().any(|path| {
+        [std::path::absolute(path), path.canonicalize()]
+            .into_iter()
+            .flatten()
+            .any(|path| path.ancestors().skip(1).any(has_rules))
+    })
+}
+
+fn walked(paths: &[PathBuf], only: Option<&Path>) -> impl Iterator<Item = PathBuf> {
+    let by_git = only.is_some();
+    paths.iter().flat_map(move |path| {
+        let start = path.clone();
+        let only = only.map(Path::to_path_buf);
+        ignore::WalkBuilder::new(path)
+            .standard_filters(false)
+            .parents(true)
+            .git_ignore(by_git)
+            .git_exclude(by_git)
+            .git_global(by_git)
+            .require_git(false)
+            .filter_entry(move |entry| {
+                let path = entry.path();
+                only.as_ref().is_none_or(|only| {
+                    entry.depth() == 0
+                        || path == only
+                        || only.starts_with(path) && !crate::engine::is_excluded_dir(&start, path)
+                })
+            })
+            .add_custom_ignore_filename(".raspignore")
+            .build()
+            .flatten()
+            .map(ignore::DirEntry::into_path)
+    })
+}
+
+fn or_named(
+    entry: Result<ignore::DirEntry, ignore::Error>,
+    paths: &[PathBuf],
+) -> Option<ignore::DirEntry> {
+    entry
+        .map_err(|error| {
+            let mut inner = &error;
+            while let ignore::Error::WithDepth { err, .. } = inner {
+                inner = err;
+            }
+            if let ignore::Error::WithPath { path, .. } = inner
+                && walked(paths, Some(path)).any(|walked| walked == *path)
+            {
+                crate::skipped::walk_error(&error);
+            }
+        })
+        .ok()
+}
+
 fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for path in paths {
@@ -982,7 +1071,7 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
                 .standard_filters(false)
                 .build();
             let mut found: Vec<PathBuf> = walker
-                .flatten()
+                .filter_map(|entry| or_named(entry, paths))
                 .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
                 .map(ignore::DirEntry::into_path)
                 .filter(|p| p.extension().is_some_and(|e| e == "py"))
@@ -1026,10 +1115,11 @@ struct VultureConfig {
 }
 
 fn vulture_config(root: &Path) -> VultureConfig {
-    let Ok(text) = crate::engine::read_text(root.join("pyproject.toml")) else {
+    let path = root.join("pyproject.toml");
+    let Some(text) = crate::skipped::text(&path) else {
         return VultureConfig::default();
     };
-    let Ok(doc) = text.parse::<toml::Table>() else {
+    let Some(doc) = crate::skipped::parsed(&path, &text, text.parse::<toml::Table>()) else {
         return VultureConfig::default();
     };
     let Some(table) = doc.get("tool").and_then(|t| t.get("vulture")) else {
@@ -1058,6 +1148,20 @@ fn vulture_config(root: &Path) -> VultureConfig {
     }
 }
 
+fn exclusions(patterns: &[String]) -> Vec<Regex> {
+    patterns
+        .iter()
+        .map(|pattern| {
+            if pattern.contains(['*', '?', '[']) {
+                pattern.clone()
+            } else {
+                format!("*{pattern}*")
+            }
+        })
+        .filter_map(|pattern| fnmatch(&separators(&pattern), false))
+        .collect()
+}
+
 pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<Finding> {
     let config = vulture_config(root);
     let pick = |cli: &[String], file: Vec<String>| if cli.is_empty() { file } else { cli.to_vec() };
@@ -1069,17 +1173,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         .iter()
         .filter_map(|p| fnmatch(p, true))
         .collect();
-    let exclude: Vec<Regex> = pick(&options.exclude, config.exclude)
-        .iter()
-        .map(|p| {
-            if p.contains(['*', '?', '[']) {
-                p.clone()
-            } else {
-                format!("*{p}*")
-            }
-        })
-        .filter_map(|p| fnmatch(&separators(&p), false))
-        .collect();
+    let exclude = exclusions(&pick(&options.exclude, config.exclude));
     let min_confidence = if options.min_confidence > 0 {
         options.min_confidence
     } else {
@@ -1091,22 +1185,27 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         targets = config.paths.iter().map(|p| root.join(p)).collect();
     }
     let files = collect(&targets, &exclude);
+    let left_out = LeftOut::new(&targets, &files);
     let results: Vec<FileResult> = files
         .par_iter()
         .enumerate()
         .filter_map(|(index, path)| {
-            let result = scan(
-                index,
-                path,
-                &read_source(path)?,
-                &ignore_names,
-                &ignore_decorators,
-                is_test_file(path),
-            );
-            if let Err(error) = &result {
-                crate::skipped::report(path, error);
+            let (names, decorators) = (&ignore_names, &ignore_decorators);
+            let found = read(path).transpose()?.and_then(|source| {
+                scan(index, path, &source, names, decorators, is_test_file(path))
+            });
+            match found {
+                Ok(mut result) => {
+                    if left_out.is_unreported(path) {
+                        result.items.clear();
+                    }
+                    Some(result)
+                }
+                Err(error) => {
+                    left_out.unchecked(path, &error);
+                    None
+                }
             }
-            result.ok()
         })
         .collect();
     let mut names: Vec<String> = files.iter().map(|p| display(p, cwd)).collect();

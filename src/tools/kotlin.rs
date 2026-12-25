@@ -496,6 +496,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
                 column: error.column,
                 end_line: error.line,
                 end_column: error.column,
+                has_fix: error.message.ends_with("(can be auto-corrected)"),
                 message: error.message,
                 fixes: Vec::new(),
             });
