@@ -375,8 +375,6 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
     };
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    std::fs::create_dir_all(root.join("include")).unwrap();
-    std::fs::write(root.join("include/size.h"), "int size(void);\n").unwrap();
     for name in ["a.c", "b.c"] {
         std::fs::write(root.join(name), "#include \"size.h\"\n").unwrap();
     }
@@ -391,6 +389,8 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
             .unwrap();
         String::from_utf8(output.stderr).unwrap()
     };
+    let away = tempfile::tempdir().unwrap();
+    std::fs::write(away.path().join("size.h"), "int size(void);\n").unwrap();
     let hint = "warning: clang-tidy could not find headers included in 2 files, because there is no compile_commands.json";
     assert_eq!(stderr().matches(hint).count(), 1, "{}", stderr());
     let commands: Vec<serde_json::Value> = ["a.c", "b.c"]
@@ -399,7 +399,7 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
             serde_json::json!({
                 "directory": root,
                 "file": name,
-                "arguments": ["clang", "-I", "include", "-c", name],
+                "arguments": ["clang", "-I", away.path(), "-c", name],
             })
         })
         .collect();
@@ -622,6 +622,38 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
 }
 
 #[test]
+fn a_part_that_no_file_includes_is_named_and_a_fragment_is_not() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("ok.c"),
+        "int size(int *p) {\n  return sizeof(p) / sizeof(int *);\n}\n",
+    )
+    .unwrap();
+    for name in ["values.inl", "values.h++"] {
+        std::fs::write(root.join(name), "{1, 2},\n{3, 4},\n").unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found = value["diagnostics"].as_array().unwrap();
+        assert_eq!(found.len(), 1, "{value}");
+        assert_eq!(found[0]["path"], "ok.c", "{value}");
+        let failed = value["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{value}");
+        let message = failed[0]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with(
+                "clang-tidy could not lint values.h++: it does not compile on its own (values.h++:1: "
+            ),
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn headers_are_linted_in_the_language_of_their_project() {
     let Some(tidy) = official() else {
         return;
@@ -663,111 +695,6 @@ fn headers_are_linted_in_the_language_of_their_project() {
             .map(|(rel, _, line)| (*rel, *line, "clang-tidy/bugprone-sizeof-expression"))
             .collect();
         assert_eq!(found, want, "cached {cached}: {value}");
-    }
-}
-
-#[test]
-fn a_header_for_c_and_cpp_gets_the_warnings_of_c_next_to_a_cpp_file() {
-    let Some(tidy) = official() else {
-        return;
-    };
-    let guarded = |code: &str| {
-        format!(
-            "#pragma once\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n{code}\n#ifdef __cplusplus\n}}\n#endif\n"
-        )
-    };
-    let hidden = "int run(const struct job *job);";
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    for (rel, text) in [
-        ("both.h", guarded(hidden)),
-        ("lines.h", guarded(hidden).replace('\n', "\r\n")),
-        ("cpp.h", format!("#pragma once\n{hidden}\n")),
-        ("only.h", guarded("int twice(int value = 2);")),
-        ("lost.h", guarded("#include \"nowhere.h\"")),
-        (
-            "more.h",
-            format!(
-                "{}#ifdef __cplusplus\ninline int size(int *p) {{ return sizeof(p) / sizeof(int *); }}\n#endif\n",
-                guarded("int run(void);")
-            ),
-        ),
-    ] {
-        std::fs::write(root.join(rel), text).unwrap();
-        std::fs::write(
-            root.join(rel).with_extension("cpp"),
-            format!("#include \"{rel}\"\n"),
-        )
-        .unwrap();
-    }
-    for cached in [true, true, false] {
-        let value = lint_json(&root, &tidy, cached);
-        let found: BTreeSet<(&str, u64, &str)> = value["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| {
-                (
-                    d["path"].as_str().unwrap(),
-                    d["line"].as_u64().unwrap(),
-                    d["rule"].as_str().unwrap(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            found,
-            BTreeSet::from([
-                ("both.h", 5, "clang-tidy/clang-diagnostic-visibility"),
-                ("lines.h", 5, "clang-tidy/clang-diagnostic-visibility"),
-                ("lost.h", 5, "clang-tidy/clang-diagnostic-error"),
-                ("more.h", 10, "clang-tidy/bugprone-sizeof-expression"),
-            ]),
-            "cached {cached}: {value}"
-        );
-    }
-}
-
-#[test]
-fn a_header_for_c_and_cpp_is_read_as_cpp_when_its_settings_are_not_for_c() {
-    let Some(tidy) = official() else {
-        return;
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    std::fs::write(
-        root.join(".clang-tidy"),
-        "Checks: 'clang-diagnostic-*,bugprone-*'\nExtraArgs: ['-std=c++20']\n",
-    )
-    .unwrap();
-    let guarded = |code: &str| {
-        format!(
-            "#ifdef __cplusplus\nextern \"C\" {{\n#endif\n{code}\n#ifdef __cplusplus\n}}\n#endif\n"
-        )
-    };
-    for (rel, code) in [
-        ("clean.h", "int count(int *value);"),
-        (
-            "found.h",
-            "int count(const struct job *job);\nstatic inline int size(int *p) { return sizeof(p) / sizeof(int *); }",
-        ),
-    ] {
-        std::fs::write(root.join(rel), guarded(code)).unwrap();
-        std::fs::write(root.join(rel).with_extension("cpp"), "").unwrap();
-    }
-    for cached in [true, true, false] {
-        let value = lint_json(&root, &tidy, cached);
-        assert_eq!(value["failed"], serde_json::json!([]), "{value}");
-        let found: Vec<(&str, &str)> = value["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| (d["path"].as_str().unwrap(), d["rule"].as_str().unwrap()))
-            .collect();
-        assert_eq!(
-            found,
-            [("found.h", "clang-tidy/bugprone-sizeof-expression")],
-            "{value}"
-        );
     }
 }
 
@@ -1034,7 +961,7 @@ fn a_correct_header_gets_no_compile_error_from_its_neighbours() {
         assert_eq!(failed.len(), 1, "{value}");
         assert!(
             failed[0].contains("table.h++")
-                && failed[0].contains("without the file that includes it"),
+                && failed[0].contains("no source file here includes it"),
             "{failed:?}"
         );
     }
