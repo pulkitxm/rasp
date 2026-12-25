@@ -41,7 +41,6 @@ fn lint(root: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(root)
         .env("NO_COLOR", "1")
-        .env("RASP_TOOLS_DIR", root.join(".tools"))
         .env("RASP_CACHE_DIR", root.join(".cache"));
     for key in CLEARED_ENV {
         _ = command.env_remove(key);

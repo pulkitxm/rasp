@@ -125,6 +125,11 @@ fn config_notices(
 }
 
 #[must_use]
+pub fn brings(import: &str) -> bool {
+    wkt::FILES.iter().any(|(path, _)| *path == import)
+}
+
+#[must_use]
 pub fn inputs(files: &impl Files) -> Vec<String> {
     workspace::inputs(files)
 }

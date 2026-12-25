@@ -83,6 +83,21 @@ fn a_typescript_config_turns_rules_on() {
 }
 
 #[test]
+fn a_config_whose_exit_handler_hangs_still_loads() {
+    if !node_strips_types() {
+        return;
+    }
+    let config = format!(
+        "process.on('exit', () => {{ for (const end = Date.now() + 60000; Date.now() < end; ); }});\n{CONFIG}"
+    );
+    let (_dir, root) = project(&[("oxlint.config.ts", &config), ("index.ts", SOURCE)]);
+    let output = rasp(&root, &["lint", "index.ts"], None, None);
+    let text = printed(&output);
+    assert!(text.contains("oxlint/eslint/eqeqeq"), "{text}");
+    assert_eq!(output.status.code(), Some(1), "{text}");
+}
+
+#[test]
 fn without_a_runtime_a_typescript_config_fails_the_run() {
     let empty = tempfile::tempdir().unwrap();
     let (_dir, root) = project(&[
