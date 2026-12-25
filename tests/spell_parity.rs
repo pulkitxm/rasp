@@ -430,13 +430,15 @@ fn the_default_locale_holds_for_every_type_the_config_does_not_name() {
             typos_findings(&binary, dir.path(), &[]),
             "{config}"
         );
-        let misspelt = ["favo", "rit\n"].concat();
+        let sentence =
+            |word: &str| format!("package a\n\n// This is the {word} part of the day.\n");
+        let misspelt = sentence(&["favo", "ruite"].concat());
         std::fs::write(dir.path().join("us/a.go"), misspelt).unwrap();
         for _ in 0..2 {
             drop(rasp_findings(dir.path(), &["--fix"]));
             assert_eq!(
                 std::fs::read_to_string(dir.path().join("us/a.go")).unwrap(),
-                format!("{}\n", fixed.split(' ').next().unwrap()),
+                sentence(fixed.split(' ').next().unwrap()),
                 "{config}"
             );
         }
