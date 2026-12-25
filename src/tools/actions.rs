@@ -104,13 +104,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 fn without_shellcheck(root: &Path, rel: &str, error: anyhow::Error) -> Result<Linted> {
     let stopped = error.downcast::<crate::child::Stopped>()?;
-    let (found, reason) = match lint_one(root, rel, None) {
-        Ok(found) => (
-            found,
-            format!("{stopped}, so the file was linted without ShellCheck"),
-        ),
-        Err(_) => (Vec::new(), stopped.to_string()),
-    };
+    let (found, reason) = lint_one(root, rel, None).map_or_else(
+        |_| (Vec::new(), stopped.to_string()),
+        |found| {
+            let reason = format!("{stopped}, so the file was linted without ShellCheck");
+            (found, reason)
+        },
+    );
     let mut linted = Linted::from(found);
     linted.failed.push(FileFailure {
         tool: ACTIONLINT.name,

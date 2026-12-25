@@ -445,11 +445,19 @@ fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
     })
 }
 
+fn with_verbatim_separators(name: &str) -> Cow<'_, str> {
+    if name.starts_with(r"\\?\") {
+        Cow::Owned(name.replace('/', r"\"))
+    } else {
+        Cow::Borrowed(name)
+    }
+}
+
 fn checkstyle_rules(
     root: &Path,
     prepared: &Prepared,
 ) -> Result<(checkstyle::project::Config, Vec<Found>), Vec<String>> {
-    let folder = prepared.source.parent().unwrap_or(root);
+    let folder = dunce::simplified(prepared.source.parent().unwrap_or(root));
     let bytes = std::fs::read(&prepared.config).unwrap_or_default();
     let text = checkstyle_compat::decoded(&bytes);
     let value = |name: &str| {
@@ -463,7 +471,8 @@ fn checkstyle_rules(
         })
     };
     let place = |name: &str| {
-        let places = [root.join(name), folder.join(name)];
+        let name = with_verbatim_separators(name);
+        let places = [root.join(&*name), folder.join(&*name)];
         places.into_iter().find(|place| place.is_file())
     };
     let read = |name: &str| std::fs::read_to_string(place(name)?).ok();
@@ -994,7 +1003,10 @@ fn run_checkstyle(
 ) -> Result<Output> {
     let mut args = rules.properties.clone();
     if let Some(folder) = rules.source.parent().filter(|_| rules.source.is_file()) {
-        args.push(format!("-Dconfig_loc={}", folder.display()));
+        args.push(format!(
+            "-Dconfig_loc={}",
+            dunce::simplified(folder).display()
+        ));
     }
     args.extend([
         "-jar".to_owned(),
@@ -1436,7 +1448,18 @@ fn run_pmd(
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, Style, format, one_ruleset, reads_java};
+    use super::{
+        JavaFormat, Path, Style, format, one_ruleset, reads_java, with_verbatim_separators,
+    };
+
+    #[test]
+    fn a_verbatim_path_has_backslashes_only() {
+        let named = with_verbatim_separators(r"\\?\C:\shop\rules/one/suppressions.xml");
+        assert_eq!(named, r"\\?\C:\shop\rules\one\suppressions.xml");
+        for plain in [r"C:\shop/suppressions.xml", "/shop/suppressions.xml"] {
+            assert_eq!(with_verbatim_separators(plain), plain);
+        }
+    }
 
     #[test]
     fn a_comma_above_the_project_does_not_split_the_ruleset() {
