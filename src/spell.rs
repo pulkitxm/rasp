@@ -20,6 +20,9 @@ pub(crate) fn run(
 mod dictionary;
 
 #[cfg(feature = "spell")]
+mod tokens;
+
+#[cfg(feature = "spell")]
 mod checker {
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
@@ -29,7 +32,6 @@ mod checker {
     use anyhow::Result;
     use rayon::prelude::*;
 
-    use crate::cache::Computed;
     use crate::config::Group;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, IgnoreRules, Outcome, Request};
@@ -335,7 +337,7 @@ mod checker {
             .iter()
             .flat_map(|pattern| pattern.find_iter(text).map(|found| found.range()))
             .collect();
-        typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
+        super::tokens::check(raw, policy.tokenizer, &resolved.spelling())
             .filter(|typo| {
                 let first = typo.byte_offset;
                 let last = (first + typo.typo.len()).saturating_sub(1);
@@ -463,10 +465,10 @@ mod checker {
                                 || (lost(path, &unread), None),
                                 |bytes| readable(bytes, &rel, &resolved),
                             );
-                            Some(Computed::keep((
+                            Some((
                                 left.map(str::to_owned),
                                 diagnose(path, &rel, level, &resolved, source),
-                            )))
+                            ))
                         })
                         .unwrap_or_default();
                     if let Some(reason) = left {

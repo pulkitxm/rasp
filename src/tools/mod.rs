@@ -13,6 +13,7 @@ pub(crate) mod golang;
 mod infra;
 mod install;
 pub(crate) mod java;
+mod java_inputs;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
 mod links;
@@ -1108,16 +1109,30 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
     let mut collected = Collected::default();
     let shares = selected(root, lintable, &mut collected);
     let mut prepared = BTreeMap::new();
+    let mut java_rules: BTreeMap<&(Linter, String), checkstyle_config::Prepared> = BTreeMap::new();
     let mut left_out: BTreeMap<&(Linter, String), Vec<Skipped>> = BTreeMap::new();
     let mut work = Vec::new();
     for (share, home, files) in shares {
         let (linter, settings) = share;
         let online =
             *linter == Linter::Lychee && (options.online || home.config.lint.links.online());
-        let mut ready = if options.fix || online {
-            lint_cache::Prepared::uncached(files)
+        if *linter == Linter::Java
+            && let Ok(rules) = java::rules(root, &home.config.lint.java)
+        {
+            drop(java_rules.insert(share, rules));
+        }
+        let key = if options.fix || online || crate::cache::disabled() {
+            None
+        } else if *linter == Linter::Java {
+            java_rules
+                .get(share)
+                .and_then(|rules| java_inputs::key(root, &home.config.lint.java, rules))
         } else {
-            lint_cache::prepare(root, *linter, files, &lintable.settings(*linter, settings))
+            Some(tool_key::Key::new(lintable.settings(*linter, settings)))
+        };
+        let mut ready = match key {
+            Some(key) => lint_cache::prepare(root, *linter, files, key),
+            None => lint_cache::Prepared::uncached(files),
         };
         collected.found.append(&mut ready.hits);
         for failure in ready.failed.drain(..) {
@@ -1136,19 +1151,21 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
         }
         drop(prepared.insert(share, ready));
     }
-    managed::prefetch(work.iter().flat_map(|((linter, _), home, files, _)| {
-        linter_tools(*linter, root, &home.config, files)
+    managed::prefetch(work.iter().flat_map(|(share, home, files, _)| {
+        let rules = java_rules.get(share);
+        linter_tools(share.0, &home.config, files, rules)
     }));
     let engines: Vec<_> = work
         .iter()
         .map(|(share, home, files, _)| (*share, *home, files.clone()))
         .collect();
-    let results = run_bounded(work, jobs, |((linter, _), home, files, track)| {
+    let results = run_bounded(work, jobs, |(share, home, files, track)| {
+        let linter = &share.0;
         let timer = crate::timings::Timer::start();
-        let linted = if *linter == Linter::Actionlint {
-            Ok(actions::lint(root, &files, &lintable.without_shellcheck))
-        } else {
-            run_linter(*linter, root, &home.config, &files, options, track)
+        let linted = match linter {
+            Linter::Actionlint => Ok(actions::lint(root, &files, &lintable.without_shellcheck)),
+            Linter::Java => java::lint(root, &files, &home.config.lint.java, java_rules.get(share)),
+            _ => run_linter(*linter, root, &home.config, &files, options, track),
         };
         timer.engine(linter.tool(), files.len());
         linted
@@ -1477,11 +1494,10 @@ fn run_linter(
         Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => return php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee | Linter::Actionlint => Ok(Vec::new()),
+        Linter::Lychee | Linter::Actionlint | Linter::Java => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => return java::lint(root, files, &config.lint.java),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return Ok(sql::lint(root, files)),
     }?;
@@ -1490,9 +1506,9 @@ fn run_linter(
 
 fn linter_tools(
     linter: Linter,
-    root: &Path,
     config: &Config,
     files: &[PathBuf],
+    java_rules: Option<&checkstyle_config::Prepared>,
 ) -> Vec<&'static managed::Tool> {
     match linter {
         Linter::Shellcheck
@@ -1504,7 +1520,8 @@ fn linter_tools(
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
-        Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
+        Linter::Java if kotlin::available() => java_rules
+            .map(|rules| java::linter_tool(&config.lint.java, rules))
             .into_iter()
             .collect(),
         _ => Vec::new(),

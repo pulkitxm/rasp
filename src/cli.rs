@@ -1329,6 +1329,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         None => (None, raw),
     };
+    oxlint::register_barrier_before_threads();
     let setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
@@ -3037,9 +3038,10 @@ fn python_only(
     }
     let (kept, dropped): (Vec<&PathBuf>, Vec<&PathBuf>) =
         invocation.files.iter().partition(|file| {
-            (!file.exists() && !oxlint::is_lintable(file))
-                || file.is_dir()
-                || is_python_file(file, mode)
+            is_python_file(file, mode)
+                || file
+                    .metadata()
+                    .map_or_else(|_| !oxlint::is_lintable(file), |found| found.is_dir())
         });
     if kept.is_empty() {
         return None;

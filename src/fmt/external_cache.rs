@@ -169,7 +169,7 @@ fn namespace(
         }
         Formatter::Ktlint => {
             key.tool(&tools::kotlin::KTLINT)?;
-            key.binary(tools::kotlin::java()?)?;
+            key.java()?;
             key.ancestors(files, &[".editorconfig"])?;
             key.part(Some(project_formatter::identity(files, |path| {
                 format!("{:?}", project_formatter::kotlin_by_ktlint(path))

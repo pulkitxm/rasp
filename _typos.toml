@@ -7,6 +7,7 @@ locale = "en"
 [default.extend-words]
 abd = "abd"
 dialgo = "dialgo"
+nd = "nd"
 fpr = "fpr"
 hiden = "hiden"
 klick = "klick"

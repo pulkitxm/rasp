@@ -76,7 +76,7 @@ impl Default for JavaFormat {
 #[serde(deny_unknown_fields)]
 pub(crate) struct JavaLint {
     #[serde(default)]
-    engine: Engine,
+    pub(super) engine: Engine,
     config: Option<String>,
 }
 use crate::diagnostic::Severity;
@@ -419,7 +419,7 @@ pub(crate) fn format_identity(
     })))?;
     if formats_on_jvm(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
-        key.binary(super::kotlin::java()?)?;
+        key.java()?;
         key.env(&super::kotlin::JVM_OPTIONS);
         Some(())
     } else {
@@ -652,9 +652,9 @@ struct PmdConfigError {
     message: String,
 }
 
-const PMD_RULES: &str = "rulesets/java/quickstart.xml";
+pub(super) const PMD_RULES: &str = "rulesets/java/quickstart.xml";
 
-fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
+pub(super) fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let engine = options.engine;
     let (candidates, fallback): (&[&str], &str) = match engine {
         Engine::Checkstyle => (
@@ -686,8 +686,19 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     Ok(Prepared::plain(config))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
-    let rules = rules(root, options)?;
+pub(super) fn lint(
+    root: &Path,
+    files: &[PathBuf],
+    options: &JavaLint,
+    known: Option<&Prepared>,
+) -> Result<Linted> {
+    let found;
+    let rules = if let Some(rules) = known {
+        rules
+    } else {
+        found = rules(root, options)?;
+        &found
+    };
     let tool = match options.engine {
         Engine::Checkstyle => CHECKSTYLE.name,
         Engine::Pmd => PMD.name,
@@ -697,8 +708,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     let mut linted = match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
         Engine::Pmd => {
-            let pmd_tool = pmd_tool(&rules);
-            let ruleset = one_ruleset(root, rules.config);
+            let pmd_tool = pmd_tool(rules);
+            let ruleset = one_ruleset(root, rules.config.clone());
             run_chunks(tool, &chunks, |sources| {
                 pmd(root, sources, &ruleset, pmd_tool)
             })
@@ -849,9 +860,9 @@ fn uncaught(stderr: &str) -> Option<Crashed> {
     Some(Crashed(error.trim_end().to_owned().into()))
 }
 
-fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
+fn checkstyle_all(root: &Path, chunks: &[Vec<String>], rules: &Prepared) -> Result<Linted> {
     let failed = match run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &rules)
+        checkstyle(root, sources, rules)
     }) {
         Ok(linted) => return Ok(linted),
         Err(error) => error,
@@ -862,14 +873,14 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> R
     }
     let folder = rules.source.parent().unwrap_or(root);
     let adapted =
-        checkstyle_compat::adapt(&config, folder, |config| load_error(root, config, &rules))?;
+        checkstyle_compat::adapt(&config, folder, |config| load_error(root, config, rules))?;
     let Some(adapted) = adapted else {
         return Err(failed);
     };
-    rules.config = adapted.config.to_string_lossy().into_owned();
+    let usable = rules.with_config(adapted.config.to_string_lossy().into_owned());
     let path = crate::engine::relative(root, &rules.source);
     let mut linted = run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &rules)
+        checkstyle(root, sources, &usable)
     })?;
     linted.found.extend(
         adapted
@@ -1322,15 +1333,14 @@ fn reads_java(ruleset: &str) -> bool {
         && all("language=", &["\"java\""])
 }
 
-pub(super) fn linter_tool(root: &Path, options: &JavaLint) -> Option<&'static Tool> {
-    let rules = rules(root, options).ok()?;
-    Some(match options.engine {
+pub(super) fn linter_tool(options: &JavaLint, rules: &Prepared) -> &'static Tool {
+    match options.engine {
         Engine::Checkstyle => &CHECKSTYLE,
-        Engine::Pmd => pmd_tool(&rules),
-    })
+        Engine::Pmd => pmd_tool(rules),
+    }
 }
 
-fn pmd_tool(rules: &Prepared) -> &'static Tool {
+pub(super) fn pmd_tool(rules: &Prepared) -> &'static Tool {
     if is_java_only(&rules.config) && !PMD.is_installed() {
         &PMD_JAVA
     } else {

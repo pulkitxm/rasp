@@ -6,7 +6,9 @@ use std::time::UNIX_EPOCH;
 
 use twox_hash::XxHash3_128;
 
+use super::kotlin;
 use super::managed::Tool;
+use crate::cache::{Mark, mark};
 use crate::child::Limits;
 
 const MOST_INHERITED: usize = 4096;
@@ -14,6 +16,8 @@ const MOST_INHERITED: usize = 4096;
 pub(crate) struct Key {
     parts: Vec<String>,
     candidates: BTreeSet<PathBuf>,
+    watched: Vec<(PathBuf, Mark)>,
+    whole_run: bool,
 }
 
 impl Key {
@@ -21,7 +25,17 @@ impl Key {
         Self {
             parts: vec![settings],
             candidates: BTreeSet::new(),
+            watched: Vec::new(),
+            whole_run: false,
         }
+    }
+
+    pub(crate) const fn depends_on_every_file(&mut self) {
+        self.whole_run = true;
+    }
+
+    pub(crate) const fn is_whole_run(&self) -> bool {
+        self.whole_run
     }
 
     pub(crate) fn part(&mut self, part: Option<String>) -> Option<()> {
@@ -38,6 +52,24 @@ impl Key {
 
     pub(crate) fn binary(&mut self, path: &Path) -> Option<()> {
         self.part(stamp(path))
+    }
+
+    pub(crate) fn java(&mut self) -> Option<()> {
+        self.binary(kotlin::java()?)?;
+        self.part(kotlin::java_version().map(ToOwned::to_owned))
+    }
+
+    pub(crate) fn watch(&mut self, path: PathBuf) {
+        let mark = mark(&path);
+        self.watched.push((path, mark));
+    }
+
+    pub(crate) fn watched(&self) -> &[(PathBuf, Mark)] {
+        &self.watched
+    }
+
+    pub(crate) fn inputs(&self) -> impl Iterator<Item = &PathBuf> {
+        self.candidates.iter()
     }
 
     pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
@@ -171,33 +203,33 @@ impl Key {
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
         let mut env: Vec<String> = std::env::vars_os()
-            .filter_map(|(key, value)| Some((key.into_string().ok()?, value)))
-            .filter(|(key, _)| prefixes.iter().any(|prefix| key.starts_with(prefix)))
-            .map(|(key, value)| format!("{key}={}", value.as_encoded_bytes().escape_ascii()))
+            .filter_map(|(key, value)| {
+                let key = key.to_str()?;
+                prefixes
+                    .iter()
+                    .any(|prefix| key.starts_with(prefix))
+                    .then(|| format!("{key}={}", value.as_encoded_bytes().escape_ascii()))
+            })
             .collect();
         env.sort();
         self.parts.extend(env);
     }
 
-    pub(crate) fn finish(
-        mut self,
-        name: &str,
-        reject: impl Fn(&Path, &[u8]) -> bool,
-    ) -> Option<u128> {
-        for candidate in std::mem::take(&mut self.candidates) {
-            let bytes = match std::fs::read(&candidate) {
+    pub(crate) fn finish(&self, name: &str, reject: impl Fn(&Path, &[u8]) -> bool) -> Option<u128> {
+        let mut parts = self.parts.clone();
+        for candidate in &self.candidates {
+            let bytes = match std::fs::read(candidate) {
                 Ok(bytes) => bytes,
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Err(_) => return None,
             };
-            if reject(&candidate, &bytes) {
+            if reject(candidate, &bytes) {
                 return None;
             }
             let digest = XxHash3_128::oneshot(&bytes);
-            self.parts
-                .push(format!("{}={digest:x}", candidate.display()));
+            parts.push(format!("{}={digest:x}", candidate.display()));
         }
-        let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))
     }
 }

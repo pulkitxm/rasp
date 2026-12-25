@@ -18,7 +18,8 @@ mod table;
 
 use stamp::nanos;
 pub(crate) use stamp::{
-    FileState, Seen, Stamp, keeps_folder_times, look_into, names, states, unchanged,
+    FileState, Mark, Seen, Stamp, changed_since, keeps_folder_times, look_into, mark, names,
+    states, unchanged,
 };
 use table::{Entry, Fresh, OnDisk, Peek, Table};
 
@@ -474,29 +475,16 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    pub(crate) fn take_bytes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.bytes)
+    }
+
     pub(crate) fn release_bytes(&mut self) {
         self.bytes = Vec::new();
     }
-}
 
-pub(crate) struct Computed<T> {
-    pub(crate) value: T,
-    pub(crate) cacheable: bool,
-}
-
-impl<T> Computed<T> {
-    pub(crate) const fn keep(value: T) -> Self {
-        Self {
-            value,
-            cacheable: true,
-        }
-    }
-
-    pub(crate) const fn skip(value: T) -> Self {
-        Self {
-            value,
-            cacheable: false,
-        }
+    pub(crate) fn still_holds(&self, path: &Path) -> bool {
+        std::fs::read(path).is_ok_and(|bytes| content(&bytes) == self.content)
     }
 }
 
@@ -770,7 +758,7 @@ impl ResultCache {
     pub(crate) fn get_or_compute<T, F>(&self, path: &Path, rel: &str, compute: F) -> Option<T>
     where
         T: Serialize + DeserializeOwned,
-        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
+        F: FnOnce(Option<Vec<u8>>) -> Option<T>,
     {
         self.settle(path, self.lookup(path, rel, |_| true), compute)
     }
@@ -784,7 +772,7 @@ impl ResultCache {
     ) -> Option<T>
     where
         T: Serialize + DeserializeOwned,
-        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
+        F: FnOnce(Option<Vec<u8>>) -> Option<T>,
     {
         self.settle(path, self.lookup_known(path, rel, state, |_| true), compute)
     }
@@ -792,19 +780,15 @@ impl ResultCache {
     fn settle<T, F>(&self, path: &Path, found: Lookup<T>, compute: F) -> Option<T>
     where
         T: Serialize,
-        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
+        F: FnOnce(Option<Vec<u8>>) -> Option<T>,
     {
         match found {
             Lookup::Hit(value) => Some(value),
-            Lookup::Miss(None) => {
-                compute(crate::engine::read_bytes(path)).map(|computed| computed.value)
-            }
+            Lookup::Miss(None) => compute(crate::engine::read_bytes(path)),
             Lookup::Miss(Some(mut pending)) => {
-                let computed = compute(Some(std::mem::take(&mut pending.bytes)))?;
-                if computed.cacheable {
-                    self.store(pending, &computed.value);
-                }
-                Some(computed.value)
+                let value = compute(Some(std::mem::take(&mut pending.bytes)))?;
+                self.store(pending, &value);
+                Some(value)
             }
         }
     }
