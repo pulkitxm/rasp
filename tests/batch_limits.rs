@@ -397,7 +397,7 @@ fn a_tool_that_fails_on_one_file_keeps_the_findings_of_the_others() {
     ] {
         let output = Project::with_a_broken_file(tool, folder, files).rasp(&["lint", "."]);
         let text = format!("{output:?}");
-        assert_eq!(output.status.code(), Some(1), "{text}");
+        assert_eq!(output.status.code(), Some(2), "{text}");
         assert!(text.contains(good) && text.contains("broken"), "{text}");
     }
 }

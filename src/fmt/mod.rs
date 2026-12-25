@@ -64,8 +64,6 @@ use crate::engine::{self, Request};
 use crate::skipped::Skipped;
 use crate::tools::missing::Unavailable;
 
-pub(crate) use editorconfig::turns_ktlint_off;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     #[cfg(feature = "python")]

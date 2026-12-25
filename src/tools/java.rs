@@ -16,7 +16,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::pmd_level::{Level, Problem};
 use super::tool_key::Key;
-use super::{FileFailure, Found, Ran, Split};
+use super::{Crashed, FileFailure, Found, Ran, Split};
 
 #[derive(
     Debug,
@@ -716,24 +716,19 @@ fn run_chunks(
     )
 }
 
-#[derive(Debug)]
-struct Crashed(Cow<'static, str>);
-
-const ENDED_EARLY: Crashed = Crashed(Cow::Borrowed("a signal that ended it early"));
-
-impl std::fmt::Display for Crashed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "java ran into {}", self.0)
-    }
+fn ran_into(error: &str) -> Crashed {
+    Crashed(format!("java ran into {error}"))
 }
 
-impl std::error::Error for Crashed {}
+fn ended_early() -> Crashed {
+    ran_into("a signal that ended it early")
+}
 
 fn crashed(stderr: &str) -> Option<Crashed> {
     ["java.lang.StackOverflowError", "java.lang.OutOfMemoryError"]
         .into_iter()
         .find(|error| stderr.contains(error))
-        .map(|error| Crashed(error.into()))
+        .map(ran_into)
 }
 
 fn uncaught(stderr: &str) -> Option<Crashed> {
@@ -747,7 +742,7 @@ fn uncaught(stderr: &str) -> Option<Crashed> {
     let error = cause
         .or_else(|| error.split_once("\" ").map(|(_, error)| error))
         .unwrap_or(error);
-    Some(Crashed(error.trim_end().to_owned().into()))
+    Some(ran_into(error.trim_end()))
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
@@ -1056,7 +1051,7 @@ fn checkstyle_until_stopped(
     let stopped = stopped_on(&stderr, sources);
     if stopped.is_none() {
         let died = !report.finished && output.status.code().is_none();
-        if let Some(crash) = crashed(&stderr).or_else(|| died.then_some(ENDED_EARLY)) {
+        if let Some(crash) = crashed(&stderr).or_else(|| died.then(ended_early)) {
             return Err(crash.into());
         }
         if !report.finished || stderr.contains("CheckstyleException") {
@@ -1431,9 +1426,7 @@ fn run_pmd(
         Err(error) => {
             let died = output.status.code().is_none();
             let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
-            let crash = crash
-                .or_else(thrown)
-                .or_else(|| died.then_some(ENDED_EARLY));
+            let crash = crash.or_else(thrown).or_else(|| died.then(ended_early));
             return Err(crash.map_or(error, Into::into));
         }
     };

@@ -217,15 +217,13 @@ const LINTERS: &[Lints] = &[
         off: "links",
     },
     Lints {
-        files: &[("a.kt", "val a = 1\n"), ("b.kts", "val b = (((\n")],
-        unchecked: &["a.kt", "b.kts"],
-        config: "",
-        program: "Java",
-        problem: FROM_THE_HOST,
-        off: "ktlint",
-    },
-    Lints {
-        files: &[("A.java", "class A {}\n")],
+        files: &[
+            ("A.java", "class A {}\n"),
+            (
+                "checkstyle.xml",
+                "<module name=\"Checker\"><module name=\"com.example.Own\"/></module>\n",
+            ),
+        ],
         unchecked: &["A.java"],
         config: "",
         program: "Java",
@@ -233,7 +231,13 @@ const LINTERS: &[Lints] = &[
         off: "checkstyle",
     },
     Lints {
-        files: &[("A.java", "class A {}\n")],
+        files: &[
+            ("A.java", "class A {}\n"),
+            (
+                "pmd.xml",
+                "<ruleset name=\"own\"><rule name=\"Own\" language=\"java\" class=\"com.example.Own\" message=\"own\"/></ruleset>\n",
+            ),
+        ],
         unchecked: &["A.java"],
         config: "[lint.java]\nengine = \"pmd\"\n",
         program: "Java",
@@ -534,7 +538,6 @@ fn a_file_from_stdin_does_not_need_the_tools_of_the_project() {
 fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
     let files = [
         ("a.rb", "x=1\n"),
-        ("a.kt", "val a=1\n"),
         ("a.dart", "var a=1;\n"),
         ("a.php", "<?php\n$a=1;\n"),
         ("a.swift", "let a=1;\n"),
@@ -552,7 +555,7 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
     tools.sort();
     assert_eq!(
         tools,
-        ["Java", "RuboCop", "mago", "swiftlint", "the Dart SDK"],
+        ["RuboCop", "mago", "swiftlint", "the Dart SDK"],
         "{both}"
     );
     for (path, text) in files {
@@ -566,15 +569,8 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
 const FORMATTERS: &[(&str, &str, &str, &str)] = &[
     ("a.sh", "#!/bin/sh\necho  1\n", "shfmt", "shfmt"),
     ("a.php", "<?php\n$a=1;\n", "mago", "mago"),
-    (
-        "A.java",
-        "class  A{}\n",
-        "google-java-format",
-        "google-java-format",
-    ),
     ("a.rb", "x=1\n", "RuboCop", "rubocop"),
-    ("a b/a.kt", "val a=1\r\n", "Java", "ktlint"),
-    ("a.dart", "var a=1;", "the Dart SDK", "dart"),
+    ("a b/a.dart", "var a=1;\r\n", "the Dart SDK", "dart"),
     ("a.rs", "fn  a(){}\n", "rustfmt", "rustfmt"),
     ("a.swift", "let  a=1\n", "swift-format", "swift-format"),
 ];
@@ -696,12 +692,6 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
             "val a=1\n",
         ),
         (
-            ".editorconfig",
-            "root = true\n\n[*.kt]\nktlint = disabled\n",
-            "a.kt",
-            "val a=1\n",
-        ),
-        (
             "rust/rustfmt.toml",
             "ignore = [\"a.rs\"]\n",
             "rust/a.rs",
@@ -762,11 +752,6 @@ fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
             "[package]\nname = \"{{name}}\"\n",
             "t/{{name}}/src/lib.rs",
         ),
-        (
-            ".editorconfig",
-            "root = true\n\n[*.kt]\nktlint = disabled\n",
-            "a.kt",
-        ),
     ] {
         let project = Bare::new(&[(config, setting), (file, "")]);
         let folder = file.split('/').next().unwrap();
@@ -825,20 +810,6 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
             "x=1\n",
         ),
         (
-            "fmt",
-            ".editorconfig",
-            "root = true\n\n[**/gen/**]\nktlint = disabled\n",
-            "gen/a.kt",
-            "val a=1\n",
-        ),
-        (
-            "lint",
-            ".editorconfig",
-            "root = true\n\n[*.kt]\nktlint_standard = disabled\nktlint_standard_indent = enabled ; a\n",
-            "a.kt",
-            "val a=1\n",
-        ),
-        (
             "lint",
             "Cargo.toml",
             "[package] # {{a}}\nname = \n",
@@ -872,20 +843,6 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
             "",
             "a.swift",
             "let  a=1\n// swift-format-ignore-file\n",
-        ),
-        (
-            "lint",
-            ".editorconfig",
-            "root = true\n\n[*.kt]\nktlint = disabled\nktlint_standard_indent = enabled\n",
-            "a.kt",
-            "val a=1\n",
-        ),
-        (
-            "fmt",
-            ".editorconfig",
-            "root = true\n\n[b.kt]\nktlint = disabled\n",
-            "a.kt",
-            "val a=1\n",
         ),
     ] {
         let project = Bare::new(&[(config, setting), (file, text)]);
@@ -943,7 +900,7 @@ fn a_rubocop_config_of_the_user_can_replace_the_defaults() {
 
 #[test]
 fn the_way_out_names_everything_that_keeps_the_tool_on() {
-    let ktlint = "[rules]\nktlint = \"off\"\n\"ktlint/standard/indent\" = \"warn\"\n";
+    let rubocop = "[rules]\nrubocop = \"off\"\n\"rubocop/Style/Semicolon\" = \"warn\"\n";
     let rustc = "[rules]\nclippy = \"off\"\nrustc = \"off\"\n\"rustc/dead_code\" = \"warn\"\n";
     let folders =
         "[[overrides]]\nfiles = [\"a/**\"]\nrules = { clippy = \"off\", rustc = \"warn\" }\n";
@@ -951,9 +908,9 @@ fn the_way_out_names_everything_that_keeps_the_tool_on() {
     let manifest = "[package]\nname = \"a\"\n";
     for (config, files, hint) in [
         (
-            ktlint,
-            &[("a.kt", "val a=1\n")][..],
-            "turn it off with `\"ktlint/standard/indent\" = \"off\"` under [rules]\n",
+            rubocop,
+            &[("a.rb", "x=1\n")][..],
+            "turn it off with `\"rubocop/Style/Semicolon\" = \"off\"` under [rules]\n",
         ),
         (
             rustc,
@@ -985,29 +942,38 @@ fn the_way_out_names_everything_that_keeps_the_tool_on() {
 }
 
 #[test]
-fn google_java_format_on_the_jvm_names_java() {
+fn java_and_kotlin_need_no_program() {
     let project = Bare::new(&[
-        ("A.java", "class A {}\n"),
+        ("A.java", "class  A{}\n"),
+        ("App.kt", "val a=1\n"),
+        ("s/.editorconfig", "root: true\n"),
+        ("s/App.kt", "val a=1\n"),
         (
-            "rasp.toml",
-            "[rules]\ncheckstyle = \"off\"\n\n[fmt.java]\nruntime = \"jvm\"\n",
+            "off/.editorconfig",
+            "root = true\n\n[*.kt]\nktlint = disabled\n",
         ),
+        ("off/App.kt", "val a=1\n"),
     ]);
-    let ran = project.rasp(&["fmt", "--check"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    for part in [
-        "google-java-format needs Java, which is not installed",
-        "set `off = [\"google-java-format\"]` under [fmt]",
-        "because Java is not installed",
-    ] {
-        assert!(ran.both().contains(part), "{part}: {}", ran.both());
+    for args in [&["lint"][..], &["fmt", "--check"], &["fmt"], &["init"]] {
+        let ran = project.rasp(args);
+        assert_ne!(ran.code, Some(2), "{args:?}: {}", ran.both());
+        assert!(
+            !ran.both().contains("installed"),
+            "{args:?}: {}",
+            ran.both()
+        );
     }
-    let ran = project.rasp(&["init"]);
-    assert!(
-        ran.both().contains("java: needs your Java"),
-        "{}",
-        ran.both()
-    );
+    for (path, text) in [
+        ("A.java", "class A {}\n"),
+        ("App.kt", "val a = 1\n"),
+        ("off/App.kt", "val a=1\n"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(project.root.join(path)).unwrap(),
+            text,
+            "{path}"
+        );
+    }
 }
 
 #[test]
@@ -1055,26 +1021,6 @@ fn a_marker_is_read_from_the_text_on_stdin() {
 }
 
 #[test]
-fn an_editorconfig_that_cannot_be_read_turns_nothing_off() {
-    for inner in [
-        "root = true\n[*.kt]\nmax_line_length 100\n",
-        "root = true # stop\n",
-        "root: true\n",
-    ] {
-        let project = Bare::new(&[
-            (
-                ".editorconfig",
-                "root = true\n\n[*.kt]\nktlint = disabled\n",
-            ),
-            ("s/.editorconfig", inner),
-            ("s/a.kt", "val a=1\n"),
-        ]);
-        let ran = project.rasp(&["lint"]);
-        assert_eq!(ran.code, Some(2), "{inner}: {}", ran.both());
-    }
-}
-
-#[test]
 fn ruby_is_left_out_only_by_the_config_that_rubocop_reads() {
     let project = Bare::new(&[
         (".rubocop.yml", "AllCops:\n  Exclude: []\n"),
@@ -1108,7 +1054,7 @@ fn ruby_is_left_out_only_by_the_config_that_rubocop_reads() {
 fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
     for (family, rule, file) in [
         ("rubocop", "rubocop/Layout/SpaceAroundOperators", "a.rb"),
-        ("ktlint", "ktlint/standard/indent", "a.kt"),
+        ("mago", "mago/no-empty", "a.php"),
     ] {
         let config = format!(
             "[rules]\n{family} = \"off\"\n\"{rule}\" = \"warn\"\n\n[[overrides]]\nfiles = [\"{file}\"]\nrules = {{ \"{rule}\" = \"off\" }}\n"

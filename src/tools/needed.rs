@@ -4,8 +4,8 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_yaml_ng::Value;
 
-use super::{Formatter, Linter, dart, project_formatter, ruby, rust, swift, take_unusable};
-use crate::fmt::{LeftAlone, turns_ktlint_off};
+use super::{Formatter, Linter, dart, ruby, rust, swift, take_unusable};
+use crate::fmt::LeftAlone;
 use crate::skipped::Skipped;
 
 const RUBOCOP_LEAVES_OUT: [&str; 4] = ["node_modules/**/*", "tmp/**/*", "vendor/**/*", ".git/**/*"];
@@ -49,18 +49,12 @@ pub(super) fn to_lint(
             leave_out(excluded, "left out by RuboCop");
             needed
         }
-        Linter::Ktlint => {
-            let (disabled, needed) = files.into_iter().partition(|file| turns_ktlint_off(file));
-            leave_out(disabled, "left out by .editorconfig");
-            needed
-        }
         _ => files,
     }
 }
 
 pub(super) fn formatted_here(formatter: Formatter, path: &Path) -> Result<(), LeftAlone> {
     match formatter {
-        Formatter::Ktlint => project_formatter::kotlin_by_ktlint(path),
         Formatter::SwiftFormat => swift::by_swift_format(path),
         _ => Ok(()),
     }
@@ -74,7 +68,6 @@ pub(super) fn is_left_alone(formatter: Formatter, path: &Path, text: Option<&str
         )
     };
     match formatter {
-        Formatter::Ktlint => turns_ktlint_off(path),
         Formatter::SwiftFormat => is_marked(swift_ignores),
         Formatter::Rustfmt => rust::leaves_alone(path) || is_marked(rustfmt_skips),
         Formatter::Rubocop => rubocop_leaves_out(path, None),

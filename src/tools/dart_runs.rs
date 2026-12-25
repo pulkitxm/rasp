@@ -264,9 +264,12 @@ pub(super) fn analyze(
         };
         is_split = true;
         failing += 1;
+        let reason = stopped
+            .downcast_ref::<Stopped>()
+            .map_or_else(|| format!("{stopped:#}"), ToString::to_string);
         analyzed.stopped.extend(run.into_iter().map(|target| {
             let whole = if target.whole { PLUGINS } else { "" };
-            (target.path, format!("{stopped}{whole}"))
+            (target.path, format!("{reason}{whole}"))
         }));
     }
     Ok(analyzed)

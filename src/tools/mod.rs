@@ -101,6 +101,7 @@ pub(crate) enum Formatter {
     Terraform,
     Rustfmt,
     ClangFormat,
+    #[serde(rename = "google-java-format")]
     Java,
     Buf,
     Mago,
@@ -245,7 +246,9 @@ impl FileFailure {
         Self {
             tool,
             path: if path.is_empty() { "the project" } else { path }.to_owned(),
-            reason: format!("{error:#}"),
+            reason: error
+                .downcast_ref::<crate::child::Stopped>()
+                .map_or_else(|| format!("{error:#}"), ToString::to_string),
         }
     }
 }
