@@ -855,22 +855,44 @@ fn an_encrypted_openssh_key_with_a_plain_second_line_is_found() {
             ),
         ));
     }
+    let narrow = pieces(
+        &format!("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj{secret}{rest}"),
+        16,
+    )
+    .join("\")\nself.private_key.append_line(\"");
+    files.push((
+        "narrow.py",
+        format!(
+            "self.private_key.append_line(\"{narrow}\")\nuse({});\n",
+            template("")
+        ),
+    ));
     for (file, text) in &files {
         std::fs::write(dir.path().join(file), text).unwrap();
     }
-    std::fs::write(
-        dir.path().join("sample.js"),
-        format!(
-            "k = '{start}',\n  '{plain}',\n  '...';\nuse({});\n",
-            template("OPENSSH ")
+    for (file, lines) in [
+        ("sample.js", &["..."][..]),
+        (
+            "redacted.js",
+            &[&*"X".repeat(70), &*"Y".repeat(70), pieces(&key, 70)[4]][..],
         ),
-    )
-    .unwrap();
+    ] {
+        let lines = lines.join("',\n  '");
+        std::fs::write(
+            dir.path().join(file),
+            format!(
+                "k = '{start}',\n  '{plain}',\n  '{lines}';\nuse({});\n",
+                template("OPENSSH ")
+            ),
+        )
+        .unwrap();
+    }
     let report = check(dir.path(), "compact");
     for (file, _) in &files {
         assert!(report.contains(file), "{file}: {report}");
     }
     assert!(!report.contains("sample.js"), "{report}");
+    assert!(!report.contains("redacted.js"), "{report}");
 }
 
 #[test]
@@ -1273,6 +1295,20 @@ fn a_file_full_of_key_starts_is_checked_in_time() {
             .join("\n")
     );
     std::fs::write(dir.path().join("a.txt"), text).unwrap();
+    let lines: Vec<String> = (b'C'..=b'H')
+        .flat_map(|first| (b'A'..=b'Z').map(move |second| [b'M', first, second]))
+        .map(|start| {
+            format!(
+                "{}CAQAwBQYDK2VAAAAA",
+                start.map(char::from).iter().collect::<String>()
+            )
+        })
+        .collect();
+    std::fs::write(
+        dir.path().join("c.txt"),
+        format!("{}\n{}", header(""), (lines.join("\n") + "\n").repeat(500)),
+    )
+    .unwrap();
     let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["check", "--rule", "secrets", "--quiet"])
         .current_dir(dir.path())

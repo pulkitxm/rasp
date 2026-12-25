@@ -211,6 +211,7 @@ fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
     }
     let mut end = first.end;
     let mut is_next = true;
+    let mut follows_a_plain_line = false;
     let mut length = start.len();
     let mut last = start.clone();
     let whole = key_chars_by_its_start(&start);
@@ -230,13 +231,16 @@ fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
             continue;
         }
         let is_as_wide = line.len() == start.len();
-        if is_as_wide {
-            end = place.end;
-        }
         if !is_key_piece(&line) {
+            if is_as_wide && !follows_a_plain_line {
+                end = place.end;
+                follows_a_plain_line = true;
+            }
             continue;
         }
         if is_as_wide {
+            end = place.end;
+            follows_a_plain_line = false;
             is_next = true;
             length += line.len();
             last = line;

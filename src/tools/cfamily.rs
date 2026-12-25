@@ -220,7 +220,7 @@ fn languages(file: &Path) -> Vec<Option<&'static str>> {
     match extension {
         Some("cuh") => vec![Some("cuda")],
         Some("h++") => vec![Some("c++-header")],
-        Some("h") => header_languages(file),
+        Some("h") if is_cpp_header(file) => vec![Some("c++-header"), None],
         _ => vec![None],
     }
 }
@@ -229,28 +229,17 @@ fn is_part(file: &Path) -> bool {
     file.extension().is_some_and(|extension| extension == "h++")
 }
 
-fn header_languages(file: &Path) -> Vec<Option<&'static str>> {
+fn is_cpp_header(file: &Path) -> bool {
     let has_twin = |extensions: &[&str]| {
         extensions
             .iter()
             .any(|extension| file.with_extension(extension).is_file())
     };
     if has_twin(&["c"]) {
-        return vec![None];
+        return false;
     }
-    let bytes = std::fs::read(file).unwrap_or_default();
-    let text = String::from_utf8_lossy(&bytes);
-    let code = COMMENT.replace_all(&text, " ");
-    let cpp = Some("c++-header");
-    if reads_as_cpp(&code) {
-        vec![cpp, None]
-    } else if !has_twin(&["cc", "cpp", "cxx", "c++"]) {
-        vec![None]
-    } else if is_for_c_too(&code) {
-        vec![None, cpp]
-    } else {
-        vec![cpp, None]
-    }
+    has_twin(&["cc", "cpp", "cxx", "c++"])
+        || std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
 }
 
 #[expect(
@@ -289,9 +278,12 @@ fn in_cpp_part(code: &str) -> impl Iterator<Item = (bool, &str)> {
     })
 }
 
-fn is_for_c_too(code: &str) -> bool {
+fn is_for_c_too(file: &Path) -> bool {
+    let bytes = std::fs::read(file).unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
+    let code = COMMENT.replace_all(&text, " ");
     let mut has_linkage = false;
-    in_cpp_part(code)
+    in_cpp_part(&code)
         .filter(|(in_cpp, _)| *in_cpp)
         .all(|(_, line)| {
             let line: String = line.split_whitespace().collect();
@@ -302,8 +294,9 @@ fn is_for_c_too(code: &str) -> bool {
         && has_linkage
 }
 
-fn reads_as_cpp(code: &str) -> bool {
-    in_cpp_part(code).any(|(in_cpp, line)| !in_cpp && CPP_ONLY.is_match(line))
+fn reads_as_cpp(text: &str) -> bool {
+    let code = COMMENT.replace_all(text, " ");
+    in_cpp_part(&code).any(|(in_cpp, line)| !in_cpp && CPP_ONLY.is_match(line))
 }
 
 fn sysroot() -> Option<&'static str> {
@@ -582,6 +575,7 @@ impl Stamps {
     }
 }
 
+const COMPILER_WARNING: &str = "clang-tidy/clang-diagnostic-";
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 const MISSING_CODE: [&str; 3] = [
     COMPILE_ERROR,
@@ -594,7 +588,6 @@ const AFTER_MISSING_CODE: [&str; 3] = [
     "clang-tidy/clang-diagnostic-incompatible-function-pointer-types",
 ];
 const WITHOUT_CUDA: &str = "CUDA is not installed, so compile errors in CUDA code cannot be told from missing headers; install the CUDA toolkit or put its `ptxas` on PATH";
-const REFUSED_FOR_C: &str = "' not allowed with 'C'";
 const NO_CUDA: &str = "error: cannot find CUDA installation;";
 
 type CompileError = (String, usize, usize, String);
@@ -603,7 +596,6 @@ struct Run {
     found: Vec<Found>,
     errors: BTreeSet<CompileError>,
     needs_cuda: bool,
-    is_refused: bool,
     stderr: String,
     failure: Option<FileFailure>,
 }
@@ -673,19 +665,26 @@ fn check(
     let mut run = tidied(languages.first().copied().flatten())?;
     let mut missing = run.missing();
     if let Some(other) = languages.get(1)
-        && (!run.errors.is_empty() || run.is_refused)
+        && !run.errors.is_empty()
     {
         let mut second = tidied(*other)?;
         missing.extend(second.missing());
-        let takes_second = if other.is_some() {
-            run.is_refused || second.failure.is_some() || !run.is_better_than(&second)
-        } else {
-            second.failure.is_none() && second.is_better_than(&run)
-        };
-        if takes_second {
+        if second.failure.is_none() && second.is_better_than(&run) {
             std::mem::swap(&mut run, &mut second);
         }
         run.stderr.push_str(&second.stderr);
+    } else if languages.len() > 1 && run.failure.is_none() && is_for_c_too(file) {
+        let as_c = tidied(None)?;
+        missing.extend(as_c.missing());
+        run.stderr.push_str(&as_c.stderr);
+        if as_c.errors.is_empty() {
+            run.found.extend(
+                as_c.found
+                    .into_iter()
+                    .filter(|item| item.rule.starts_with(COMPILER_WARNING)),
+            );
+        }
+        run.failure = as_c.failure.filter(|failure| failure.stopped);
     }
     let error = run
         .errors
@@ -735,7 +734,6 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 found: Vec::new(),
                 errors: BTreeSet::new(),
                 needs_cuda: false,
-                is_refused: false,
                 stderr: String::new(),
                 failure: Some(failure_of(rel, stopped.to_string(), true)),
             });
@@ -748,7 +746,6 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             found: Vec::new(),
             errors: BTreeSet::new(),
             needs_cuda: false,
-            is_refused: false,
             stderr,
             failure: Some(failure_of(rel, reason, false)),
         });
@@ -819,7 +816,6 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
         found,
         errors,
         needs_cuda,
-        is_refused: error.is_some_and(|error| error.contains(REFUSED_FOR_C)),
         stderr,
         failure: reason.map(|reason| failure_of(rel, reason, false)),
     })
@@ -942,7 +938,8 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        COMMENT, Found, Merged, Severity, is_c_family, is_include_fragment, languages, reads_as_cpp,
+        Found, Merged, Severity, is_c_family, is_for_c_too, is_include_fragment, languages,
+        reads_as_cpp,
     };
 
     #[test]
@@ -1012,20 +1009,26 @@ mod tests {
         }
         std::fs::write(dir.path().join("size.cpp"), "").unwrap();
         assert_eq!(languages(&dir.path().join("size.h")), [cpp, None]);
-        let guarded = "#ifdef __cplusplus\r\nextern \"C\" {\r\n#endif\r\nint size(void);\r\n";
-        std::fs::write(dir.path().join("size.h"), guarded).unwrap();
-        assert_eq!(languages(&dir.path().join("size.h")), [None, cpp]);
-        for text in [
-            format!("{guarded}namespace demo {{}}\n"),
-            format!("// {}", guarded.replace("\r\n", "\r\n// ")),
-            format!("{guarded}#ifdef __cplusplus\n}}\nint size(long of);\n#endif\n"),
-            guarded.replace("#endif", "#else\r\nint more(void);\r\n#endif"),
-        ] {
-            std::fs::write(dir.path().join("size.h"), &text).unwrap();
-            assert_eq!(languages(&dir.path().join("size.h")), [cpp, None], "{text}");
-        }
         std::fs::write(dir.path().join("size.c"), "").unwrap();
         assert_eq!(languages(&dir.path().join("size.h")), [None]);
+    }
+
+    #[test]
+    fn a_header_with_only_the_linkage_for_cpp_is_for_c_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("size.h");
+        let guarded = "#ifdef __cplusplus\r\nextern \"C\" {\r\n#endif\r\nint size(void);\r\n#ifdef __cplusplus\r\n} // extern \"C\"\r\n#endif\r\n";
+        std::fs::write(&file, guarded).unwrap();
+        assert!(is_for_c_too(&file));
+        for text in [
+            "int size(void);\n".to_owned(),
+            format!("// {}", guarded.replace("\r\n", "\r\n// ")),
+            guarded.replacen("extern \"C\" {", "extern \"C\" {\r\nclass Size;", 1),
+            guarded.replacen("#endif", "#else\r\nint more(void);\r\n#endif", 1),
+        ] {
+            std::fs::write(&file, &text).unwrap();
+            assert!(!is_for_c_too(&file), "{text}");
+        }
     }
 
     #[test]
@@ -1037,7 +1040,7 @@ mod tests {
             "struct Point {\npublic:\n  int x;\n};\n",
             "int size(const std::string &s);\n",
         ] {
-            assert!(reads_as_cpp(&COMMENT.replace_all(text, " ")), "{text}");
+            assert!(reads_as_cpp(text), "{text}");
         }
         for text in [
             "#include <stdint.h>\nint size(void);\n",
@@ -1045,7 +1048,7 @@ mod tests {
             "/*\nclass of service, see std::string\n*/\nint size(void);\n",
             "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
         ] {
-            assert!(!reads_as_cpp(&COMMENT.replace_all(text, " ")), "{text}");
+            assert!(!reads_as_cpp(text), "{text}");
         }
     }
 }
