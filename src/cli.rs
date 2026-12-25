@@ -2396,6 +2396,62 @@ fn say_unreadable(configs: &[Unreadable], root: &Path, undone: &str) -> Result<(
     Ok(())
 }
 
+struct UnreadSetups {
+    root: PathBuf,
+    targets: Vec<PathBuf>,
+    scripts: bool,
+    styles: bool,
+}
+
+impl UnreadSetups {
+    fn of(setup: &Setup, script: Option<&oxlint::Invocation>, reads_files: bool) -> Self {
+        let asked = |names: &[&str]| {
+            let mut args = setup.extras.rest.iter().filter_map(|arg| arg.to_str());
+            args.any(|arg| names.contains(&arg.split('=').next().unwrap_or(arg)))
+        };
+        let is_quiet =
+            std::env::var_os(LINT_JSON).is_some() || asked(&["-q", "--quiet", "--silent"]);
+        Self {
+            root: setup.root.clone(),
+            targets: lint_targets(setup),
+            scripts: !is_quiet
+                && script.is_some_and(|scripts| !scripts.standalone())
+                && !asked(&["-c", "--config"]),
+            styles: !is_quiet && reads_files,
+        }
+    }
+
+    fn find(&self) -> Vec<String> {
+        let mut unread = Vec::new();
+        if self.scripts {
+            unread = tools::other_setups::script_setups_left_unread(&self.root, &self.targets);
+            if !unread.is_empty() && !languages(&self.targets).scripts {
+                unread.clear();
+            }
+        }
+        if self.styles {
+            unread.extend(tools::other_setups::stylelint_left_unread(
+                &self.root,
+                &self.targets,
+            ));
+        }
+        unread
+    }
+
+    fn name_after(&self, lint: impl FnOnce() -> Result<ExitCode>) -> Result<ExitCode> {
+        let (code, unread) = std::thread::scope(|scope| {
+            let unread = scope.spawn(|| self.find());
+            let code = lint();
+            (code, unread.join().unwrap_or_default())
+        });
+        let code = code?;
+        for unread in unread {
+            writeln!(std::io::stderr().lock(), "warning: {unread}")?;
+        }
+        Ok(code)
+    }
+}
+
 fn finish_lint(
     setup: Setup,
     ruff: Option<python::Invocation>,
@@ -2405,7 +2461,11 @@ fn finish_lint(
     let mut unreadable = setup.unreadable.clone();
     unreadable.retain(|config| config.holds_python && ruff.is_some());
     let root = setup.root.clone();
-    let code = lint_with(setup, ruff, script, to_file)?;
+    let reads_files = ruff
+        .as_ref()
+        .is_none_or(|python| !python.stdin && !python.standalone);
+    let unread = UnreadSetups::of(&setup, script.as_ref(), reads_files);
+    let code = unread.name_after(|| lint_with(setup, ruff, script, to_file))?;
     if unreadable.is_empty() {
         return Ok(code);
     }

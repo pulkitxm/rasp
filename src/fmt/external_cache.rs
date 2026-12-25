@@ -156,6 +156,7 @@ fn namespace(
             key.tool(&tools::php::MAGO)?;
             key.ancestors(files, &tools::php::CONFIG_NAMES)?;
             key.ancestors(files, &["composer.json"])?;
+            key.part(Some(tools::php::format_identity(files)))?;
             key.file(root.join("mago.toml"));
             key.file(root.join("composer.json"));
             key.files(tools::php::user_configs());
@@ -203,6 +204,7 @@ fn namespace(
             tools::ruby::format_identity(&mut key, root)?;
             key.ancestors(files, RUBOCOP_FILES)?;
             key.files(tools::ruby::gemspecs_above(files));
+            key.files(tools::ruby::files_named_by_options(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);

@@ -48,7 +48,9 @@ pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
 pub(crate) const TURNED_OFF: &str = "turned off in the config";
 pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
 
-const BY_DESIGN: [&str; 8] = [
+pub(crate) const KEPT: &str = "is kept from this formatter by the project";
+
+const BY_DESIGN: [&str; 9] = [
     "lock file",
     "minified",
     "generated",
@@ -57,6 +59,7 @@ const BY_DESIGN: [&str; 8] = [
     REMOVED,
     LEFT_OUT_BY_TYPOS,
     TURNED_OFF,
+    KEPT,
 ];
 
 impl Skipped {
@@ -65,8 +68,8 @@ impl Skipped {
         let by_design = BY_DESIGN.contains(&reason.as_str());
         Self {
             path: path.to_owned(),
+            said: reason == KEPT,
             reason,
-            said: false,
             by_design,
         }
     }

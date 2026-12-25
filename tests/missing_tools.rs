@@ -724,6 +724,11 @@ fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
             "root = true\n\n[*.kt]\nktlint = disabled\n",
             "a.kt",
         ),
+        (
+            "pom.xml",
+            "<project><build><plugins><plugin><artifactId>maven-checkstyle-plugin</artifactId><configuration><excludes>**/gen/**</excludes></configuration></plugin></plugins></build></project>\n",
+            "src/main/java/gen/A.java",
+        ),
     ] {
         let project = Bare::new(&[(config, setting), (file, "")]);
         let folder = file.split('/').next().unwrap();
@@ -868,7 +873,8 @@ fn a_folder_above_the_project_is_no_reason_to_leave_ruby_out() {
         ("alone/k/a.rb", "x=1\n"),
     ]);
     let ran = project.rasp(&["lint", "alone/k/a.rb"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(ran.stdout.contains("left out by RuboCop"), "{}", ran.both());
     for file in ["vendor/app/a.rb", "nested/k/a.rb"] {
         for command in ["lint", "fmt"] {
             let ran = project.rasp(&[command, file]);

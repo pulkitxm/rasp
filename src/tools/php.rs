@@ -142,7 +142,14 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+pub(crate) fn format_identity(files: &[PathBuf]) -> String {
+    super::project_formatter::identity(files, |path| {
+        format!("{:?}", super::other_setups::formats_php(path))
+    })
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    super::other_setups::formats_php(path)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let root = dir
         .ancestors()
@@ -313,6 +320,12 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Result<Results> {
         .enumerate()
         .filter(|(_, (_, text))| !text.is_empty())
     {
+        if let Err(owner) = super::other_setups::formats_php(path) {
+            if let Some(slot) = results.get_mut(index) {
+                *slot = Err(owner.into());
+            }
+            continue;
+        }
         let dir = path.parent().unwrap_or_else(|| Path::new("."));
         let group = if let Some(group) = folders.get(dir) {
             *group

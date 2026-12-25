@@ -2,6 +2,7 @@
 mod astro;
 #[cfg(feature = "js")]
 mod biome;
+mod biome_extends;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
@@ -52,7 +53,9 @@ use rayon::prelude::*;
 use similar::DiffableStr as _;
 
 use self::discover::ConfigError;
-pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
+pub(crate) use self::discover::{
+    BIOME_FILES, Discovery, Group, Resolver, biome_settings, is_formatter_config,
+};
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
@@ -1173,12 +1176,7 @@ impl Unformattable {
                 return Ok(Some(by_config(&rel, OFF)));
             }
             Self::Owned(_, LeftAlone(reason)) => return Ok(Some(Skipped::new(&rel, reason))),
-            Self::LeftAlone => {
-                return Ok(Some(by_config(
-                    &rel,
-                    "is kept from this formatter by the project",
-                )));
-            }
+            Self::LeftAlone => return Ok(Some(Skipped::new(&rel, crate::skipped::KEPT))),
             Self::Missing(missing) if is_off(resolver, path, missing.formatter) => {
                 return Ok(Some(by_config(&rel, OFF)));
             }

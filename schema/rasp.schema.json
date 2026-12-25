@@ -932,20 +932,32 @@
           ]
         },
         "sort_imports": {
-          "type": "boolean",
-          "default": true
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
         },
         "remove_unused_imports": {
-          "type": "boolean",
-          "default": true
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
         },
         "reflow_long_strings": {
-          "type": "boolean",
-          "default": true
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
         },
         "format_javadoc": {
-          "type": "boolean",
-          "default": true
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
         }
       }
     },

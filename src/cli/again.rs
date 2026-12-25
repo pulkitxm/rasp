@@ -8,8 +8,8 @@ use std::time::Instant;
 use anyhow::Result;
 
 use super::{
-    Files, Gone, Opened, Prepared, Reports, Ruff, Scan, Setup, WebFlags, combine, engine_args,
-    engine_reports, format_web, json_for, open, set_up, show_lint,
+    Files, Gone, Opened, Prepared, Reports, Ruff, Scan, Setup, UnreadSetups, WebFlags, combine,
+    engine_args, engine_reports, format_web, json_for, open, set_up, show_lint,
 };
 use crate::diagnostic::Diagnostic;
 use crate::memory::{self, Memory};
@@ -117,8 +117,10 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
         scripts: answer.script_files,
         nested: false,
     };
-    let reports = engine_reports(setup, &scan, python, script)?;
-    show_lint(setup, started, &scan, Vec::new(), reports)
+    UnreadSetups::of(setup, script.as_ref(), true).name_after(|| {
+        let reports = engine_reports(setup, &scan, python, script)?;
+        show_lint(setup, started, &scan, Vec::new(), reports)
+    })
 }
 
 pub(super) fn remember_format(

@@ -210,8 +210,13 @@ impl Prepared {
         }
         for (rel, pending) in self.pending {
             let failure = fresh.failed.iter().find(|failure| failure.path == rel);
+            let is_left = fresh.failed.iter().any(|failure| {
+                failure.path == "."
+                    || failure.path != rel && Path::new(&rel).starts_with(&failure.path)
+            });
             let is_lasting = failure.is_none() || fresh.lasting.contains(&rel);
-            if !is_lasting
+            if is_left
+                || !is_lasting
                 || fresh.uncacheable.contains(&rel)
                 || fresh.skipped.iter().any(|file| file.path == rel)
             {

@@ -39,6 +39,7 @@ mod hooks;
 mod i18n;
 mod jvm_package;
 mod lang;
+mod lenient_json;
 mod loc;
 mod memory;
 mod migrate;

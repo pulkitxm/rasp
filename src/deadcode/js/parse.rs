@@ -112,7 +112,7 @@ pub(crate) struct ReExport {
 pub(crate) struct Input {
     pub(crate) text: String,
     pub(crate) in_files: bool,
-    pub(crate) entry: bool,
+    pub(crate) is_outside: bool,
     pub(crate) no_source: bool,
 }
 
@@ -156,7 +156,7 @@ pub(crate) const SCRIPT_EXTENSIONS: &[&str] = &[
     "gts",
 ];
 
-fn text(value: JSStr<'_>) -> String {
+pub(super) fn text(value: JSStr<'_>) -> String {
     value
         .as_str()
         .map_or_else(|| value.display().to_string(), str::to_owned)
@@ -166,7 +166,7 @@ fn export_name(name: &ModuleExportName<'_>) -> String {
     name.name().as_str().to_owned()
 }
 
-fn source_type(path: &Path) -> SourceType {
+pub(super) fn source_type(path: &Path) -> SourceType {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext {
         "vue" | "svelte" | "astro" | "mdx" => SourceType::tsx(),
@@ -1649,6 +1649,10 @@ pub(crate) fn leaves_out(key: &str) -> bool {
     EXCLUDING_KEYS.contains(&key)
 }
 
+fn is_outside_a_bundle(keys: &[String]) -> bool {
+    keys.last().is_some_and(|key| key == "external")
+}
+
 fn names_entries(keys: &[String]) -> bool {
     let has = |list: &[&str], key: &String| list.contains(&key.as_str());
     if keys.iter().any(|key| has(FOREIGN_KEYS, key)) {
@@ -1798,7 +1802,7 @@ impl<'a> Collector<'a> {
             self.inputs.push(Input {
                 text: value.to_owned(),
                 in_files: self.keys.iter().any(|key| key == "files"),
-                entry,
+                is_outside: is_outside_a_bundle(&self.keys),
                 no_source: self.place == Place::Key
                     || self.place == Place::NoSource && !entry
                     || self.only_checks()

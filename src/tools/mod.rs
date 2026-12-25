@@ -1,5 +1,7 @@
 mod actions;
 pub(crate) mod batches;
+mod build_blocks;
+mod build_options;
 pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
@@ -16,6 +18,7 @@ mod install;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
+mod ktlint_options;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
@@ -23,7 +26,10 @@ mod message;
 mod mirror;
 pub(crate) mod missing;
 mod needed;
+pub(crate) mod other_setups;
 pub(crate) mod php;
+mod plugin_pom;
+mod pmd_config;
 mod pmd_level;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
@@ -34,6 +40,7 @@ mod python_steps;
 #[cfg(not(feature = "python"))]
 #[path = "python_steps_lean.rs"]
 mod python_steps;
+mod rubocop_args;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 mod rust_modules;
@@ -45,6 +52,7 @@ mod shell_scripts;
 mod shell_sources;
 #[cfg_attr(not(target_os = "linux"), path = "shell_unstaged.rs")]
 mod shell_stage;
+mod spotless;
 #[cfg(feature = "sql")]
 mod sql;
 mod sql_config;
@@ -383,6 +391,13 @@ impl Fixed {
     pub(crate) fn note(&mut self, note: String) {
         self.notes.push(note);
     }
+
+    fn and(mut self, other: Self) -> Self {
+        self.files += other.files;
+        self.failures.extend(other.failures);
+        self.notes.extend(other.notes);
+        self
+    }
 }
 
 impl From<Result<usize>> for Fixed {
@@ -506,7 +521,7 @@ pub(crate) fn format(
     not_emptied(text, output)
 }
 
-fn format_groups<K: Ord + Copy + Sync>(
+fn format_groups<K: Ord + Clone + Sync>(
     files: &[(&Path, &str)],
     per_run: usize,
     group: impl Fn(&Path) -> Result<K>,
@@ -521,7 +536,7 @@ fn format_groups<K: Ord + Copy + Sync>(
         }));
     }
     for (group, members) in groups {
-        let format = |files: &[(&Path, &str)]| format(files, group);
+        let format = |files: &[(&Path, &str)]| format(files, group.clone());
         let is_large = |at: &usize| {
             files
                 .get(*at)
@@ -1151,7 +1166,12 @@ fn selected(lintable: &Lintable<'_>, collected: &mut Collected) -> Shares {
         let Some(program) = missing::for_linter(*linter) else {
             return true;
         };
-        let files = needed::to_lint(root, *linter, std::mem::take(files), &mut collected.skipped);
+        let files = needed::to_lint(
+            root,
+            (*linter, &home.config.lint.java),
+            std::mem::take(files),
+            &mut collected.skipped,
+        );
         let absent = missing::Absent::new(program, files);
         collected.absent(*linter, &home.config, lintable, &absent);
         false
@@ -1170,7 +1190,10 @@ fn take_unusable(root: &Path, linter: Linter, files: &mut Vec<PathBuf>) -> Vec<S
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rustfmt::take_notes().into_iter().chain(infra::take_notes())
+    rustfmt::take_notes()
+        .into_iter()
+        .chain(infra::take_notes())
+        .chain(project_formatter::take_notes())
 }
 
 fn shown(root: &Path, dir: &Path) -> String {
@@ -1366,27 +1389,24 @@ fn run_linter(
     if linter == Linter::Lychee {
         return links::lint(root, files, &config.lint.links, options.online, track);
     }
-    let found = match linter {
-        Linter::Shellcheck => return shell::lint(root, files),
-        Linter::Hadolint => return docker::lint(root, files),
-        Linter::Govet => return Ok(golang::lint(root, files, options.online)),
-        Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
-        Linter::Swiftlint => return swift::lint(root, files),
-        Linter::Ktlint => return kotlin::lint(root, files),
-        Linter::Dart => return dart::lint(root, files),
-        Linter::Clippy => return rust::lint(root, files, options.online),
-        Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
-        Linter::Mago => return php::lint(root, files),
+    match linter {
+        Linter::Shellcheck => shell::lint(root, files),
+        Linter::Hadolint => docker::lint(root, files),
+        Linter::Govet => Ok(golang::lint(root, files, options.online)),
+        Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
+        Linter::Swiftlint => swift::lint(root, files),
+        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Dart => dart::lint(root, files),
+        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Buf => proto::lint(root, files, &config.lint.protobuf),
+        Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee | Linter::Actionlint => Ok(Vec::new()),
-        Linter::ClangTidy => {
-            return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
-        }
-        Linter::Java => return java::lint(root, files, &config.lint.java),
+        Linter::Lychee | Linter::Actionlint => Ok(lint_cache::Linted::default()),
+        Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
+        Linter::Java => java::lint(root, files, &config.lint.java),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => return sql::lint(root, files),
-    }?;
-    Ok(found.into())
+        Linter::Sqruff => sql::lint(root, files),
+    }
 }
 
 fn linter_tools(
@@ -1740,6 +1760,11 @@ pub(crate) fn lint(
         files,
         &outcome.diagnostics,
     ));
+    let mut unread = BTreeSet::new();
+    for (home, _, files) in by_home(root, tree, files)? {
+        let lines = other_setups::unread_by_lint(root, &files, &home.config.lint.java);
+        warnings.extend(lines.into_iter().filter(|line| unread.insert(line.clone())));
+    }
     warnings.extend(jobs_warning);
     warnings.extend(replaced_tools(files));
     warnings.extend(take_notes());

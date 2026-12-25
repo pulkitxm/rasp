@@ -17,6 +17,7 @@ pub(crate) struct Violation {
     pub(crate) line: usize,
     pub(crate) column: usize,
     pub(crate) error: bool,
+    pub(crate) info: bool,
     pub(crate) message: String,
     pub(crate) rule: String,
     pub(crate) unfinished: bool,
@@ -44,6 +45,7 @@ fn violation(file: &str, element: &str) -> Violation {
         line: 1,
         column: 1,
         error: false,
+        info: false,
         message: String::new(),
         rule: String::new(),
         unfinished: false,
@@ -53,7 +55,10 @@ fn violation(file: &str, element: &str) -> Violation {
         match name {
             "line" => found.line = value.parse().unwrap_or(1),
             "column" => found.column = value.parse().unwrap_or(1),
-            "severity" => found.error = value == "error",
+            "severity" => {
+                found.error = value == "error";
+                found.info = value == "info";
+            }
             "message" => text = plain(value),
             "source" => {
                 let source = plain(value);
@@ -175,6 +180,7 @@ mod tests {
                     line: 1,
                     column: 1,
                     error: true,
+                    info: false,
                     message: "Do <b>".to_owned(),
                     rule: "no-to.do #1".to_owned(),
                     unfinished: false,
@@ -184,6 +190,7 @@ mod tests {
                     line: 2,
                     column: 17,
                     error: false,
+                    info: true,
                     message: String::new(),
                     rule: "EmptyStatement".to_owned(),
                     unfinished: false,

@@ -4583,6 +4583,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sha2",
+ "shell-words",
  "signal-hook",
  "similar 3.3.0",
  "sqruff-lib",

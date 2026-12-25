@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_yaml_ng::Value;
 
-use super::{Formatter, Linter, dart, project_formatter, ruby, rust, take_unusable};
+use super::{Formatter, Linter, dart, java, project_formatter, ruby, rust, take_unusable};
 use crate::fmt::{LeftAlone, turns_ktlint_off};
 use crate::skipped::Skipped;
 
@@ -12,7 +12,7 @@ const RUBOCOP_LEAVES_OUT: [&str; 4] = ["node_modules/**/*", "tmp/**/*", "vendor/
 
 pub(super) fn to_lint(
     root: &Path,
-    linter: Linter,
+    (linter, options): (Linter, &java::JavaLint),
     mut files: Vec<PathBuf>,
     skipped: &mut Vec<Skipped>,
 ) -> Vec<PathBuf> {
@@ -54,6 +54,12 @@ pub(super) fn to_lint(
             leave_out(disabled, "left out by .editorconfig");
             needed
         }
+        Linter::Java => {
+            let excluded: HashSet<PathBuf> = java::left_out(root, &files, options);
+            let (excluded, needed) = files.into_iter().partition(|file| excluded.contains(file));
+            leave_out(excluded, java::LEFT_OUT);
+            needed
+        }
         _ => files,
     }
 }
@@ -85,9 +91,15 @@ fn rubocop_leaves_out(path: &Path, root: Option<&Path>) -> bool {
     let mut configs = ruby::config_folders(&path);
     let config = configs.next();
     let is_run_elsewhere = match (config, &root) {
-        (Some(config), Some(root)) => config != root && !ruby::has_gemfile(config),
+        (Some(config), Some(_)) => ruby::project(&path) != Some(config),
         (Some(_), None) => false,
-        (None, _) => ruby::has_user_config(),
+        (None, root) => {
+            let project = ruby::project(&path);
+            ruby::has_user_config()
+                || root
+                    .as_deref()
+                    .is_some_and(|root| project.is_some_and(|project| project != root))
+        }
     };
     let Some(dir) = config.or(root.as_deref()) else {
         return false;

@@ -248,7 +248,7 @@ const guide: CommandGuide = {
             ["`[fmt.go]`", "`simplify = true` runs `gofmt -s`."],
             [
               "`[fmt.java]`",
-              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` default to `true`; set one to `false` to skip that step. `runtime = "jvm"` runs the jar on your JDK instead of the native build.',
+              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` follow the Spotless setup of the build too and are `true` otherwise; set one to `false` to skip that step. `runtime = "jvm"` runs the jar on your JDK instead of the native build.',
             ],
           ],
         },
@@ -268,7 +268,7 @@ const guide: CommandGuide = {
           code: fmtParser,
         },
         { h3: "Biome formatter options" },
-        "In a project with a `biome.json` or `biome.jsonc`, rasp formats JavaScript, TypeScript, JSON, CSS and GraphQL with Biome's own formatter crates. A file Biome does not format, such as SCSS, Vue, Markdown or a file the Biome config ignores, takes the nearest Prettier config instead, as a project that runs both tools does. Without one, rasp formats SCSS, Less, HTML, Vue and Svelte with Biome's settings and leaves the rest alone.",
+        "In a project with a `biome.json` or `biome.jsonc`, rasp formats JavaScript, TypeScript, JSON, CSS and GraphQL with Biome's own formatter crates. A file Biome does not format, such as SCSS, Vue, Markdown or a file the Biome config ignores, takes the nearest Prettier config instead, as a project that runs both tools does. `extends` may name a file or a package in `node_modules`; a warning names one that is not there. Without a Prettier config, rasp formats SCSS, Less, HTML, Vue and Svelte with Biome's settings and leaves the rest alone.",
         {
           table: {
             head: ["Option", "Handling"],

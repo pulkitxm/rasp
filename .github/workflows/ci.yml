@@ -64,6 +64,14 @@ jobs:
         with:
           binary: target/debug/rasp
       - run: cargo test --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --no-fail-fast
+      - name: The Ruby suites pass with the older RuboCop too
+        shell: bash
+        run: |
+          export GEM_HOME="$RASP_OLDER_RUBOCOP_HOME" GEM_PATH="$RASP_OLDER_RUBOCOP_HOME"
+          export RASP_PARITY_RUBOCOP="$RASP_OLDER_RUBOCOP" RASP_RUBOCOP="$RASP_OLDER_RUBOCOP"
+          "$RASP_RUBOCOP" --version | tr -d '\r' | grep -x 1.90.0
+          cargo test --locked --test 'ruby_*' --test whole_files --test jvm_project_formatter --no-fail-fast
+          cargo test --locked --bin rasp ruby
       - name: Fuzz the formatters
         if: runner.os == 'Linux'
         env:
