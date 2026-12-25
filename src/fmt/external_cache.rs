@@ -99,6 +99,9 @@ impl Caches {
         pending: Option<Pending>,
         settled: &Settled,
     ) {
+        if tool == Formatter::Rubocop && !tools::ruby::is_from_rubocop(path) {
+            return;
+        }
         if let (Some(results), Some(pending)) = (self.get(tool, path), pending) {
             results.store(pending, settled);
         }
@@ -131,6 +134,7 @@ const RUBOCOP_FILES: &[&str] = &[
     ".rubocop",
     ".rubocop.yml",
     ".rubocop_todo.yml",
+    ".standard.yml",
     ".config/.rubocop.yml",
     ".config/rubocop/config.yml",
     ".ruby-version",
@@ -192,11 +196,19 @@ fn namespace(
             )?;
         }
         Formatter::Rubocop => {
-            tools::ruby::format_identity(&mut key, root)?;
+            if !tools::ruby::needs_rubocop(files, config.ruby)
+                || tools::ruby::has_result_options(files)
+            {
+                return None;
+            }
+            tools::rubocop::format_identity(&mut key, root)?;
             key.ancestors(files, RUBOCOP_FILES)?;
-            key.files(tools::ruby::gemspecs_above(files));
+            key.files(tools::rubocop::gemspecs_above(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
+            if key.mentions(&["<%", "inherit_gem"]) {
+                return None;
+            }
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
         }
         Formatter::Dart => return Some(crate::cache::namespace(&name(formatter), &[])),

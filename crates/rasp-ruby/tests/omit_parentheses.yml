@@ -1,0 +1,6 @@
+AllCops:
+  TargetRubyVersion: 3.3
+  SuggestExtensions: false
+Style/MethodCallWithArgsParentheses:
+  Enabled: true
+  EnforcedStyle: omit_parentheses

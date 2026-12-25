@@ -1,0 +1,298 @@
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\ /)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/ , /x)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\e/)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\x20/)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\u0020/)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\#\{a\}/)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/a\K/)
+@@ Performance/RedundantStringChars
+x.chars.slice(1)
+@@ Performance/RedundantStringChars
+x.chars[5..]
+@@ Performance/RedundantStringChars
+x.chars[-2..-1]
+@@ Performance/RedundantStringChars
+x.chars[a]
+@@ Performance/RedundantStringChars
+x.chars.first(a ? 1 : 2)
+@@ Performance/Caller
+x = caller[-1]
+@@ Performance/Caller
+x = caller(-1).first
+@@ Performance/BigDecimalWithNumericArgument
+BigDecimal("010")
+@@ Performance/BigDecimalWithNumericArgument
+"017".to_d
+@@ Performance/StringIdentifierArgument
+socket.send("ping", 0)
+@@ Performance/StringIdentifierArgument
+socket.send("ping")
+@@ Performance/ConstantRegexp
+x =~ /#{self.class::P}x/
+@@ Performance/ConstantRegexp
+x =~ /#{k::V}/
+@@ Performance/ConstantRegexp
+x =~ /#{Regexp.escape(k::V)}/
+@@ Performance/RegexpMatch
+if match("(")
+  a
+end
+@@ Performance/RegexpMatch
+if a + b =~ re
+  c
+end
+@@ Performance/RegexpMatch
+if "x" * 2 !~ re
+  c
+end
+@@ Performance/RegexpMatch
+if a =~ /(\d+)/
+  b
+end
+if c && b =~ /(z)/
+  d
+end
+x = $1
+@@ Performance/RegexpMatch
+loop do
+  x = $1
+  if a =~ /(b)/
+    c
+  end
+end
+@@ Performance/RedundantBlockCall
+def f(list, &block)
+  n = 1
+  list.each { |block| p block.call }
+  n
+end
+@@ Performance/RedundantBlockCall
+def f(&block)
+  a
+  g = ->(block) { block.call }
+end
+@@ Performance/RedundantBlockCall
+def f(o, &block)
+  a
+  def o.run(block)
+    block.call
+  end
+end
+@@ Performance/RedundantMatch
+if /(?<n>\d)/.match(s)
+  a
+end
+@@ Performance/FlatMap
+x = a.map { |b| b }.flatten!(1)
+@@ Performance/Squeeze
+if s.gsub!(/a+/, "a")
+  b
+end
+@@ Performance/ReverseEach
+def f(a)
+  a.reverse.each { |b| p b }
+end
+@@ Performance/ReverseEach
+a.reverse.each { |b| a.delete(b) }
+@@ Performance/DoubleStartEndWith
+io.gets.start_with?("a") || io.gets.start_with?("b")
+@@ Performance/IoReadlines
+x = io.readlines.each { |line| p line }
+@@ Performance/BlockGivenWithExplicitBlock
+def f(&block)
+  x = block_given?
+end
+@@ Performance/BlockGivenWithExplicitBlock
+def f(&block)
+  a { |block| b if block_given? }
+end
+@@ Performance/DoubleStartEndWith
+s.start_with?("a") || # why
+  s.start_with?("b")
+@@ Performance/SortReverse
+a.sort do |b, c| # why
+  c <=> b
+end
+@@ Performance/CompareWithBlock
+a.sort { |b, c| b.d <=> c.d # why
+}
+@@ Performance/BindCall
+a.bind(b) # why
+  .call(c)
+@@ Performance/ReverseFirst
+a.reverse # why
+  .first(2)
+@@ Performance/FlatMap
+a.map { |b| b } # why
+  .flatten(1)
+@@ Performance/Squeeze
+a.gsub( # why
+  /b+/, "b"
+)
+@@ Performance/StringReplacement
+a.gsub("\t", " ")
+@@ Performance/StringReplacement
+a.gsub("b", "")
+@@ Performance/RegexpMatch
+if FILTER =~ /b/x && FILTER
+  a
+elsif a =~ FILTER
+  b
+end
+@@ Performance/RegexpMatch
+if a[0] =~ re
+  d
+end
+@@ Performance/RegexpMatch
+if router.match("/b")
+  c
+end
+@@ Performance/RegexpMatch
+if /b/ === a
+  c
+end
+@@ Performance/CompareWithBlock
+[self, a].max { |b, c| b.rank <=> c.rank }
+@@ Performance/CompareWithBlock
+a.sort { |b, c| b[1] <=> c[1] }
+@@ Performance/SortReverse
+a.sort { |b, c| c <=> b }
+@@ Performance/RedundantSplitRegexpArgument
+p(a.split(/"/)); p(b.split(/"/))
+@@ Performance/RedundantSplitRegexpArgument
+a.split(/","/)
+@@ Performance/Caller
+a = caller[5]
+@@ Performance/BigDecimalWithNumericArgument
+BigDecimal(1.23456, 3)
+@@ Performance/BigDecimalWithNumericArgument
+1.23456.to_d(3)
+@@ Performance/ReverseEach
+def f(a)
+  a.reverse.each { |b| drop(b) }
+  nil
+end
+@@ Performance/DoubleStartEndWith
+token.start_with?("a") || token.start_with?("b")
+@@ Performance/RedundantBlockCall
+def f(&block)
+  a
+  block.call
+rescue NoMethodError
+  b
+end
+@@ Performance/RedundantBlockCall
+def f(a, &block)
+  case a
+  in [b, block] then block.call(b)
+  end
+end
+@@ Performance/RedundantBlockCall
+def f(a, &block)
+  b if /(?<block>c)/ =~ a
+  block.call
+end
+@@ Performance/BlockGivenWithExplicitBlock
+def f(a, &block)
+  b if a.block_given?
+end
+@@ Performance/BlockGivenWithExplicitBlock
+def f(a, &block)
+  a => [b, block]
+  b if block_given?
+end
+@@ Performance/IoReadlines
+a.readlines.first
+@@ Performance/Squeeze
+a = b.gsub(/c+/, "c")
+d = $~
+@@ Performance/DeletePrefix
+a = b.sub(/\Ac/, "")
+d = $1
+@@ Performance/FlatMap
+a.map { |b| break b if c }.flatten(1)
+@@ Performance/StringIdentifierArgument
+send("ping", 0, "a", 1)
+@@ Performance/StringIdentifierArgument
+request.method("GET")
+@@ Style/PerlBackrefs
+a = $'
+@@ Style/RedundantCondition
+a = b.shift ? b.shift : 0
+@@ Performance/FlatMap
+case
+when a.map { |b| b }.flatten!(1) then c
+end
+@@ Performance/Squeeze
+case
+when a.gsub!(/b+/, "b") then c
+end
+@@ Performance/Squeeze
+for a in b.gsub!(/c+/, "c") do d end
+@@ Performance/RedundantSplitRegexpArgument
+a.split(/#\$b/)
+@@ Performance/RedundantSplitRegexpArgument
+a.split(/#\@b/)
+@@ Performance/RedundantMerge
+a.merge!(b: 1)
+@@ Performance/RegexpMatch
+if a.match(/b/)
+  c
+end
+if a =~ /(d)/
+  e = $1
+end
+@@ Performance/RegexpMatch
+if FILTER =~ /b/
+  a
+end
+@@ Performance/RedundantMatch
+a.match(/b/)
+c
+@@ Performance/ConstantRegexp
+a =~ /#{B}/
+@@ Performance/BigDecimalWithNumericArgument
+0.123456789012345678.to_d
+@@ Performance/RegexpMatch
+if (a = b) =~ /#{c(a)}/
+  d
+end
+@@ Performance/CompareWithBlock
+a.max { |b, c| b[:d] <=> c[:d] }
+@@ Performance/ReverseEach
+a.each_with_index { |b, i| p b }.reverse.each { |b| a.clear }
+c
+@@ Performance/RedundantSplitRegexpArgument
+a.split(/,/)
+b = $1
+@@ Performance/RedundantBlockCall
+def f(a, &block)
+  b if /(?'block'c)/ =~ a
+  block.call
+end
+@@ Performance/RedundantBlockCall
+def f(&block)
+  a
+  block.call
+rescue => e
+  p e
+end
+@@ Performance/Squeeze
+a.each_changed { |b| b.gsub!(/c+/, "c") }
+@@ Style/EmptyLiteral
+# frozen_string_literal: false
+
+a = String.new
+@@ Style/RedundantCondition
+a = b.delete_at(0) ? b.delete_at(0) : 9
+@@ Style/ExplicitBlockArgument
+def f(a)
+  a.instance_exec(1) { |b| yield b }
+end
