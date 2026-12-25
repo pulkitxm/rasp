@@ -55,12 +55,14 @@ Not done, and the same on main:
 - `hostile_trees` has one test that fails when it runs as root, because root can
   read every file.
 
-- A cop that crashes in RuboCop is not named when RuboCop itself goes on, and a
-  `.rubocop.yml` that is broken for every Ruby file is a warning, as the docs say
-  for a tool that cannot run.
+- A cop that crashes is not named when RuboCop itself goes on. When RuboCop
+  cannot start in any project, `rasp lint` warns, as the docs say for a tool that
+  cannot run.
 
 Not done, and new:
 
+- A C# file is left alone when a string of several lines has strings in its
+  holes, so its other trailing blanks are reported and not removed.
 - When RuboCop stops at a broken `.rubocop.yml`, the files that it excludes are
   named too, because it did not say which they are.
 

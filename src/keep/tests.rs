@@ -232,6 +232,13 @@ const VALUES: &[(&str, &str)] = &[
         "var s = \"$\"; var a = $\"{f(\"k\", @\"y  \n\")}\";\n",
     ),
     ("a.cs", "var a = @$\"\"\"{f(\"x\", @\"y  \n\")}\"\" \";\n"),
+    ("a.cs", "var a = $@\"{s.Trim('\"')}x  \ny\";\n"),
+    ("a.cs", "var a = $\"{s.Trim('\"')}\" + @\"x  \ny\";\n"),
+    ("a.cs", "var a = \"\"\"\"\nx \"\"\" y  \n\"\"\"\";\n"),
+    ("a.cs", "#region /api/*\nvar a = @\"x  \ny\";\n#endregion\n"),
+    ("a.tf", "a = \"${f(\"${g(\"}\")}\", <<EOT\nx  \nEOT\n)}\"\n"),
+    ("a.xml", "<r><![CDATA[<br/>  \n<b>x</b>  \n]]></r>\n"),
+    ("a.rss", "<r><![CDATA[<img src=\"a.png\"/>  \n]]></r>\n"),
     ("a.cs", "var a = $\"{f($\"{g(@\"y  \n\")}\")}\";\n"),
     ("a.jsx", "const a = <A title=/* a*b */\"x  \ny\" />;\n"),
     ("a.svelte", "<p>{a > `x {  \n b`}</p>\n"),
@@ -356,6 +363,10 @@ fn harmless() -> Vec<(&'static str, String)> {
         (
             "a.cs",
             "var a = $\"{b[\"c\"]}\" + @\"d\";  \nvar e = $@\"{{\";\n".to_owned(),
+        ),
+        (
+            "a.cs",
+            "var a = $\"{s.Trim('\"')}\";  \nvar b = $\"{c[\"d\"]}\";\n".to_owned(),
         ),
         (
             "a.cs",
@@ -513,6 +524,28 @@ fn many_open_marks_in_a_page_are_read_once() {
             let many = work(rel, mark, 20_000);
             assert!(many <= few * 5 + 1_000, "{rel} {mark}: {few} {many}");
         }
+    }
+}
+
+#[test]
+fn a_value_behind_many_comments_is_read_once() {
+    for (mark, end) in [
+        ("=/*", "*/\""),
+        ("=//", "\n\""),
+        ("=/*", "*/"),
+        ("=//\n", "'"),
+    ] {
+        let work = |count: usize| {
+            let filler = if end == "*/" { " " } else { "x" };
+            let text = format!("{}{end}{}", mark.repeat(count), filler.repeat(count));
+            _ = super::work::take();
+            drop(Literals::find("a.js", &text));
+            super::work::take()
+        };
+        let few = work(5_000);
+        let many = work(20_000);
+        assert!(few > 5_000, "{mark}: {few}");
+        assert!(many <= few * 5 + 1_000, "{mark}: {few} {many}");
     }
 }
 

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -186,7 +186,6 @@ fn is_code(name: &str) -> bool {
 
 const LONGEST_TAG: usize = 500;
 const DEEPEST_TEXT: usize = 20;
-const MOST_COMMENTS: usize = 100;
 
 struct Marks<'a> {
     text: &'a str,
@@ -293,23 +292,42 @@ pub(super) fn open_values(text: &str) -> Vec<Range<usize>> {
     let bytes = text.as_bytes();
     let mut lines = Next::new(bytes, b"\n");
     let mut comments = Next::new(bytes, b"*/");
+    let mut known = HashMap::new();
+    let mut seen = HashSet::new();
     let mut found = Vec::new();
     for equals in memchr::memchr_iter(b'=', bytes) {
         let mut at = equals + 1;
-        for _ in 0..MOST_COMMENTS {
+        let mut path = Vec::new();
+        loop {
+            if let Some(end) = known.get(&at) {
+                at = *end;
+                break;
+            }
+            path.push(at);
             let rest = bytes.get(at..).unwrap_or(&[]);
-            at += rest.len() - rest.trim_ascii_start().len();
+            let blank = rest.len() - rest.trim_ascii_start().len();
+            #[cfg(test)]
+            crate::keep::work::add(blank + 1);
+            at += blank;
             at = match bytes.get(at..at + 2) {
                 Some(b"/*") => comments.after(at + 2),
                 Some(b"//") => lines.after(at + 2),
                 _ => break,
             };
         }
+        if path.len() > 1 {
+            known.extend(path.into_iter().skip(1).map(|start| (start, at)));
+        }
         let Some(&quote @ (b'"' | b'\'')) = bytes.get(at) else {
             continue;
         };
+        if at > equals + 1 && !seen.insert(at) {
+            continue;
+        }
         let rest = bytes.get(at + 1..).unwrap_or(&[]);
         let end = memchr::memchr(quote, rest).map_or(bytes.len(), |end| at + 1 + end);
+        #[cfg(test)]
+        crate::keep::work::add(end - at);
         if lines.after(at + 1) <= end {
             found.push(at..end);
         }
@@ -339,6 +357,8 @@ impl<'a> Next<'a> {
         if !is_known {
             let rest = self.bytes.get(at..).unwrap_or(&[]);
             let found = memchr::memmem::find(rest, self.mark);
+            #[cfg(test)]
+            crate::keep::work::add(found.unwrap_or(rest.len()));
             self.from = at;
             self.end = found.map_or(self.bytes.len() + self.mark.len(), |found| {
                 at + found + self.mark.len()
@@ -609,7 +629,8 @@ impl Strings {
 }
 
 pub(super) fn has_a_nested_text(text: &str) -> bool {
-    if !["$\"", "$@\""].iter().any(|open| text.contains(open)) {
+    const MARKS: [&str; 4] = ["$\"", "$@\"", "\"\"\"\"", "#region"];
+    if !MARKS.iter().any(|open| text.contains(open)) {
         return false;
     }
     let bytes = text.as_bytes();
@@ -624,14 +645,14 @@ pub(super) fn has_a_nested_text(text: &str) -> bool {
         };
         at = match (bytes.get(start), after.first()) {
             (Some(b'/'), Some(b'/')) => end_after(b"\n"),
+            (Some(b'/'), Some(b'*')) if is_a_directive(bytes, start) => return true,
             (Some(b'/'), Some(b'*')) => end_after(b"*/"),
             (Some(b'\''), _) => strings.end(bytes, start + 1, b'\''),
             (Some(b'"'), _) => {
                 let Some(string) = end_of_text(bytes, start, 0, &mut strings) else {
                     return true;
                 };
-                let is_long = || memchr::memchr(b'\n', bytes.get(start..string.end).unwrap_or(&[]));
-                if string.has_a_string && is_long().is_some() {
+                if string.has_a_string && is_misread(bytes, start..string.end) {
                     return true;
                 }
                 string.end
@@ -640,6 +661,30 @@ pub(super) fn has_a_nested_text(text: &str) -> bool {
         };
     }
     false
+}
+
+fn is_a_directive(bytes: &[u8], at: usize) -> bool {
+    let before = bytes.get(at.saturating_sub(LONGEST_TAG)..at).unwrap_or(&[]);
+    let line = memchr::memrchr(b'\n', before).and_then(|end| before.get(end..));
+    line.unwrap_or(before).trim_ascii_start().starts_with(b"#")
+}
+
+fn is_misread(bytes: &[u8], string: Range<usize>) -> bool {
+    let from = string.end;
+    let text = bytes.get(string).unwrap_or(&[]);
+    let has = |text: &[u8], mark: &[u8]| memchr::memmem::find(text, mark).is_some();
+    if has(text, b"\n") {
+        return true;
+    }
+    if !has(text, b"\\\"") && !has(text, b"'\"'") {
+        return false;
+    }
+    let rest = bytes.get(from..).unwrap_or(&[]);
+    let rest = rest.get(..LONGEST_TAG).unwrap_or(rest);
+    let Some(line) = memchr::memchr(b'\n', rest).and_then(|end| rest.get(..end)) else {
+        return true;
+    };
+    has(line, b"@") || has(line, b"\"\"\"")
 }
 
 struct Text {
@@ -667,7 +712,12 @@ fn end_of_text(bytes: &[u8], quote: usize, level: usize, strings: &mut Strings) 
         let count = rest.iter().take_while(|byte| **byte == b'"').count();
         let (mark, rest) = rest.split_at_checked(count)?;
         let end = memchr::memmem::find(rest, mark);
-        return plain(end.map_or(bytes.len(), |end| quote + 2 * count + end));
+        let is_long =
+            end.is_none_or(|end| rest.get(..end).is_some_and(|text| text.contains(&b'\n')));
+        return Some(Text {
+            end: end.map_or(bytes.len(), |end| quote + 2 * count + end),
+            has_a_string: count > 3 && is_long,
+        });
     }
     if !marks.contains(&b'$') {
         return plain(if is_verbatim {
@@ -685,6 +735,8 @@ fn end_of_text(bytes: &[u8], quote: usize, level: usize, strings: &mut Strings) 
 fn end_of_verbatim(bytes: &[u8], from: usize) -> usize {
     let mut at = from;
     while let Some(found) = memchr::memchr(b'"', bytes.get(at..).unwrap_or(&[])) {
+        #[cfg(test)]
+        crate::keep::work::add(found + 1);
         at += found + 1;
         if bytes.get(at) != Some(&b'"') {
             return at;
@@ -725,7 +777,9 @@ fn end_of_interpolated(
                 continue;
             }
             b'\'' if depth > 0 => {
-                at = strings.end(bytes, at + 1, byte);
+                let end = strings.end(bytes, at + 1, byte);
+                has_a_string |= bytes.get(at..end).is_some_and(|text| text.contains(&b'"'));
+                at = end;
                 continue;
             }
             _ => {}
@@ -751,23 +805,23 @@ pub(super) fn has_a_nested_heredoc(text: &str) -> bool {
 
 fn opens_a_heredoc(code: &str) -> bool {
     let bytes = code.as_bytes();
-    let mut strings = Strings::default();
-    let mut depth = 0_usize;
-    let mut last = b' ';
+    let mut open = vec![b'"'];
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
-        match byte {
-            b'{' if depth > 0 || matches!(last, b'$' | b'%') => depth += 1,
-            b'}' => depth = depth.saturating_sub(1),
-            b'<' if depth > 0 && bytes.get(at + 1) == Some(&b'<') => return true,
-            b'"' if depth > 0 => {
-                at = strings.end(bytes, at + 1, byte);
-                last = byte;
-                continue;
+        #[cfg(test)]
+        crate::keep::work::add(1);
+        let next = bytes.get(at + 1);
+        match (open.last(), byte) {
+            (Some(b'"'), b'\\') => at += 1,
+            (Some(b'"'), b'$' | b'%') if next == Some(&b'{') => {
+                open.push(b'{');
+                at += 1;
             }
+            (Some(b'"'), b'"') | (Some(b'{'), b'}') => _ = open.pop(),
+            (Some(b'{'), b'<') if open.contains(&b'"') && next == Some(&b'<') => return true,
+            (None | Some(b'{'), b'"' | b'{') => open.push(byte),
             _ => {}
         }
-        last = byte;
         at += 1;
     }
     false

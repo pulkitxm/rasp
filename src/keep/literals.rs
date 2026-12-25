@@ -955,7 +955,7 @@ fn kept_elements(text: &str, can_close_itself: bool) -> Vec<Range<usize>> {
                 continue;
             }
             if can_close_itself
-                && open.starts_with('<')
+                && *close != "]]>"
                 && let Some(end) = embedded::end_of_tag(rest, &mut left)
                 && rest.get(..end).is_some_and(|tag| tag.ends_with('/'))
             {
