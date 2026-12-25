@@ -2177,17 +2177,24 @@ fn a_called_workflow_that_lost_its_build_gives_no_files() {
 
 #[test]
 fn an_upload_inside_a_local_action_counts() {
-    let text = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob build\n      - uses: ./.github/actions/up\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fmt --check\n      - uses: actions/upload-artifact@v4\n        with:\n          path: report\n  smoke:\n    needs: [build, lint]\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n";
+    let workflow = |uses: &str| {
+        "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob build\n      - uses: LOCAL\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fmt --check\n      - uses: actions/upload-artifact@v4\n        with:\n          path: report\n  smoke:\n    needs: [build, lint]\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n".replace("LOCAL", uses)
+    };
     let action = "runs:\n  using: composite\n  steps:\n    - uses: actions/upload-artifact@v4\n      with:\n        path: dist\n";
-    let dir = project(".");
-    let root = dir.path();
-    write(root, ".github/workflows/ci.yml", text);
-    write(root, ".github/actions/up/action.yml", action);
-    let said = ok(root, &["ci", "import"]);
-    assert!(
-        said.contains("smoke (not in the ci pipeline: uses what build makes"),
-        "{said}"
-    );
+    for (uses, file) in [
+        ("./.github/actions/up", ".github/actions/up/action.yml"),
+        ("./", "action.yml"),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".github/workflows/ci.yml", &workflow(uses));
+        write(root, file, action);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains("smoke (not in the ci pipeline: uses what build makes"),
+            "{said}"
+        );
+    }
 }
 
 #[test]

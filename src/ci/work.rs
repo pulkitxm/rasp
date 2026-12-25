@@ -323,9 +323,14 @@ impl Work {
             writeln!(out, "  {} ({before})", kept.name)?;
         }
         for name in committed.iter().take(MOST_NAMED) {
+            let back = if self.top.join(name).is_dir() {
+                "git submodule update"
+            } else {
+                "git restore --staged --worktree"
+            };
             writeln!(
                 out,
-                "  {name} (it was as committed; `git restore --staged --worktree` brings it back)"
+                "  {name} (it was as committed; `{back}` brings it back)"
             )?;
         }
         let shown = touched.len().min(MOST_NAMED) + committed.len().min(MOST_NAMED);

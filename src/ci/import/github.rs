@@ -268,6 +268,15 @@ struct Place<'a> {
     depth: usize,
 }
 
+fn in_folder(folder: &str, file: &str) -> String {
+    let folder = folder.trim_end_matches('/');
+    if folder.is_empty() {
+        file.to_owned()
+    } else {
+        format!("{folder}/{file}")
+    }
+}
+
 fn gives_artifacts(root: &Root, steps: Option<&Yaml>, depth: usize) -> bool {
     let steps = steps.and_then(Yaml::as_sequence);
     steps.into_iter().flatten().any(|step| {
@@ -276,7 +285,7 @@ fn gives_artifacts(root: &Root, steps: Option<&Yaml>, depth: usize) -> bool {
             return uses.contains("upload-artifact");
         };
         ["action.yml", "action.yaml"].iter().any(|file| {
-            let shown = format!("{}/{file}", folder.trim_end_matches('/'));
+            let shown = in_folder(folder, file);
             let text = yaml::read(root, &shown).ok().flatten();
             let action = text.and_then(|text| yaml::parse(&text, &shown).ok());
             action.is_some_and(|action| {
@@ -824,7 +833,7 @@ impl Reader<'_> {
         let dir = uses.trim_start_matches("./").trim_end_matches('/');
         let mut action = None;
         for file in ["action.yml", "action.yaml"] {
-            let shown = format!("{dir}/{file}");
+            let shown = in_folder(dir, file);
             if let Some(text) = yaml::read(self.root, &shown)? {
                 action = Some(yaml::parse(&text, &shown)?);
                 break;

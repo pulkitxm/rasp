@@ -96,14 +96,14 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             images.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
-    let earlier: Vec<(usize, String)> = listed
+    let givers: Vec<(usize, String)> = listed
         .iter()
         .filter(|(source, ..)| found.gives.contains(source))
         .map(|(source, stage, _)| (*stage, source.clone()))
         .collect();
     let waits_for = |needs: Option<Vec<String>>, stage: usize| {
         needs.unwrap_or_else(|| {
-            earlier
+            givers
                 .iter()
                 .filter(|(other, _)| *other < stage)
                 .map(|(_, source)| source.clone())
@@ -121,8 +121,10 @@ pub(super) fn find(root: &Root) -> Result<Found> {
                 Takes::FromEarlierStages => waits_for(None, stage),
                 Takes::From(named) => named,
                 Takes::Unclear => {
-                    let others = found.gives.iter().filter(|source| **source != job.source);
-                    others.cloned().collect()
+                    let until_here = givers
+                        .iter()
+                        .filter(|(other, source)| *other <= stage && *source != job.source);
+                    until_here.map(|(_, source)| source.clone()).collect()
                 }
             },
             needs: waits_for(needs, stage),
@@ -321,9 +323,10 @@ fn takes(job: &Yaml) -> Takes {
 
 fn gives(artifacts: &Yaml) -> bool {
     matches!(artifacts, Yaml::Tagged(_))
-        || ["paths", "untracked"]
-            .iter()
-            .any(|key| artifacts.get(*key).is_some())
+        || ["paths", "untracked"].iter().any(|key| {
+            let value = artifacts.get(*key);
+            value.is_some_and(|value| value.as_bool() != Some(false))
+        })
 }
 
 fn split(
