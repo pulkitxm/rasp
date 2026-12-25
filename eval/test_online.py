@@ -293,7 +293,9 @@ class PrepareTest(unittest.TestCase):
             names = ["a/rust-toolchain.toml", "b/rust-toolchain.toml"]
             with (
                 mock.patch.object(online, "attempt", side_effect=attempt),
-                mock.patch.object(online, "tracked", side_effect=[names, ["a/x/Cargo.toml"]]),
+                mock.patch.object(
+                    online, "tracked", side_effect=[names, ["a/x/Cargo.toml"]]
+                ),
             ):
                 self.assertEqual(list(online.rust(path)), [None, None])
         self.assertEqual({folder for _, folder in ran}, {"b"})
