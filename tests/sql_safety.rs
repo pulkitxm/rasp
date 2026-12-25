@@ -1682,6 +1682,38 @@ fn every_line_that_misses_a_line_break_is_reported() {
 }
 
 #[test]
+fn a_later_line_break_does_not_change_how_a_query_is_laid_out() {
+    let text = "SELECT customer_id, b AS amount, 'a rather long text value here' FROM (SELECT SUM(c,\n      NULL,\n        some_long_column_name) + (orders) AS total, MAX(CAST(t.amount AS INT)), total x\n    FROM customers\n      WHERE a = 'a rather long text value here' ORDER BY c) AS q\n      WHERE MAX(b, customer_id) = (orders) GROUP BY created_at;\n";
+    for dialect in ["ansi", "postgres", "snowflake"] {
+        for result in formatted(dialect, "", text) {
+            assert!(
+                result.contains("MAX(CAST(t.amount AS INT)),\n"),
+                "{dialect}: {result}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_later_line_break_is_only_reported_behind_one_of_the_same_statement() {
+    let first = "SELECT a FROM (SELECT b,\n  c FROM d) AS p;\n\n";
+    let second = "SELECT total\nFROM (SELECT SUM(amount * quantity * (1 - discount), 0, 'another arg', 'one more argument')\nAS total FROM orders GROUP BY customer_id) AS s1;\n";
+    let dir = project(&[
+        (".sqruff", "[sqruff]\ndialect = ansi\nrules = LT02\n"),
+        ("alone.sql", second),
+        ("behind.sql", &[first, second].concat()),
+    ]);
+    let output = shown(&rasp(
+        dir.path(),
+        &["lint", "--output-format", "concise", "."],
+    ));
+    assert!(output.contains("behind.sql:1:"), "{output}");
+    for place in ["alone.sql:2:", "behind.sql:5:"] {
+        assert!(!output.contains(place), "{output}");
+    }
+}
+
+#[test]
 fn a_line_without_a_place_for_its_break_does_not_end_the_run() {
     let text = "WITH all_sales(SELECT(SELECT(())      FROM(((store_sales\nJOIN(\"i_item_sk\"))JOIN(\"ws_sold_date_sk\"))JOIN web_returns ON(\"wr_order_number\")AND(\"ws_item_sk\"))()))SELECT";
     let dir = project(&[

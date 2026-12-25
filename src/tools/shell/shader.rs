@@ -52,7 +52,7 @@ static OPEN_QUOTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"^(?:fi|done|esac)\s*(?:$|[;&|<>)])|;;$|(?:^|;\s*)then$|;\s*do$",
-        r#"|\$[\w{(@#?*"'!]"#,
+        r#"|`|\$[\w{(@#?*"'!]"#,
         r"|^(?:if|elif|while|until)\s+[^(\s]|^function\s+\w",
         r#"|^\[{1,2}\s+(?:-[a-z]\s|["!])"#,
         r"|^[A-Za-z_]\w*\+?=[^\s=][^;,]*$",
@@ -60,6 +60,15 @@ static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"|^(?:alias|awk|cat|cd|chmod|cp|curl|declare|echo|eval|exec|exit|export|find|git|grep",
         r"|local|make|mkdir|mv|printf|python3?|readonly|rm|sed|set|shift|source|sudo|test|touch",
         r"|trap|unset|wget|\.)\s+[^=(\s]",
+    ))
+    .ok()
+});
+
+static SHELL_STATEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"`|\$\(|=\$|^[^=]*\$[^=]*$",
+        r"|^(?:cat|cd|chmod|cp|curl|echo|exec|exit|git|grep|mkdir|mv|rm|sed|sudo|touch|unset|wget)",
+        r"\s+[^=(\s]",
     ))
     .ok()
 });
@@ -104,7 +113,7 @@ pub(super) fn is_shader(text: &str) -> bool {
     let (statements, others): (Vec<&str>, Vec<&str>) = code
         .iter()
         .copied()
-        .partition(|line| is_statement(line) && !reads_a_variable(line));
+        .partition(|line| is_statement(line) && !matches(&SHELL_STATEMENT, line));
     let scripts = others.iter().filter(|line| is_script(line)).count();
     scripts <= statements.len()
         && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
@@ -136,10 +145,6 @@ fn has_here_document(text: &str) -> bool {
 
 fn is_statement(line: &str) -> bool {
     line.ends_with(';') && !line.ends_with(";;")
-}
-
-fn reads_a_variable(line: &str) -> bool {
-    line.contains('$') && !line.contains('=')
 }
 
 fn is_shellcheck_comment(line: &str) -> bool {
@@ -288,6 +293,10 @@ mod tests {
             "#define the probe\ncat >a.c<<'EOF'\nint a;\nint b;\nint c;\nEOF\n",
             "cat >a.c <<'END CODE'\n#include <a.h>\nint a;\nint b;\nint c;\nEND CODE\n",
             "cat >a.c <<'END CODE';\n#include <a.h>\nint a;\nint b;\nint c;\nEND CODE\n",
+            "flags=$((1 << 3));\n#define the pigeon run\ndart run pigeon --input $1\n",
+            "# x << y\n#define the folders\ncd build;\nrm *.o;\necho `date`;\n",
+            "\u{feff}#define the folders\ncd $1;\nrm -rf $2;\n",
+            "mask=$((1 << 3));\n#define the tools\ncd $1\nrm -rf $2;\n",
             "# bits: 1 << 3\n#define the list\nXa;\necho $NAME;\n",
             "cat >a.c <<EOF-C\n#include <a.h>\nint a;\nint b;\nint c;\nEOF-C\n",
             "cat >a.c <<!\n#include <a.h>\nint a;\nint b;\nint c;\n!\n",

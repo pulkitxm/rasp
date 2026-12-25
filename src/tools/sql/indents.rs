@@ -1,6 +1,6 @@
 use hashbrown::{HashMap, HashSet};
 use sqruff_lib::core::rules::LintResult;
-use sqruff_lib_core::dialects::syntax::SyntaxKind;
+use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder, Tables};
 
@@ -40,19 +40,65 @@ pub(super) fn indented_as_if_split(
             .any(|anchor| added.contains(&anchor.id()))
     };
     results.retain(asks_for_other_lines);
-    let first_break = results.iter().filter_map(line_of).min();
+    let statements = Statements::of(file);
+    let mut first_breaks = HashMap::new();
+    for place in results
+        .iter()
+        .filter_map(|result| statements.place_of(result))
+    {
+        let first = first_breaks.entry(place.statement).or_insert(place.line);
+        *first = place.line.min(*first);
+    }
     results.extend(last.into_iter().filter(is_in_the_file));
-    let mut reported: HashSet<_> = results.iter().filter_map(line_of).collect();
-    results.extend(later_breaks.into_iter().filter(|result| {
+    let mut reported: HashSet<_> = results
+        .iter()
+        .filter_map(|result| Some(statements.place_of(result)?.line))
+        .collect();
+    let later = later_breaks.into_iter().filter(|result| {
         is_in_the_file(result)
-            && line_of(result).is_some_and(|line| Some(line) > first_break && reported.insert(line))
+            && statements.place_of(result).is_some_and(|place| {
+                first_breaks
+                    .get(&place.statement)
+                    .is_some_and(|first| place.line > *first)
+                    && reported.insert(place.line)
+            })
+    });
+    results.extend(later.map(|mut result| {
+        result.fixes.clear();
+        result
     }));
     results
 }
 
-fn line_of(result: &LintResult) -> Option<usize> {
-    let place = result.anchor.as_ref()?.get_position_marker()?;
-    Some(place.source_position().0)
+struct Place {
+    statement: usize,
+    line: usize,
+}
+
+struct Statements {
+    ends: Vec<usize>,
+}
+
+impl Statements {
+    fn of(file: &ErasedSegment) -> Self {
+        let kinds = const { &SyntaxSet::new(&[SyntaxKind::StatementTerminator]) };
+        let mut ends: Vec<_> = file
+            .recursive_crawl(kinds, true, &SyntaxSet::EMPTY, false)
+            .iter()
+            .filter_map(|end| Some(end.get_position_marker()?.source_slice.start))
+            .collect();
+        ends.sort_unstable();
+        Self { ends }
+    }
+
+    fn place_of(&self, result: &LintResult) -> Option<Place> {
+        let marker = result.anchor.as_ref()?.get_position_marker()?;
+        let start = marker.source_slice.start;
+        Some(Place {
+            statement: self.ends.partition_point(|end| *end < start),
+            line: marker.source_position().0,
+        })
+    }
 }
 
 fn asks_for_other_lines(result: &LintResult) -> bool {
