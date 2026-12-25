@@ -26,8 +26,9 @@ Decisions made on the way, each with its reason.
 
 ## Python speed
 
-Repeated runs already beat ruff. These notes are about first runs, measured on Linux with four
-cores.
+Repeated runs beat ruff on all 20 measured projects, except `rasp fmt --check` on black. That
+project holds files that cannot be formatted, and such a run is not remembered. These notes are
+about first runs, measured on Linux with four cores.
 
 ### What a first run spends beyond ruff
 
@@ -72,3 +73,7 @@ cores.
 - Faster memory functions for the musl build. A pure Rust crate (`radixox-mem` 0.7.0) brought the
   engine from 1.25 to 0.92 times the time of ruff, but it is days old and hardly used. It is not
   part of this branch.
+- Seen on the way, the same on main and not changed here. A file whose whole path is longer than
+  the system allows is left out of `rasp lint` without a word. When stderr cannot be written, a
+  repeated run with a warning exits with 2 and the first run with 1. `rasp lint --diff` prints its
+  files in random order, as ruff does.
