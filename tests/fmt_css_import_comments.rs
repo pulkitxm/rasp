@@ -22,6 +22,28 @@ const IMPORTS: &str = "@import /* a */ url() '';
 
 const SUPPORTS: &str = include_str!("fixtures/fuzz/comment-in-import-supports.scss");
 
+const LINE_COMMENT_IN_SUPPORTS: &str =
+    include_str!("fixtures/fuzz/line-comment-in-import-supports.scss");
+
+const LINE_COMMENTS_IN_SUPPORTS: &str = "@import 'a' supports(not (a: b)
+// one
+); // two
+@import 'a' supports(a: b // one
+); // two
+@import 'a' supports(// one
+a: b);
+@import 'a' supports((a: b) and (c: d) /* one */ // two
+) print; // three
+@import 'a' layer(x) supports((a: b) // one
+) print;
+@import 'a' supports(selector(a > b) // one
+); // two
+@import url(a) supports((a: b) // one
+) print;
+@import 'a' supports(not (a: b)) // one
+;
+";
+
 const TAILS: &str = "@import 'x' foo(1), /* b */ bar(2);
 @import /* a */ 'x' foo(1), /* b */ bar(2) /* c */;
 @import /* a
@@ -140,5 +162,15 @@ fn windows_line_endings_and_a_byte_order_mark_change_nothing() {
 fn a_comment_at_the_end_of_an_import_condition_stays_in_its_parentheses() {
     for extension in ["css", "scss", "less"] {
         assert_matches_prettier(&format!("supports.{extension}"), SUPPORTS);
+    }
+}
+
+#[test]
+fn a_line_comment_in_an_import_condition_does_not_join_the_next_one() {
+    for extension in ["scss", "less"] {
+        let name = format!("line.{extension}");
+        assert_matches_prettier(&name, LINE_COMMENT_IN_SUPPORTS);
+        assert_matches_prettier(&name, LINE_COMMENTS_IN_SUPPORTS);
+        assert_matches_prettier(&name, &LINE_COMMENTS_IN_SUPPORTS.replace('\n', "\r\n"));
     }
 }

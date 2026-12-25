@@ -864,3 +864,27 @@ table.rows =
 ",
     );
 }
+
+#[test]
+fn a_comment_of_several_lines_in_an_ignored_member_is_printed_once() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let formatted = "type Rows = // prettier-ignore
+  (| (Row & Cell /* one
+  two */))[];
+type Rest = /* prettier-ignore */ | (X | Y /* one
+ two */) extends Y
+  ? 1
+  : 2;
+type Key = /* prettier-ignore */ (| (X & Y /* one
+ two */))[\"k\"];
+";
+    let source = format!(
+        "{}type Key = (/* prettier-ignore */ | (X & Y /* one\n two */))[\"k\"];\n",
+        include_str!("fixtures/fuzz/comment-of-several-lines-in-ignored-member.ts")
+    );
+    for text in [source.as_str(), formatted] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "ignored.ts", text);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
+    }
+}

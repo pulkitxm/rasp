@@ -1505,7 +1505,11 @@ fn write_import_prelude_inner<'a>(import: &ImportPrelude<'a>, f: &mut CssFormatt
         value::write_with_comments(span, prelude_end, f, |f| value::write_verbatim(span, f));
     }
     if let Some(supports) = &import.supports {
-        write!(f, space());
+        if has_line_comment_inside(supports, f) {
+            write!(f, soft_line_break_or_space());
+        } else {
+            write!(f, space());
+        }
         value::write_with_comments(to_span(supports.span()), prelude_end, f, |f| {
             write_import_supports(supports, f);
         });
@@ -1524,21 +1528,34 @@ fn write_import_prelude_inner<'a>(import: &ImportPrelude<'a>, f: &mut CssFormatt
 /// from real CSS, inherited from `write_supports_condition`).
 fn write_import_supports<'a>(supports: &ImportPreludeSupports<'a>, f: &mut CssFormatter<'_, 'a>) {
     let close = supports.span().end - 1;
-    write!(f, "supports(");
-    match &supports.kind {
+    let content = format_with(|f: &mut CssFormatter<'_, 'a>| match &supports.kind {
         // `supports(not (display: inline-grid))`, `supports(font-format(woff2))`
         ImportPreludeSupportsKind::SupportsCondition(condition) => {
             write_supports_condition(condition, f);
-            if !f.context().comments().iter_before(close).any(|c| c.inline) {
-                value::flush_trailing_value_comments(close, f);
-            }
+            value::flush_trailing_value_comments(close, f);
         }
         // `supports(display: flex)`: a bare declaration (no inner parens)
         ImportPreludeSupportsKind::Declaration(decl) => {
             write!(f, group(&format_with(|f| write_supports_declaration(decl, close, f))));
         }
+    });
+    // A `//` opens the parens, so that the `)` is no part of it
+    if has_line_comment_inside(supports, f) {
+        write!(
+            f,
+            group(&format_args!("supports(", soft_block_indent(&content), ")")).should_expand(true)
+        );
+    } else {
+        write!(f, ["supports(", content, ")"]);
     }
-    write!(f, ")");
+}
+
+fn has_line_comment_inside(supports: &ImportPreludeSupports<'_>, f: &CssFormatter<'_, '_>) -> bool {
+    let span = supports.span();
+    f.context()
+        .comments()
+        .iter_before(span.end)
+        .any(|comment| comment.inline && comment.span.start > span.start)
 }
 
 /// A non-standard import tail, laid out like `write_import_words` (a fill over the comma groups,
