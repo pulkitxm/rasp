@@ -107,6 +107,7 @@ fn runs_ruby(start: &[u8]) -> bool {
 pub(crate) fn is_script(path: &Path) -> bool {
     let mut start = Vec::new();
     may_be_script(path)
+        && !crate::engine::is_stream(path)
         && path.is_file()
         && std::fs::File::open(path)
             .and_then(|file| file.take(256).read_to_end(&mut start))

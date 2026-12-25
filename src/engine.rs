@@ -986,6 +986,12 @@ pub(crate) fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
         .ok()
 }
 
+pub(crate) fn is_stream(path: &Path) -> bool {
+    path == Path::new("/dev/stdin")
+        || path.starts_with("/dev/fd")
+        || path.starts_with("/proc/self/fd")
+}
+
 pub(crate) fn without_parents(path: &Path) -> PathBuf {
     let parts: Vec<Component<'_>> = path.components().collect();
     let Some(last) = parts.iter().rposition(|part| *part == Component::ParentDir) else {

@@ -1043,4 +1043,17 @@ mod tests {
             );
         }
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stream_is_not_read_to_look_for_a_script() {
+        use std::os::fd::AsRawFd as _;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("task");
+        std::fs::write(&script, "#!/usr/bin/env ruby\n").unwrap();
+        let file = std::fs::File::open(&script).unwrap();
+        let stream = PathBuf::from(format!("/dev/fd/{}", file.as_raw_fd()));
+        assert!(crate::tools::ruby::is_script(&script));
+        assert!(!crate::tools::ruby::is_script(&stream));
+    }
 }

@@ -2733,20 +2733,14 @@ fn is_python_input(path: &Path, mode: python::Mode) -> bool {
     is_shouted
         || python::is_python(path)
         || python::is_named(path, mode)
-        || (!is_stream(path) && python_script(path).unwrap_or(false))
+        || (!engine::is_stream(path) && python_script(path).unwrap_or(false))
 }
 
 fn is_python_file(path: &Path, mode: python::Mode) -> bool {
     python::is_python(path)
         || python::is_named(path, mode)
-        || is_stream(path)
+        || engine::is_stream(path)
         || python_script(path).unwrap_or(false)
-}
-
-fn is_stream(path: &Path) -> bool {
-    path == Path::new("/dev/stdin")
-        || path.starts_with("/dev/fd")
-        || path.starts_with("/proc/self/fd")
 }
 
 fn is_plain_name(path: &Path) -> bool {
@@ -2755,7 +2749,7 @@ fn is_plain_name(path: &Path) -> bool {
         && path
             .file_name()
             .is_some_and(|name| !name.as_encoded_bytes().starts_with(b"."))
-        && (is_stream(path) || !interpreter(path).is_ok_and(|name| name.is_some()))
+        && (engine::is_stream(path) || !interpreter(path).is_ok_and(|name| name.is_some()))
 }
 
 fn is_other_language(path: &Path) -> bool {
