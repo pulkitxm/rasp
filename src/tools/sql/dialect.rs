@@ -8,6 +8,8 @@ use anyhow::{Result, anyhow};
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
+use crate::config::{Config, Tree};
+use crate::tools::SqlConfig;
 
 mod misread;
 mod names;
@@ -90,7 +92,7 @@ type SetDialect = Result<Option<DialectKind>, String>;
 
 #[derive(Default)]
 struct Run {
-    configured: Option<DialectKind>,
+    tree: Option<Arc<Tree>>,
     sqlfluff: HashMap<PathBuf, SetDialect>,
     folders: HashMap<PathBuf, Arc<Folder>>,
     chosen: BTreeMap<PathBuf, Choice>,
@@ -103,15 +105,30 @@ fn run() -> MutexGuard<'static, Run> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn configure(dialect: Option<&str>) {
+pub(crate) fn configure(root: &Path, only: Option<&SqlConfig>) {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let tree = only.map_or_else(
+        || Tree::new(&root, None),
+        |sql| {
+            let mut config = Config::default();
+            config.sql.clone_from(sql);
+            Tree::single(&root, config)
+        },
+    );
     *run() = Run {
-        configured: dialect.and_then(|name| DialectKind::from_str(name).ok()),
+        tree: tree.ok().map(Arc::new),
         ..Run::default()
     };
 }
 
-pub(super) fn configured() -> Option<DialectKind> {
-    run().configured
+pub(super) fn configured(file: &Path) -> Result<Option<DialectKind>> {
+    let Some(tree) = run().tree.clone() else {
+        return Ok(None);
+    };
+    let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    let home = tree.home(absolute.parent().unwrap_or(&absolute))?;
+    let dialect = home.config.sql.dialect.as_deref();
+    Ok(dialect.and_then(|name| DialectKind::from_str(name).ok()))
 }
 
 const CONFIGS_OF_SQLFLUFF: [&str; 3] = ["pep8.ini", "tox.ini", "setup.cfg"];

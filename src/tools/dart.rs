@@ -755,18 +755,28 @@ fn is_uninstalled(root: &Path, item: &Found) -> bool {
         && !has_packages(&root.join(&item.path))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Uninstalled {
+    Finding,
+    Notice,
+    Hidden,
+}
+
 pub(super) fn uninstalled_rules(
     root: &Path,
     found: &mut Vec<Found>,
-    is_on: impl Fn(&str) -> bool,
+    mut shown: impl FnMut(&str) -> Uninstalled,
 ) -> Option<String> {
     let mut files = BTreeSet::new();
     found.retain(|item| {
-        let uninstalled = is_uninstalled(root, item);
-        if uninstalled && is_on(&item.path) {
+        if !is_uninstalled(root, item) {
+            return true;
+        }
+        let shown = shown(&item.path);
+        if shown == Uninstalled::Notice {
             _ = files.insert(item.path.clone());
         }
-        !uninstalled
+        shown == Uninstalled::Finding
     });
     let first = files.first()?;
     let more = match files.len() - 1 {

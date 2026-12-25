@@ -24,7 +24,10 @@ fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {
     }
 }
 
-pub(super) fn take(found: &mut Vec<Found>, is_on: impl Fn(&str, &str) -> bool) -> Vec<String> {
+pub(super) fn take(
+    found: &mut Vec<Found>,
+    mut is_on: impl FnMut(&str, &str) -> bool,
+) -> Vec<String> {
     let mut links = BTreeSet::new();
     found.retain(|item| match item.rule.as_str() {
         SITE_ROOT => {
