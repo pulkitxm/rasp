@@ -1,6 +1,5 @@
 ---
 import BarList from "../components/BarList.astro";
-import WideResults from "../components/WideResults.astro";
 import Report from "../layouts/Report.astro";
 import {
   categories,
@@ -22,12 +21,16 @@ import {
   versions,
   type Comparison,
 } from "../data/benchmarks";
+import { runners } from "../data/wide";
 
 const repo = "https://github.com/pulkitxm/rasp";
 const run = environment.run;
 const ms = (value: number) => `${Math.round(value * 1000)} ms`;
 const fine = (value: number) => `${(value * 1000).toFixed(1)} ms`;
 const startup = environment.startup_s;
+const wideRepositories = new Set(
+  runners.flatMap((runner) => runner.repos.map((entry) => entry.name)),
+).size;
 
 const notesByVersion: Record<string, Record<string, string>> = {
   "rasp 0.1.4": {
@@ -291,7 +294,15 @@ python3 eval/run.py report --results local/repos --local swr.md`;
     ))}
   </section>
 
-  <WideResults />
+  <section aria-labelledby="wide">
+    <h2 id="wide">Every command, language and scope</h2>
+    <p>
+      A second, wider run times every rasp command on {wideRepositories} pinned
+      public repositories, for the whole repository, one package and one file.
+      The <a href="/benchmarks/wide/">wide benchmark</a> has all of its tables,
+      and starts with the ones where rasp is slower.
+    </p>
+  </section>
 
   <section aria-labelledby="repeat">
     <h2 id="repeat">Repeat runs</h2>
