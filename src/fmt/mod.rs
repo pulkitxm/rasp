@@ -770,6 +770,7 @@ impl Report {
         let paths: BTreeSet<&str> = failed.iter().map(|failed| &*failed.path).collect();
         self.changed
             .retain(|changed| !paths.contains(&*changed.path));
+        self.unformatted += failed.len();
         self.failed.extend(failed);
         self.changed.sort_by(|a, b| a.path.cmp(&b.path));
         self.failed.sort_by(|a, b| a.path.cmp(&b.path));
