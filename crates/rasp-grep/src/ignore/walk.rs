@@ -241,7 +241,7 @@ impl DirEntryRaw {
         } else {
             Ok(self.metadata.clone())
         }
-        .map_err(|err| Error::Io(io::Error::from(err)).with_path(&self.path))
+        .map_err(|err| Error::Io(err).with_path(&self.path))
     }
 
     #[cfg(not(windows))]
@@ -1622,7 +1622,9 @@ mod tests {
     use std::path::Path;
     use std::sync::{Arc, Mutex};
 
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    #[cfg(unix)]
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use super::{DirEntry, WalkBuilder, WalkState};
@@ -2208,10 +2210,12 @@ mod tests {
             });
     }
 
+    #[cfg(unix)]
     fn walk_error_count(builder: &WalkBuilder) -> usize {
         builder.build().filter(|result| result.is_err()).count()
     }
 
+    #[cfg(unix)]
     fn walk_error_count_parallel(builder: &WalkBuilder) -> usize {
         let errors = Arc::new(Mutex::new(0));
         builder.build_parallel().run(|| {

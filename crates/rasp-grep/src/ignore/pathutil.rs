@@ -13,12 +13,9 @@ pub(crate) fn is_hidden_entry(dent: &DirEntry) -> bool {
         use std::os::windows::fs::MetadataExt;
         use winapi_util::file;
 
-        if let Ok(md) = dent.metadata() {
-            if file::is_hidden(md.file_attributes() as u64) {
-                return true;
-            }
-        }
-        is_hidden_path_only(dent.path())
+        dent.metadata()
+            .is_ok_and(|md| file::is_hidden(md.file_attributes() as u64))
+            || is_hidden_path_only(dent.path())
     }
 
     imp(dent)
@@ -103,7 +100,9 @@ mod tests {
     use std::ffi::OsStr;
     use std::path::Path;
 
-    use super::{file_name, is_hidden_path_only, strip_prefix};
+    #[cfg(unix)]
+    use super::strip_prefix;
+    use super::{file_name, is_hidden_path_only};
 
     #[cfg(unix)]
     #[test]
