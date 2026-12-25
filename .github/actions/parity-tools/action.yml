@@ -256,8 +256,19 @@ runs:
           echo "RASP_PARITY_SWIFT_FORMAT=$(cygpath -w "$format")" >> "$GITHUB_ENV"
         fi
         if [ "$RUNNER_OS" = Linux ]; then
-          image=public.ecr.aws/docker/library/swift:6.4.4-noble
-          docker pull --quiet "$image"
+          pull() {
+            for _ in 1 2 3; do
+              for registry in public.ecr.aws/docker mirror.gcr.io docker.io; do
+                image="$registry/library/swift:6.4.4-noble"
+                if docker pull --quiet "$image"; then
+                  return
+                fi
+              done
+              sleep 20
+            done
+            return 1
+          }
+          pull
           container=$(docker create "$image")
           mkdir -p swift/lib
           docker cp "$container:/usr/bin/swift-format" swift/swift-format
