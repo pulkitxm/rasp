@@ -66,6 +66,11 @@ Choices made where the task left room.
 
 Not done, and the same on main:
 
+- `rasp run` does not start its task and exits `0` when nobody reads its output.
+  `rasp schema validate` exits `0` there for a broken config, and `rasp files`
+  exits `1`.
+- `rasp lint --help` and `rasp lint --watch` stop with a panic (exit code 101)
+  when nobody reads their output.
 - On Windows two runs that remove the same cache folder at once can fail with
   "used by another process" (os error 32), because `src/cache/removal.rs` tries
   again only for other errors. Its test
