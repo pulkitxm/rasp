@@ -5,7 +5,7 @@ use std::io::{IsTerminal, Read, Write};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -3346,8 +3346,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         _ => None,
     };
     let mut begun = None;
-    let mut ruff = None;
-    if let Some(found) = found {
+    let ruff = if let Some(found) = found {
         let format = || {
             found.and_then(|(run, found)| {
                 apart?.map_or_else(
@@ -3360,29 +3359,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         let early = native && flags.dry() && prepared.memory.is_some();
         let (formatted, chosen) = beside(early.then_some(|| choice.make()), format);
         begun = chosen;
-        match formatted {
-            Ok((captured, too_deep)) => {
-                note_python_left(&prepared);
-                say_too_deep(&too_deep, flags.level())?;
-                if !too_deep.is_empty() {
-                    codes.push(2);
-                }
-                codes.extend(captured.as_ref().map(|captured| captured.code));
-                if summarized {
-                    ruff = Some(Ruff::of(captured, too_deep.len()));
-                } else if let Some(captured) = captured {
-                    captured.print(false)?;
-                }
-            }
-            Err(error) => {
-                codes.push(2);
-                if flags.level() >= LogLevel::Error {
-                    writeln!(std::io::stderr().lock(), "error: {error:#}")?;
-                }
-                ruff = summarized.then_some(Ruff::STOPPED);
-            }
-        }
-    }
+        ruff_report(&prepared, &flags, formatted, summarized, &mut codes)?
+    } else {
+        None
+    };
     if native {
         let files = Files {
             selected: None,
@@ -3395,6 +3375,39 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         codes.push(remembering(remember, format, again::with_left_out)?);
     }
     Ok(combine(&codes))
+}
+
+fn ruff_report(
+    prepared: &Prepared,
+    flags: &WebFlags,
+    formatted: Result<(Option<ruff_capture::Captured>, Vec<PathBuf>)>,
+    summarized: bool,
+    codes: &mut Vec<u8>,
+) -> Result<Option<Ruff>> {
+    let mut ruff = None;
+    match formatted {
+        Ok((captured, too_deep)) => {
+            note_python_left(prepared);
+            say_too_deep(&too_deep, flags.level())?;
+            if !too_deep.is_empty() {
+                codes.push(2);
+            }
+            codes.extend(captured.as_ref().map(|captured| captured.code));
+            if summarized {
+                ruff = Some(Ruff::of(captured, too_deep.len()));
+            } else if let Some(captured) = captured {
+                captured.print(false)?;
+            }
+        }
+        Err(error) => {
+            codes.push(2);
+            if flags.level() >= LogLevel::Error {
+                writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+            }
+            ruff = summarized.then_some(Ruff::STOPPED);
+        }
+    }
+    Ok(ruff)
 }
 
 struct Picked {
