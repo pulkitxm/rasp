@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::dialect::{self, Learned, Named, Told};
 use super::helper::{self, Outcome};
-use crate::child::Limits;
+use crate::child::{Limits, Stopped};
 use crate::fmt::stable::Settled;
 use crate::tools::Found;
 
@@ -156,6 +156,8 @@ pub(super) enum Reply {
     Scoped(Vec<Verdict>),
     Failed(String),
     Crashed(String),
+    #[serde(skip)]
+    Stopped(Stopped),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -234,7 +236,7 @@ fn answer_apart(request: &Request, limits: Limits) -> Result<Reply, String> {
         match outcome {
             Outcome::NeverStarted => {}
             Outcome::Stopped(stopped) if stopped.ran_out_of_time() => {
-                return Ok(Reply::Crashed(stopped.to_string()));
+                return Ok(Reply::Stopped(stopped));
             }
             _ => break,
         }
@@ -242,7 +244,7 @@ fn answer_apart(request: &Request, limits: Limits) -> Result<Reply, String> {
     let (outcome, ended) = helper::ask_alone(request, limits)?;
     let reason = match outcome {
         Outcome::Answered(reply, learned) => return Ok(take(request, reply, learned)),
-        Outcome::Stopped(stopped) => return Ok(Reply::Crashed(stopped.to_string())),
+        Outcome::Stopped(stopped) => return Ok(Reply::Stopped(stopped)),
         Outcome::Panicked(panic) => panic,
         Outcome::Ended | Outcome::NeverStarted => match ended {
             Ok(status) if status.success() => "it gave no answer that rasp can read".to_owned(),

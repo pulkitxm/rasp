@@ -171,7 +171,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. Without a Dart SDK rasp fixes the findings of 60 Dart rules itself. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend, or when sqruff cannot read or parse it, crashes on it or runs past `[limits]`; rasp names the file with the reason and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes.",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. Without a Dart SDK rasp fixes the findings of 60 Dart rules itself. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend, or when sqruff cannot parse it, crashes on it or runs past `[limits]`; rasp names the file with the reason and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes.",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {

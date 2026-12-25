@@ -139,12 +139,30 @@ pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     put(&Rooms::default(), path, None, contents.as_ref(), EVERY_NAME).map(drop)
 }
 
-pub fn replace_while_blocked(
+pub fn put_while_blocked(
     _blocked: &RwLockWriteGuard<'static, ()>,
     path: &Path,
+    read: Option<&[u8]>,
     contents: impl AsRef<[u8]>,
 ) -> io::Result<()> {
-    put_now(&Rooms::default(), path, None, contents.as_ref(), EVERY_NAME).map(drop)
+    if read.is_none() {
+        held::leave_disk()?;
+        return create(path, contents.as_ref(), place_new);
+    }
+    let manner = Manner {
+        merges: false,
+        ..EVERY_NAME
+    };
+    put_now(&Rooms::default(), path, read, contents.as_ref(), manner).map(drop)
+}
+
+pub fn replace_without_gap(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    held::leave_disk()?;
+    create(path, contents.as_ref(), |mut staged, path| {
+        platform::patient(|| std::fs::rename(&staged, path))?;
+        staged.disable_cleanup(true);
+        Ok(())
+    })
 }
 
 pub fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -493,6 +511,10 @@ fn clear(folder: &Path) {
         .for_each(|entry| forget(&entry.path()));
 }
 
+pub fn discard(path: &Path) -> io::Result<()> {
+    platform::discard(path)
+}
+
 pub fn forget(staged: &Path) {
     let name = staged.file_name().and_then(|name| name.to_str());
     if name.is_some_and(leftover::is_leftover) {
@@ -550,7 +572,29 @@ const fn permit(_: &mut OpenOptions, _: u32) {}
 mod tests {
     use std::fs;
 
-    use super::{copy_new, pause};
+    use super::{copy_new, pause, put_while_blocked, replace_without_gap, wait_and_block};
+
+    #[test]
+    fn a_text_goes_back_while_other_writes_wait_unless_someone_typed() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.txt");
+        fs::write(&path, "fixed").unwrap();
+        let blocked = wait_and_block();
+        put_while_blocked(&blocked, &path, Some(b"fixed"), "original").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "original");
+        fs::write(&path, "typed").unwrap();
+        let error = put_while_blocked(&blocked, &path, Some(b"fixed"), "original").unwrap_err();
+        assert!(error.to_string().contains("changed while"), "{error}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "typed");
+        assert!(put_while_blocked(&blocked, &path, None, "original").is_err());
+        fs::remove_file(&path).unwrap();
+        put_while_blocked(&blocked, &path, None, "original").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "original");
+        replace_without_gap(&path, "a journal").unwrap();
+        drop(blocked);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a journal");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn a_save_during_a_move_to_another_disk_stays() {

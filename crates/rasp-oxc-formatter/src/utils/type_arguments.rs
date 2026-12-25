@@ -1,16 +1,3 @@
-//! TypeScript reads `a<b, c>` as type arguments where the token behind the `>` fits,
-//! also when `a < b` and `c > d` are two items of a list:
-//! ```ts
-//! f((a < b), c > (d || e)); // Two arguments
-//! f(a < b, c > (d || e)); // One argument, a call of `a`
-//! ```
-//! A `>>` closes two such lists and a `>>>` three.
-//! The fitting tokens are a `(`, a template, a `/` and, with an error behind it, most of what starts the next line.
-//! See `canFollowTypeArgumentsInExpression` in TypeScript's parser.
-//!
-//! The token is known before the `<` prints, so `a < b` gets parentheses.
-//! A line break isn't, so the `>` keeps its right side on its line.
-
 use std::ops::ControlFlow;
 
 use oxc_ast::ast::*;
@@ -24,7 +11,6 @@ use crate::{
 
 use super::expression::LeftSide;
 
-/// Whether `less_than` needs parentheses, as its `<` and a `>` behind it would hold type arguments.
 pub fn opens_type_arguments(
     less_than: &AstNode<'_, '_, BinaryExpression<'_>>,
     f: &JsFormatter<'_, '_>,
@@ -34,13 +20,11 @@ pub fn opens_type_arguments(
         && is_opening(less_than)
         && is_operand_type(&less_than.right)
         && closing_operator(less_than, f).is_some_and(|greater_than| {
-            // Not its parent, but an ancestor
             has_fitting_token_behind(&AstNode::new(greater_than, *less_than.parent()), f)
                 || has_line_ending_comment_behind(greater_than, f)
         })
 }
 
-/// Whether a line break behind the `>` of `greater_than` would make it the end of type arguments.
 pub fn closes_type_arguments_before_line_break(
     greater_than: &AstNode<'_, '_, BinaryExpression<'_>>,
     f: &JsFormatter<'_, '_>,
@@ -54,12 +38,10 @@ pub fn closes_type_arguments_before_line_break(
 
     !is_operator_on_next_line(&greater_than.right, f)
         && is_open_before(greater_than)
-        // The `<` is inside of parentheses then
         && !has_fitting_token_behind(greater_than, f)
         && !has_line_ending_comment_behind(greater_than, f)
 }
 
-/// These tokens never follow type arguments.
 fn is_operator_on_next_line(right: &Expression<'_>, f: &JsFormatter<'_, '_>) -> bool {
     let right = f.source_text().text_for(right).as_bytes();
     right[0] == b'<' || matches!(right, [sign @ (b'+' | b'-'), next, ..] if sign != next)
@@ -81,7 +63,6 @@ fn has_line_ending_comment_behind(
         && !is_operator_on_next_line(&greater_than.right, f)
 }
 
-/// The operator behind `less_than` that closes the type arguments that its `<` would open.
 fn closing_operator<'t, 'a>(
     less_than: &AstNode<'t, 'a, BinaryExpression<'a>>,
     f: &JsFormatter<'_, '_>,
@@ -123,16 +104,11 @@ fn closing_operator<'t, 'a>(
     items.scan_forward(index, open, &mut steps).break_value()?
 }
 
-/// Reads `expression` behind `open` open type argument lists.
-///
-/// Continues with the number of lists that are open behind it,
-/// or breaks with the operator that closes them, if there is one.
 fn scan_forward<'t, 'a>(
     mut expression: &'t Expression<'a>,
     mut open: usize,
     steps: &mut usize,
 ) -> ControlFlow<Option<&'t BinaryExpression<'a>>, usize> {
-    // Whether the end of `expression` is the end of the item
     let mut is_whole = true;
     loop {
         if *steps == 0 {
@@ -146,7 +122,6 @@ fn scan_forward<'t, 'a>(
                     &binary.right
                 }
                 operator if is_type_operator(operator) => {
-                    // A loop, as the chain can be long
                     let mut first = &binary.left;
                     let mut others = vec![&binary.right];
                     while let Expression::BinaryExpression(binary) = first
@@ -156,7 +131,6 @@ fn scan_forward<'t, 'a>(
                         first = &binary.left;
                         others.push(&binary.right);
                     }
-                    // A comparison has parentheses here, so what it opens ends with it
                     scan_forward(first, open, steps)?;
                     for operand in others.into_iter().rev() {
                         scan_forward(operand, open, steps)?;
@@ -164,8 +138,6 @@ fn scan_forward<'t, 'a>(
                     break;
                 }
                 operator if closing_count(operator) > 0 && is_operand_type(&binary.left) => {
-                    // Not all of them need to close:
-                    // the ones behind the first get parentheses as well, and TypeScript goes on behind these
                     let closes = closing_count(operator) <= open;
                     return ControlFlow::Break(closes.then_some(binary));
                 }
@@ -224,7 +196,6 @@ fn scan_forward<'t, 'a>(
     if is_whole { ControlFlow::Continue(open) } else { ControlFlow::Break(None) }
 }
 
-/// Whether as many type argument lists as `greater_than` closes could be open in front of it.
 fn is_open_before(greater_than: &AstNode<'_, '_, BinaryExpression<'_>>) -> bool {
     let mut missing = closing_count(greater_than.operator);
     let mut node = greater_than.span;
@@ -273,7 +244,6 @@ fn is_open_before(greater_than: &AstNode<'_, '_, BinaryExpression<'_>>) -> bool 
             AstNodes::ArrayExpression(_) | AstNodes::SequenceExpression(_) => {
                 match Items::of(&parent).and_then(|items| items.scan_backward(node.start, missing))
                 {
-                    // What an item opens ends with the brackets, but counts for the items behind it
                     Some(ControlFlow::Continue(_)) => node,
                     Some(ControlFlow::Break(is_open)) => return is_open,
                     None => return false,
@@ -294,9 +264,6 @@ fn is_open_before(greater_than: &AstNode<'_, '_, BinaryExpression<'_>>) -> bool 
         .unwrap_or(false)
 }
 
-/// Reads `expression` from its end, in front of an operator that needs `missing` more open type argument lists.
-///
-/// Continues with the number that is still missing in front of it, or breaks with whether they are all open.
 fn scan_backward(mut expression: &Expression<'_>, mut missing: usize) -> ControlFlow<bool, usize> {
     let mut is_whole = true;
     loop {
@@ -350,8 +317,6 @@ fn scan_backward(mut expression: &Expression<'_>, mut missing: usize) -> Control
     }
 }
 
-/// Whether the right side of `greater_than` starts with a `(`, a template or a regular expression,
-/// whose `/` TypeScript reads as an operator.
 fn has_fitting_token_behind(
     greater_than: &AstNode<'_, '_, BinaryExpression<'_>>,
     f: &JsFormatter<'_, '_>,
@@ -361,8 +326,6 @@ fn has_fitting_token_behind(
     if AstNode::new(right, greater_than).as_kind().as_ast_nodes().needs_parentheses(f) {
         return true;
     }
-    // Only one parent at a time, as a chain of members can be long.
-    // `greater_than` stands for the ones above it, none of them starts further to the left.
     let mut first = LeftSide::Expression(right);
     while let Some(left) = first.left() {
         let kind = match first {
@@ -370,7 +333,6 @@ fn has_fitting_token_behind(
             LeftSide::SimpleAssignmentTarget(target) => {
                 AstNode::new(target, greater_than).as_kind()
             }
-            // An assignment has parentheses
             LeftSide::AssignmentTarget(_) => return true,
         };
         let parent = kind.as_ast_nodes();
@@ -401,17 +363,12 @@ fn has_fitting_token_behind(
     )
 }
 
-/// Whether type arguments can follow the left side.
 fn is_opening(less_than: &BinaryExpression<'_>) -> bool {
     !matches!(&less_than.left, Expression::UpdateExpression(update) if !update.prefix)
 }
 
-/// How many expressions are read behind a `<`.
-///
-/// Keeps the time linear for a long list of comparisons, also when it is nested.
 const MAX_STEPS: usize = 256;
 
-/// How many type argument lists the operator could close.
 fn closing_count(operator: BinaryOperator) -> usize {
     match operator {
         BinaryOperator::GreaterThan => 1,
@@ -421,18 +378,13 @@ fn closing_count(operator: BinaryOperator) -> usize {
     }
 }
 
-/// Whether TypeScript could read `operand` of a comparison as a type.
 fn is_operand_type(operand: &Expression<'_>) -> bool {
     match operand {
-        // Prints with parentheses, and `(a ?` is a type
         Expression::ConditionalExpression(conditional) => is_type(&conditional.test),
         operand => is_type(operand),
     }
 }
 
-/// Whether TypeScript could read `expression` as a type.
-///
-/// It goes on behind most errors inside of brackets, so these only count roughly.
 fn is_type(expression: &Expression<'_>) -> bool {
     match expression {
         Expression::Identifier(_)
@@ -444,10 +396,11 @@ fn is_type(expression: &Expression<'_>) -> bool {
         | Expression::ThisExpression(_)
         | Expression::ImportExpression(_)
         | Expression::NewTarget(_)
-        // Prints with parentheses
         | Expression::AssignmentExpression(_) => true,
         Expression::TemplateLiteral(template) => template.expressions.iter().all(is_enclosed_type),
-        Expression::SequenceExpression(sequence) => sequence.expressions.iter().all(is_enclosed_type),
+        Expression::SequenceExpression(sequence) => {
+            sequence.expressions.iter().all(is_enclosed_type)
+        }
         Expression::ArrayExpression(array) => array.elements.iter().all(|element| {
             element.as_expression().is_none_or(|item| is_call(item) || is_enclosed_type(item))
         }),
@@ -468,10 +421,7 @@ fn is_type(expression: &Expression<'_>) -> bool {
         Expression::UnaryExpression(unary) => match unary.operator {
             UnaryOperator::Typeof => {
                 is_type(&unary.argument)
-                    || matches!(
-                        first_object(&unary.argument),
-                        Some(Expression::ThisExpression(_))
-                    )
+                    || matches!(first_object(&unary.argument), Some(Expression::ThisExpression(_)))
             }
             UnaryOperator::LogicalNot => is_enclosed_type(&unary.argument),
             UnaryOperator::UnaryNegation => matches!(
@@ -481,7 +431,6 @@ fn is_type(expression: &Expression<'_>) -> bool {
             _ => false,
         },
         Expression::BinaryExpression(binary) if is_type_operator(binary.operator) => {
-            // A loop, as the chain can be long
             let mut binary = binary;
             loop {
                 if !is_enclosed_type(&binary.right) {
@@ -503,7 +452,6 @@ fn is_type_operator(operator: BinaryOperator) -> bool {
     matches!(operator, BinaryOperator::BitwiseOR | BinaryOperator::BitwiseAnd)
 }
 
-/// Whether TypeScript goes on behind `expression` inside of brackets, where it could read a type.
 fn is_enclosed_type(expression: &Expression<'_>) -> bool {
     match expression {
         Expression::BinaryExpression(binary) if binary.operator == BinaryOperator::LessThan => {
@@ -531,7 +479,6 @@ fn is_type_name(expression: &Expression<'_>) -> bool {
     )
 }
 
-/// The `a` of `a.b.c`, [None] if there is a `?.`.
 fn first_object<'t, 'a>(mut expression: &'t Expression<'a>) -> Option<&'t Expression<'a>> {
     while let Expression::StaticMemberExpression(member) = expression {
         if member.optional {
@@ -544,12 +491,10 @@ fn first_object<'t, 'a>(mut expression: &'t Expression<'a>) -> Option<&'t Expres
 
 enum Item<'t, 'a> {
     Expression(&'t Expression<'a>),
-    /// TypeScript goes on behind a missing type.
     Hole,
     Spread,
 }
 
-/// The items of a list that prints them with a comma between them and no parentheses around them.
 #[derive(Clone, Copy)]
 enum Items<'t, 'a> {
     Arguments(&'t [Argument<'a>]),
@@ -597,7 +542,6 @@ impl<'t, 'a> Items<'t, 'a> {
         expression.map_or(Item::Spread, Item::Expression)
     }
 
-    /// The index of the item at `start`, [None] for a callee.
     fn index_of(self, start: u32) -> Option<usize> {
         let index = match self {
             Self::Arguments(items) => items.binary_search_by_key(&start, |item| item.span().start),
@@ -610,7 +554,6 @@ impl<'t, 'a> Items<'t, 'a> {
         index.ok()
     }
 
-    /// [scan_forward] for the items from `index` on.
     fn scan_forward(
         self,
         index: usize,
@@ -627,14 +570,12 @@ impl<'t, 'a> Items<'t, 'a> {
         ControlFlow::Continue(open)
     }
 
-    /// [scan_backward] for the items in front of the one at `start`, [None] for a callee.
     fn scan_backward(self, start: u32, mut missing: usize) -> Option<ControlFlow<bool, usize>> {
         let mut is_type_list = true;
         for index in (0..self.index_of(start)?).rev() {
             let expression = match self.get(index) {
                 Item::Expression(expression) if !is_call(expression) => expression,
                 Item::Hole => continue,
-                // No type, but TypeScript goes on inside of the brackets of an array
                 _ if matches!(self, Self::Elements(_)) => {
                     is_type_list = false;
                     continue;

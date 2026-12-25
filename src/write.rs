@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-pub(crate) use rasp_write::{Fix, Writers, changed};
+pub(crate) use rasp_write::{Fix, Writers, changed, replace_without_gap};
 
 const MARK: &str = "\u{feff}";
 
