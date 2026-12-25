@@ -24,6 +24,31 @@ pub fn line_breaks(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
+/// The length of the line terminator at the start of `bytes`: `\n`, `\r`, `\r\n`, U+2028 or U+2029.
+fn line_terminator_length(bytes: &[u8]) -> usize {
+    match bytes {
+        [b'\r', b'\n', ..] => 2,
+        [b'\n' | b'\r', ..] => 1,
+        [0xE2, 0x80, 0xA8 | 0xA9, ..] => 3,
+        _ => 0,
+    }
+}
+
+/// The length of the line at the start of `bytes`, without its terminator.
+fn line_length(bytes: &[u8]) -> usize {
+    (0..bytes.len())
+        .find(|start| line_terminator_length(&bytes[*start..]) > 0)
+        .unwrap_or(bytes.len())
+}
+
+/// The length of the block comment at the start of `bytes`, or `0` when there is none.
+fn block_comment_length(bytes: &[u8]) -> usize {
+    if !bytes.starts_with(b"/*") {
+        return 0;
+    }
+    bytes[2..].windows(2).position(|pair| pair == b"*/").map_or(0, |length| length + 4)
+}
+
 /// JS/TS-specific source scanning, layered on the core mechanical [`SourceText`].
 pub trait SourceTextExt {
     /// Check if span contains line terminators.
@@ -57,6 +82,21 @@ pub trait SourceTextExt {
     /// `first_unprinted_comment` is the span of the first not-yet-printed comment, or `None`.
     /// When that comment ends before `span.start`, its leading trivia is included in the count.
     fn get_lines_before(&self, span: Span, first_unprinted_comment: Option<Span>) -> usize;
+
+    /// Line breaks directly before a comment at `position`: `0`, `1`, or `2` when the line above is empty.
+    ///
+    /// Matches Prettier's `hasNewline` and `isPreviousLineEmpty`.
+    fn lines_before_comment(&self, position: u32) -> usize;
+
+    /// Is the line after the one that ends at `end` empty? Separators, block comments and one line comment are skipped.
+    ///
+    /// Matches Prettier's `isNextLineEmptyAfterIndex`.
+    fn is_next_line_empty(&self, end: u32) -> bool;
+
+    /// Where the `,` behind the array element that ends at `end` starts, or the end of the text.
+    ///
+    /// Matches the search in Prettier's `isLineAfterElementEmpty`.
+    fn next_comma(&self, end: u32) -> u32;
 
     /// Is there a line terminator immediately before `position` (skipping only horizontal whitespace, space / tab)?
     ///
@@ -181,6 +221,57 @@ impl SourceTextExt for SourceText<'_> {
         }
 
         0
+    }
+
+    fn lines_before_comment(&self, position: u32) -> usize {
+        let text: &str = self;
+        let before = text[..position as usize].trim_end_matches([' ', '\t']);
+        let Some(line_above) =
+            before.strip_suffix("\r\n").or_else(|| before.strip_suffix(is_line_terminator))
+        else {
+            return 0;
+        };
+        1 + usize::from(line_above.trim_end_matches([' ', '\t']).ends_with(is_line_terminator))
+    }
+
+    fn is_next_line_empty(&self, end: u32) -> bool {
+        let text: &str = self;
+        let bytes = text.as_bytes();
+        let mut position = end as usize;
+        loop {
+            while matches!(bytes.get(position), Some(b',' | b';' | b' ' | b'\t')) {
+                position += 1;
+            }
+            match block_comment_length(&bytes[position..]) {
+                0 => break,
+                length => position += length,
+            }
+        }
+        if bytes[position..].starts_with(b"//") {
+            position += line_length(&bytes[position..]);
+        }
+        position += line_terminator_length(&bytes[position..]);
+        while matches!(bytes.get(position), Some(b' ' | b'\t')) {
+            position += 1;
+        }
+        line_terminator_length(&bytes[position..]) > 0
+    }
+
+    fn next_comma(&self, end: u32) -> u32 {
+        let text: &str = self;
+        let bytes = text.as_bytes();
+        let mut position = end as usize;
+        while bytes.get(position).is_some_and(|byte| *byte != b',') {
+            position += 1;
+            if bytes[position..].starts_with(b"//") {
+                position += line_length(&bytes[position..]);
+            } else {
+                position += block_comment_length(&bytes[position..]);
+            }
+        }
+        #[expect(clippy::cast_possible_truncation)]
+        let position = position as u32;
+        position
     }
 
     fn has_line_terminator_before(&self, position: u32) -> bool {

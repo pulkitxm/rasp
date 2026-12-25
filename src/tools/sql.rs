@@ -542,6 +542,7 @@ fn lint_files(replies: Vec<(String, Reply)>) -> Linted {
             tool: SQRUFF,
             path,
             reason,
+            stopped: false,
         }));
     }
     linted

@@ -13,6 +13,7 @@ use crate::{
     utils::{
         expression::LeftSide,
         format_node_without_trailing_comments::format_content_without_comments_after,
+        typecast::is_cast_target,
     },
     write,
 };
@@ -147,7 +148,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
 
         if !argument.is_jsx() && has_argument_leading_comments(argument, f) {
             write!(f, [token("("), &block_indent(&argument), token(")")]);
-        } else if argument.is_binaryish() {
+        } else if argument.is_binaryish() && !is_cast_target(argument.span(), f) {
             write!(
                 f,
                 [group(&format_args!(
@@ -156,7 +157,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
                     if_group_breaks(&token(")"))
                 ))]
             );
-        } else if matches!(argument.as_ref(), Expression::SequenceExpression(_)) {
+        } else if matches!(argument.as_ref(), Expression::SequenceExpression(_))
+            && !is_cast_target(argument.span(), f)
+        {
             write!(f, [group(&format_args!(token("("), soft_block_indent(&argument), token(")")))]);
         } else {
             write!(f, argument);

@@ -54,6 +54,8 @@
             fileset = pkgs.lib.fileset.unions [
               ./Cargo.toml
               ./Cargo.lock
+              ./LICENSE
+              ./THIRD-PARTY-LICENSES.txt
               ./build.rs
               ./crates
               ./data
@@ -68,6 +70,9 @@
           };
           buildInputs = [ pkgs.rust-jemalloc-sys ];
           doCheck = false;
+          postInstall = ''
+            install -Dm644 -t $out/share/licenses/rasp LICENSE THIRD-PARTY-LICENSES.txt
+          '';
           meta = {
             description = manifest.description;
             homepage = "https://rasp.pulkit.page";
