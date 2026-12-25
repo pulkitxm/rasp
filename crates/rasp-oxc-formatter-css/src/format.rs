@@ -583,13 +583,10 @@ fn ends_with_nth_name(before: &[u8]) -> bool {
     const LONGEST_ESCAPED_NAME: usize = 16 * 8;
     let near = &before[before.len().saturating_sub(LONGEST_ESCAPED_NAME + 1)..];
     memchr3_iter(b'n', b'N', b'\\', near).any(|start| {
-        let is_whole_word = start.checked_sub(1).is_none_or(|before| {
-            let byte = near[before];
-            !(byte.is_ascii_alphanumeric()
-                || matches!(byte, b'-' | b'_' | b'\\')
-                || !byte.is_ascii())
-        });
-        is_whole_word && {
+        // Behind the `:` of a pseudo class, or a comment behind it
+        let is_pseudo_class =
+            start.checked_sub(1).is_some_and(|before| matches!(near[before], b':' | b'/'));
+        is_pseudo_class && {
             let name = unescaped(&near[start..]);
             NAMES.iter().any(|nth| name.eq_ignore_ascii_case(nth.as_bytes()))
         }

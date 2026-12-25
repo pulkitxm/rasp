@@ -64,6 +64,11 @@ const FORMATTED: &[(&str, &str, &str)] = &[
     ),
     (
         "a.css",
+        "a{@include nth-child(+-1)}",
+        "a {\n  @include nth-child(+-1);\n}\n",
+    ),
+    (
+        "a.css",
         "a:nth-child(+-1){b:c}",
         "a:nth-child(+-1) {\n  b: c;\n}\n",
     ),
