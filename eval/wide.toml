@@ -1186,3 +1186,23 @@ class = "tool failure"
 command = "lint"
 message = "clang-tidy crashes on it in bugprone-pointer-arithmetic-on-polymorphic-object"
 reason = "clang-tidy 23.1.7 crashes in this check on files whose headers it does not find; rasp runs every other check on them and names the one that did not run"
+
+[[known]]
+repos = ["233boy/v2ray", "acmesh-official/acme.sh", "nvm-sh/nvm"]
+class = "tool failure"
+command = "lint"
+message = "shellcheck used more than 4096 MiB of memory while it followed the data flow"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on one large script; the rules that work without it run, and rasp names the file and the rules that did not"
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "tool failure"
+command = "lint"
+message = "actionlint used more than 4096 MiB of memory, so the file was linted without ShellCheck"
+reason = "actionlint starts ShellCheck 0.12.0 on steps that read nvm.sh, whose data flow analysis needs more than 4096 MiB; the workflows are linted without it and named"
+
+[[known]]
+repos = ["233boy/v2ray", "acmesh-official/acme.sh", "nvm-sh/nvm"]
+class = "error exit"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on one large script, and a file that passes a limit makes the run exit with 2"
