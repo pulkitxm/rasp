@@ -1321,6 +1321,7 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
                 "cargo",
                 "case $1 in\n\
                  locate-project) echo \"$PWD/Cargo.toml\" ;;\n\
+                 metadata) exec cargo \"$@\" ;;\n\
                  clippy)\n\
                  if test -s \"$TOOL_LOG\"; then wait=0; else wait=8; fi\n\
                  echo $$ >> \"$TOOL_LOG\"; echo > Cargo.lock\n\
