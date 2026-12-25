@@ -96,6 +96,7 @@ pub(crate) fn add_noqa(
                 Ok(None) => return Ok(0),
                 Err(e) => {
                     error!("Failed to extract source from {}: {e}", path.display());
+                    crate::diagnostics::note_unread(path, &e);
                     return Ok(0);
                 }
             };
@@ -128,6 +129,7 @@ pub(crate) fn add_noqa(
                 Err(e) => {
                     error!("Failed to add suppression to {}: {e}", path.display());
                     failed.fetch_add(1, Ordering::Relaxed);
+                    crate::diagnostics::note_unread(path, &e);
                     Ok(0)
                 }
             }
@@ -181,6 +183,10 @@ fn add_suppressions_to_path(
         target_version,
         &suppressions,
     );
+    if parsed.has_invalid_syntax() {
+        error!("Failed to parse {}", path.display());
+        crate::diagnostics::note_unread(path, &"it does not parse");
+    }
     let edits = generate_suppression_edits(
         path,
         &diagnostics,
@@ -228,6 +234,17 @@ fn add_suppressions_to_path(
     }
     output.push_str(&contents[TextRange::new(last_append, TextSize::of(contents))]);
 
+    let attempt = rasp_write::Attempt {
+        path,
+        before: contents,
+        after: Some(&output),
+        change: rasp_write::Change::Content,
+        is_real: true,
+    };
+    if rasp_write::why_kept(&attempt).is_some() {
+        crate::diagnostics::mark_refused();
+        return Ok(0);
+    }
     rasp_write::update(path, contents, output)?;
     Ok(by_line.len())
 }

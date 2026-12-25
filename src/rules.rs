@@ -1,4 +1,4 @@
-use std::cell::LazyCell;
+use std::cell::{LazyCell, OnceCell};
 use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -7,6 +7,7 @@ use regex::Regex;
 use crate::comments;
 use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
+use crate::keep::{self, Literals};
 use crate::lang::Lang;
 
 #[derive(Debug)]
@@ -14,6 +15,37 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) path: &'a str,
     pub(crate) text: &'a str,
     pub(crate) lang: Lang,
+    lexed: OnceCell<comments::Lexed>,
+    literals: OnceCell<Literals>,
+}
+
+impl<'a> FileCtx<'a> {
+    pub(crate) const fn new(path: &'a str, text: &'a str, lang: Lang) -> Self {
+        Self {
+            path,
+            text,
+            lang,
+            lexed: OnceCell::new(),
+            literals: OnceCell::new(),
+        }
+    }
+
+    fn lexed(&self) -> &comments::Lexed {
+        self.lexed
+            .get_or_init(|| comments::lex(self.text, self.lang))
+    }
+
+    fn literals(&self) -> &Literals {
+        self.literals.get_or_init(|| {
+            Literals::with(self.path, self.text, |lang| {
+                if lang == self.lang {
+                    self.lexed().strings.clone()
+                } else {
+                    comments::lex(self.text, lang).strings
+                }
+            })
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -329,21 +361,22 @@ pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Fi
 const EM_DASH: &str = "\u{2014}";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
+pub(crate) enum Place {
     Comment,
     Prose,
     Code,
     Value,
 }
 
-struct Places {
-    lexed: comments::Lexed,
-    yaml_blocks: Vec<std::ops::Range<usize>>,
+pub(crate) struct Places<'a> {
+    lexed: &'a comments::Lexed,
+    literals: Option<&'a Literals>,
+    yaml_values: Vec<std::ops::Range<usize>>,
     outside: Place,
 }
 
-impl Places {
-    fn new(ctx: &FileCtx<'_>) -> Self {
+impl<'a> Places<'a> {
+    pub(crate) fn new(ctx: &'a FileCtx<'_>) -> Self {
         let extension = std::path::Path::new(ctx.path).extension();
         let outside = match ctx.lang {
             Lang::Markdown => Place::Prose,
@@ -359,10 +392,15 @@ impl Places {
             lang if lang.is_code() => Place::Code,
             _ => Place::Value,
         };
+        let is_lexed = matches!(
+            ctx.lang,
+            Lang::TypeScript | Lang::JavaScript | Lang::Rust | Lang::Go
+        );
         Self {
-            lexed: comments::lex(ctx.text, ctx.lang),
-            yaml_blocks: if ctx.lang == Lang::Yaml {
-                yaml_blocks(ctx.text)
+            lexed: ctx.lexed(),
+            literals: (!is_lexed).then(|| ctx.literals()),
+            yaml_values: if ctx.lang == Lang::Yaml {
+                yaml_values(ctx.text)
             } else {
                 Vec::new()
             },
@@ -370,14 +408,19 @@ impl Places {
         }
     }
 
-    fn at(&self, at: usize) -> Place {
-        let after = self.yaml_blocks.partition_point(|block| block.start <= at);
-        let in_block = self
-            .yaml_blocks
+    pub(crate) const fn lexed(&self) -> &comments::Lexed {
+        self.lexed
+    }
+
+    pub(crate) fn at(&self, at: usize) -> Place {
+        let after = self.yaml_values.partition_point(|block| block.start <= at);
+        let in_value = self
+            .yaml_values
             .get(..after)
             .and_then(<[_]>::last)
             .is_some_and(|block| block.contains(&at));
-        if in_block || self.lexed.in_string(at) {
+        let in_literal = || self.literals.is_some_and(|literals| literals.holds(at));
+        if in_value || self.lexed.in_string(at) || in_literal() {
             Place::Value
         } else if self.lexed.comment_at(at).is_some() {
             Place::Comment
@@ -387,33 +430,52 @@ impl Places {
     }
 }
 
-fn opens_yaml_block(line: &str) -> bool {
-    let code = line.split(" #").next().unwrap_or(line);
-    let last = code.split_whitespace().next_back().unwrap_or("");
-    !code.trim_start().starts_with('#')
+fn yaml_values(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut values = yaml_blocks(text);
+    values.extend(crate::yaml_quotes::over_several_lines(text, &values));
+    values.sort_unstable_by_key(|value| value.start);
+    values
+}
+
+fn block_header(line: &str) -> Option<&str> {
+    line.match_indices(" #")
+        .filter_map(|(at, _)| line.get(..at))
+        .find_map(header)
+        .or_else(|| header(line))
+}
+
+fn header(code: &str) -> Option<&str> {
+    let last = code.split_whitespace().next_back()?;
+    let is_header = !code.trim_start().starts_with('#')
         && last.starts_with(['|', '>'])
         && last
             .chars()
             .skip(1)
-            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-'))
+            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-'));
+    is_header.then_some(last)
 }
 
-fn yaml_blocks(text: &str) -> Vec<std::ops::Range<usize>> {
+pub(crate) fn yaml_blocks(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut blocks = Vec::new();
-    let mut open: Option<(usize, usize)> = None;
+    let mut open: Option<(usize, Option<usize>)> = None;
     let mut offset = 0;
+    let mut above = 0;
     for line in text.split_inclusive('\n') {
         let mut rest = line.trim_start_matches(' ');
         let indent = line.len() - rest.len();
+        let blank = line.trim().is_empty();
         if let Some((start, parent)) = open
-            && !line.trim().is_empty()
-            && indent <= parent
+            && !blank
+            && parent.map_or_else(
+                || line.starts_with("---") || line.starts_with("..."),
+                |parent| indent <= parent,
+            )
         {
             blocks.push(start..offset);
             open = None;
         }
         offset += line.len();
-        if open.is_none() && opens_yaml_block(line) {
+        if open.is_none() && block_header(line).is_some() {
             let mut parent = indent;
             while let Some(item) = rest.strip_prefix("- ").map(str::trim_start)
                 && !item.starts_with(['|', '>'])
@@ -421,7 +483,18 @@ fn yaml_blocks(text: &str) -> Vec<std::ops::Range<usize>> {
                 parent += rest.len() - item.len();
                 rest = item;
             }
+            let keyless = rest.starts_with(['!', '&', '|', '>']);
+            let parent = if line.starts_with("--- ") || keyless && indent == 0 {
+                None
+            } else if keyless && above < indent {
+                Some(above)
+            } else {
+                Some(parent)
+            };
             open = Some((offset, parent));
+        }
+        if !blank && open.is_none() {
+            above = indent;
         }
     }
     blocks.extend(open.map(|(start, _)| start..text.len()));
@@ -740,15 +813,23 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if ctx.text.is_ascii() {
         return;
     }
+    let is_page = ctx.lang == Lang::Html || has_extension(ctx, &["xml", "svg", "xhtml"]);
     let places = LazyCell::new(|| Places::new(ctx));
-    let mut chars = ctx.text.char_indices().peekable();
-    let mut last = None;
-    while let Some((at, c)) = chars.next() {
-        let before = last.replace(c);
-        if !is_invisible(c) || (at == 0 && c == '\u{FEFF}') {
+    let mut run: (usize, Option<char>) = (0, None);
+    let mut next = (0, None);
+    for at in memchr::memchr3_iter(0xC2, 0xE2, 0xEF, ctx.text.as_bytes()) {
+        let (head, tail) = ctx.text.split_at(at);
+        let mut following = tail.chars();
+        let Some(c) = following.next().filter(|c| is_invisible(*c)) else {
+            continue;
+        };
+        let before = head.chars().next_back();
+        let visible = if run.0 == at { run.1 } else { before };
+        run = (at + c.len_utf8(), visible);
+        if at == 0 && c == '\u{FEFF}' {
             continue;
         }
-        if shapes_text(c, before, chars.peek().map(|&(_, after)| after)) {
+        if shapes_text(c, before, following.next()) {
             continue;
         }
         let finding = Finding::new(
@@ -756,11 +837,34 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             at + c.len_utf8(),
             format!("invisible character U+{:04X}", u32::from(c)),
         );
-        out.push(if places.at(at) == Place::Value {
-            finding
+        if at >= next.0 {
+            let rest = ctx.text.get(at..).unwrap_or("");
+            let visible = rest.char_indices().find(|(_, c)| !is_invisible(*c));
+            next = visible.map_or((usize::MAX, None), |(after, c)| (at + after, Some(c)));
+        }
+        let place = places.at(at);
+        out.push(if is_page || place == Place::Value {
+            finding.without_fix(keep::VALUE)
+        } else if holds_apart(c, place, visible, next.1) {
+            finding.without_fix("not fixed: it keeps two characters apart")
         } else {
             finding.with_fix("")
         });
+    }
+}
+
+fn holds_apart(c: char, place: Place, before: Option<char>, after: Option<char>) -> bool {
+    let is_mark = |c: char| c.is_ascii_punctuation();
+    let is_operator = |c: char| is_mark(c) && !"()[]{},;".contains(c);
+    let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let both = |is: &dyn Fn(char) -> bool| before.is_some_and(is) && after.is_some_and(is);
+    if place == Place::Code {
+        matches!(c, '\u{FEFF}' | '\u{200C}' | '\u{200D}') && (both(&is_word) || both(&is_operator))
+    } else {
+        let is_space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+        !is_space(before)
+            && !is_space(after)
+            && (before.is_some_and(is_mark) || after.is_some_and(is_mark))
     }
 }
 
@@ -812,13 +916,12 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
         return;
     }
     let Some(re) = re.as_ref() else { return };
-    let lexed = LazyCell::new(|| comments::lex(ctx.text, ctx.lang));
     let mut offset = 0;
     for line in ctx.text.split_inclusive('\n') {
         for found in re.find_iter(line) {
             let start = offset + found.start();
             let at = start + found.as_str().len() - found.as_str().trim_start().len();
-            if lexed.in_string(at) {
+            if ctx.lexed().in_string(at) {
                 continue;
             }
             out.push(Finding::new(
@@ -842,10 +945,11 @@ fn has_extension(ctx: &FileCtx<'_>, extensions: &[&str]) -> bool {
 }
 
 const PATCHES: &[&str] = &["patch", "diff"];
-const TABLES: &[&str] = &["csv", "tsv", "tab"];
+const ESCAPED_BLANK: &str = "not fixed: the next line would join this one";
+const TABLES: &[&str] = &["csv", "tsv", "tab", "psv"];
 
 pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if ctx.lang == Lang::Markdown || has_extension(ctx, PATCHES) || has_extension(ctx, TABLES) {
+    if ctx.lang == Lang::Markdown {
         return;
     }
     let bytes = ctx.text.as_bytes();
@@ -856,14 +960,22 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             let content = line.trim_end_matches('\r');
             let kept = content.trim_end_matches([' ', '\t']);
             if kept.len() < content.len() {
-                out.push(
-                    Finding::new(
-                        start + kept.len(),
-                        start + content.len(),
-                        "trailing whitespace",
-                    )
-                    .with_fix(""),
+                if out.is_empty() && (has_extension(ctx, PATCHES) || has_extension(ctx, TABLES)) {
+                    return;
+                }
+                let finding = Finding::new(
+                    start + kept.len(),
+                    start + content.len(),
+                    "trailing whitespace",
                 );
+                let is_escape = ctx.lang == Lang::PowerShell && kept.ends_with('`');
+                out.push(if is_escape {
+                    finding.without_fix(ESCAPED_BLANK)
+                } else if ctx.literals().keeps_blank(ctx.text, start + kept.len()) {
+                    finding.without_fix(ctx.literals().reason())
+                } else {
+                    finding.with_fix("")
+                });
             }
         }
         start = end + 1;
@@ -903,41 +1015,67 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if text.is_empty() {
         return;
     }
-    if !text.ends_with('\n') {
+    let chomping = || chomping_of_last_yaml_block(ctx);
+    let blank = |c: char| matches!(c, '\n' | '\r' | ' ' | '\t');
+    let last_line = text.rfind('\n').map_or(0, |at| at + 1);
+    let ends_blank = last_line > 0 && text.get(last_line..).unwrap_or("").trim().is_empty();
+    let (finding, replacement, is_value) = if ends_blank {
+        let trimmed = text.trim_end_matches(blank);
+        let tail = text.get(trimmed.len()..).unwrap_or("");
+        let newline = if tail.contains("\r\n") { "\r\n" } else { "\n" };
+        let lines = memchr::memchr_iter(b'\n', tail.as_bytes()).count();
+        let ends = text.ends_with('\n');
+        if has_extension(ctx, PATCHES) || trimmed.is_empty() || ends && lines <= 1 {
+            return;
+        }
+        let start = trimmed.len() + tail.find(['\r', '\n']).unwrap_or(0);
+        let message = if ends {
+            "extra blank lines at end of file"
+        } else {
+            "missing final newline"
+        };
+        let finding = Finding::new(start, text.len(), message);
+        let is_value = has_extension(ctx, TABLES) || chomping() == Some("+");
+        (finding, newline, is_value)
+    } else {
+        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let finding = Finding::new(text.len(), text.len(), "missing final newline");
-        let is_value = chomping_of_last_yaml_block(ctx).is_some_and(|chomping| chomping != "-");
-        out.push(if is_value {
-            finding
-        } else {
-            finding.with_fix("\n")
-        });
-        return;
-    }
-    if has_extension(ctx, PATCHES) {
-        return;
-    }
-    let trimmed = text.trim_end_matches(['\n', '\r']);
-    let newline = if text.ends_with("\r\n") { "\r\n" } else { "\n" };
-    if text.len() - trimmed.len() > newline.len() && !trimmed.is_empty() {
-        let finding = Finding::new(
-            trimmed.len(),
-            text.len(),
-            "extra blank lines at end of file",
-        );
-        out.push(if chomping_of_last_yaml_block(ctx) == Some("+") {
-            finding
-        } else {
-            finding.with_fix(newline)
-        });
-    }
+        let is_value = chomping().is_some_and(|chomping| chomping != "-");
+        (finding, newline, is_value)
+    };
+    let kept = || {
+        let literals = ctx.literals();
+        literals.keeps_end(text).then(|| literals.reason())
+    };
+    let reason = if is_value {
+        Some(keep::VALUE)
+    } else if ctx.lang == Lang::Yaml {
+        None
+    } else {
+        kept()
+    };
+    out.push(match reason {
+        Some(reason) => finding.without_fix(reason),
+        None => finding.with_fix(replacement),
+    });
 }
 
 pub(crate) fn no_crlf(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if has_extension(ctx, PATCHES) {
         return;
     }
+    let kept = LazyCell::new(|| {
+        let literals = ctx.literals();
+        literals
+            .keeps_carriage_returns(ctx.path, ctx.text)
+            .then(|| literals.reason())
+    });
     for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\r\n") {
-        out.push(Finding::new(at, at + 2, "CRLF line ending").with_fix("\n"));
+        let finding = Finding::new(at, at + 2, "CRLF line ending");
+        out.push(match *kept {
+            Some(reason) => finding.without_fix(reason),
+            None => finding.with_fix("\n"),
+        });
     }
 }
 
@@ -984,8 +1122,10 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     {
         return;
     }
-    if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(ctx.text) {
-        let offset = offset_of(ctx.text, error.line(), error.column());
+    let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
+    if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(text) {
+        let mark = ctx.text.len() - text.len();
+        let offset = mark + offset_of(text, error.line(), error.column());
         out.push(Finding::new(
             offset,
             offset,
@@ -1032,14 +1172,24 @@ mod tests {
         text: &str,
         check: impl Fn(&FileCtx<'_>, &mut Vec<Finding>),
     ) -> Vec<Finding> {
-        let ctx = FileCtx {
-            path,
-            text,
-            lang: Lang::detect(path),
-        };
+        let ctx = FileCtx::new(path, text, Lang::detect(path));
         let mut out = Vec::new();
         check(&ctx, &mut out);
         out
+    }
+
+    #[test]
+    fn every_invisible_character_is_found_among_others() {
+        let all: Vec<char> = ('\0'..=char::MAX)
+            .filter(|c| super::is_invisible(*c))
+            .collect();
+        assert_eq!(all.len(), 15, "{all:?}");
+        for c in all {
+            for text in [format!("a{c}b\n"), format!("\u{a9}\u{2028}{c}\u{ff01}\n")] {
+                let found = run("a.txt", &text, invisible_unicode);
+                assert_eq!(found.len(), 1, "{text:?}");
+            }
+        }
     }
 
     #[test]

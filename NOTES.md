@@ -1,0 +1,52 @@
+# Notes on the fix safety work
+
+Choices made where the task left room.
+
+- A file that `buf`, `dart analyze`, clang-tidy, a Java linter, ShellCheck,
+  actionlint or sqruff cannot check ends `rasp lint` with `1`, as it does on
+  main. Any other file that cannot be read or is in the wrong encoding, and a
+  fixer that fails, end it with `2`, also with `--exit-zero`.
+- `--exit-zero` is the only way to forgive a refused file. The run still names
+  it.
+- `rasp fmt` formats generated files, licence texts and test data, because it
+  only changes the layout. Every other refused kind stays as it is.
+- `[fix] include` follows each file: the nearest `rasp.toml` wins, and `--config`
+  wins over all of them.
+- A hash inside source code, such as a test that holds the hash of another
+  source file, does not protect that file. Reading every hash in code as a list
+  would refuse files that nothing checks.
+- `rasp i18n` does not write a refused catalog. `extract --write` skips a refused
+  component, names it and goes on with the others.
+- `rasp i18n extract` skips a text whose key would sit below an existing message.
+  It ran forever before.
+- Only a finding that had a fix names the kind of file. A finding without a fix in
+  a generated file reads as before and does not fail the run. RuboCop, Mago and
+  ktlint say which findings they can fix, clippy sends the suggestion, and rasp
+  knows the rules of SwiftLint. Every finding of `dart analyze` counts as
+  one with a fix.
+- `// Do not edit by hand.` counts as a header only at the start of a line, and
+  `Never change it manually` does not count, because people write both.
+- A minified script has a line of 500 bytes or more, or more than two statements
+  on each long line. A minified style sheet has more than one rule on each long
+  line.
+- A correction that RuboCop calls unsafe is not one that rasp would make, so it
+  does not name the kind of file. The list of those cops is in
+  `src/tools/ruby.rs` and follows the pinned RuboCop.
+- A script over 1 MB, one with a statement over 128 KB, one with a syntax error,
+  and every script in a build without the `js` feature are not parsed. Everything
+  between the first and the last back quote then counts as a value.
+- `rasp lint --fix` puts a Swift file back and exits `2` when `swiftlint --fix`
+  changed the text of a string.
+
+Not done, and the same on main:
+
+- `swiftlint --fix` can drop the last line break of a file with CRLF line endings
+  and can leave `.dat.nosync` files behind when several files have the same name.
+- `ktlint` can need a second `rasp lint --fix` for a last line without a line
+  break that ends in blanks.
+- `rasp lint --fix` rewrites PHP in Latin-1 with Mago, byte for byte outside the
+  fix. `rasp check --fix` leaves such a file alone.
+- `hostile_trees` has one test that fails when it runs as root, because root can
+  read every file.
+
+- The commits keep the author that the environment has set.

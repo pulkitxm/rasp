@@ -185,6 +185,7 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
             end_line: finding.line,
             end_column: finding.end_column,
             message: finding.message,
+            has_fix: false,
             fixes: Vec::new(),
         })
         .collect())

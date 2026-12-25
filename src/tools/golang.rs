@@ -48,16 +48,14 @@ fn go_binary() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+fn module_of(file: &Path) -> Option<&Path> {
+    let mut folders = file.ancestors().skip(1);
+    folders.find(|dir| dir.join("go.mod").is_file())
+}
+
 fn module_roots(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| {
-            file.ancestors()
-                .skip(1)
-                .find(|dir| dir.join("go.mod").is_file())
-                .map(Path::to_path_buf)
-        })
-        .collect()
+    let modules = files.iter().filter_map(|file| module_of(file));
+    modules.map(Path::to_path_buf).collect()
 }
 
 fn position(root: &Path, module: &Path, posn: &str) -> Option<(String, usize, usize)> {
@@ -151,6 +149,7 @@ fn compile_error(root: &Path, module: &Path, line: &str) -> Option<Found> {
         end_line: line,
         end_column: column,
         message: message.to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     })
 }
@@ -267,6 +266,7 @@ fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vetted> {
                         end_line: line,
                         end_column: column,
                         message: item["message"].as_str().unwrap_or_default().to_owned(),
+                        has_fix: false,
                         fixes: Vec::new(),
                     });
                 }
@@ -301,6 +301,7 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
         end_line: 1,
         end_column: 1,
         message: "go.mod or go.sum is not tidy; run `go mod tidy`".to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     }))
 }
@@ -366,6 +367,7 @@ fn vet_package(root: &Path, dir: &Path) -> Vec<Found> {
             end_line: finding.line,
             end_column: finding.column,
             message: finding.message,
+            has_fix: false,
             fixes: Vec::new(),
         })
         .collect()
@@ -378,9 +380,19 @@ fn vet_without_go(root: &Path, files: &[PathBuf]) -> Vec<Found> {
         .collect()
 }
 
+fn go_files(files: &[PathBuf]) -> Vec<PathBuf> {
+    let is_source = |file: &&PathBuf| {
+        file.file_name()
+            .is_some_and(|name| is_go(&name.to_string_lossy()))
+    };
+    files.iter().filter(is_source).cloned().collect()
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
     let Some(go) = go_binary() else {
-        return Ok(vet_without_go(root, files).into());
+        let mut linted = Linted::from(vet_without_go(root, files));
+        linted.failed = super::unread_files(Linter::Govet.tool(), root, &go_files(files));
+        return Ok(linted);
     };
     let mut found = Vec::new();
     let mut failures = Vec::new();
@@ -397,7 +409,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             Err(error) => failures.push((module, error)),
         }
     }
-    if !vetted && !failures.is_empty() {
+    let mut unseen = go_files(files);
+    if failures.is_empty() {
+        unseen.retain(|file| module_of(file).is_none());
+    }
+    let unread = super::unread_files(Linter::Govet.tool(), root, &unseen);
+    if !vetted && unread.is_empty() && !failures.is_empty() {
         return Err(failures.swap_remove(0).1);
     }
     let mut seen = HashSet::new();
@@ -419,6 +436,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             stopped: false,
             reason: format!("{error:#}"),
         })
+        .chain(unread)
         .collect();
     Ok(linted)
 }

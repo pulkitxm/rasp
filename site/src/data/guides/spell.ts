@@ -14,9 +14,10 @@ const guide: CommandGuide = {
         "rasp starts from the same walk as [rasp check](/docs/commands/check/): everything git would track, minus `.gitignore`, `.raspignore` and `files.exclude` in `rasp.toml`, minus binary and encrypted files. It then applies typos' file policy, so hidden files such as `.github/` are skipped unless a `!` pattern in `.gitignore` brings them back, and the `ignore-*` keys in the `files` table of the typos config decide which ignore files count. Each file is split into words, and identifiers are split too, so `" +
           verb +
           "Order` is read as two words. Every word is looked up in typos' list of known misspellings for English.",
-        "A word in that list is reported with its correction. When there is exactly one correction, the finding is fixable and `--fix` rewrites it in place. When there are several, rasp lists them and leaves the choice to you.",
+        "A word in that list is reported with its correction. When there are several, rasp lists them and leaves the choice to you. When there is exactly one, `--fix` can write it, but only where a wrong guess cannot break anything: a plain word in a paragraph of Markdown, or in a comment that has its line for itself, in a language whose comments rasp reads.",
+        "`--fix` never renames anything. A misspelling in a name, string, key, heading, table, link, code block or commented-out code is still reported, with the reason in brackets, such as `(not fixed: part of code)`. The same goes for a word that the file also uses in its code, and for the text of a Markdown file with template tags or formulas outside its code blocks. Plain text files, reStructuredText, AsciiDoc and MDX are only reported. A name is used in other places too, so rename it with your editor. A line that does not read as an English sentence stays as it is, because many correct words of other languages look like English mistakes. So does a word that the file spells the same way three times or more and never in the right way, and a correction that changes more than a few letters.",
         "Because typos only knows common misspellings, it does not flag names, jargon or words in other languages. You do not need to maintain an allow list of project words.",
-        "It checks every file typos would, whatever its size, up to 64 MiB. A larger file is skipped with one warning that names its size and the limit. The [max-file-size](/docs/rules/max-file-size/) budget of `rasp check` does not apply.",
+        "It checks every file typos would, whatever its size, up to 64 MiB. A larger file, or a source file with a NUL byte that you did not name, is skipped with a warning that names it, and rasp exits `2`. The [max-file-size](/docs/rules/max-file-size/) budget of `rasp check` does not apply.",
       ],
     },
     {
@@ -25,7 +26,7 @@ const guide: CommandGuide = {
         {
           list: [
             "In CI or a pre-commit hook, to stop typos in identifiers, user-facing strings and docs before they spread.",
-            "Once over an old codebase with `--fix`, to clean up the unambiguous ones in one pass.",
+            "Once over an old codebase with `--fix`, to clean up its comments and docs in one pass.",
           ],
         },
         "It is not a grammar or prose checker, and it does not learn your vocabulary. For words typos does not know, it says nothing.",
@@ -68,7 +69,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Replace every misspelling that has exactly one correction.",
+              text: "Replace the misspellings in comments and prose that have exactly one correction. Names, strings and code are reported only. It does not touch [the files a fix leaves alone](/docs/commands/check/#what-a-fix-leaves-alone).",
             },
             {
               flag: "--format <FORMAT>",
@@ -115,7 +116,7 @@ const guide: CommandGuide = {
           ],
         },
         "To keep one line as it is, add a `rasp-ignore typos` comment on it, or `rasp-ignore-next-line typos` on the line above.",
-        "rasp also honors the project's typos config: `_typos.toml`, `typos.toml`, `.typos.toml` or `[tool.typos]` in `pyproject.toml`, with `extend-exclude`, `extend-words` and `extend-ignore-re`. It follows typos' file policy too, so hidden files and lock or certificate files are skipped and misspelled file names are reported, and an existing typos setup gives the same results under `rasp spell`.",
+        "rasp also honors the project's typos config: `_typos.toml`, `typos.toml`, `.typos.toml` or `[tool.typos]` in `pyproject.toml`, with `extend-exclude`, `extend-words` and `extend-ignore-re`. It follows typos' file policy too, so hidden files and lock or certificate files are skipped and misspelled file names are reported, and an existing typos setup gives the same findings under `rasp spell`.",
       ],
     },
     {
@@ -140,11 +141,68 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one error, or a warning with `--deny-warnings`.",
+                "At least one error, or a warning with `--deny-warnings`. With `--fix`, also a misspelling in a file that a fix [must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
               ],
               [
                 "`2`",
-                "rasp could not run, for example because `rasp.toml` is invalid.",
+                "A file could not be read, or rasp could not run, for example because `rasp.toml` is invalid.",
+              ],
+            ],
+          },
+        },
+      ],
+    },
+    {
+      title: "Changelog",
+      blocks: [
+        "`rasp spell` finds the same words as before. What changed after 0.1.6 is which of them `--fix` corrects. The others are reported with the reason.",
+        {
+          table: {
+            head: ["Text", "Before", "Now"],
+            rows: [
+              [
+                "`They " + verb + " the text here.` in a paragraph of Markdown",
+                "Corrected.",
+                "Corrected.",
+              ],
+              [
+                "`let " + verb + " = 1;` in TypeScript",
+                "The variable was renamed in this file only.",
+                "Reported with `(not fixed: part of code)`.",
+              ],
+              [
+                "`// they " + verb + " the text here` in the same file",
+                "Corrected.",
+                "Reported with `(not fixed: it may be a name)`, because the code uses the word. Corrected in a file whose code does not.",
+              ],
+              [
+                '`print("' +
+                  verb +
+                  '")` in Python, `key: ' +
+                  verb +
+                  "` in YAML",
+                "The string was changed.",
+                "Reported with `(not fixed: part of a value)`.",
+              ],
+              [
+                "`# " + verb + "` as a Markdown heading",
+                "Corrected, which broke links to the heading.",
+                "Reported with `(not fixed: not in a plain paragraph)`.",
+              ],
+              [
+                "`They " + verb + " the text here.` in a `.txt` file",
+                "Corrected.",
+                "Reported with `(not fixed: rasp does not know this format)`.",
+              ],
+              [
+                "`mmaped`",
+                "Corrected to `mapped`, though `mmapped` was meant.",
+                "Reported with `(not fixed: it may be a name)`.",
+              ],
+              [
+                "A source file with a NUL byte, or a file over 64 MiB",
+                "Skipped, exit code `0`.",
+                "Named in a warning, exit code `2`.",
               ],
             ],
           },
@@ -170,7 +228,7 @@ const guide: CommandGuide = {
             { command: "rasp spell", text: "Check the whole project." },
             {
               command: "rasp spell --fix",
-              text: "Fix every misspelling that has a single correction.",
+              text: "Fix the misspellings in comments and prose that have a single correction.",
             },
             {
               command: "rasp spell docs README.md",

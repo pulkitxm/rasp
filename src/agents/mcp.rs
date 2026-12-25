@@ -118,9 +118,10 @@ fn tools() -> Value {
                     "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; pass fewer paths to see them" },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
-                    "files_checked": { "type": "integer" }
+                    "files_checked": { "type": "integer" },
+                    "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" }
                 },
-                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed"]
             },
             "annotations": read_only()
         },
@@ -148,9 +149,19 @@ fn tools() -> Value {
                             "required": ["path", "diff"]
                         }
                     },
-                    "omitted": { "type": "integer", "description": "Files left out of `files`" }
+                    "omitted": { "type": "integer", "description": "Files left out of `files`" },
+                    "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files a fix may not touch, such as signed or generated files, with the reason" },
+                    "failed": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": { "path": { "type": "string" }, "message": { "type": "string" } },
+                            "required": ["path", "message"]
+                        },
+                        "description": "Files that could not be read or written"
+                    }
                 },
-                "required": ["dry_run", "files", "omitted"]
+                "required": ["dry_run", "files", "omitted", "left_alone", "failed"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -408,7 +419,9 @@ pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolE
 }
 
 fn tool_check(args: &Value) -> ToolResult {
-    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
+    let _alone = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
+    crate::skipped::forget();
     let (root, _) = project()?;
     let paths = path_args(args, &root)?;
     let only = if bool_arg(args, "changed")? {
@@ -428,16 +441,21 @@ fn tool_check(args: &Value) -> ToolResult {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| fail(&anyhow!(e)))?;
     let (diagnostics, omitted) = limited(found);
+    let failed = [outcome.failed.clone(), crate::skipped::failures()].concat();
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
         "errors": outcome.count(Severity::Error),
         "warnings": outcome.count(Severity::Warn),
-        "files_checked": outcome.files_checked
+        "files_checked": outcome.files_checked,
+        "failed": failed
     }))
 }
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
+    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
+    crate::skipped::forget();
     let (root, _) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
@@ -451,8 +469,8 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         rule_filter: Vec::new(),
     };
     let files = engine::select_planned(&request).map_err(|e| fail(&e))?;
-    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let mut changed = Vec::new();
+    let mut failed = Vec::new();
     let mut left = FIX_DIFF_BUDGET;
     for (home, plan, path) in files {
         if cancelled.load(Ordering::Acquire) {
@@ -462,9 +480,12 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         let Some((before, after)) = engine::preview_fix(&path, &home.rel(&path), &plan) else {
             continue;
         };
-        if !dry_run {
-            crate::write::update(&path, &before, &after)
-                .map_err(|e| ToolError(format!("cannot write {rel}: {e}")))?;
+        if !dry_run
+            && let Err(error) =
+                engine::overwrite(&path, &before, &after, crate::keep::Change::Content)
+        {
+            failed.push(json!({ "path": rel, "message": format!("cannot write it: {error}") }));
+            continue;
         }
         let diff = similar::TextDiff::from_lines(&before, &after)
             .unified_diff()
@@ -475,7 +496,16 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         changed.push(json!({ "path": rel, "diff": diff }));
     }
     let (changed, omitted) = limited(changed);
-    Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted }))
+    for (path, message) in crate::skipped::unread() {
+        failed.push(json!({ "path": engine::relative(&root, &path), "message": message }));
+    }
+    Ok(json!({
+        "dry_run": dry_run,
+        "files": changed,
+        "omitted": omitted,
+        "left_alone": crate::keep::take_notes(),
+        "failed": failed
+    }))
 }
 
 fn tool_explain(args: &Value) -> ToolResult {
@@ -579,6 +609,8 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     })?;
     let dry_run = bool_arg(args, "dry_run")?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
+    crate::skipped::forget();
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
         untranslated: true,

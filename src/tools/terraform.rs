@@ -329,6 +329,7 @@ impl Project<'_> {
             end_line: finding.end_line,
             end_column: finding.end_column,
             message: finding.message,
+            has_fix: false,
             fixes: Vec::new(),
         }
     }
@@ -478,6 +479,7 @@ impl Issue {
             end_line: self.range.end.line.max(1),
             end_column: self.range.end.column.max(1),
             message: self.message,
+            has_fix: false,
             fixes: Vec::new(),
         }
     }

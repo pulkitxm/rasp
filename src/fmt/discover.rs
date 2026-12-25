@@ -376,7 +376,6 @@ pub(crate) struct Resolver {
     astro_projects: Mutex<HashMap<PathBuf, Option<AstroCompressHtml>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
-    left: Mutex<Option<String>>,
 }
 
 impl Resolver {
@@ -422,7 +421,6 @@ impl Resolver {
             astro_projects: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(BTreeSet::new()),
-            left: Mutex::new(None),
         })
     }
 
@@ -453,19 +451,6 @@ impl Resolver {
                 more.into_iter()
                     .map(|note| format!("{}: {note}", origin.display())),
             );
-    }
-
-    pub(crate) fn leave(&self, rel: &str, reason: &str) {
-        *self.left.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(super::stable::unchecked(reason));
-        self.warn(super::stable::left(rel, reason));
-    }
-
-    pub(crate) fn unchecked(&self) -> Option<String> {
-        self.left
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
     }
 
     pub(crate) fn warn(&self, note: String) {
@@ -581,6 +566,10 @@ impl Resolver {
             return Ok(Arc::clone(home));
         }
         self.tree.home(path.parent().unwrap_or(path))
+    }
+
+    pub(crate) fn included(&self, path: &Path) -> Result<crate::keep::Included> {
+        Ok((&self.home(path)?.config.fix).into())
     }
 
     fn rasp_for(&self, path: &Path) -> Result<Option<Arc<RaspLayers>>> {

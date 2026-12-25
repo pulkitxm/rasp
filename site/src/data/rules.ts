@@ -235,7 +235,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "max-file-size": {
     flags: [
-      "Text files larger than a byte budget. Large files slow every tool down and are often generated output that should not be committed. A file over the budget is reported once and no other rule reads it.",
+      "Text files larger than a byte budget. Large files slow every tool down and are often generated output that should not be committed. The other rules still read a file over the budget, up to 10 MiB. A larger text file is named in a warning and `rasp check` exits `2`, unless its budget allows its size.",
     ],
     example: {
       path: "data/dump.json",

@@ -2018,11 +2018,23 @@ into this, where the first comment has swallowed `#ifndef OP`:
 
 rasp formats none of these files.
 
+## Spelling: `--fix` changes prose, not code
+
+typos 1.53.0 writes every correction that has one choice, wherever the word stands: with `--write-changes` it renames a variable in the one file it reads, changes a key that a program looks up, breaks a link to a heading, and turns correct German, French or Spanish words into English ones.
+
+`rasp spell` reports the same words, but `--fix` only corrects plain words in paragraphs of Markdown and in comments that have their line for themselves, where the line reads as English. Every other finding stays and says why it was not fixed.
+
 ## Spelling: encrypted files are left alone
 
 typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rails app. The encrypted text can hold letters that look like a typo, and a corrected letter makes the file unreadable for good. For example, `typos --write-changes` puts an `a` in front of the letters `n` and `d` when they stand alone between two signs, because it reads them as the word `and`.
 
 `rasp spell` and `rasp check` do not read files that end in `.enc`, `.encrypted`, `.gpg`, `.pgp` or `.age`.
+
+## Fixes leave files alone that a program compares byte by byte
+
+Prettier 3.10.3, ruff 0.17.7, oxlint and typos 1.53.0 change every file they are given. When the file is listed in a `SHA256SUMS` file, has a signature beside it, holds SOPS or Ansible Vault values, or is a golden file of a test, one changed blank makes `sha256sum -c`, `gpg --verify`, the decryption or the test fail.
+
+No fixing command of rasp changes such a file. `rasp check` and `rasp spell` still report the problem and say why it was not fixed. `rasp fmt`, `rasp lint --fix` and `rasp deadcode --fix` name the files they left alone.
 
 ## GCC machine descriptions named `.md` are left alone
 

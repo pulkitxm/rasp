@@ -1461,26 +1461,30 @@ fn forget(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Resu
         return Ok(());
     }
     let path = top.join("package.json");
-    let Some(read) = read(&path)? else {
-        return Ok(());
+    let bytes = match std::fs::read(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        read => read.context("cannot read package.json")?,
     };
-    let mut package: Json = serde_json::from_str(&read).context("invalid package.json")?;
+    let text = crate::engine::text_of(&bytes)?;
+    if crate::keep::leaves_alone(&path, text, crate::keep::Change::Content) {
+        return Ok(());
+    }
+    let mut package: Json = serde_json::from_str(text).context("invalid package.json")?;
     if let Some(map) = package.as_object_mut() {
         for key in package_keys {
-            if map.remove(key).is_some() {
+            if map.shift_remove(key).is_some() {
                 writeln!(out, "removed `{key}` from package.json")?;
             }
         }
         if prepare
             && let Some(scripts) = map.get_mut("scripts").and_then(Json::as_object_mut)
-            && scripts.remove("prepare").is_some()
+            && scripts.shift_remove("prepare").is_some()
         {
             writeln!(out, "removed the husky `prepare` script from package.json")?;
         }
     }
-    let mut text = serde_json::to_string_pretty(&package)?;
-    text.push('\n');
-    crate::write::amend(&path, Some(&read), &text).context("cannot write package.json")
+    crate::engine::rewrite(&path, &bytes, &serde_json::to_string_pretty(&package)?)
+        .context("cannot write package.json")
 }
 
 fn shown(top: &Path, path: &Path) -> String {

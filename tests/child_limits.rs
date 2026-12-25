@@ -83,7 +83,7 @@ fn a_formatter_past_the_time_limit_fails_the_run_after_the_other_files() {
     let output = output_before_the_tool_ends(&mut rasp(dir.path(), &slow));
     let text = text(&output);
     assert!(
-        text.contains("deploy.sh  slow timed out after 1s"),
+        text.contains("failed deploy.sh  slow timed out after 1s, so it was left unformatted"),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(2), "{text}");
@@ -107,7 +107,9 @@ fn a_batched_java_format_past_the_time_limit_fails_the_run() {
     let text = text(&output);
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!("{name}.java  slowjava timed out after 1s")),
+            text.contains(&format!(
+                "failed {name}.java  slowjava timed out after 1s, so it was left unformatted"
+            )),
             "{text}"
         );
     }
@@ -130,7 +132,9 @@ fn a_formatter_past_the_memory_limit_fails_the_run() {
     let output = output_before_the_tool_ends(&mut rasp(dir.path(), &hungry));
     let text = text(&output);
     assert!(
-        text.contains("deploy.sh  hungry used more than 100 MiB of memory"),
+        text.contains(
+            "failed deploy.sh  hungry used more than 100 MiB of memory, so it was left unformatted"
+        ),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(2), "{text}");

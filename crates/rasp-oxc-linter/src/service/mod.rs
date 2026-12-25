@@ -11,6 +11,7 @@ use crate::{DirectivesStore, Linter, RuleTimingStore, suppression::DiffManager};
 mod runtime;
 use runtime::Runtime;
 pub use runtime::{OsFileSystem, RuntimeFileSystem};
+pub use runtime::{may_fix, on_unread_file};
 #[derive(Clone)]
 pub struct LintServiceOptions {
     /// Current working directory
