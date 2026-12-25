@@ -8,6 +8,7 @@ use crate::style::plural;
 
 pub(crate) const VARIABLE: &str = "RASP_STRICT";
 pub(crate) const SKIPPED_FILE: &str = "RASP_SKIPPED_FILE";
+pub(crate) const REFUSED: &str = "strict mode: ";
 const NAMED: usize = 20;
 
 pub(crate) fn requested(flag: bool, configured: bool) -> bool {
@@ -57,7 +58,7 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
             err,
             "rasp: {}{} not checked: {}",
             if gate == Gate::Strict {
-                "strict mode: "
+                REFUSED
             } else {
                 ""
             },

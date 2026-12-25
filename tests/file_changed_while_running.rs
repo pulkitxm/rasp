@@ -124,7 +124,7 @@ fn clippy_fixes_leave_a_file_saved_while_cargo_was_running() {
             tools.path(),
             "cargo",
             &format!(
-                "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\n{save}\ncat <<'REPORT'\n{report}\nREPORT\nfi;;\nesac",
+                "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\n{save}\ncat <<'REPORT'\n{report}\nREPORT\nfi\necho '{{\"reason\":\"build-finished\",\"success\":true}}';;\nesac",
                 root.join("Cargo.toml").display()
             ),
         );
@@ -177,7 +177,7 @@ fn a_clippy_fix_is_taken_back_when_rasp_ends_before_it_is_verified() {
         tools.path(),
         "cargo",
         &format!(
-            "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\ncat <<'REPORT'\n{report}\nREPORT\nelse\n: > \"$0.verifies\"\nsleep 60\nfi;;\nesac",
+            "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\ncat <<'REPORT'\n{report}\nREPORT\nelse\n: > \"$0.verifies\"\nsleep 60\nfi\necho '{{\"reason\":\"build-finished\",\"success\":true}}';;\nesac",
             root.join("Cargo.toml").display()
         ),
     );

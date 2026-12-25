@@ -300,12 +300,15 @@ impl Runner<'_> {
                 .into_iter()
                 .map(|tool| failure(tool.message, true)),
         );
-        let is_broken = finished.status.code().is_none_or(|code| code > 1);
-        if is_broken {
-            let unchecked = unchecked(report.skipped, &failed);
-            failed.extend(unchecked);
+        if said
+            .errors
+            .iter()
+            .any(|error| error.starts_with(crate::strict::REFUSED))
+        {
+            failed.extend(unchecked(report.skipped));
         }
-        if is_broken && !failed.iter().any(|failure| failure.certain) {
+        let is_told = failed.iter().any(|failure| failure.certain);
+        if !is_told && finished.status.code().is_none_or(|code| code > 1) {
             failed.push(failure(
                 broken(engine.name(), &finished, &said.errors),
                 true,
@@ -389,21 +392,15 @@ impl Runner<'_> {
     }
 }
 
-fn unchecked(skipped: Vec<Skipped>, failed: &[Failure]) -> Vec<Failure> {
+fn unchecked(skipped: Vec<Skipped>) -> impl Iterator<Item = Failure> {
     skipped
         .into_iter()
         .filter(|file| !file.by_design)
-        .filter(|file| {
-            !failed
-                .iter()
-                .any(|known| known.message.contains(&file.path))
-        })
         .map(|file| Failure {
             message: format!("{} was not checked: {}", file.path, file.reason),
             certain: true,
             files: Covered::Files(BTreeSet::from([file.path])),
         })
-        .collect()
 }
 
 fn diagnostic(unused: Unused) -> Diagnostic {
