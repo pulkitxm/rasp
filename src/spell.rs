@@ -451,14 +451,8 @@ mod checker {
                         return Vec::new();
                     };
                     let (policy, explicit) = (&resolved.policy, resolved.explicit);
-                    let size = std::fs::metadata(path).map(|meta| meta.len());
-                    if size.as_ref().is_err_and(is_gone) {
-                        leave_out(&shown, crate::skipped::REMOVED);
-                        return Vec::new();
-                    }
-                    if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
-                        push(&too_big, too_large(&shown, size));
-                        leave_out(&shown, "over the size limit");
+                    if let Some(reason) = gone_or_too_large(path, &shown, &too_big) {
+                        leave_out(&shown, reason);
                         return Vec::new();
                     }
                     if let Some(reason) = unread_kind(&rel, policy) {
@@ -489,13 +483,10 @@ mod checker {
                     };
                     let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
                     let count = edits.len();
-                    let written = || {
-                        rasp_crash::keep(ENGINE, path, (before.unwrap_or(0) + count).to_string());
-                    };
                     let updated = engine::apply_fixes(&text, edits).filter(|_| lossless);
                     let Some(updated) = updated.filter(|updated| {
-                        let result = crate::write::update_and(path, &text, updated, written);
-                        is_saved(path, result, &unsaved)
+                        let all = before.unwrap_or(0) + count;
+                        is_saved(path, save(path, &text, updated, all), &unsaved)
                     }) else {
                         return cached;
                     };
@@ -503,17 +494,12 @@ mod checker {
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                     }
                     _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                    diagnose(
-                        path,
-                        &rel,
-                        level,
-                        &resolved,
-                        Some(Source {
-                            text: updated,
-                            raw: None,
-                            lossless,
-                        }),
-                    )
+                    let source = Source {
+                        text: updated,
+                        raw: None,
+                        lossless,
+                    };
+                    diagnose(path, &rel, level, &resolved, Some(source))
                 })();
                 engine::show_from(request.root, scope, &mut found);
                 found
@@ -540,6 +526,26 @@ mod checker {
             files_fixed: fixed_files.into_inner(),
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),
+        })
+    }
+
+    fn gone_or_too_large(
+        path: &Path,
+        shown: &str,
+        too_big: &std::sync::Mutex<Vec<String>>,
+    ) -> Option<&'static str> {
+        let size = std::fs::metadata(path).map(|meta| meta.len());
+        if size.as_ref().is_err_and(is_gone) {
+            return Some(crate::skipped::REMOVED);
+        }
+        let size = size.ok().filter(|size| *size > super::MAX_BYTES)?;
+        push(too_big, too_large(shown, size));
+        Some("over the size limit")
+    }
+
+    fn save(path: &Path, text: &str, updated: &str, fixes: usize) -> std::io::Result<()> {
+        crate::write::update_and(path, text, updated, || {
+            rasp_crash::keep(ENGINE, path, fixes.to_string());
         })
     }
 

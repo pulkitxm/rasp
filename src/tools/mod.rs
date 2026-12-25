@@ -2124,41 +2124,39 @@ mod tests {
         (0..count).map(|index| format!("{index:03}")).collect()
     }
 
-    fn most_runs_of_a_tool_that_always_stops() -> usize {
-        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        1 + super::GIVES_UP_AFTER + cores.div_ceil(2)
-    }
-
     #[test]
     fn a_tool_that_stops_on_every_file_is_not_run_for_each_of_them() {
-        let runs = AtomicUsize::new(0);
-        let linted = super::lint_or_split("tool", &names(100), |_| {
-            _ = runs.fetch_add(1, Ordering::Relaxed);
+        let alone = AtomicUsize::new(0);
+        let linted = super::Split::new("tool", |rels: &[String]| {
+            _ = alone.fetch_add(usize::from(rels.len() == 1), Ordering::Relaxed);
             Err(stopped())
         })
+        .lint(&names(100))
         .unwrap();
-        assert!(runs.load(Ordering::Relaxed) <= most_runs_of_a_tool_that_always_stops());
+        let levels = 3;
+        let at_once = super::cores().div_ceil(2).pow(levels);
+        assert!(alone.load(Ordering::Relaxed) < super::GIVES_UP_AFTER + at_once);
         let named: Vec<&str> = linted
             .failed
             .iter()
             .map(|file| file.path.as_str())
             .collect();
         assert_eq!(named, names(100));
-        assert!(linted.failed.iter().all(|file| file.stopped));
     }
 
     #[test]
     fn every_file_is_tried_when_the_tool_works_on_one() {
-        let runs = AtomicUsize::new(0);
-        let linted = super::lint_or_split("tool", &names(40), |rels| {
-            _ = runs.fetch_add(1, Ordering::Relaxed);
+        let alone = AtomicUsize::new(0);
+        let split = super::Split::new("tool", |rels: &[String]| {
+            _ = alone.fetch_add(usize::from(rels.len() == 1), Ordering::Relaxed);
             match rels {
                 [rel] if rel == "000" => Ok(super::lint_cache::Linted::default()),
                 _ => Err(stopped()),
             }
-        })
-        .unwrap();
-        assert_eq!(runs.load(Ordering::Relaxed), 41);
+        });
+        assert!(split.lint(&names(1)).unwrap().failed.is_empty());
+        let linted = split.lint(&names(40).split_off(1)).unwrap();
+        assert_eq!(alone.load(Ordering::Relaxed), 40);
         assert_eq!(linted.failed.len(), 39);
     }
 
@@ -2174,7 +2172,7 @@ mod tests {
         assert_eq!(runs.load(Ordering::Relaxed), 1 + super::GIVES_UP_AFTER);
         assert_eq!(fixed.failures.len(), super::GIVES_UP_AFTER + 1);
         let last = fixed.failures.last().unwrap();
-        assert!(super::hit_a_limit(last), "{last:#}");
+        assert!(last.is::<crate::child::Stopped>(), "{last:#}");
         assert!(
             format!("{last:#}").starts_with("008 and 91 more: "),
             "{last:#}"
@@ -2190,7 +2188,8 @@ mod tests {
                 tool: "mago",
                 version: "1",
             };
-            (name, Err(anyhow::anyhow!("no network").context(missing)))
+            let error = anyhow::anyhow!("no network").context(missing);
+            super::Ran::new(vec![name], Err(error))
         });
         assert!(super::gather("mago", runs).is_err());
         assert_eq!(ran.load(Ordering::Relaxed), 1);
@@ -2203,9 +2202,9 @@ mod tests {
             version: "1",
         };
         let runs = [
-            ("a".to_owned(), Ok(super::lint_cache::Linted::default())),
-            (
-                "b".to_owned(),
+            super::Ran::new(names(1), Ok(super::lint_cache::Linted::default())),
+            super::Ran::new(
+                vec!["b".to_owned()],
                 Err(anyhow::anyhow!("no network").context(missing)),
             ),
         ];

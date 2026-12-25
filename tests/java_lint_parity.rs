@@ -181,10 +181,10 @@ fn checkstyle(official: &Official, root: &Path, config: &str, names: &[String]) 
         .current_dir(root)
         .output()
         .unwrap();
-    reported(root, &output)
+    printed(root, &output)
 }
 
-fn reported(root: &Path, output: &std::process::Output) -> BTreeSet<Key> {
+fn printed(root: &Path, output: &std::process::Output) -> BTreeSet<Key> {
     let pattern =
         regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[([^\]]+)\]$")
             .unwrap();
@@ -1200,7 +1200,7 @@ fn checkstyle_reads_the_newest_java_syntax() {
         .current_dir(&root)
         .output()
         .unwrap();
-    let want = reported(&root, &output);
+    let want = printed(&root, &output);
     for folder in ["lf", "cr lf", "open"] {
         let path = format!("{folder}/Shape.java");
         let named = |line| {
@@ -1234,7 +1234,7 @@ fn a_java_file_with_a_byte_order_mark_is_named_because_checkstyle_refuses_it() {
         .output()
         .unwrap();
     assert_ne!(output.status.code(), Some(0));
-    assert!(reported(&root, &output).is_empty());
+    assert!(printed(&root, &output).is_empty());
     let run = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
     let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
     assert_eq!(report["summary"]["complete"], false, "{report}");

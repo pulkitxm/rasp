@@ -403,17 +403,12 @@ pub(crate) fn without_crashes(files: &HashSet<PathBuf>) -> usize {
     files
         .iter()
         .filter(|file| {
-            let engine = crate::tools::linter(file).map_or_else(
-                || {
-                    if crate::python::is_python(file) {
-                        "ruff"
-                    } else {
-                        "oxlint"
-                    }
-                },
-                crate::tools::Linter::tool,
-            );
-            was_read(engine, file)
+            let engine = if crate::python::is_python(file) {
+                "ruff"
+            } else {
+                "oxlint"
+            };
+            crate::tools::linter(file).is_some() || was_read(engine, file)
         })
         .count()
 }
