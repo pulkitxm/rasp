@@ -473,6 +473,7 @@ repos = [
   "tensorflow/tensorflow",
   "tesseract-ocr/tesseract",
   "x64dbg/x64dbg",
+  "zhongyang219/TrafficMonitor",
 ]
 class = "lost finding"
 command = "lint"
@@ -1166,8 +1167,15 @@ command = "lint"
 reason = "two files need messages.proto, which does not compile: it and simple_messages.proto declare SimpleRequest in one folder and one package, and buf 1.76.0 reports the same duplicate"
 
 [[known]]
-repo = "FFmpeg/FFmpeg"
+repos = ["facebookresearch/faiss", "FFmpeg/FFmpeg"]
 class = "tool failure"
 command = "lint"
 message = "CUDA is not installed"
-reason = "the sweep has no CUDA toolkit, so clang-tidy 23.1.7 cannot compile the CUDA filters; rasp names them as unchecked and does not report their missing names as errors"
+reason = "the sweep has no CUDA toolkit, so clang-tidy 23.1.7 cannot compile the CUDA files; rasp names them as unchecked and does not report their missing names as errors"
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "tool failure"
+command = "lint"
+message = "clang-tidy crashes on it in bugprone-pointer-arithmetic-on-polymorphic-object, cert-ctr56-cpp"
+reason = "clang-tidy 23.1.7 crashes on plugin.cpp in these two names of one check; rasp runs every other check on the file and names the two that did not run"
