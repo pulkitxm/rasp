@@ -5056,6 +5056,7 @@ dependencies = [
  "itertools 0.15.0",
  "memchr",
  "rasp-crash",
+ "rasp-write",
  "regex",
  "rustc-hash",
  "rustc-literal-escaper",

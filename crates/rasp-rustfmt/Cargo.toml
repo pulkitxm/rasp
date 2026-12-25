@@ -19,6 +19,7 @@ bitflags = "2.13"
 itertools = "0.15"
 memchr = "2.8"
 rasp-crash = { version = "=0.1.6", path = "../rasp-crash" }
+rasp-write = { version = "=0.1.6", path = "../rasp-write" }
 regex = "1.13"
 rustc-hash = "2.1"
 rustc-literal-escaper = "0.0.7"

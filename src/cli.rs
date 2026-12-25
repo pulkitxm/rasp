@@ -3966,7 +3966,7 @@ fn format_stdin(
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;
         }
-        if ignored || engine::skip_by_name(&rel) || tools::rustfmt::is_left_out(&absolute) {
+        if ignored || engine::skip_by_name(&rel) || tools::rustfmt::is_left_out(&absolute)? {
             return Ok(0);
         }
         if level >= LogLevel::Warn {

@@ -112,3 +112,43 @@ fn once_an_address_space_is_enough_every_larger_one_is_too() {
         }
     }
 }
+
+#[test]
+fn a_module_left_out_of_formatting_stays_left_out_under_every_limit() {
+    const LEFT_OUT: &str = "fn  b( ) { }\n";
+    let project = tempfile::tempdir().unwrap();
+    let deep = format!(
+        "fn c() {{ let c = {}1{}; }}\n",
+        "(".repeat(600),
+        ")".repeat(600)
+    );
+    write(
+        project.path(),
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("src/main.rs", "#[rustfmt::skip]\nmod b;\n\nfn main() {}\n"),
+            ("src/b.rs", LEFT_OUT),
+            ("src/bin/c.rs", &deep),
+        ],
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let mut passed = 0;
+    for step in (1..100).step_by(3) {
+        let limit = step * STEP;
+        let (code, text) = under_a_limit(project.path(), cache.path(), Some(limit), "fmt");
+        let left_out = std::fs::read_to_string(project.path().join("src/b.rs")).unwrap();
+        assert_eq!(left_out, LEFT_OUT, "ulimit -v {limit}: {text}");
+        let was_formatted = std::fs::read_to_string(project.path().join("src/bin/c.rs")).unwrap();
+        if code == Some(0) {
+            assert_ne!(was_formatted, deep, "ulimit -v {limit}: {text}");
+            passed += 1;
+            std::fs::write(project.path().join("src/bin/c.rs"), &deep).unwrap();
+        } else {
+            assert_eq!(was_formatted, deep, "ulimit -v {limit}: {text}");
+        }
+    }
+    assert!(passed > 0, "no limit was enough");
+}
