@@ -1709,7 +1709,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
             || folders.hold_a_config_above(&path)
             || walks && path.is_symlink();
-        let parent = path.parent().unwrap_or(Path::new(""));
+        let parent = path.parent().unwrap_or_else(|| Path::new(""));
         if parent.as_os_str() != last_parent.as_os_str() {
             parent.clone_into(&mut last_parent);
             install = if parent.ancestors().any(engine::is_installed) {
