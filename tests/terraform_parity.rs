@@ -20,6 +20,14 @@ const FILES: &[(&str, &str)] = &[
     ),
     ("dev.tfvars", "region=\"us-east-1\"\nreplicas    =   3\n"),
     (
+        "tests/aws/data.tfmock.hcl",
+        "mock_data \"aws_ami\" {\ndefaults={\nid=\"ami-1\"\n}\n}\n",
+    ),
+    (
+        "find.tfquery.hcl",
+        "list \"aws_instance\" \"all\" {\nprovider=aws\n}\n",
+    ),
+    (
         "tests/main.tftest.hcl",
         "run \"plan\" {\ncommand=plan\n  assert {\n  condition=var.region!=\"\"\n  error_message=\"region\"\n  }\n}\n",
     ),
@@ -53,7 +61,8 @@ fn rasp(root: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(root)
-        .env_remove("RASP_TERRAFORM")
+        .env("RASP_OFFLINE", "1")
+        .env("RASP_TOOLS_DIR", root.join("no-tools"))
         .output()
         .unwrap()
 }
@@ -93,6 +102,21 @@ fn fmt_matches_terraform_fmt() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+const SNIPPETS: &[&str] = &[
+    "a=1\nlong_name=[1,2 ,3] # one\nb = 2 # two\n\nc = {\nx=1, y : 2\n}\n",
+    "a = foo([{\nb = 1\n}, {\nc = 1\n}\n])\nb = [[[\n1\n]], [2\n]]\n",
+    "a = x ?-1:foo( 1,2 ... )\nb = (a+b)*!c-d%2\nc = d [ 0 ] . e . *\n",
+    "a = [for k,v in {x=-1}:k if v]\nb = {for k,v in y:k=>-v...}\nc = [for x in in[1] : x]\n",
+    "a = \"${var.x}\"\nb = \"${foo(\n1\n)}\"\nc = \"x${ {a=1} }%{ if in }y%{ endif }\"\n",
+    "a = \"${<<EOT\n${x}\nEOT\n}\"\nb = <<-EOT\n  ${ {a=1,\nb=2} }\n  EOT\nccc = 1\n",
+    "b {\nc {\na = <<A\n${foo({\nx = [\n1\n]\n})}\nA\nb = 1\n}\n}\n",
+    "variable a {\ntype = \"list\"\n}\nvariable \"b\" { type = map }\nvariable \"c\" { type = \"any\" }\n",
+    "a = \"\u{65e5}\u{672c}\" # x\nbbb = \"e\u{301}\" # y\n",
+    "a=1\r\nbb=2 # c\r\n/* x\n y */ c = 3\r\n",
+    "resource \"a\\u0041\" b {}\nresource \"x\" \"y\" { a=1 }\n",
+    "a = 1 /* x */\nbbb = 1 # y\nc = /* z */ -1\n",
+];
 
 #[test]
 fn fmt_adds_no_final_newline_that_terraform_fmt_leaves_out() {
@@ -139,20 +163,81 @@ fn fmt_adds_no_final_newline_that_terraform_fmt_leaves_out() {
 }
 
 #[test]
-fn fmt_reports_syntax_errors() {
-    if official().is_none() {
+fn snippets_match_terraform_fmt() {
+    let Some(terraform) = official() else {
         return;
+    };
+    let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    for dir in &dirs {
+        for (index, text) in SNIPPETS.iter().enumerate() {
+            std::fs::write(dir.path().join(format!("{index}.tf")), text).unwrap();
+        }
     }
-    let (_dir, root) = project();
-    std::fs::write(root.join("broken.tf"), "resource \"x\" \"y\" {\n").unwrap();
-    let output = rasp(&root, &["fmt", "--check", "broken.tf"]);
+    let status = Command::new(&terraform)
+        .args(["fmt", "-list=false"])
+        .current_dir(dirs[0].path())
+        .status()
+        .unwrap();
+    assert!(status.success(), "terraform fmt failed");
+    let output = rasp(dirs[1].path(), &["fmt", "."]);
+    assert!(
+        output.status.success(),
+        "rasp fmt failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for (index, text) in SNIPPETS.iter().enumerate() {
+        let name = format!("{index}.tf");
+        assert_eq!(
+            std::fs::read_to_string(dirs[1].path().join(&name)).unwrap(),
+            std::fs::read_to_string(dirs[0].path().join(&name)).unwrap(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn code_that_terraform_fmt_breaks_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "resource /* why */ \"x\" \"%s\" {\n  a = b[null]\n}\n";
+    std::fs::write(dir.path().join("main.tf"), text).unwrap();
+    let output = rasp(dir.path(), &["fmt", "--check", "."]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let Some(terraform) = official() else {
+        return;
+    };
+    _ = Command::new(&terraform)
+        .args(["fmt", "-list=false"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("main.tf")).unwrap(),
+        "resource \"x\" {\n  a = b[]\n}\n",
+        "terraform fmt no longer deletes code, so this difference can go"
+    );
+}
+
+#[test]
+fn a_file_with_a_syntax_error_is_reported_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "resource \"x\"   \"y\" {\n";
+    std::fs::write(dir.path().join("broken.tf"), text).unwrap();
+    let output = rasp(dir.path(), &["fmt", "broken.tf"]);
     assert!(!output.status.success(), "syntax errors fail");
-    let text = format!(
+    let shown = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(text.contains("Unclosed configuration block"), "{text}");
+    assert!(shown.contains("1:20: "), "{shown}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("broken.tf")).unwrap(),
+        text
+    );
 }
 
 #[test]

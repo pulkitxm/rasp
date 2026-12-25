@@ -81,6 +81,9 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
     child::end_with_parent();
+    if std::process::id() == 1 {
+        child::watch_signals();
+    }
     footer::start();
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|command| command == "grep") {

@@ -99,6 +99,7 @@ fn a_large_file_is_formatted_in_a_run_of_its_own() {
         let text = "x\n".repeat(100_000);
         let run = fmt(&[(&small, "x\n"), (&large, &text)]);
         assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.printed);
+        assert_eq!(run.code, Some(0), "{}", run.printed);
         let alone = |line: &str| line.ends_with(&large) && !line.contains(&format!(" {small} "));
         assert!(run.log.lines().any(alone), "{}", run.log);
     }

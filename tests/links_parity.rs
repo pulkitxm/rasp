@@ -416,3 +416,57 @@ fn a_report_file_in_the_config_is_not_written() {
         "mine\n"
     );
 }
+
+#[test]
+fn links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    std::fs::write(
+        root.join("docs/start.md"),
+        "# Start\n\n[Guide](/guide.md) and [lost](/lost.md) and [gone](gone.md).\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("docs/guide.md"), "# Guide\n").unwrap();
+    let missing = |links: &[&str]| -> Vec<String> {
+        links
+            .iter()
+            .map(|link| {
+                format!("File not found. Check if file exists and path is correct: docs/{link}")
+            })
+            .collect()
+    };
+    let told = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "."])
+            .current_dir(&root)
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        let lines = stderr.lines().filter(|line| line.contains("root_dir"));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
+    for _ in 0..2 {
+        assert_eq!(
+            told(),
+            [
+                "warning: 2 links start at the root of a website, like the one at docs/start.md:3, and were not checked; set `root_dir` in lychee.toml to the folder that the website starts from"
+            ]
+        );
+    }
+    let mut off = "[rules]\n".to_owned();
+    for (rule, notices) in [("broken", 1), ("missing-file", 1), ("missing-fragment", 0)] {
+        off = format!("{off}\"links/{rule}\" = \"off\"\n");
+        std::fs::write(root.join("rasp.toml"), &off).unwrap();
+        assert_eq!(told().len(), notices, "{off}");
+    }
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    let (_, messages) = rasp_findings(&root);
+    assert_eq!(messages, missing(&["gone.md"]));
+    std::fs::write(root.join("lychee.toml"), "root_dir = \"docs\"\n").unwrap();
+    let (_, messages) = rasp_findings(&root);
+    assert_eq!(messages, missing(&["lost.md", "gone.md"]));
+    assert_eq!(told(), Vec::<String>::new());
+}

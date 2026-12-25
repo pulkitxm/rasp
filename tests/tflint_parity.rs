@@ -20,6 +20,7 @@ const FILES: &[(&str, &str)] = &[
         "modules/net/main.tf",
         "variable \"cidr\" {}\n\noutput \"id\" {\n  value = \"x\"\n}\n",
     ),
+    (".hidden/main.tf", "variable \"unused\" {}\n"),
 ];
 
 fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
@@ -76,7 +77,8 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
-        .env_remove("RASP_TFLINT")
+        .env("RASP_OFFLINE", "1")
+        .env("RASP_TOOLS_DIR", root.join("no-tools"))
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -123,6 +125,51 @@ fn lint_matches_tflint() {
 }
 
 #[test]
+fn modules_with_json_files_match_tflint() {
+    let Some(tflint) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (path, text) in [
+        (
+            "mixed/main.tf.json",
+            "{\n  \"resource\": {\n    \"null_resource\": {\"a\": {\"triggers\": {\"x\": \"${var.used}\"}}}\n  },\n  \"variable\": {\"unused\": {}}\n}\n",
+        ),
+        (
+            "mixed/variables.tf",
+            "variable \"used\" {\n  type = string\n}\n",
+        ),
+        ("only/main.tf.json", "{\"locals\": {\"never\": 1}}\n"),
+        ("broken/main.tf.json", "{\"locals\": {\n"),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let want = tflint_findings(&tflint, &root);
+    for path in ["mixed/main.tf.json", "only/main.tf.json"] {
+        assert!(want.iter().any(|(at, ..)| at == path), "{want:?}");
+    }
+    let found = rasp_findings(&root);
+    assert!(
+        found
+            .iter()
+            .any(|(at, _, _, rule)| at == "broken/main.tf.json" && rule == "tflint/error"),
+        "{found:?}"
+    );
+    let found: BTreeSet<Key> = found
+        .into_iter()
+        .filter(|(_, _, _, rule)| rule != "tflint/error")
+        .collect();
+    let want: BTreeSet<Key> = want
+        .into_iter()
+        .filter(|(_, _, _, rule)| rule != "tflint/error")
+        .collect();
+    assert_eq!(found, want);
+}
+
+#[test]
 fn lint_reads_the_plugin_config() {
     let Some(tflint) = official() else {
         return;
@@ -154,7 +201,8 @@ fn a_module_that_does_not_parse_is_a_finding_and_the_rest_is_still_linted() {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(&root)
-        .env_remove("RASP_TFLINT")
+        .env("RASP_OFFLINE", "1")
+        .env("RASP_TOOLS_DIR", root.join("no-tools"))
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -178,6 +226,84 @@ fn a_module_that_does_not_parse_is_a_finding_and_the_rest_is_still_linted() {
     let want = tflint_findings(&tflint, &root);
     assert!(!want.is_empty());
     assert!(want.is_subset(&found), "{want:?} {found:?}");
+}
+
+#[test]
+fn a_problem_in_a_module_with_two_callers_is_reported_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (path, text) in [
+        ("group/main.tf", "variable \"text\" {\n  type = string\n}\n"),
+        (
+            "app/main.tf",
+            "module \"group\" {\n  source = \"../group\"\n  text   = templatefile(\"${path.module}/missing.sh\", {})\n}\n",
+        ),
+        (
+            "live/main.tf",
+            "module \"app\" {\n  source = \"../app\"\n}\n",
+        ),
+        (
+            "stage/main.tf",
+            "module \"app\" {\n  source = \"../app\"\n}\n",
+        ),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "concise", "."])
+        .current_dir(&root)
+        .env("RASP_OFFLINE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8(output.stdout).unwrap();
+    let errors: Vec<&str> = shown
+        .lines()
+        .filter(|line| line.contains("[tflint/error]"))
+        .collect();
+    let mut once = errors.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert!(
+        errors
+            .iter()
+            .any(|line| line.starts_with("app/main.tf:3:28:")),
+        "{shown}"
+    );
+    assert_eq!(errors.len(), once.len(), "{shown}");
+}
+
+#[test]
+fn a_wrong_variable_in_the_config_is_reported_in_the_config() {
+    for (value, what) in [("a", "`a`"), ("zz=1", "zz")] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join(".tflint.hcl"),
+            format!("config {{\n  variables = [\"{value}\"]\n}}\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("main.tf"),
+            "terraform {\n  required_version = \"1.0\"\n}\n",
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "concise", "."])
+            .current_dir(&root)
+            .env("RASP_OFFLINE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let shown = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            shown.contains(".tflint.hcl:1:1: error [tflint/error]") && shown.contains(what),
+            "{shown}"
+        );
+        assert_eq!(output.status.code(), Some(1), "{shown}");
+    }
 }
 
 fn module_findings(tflint: &Path, root: &Path, module: &str) -> BTreeSet<Key> {
@@ -235,7 +361,7 @@ fn a_module_with_its_own_config_is_linted_with_it() {
 }
 
 #[test]
-fn a_module_that_tflint_cannot_check_keeps_the_findings_of_the_others() {
+fn a_module_that_tflint_cannot_check_is_linted_with_the_others() {
     let Some(tflint) = official() else {
         return;
     };
@@ -259,7 +385,7 @@ fn a_module_that_tflint_cannot_check_keeps_the_findings_of_the_others() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(shown.contains("tflint could not lint broken"), "{shown}");
+    assert!(shown.contains("broken/main.tf"), "{shown}");
     let found = rasp_findings(&root);
     assert!(want.is_subset(&found), "{want:?} {found:?}");
 }
@@ -284,9 +410,9 @@ fn a_tflint_config_that_cannot_be_used_is_reported() {
         .unwrap();
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(
-        value["failed"][0]["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("missing.tfvars")),
+        value["diagnostics"][0]["path"] == "missing.tfvars"
+            && value["diagnostics"][0]["rule"] == "tflint/error"
+            && output.status.code() == Some(1),
         "{value}"
     );
 }
@@ -317,15 +443,12 @@ fn a_tflint_config_that_does_not_parse_is_reported() {
     let broken = "rule \"x\" {\n";
     let (_dir, root) = project(None);
     std::fs::write(root.join("modules/net/.tflint.hcl"), broken).unwrap();
-    let nested = failures(&root, &["."]);
-    assert_eq!(nested.len(), 1, "{nested:?}");
-    assert!(
-        nested[0].starts_with(
-            "tflint could not lint modules/net/.tflint.hcl: line 1: Unclosed configuration block"
-        ),
-        "{nested:?}"
-    );
     let found = rasp_findings(&root);
+    let error = "tflint/error".to_owned();
+    assert!(
+        found.contains(&("modules/net/.tflint.hcl".to_owned(), 1, 10, error)),
+        "{found:?}"
+    );
     assert!(
         found.iter().any(|(path, ..)| path == "main.tf"),
         "{found:?}"
@@ -335,7 +458,7 @@ fn a_tflint_config_that_does_not_parse_is_reported() {
     let shared = failures(&root, &["."]);
     assert_eq!(shared.len(), 1, "{shared:?}");
     assert!(
-        shared[0].starts_with("tflint could not lint .tflint.hcl: line 1: "),
+        shared[0].starts_with("tflint could not lint .tflint.hcl: 1:10: "),
         "{shared:?}"
     );
 }
@@ -350,7 +473,9 @@ fn a_file_beside_one_that_does_not_parse_is_not_reported_as_clean() {
     let failed = failures(&root, &["modules/net/main.tf"]);
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert!(
-        failed[0].starts_with("tflint could not lint modules/net/broken.tf: line 1: "),
+        failed[0].starts_with(
+            "tflint could not lint modules/net/main.tf: it needs modules/net/broken.tf, which has an error in line 1"
+        ),
         "{failed:?}"
     );
     assert_eq!(failures(&root, &["main.tf"]), Vec::<String>::new());

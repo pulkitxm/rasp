@@ -420,7 +420,9 @@ impl Shellcheck<'_> {
         };
         let limits = Limits::per_batch(jobs.len()).within(left);
         let (output, time) = timed_output(&mut command, None, limits);
-        let output = output.with_context(|| cannot_run(&command));
+        let output = output
+            .with_context(|| cannot_run(&command))
+            .map_err(|error| SHELLCHECK.without_loader(Path::new(command.get_program()), error));
         (output.and_then(|output| Self::issues(jobs, &output)), time)
     }
 
