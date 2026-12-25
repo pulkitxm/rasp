@@ -19,6 +19,7 @@ use oxc_diagnostics::{DiagnosticSender, DiagnosticService, NamedSource, OxcDiagn
 use oxc_span::{SourceType, Span};
 
 use super::{AllowWarnDeny, ConfigStore, DisableDirectives, ResolvedLinterState, read_to_string};
+use crate::service::may_fix;
 
 use crate::{
     CompositeFix, FixKind, Fixer, Message, PossibleFixes, RuleTimingRecord, RuleTimingSource,
@@ -354,7 +355,8 @@ impl TsGoLintRun {
                     }));
                 }
 
-                for (path, source_text, messages) in messages_requiring_fixes {
+                for (path, source_text, mut messages) in messages_requiring_fixes {
+                    let _ = may_fix(&path, &source_text, &mut messages);
                     let source_type = SourceType::from_path(&path)
                         .ok()
                         .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });

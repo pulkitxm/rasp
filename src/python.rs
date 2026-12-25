@@ -1023,9 +1023,17 @@ impl Invocation {
 
 pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     if invocation.relays() {
-        return relay(invocation.mode, &invocation.user_args);
+        return relay(&invocation, &invocation.user_args);
     }
     run_here(invocation)
+}
+
+pub(crate) fn has_unread() -> bool {
+    ruff::has_unread()
+}
+
+pub(crate) fn unread() -> Vec<(PathBuf, String)> {
+    ruff::unread()
 }
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
@@ -1085,7 +1093,7 @@ fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<Linted> {
         .collect();
     args.push(report.as_os_str().to_owned());
     args.extend(invocation.user_args.iter().cloned());
-    let code = relay(invocation.mode, &args)?;
+    let code = relay(invocation, &args)?;
     let json = std::fs::read_to_string(&report)?;
     Ok(Linted {
         code,
@@ -1150,8 +1158,8 @@ fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
         .collect()
 }
 
-fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
-    let command = match mode {
+fn relay(invocation: &Invocation, args: &[OsString]) -> Result<u8> {
+    let command = match invocation.mode {
         Mode::Check => "lint",
         Mode::Format => "fmt",
     };
@@ -1159,7 +1167,7 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
     _ = std::io::stdin().lock().read_to_end(&mut input)?;
     let mut child = crate::child::rasp()?
         .arg(command)
-        .args(user_args)
+        .args(args)
         .env(CHILD, "1")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -1169,7 +1177,19 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
         drop(stdin.write_all(&input));
     }
     let output = child.wait_with_output()?;
-    let stdout = ruff::notebook::in_order(&input, output.stdout);
+    let is_refused = output.stdout.starts_with(&input)
+        && invocation.stdin_name.as_ref().is_some_and(|name| {
+            let change = match invocation.mode {
+                Mode::Check => crate::keep::Change::Content,
+                Mode::Format => crate::keep::Change::Layout,
+            };
+            crate::keep::of(name, &String::from_utf8_lossy(&input), change).is_some()
+        });
+    let stdout = if is_refused {
+        output.stdout
+    } else {
+        ruff::notebook::in_order(&input, output.stdout)
+    };
     std::io::stdout().lock().write_all(&stdout)?;
     Ok(output
         .status

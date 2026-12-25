@@ -1008,6 +1008,7 @@ fn found(source: &Indexed, comment: Comment) -> Found {
         end_line: comment.end_line,
         end_column: comment.end_column,
         message: comment.message,
+        has_fix: false,
         fixes,
     }
 }

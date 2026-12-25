@@ -11,6 +11,50 @@ const MAX_MIB: u64 = 10;
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static ANY: AtomicBool = AtomicBool::new(false);
+static HAS_FAILED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
+    _ = enter(&UNCHECKED, path, reason);
+}
+
+pub(crate) fn text(path: &Path) -> Option<String> {
+    or_named(path, crate::engine::read_text(path))
+}
+
+pub(crate) fn text_in_any_encoding(path: &Path) -> Option<String> {
+    let bytes = or_named(path, std::fs::read(path))?;
+    let text = crate::engine::utf16(&bytes);
+    Some(text.unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+fn or_named<T>(path: &Path, read: std::io::Result<T>) -> Option<T> {
+    named(path, read).ok()
+}
+
+pub(crate) fn named<T>(path: &Path, read: std::io::Result<T>) -> std::io::Result<T> {
+    use std::io::ErrorKind::{InvalidData, IsADirectory, NotADirectory, NotFound};
+
+    read.inspect_err(|error| match error.kind() {
+        InvalidData => unchecked(path, &"it is not UTF-8 text"),
+        IsADirectory | NotADirectory | NotFound => {}
+        _ if path.is_dir() => {}
+        _ => unread(path, error),
+    })
+}
+
+pub(crate) fn parsed<T, E: std::fmt::Display>(
+    path: &Path,
+    text: &str,
+    value: Result<T, E>,
+) -> Option<T> {
+    value
+        .map_err(|error| {
+            if !text.trim().is_empty() {
+                unchecked(path, &format!("it does not parse: {error}"));
+            }
+        })
+        .ok()
+}
 
 pub(crate) fn any() -> bool {
     ANY.load(Ordering::Relaxed)
@@ -22,6 +66,7 @@ static REPORTED: Ledger = Mutex::new(BTreeMap::new());
 static LEFT_OUT: Ledger = Mutex::new(BTreeMap::new());
 static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
+static UNCHECKED: Ledger = Mutex::new(BTreeMap::new());
 static UNSAVED: Ledger = Mutex::new(BTreeMap::new());
 static EXCLUDED: Mutex<BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>> =
     Mutex::new(BTreeMap::new());
@@ -119,7 +164,7 @@ pub(crate) fn leave_out(path: &Path, reason: &str) {
 }
 
 pub(crate) fn start_afresh() {
-    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNSAVED] {
+    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNCHECKED, &UNSAVED] {
         ledger
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -156,12 +201,27 @@ pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
 }
 
 pub(crate) fn unread_so_far() -> Vec<String> {
-    UNREAD
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
+    let unread = entries(&UNREAD).into_iter();
+    let mut found: Vec<String> = unread
         .filter(|(path, _)| is_wanted(path))
-        .map(|(path, reason)| unread_message(path, reason))
+        .map(|(path, reason)| unread_message(&path, &reason))
+        .collect();
+    found.extend(unchecked_so_far());
+    found
+}
+
+pub(crate) fn all_unread() -> Vec<(PathBuf, String)> {
+    let mut found = entries(&UNREAD);
+    found.extend(entries(&UNCHECKED));
+    found.retain(|(path, _)| is_wanted(path));
+    found
+}
+
+fn unchecked_so_far() -> Vec<String> {
+    entries(&UNCHECKED)
+        .into_iter()
+        .filter(|(path, _)| is_wanted(path) && !is_in(&UNREAD, path))
+        .map(|(path, reason)| format!("cannot check {}: {reason}", shown(&path)))
         .collect()
 }
 
@@ -300,24 +360,51 @@ pub(crate) fn unread_files() -> usize {
         .count()
 }
 
+fn is_in(ledger: &Ledger, path: &Path) -> bool {
+    ledger
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains_key(path)
+}
+
 pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
+    let unchecked = unchecked_so_far();
     let unread = take_unread()
         .into_iter()
-        .map(|(path, reason)| (Problem::Unread, unread_message(&path, &reason)));
+        .map(|(path, reason)| unread_message(&path, &reason));
+    UNCHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    let unread = unread
+        .chain(unchecked)
+        .map(|message| (Problem::Unread, message));
     let unsaved = std::mem::take(&mut *UNSAVED.lock().unwrap_or_else(PoisonError::into_inner))
         .into_iter()
         .map(|(path, reason)| {
             let message = format!("cannot write {}: {reason}", shown(&path));
             (Problem::Unsaved, message)
         });
-    unread
+    let failures: Vec<_> = unread
         .chain(unsaved)
         .map(|(problem, message)| crate::engine::ToolFailure {
             tool: tool.to_owned(),
             problem,
             message,
         })
-        .collect()
+        .collect();
+    if !failures.is_empty() {
+        note_failure();
+    }
+    failures
+}
+
+pub(crate) fn note_failure() {
+    HAS_FAILED.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn has_failed() -> bool {
+    HAS_FAILED.load(Ordering::Relaxed)
 }
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
@@ -328,6 +415,10 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
             shown(path)
         ));
     }
+}
+
+pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
+    entry.map_err(|error| walk_error(&error)).ok()
 }
 
 pub(crate) fn walk_error(error: &ignore::Error) {

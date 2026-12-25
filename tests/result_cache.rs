@@ -293,7 +293,7 @@ fn cache_clean_removes_results() {
 }
 
 #[test]
-fn oversized_files_are_reported_without_being_cached() {
+fn a_file_over_its_budget_is_reported_from_the_cache_too() {
     let project = Project::new();
     project.write(
         "rasp.toml",
@@ -302,7 +302,7 @@ fn oversized_files_are_reported_without_being_cached() {
     project.write("big.txt", &format!("{}\n", "x".repeat(200)));
     assert_eq!(project.rules(&["check"]), ["max-file-size"], "cold");
     assert_eq!(project.rules(&["check"]), ["max-file-size"], "warm");
-    assert_eq!(project.cached("check"), 1, "only rasp.toml is cached");
+    assert_eq!(project.cached("check"), 2, "both files are cached");
 }
 
 #[test]

@@ -94,6 +94,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "rasp does not format encrypted, signed or recorded files, or files listed in a checksum file. It names them with the reason, and `--check` counts one that is not formatted as a failure. See [the files a fix leaves alone](/docs/commands/check/#what-a-fix-leaves-alone).",
         "See [Languages](/docs/languages/) for the config files each tool reads and the environment variables that point rasp at your own binaries.",
       ],
     },
@@ -307,19 +308,58 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "With `--check`, `--diff` or `-l`, at least one file would change.",
+                "With `--check`, `--diff` or `-l`, at least one file is not formatted. In every mode, at least one file would change and is one [rasp must leave alone](/docs/commands/check/#what-a-fix-leaves-alone). The run names it.",
               ],
               [
                 "`2`",
-                "A file could not be formatted, for example because it does not parse, cannot be read, its formatter is not installed or ran past the limits, a Prettier or Ruff config could not be loaded, or a usage error such as `--range` with more than one file. So does a named file that rasp has no formatter for, unless `--ignore-unknown` is set, a named path that is not a regular file, and with `--check` a file whose formatter never settles or a YAML file that only ERB completes. With `--strict`, so does any file that should have been formatted or checked and was not. Prettier exits `2` in most of the same cases.",
+                "A file could not be formatted, for example because it does not parse, cannot be read, its formatter is not installed or ran past the limits, a Prettier or Ruff config could not be loaded, or a usage error such as `--range` with more than one file. So does a named file that rasp has no formatter for, unless `--ignore-unknown` is set, a named path that is not a regular file, and with `--check` a file whose formatter never settles, one with a Prettier `parser` rasp does not have, a YAML file that only ERB completes, or text from `--stdin-filepath` that is not UTF-8. With `--strict`, so does any file that should have been formatted or checked and was not. Prettier exits `2` in most of the same cases.",
               ],
             ],
           },
         },
-        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code unless the run is strict.",
+        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code unless the run is strict. Text from `--stdin-filepath` comes back as it was, and there `--check` exits `2`, because nothing was checked.",
         "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx was left unformatted: formatting it would change what MDX reads`. That does not change the exit code when rasp writes files, unless the run is strict, and `--check` fails for it.",
         "Every file ends as formatted, failed or skipped, and rasp counts each. The skipped ones are files that are not UTF-8 text or hold a NUL byte, files over 10 MiB, lockfiles and minified files, files your Prettier or Biome setup leaves out, Swift, Kotlin and Java files that another formatter of the project owns, SQL that sqruff cannot parse in the dialect of the project, pages with template code that a new layout could break, files set to a Prettier `parser` that rasp does not have, YAML that only ERB completes, a file whose formatter never settles, a language whose formatter is in `off` under `[fmt]`, and a named file that is listed in an ignore file. A Svelte file with code that does not parse is formatted around that code and also counts as skipped. The total ends in `1 file skipped` behind a `⊘` rather than a `✓`, a warning says why unless the name or your own config left the file out, and `--output-format json` lists each in `skipped`. Any other file that does not parse has failed: rasp names it, prints where the parser stopped and exits 2. sqruff does not know every statement of every database, so SQL it cannot parse is left as it is with a warning, and `--check` and `rasp lint` fail for it: set `dialect` under `[sql]` in `rasp.toml` or under `[sqruff]` in `.sqruff`, or list the file in `.sqruffignore`.",
         "In CI, make the run strict with `--strict`, `strict = true` under `[fmt]` in `rasp.toml`, or `RASP_STRICT=1`: a file that should have been formatted or checked and was not then makes the run exit 2. Files left out on purpose, such as lockfiles, minified, generated and binary files and those your own config or ignore files exclude, are still counted and do not fail it. Under GitHub Actions, rasp adds one warning annotation for each reason a file was skipped.",
+        'Minified JavaScript and CSS, source maps and files that end in a `sourceMappingURL` comment are skipped, whatever their name is. rasp names them in a warning, except those with `.min.` in the name, which it skips without one. They do not change the exit code. A file counts as minified when at least four fifths of it are lines of 200 characters or more that are dense code: calls or rules one after the other, with almost no blanks. A long string, such as an image in base64, does not count. To format these files too, set `include = ["minified"]` under [`[fix]`](/docs/configuration/#fix).',
+      ],
+    },
+    {
+      title: "Changelog",
+      blocks: [
+        "What changed after 0.1.6 in when a run fails and in which files it formats:",
+        {
+          table: {
+            head: ["File", "Before", "Now"],
+            rows: [
+              [
+                "`a.json`, named in `SHA256SUMS`",
+                "Formatted, which broke the checksum.",
+                "Left as it is and named. Every mode exits `1`.",
+              ],
+              [
+                "Text from `--stdin-filepath` that is not UTF-8, with `--check`",
+                "A warning, exit code `0`.",
+                "Named as not checked, exit code `2`.",
+              ],
+              [
+                "A file whose `parser` rasp does not support, such as `lwc`, with `--check`",
+                "A warning, exit code `0`.",
+                "Listed as `failed`, exit code `2`.",
+              ],
+              [
+                "`app.js` with minified code",
+                "Written out over thousands of lines.",
+                "Skipped and named, like `app.min.js`. Exit code `0`.",
+              ],
+              [
+                "`_abc.c` with a block from Argument Clinic, or `a.py` with one from cog, and the hash of that block",
+                "Formatted, which made the hash wrong.",
+                "Left as it is and named. Every mode exits `1`.",
+              ],
+            ],
+          },
+        },
       ],
     },
     {
@@ -415,7 +455,7 @@ const guide: CommandGuide = {
             "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped. Its file is left as it was and reported as `failed`, the other files are formatted, and the run exits `2`, with `--check` too. Vendored folders (`vendor`, `Vendor`, `external`, and every spelling of `third_party` and `3rdparty`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
             "C family files are formatted until the layout settles, so a second run changes nothing, also where clang-format needs several runs: about 1 file in 140 of the projects in the parity report. rasp runs up to 48 passes on them. A comment after the closing brace of a namespace is only corrected when it names a namespace, where clang-format also replaces a `TODO` or a link. Braces around the call of a macro and the text that a macro of the file quotes stay as they are. Before a file is written, rasp compares its code before and after. In the rare case that clang-format's layout would change the code, such as `a <<< b` becoming `a < < < b` or a `__LINE__` moving to another line, the file is reported with `formatting would change the code, the file is left as it is` and the run exits `2`.",
             "Django and Jinja tags and the expressions of TYPO3 Fluid templates in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",
-            "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning.",
+            "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning, and `--check` exits `2` for it.",
             "An HTML page with server code, such as `<% %>` in ERB and EJS or the `% if` lines of Mako, stays as written, and so does one with FreeMarker or Velocity directives. The same goes for a page of October CMS or Winter CMS, whose settings above the `==` line are no HTML. A warning names the page, and a strict run fails on it; list it in `.prettierignore` to skip it.",
             'Prettier configs written in JavaScript are read without running them when they are built from object and array literals, local constants, `require()` and `import` of other config files or of a shared config package in `node_modules`, spreads, destructuring (`const { plugins, ...config } = require("../.prettierrc.js")`), `export default` of a constant, `export { default } from`, member access, `??` and `||`, `String.raw`, and TypeScript `satisfies` and `as`. Plugins given as objects are noted and ignored, like plugin names.',
             'In Markdown, MkDocs admonitions, collapsible blocks and content tabs (`!!! note`, `??? tip`, `=== "Tab"`) keep their indented text as written. Pages under the `docs_dir` of a `mkdocs.yml` or `zensical.toml` indent the content of list items by four spaces, which is what MkDocs and Zensical need to nest it, and so does any page with such a block inside a list item.',

@@ -556,6 +556,7 @@ fn found(root: &Path, report: Report) -> impl Iterator<Item = Found> {
         column: error.column,
         end_line: error.line,
         end_column: error.column,
+        has_fix: error.message.ends_with("(can be auto-corrected)"),
         message: error.message,
         fixes: Vec::new(),
     })

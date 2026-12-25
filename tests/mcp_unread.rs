@@ -80,7 +80,7 @@ fn follows(value: &Value, schema: &Value) -> Result<(), String> {
 fn every_tool_names_the_files_it_left_out_and_keeps_to_its_schema() {
     let project = project(&[
         ("bad.js", b"const = ;\n"),
-        ("late.js", b"const a = \"\xe9t\xe9\";\n"),
+        ("late.js", b"const a = \"\0\";\n"),
         ("ok.js", b"const a = 1;\n"),
     ]);
     let calls = [
@@ -104,7 +104,7 @@ fn every_tool_names_the_files_it_left_out_and_keeps_to_its_schema() {
         }
     }
     let content = |at: usize| &answers[at]["result"]["structuredContent"];
-    let late = json!([{ "path": "late.js", "reason": "not UTF-8 text" }]);
+    let late = json!([{ "path": "late.js", "reason": "contains a NUL byte" }]);
     assert_eq!(content(0)["skipped"], late);
     assert_eq!(content(1)["skipped"], late);
     assert_eq!(content(2)["failed"][0]["path"], "bad.js", "{}", content(2));

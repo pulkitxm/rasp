@@ -604,6 +604,10 @@ impl Resolver {
         self.tree.home(path.parent().unwrap_or(path))
     }
 
+    pub(crate) fn included(&self, path: &Path) -> Result<crate::keep::Included> {
+        Ok((&self.home(path)?.config.fix).into())
+    }
+
     fn rasp_for(&self, path: &Path) -> Result<Option<Arc<RaspLayers>>> {
         if matches!(self.discovery, Discovery::Off) {
             return Ok(None);

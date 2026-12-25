@@ -66,6 +66,7 @@ fn untidy(root: &Path, module: &Path) -> Found {
         end_line: 1,
         end_column: 1,
         message: "go.mod or go.sum is not tidy; run `go mod tidy`".to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     }
 }
@@ -112,6 +113,7 @@ fn vet_package(root: &Path, dir: &Path) -> Vec<Found> {
             end_line: finding.line,
             end_column: finding.column,
             message: finding.message,
+            has_fix: false,
             fixes: Vec::new(),
         })
         .collect()
@@ -127,9 +129,12 @@ fn failure(root: &Path, module: &Path, tool: &'static str, error: &anyhow::Error
 
 fn syntax_error(root: &Path, file: &Path) -> Option<Found> {
     let bytes = std::fs::read(file).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
+    let Ok(text) = str::from_utf8(&bytes) else {
+        crate::skipped::unchecked(file, &"it is not UTF-8 text");
+        return None;
+    };
     let Err(rasp_go::FormatError::Syntax(error)) =
-        rasp_go::format(&text, rasp_go::Options::default())
+        rasp_go::format(text, rasp_go::Options::default())
     else {
         return None;
     };
@@ -142,6 +147,7 @@ fn syntax_error(root: &Path, file: &Path) -> Option<Found> {
         end_line: error.line,
         end_column: error.column,
         message: error.message,
+        has_fix: false,
         fixes: Vec::new(),
     })
 }
