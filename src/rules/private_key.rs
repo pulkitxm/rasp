@@ -23,23 +23,27 @@ static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static HEX_BYTE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\b0[xX][0-9A-Fa-f]{2,16}[uUlL]*\b|\\x[0-9A-Fa-f]{2}").ok());
 static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
+const ESCAPED_KEY_CHAR: &str = r"(?:[A-Za-z0-9+/]|\\+(?:/|u002[BbFf])|%2[BbFf])";
 static KEY_START: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    let any = r"(?:[A-Za-z0-9+/]|\\+(?:/|u002[BbFf])|%2[BbFf])";
     Regex::new(&format!(
         concat!(
             "MII[A-Za-z]{any}[AQgw]IBA(?:D[A-D]|A[JK]|Q[KQR])",
             "|MI[GH]{any}AgE(?:AMB|BB)",
-            "|M[C-H]{any}CAQEE[GHIMQ]",
-            "|M[C-H]{any}CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C|CwYJYIZIAWUD)",
+            "|M[C-H]{any}CAQEE[D-S]",
+            "|M[C-H]{any}CAQ[AE]w(?:BQYDK2V|[EF][AQgw]YHKoZIzj0C|CwYJYIZIAWUD)",
             "|M[C-H]{any}w(?:GwYJKoZIhvcNAQUD|HAYKKoZIhvcNAQwB)",
             "|MII[A-Za-z]{any}[DTjz][A-D]{any}Bg[ko]qhkiG9w0B(?:BQ|DAE)",
             "|MI[GH]{any}M{any}{any}GC[Si]qGSIb3DQE[FM]",
             "|b3BlbnNzaC1rZXktdjEA",
+            "|DEK-Info(?::|%3A)(?: |%20|[+])?[A-Za-z0-9-]+(?:,|%2C)[0-9A-Fa-f]{{16}}",
+            "|{pgp}",
         ),
-        any = any
+        any = ESCAPED_KEY_CHAR,
+        pgp = pgp_start(),
     ))
     .ok()
 });
+static PGP_START: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(&pgp_start()).ok());
 static BEFORE_KEY: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}",
@@ -102,8 +106,11 @@ const SHORT_KEY_START: &str = "MC4CAQAw";
 const SHORT_KEY_STARTS: [&str; 3] = [SHORT_KEY_START, "MDQCAQAw", "MFQCAQAw"];
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
-const KEY_FORMATS: [&str; 2] = ["DEK-Info", "b3BlbnNzaC1rZXktdjE"];
-const START_PARTS: [&str; 7] = [
+const KEY_FORMATS: [&str; 2] = [ENCRYPTION_FIELD, "b3BlbnNzaC1rZXktdjE"];
+const ENCRYPTION_FIELD: &str = "DEK-Info";
+const NEXT_BLOCK: &str = "-----BEGIN";
+const NEAR_THE_FIELD: usize = 2 * FIRST_GAP;
+const START_PARTS: [&str; 8] = [
     "IBA",
     "AgE",
     "CAQ",
@@ -111,12 +118,24 @@ const START_PARTS: [&str; 7] = [
     "qhkiG9w0B",
     "qGSIb3DQE",
     "b3BlbnNzaC1rZXktdjEA",
+    ENCRYPTION_FIELD,
 ];
 const OPENSSH_START: &str = "b3Blbn";
 const CUTS: [&str; 2] = ["...", "\u{2026}"];
 const WORD: usize = 8;
 const LONGEST_BEFORE_A_KEY: usize = 24;
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
+
+fn pgp_start() -> String {
+    format!(
+        concat!(
+            "(?:l[A-P]|x[Q-Zab])[AEIMQUYcgkosw048][EG][L-Za-f]{any}{{4}}",
+            "[ABQRghwx][AEIMYk-v]",
+            "|(?:lQ|x[cd]){any}{{2}}B[C-Hi-n]{any}{{5}}[BQ-TWZb]",
+        ),
+        any = ESCAPED_KEY_CHAR,
+    )
+}
 
 struct Block<'a> {
     header: Range<usize>,
@@ -153,6 +172,11 @@ impl Detached<'_> {
     }
 
     fn is_whole(&self, text: &str) -> bool {
+        if self.text.starts_with(ENCRYPTION_FIELD) {
+            return text
+                .get(self.start..text.floor_char_boundary(self.start + NEAR_THE_FIELD))
+                .is_some_and(holds_a_key_near_the_field);
+        }
         let shortest = if self.text.starts_with(OPENSSH_START) {
             SHORTEST_DETACHED_OPENSSH
         } else {
@@ -166,6 +190,11 @@ impl Detached<'_> {
                     .get(self.start..text.floor_char_boundary(self.start + READ))
                     .is_some_and(|rest| goes_on_in_even_lines(rest, shortest)))
     }
+}
+
+fn holds_a_key_near_the_field(text: &str) -> bool {
+    let near = text.split(NEXT_BLOCK).next().unwrap_or(text);
+    is_random(&key_at_start(near), SHORTEST_KEY) || holds_a_long_run(&without_public_text(near))
 }
 
 fn count_key_chars(text: &str) -> usize {
@@ -276,13 +305,22 @@ fn key_chars_by_its_start(start: &str) -> Option<usize> {
 }
 
 pub(super) fn may_start_in(text: &str) -> bool {
-    text.as_bytes()
-        .windows(2)
-        .any(|pair| matches!(pair, [b'M', b'C'..=b'I'] | [b'b', b'3']))
+    text.as_bytes().windows(2).any(|pair| {
+        matches!(
+            pair,
+            [b'M', b'C'..=b'I']
+                | [b'b', b'3']
+                | [b'K', b'-']
+                | [b'l', b'A'..=b'Q']
+                | [b'x', b'Q'..=b'd']
+        )
+    })
 }
 
 fn detached(text: &str) -> impl Iterator<Item = Detached<'_>> {
-    let may_hold_a_start = may_start_in(text) && START_PARTS.iter().any(|part| text.contains(part));
+    let may_hold_a_start = may_start_in(text)
+        && (START_PARTS.iter().any(|part| text.contains(part))
+            || PGP_START.as_ref().is_some_and(|pgp| pgp.is_match(text)));
     let mut from = 0;
     std::iter::from_fn(move || {
         if !may_hold_a_start {
@@ -502,7 +540,7 @@ fn joined(pieces: &[(usize, &str)], belongs: impl Fn(&str) -> bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{KEY_START, START_PARTS, may_start_in};
+    use super::{KEY_START, PGP_START, START_PARTS, may_start_in};
 
     #[test]
     fn the_quick_look_for_a_key_passes_every_start_of_one() {
@@ -519,12 +557,16 @@ mod tests {
             "MIIFHDBOBgkqhkiG9w0BBQ0w",
             "MIHsMFcGCSqGSIb3DQEFDTBK",
             "b3BlbnNzaC1rZXktdjEA",
+            "DEK-Info: AES-256-CBC,0123456789ABCDEF",
+            "lFgEay4/oRYJ",
+            "lQOYBGsuP5gB",
         ] {
             let is_start = KEY_START.as_ref().is_some_and(|key| key.is_match(start));
             assert!(is_start, "{start}");
             assert!(may_start_in(start), "{start}");
             assert!(
-                START_PARTS.iter().any(|part| start.contains(part)),
+                START_PARTS.iter().any(|part| start.contains(part))
+                    || PGP_START.as_ref().is_some_and(|pgp| pgp.is_match(start)),
                 "{start}"
             );
         }

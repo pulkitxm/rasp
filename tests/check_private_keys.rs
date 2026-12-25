@@ -423,7 +423,16 @@ fn code_after_a_header_is_no_key() {
     assert!(!report.contains("private key"), "{report}");
 }
 
-const KEY_STARTS: [(&str, &str); 24] = [
+const KEY_STARTS: [(&str, &str); 33] = [
+    ("pgp_rsa", "lQOYBGsuP5gB"),
+    ("pgp_rsa_4096", "lQcYBGsuP5wBEACq"),
+    ("pgp_dsa", "lQNTBGsuP54RCACI"),
+    ("pgp_ed25519", "lFgEay4/oRYJKwYBBAHa"),
+    ("pgp_p256", "lHcEay4/ohMIKoZIzj0D"),
+    ("pgp_new_format", "xVgEay4/oRYJKwYBBAHa"),
+    ("pgp_new_format_rsa", "xcLYBGsuP5gBCACh"),
+    ("brainpool_p160_pkcs8", "MHwCAQAwFAYHKoZIzj0C"),
+    ("brainpool_p160", "MFQCAQEEF"),
     ("rsa_three_primes", "MIIFWQIBAQKCAQEA"),
     ("ml_dsa", "MDQCAQAwCwYJYIZIAWUDBAMR"),
     ("encrypted_sha1", "MFcwGwYJKoZIhvcNAQUDMA4E"),
@@ -574,6 +583,124 @@ fn a_key_apart_from_its_header_is_found_and_hidden() {
         files.len(),
         "{report}"
     );
+}
+
+fn encrypted_shapes() -> Vec<(&'static str, String)> {
+    let salt = "0123456789ABCDEF".repeat(2);
+    let field = format!("DEK-Info: AES-256-CBC,{salt}");
+    let secret = short_key();
+    let rest: String = pieces(&secret, 8).into_iter().rev().collect();
+    let start = header("RSA ");
+    let end = "-----END RSA PRIVATE KEY-----";
+    vec![
+        (
+            "divider.py",
+            format!(
+                "KEY = (\n    \"{start}\\n\"\n    # ----------\n    \"Proc-Type: 4,ENCRYPTED\\n\"\n    \"{field}\\n\"\n    \"\\n\"\n    \"{secret}\\n\"\n    \"{rest}\\n\"\n    \"{end}\\n\"\n)\n"
+            ),
+        ),
+        (
+            "constants.js",
+            format!(
+                "const HEADER = '{start}';\nconst FOOTER = '{end}';\nconst body = `Proc-Type: 4,ENCRYPTED\n{field}\n\n{secret}\n{rest}`;\n"
+            ),
+        ),
+        (
+            "before.js",
+            format!(
+                "const body = `Proc-Type: 4,ENCRYPTED\r\n{field}\r\n\r\n{secret}\r\n{rest}`;\r\nuse(`{start}${{body}}{end}`);\r\n"
+            ),
+        ),
+        (
+            "fields.json",
+            format!(
+                "{{\"é\": \"{start}\", \"info\": \"{field}\", \"end\": \"{end}\", \"body\": \"{secret}{rest}\"}}"
+            ),
+        ),
+        (
+            "one line.js",
+            format!(
+                "const H='{start}',F='{end}',P='Proc-Type: 4,ENCRYPTED\\n{field}\\n\\n',b='{secret}{rest}';"
+            ),
+        ),
+        (
+            "narrow.js",
+            format!(
+                "const HEADER = '{start}';\nconst FOOTER = '{end}';\nconst body = `{field}\n\n{}`;\n",
+                pieces(&secret, 20).join("\n")
+            ),
+        ),
+    ]
+}
+
+#[test]
+fn an_encrypted_key_apart_from_its_header_is_found_and_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let shapes = encrypted_shapes();
+    for (file, text) in &shapes {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for (file, _) in &shapes {
+        assert_eq!(
+            report.matches(&format!("{file}:")).count(),
+            1,
+            "{file}: {report}"
+        );
+    }
+    let secret = short_key();
+    let line = &encrypted_shapes()[4].1;
+    std::fs::write(dir.path().join("one line.js"), format!("{line} \n")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--format", "json", "--rule", "trailing-whitespace"])
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert!(report.contains("trailing-whitespace"), "{report}");
+    assert!(!report.contains(&secret[..12]), "{report}");
+}
+
+#[test]
+fn an_encryption_field_without_a_key_is_no_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = header("RSA ");
+    let end = "-----END RSA PRIVATE KEY-----";
+    let field = format!("DEK-Info: AES-256-CBC,{}", "0123456789ABCDEF".repeat(2));
+    let public = format!(
+        "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----",
+        short_key()
+    );
+    let files = [
+        (
+            "fields.txt",
+            format!("{start}\nProc-Type: 4,ENCRYPTED\n{field}\n{end}\n"),
+        ),
+        (
+            "cut.md",
+            format!("{start}\nProc-Type: 4,ENCRYPTED\n{field}\n\n...\n{end}\n\n{public}\n"),
+        ),
+        (
+            "parser.go",
+            format!(
+                "var start = \"{start}\"\n\n// ----------\nvar info = \"{field}\"\n\nfunc parseTheFieldsOfAnEncryptedPrivateKeyFile(text string) error {{\n\treturn errors.New(\"no key\")\n}}\n"
+            ),
+        ),
+        (
+            "digest.txt",
+            format!(
+                "{start}\n{field}\n...\n{end}\nsha1 {}\nsee https://example.com/{}\n",
+                "0123456789abcdef".repeat(3),
+                short_key()
+            ),
+        ),
+    ];
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
 }
 
 #[test]
