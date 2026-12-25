@@ -63,6 +63,8 @@ pub(crate) mod timing;
 mod tsgolint;
 mod utils;
 
+pub(crate) const ENGINE: &str = "oxlint";
+
 pub mod loader;
 pub mod rules;
 pub mod table;

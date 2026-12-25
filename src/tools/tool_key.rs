@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::UNIX_EPOCH;
 
 use twox_hash::XxHash3_128;
@@ -39,11 +39,7 @@ impl Key {
     }
 
     pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
-        let output = Command::new(binary)
-            .args(args)
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .output()
+        let output = crate::child::unlimited(Command::new(binary).args(args).current_dir(dir))
             .ok()
             .filter(|output| output.status.success())?;
         self.parts.push(format!(

@@ -4483,8 +4483,10 @@ http://www.apache.org/licenses/LICENSE-2.0
 
 ==============================================================================
 
-oxc-css-parser (https://github.com/oxc-project/oxc-css-parser)
-oxc-css-parser and raffia (https://github.com/oxc-project/oxc-css-parser)
+oxc crates_v0.163.0 (https://github.com/oxc-project/oxc)
+    commit fb1f146b8c52beeda053eca28fc0cf0fb48b7c9d
+
+oxc-css-parser and raffia 0.0.29 (https://github.com/oxc-project/oxc-css-parser)
 
 ------------------------------------------------------------------------------
 

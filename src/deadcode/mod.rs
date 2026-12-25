@@ -19,6 +19,8 @@ use clap::{Args, ValueEnum};
 use self::report::{Report, Reporter};
 use crate::style::plural;
 
+const ENGINE: &str = "deadcode";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Lang {
     Js,

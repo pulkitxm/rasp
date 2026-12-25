@@ -10,6 +10,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::agents::{self, hook};
 use crate::config;
+use crate::crash;
 use crate::diagnostic::Severity;
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
@@ -307,7 +308,10 @@ pub(crate) fn run() -> Result<ExitCode> {
         }
         Some(Command::Schema {
             command: Some(command),
-        }) => crate::schema::command(command),
+        }) => {
+            crash::may_restart(true);
+            crate::schema::command(command)
+        }
         Some(Command::Env { command }) => crate::env::command(command),
         Some(Command::Schema { command: None }) => {
             let mut out = std::io::stdout().lock();
@@ -317,7 +321,10 @@ pub(crate) fn run() -> Result<ExitCode> {
         }
         Some(Command::Grep { args }) => Ok(grep(args)),
         Some(Command::Files(args)) => Ok(files::run(*args)),
-        Some(Command::Loc(args)) => loc::run(&args),
+        Some(Command::Loc(args)) => {
+            crash::may_restart(args.reads_no_input());
+            loc::run(&args)
+        }
         Some(Command::Hooks { command }) => hooks::command(command),
         Some(Command::Config { command }) => crate::migrate::command(&command),
         Some(Command::Workspaces(args)) => workspaces::run(&args),
@@ -749,6 +756,7 @@ fn scope(
 type Engine = fn(&Request<'_>, &(dyn Fn(usize) + Sync)) -> Result<engine::Outcome>;
 
 fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<ExitCode> {
+    crash::may_restart(true);
     let scope = scope(
         gone,
         args.config.as_deref(),
@@ -773,7 +781,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         fix: args.fix,
         rule_filter: args.rules.clone(),
     };
-    let outcome = run(&request, &|done| spinner.files(done))?;
+    let mut outcome = run(&request, &|done| spinner.files(done))?;
     spinner.finish();
     let mut err = std::io::stderr().lock();
     for note in &outcome.notes {
@@ -783,6 +791,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         writeln!(err, "rasp: {}", failure.message)?;
     }
     drop(err);
+    outcome.failed.extend(crash::failures());
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     if args.quiet {
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
@@ -1077,6 +1086,7 @@ fn combine(codes: &[u8]) -> ExitCode {
 const DENY_WARNINGS: &str = "--deny-warnings";
 
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    crash::may_restart(true);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
         let Some(rule) = raw.get(at + 1).and_then(|r| r.to_str()) else {
             bail!("--explain needs a rule code, like `rasp lint --explain F401`");
@@ -1430,7 +1440,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked.len(),
+        checked: crash::without_crashes(&checked),
         nested,
     })
 }
@@ -1651,7 +1661,7 @@ fn engine_reports(
     let external = run_external(setup, &scan.external)?;
     let mut codes = Vec::new();
     if let Some(external) = &external {
-        codes.push(external.settle(setup)?);
+        codes.push(crash::once("external notes", || external.settle(setup))?);
     }
     if let Some(script) = script {
         let args: Vec<OsString> = [OsString::from("--format"), OsString::from("json")]
@@ -1664,7 +1674,7 @@ fn engine_reports(
         }
     }
     if let Some(first) = ruff {
-        let report = tempfile::tempdir()?;
+        let report = crash::folder()?;
         let file = report.path().join("ruff.json");
         let flags = [
             OsString::from("--output-format"),
@@ -1778,6 +1788,7 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
+    found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -1862,6 +1873,7 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
+    found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -1896,6 +1908,14 @@ fn lint_format(rest: &[OsString]) -> Format {
         None if std::env::var_os("GITHUB_ACTIONS").is_some() => Format::Github,
         Some(_) | None => Format::Pretty,
     }
+}
+
+fn lint_external(setup: &Setup, files: &[PathBuf]) -> Result<(u8, Option<String>)> {
+    let format = lint_format(&setup.extras.rest);
+    let mut report = Vec::new();
+    let result = external_into(setup, files, format, &mut report);
+    std::io::stdout().lock().write_all(&report)?;
+    result
 }
 
 fn external_into(
@@ -1957,6 +1977,9 @@ impl External {
                     || tools::hit_a_limit(error)
                     || error.is::<tools::LostCheck>()
                     || tools::is_refused_fix(error)
+                    || error
+                        .downcast_ref::<tools::FileFailure>()
+                        .is_some_and(|file| rasp_crash::crashes_of(file.tool) > 0)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -2091,8 +2114,10 @@ fn unreadable_failures(
 
 fn say_unreadable(configs: &[Unreadable], root: &Path, undone: &str) -> Result<()> {
     let mut err = std::io::stderr().lock();
-    for config in configs {
-        writeln!(err, "error: {}", config.message(root, undone))?;
+    for message in configs.iter().map(|config| config.message(root, undone)) {
+        if crash::first_time("unreadable config", Path::new(&message)) {
+            writeln!(err, "error: {message}")?;
+        }
     }
     Ok(())
 }
@@ -2152,12 +2177,8 @@ fn lint_with(
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let (external, incomplete) = external_into(
-        &setup,
-        &found.external,
-        lint_format(&setup.extras.rest),
-        &mut std::io::stdout().lock(),
-    )?;
+    let (external, incomplete) =
+        crash::once("external", || lint_external(&setup, &found.external))?;
     let quiet = setup.extras.rest.iter().any(|arg| is_quiet(arg));
     let linted = (!quiet
         && std::io::stderr().is_terminal()
@@ -2176,12 +2197,14 @@ fn lint_with(
     {
         codes.push(if std::env::var_os(LINT_JSON).is_some() {
             script.accept_no_files();
-            let mut json = Vec::new();
-            let code = setup.forgiven(script_report(&setup, script, &mut json)?);
-            std::io::stdout().lock().write_all(&json)?;
-            code
+            crash::once("oxlint", || {
+                let mut json = Vec::new();
+                let code = setup.forgiven(script_report(&setup, script, &mut json)?);
+                std::io::stdout().lock().write_all(&json)?;
+                Ok(code)
+            })?
         } else {
-            setup.settle(oxlint::run(script)?)
+            crash::once("oxlint", || Ok(setup.settle(oxlint::run(script)?)))?
         });
     }
     if let Some(first) = ruff {
@@ -2189,6 +2212,7 @@ fn lint_with(
         setup.extras.rest = engine_args(&setup.extras.rest).0;
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
+            crash::may_restart(!invocation.stdin && !invocation.standalone);
             let files = if found.nested {
                 ruff_files(&invocation)
             } else {
@@ -2213,11 +2237,20 @@ fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
     if runs.len() < 2 || !format.is_some_and(crate::ruff_reports::joins) {
         return runs
             .into_iter()
-            .try_fold(0, |worst, run| Ok(worst.max(python::run(run)?)));
+            .enumerate()
+            .try_fold(0, |worst, (at, run)| {
+                let code = crash::once(&format!("ruff check {at}"), || python::run(run))?;
+                Ok(worst.max(code))
+            });
     }
     let captured = runs
         .iter()
-        .map(|run| ruff_capture::run_captured(run, false))
+        .enumerate()
+        .map(|(at, run)| {
+            crash::once(&format!("ruff check {at}"), || {
+                ruff_capture::run_captured(run, false)
+            })
+        })
         .collect::<Result<Vec<_>>>()?;
     let Some(report) = ruff_capture::merge(captured, format) else {
         return Ok(0);
@@ -2550,7 +2583,11 @@ fn without_too_deep(
     if level >= LogLevel::Error {
         let cwd = std::env::current_dir()?;
         let mut err = std::io::stderr().lock();
-        for path in &found.too_deep {
+        for path in found
+            .too_deep
+            .iter()
+            .filter(|path| crash::first_time("too deep", path))
+        {
             writeln!(
                 err,
                 "error: Failed to format {}: nested more than {} levels deep, too deep to format",
@@ -2864,7 +2901,10 @@ fn python_tally(
             duration: std::time::Duration::ZERO,
         });
     };
-    let tally = captured.tally?;
+    let tally = match captured.tally {
+        None if captured.code >= 2 => ruff_capture::Tally::default(),
+        tally => tally?,
+    };
     let accounted = tally.changed + tally.unchanged;
     let failed = if captured.code >= 2 {
         files.formattable.saturating_sub(accounted).max(1)
@@ -2880,6 +2920,7 @@ fn python_tally(
 }
 
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    crash::may_restart(true);
     let (flags, mut rest) = web_flags(raw)?;
     let has_dash = rest.iter().any(|arg| arg == "-");
     if let Some(path) = &flags.stdin_filepath {
@@ -2927,6 +2968,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         native = !invocation.stdin && invocation.range.is_none();
         if invocation.stdin {
+            crash::may_restart(false);
             codes.push(python::run(invocation)?);
         } else {
             let summarized = native && !flags.diff;
@@ -2985,13 +3027,14 @@ fn format_python(
     let (runs, code, files) = without_too_deep(invocation, prepared, flags.level(), others)?;
     let mut codes = vec![code];
     let mut captured = Vec::new();
-    for run in runs {
+    for (at, run) in runs.into_iter().enumerate() {
+        let step = format!("ruff format {at}");
         if summarized {
-            let run = ruff_capture::run_captured(&run, terse)?;
+            let run = crash::once(&step, || ruff_capture::run_captured(&run, terse))?;
             codes.push(run.code);
             captured.push(run);
         } else {
-            codes.push(python::run(run)?);
+            codes.push(crash::once(&step, || python::run(run))?);
         }
     }
     let captured = ruff_capture::merge(captured, output_format(&prepared.ruff_args));
@@ -3250,6 +3293,7 @@ fn format_stdin(
     range: Option<fmt::Span>,
     level: LogLevel,
 ) -> Result<u8> {
+    crash::may_restart(false);
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let text = match String::from_utf8(bytes) {

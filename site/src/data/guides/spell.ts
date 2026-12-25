@@ -144,7 +144,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run, for example because `rasp.toml` is invalid.",
+                "rasp could not run, for example because `rasp.toml` is invalid. Also when a tool crashed on a file: that file is named and left out, and every other file is still checked.",
               ],
             ],
           },

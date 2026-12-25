@@ -382,7 +382,13 @@ impl Rule for Guarded {
             "CP05" => self.eval_on(context, only_code(&context.segment)),
             "LT02" => self.indents(context),
             "LT05" => self.eval_on(context, without_blank_start(&context.segment)),
-            "LT08" => self.eval_on(context, without_main_query(&context.segment)),
+            "LT08" => {
+                let with = without_main_query(&context.segment);
+                if !code_follows_every_query(&with) {
+                    return Vec::new();
+                }
+                self.eval_on(context, with)
+            }
             _ => self.0.eval(context),
         };
         if matches!(self.code(), "CP01" | "CP04") && !results.is_empty() {
@@ -959,6 +965,14 @@ fn without_main_query(with: &ErasedSegment) -> ErasedSegment {
         }
     }
     with.new(parts)
+}
+
+fn code_follows_every_query(with: &ErasedSegment) -> bool {
+    const QUERIES: &SyntaxSet = &SyntaxSet::new(&[SyntaxKind::CommonTableExpression]);
+    with.iter_segments(QUERIES, false)
+        .iter()
+        .rfind(|segment| segment.is_code() && !segment.is_type(SyntaxKind::Comma))
+        .is_some_and(|last| !last.is_type(SyntaxKind::Bracketed))
 }
 
 fn only_code(segment: &ErasedSegment) -> ErasedSegment {

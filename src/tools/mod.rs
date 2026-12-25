@@ -87,6 +87,27 @@ pub(crate) enum Formatter {
     Sqruff,
 }
 
+impl Formatter {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Shfmt => "shfmt",
+            Self::Gofmt => "gofmt",
+            Self::SwiftFormat => "swift-format",
+            Self::Ktlint => "ktlint",
+            Self::Dart => "dart format",
+            Self::Terraform => "terraform fmt",
+            Self::Rustfmt => "rustfmt",
+            Self::ClangFormat => "clang-format",
+            Self::Java => "google-java-format",
+            Self::Buf => "buf format",
+            Self::Mago => "mago format",
+            Self::Rubocop => "rubocop",
+            #[cfg(feature = "sql")]
+            Self::Sqruff => "sqruff fix",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Linter {
     Shellcheck,
@@ -143,6 +164,17 @@ pub(crate) struct FileFailure {
 }
 
 impl FileFailure {
+    pub(crate) fn left_out(engine: &'static str, file: &Path, path: &str) -> Option<Self> {
+        let reason = rasp_crash::left_out(engine, file)?;
+        rasp_crash::tell(engine, file);
+        Some(Self {
+            tool: engine,
+            path: path.to_owned(),
+            reason,
+            stopped: false,
+        })
+    }
+
     pub(crate) fn leaves_sql_unread(&self) -> bool {
         self.tool == "sqruff"
     }
@@ -300,15 +332,24 @@ pub(crate) struct Fixed {
     notes: Vec<String>,
 }
 
+const SAVED: &str = "saved by a fixer";
+
+fn saved_before(file: &Path) -> bool {
+    rasp_crash::kept(SAVED, file).is_some()
+}
+
 impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
         let writers = crate::write::writers();
         for file in files.into_iter().filter(|file| file.before != file.after) {
-            self.files += 1;
-            writers.update(&file.path, file.before, file.after);
+            self.files += usize::from(!saved_before(&file.path));
+            let saved = file.path.clone();
+            writers.update_and(&file.path, file.before, file.after, move || {
+                rasp_crash::keep(SAVED, &saved, String::new());
+            });
         }
         for unsaved in writers.finish() {
-            self.files -= 1;
+            self.files -= usize::from(!saved_before(&unsaved.path));
             self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
     }
@@ -1099,6 +1140,12 @@ fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
         .collect()
 }
 
+const WRITTEN_FIXES: &str = "lint fixes";
+
+fn written_fixes(file: &Path) -> Option<usize> {
+    rasp_crash::kept(WRITTEN_FIXES, file)?.parse().ok()
+}
+
 fn write_fixes(
     root: &Path,
     found: &mut [Found],
@@ -1136,7 +1183,11 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            writers.update(&absolute, text, updated);
+            let fixes = written_fixes(&absolute).unwrap_or(0) + count;
+            let saved = absolute.clone();
+            writers.update_and(&absolute, text, updated, move || {
+                rasp_crash::keep(WRITTEN_FIXES, &saved, fixes.to_string());
+            });
             _ = counts.insert(absolute, count);
         }
     }
@@ -1147,7 +1198,10 @@ fn write_fixes(
         let unsaved = engine::Unsaved::new(&path, error);
         unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
-    outcome.files_fixed += counts.len();
+    outcome.files_fixed += counts
+        .keys()
+        .filter(|path| written_fixes(path).is_none())
+        .count();
     outcome.fixes_applied += counts.values().sum::<usize>();
 }
 
@@ -1189,10 +1243,19 @@ fn run_fixers(
         if sources.is_empty() {
             continue;
         }
-        let result = run(root, &sources);
-        fixed += result.files;
-        notes.extend(result.notes);
-        unfixed.extend(result.failures.into_iter().map(|error| (fixer, error)));
+        let section = format!("fixes of {fixer:?}");
+        let (files, said) = crate::crash::done(&section).unwrap_or_else(|| {
+            let result = run(root, &sources);
+            let before = sources.iter().filter(|file| saved_before(file)).count();
+            let fixed = (result.files + before, result.notes);
+            if result.failures.is_empty() {
+                crate::crash::finish(&section, &fixed);
+            }
+            unfixed.extend(result.failures.into_iter().map(|error| (fixer, error)));
+            fixed
+        });
+        fixed += files;
+        notes.extend::<Vec<String>>(said);
     }
     (fixed, notes)
 }
@@ -1266,6 +1329,10 @@ pub(crate) fn lint(
     let mut warnings = Vec::new();
     if fix {
         (outcome.files_fixed, warnings) = run_fixers(root, files, options.online, &mut unfixed);
+        for count in files.iter().filter_map(|file| written_fixes(file)) {
+            outcome.files_fixed += 1;
+            outcome.fixes_applied += count;
+        }
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -1346,8 +1413,9 @@ pub(crate) fn lint(
         .filter(|((engine, _), (home, _))| {
             requirement(*engine, root, &home.config).is_none_or(|(needed, _)| needed.is_met())
         })
-        .map(|(_, (_, files))| files.len())
-        .sum();
+        .flat_map(|((engine, _), (_, files))| files.iter().map(|file| (*engine, file)))
+        .filter(|(engine, file)| crate::crash::was_read(engine.tool(), file))
+        .count();
     outcome.duration = started.elapsed();
     outcome.failed = failures
         .iter()

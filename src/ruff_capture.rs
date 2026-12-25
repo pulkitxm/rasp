@@ -1,6 +1,8 @@
 use std::io::Write as _;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 
 pub(crate) const CHILD: &str = "RASP_RUFF_CHILD";
 
@@ -59,12 +61,13 @@ fn summary_line(tally: Tally, dry: bool) -> String {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub(crate) struct Tally {
     pub(crate) changed: usize,
     pub(crate) unchanged: usize,
 }
 
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Captured {
     pub(crate) code: u8,
     pub(crate) stdout: String,
@@ -171,6 +174,25 @@ fn color(args: &[std::ffi::OsString], terse: bool) -> Option<&'static str> {
     }
 }
 
+static BEFORE_CAPTURE: Mutex<Option<filedescriptor::FileDescriptor>> = Mutex::new(None);
+
+fn before_capture() -> MutexGuard<'static, Option<filedescriptor::FileDescriptor>> {
+    BEFORE_CAPTURE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn restore_stdout() {
+    use filedescriptor::{FileDescriptor, StdioDescriptor};
+    let original = before_capture().take();
+    if let Some(original) = original {
+        drop(FileDescriptor::redirect_stdio(
+            &original,
+            StdioDescriptor::Stdout,
+        ));
+    }
+}
+
 fn stdout_of(run: impl FnOnce() -> Result<u8>) -> Result<(u8, Vec<u8>)> {
     use filedescriptor::{FileDescriptor, Pipe, StdioDescriptor};
     let Pipe { mut read, write } = Pipe::new()?;
@@ -181,7 +203,9 @@ fn stdout_of(run: impl FnOnce() -> Result<u8>) -> Result<(u8, Vec<u8>)> {
     std::io::stdout().flush()?;
     let original = FileDescriptor::redirect_stdio(&write, StdioDescriptor::Stdout)?;
     drop(write);
+    *before_capture() = original.try_clone().ok();
     let code = run();
+    *before_capture() = None;
     let flushed = std::io::stdout().flush();
     drop(FileDescriptor::redirect_stdio(
         &original,

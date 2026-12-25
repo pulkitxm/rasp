@@ -464,7 +464,7 @@ fn failure(root: &Path, output: &Output) -> String {
 
 fn together(files: &[Source<'_>]) -> Vec<Answer> {
     let answers = || {
-        let dir = tempfile::tempdir().ok()?;
+        let dir = crate::crash::folder().ok()?;
         ask(files, dir.path())?;
         std::fs::read_to_string(dir.path().join("answers")).ok()
     };

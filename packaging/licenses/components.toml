@@ -1,4 +1,4 @@
-own = ["crates/rasp-write"]
+own = ["crates/rasp-crash", "crates/rasp-write"]
 
 [[component]]
 name = "Go"
@@ -230,9 +230,10 @@ files = ["crates/rasp-oxc-formatter-yaml/LICENSE-oxc-yaml-parser"]
 [[component]]
 name = "oxc-css-parser and raffia"
 url = "https://github.com/oxc-project/oxc-css-parser"
+version = "0.0.29"
 license = "MIT"
-stands_for = ["oxc-css-parser"]
-files = ["packaging/licenses/oxc-css-parser.txt"]
+paths = ["crates/rasp-oxc-css-parser"]
+files = ["crates/rasp-oxc-css-parser/LICENSE"]
 
 [[component]]
 name = "oxc-htmlish-parser"

@@ -903,6 +903,7 @@ fn scan(
     ignore_decorators: &[Regex],
     is_test: bool,
 ) -> Result<FileResult> {
+    let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
     let parsed = ruff_python_parser::parse_module(source)?;
     let module = parsed.syntax();
     let mut scanner = Scanner {

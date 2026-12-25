@@ -31,7 +31,7 @@ pub(crate) fn adapt(
     let Some(mut error) = load(config)? else {
         return Ok(None);
     };
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let adapted = dir.path().join("checkstyle.xml");
     let bytes = std::fs::read(config)?;
     let is_latin = std::str::from_utf8(&bytes).is_err();

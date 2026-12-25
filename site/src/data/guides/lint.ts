@@ -328,6 +328,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "A crash does not stop a run. When a tool inside rasp panics on a file, rasp starts again without that one file for that one tool, checks everything else, names the tool and the file, and exits `2`. Findings in other files that depend on the file, such as those of import rules, can be missing until the crash is gone. A tool that crashes on ten files, or on one more file after twenty crashes in the same run, is stopped for the rest of the run, and the run is reported as incomplete. With `--statistics` and `--add-noqa`, and when rasp reads its input from a pipe, there is no second try: rasp names the file and ends with `2`. Set `RASP_CRASH_DETAILS=1` to see where it crashed.",
       ],
     },
     {

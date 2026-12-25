@@ -753,7 +753,7 @@ fn left_out_finding(path: &str, left_out: &LeftOut) -> Found {
 }
 
 fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<String>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let probe = dir.path().join("Probe.java");
     std::fs::write(&probe, "class Probe {}\n")?;
     let output = run_checkstyle(root, &[probe.to_string_lossy().into_owned()], config, rules)?;
@@ -765,40 +765,42 @@ fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<Str
     Ok(Some(format!("{stdout}\n{stderr}")))
 }
 
+const ENGINE: &str = super::Linter::Java.tool();
+
 fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
     let paths: Vec<String> = files.iter().map(|file| slashed(file)).collect();
     let firsts = match rules {
         Rules::Checkstyle(config) => config.firsts(paths.iter().map(String::as_str)),
         _ => vec![false; files.len()],
     };
-    let runs: Vec<std::thread::Result<Result<Vec<Found>>>> = crate::fmt::on_large_stacks(|| {
+    let tool = match rules {
+        Rules::Google(_) | Rules::Checkstyle(_) => CHECKSTYLE.name,
+        Rules::Quickstart | Rules::Pmd(_) => PMD.name,
+    };
+    let runs: Vec<Result<Vec<Found>, FileFailure>> = crate::fmt::on_large_stacks(|| {
         (files.par_iter(), firsts)
             .into_par_iter()
             .map(|(file, is_first)| {
-                let run = || check(root, file, rules, is_first);
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+                let path = crate::engine::relative(root, file);
+                if let Some(left_out) = FileFailure::left_out(ENGINE, file, &path) {
+                    return Err(left_out);
+                }
+                let _working = rasp_crash::working(ENGINE, file);
+                check(root, file, rules, is_first).map_err(|error| FileFailure {
+                    tool,
+                    path,
+                    reason: error.to_string(),
+                    stopped: false,
+                })
             })
             .collect()
     })?;
     let mut linted = Linted::from(Vec::new());
-    for (file, run) in files.iter().zip(runs) {
-        let reason = match run {
-            Ok(Ok(found)) => {
-                linted.found.extend(found);
-                continue;
-            }
-            Ok(Err(error)) => error.to_string(),
-            Err(panic) => super::panic_message(panic.as_ref()).to_owned(),
-        };
-        linted.failed.push(FileFailure {
-            tool: match rules {
-                Rules::Google(_) | Rules::Checkstyle(_) => CHECKSTYLE.name,
-                Rules::Quickstart | Rules::Pmd(_) => PMD.name,
-            },
-            path: crate::engine::relative(root, file),
-            reason,
-            stopped: false,
-        });
+    for run in runs {
+        match run {
+            Ok(found) => linted.found.extend(found),
+            Err(failure) => linted.failed.push(failure),
+        }
     }
     Ok(linted)
 }

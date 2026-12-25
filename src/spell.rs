@@ -387,6 +387,36 @@ mod checker {
             .collect()
     }
 
+    const ENGINE: &str = "spell";
+
+    fn fixed_before(path: &Path) -> Option<usize> {
+        rasp_crash::kept(ENGINE, path)?.parse().ok()
+    }
+
+    fn too_big_note(shown: &str, bytes: u64) -> String {
+        format!(
+            "{shown} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
+            bytes >> 20,
+            super::MAX_BYTES >> 20
+        )
+    }
+
+    fn is_saved(
+        path: &Path,
+        result: std::io::Result<()>,
+        unsaved: &std::sync::Mutex<Vec<engine::ToolFailure>>,
+    ) -> bool {
+        let Err(error) = result else {
+            return true;
+        };
+        let error = engine::Unsaved::new(path, error);
+        unsaved
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(engine::ToolFailure::new("spell", &error.into()));
+        false
+    }
+
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
@@ -407,77 +437,75 @@ mod checker {
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
+                let before = fixed_before(path);
+                if let Some(before) = before {
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                    _ = fixes_applied.fetch_add(before, Ordering::Relaxed);
+                }
+                let Some(_working) = rasp_crash::working(ENGINE, path) else {
+                    return Vec::new();
+                };
                 let home = &scope.group.home;
                 let rel = home.rel(path);
                 let level = scope.plan.engine_level(RULE, &rel);
                 let mut found = (|| {
-                let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
-                    return Vec::new();
-                };
-                let Resolved {
-                    policy, explicit, ..
-                } = &resolved;
-                if let Ok(meta) = std::fs::metadata(path)
-                    && meta.len() > super::MAX_BYTES
-                {
-                    too_big
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .push(format!(
-                            "{} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
-                            home.shown(request.root, &rel),
-                            meta.len() >> 20,
-                            super::MAX_BYTES >> 20
-                        ));
-                    return Vec::new();
-                }
-                let cached: Vec<Diagnostic> = scope
-                    .results
-                    .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
-                        let source = bytes
-                            .filter(|_| policy.check_files && !engine::is_encrypted(&rel))
-                            .and_then(|bytes| decode(bytes, *explicit, policy));
-                        Some(Computed::keep(diagnose(path, &rel, level, &resolved, source)))
-                    })
-                    .unwrap_or_default();
-                if !request.fix || !cached.iter().any(|d| d.fixable) {
-                    return cached;
-                }
-                let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
-                    return cached;
-                };
-                let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
-                let count = edits.len();
-                let Some(updated) = engine::apply_fixes(&text, edits)
-                    .filter(|_| lossless)
-                    .filter(|updated| {
-                        let saved = crate::write::update(path, &text, updated)
-                            .map_err(|error| engine::Unsaved::new(path, error));
-                        saved
-                            .map_err(|error| {
-                                unsaved
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .push(engine::ToolFailure::new("spell", &error.into()));
-                            })
-                            .is_ok()
-                    })
-                else {
-                    return cached;
-                };
-                _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                diagnose(
-                    path,
-                    &rel,
-                    level,
-                    &resolved,
-                    Some(Source {
+                    let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off)
+                    else {
+                        return Vec::new();
+                    };
+                    let Resolved {
+                        policy, explicit, ..
+                    } = &resolved;
+                    if let Ok(meta) = std::fs::metadata(path)
+                        && meta.len() > super::MAX_BYTES
+                    {
+                        too_big
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push(too_big_note(&home.shown(request.root, &rel), meta.len()));
+                        return Vec::new();
+                    }
+                    let cached: Vec<Diagnostic> = scope
+                        .results
+                        .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
+                            let source = bytes
+                                .filter(|_| policy.check_files && !engine::is_encrypted(&rel))
+                                .and_then(|bytes| decode(bytes, *explicit, policy));
+                            Some(Computed::keep(diagnose(
+                                path, &rel, level, &resolved, source,
+                            )))
+                        })
+                        .unwrap_or_default();
+                    if !request.fix || !cached.iter().any(|d| d.fixable) {
+                        return cached;
+                    }
+                    let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
+                        return cached;
+                    };
+                    let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
+                    let count = edits.len();
+                    let written = || {
+                        rasp_crash::keep(ENGINE, path, (before.unwrap_or(0) + count).to_string());
+                    };
+                    let Some(updated) = engine::apply_fixes(&text, edits)
+                        .filter(|_| lossless)
+                        .filter(|updated| {
+                            let result = crate::write::update_and(path, &text, updated, written);
+                            is_saved(path, result, &unsaved)
+                        })
+                    else {
+                        return cached;
+                    };
+                    if before.is_none() {
+                        _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                    }
+                    _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
+                    let after = Source {
                         text: updated,
                         raw: None,
                         lossless,
-                    }),
-                )
+                    };
+                    diagnose(path, &rel, level, &resolved, Some(after))
                 })();
                 if !scope.at_root {
                     for diagnostic in &mut found {
@@ -499,7 +527,7 @@ mod checker {
                 .into_inner()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
             diagnostics,
-            files_checked: files.len(),
+            files_checked: engine::looked_at(ENGINE, &groups),
             files_fixed: fixed_files.into_inner(),
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),
