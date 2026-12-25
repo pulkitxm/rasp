@@ -423,23 +423,6 @@ mod checker {
             .collect()
     }
 
-    enum Unread {
-        LeftOut(&'static str),
-        Unchecked(&'static str),
-    }
-
-    impl Unread {
-        fn say(self, rel: &str, found: &mut Vec<Diagnostic>) -> Option<String> {
-            match self {
-                Self::LeftOut(reason) => Some(reason.to_owned()),
-                Self::Unchecked(reason) => {
-                    found.push(engine::unread(rel, reason));
-                    None
-                }
-            }
-        }
-    }
-
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
@@ -495,18 +478,17 @@ mod checker {
                         .results
                         .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                             let (left, source) = bytes.map_or_else(
-                                || (lost(path, &unread).map(Unread::LeftOut), None),
+                                || (lost(path, &unread), None),
                                 |bytes| readable(bytes, &rel, &resolved),
                             );
-                            let mut found = diagnose(keeps, path, &rel, level, &resolved, source);
-                            let left = left.and_then(|left| left.say(&rel, &mut found));
-                            Some(Computed::keep((left, found)))
+                            let found = diagnose(keeps, path, &rel, level, &resolved, source);
+                            Some(Computed::keep((left.map(str::to_owned), found)))
                         })
                         .unwrap_or_default();
                     if let Some(reason) = left {
                         leave_out(&shown, &reason);
                     }
-                    _ = unread.fetch_add(settle(path, &mut cached), Ordering::Relaxed);
+                    settle(path, &mut cached);
                     if !request.fix || !cached.iter().any(|d| d.fixable) {
                         return cached;
                     }
@@ -584,15 +566,12 @@ mod checker {
         (latest, count)
     }
 
-    fn settle(path: &Path, found: &mut Vec<Diagnostic>) -> usize {
-        let count = found.len();
-        engine::name_unread(path, found);
+    fn settle(path: &Path, found: &mut [Diagnostic]) {
         if found.iter().any(|item| item.fixable)
             && let Some(keep) = crate::keep::beside(path)
         {
             engine::keep_all(found, keep);
         }
-        count - found.len()
     }
 
     fn is_saved(
@@ -651,15 +630,15 @@ mod checker {
         bytes: Vec<u8>,
         rel: &str,
         resolved: &Resolved<'_>,
-    ) -> (Option<Unread>, Option<Source>) {
+    ) -> (Option<&'static str>, Option<Source>) {
         let is_odd = is_odd_utf16(&bytes);
-        let reason = engine::why_unread(rel, &bytes);
         let source = decode(bytes, resolved.explicit, &resolved.policy);
-        let left = match reason {
-            Some(reason) if is_odd || source.is_none() => Some(Unread::Unchecked(reason)),
-            _ => source.is_none().then_some(Unread::LeftOut("binary")),
+        let reason = if crate::fmt::Kind::detect(rel).is_some() {
+            "contains a NUL byte"
+        } else {
+            "binary"
         };
-        (left, source)
+        ((is_odd || source.is_none()).then_some(reason), source)
     }
 
     fn diagnose(

@@ -130,27 +130,27 @@ fn a_blank_that_a_fix_cannot_remove_stays_a_finding() {
 }
 
 #[test]
-fn source_with_a_nul_byte_fails_and_is_named() {
+fn source_with_a_nul_byte_fails_a_strict_run_and_is_named() {
     let dir = project(&[
         ("nul.js", b"\0let a = 1;\n// b\n"),
         ("data.bin", b"\0\x01\x02"),
-        ("corpus/a", b"\xff\xff\xff\xff "),
         ("logo.ai", b"%PDF-1.5\r%\xe2\xe3  \n"),
     ]);
     for arguments in [
-        &["check"][..],
-        &["check", "-q"],
-        &["check", "--fix"],
-        &["check", "--format", "json"],
-        &["spell"],
-        &["spell", "--fix"],
+        &["check", "--strict"][..],
+        &["check", "--fix", "--strict"],
+        &["check", "--format", "json", "--strict"],
+        &["spell", "--strict"],
+        &["spell", "--fix", "--strict"],
         &["fmt", "--check", "--strict"],
     ] {
         let said = heard(dir.path(), arguments, 2, "nul.js");
-        assert!(!said.contains("cannot check data.bin"), "{said}");
+        assert!(!said.contains("  data.bin: "), "{said}");
     }
-    let said = heard(dir.path(), &["check", "--format", "json"], 2, "");
-    assert!(said.contains("\"complete\": false"), "{said}");
+    let skipped = "1 contains a NUL byte";
+    for arguments in [&["check"][..], &["spell"]] {
+        expect(dir.path(), arguments, 0, skipped);
+    }
     std::fs::remove_file(dir.path().join("nul.js")).unwrap();
     expect(dir.path(), &["check"], 0, "");
     expect(dir.path(), &["spell"], 0, "");
@@ -168,7 +168,7 @@ fn an_unread_file_stays_unread_when_the_result_is_cached() {
     let dir = project(&[("nul.js", b"\0let a = 1;\n")]);
     let cache = tempfile::tempdir().unwrap();
     for _ in 0..3 {
-        let output = command(dir.path(), &["check"])
+        let output = command(dir.path(), &["check", "--strict"])
             .env_remove("RASP_NO_CACHE")
             .env("RASP_CACHE_DIR", cache.path())
             .output()
@@ -246,8 +246,8 @@ fn an_agent_is_told_which_files_were_not_checked() {
         panic!("{answers:?}");
     };
     assert!(check["skipped"].to_string().contains("big.js"), "{check}");
-    assert!(check["failed"].to_string().contains("nul.js"), "{check}");
-    assert!(fix["failed"].to_string().contains("nul.js"), "{fix}");
+    assert!(check["skipped"].to_string().contains("nul.js"), "{check}");
+    assert!(fix["skipped"].to_string().contains("nul.js"), "{fix}");
     assert!(format["skipped"].to_string().contains("nul.js"), "{format}");
     assert!(
         format["skipped"].to_string().contains("packed.js"),
@@ -527,34 +527,6 @@ fn a_manifest_that_is_not_utf8_fails_the_search_for_dead_code() {
             (source, b"\n"),
         ]);
         expect(dir.path(), &["deadcode"], 2, manifest);
-    }
-}
-
-#[test]
-fn every_report_format_names_an_unchecked_file() {
-    let dir = project(&[("nul.js", b"\0let a = 1;\n")]);
-    for command_name in ["check", "spell"] {
-        for (format, expected) in [
-            ("sarif", "\"executionSuccessful\": false"),
-            ("junit", "errors=\"1\""),
-            ("github", "::error"),
-            ("gitlab", " incomplete\""),
-            ("json", "\"complete\": false"),
-        ] {
-            let output = command(dir.path(), &[command_name, "--format", format])
-                .output()
-                .unwrap();
-            let report = String::from_utf8_lossy(&output.stdout);
-            assert_eq!(output.status.code(), Some(2), "{command_name} {format}");
-            assert!(
-                report.contains(expected),
-                "{command_name} {format}\n{report}"
-            );
-            assert!(
-                report.contains("nul.js"),
-                "{command_name} {format}\n{report}"
-            );
-        }
     }
 }
 

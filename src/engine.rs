@@ -1285,13 +1285,9 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-const UNREAD: &str = "unread";
-const GIT_CRYPT: &[u8] = b"\0GITCRYPT\0";
-
 enum Contents {
     Text(String),
     Damaged(String),
-    Unread(&'static str),
     Binary,
 }
 
@@ -1299,11 +1295,7 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
     if memchr::memchr(0, probe).is_some() {
         let wide = utf16(&bytes).filter(|text| !text.contains('\0'));
-        return match (wide, why_unread(rel, &bytes)) {
-            (Some(text), _) => Contents::Damaged(text),
-            (None, Some(reason)) => Contents::Unread(reason),
-            (None, None) => Contents::Binary,
-        };
+        return wide.map_or(Contents::Binary, Contents::Damaged);
     }
     if is_pdf(&bytes) && Lang::detect(rel) == Lang::Text {
         return Contents::Binary;
@@ -1381,44 +1373,11 @@ fn looks_like_data(bytes: &[u8]) -> bool {
         .any(|byte| *byte < b' ' && !matches!(byte, b'\t' | b'\n' | b'\r' | 0x0c | 0x1b))
 }
 
-pub(crate) fn why_unread(rel: &str, bytes: &[u8]) -> Option<&'static str> {
-    (Lang::detect(rel) != Lang::Text
-        && !bytes.starts_with(GIT_CRYPT)
-        && !bytes.is_empty()
-        && !is_video(bytes))
-    .then_some("it has a NUL byte, so it was not read as text")
-}
-
 pub(crate) fn is_video(bytes: &[u8]) -> bool {
     const PACKET: usize = 188;
     const SYNC: u8 = b'G';
     bytes.len() >= 2 * PACKET
         && (0..5).all(|at| bytes.get(at * PACKET).is_none_or(|byte| *byte == SYNC))
-}
-
-pub(crate) fn unread(rel: &str, reason: &str) -> Diagnostic {
-    Diagnostic {
-        rule: UNREAD.to_owned(),
-        severity: Severity::Error,
-        path: rel.to_owned(),
-        line: 1,
-        column: 1,
-        end_line: 1,
-        end_column: 1,
-        message: reason.to_owned(),
-        source: None,
-        fixable: false,
-    }
-}
-
-pub(crate) fn name_unread(path: &Path, found: &mut Vec<Diagnostic>) {
-    found.retain(|diagnostic| {
-        let is_unread = diagnostic.rule == UNREAD;
-        if is_unread {
-            crate::skipped::unchecked(path, &diagnostic.message);
-        }
-        !is_unread
-    });
 }
 
 pub(crate) fn result_cache(
@@ -1652,7 +1611,6 @@ fn cached_check(
         Some(Computed::keep(match contents(rel, bytes?) {
             Contents::Text(text) => Ok(file.check(rel, &text)),
             Contents::Damaged(text) => Ok(file.report(rel, &text)),
-            Contents::Unread(reason) => Ok(vec![unread(rel, reason)]),
             Contents::Binary => Err(()),
         }))
     });
@@ -1670,11 +1628,6 @@ fn cached_check(
             };
         }
     };
-    let count = found.len();
-    name_unread(path, &mut found);
-    if found.len() < count && oversized.is_none() {
-        return Checked::Unread;
-    }
     if found.iter().any(|d| d.fixable) {
         if let Some(keep) = crate::keep::beside(path) {
             keep_all(&mut found, keep);
@@ -1940,10 +1893,6 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     }
     let text = match contents(rel, read_bytes(path)?) {
         Contents::Text(text) => text,
-        Contents::Unread(reason) => {
-            crate::skipped::unchecked(path, &reason);
-            return None;
-        }
         Contents::Damaged(text) => {
             let found = file.analyze(rel, &text, Lang::detect(rel));
             if found.iter().any(|(_, _, finding)| finding.fix.is_some()) {
@@ -1951,7 +1900,12 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
             }
             return None;
         }
-        Contents::Binary => return None,
+        Contents::Binary => {
+            if crate::fmt::Kind::detect(rel).is_some() {
+                crate::skipped::leave_out(path, "contains a NUL byte");
+            }
+            return None;
+        }
     };
     let found = file.analyze(rel, &text, Lang::detect(rel));
     let edits = wanted_fixes(&text, &found);

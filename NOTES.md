@@ -13,8 +13,9 @@ Choices made where the task left room.
   in another encoding is a counted skip there, as on main.
 - A file over 10 MiB is skipped as on main, because it is mostly a generated
   bundle. The `max-file-size` finding says that the other rules did not check it.
-- A source file with a NUL byte ends `rasp check` and `rasp spell` with `2`. On
-  main it is counted as skipped.
+- `rasp check` reads a file in another encoding, such as Latin-1, and reports what
+  it finds. It never writes the file. Main counts it as skipped, so a strict run
+  fails there and passes here when the file has no problem.
 - rasp does not answer from memory after a run that left a refused file, so the
   next run names it too.
 - `--exit-zero` is the only way to forgive a refused file. The run still names
