@@ -603,8 +603,9 @@ fn a_file_in_another_encoding_is_named_as_not_fixed() {
 fn spell_names_utf16_that_it_cannot_decode() {
     let odd = [&b"\xff\xfe"[..], b"/\0/\0 \0a\0", b"x"].concat();
     let dir = project(&[("odd.js", &odd)]);
-    expect(dir.path(), &["spell"], 2, "odd.js");
-    expect(dir.path(), &["spell", "odd.js"], 2, "odd.js");
+    expect(dir.path(), &["spell"], 0, "Skipped 1 file");
+    expect(dir.path(), &["spell", "--strict"], 2, "odd.js");
+    expect(dir.path(), &["spell", "--strict", "odd.js"], 2, "odd.js");
 }
 
 #[test]

@@ -109,7 +109,7 @@ fn main() -> ExitCode {
         }
         Err(error) if closed_stdout(&error) => {
             let code = write::name_unsaved();
-            let has_failed = fmt::has_failed();
+            let has_failed = skipped::has_failed();
             with_unread(if has_failed { ExitCode::from(2) } else { code }, true)
         }
         Err(error) => {

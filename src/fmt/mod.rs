@@ -41,7 +41,7 @@ mod yaml_quotes;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -608,12 +608,6 @@ impl std::fmt::Display for LeftAlone {
 
 impl std::error::Error for LeftAlone {}
 
-static HAS_FAILED: AtomicBool = AtomicBool::new(false);
-
-pub(crate) fn has_failed() -> bool {
-    HAS_FAILED.load(Ordering::Relaxed)
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct Report {
     pub(crate) changed: Vec<Changed>,
@@ -645,7 +639,7 @@ impl Report {
             FileOutcome::Clean | FileOutcome::Kept => {}
             FileOutcome::Changed(changed) => self.changed.push(changed),
             FileOutcome::Failed(failed) => {
-                HAS_FAILED.store(true, Ordering::Relaxed);
+                crate::skipped::note_failure();
                 self.failed.push(failed);
             }
             FileOutcome::Config(config) => {

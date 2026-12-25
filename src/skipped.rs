@@ -11,6 +11,7 @@ const MAX_MIB: u64 = 10;
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static ANY: AtomicBool = AtomicBool::new(false);
+static HAS_FAILED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
     _ = enter(&UNCHECKED, path, reason);
@@ -384,14 +385,26 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
             let message = format!("cannot write {}: {reason}", shown(&path));
             (Problem::Unsaved, message)
         });
-    unread
+    let failures: Vec<_> = unread
         .chain(unsaved)
         .map(|(problem, message)| crate::engine::ToolFailure {
             tool: tool.to_owned(),
             problem,
             message,
         })
-        .collect()
+        .collect();
+    if !failures.is_empty() {
+        note_failure();
+    }
+    failures
+}
+
+pub(crate) fn note_failure() {
+    HAS_FAILED.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn has_failed() -> bool {
+    HAS_FAILED.load(Ordering::Relaxed)
 }
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
