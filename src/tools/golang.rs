@@ -81,17 +81,34 @@ fn is_vetted(module: &Path, dir: &Path) -> bool {
     })
 }
 
-fn go_sources(dir: &Path) -> std::io::Result<Vec<(String, String)>> {
+struct GoSource {
+    name: String,
+    text: String,
+    illegal: Option<(usize, usize)>,
+}
+
+fn illegal_place(bytes: &[u8]) -> Option<(usize, usize)> {
+    let end = std::str::from_utf8(bytes).err()?.valid_up_to();
+    let mut lines = bytes.get(..end)?.split(|byte| *byte == b'\n').rev();
+    let column = lines.next()?.len() + 1;
+    Some((lines.count() + 1, column))
+}
+
+fn go_sources(dir: &Path) -> std::io::Result<Vec<GoSource>> {
     let mut sources = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_go(&name) && entry.path().is_file() {
             let bytes = std::fs::read(entry.path())?;
-            sources.push((name, String::from_utf8_lossy(&bytes).into_owned()));
+            sources.push(GoSource {
+                name,
+                text: String::from_utf8_lossy(&bytes).into_owned(),
+                illegal: illegal_place(&bytes),
+            });
         }
     }
-    sources.sort();
+    sources.sort_by(|one, other| one.name.cmp(&other.name));
     Ok(sources)
 }
 
@@ -168,6 +185,26 @@ fn platform(go: Option<&Path>, root: &Path) -> rasp_go::Platform {
     })
 }
 
+fn add_illegal(findings: &mut Vec<rasp_go::Finding>, file: &str, (line, column): (usize, usize)) {
+    let is_error =
+        |finding: &rasp_go::Finding| finding.file == file && finding.analyzer == "compile";
+    let is_earlier = |finding: &rasp_go::Finding| (finding.line, finding.column) < (line, column);
+    if findings
+        .iter()
+        .any(|finding| is_error(finding) && is_earlier(finding))
+    {
+        return;
+    }
+    findings.retain(|finding| !is_error(finding));
+    findings.push(rasp_go::Finding {
+        file: file.to_owned(),
+        line,
+        column,
+        analyzer: "compile",
+        message: "illegal UTF-8 encoding".to_owned(),
+    });
+}
+
 fn vet_package(
     platform: &rasp_go::Platform,
     root: &Path,
@@ -180,11 +217,18 @@ fn vet_package(
     let asked: HashSet<_> = files.iter().filter_map(|file| file.file_name()).collect();
     let sources: Vec<_> = texts
         .iter()
-        .map(|(name, text)| rasp_go::Source { name, text })
+        .map(|GoSource { name, text, .. }| rasp_go::Source { name, text })
         .collect();
-    rasp_go::vet(platform, &sources)
+    let mut findings = rasp_go::vet(platform, &sources).unwrap_or_default();
+    for (file, source) in texts.iter().zip(&sources) {
+        if let Some(place) = file.illegal
+            && !rasp_go::is_never_built(source)
+        {
+            add_illegal(&mut findings, &file.name, place);
+        }
+    }
+    findings
         .into_iter()
-        .flatten()
         .filter(|finding| asked.contains(std::ffi::OsStr::new(&finding.file)))
         .map(|finding| Found {
             rule: format!("govet/{}", finding.analyzer),
