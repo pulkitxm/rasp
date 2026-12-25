@@ -2375,7 +2375,7 @@ fn a_relative_build_folder_is_found_from_a_member() {
         ),
         ("a/src/hidden.rs", ""),
     ]);
-    std::fs::create_dir(project.root().join("target")).unwrap();
+    std::fs::create_dir_all(project.root().join("target")).unwrap();
     for (variable, folder) in [
         ("CARGO_TARGET_DIR", "one"),
         ("CARGO_BUILD_TARGET_DIR", "two"),
