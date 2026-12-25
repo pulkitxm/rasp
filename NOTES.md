@@ -22,3 +22,4 @@ Known limits:
 - An ignore comment in front of the body of a label (`l: /* prettier-ignore */ foo( 1,2)`) or of the first item of a sequence in parentheses (`x = ((/* prettier-ignore */ a  +b), c)`) is kept, but the code behind it is formatted.
 - `for ((let).a;;)` without an ignore comment loses its parentheses, as in Prettier. JavaScript reads the result, TypeScript does not.
 - Some words that are names in TypeScript only by context, such as `l: (namespace as A)`, are refused and stay as written.
+- TypeScript goes on behind some errors while it reads type arguments. rasp does not follow all of that inside of brackets and function bodies: `f((a < b), [c() > (d || e)])` and `f((a < b), () => { g(c > (d || e)); })` lose the parentheses of `a < b`, as in Prettier, and TypeScript rejects the result. The same goes for some comparisons of comparisons, such as `a < (b, c) < (d() > (e || g))`. Main does this too, and in more cases.
