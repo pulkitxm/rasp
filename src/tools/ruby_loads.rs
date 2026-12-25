@@ -7,14 +7,18 @@ pub(super) enum Loads {
 
 const OPENING: [char; 3] = [' ', '\t', '('];
 const OWN_PLACE: [&str; 2] = ["__dir__", "__FILE__"];
-const READERS: [&str; 9] = [
+const READERS: [&str; 13] = [
     "Dir[",
     "Dir.",
     "File.read",
     "File.open",
+    "File.binread",
+    "File.foreach",
     "IO.read",
     "Pathname",
     "load_file",
+    "load_yaml",
+    "inject_defaults!",
     "$LOAD_PATH",
     "$:",
 ];
@@ -28,6 +32,11 @@ fn literal(after: &str) -> Option<&str> {
     let after = after.trim_start_matches(OPENING);
     let quote = after.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
     after.get(1..)?.split(quote).next()
+}
+
+fn goes_on(after: &str) -> bool {
+    let literals = after.split(['\'', '"']).nth(2);
+    literals.is_some_and(|rest| rest.trim_start().starts_with(['+', '%']))
 }
 
 pub(super) fn of(code: &str) -> Loads {
@@ -60,7 +69,7 @@ fn of_line(line: &str) -> Loads {
     for word in ["require", "require_relative", "load", "autoload", "eval"] {
         for at in calls(&code, word) {
             let after = line.get(at + word.len()..).unwrap_or_default();
-            let named = literal(after).filter(|name| !name.contains("#{"));
+            let named = literal(after).filter(|name| !name.contains("#{") && !goes_on(after));
             let one = match (word, named) {
                 ("require_relative", Some(_)) => Loads::Named,
                 ("require", Some(name)) if !name.starts_with(['.', '/']) => Loads::Named,
@@ -183,6 +192,8 @@ mod tests {
             "require_relative \"cop/#{name}\"\n",
             "$LOAD_PATH.unshift(__dir__)\nrequire 'one'\n",
             "require_relative '../x'\nrequire File.join(__dir__, 'y')\n",
+            "require_relative './' + 'one'\n",
+            "require __dir__ + '/one'\n",
         ] {
             assert_eq!(of(code), Loads::Beside, "{code}");
         }
@@ -204,6 +215,8 @@ mod tests {
             "$:.unshift 'cops'\n",
             "eval(File.read('cops/one.rb'))\n",
             "WORDS = YAML.load_file('config/words.yml')\n",
+            "RuboCop::ConfigLoader.inject_defaults!('config/default.yml')\n",
+            "RuboCop::ConfigLoader.load_yaml_configuration('config/default.yml')\n",
         ] {
             assert_eq!(of(code), Loads::Elsewhere, "{code}");
         }

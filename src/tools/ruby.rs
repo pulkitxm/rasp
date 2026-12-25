@@ -170,19 +170,48 @@ fn asks_for_a_server(dir: &Path) -> bool {
     options(dir).contains("--server")
 }
 
-const ONLY_REPORT: &str = include_str!("rubocop_report.rb");
+const ONLY_REPORT: &str = concat!(
+    include_str!("rubocop_options.rb"),
+    include_str!("rubocop_report.rb")
+);
 
-fn asks_to_correct(dir: &Path) -> bool {
-    options(dir).split_whitespace().any(|option| {
-        let option = option.trim_start_matches(['\'', '"']);
-        option.strip_prefix("--").map_or_else(
-            || option.starts_with('-') && option.contains(['a', 'A', 'x']),
-            |name| {
-                ["a", "di", "fi", "sa"]
-                    .iter()
-                    .any(|start| name.starts_with(start))
-            },
-        )
+const OTHER_JOBS: [&str; 15] = [
+    "--auto-correct",
+    "--auto-correct-all",
+    "--auto-gen-config",
+    "--autocorrect",
+    "--autocorrect-all",
+    "--diff",
+    "--disable-uncorrectable",
+    "--fix-layout",
+    "--init",
+    "--list-target-files",
+    "--out",
+    "--regenerate-todo",
+    "--safe-auto-correct",
+    "--safe-autocorrect",
+    "--show-cops",
+];
+
+fn asks_for_another_job(dir: &Path) -> bool {
+    is_another_job(&options(dir))
+}
+
+fn is_another_job(options: &str) -> bool {
+    let plain = options.replace(['\'', '"', '\\'], "");
+    plain.split_whitespace().any(|option| {
+        if option.starts_with("--") {
+            let name = option.split('=').next().unwrap_or(option);
+            return name.len() > 3
+                && name != "--safe"
+                && OTHER_JOBS.iter().any(|job| job.starts_with(name));
+        }
+        option.strip_prefix('-').is_some_and(|short| {
+            short
+                .chars()
+                .take_while(|c| !"cCfrs".contains(*c))
+                .any(|c| "aALox".contains(c))
+        })
     })
 }
 
@@ -760,7 +789,10 @@ fn ask(files: &[Source<'_>], dir: &Path, plugins: Plugins) -> Option<()> {
     Some(())
 }
 
-const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
+const KEEP_LITERALS: &str = concat!(
+    include_str!("rubocop_options.rb"),
+    include_str!("rubocop_literals.rb")
+);
 
 fn run_correction(
     args: &[String],
@@ -1074,7 +1106,7 @@ impl Run {
             format!("--out={}", report.display()),
             "--force-exclusion".to_owned(),
         ];
-        let own = asks_to_correct(dir)
+        let own = asks_for_another_job(dir)
             .then(crate::child::private_temp_folder)
             .transpose()?;
         if let Some(own) = &own {
@@ -1436,9 +1468,51 @@ mod tests {
     use rayon::prelude::*;
 
     use super::{
-        Answer, Plugins, argument, available, first_of, format, format_all, other_encoding, tells,
-        together,
+        Answer, Plugins, argument, available, first_of, format, format_all, is_another_job,
+        other_encoding, tells, together,
     };
+
+    #[test]
+    fn only_options_that_make_rubocop_do_something_else_are_found() {
+        for option in [
+            "-a",
+            "-A",
+            "-x",
+            "-Da",
+            "\\-A",
+            "'-a'",
+            "--auto",
+            "--autocorrect",
+            "--safe-a",
+            "--diff",
+            "--init",
+            "-o x",
+            "--out=x",
+            "--regenerate-todo",
+            "--format json\n--fix-layout",
+        ] {
+            assert!(is_another_job(option), "{option}");
+        }
+        for option in [
+            "",
+            "--display-cop-names",
+            "--display-style-guide",
+            "--disable-pending-cops",
+            "--safe",
+            "-D",
+            "-rfoo/ax",
+            "-c a.yml",
+            "-ca.yml",
+            "--color",
+            "--config a.yml",
+            "--parallel",
+            "--format progress",
+            "--only Style/AndOr",
+            "--no-server",
+        ] {
+            assert!(!is_another_job(option), "{option}");
+        }
+    }
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 

@@ -1010,6 +1010,27 @@ fn one_go_syntax_error_is_one_finding() {
 }
 
 #[test]
+fn a_go_syntax_error_below_an_import_that_is_not_there_is_shown() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.mod", MODULE),
+        (
+            "a.go",
+            "package a\n\nimport _ \"example.com/m/nosub\"\n\nfunc F() int {\n\treturn 1 +\n}\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    assert!(
+        ran.text.contains("expected operand"),
+        "{:?}\n{}",
+        ran.rules,
+        ran.text
+    );
+}
+
+#[test]
 fn only_files_that_cgo_leaves_out_are_blamed_on_cgo() {
     if !has_go() {
         return;

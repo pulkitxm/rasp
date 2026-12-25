@@ -243,6 +243,59 @@ fn an_option_that_asks_for_corrections_never_makes_lint_write() {
 }
 
 #[test]
+fn an_option_that_changes_what_rubocop_does_leaves_fmt_and_fix_as_they_are() {
+    for option in ["-A", "--diff", "-L", "--disable-uncorrectable"] {
+        for command in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+            let Some(project) = Project::new(&[&[
+                (".rubocop.yml", QUIET),
+                ("a.rb", UGLY),
+                (".rubocop", option),
+            ]]) else {
+                return;
+            };
+            let shown = project.rasp(command);
+            assert_eq!(shown.code, Some(0), "{option} {command:?}{}", shown.text);
+            assert_eq!(project.read("a.rb"), NEAT, "{option} {command:?}");
+        }
+    }
+}
+
+#[test]
+fn no_option_of_a_project_makes_rasp_write_another_file() {
+    for option in [
+        "--auto-gen-config",
+        "--auto-gen-config --exclude-limit 5 --no-offense-counts",
+        "--regenerate-todo",
+        "--init",
+        "-f progress --out x.txt",
+        "-o x.txt",
+        "\\-A",
+    ] {
+        for command in ["lint", "fmt"] {
+            let Some(project) = Project::new(&[&[
+                (".rubocop.yml", QUIET),
+                ("a.rb", UGLY),
+                (".rubocop", option),
+            ]]) else {
+                return;
+            };
+            let shown = project.rasp(&[command, "."]);
+            let mut names: Vec<_> = std::fs::read_dir(&project.root)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            let wanted = [".git", ".rubocop", ".rubocop.yml", "a.rb"];
+            assert_eq!(names, wanted, "{command} {option}{}", shown.text);
+            assert_eq!(project.read(".rubocop.yml"), QUIET, "{command} {option}");
+            if command == "lint" {
+                assert_eq!(project.read("a.rb"), UGLY, "{option}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_missing_gem_that_can_change_the_layout_leaves_every_file_and_counts_them() {
     let count = SOURCES.len();
     for (config, gem) in [

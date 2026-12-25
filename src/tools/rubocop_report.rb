@@ -1,10 +1,10 @@
 module OnlyReport
-  CORRECTS = %i[autocorrect safe_autocorrect autocorrect_all fix_layout disable_uncorrectable diff].freeze
+  CORRECTS = %i[autocorrect safe_autocorrect fix_layout].freeze
 
-  def initialize(options, *)
-    CORRECTS.each { |name| options.delete(name) }
+  def validate_compatibility
+    CORRECTS.each { |name| @options.delete(name) }
     super
   end
 end
 
-RuboCop::Runner.prepend(OnlyReport)
+RuboCop::OptionsValidator.prepend(OnlyReport)
