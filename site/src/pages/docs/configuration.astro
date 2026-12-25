@@ -466,9 +466,8 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     file. A SQL file that passes a limit or crashes sqruff is named, stays as it
     was and makes <code>rasp fmt</code> and <code>rasp lint</code> end with exit
     code <code>2</code>. This process does not count towards{" "}
-    <code>total_memory</code>. When rasp
-    itself is interrupted or terminated, it stops
-    these processes and their children first. Only <code>go vet</code> and{" "}
+    <code>total_memory</code>. When rasp itself is interrupted or terminated, it
+    stops these processes and their children first. Only <code>go vet</code> and{" "}
     <code>cargo clippy</code> run without these limits, because they build whole
     projects.
   </p>
