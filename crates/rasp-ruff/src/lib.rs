@@ -288,7 +288,7 @@ fn check_with(
             let file = File::create(path)?;
             Box::new(BufWriter::new(file))
         }
-        _ => Box::new(BufWriter::new(io::stdout())),
+        _ => Box::new(BufWriter::new(rasp_write::stdout())),
     };
     if hooks.findings.is_some() {
         colored::control::set_override(false);

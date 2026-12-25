@@ -1,4 +1,5 @@
 mod leftover;
+mod output;
 mod pause;
 mod room;
 mod swap;
@@ -25,6 +26,7 @@ use std::time::Duration;
 use tempfile::{NamedTempFile, TempPath};
 
 pub use crate::leftover::left_texts;
+pub use crate::output::{Output, stdout};
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;

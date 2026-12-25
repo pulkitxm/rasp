@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io;
 use std::io::Write;
 use std::ops::{Add, AddAssign};
 use std::path::{Path, PathBuf};
@@ -289,7 +288,7 @@ pub(crate) fn lint_path(
                             }
                             flags::FixMode::Diff => {
                                 write!(
-                                    &mut io::stdout().lock(),
+                                    &mut rasp_write::stdout().lock(),
                                     "{}",
                                     SourceKindDiff::from_text(
                                         &contents,
@@ -418,7 +417,7 @@ pub(crate) fn lint_path(
                 }
                 flags::FixMode::Diff => {
                     write!(
-                        &mut io::stdout().lock(),
+                        &mut rasp_write::stdout().lock(),
                         "{}",
                         source_kind.diff(&transformed, Some(path)).unwrap()
                     )?;
@@ -646,12 +645,12 @@ pub(crate) fn lint_stdin(
                     }) {
                     match fix_mode {
                         flags::FixMode::Apply => {
-                            write!(&mut io::stdout().lock(), "{transformed}")?;
+                            write!(&mut rasp_write::stdout().lock(), "{transformed}")?;
                         }
                         flags::FixMode::Diff => {
                             if !fixed.is_empty() {
                                 write!(
-                                    &mut io::stdout().lock(),
+                                    &mut rasp_write::stdout().lock(),
                                     "{}",
                                     SourceKindDiff::from_text(
                                         &contents,
@@ -667,7 +666,7 @@ pub(crate) fn lint_stdin(
                     (diagnostics, fixed)
                 } else {
                     if fix_mode.is_apply() {
-                        write!(&mut io::stdout().lock(), "{contents}")?;
+                        write!(&mut rasp_write::stdout().lock(), "{contents}")?;
                     }
                     (
                         lint_toml(path, &contents, settings, source_type),
@@ -731,13 +730,13 @@ pub(crate) fn lint_stdin(
                 match fix_mode {
                     flags::FixMode::Apply => {
                         // Write the contents to stdout, regardless of whether any errors were fixed.
-                        transformed.write(&mut io::stdout().lock())?;
+                        transformed.write(&mut rasp_write::stdout().lock())?;
                     }
                     flags::FixMode::Diff => {
                         // But only write a diff if it's non-empty.
                         if !fixed.is_empty() {
                             write!(
-                                &mut io::stdout().lock(),
+                                &mut rasp_write::stdout().lock(),
                                 "{}",
                                 source_kind.diff(&transformed, path).unwrap()
                             )?;
@@ -766,9 +765,9 @@ pub(crate) fn lint_stdin(
                 // Write the contents to stdout anyway.
                 if fix_mode.is_apply() {
                     if refused.is_some() {
-                        io::stdout().lock().write_all(original.as_bytes())?;
+                        rasp_write::stdout().lock().write_all(original.as_bytes())?;
                     } else {
-                        source_kind.write(&mut io::stdout().lock())?;
+                        source_kind.write(&mut rasp_write::stdout().lock())?;
                     }
                 }
 

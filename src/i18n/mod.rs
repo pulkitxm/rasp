@@ -270,7 +270,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     pick_locales(&mut ctx, &args.locales)?;
     let format = default_format(args.format);
     let mut report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     let style = Style::stdout();
     if report.bundles.is_empty() && format == Format::Pretty {
         writeln!(
@@ -480,7 +480,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     let style = Style::stdout();
     if !args.json {
         crate::footer::say(format!(
@@ -643,7 +643,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
     if args.remove && !args.dry_run {
         crate::keep::refuse_now(&targets)?;
     }
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     let style = Style::stdout();
     for target in &targets {
         let (value, _) = if *target == file {
@@ -741,7 +741,7 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
     };
     let (merged, indent) = split::merge(&dir, &separator, !args.keep_prefix)?;
     let text = write::json_string(&merged, &indent)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     if args.dry_run {
         out.write_all(text.as_bytes())?;
         crate::footer::say_beside_data("Merged the catalog");
@@ -783,7 +783,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
     pick_locales(&mut ctx, &args.locales)?;
     let i18n = ctx.config.i18n.clone();
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     let style = Style::stdout();
     let found_agents = translate::agents(&i18n);
     if args.list_agents {

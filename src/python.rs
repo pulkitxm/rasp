@@ -1190,7 +1190,7 @@ fn relay(invocation: &Invocation, args: &[OsString]) -> Result<u8> {
     } else {
         ruff::notebook::in_order(&input, output.stdout)
     };
-    std::io::stdout().lock().write_all(&stdout)?;
+    rasp_write::stdout().lock().write_all(&stdout)?;
     Ok(output
         .status
         .code()
@@ -1230,7 +1230,7 @@ pub(crate) fn explain(rule: &str, rest: &[OsString]) -> Result<ExitCode> {
                     .into_owned()
             },
         );
-        std::io::stdout().lock().write_all(relative.as_bytes())?;
+        rasp_write::stdout().lock().write_all(relative.as_bytes())?;
         return Ok(ExitCode::from(
             output
                 .status

@@ -440,7 +440,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     } else {
         args.reporter
     };
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     report::render(&mut out, &report, reporter, args.sort_by_size)?;
     if matches!(
         reporter,

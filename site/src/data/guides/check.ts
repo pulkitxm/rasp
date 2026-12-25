@@ -252,6 +252,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "The exit code is the same when a program stops reading the output early, as in `| head`.",
         "Colors follow the terminal. Set `NO_COLOR=1` to turn them off, or `FORCE_COLOR=1` to keep them when piping.",
       ],
     },

@@ -349,7 +349,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         }) => crate::schema::command(command),
         Some(Command::Env { command }) => crate::env::command(command),
         Some(Command::Schema { command: None }) => {
-            let mut out = std::io::stdout().lock();
+            let mut out = rasp_write::stdout().lock();
             out.write_all(config::schema_text().as_bytes())?;
             crate::footer::say_beside_data("Printed the rasp.toml schema");
             Ok(ExitCode::SUCCESS)
@@ -409,7 +409,7 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
     let left = crate::cache::finish_removals(&root, &pipeline::cache_dir(&root));
     let (tasks, tasks_removed) = pipeline::clean(&root)?;
     let cleaned = crate::cache::clean(&root, all)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     if crate::cache::configured_dir(&root).is_some() {
         if !tasks_removed && cleaned.removed.is_none() {
             writeln!(out, "no cache at {}", tasks.display())?;
@@ -451,7 +451,7 @@ fn cache_stats(all: bool, json: bool) -> Result<ExitCode> {
     let root = project_root()?;
     let limit = crate::cache::max_bytes()?;
     let stats = crate::cache::stats(&root, all);
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     let dir = crate::cache::base_dir(&root).map(|base| {
         if all {
             base
@@ -839,7 +839,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     if args.fix {
         crate::keep::note_findings(&scope.root, &outcome.diagnostics, !args.quiet);
     }
-    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
     if args.quiet {
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     } else {
@@ -2109,7 +2109,7 @@ fn show_lint(
     reports: Reports,
 ) -> Result<ExitCode> {
     let code = reports.code;
-    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
     if reports.is_empty() {
         return Ok(ExitCode::from(code));
     }
@@ -2216,7 +2216,7 @@ fn lint_to_file(
     let mut found = match reports.outcome(setup) {
         Ok(found) => found,
         Err(unread) => {
-            unread.write_unread(&mut std::io::stdout().lock(), setup)?;
+            unread.write_unread(&mut rasp_write::stdout().lock(), setup)?;
             return Ok(ExitCode::from(code));
         }
     };
@@ -2244,7 +2244,7 @@ fn lint_to_file(
     crate::write::replace(&target, report)
         .with_context(|| format!("cannot write {}", path.display()))?;
     if std::env::var_os(ruff_capture::CHILD).is_none() {
-        output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
+        output::summary(&mut rasp_write::stdout().lock(), &outcome, Style::stdout())?;
     }
     let code = if setup.refuses(&outcome.skipped)? {
         2
@@ -2527,7 +2527,7 @@ fn lint_with(
             &setup,
             &found.external,
             lint_format(&setup.extras.rest),
-            &mut std::io::stdout().lock(),
+            &mut rasp_write::stdout().lock(),
         )?
     };
     let quiet = setup.extras.rest.iter().any(|arg| is_quiet(arg));
@@ -2553,7 +2553,7 @@ fn lint_with(
             script.accept_no_files();
             let mut json = Vec::new();
             let code = setup.forgiven(script_report(&setup, script, &mut json)?);
-            std::io::stdout().lock().write_all(&json)?;
+            rasp_write::stdout().lock().write_all(&json)?;
             code
         } else {
             setup.settle(oxlint::run(script)?)
@@ -2569,7 +2569,7 @@ fn lint_with(
         }
     }
     if let Some(text) = incomplete.filter(|_| codes.len() > 1 && !quiet) {
-        let mut out = std::io::stdout().lock();
+        let mut out = rasp_write::stdout().lock();
         writeln!(out, "{} lint incomplete: {text}", Style::stdout().red("✗"))?;
     }
     if let Some(linted) = linted.filter(|_| codes.len() > 1) {
@@ -2597,7 +2597,7 @@ fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
     }
     let texts: Vec<&str> = reports.iter().map(String::as_str).collect();
     let report = crate::ruff_reports::join(format, &texts).unwrap_or_else(|| reports.concat());
-    std::io::stdout().lock().write_all(report.as_bytes())?;
+    rasp_write::stdout().lock().write_all(report.as_bytes())?;
     Ok(worst)
 }
 
@@ -3596,7 +3596,7 @@ fn web_code(
     });
     let dry = flags.dry();
     warn_notes(&report, level)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     let mut err = std::io::stderr().lock();
     if level >= LogLevel::Debug {
         for (path, source) in &report.sources {
@@ -3770,7 +3770,7 @@ fn fmt_json(
             .map(|part| part.as_os_str().to_string_lossy().into_owned())
             .collect::<Vec<_>>()
     });
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     match style {
         JsonStyle::Array => {
             let whole = serde_json::json!({ "diagnostics": items, "skipped": report.skipped });
@@ -3908,7 +3908,7 @@ fn format_stdin(
         || (written != absolute && is_left_out(resolver, root, &written, &bytes)?);
     if let Some(reason) = fmt::not_text(&rel, &bytes) {
         if !flags.dry() {
-            std::io::stdout().lock().write_all(&bytes)?;
+            rasp_write::stdout().lock().write_all(&bytes)?;
         }
         if ignored || engine::skip_by_name(&rel) {
             return Ok(0);
@@ -3988,7 +3988,7 @@ fn format_stdin(
         }
     }
     let differs = kept.is_some() || formatted != text;
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     if flags.list_different {
         if differs {
             writeln!(out, "{}", path.display())?;
@@ -4012,7 +4012,7 @@ fn format_stdin(
 fn print_licenses() -> Result<ExitCode> {
     const OWN: &str = include_str!("../LICENSE");
     const OTHERS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/licenses.gz"));
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     writeln!(out, "{OWN}")?;
     _ = std::io::copy(&mut flate2::read::GzDecoder::new(OTHERS), &mut out)?;
     crate::footer::say_beside_data("Printed the licenses");
@@ -4020,7 +4020,7 @@ fn print_licenses() -> Result<ExitCode> {
 }
 
 fn list_rules(json: bool) -> Result<ExitCode> {
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     if json {
         let rows: Vec<_> = CATALOG
             .iter()
@@ -4056,7 +4056,7 @@ fn explain(rule: &str) -> Result<ExitCode> {
         let ids: Vec<&str> = CATALOG.iter().map(|meta| meta.id).collect();
         bail!("{}", rules::unknown(rule, "", &ids));
     };
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     writeln!(out, "{}\n\n{}\n", meta.id, meta.summary)?;
     writeln!(
         out,

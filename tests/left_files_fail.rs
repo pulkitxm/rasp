@@ -368,34 +368,165 @@ fn scripts_that_are_not_utf8_fail_even_when_findings_are_forgiven() {
     }
 }
 
+const GLIMMER: &str = r#"{"overrides": [{"files": "*.hbs.js", "options": {"parser": "glimmer"}}]}"#;
+
+fn ends_the_same_without_a_reader(dir: &Path, arguments: &[&str], input: &[u8], code: i32) {
+    let whole = run(dir, arguments, input);
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(arguments)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .stdin(Stdio::piped())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdin.take().unwrap().write_all(input));
+    let closed = child.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&closed.stderr);
+    let codes = [whole.status.code(), closed.status.code()];
+    assert_eq!(codes, [Some(code); 2], "{arguments:?} {said}");
+    assert!(!whole.stdout.is_empty(), "{arguments:?}");
+}
+
 #[test]
 fn a_reader_that_stops_early_does_not_turn_a_failure_into_a_success() {
-    for (name, text, arguments) in [
-        ("bad.hbs.js", &b"a = 1;\n"[..], &["fmt", "--check"][..]),
-        ("bad.hbs.js", b"a = 1;\n", &["fmt", "--diff"]),
-        ("bad.ts", b"const a = '\xe9'\n", &["lint"]),
-        ("bad.py", b"a = '\xe9'\n", &["fmt", "--check"]),
-        ("bad.py", b"a = '\xe9'\n", &["lint"]),
-        ("bad.py", b"a = '\xe9'\n", &["lint", "--fix"]),
+    let latin = b"a = '\xe9'\n";
+    let nul = b"const a = 1;\0\n";
+    let broken = b"{\"rules\": {";
+    for (name, text, arguments, code) in [
+        ("bad.hbs.js", &b"a = 1;\n"[..], &["fmt", "--check"][..], 2),
+        ("bad.hbs.js", b"a = 1;\n", &["fmt", "--diff"], 2),
+        ("bad.ts", b"const a = '\xe9'\n", &["lint"], 2),
+        ("bad.ts", b"const a = '\xe9'\n", &["fmt", "--strict"], 2),
+        (
+            "bad.ts",
+            b"const a = '\xe9'\n",
+            &["fmt", "--strict", "--check"],
+            2,
+        ),
+        (
+            "bad.ts",
+            b"const a = '\xe9'\n",
+            &["fmt", "--strict", "--diff"],
+            2,
+        ),
+        ("bad.py", latin, &["fmt", "--check"], 2),
+        ("bad.py", latin, &["lint"], 2),
+        ("bad.py", latin, &["lint", "--fix"], 2),
+        ("late.js", nul, &["check", "--strict"], 2),
+        ("late.js", nul, &["spell", "--strict"], 2),
+        (".oxlintrc.json", broken, &["lint"], 2),
+        (".oxlintrc.json", broken, &["lint", "--format", "unix"], 2),
+        (
+            ".oxlintrc.json",
+            broken,
+            &["lint", "--format", "stylish"],
+            2,
+        ),
+        (
+            ".oxlintrc.json",
+            broken,
+            &["lint", "--format", "checkstyle", "a.ts"],
+            1,
+        ),
+        ("in/ruff.toml", b"nope = 1\n", &["fmt", "--check"], 2),
+        ("ruff.toml", b"nope = 1\n", &["fmt", "--check"], 2),
+        (
+            "a.css",
+            b"a{top:0}\n",
+            &["check", "--deny-warnings", "a.css"],
+            0,
+        ),
+        (
+            "a.css",
+            b"a{top:0} \n",
+            &["check", "--deny-warnings", "a.css"],
+            1,
+        ),
+        ("a.css", b"/* teh */\n", &["spell"], 1),
+        ("a.css", b"a{top:0}\n", &["fmt", "--check"], 1),
+        ("a.css", b"a{top:0}\n", &["fmt"], 0),
     ] {
-        let config = br#"{"overrides": [{"files": "*.hbs.js", "options": {"parser": "glimmer"}}]}"#;
         let dir = project(&[
-            (name, text),
             ("a.ts", b"const a   = 1\n"),
-            (".prettierrc", config),
+            ("in/a.py", b"a   = 1\n"),
+            (".prettierrc", GLIMMER.as_bytes()),
+            (name, text),
         ]);
-        let (reader, writer) = std::io::pipe().unwrap();
-        drop(reader);
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(arguments)
-            .current_dir(dir.path())
-            .env("RASP_NO_CACHE", "1")
-            .env_remove("GITHUB_ACTIONS")
-            .stdout(writer)
-            .stderr(Stdio::piped())
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{name} {arguments:?}");
+        ends_the_same_without_a_reader(dir.path(), arguments, b"", code);
+    }
+}
+
+#[test]
+fn python_ends_with_the_same_code_without_a_reader() {
+    for (text, arguments, code) in [
+        (&b"x = (\n"[..], &["lint", "--exit-zero"][..], 2),
+        (
+            b"x = (\n",
+            &["lint", "--exit-zero", "--output-format", "full"],
+            2,
+        ),
+        (
+            b"x = (\n",
+            &["lint", "--exit-zero", "--output-format", "rdjson"],
+            2,
+        ),
+        (b"x = (\n", &["lint"], 1),
+        (b"import os\n", &["lint", "--output-format", "full"], 1),
+        (
+            b"import os\n",
+            &["lint", "--output-format", "full", "--exit-zero"],
+            0,
+        ),
+        (b"import os\n", &["lint", "--diff"], 1),
+        (b"a   = 1\n", &["fmt", "--check"], 1),
+        (b"a   = 1\n", &["fmt", "--diff"], 1),
+        (b"a = 1\n", &["lint"], 0),
+    ] {
+        let dir = project(&[("a.py", text)]);
+        ends_the_same_without_a_reader(dir.path(), arguments, b"", code);
+    }
+}
+
+#[test]
+fn text_from_an_editor_ends_with_the_same_code_without_a_reader() {
+    let dir = project(&[]);
+    for (name, text, more, code) in [
+        (
+            "a.py",
+            &b"import os\n"[..],
+            &["lint", "--stdin-filename"][..],
+            1,
+        ),
+        (
+            "a.py",
+            b"import os\nb = 1\n",
+            &["lint", "--fix", "--stdin-filename"],
+            0,
+        ),
+        ("a.py", b"a   = 1\n", &["fmt", "--stdin-filepath"], 0),
+        ("a.ts", b"const a   = 1\n", &["fmt", "--stdin-filepath"], 0),
+        (
+            "a.ts",
+            b"const a   = 1\n",
+            &["fmt", "--check", "--stdin-filepath"],
+            1,
+        ),
+        (
+            "a.ts",
+            b"a = '\xe9'\n",
+            &["fmt", "--strict", "--stdin-filepath"],
+            2,
+        ),
+        ("package.json", b"{}\n", &["fmt", "--stdin-filepath"], 0),
+    ] {
+        let arguments = [more, &[name]].concat();
+        ends_the_same_without_a_reader(dir.path(), &arguments, text, code);
     }
 }
 
@@ -412,7 +543,12 @@ fn a_large_file_is_checked_when_its_budget_is_off() {
         ("big.js", large.as_bytes()),
         ("rasp.toml", b"[rules]\nmax-file-size = \"off\"\n"),
     ]);
-    expect(dir.path(), &["check", "--deny-warnings"], 1, "big.js");
+    expect(
+        dir.path(),
+        &["check", "--deny-warnings", "a.css"],
+        1,
+        "big.js",
+    );
     std::fs::remove_file(dir.path().join("rasp.toml")).unwrap();
     let arguments = ["check", "--deny-warnings", "--rule", "trailing-whitespace"];
     expect(dir.path(), &arguments, 1, "big.js");

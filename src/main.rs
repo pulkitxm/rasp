@@ -109,8 +109,7 @@ fn main() -> ExitCode {
         }
         Err(error) if closed_stdout(&error) => {
             let code = write::name_unsaved();
-            let has_failed = skipped::has_failed();
-            with_unread(if has_failed { ExitCode::from(2) } else { code }, true)
+            with_unread(code, true)
         }
         Err(error) => {
             let mut err = std::io::stderr().lock();

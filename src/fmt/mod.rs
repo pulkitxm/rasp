@@ -638,10 +638,7 @@ impl Report {
             }
             FileOutcome::Clean | FileOutcome::Kept => {}
             FileOutcome::Changed(changed) => self.changed.push(changed),
-            FileOutcome::Failed(failed) => {
-                crate::skipped::note_failure();
-                self.failed.push(failed);
-            }
+            FileOutcome::Failed(failed) => self.failed.push(failed),
             FileOutcome::Config(config) => {
                 if broken.insert(config.path.clone()) {
                     self.failed.push(Failed {

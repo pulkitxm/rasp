@@ -265,7 +265,7 @@ fn write(
     duration: Duration,
     annotate: bool,
 ) -> Result<()> {
-    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
     match format {
         DoctorFormat::Pretty => {
             report::pretty(&mut out, report, verbose)?;

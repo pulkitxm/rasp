@@ -1,4 +1,4 @@
-use std::io::{Write, stdout};
+use std::io::Write;
 use std::path::Path;
 
 use anyhow::Result;
@@ -146,7 +146,7 @@ fn format_source_code(
     match &formatted {
         FormattedSource::Formatted(formatted) => match mode {
             FormatMode::Write => {
-                let mut writer = stdout().lock();
+                let mut writer = rasp_write::stdout().lock();
                 formatted
                     .write(&mut writer)
                     .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), err))?;
@@ -154,7 +154,7 @@ fn format_source_code(
             FormatMode::Check => {}
             FormatMode::Diff => {
                 write!(
-                    &mut stdout().lock(),
+                    &mut rasp_write::stdout().lock(),
                     "{}",
                     source_kind.diff(formatted, path).unwrap()
                 )
@@ -166,7 +166,7 @@ fn format_source_code(
         FormattedSource::Unchanged => {
             // Write to stdout regardless of whether the source was formatted
             if mode.is_write() {
-                let mut writer = stdout().lock();
+                let mut writer = rasp_write::stdout().lock();
                 if kept.is_some() {
                     writer
                         .write_all(original.as_bytes())
