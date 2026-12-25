@@ -550,10 +550,7 @@ fn checkstyle_rules(
             let (known, value) = property.strip_prefix("-D")?.split_once('=')?;
             (known == name).then(|| value.to_owned())
         });
-        given.or_else(|| {
-            let folder = || dunce::simplified(folder).to_string_lossy().into_owned();
-            (name == "config_loc").then(folder)
-        })
+        given.or_else(|| (name == "config_loc").then(|| folder.to_string_lossy().into_owned()))
     };
     let place = |name: &str| {
         let name = with_verbatim_separators(name);
