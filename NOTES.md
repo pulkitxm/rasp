@@ -31,6 +31,7 @@ Found on the way and not changed:
 - `rasp fmt` compares the code of a Ruby file before and after RuboCop's layout corrections: the syntax tree and the text of every string, symbol and regular expression. It leaves out the corrections of a cop that change them. So `Layout/ClassStructure`, which moves the parts of a class, does nothing in `rasp fmt` when a project turns it on. When one correction of a cop changes the code, all corrections of that cop in that file are left out in that round.
 - What rasp accepts as the same text: a string that is split over several lines, `#{'  '}` for spaces at the end of a heredoc line, two strings joined with `+`, the indentation in a regular expression with the `x` flag outside `[...]` and `(?-x:...)`, and whitespace in a heredoc that `squish` folds.
 - `rasp lint --fix` keeps a clippy fix only when clippy checked the whole crate in the run after it. A crate that clippy could not check in full gets fixes only when a denied lint of its own is what stopped it. When another denied lint stays, all fixes of that crate are taken back.
+- The count of instructions for `spell` in ci.yml can move by up to 4% when nothing about `spell` changed. The typos library looks up characters in a constant string, and the cost of that depends on the address the linker gives the string.
 
 Known limits:
 
