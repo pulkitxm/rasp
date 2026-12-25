@@ -170,6 +170,7 @@
     {
       "name": "oxc-markdown-parser",
       "url": "https://github.com/oxc-project/oxc-markdown-parser",
+      "version": "0.0.6",
       "license": "MIT"
     },
     {
@@ -221,6 +222,13 @@
       "name": "codespell and Wikipedia spelling data",
       "url": "https://github.com/codespell-project/codespell",
       "license": "CC-BY-SA-3.0"
+    },
+    {
+      "name": "similar",
+      "url": "https://github.com/mitsuhiko/similar",
+      "version": "3.3.0",
+      "commit": "71c0b061cccdc113912f92744110888464f5f596",
+      "license": "Apache-2.0"
     },
     {
       "name": "misspell spelling data",
@@ -1858,11 +1866,6 @@
       "name": "oxc-htmlish-parser",
       "license": "MIT",
       "url": "https://github.com/oxc-project/oxc-htmlish-parser"
-    },
-    {
-      "name": "oxc-markdown-parser",
-      "license": "MIT",
-      "url": "https://github.com/oxc-project/oxc-markdown-parser"
     },
     {
       "name": "oxc-schemars",

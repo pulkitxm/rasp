@@ -244,9 +244,10 @@ files = ["packaging/licenses/oxc-htmlish-parser.txt"]
 [[component]]
 name = "oxc-markdown-parser"
 url = "https://github.com/oxc-project/oxc-markdown-parser"
+version = "0.0.6"
 license = "MIT"
-stands_for = ["oxc-markdown-parser"]
-files = ["packaging/licenses/oxc-markdown-parser.txt"]
+paths = ["crates/rasp-oxc-formatter-markdown"]
+files = ["crates/rasp-oxc-formatter-markdown/LICENSE-oxc-markdown-parser"]
 
 [[component]]
 name = "oxc-resolver"
@@ -320,6 +321,15 @@ files = [
   "packaging/licenses/spelling-data.txt",
   "packaging/licenses/CC-BY-SA-3.0.txt",
 ]
+
+[[component]]
+name = "similar"
+url = "https://github.com/mitsuhiko/similar"
+version = "3.3.0"
+commit = "71c0b061cccdc113912f92744110888464f5f596"
+license = "Apache-2.0"
+paths = ["crates/rasp-diff"]
+files = ["crates/rasp-diff/LICENSE-APACHE"]
 
 [[component]]
 name = "misspell spelling data"
