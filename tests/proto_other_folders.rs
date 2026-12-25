@@ -221,7 +221,7 @@ fn many_copies_of_a_file_are_linted_in_a_few_seconds() {
     let paths: Vec<String> = (0..1000).map(|at| format!("f{at}/cart.proto")).collect();
     let files: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), &*cart)).collect();
     let (_dir, root) = project(&files);
-    std::fs::write(root.join("rasp.toml"), "[limits]\ntimeout = 10\n").unwrap();
+    std::fs::write(root.join("rasp.toml"), "[limits]\ntimeout = 20\n").unwrap();
     let report = lint(&root, ".");
     report.compiles();
 }

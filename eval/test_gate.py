@@ -260,10 +260,14 @@ class RunTest(unittest.TestCase):
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
         self.assertGreater(len(repos), 500)
         names = {repo["name"] for repo in repos}
+        unnamed = ("oxlint failed", "oxlint left out", "CUDA is not installed")
         for entry in known:
             self.assertIn(entry.get("repo"), {None, *names})
+            self.assertLessEqual(set(entry.get("repos", [])), names)
             self.assertTrue(entry.get("reason") or entry.get("issue"))
             if entry["class"] == "tool failure":
-                self.assertTrue(entry["files"] and entry["message"])
+                self.assertTrue(entry["message"])
+                if entry["message"] not in unnamed:
+                    self.assertTrue(entry["files"])
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
