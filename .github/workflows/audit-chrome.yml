@@ -4,6 +4,13 @@ on:
   schedule:
     - cron: "23 6 * * 3"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/audit-chrome.yml"
+      - "src/audit/**"
+      - "src/child.rs"
+      - "src/process_tree.rs"
+      - "tests/audit*.rs"
 
 permissions:
   contents: read
