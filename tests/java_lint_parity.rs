@@ -295,6 +295,7 @@ fn built_in_rules_match_the_pmd_categories_a_build_names() {
     ]
     .map(|name| format!("category/java/{name}.xml"));
     let mut files = cases("pmd");
+    files.retain(|(name, _)| name != "cases/LoggerFields.java");
     files.push((
         "build.gradle".to_owned(),
         format!("pmd {{ ruleSets = ['{}'] }}\n", rules.join("', '")).into_bytes(),

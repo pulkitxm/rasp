@@ -1438,8 +1438,8 @@ fn pmd(root: &Path, sources: &[String], rules: &PmdRules<'_>) -> Result<Linted> 
 }
 
 fn unusable_rules(root: &Path, ruleset: &str, errors: Vec<PmdConfigError>) -> Vec<Found> {
-    let own = ruleset
-        .split(',')
+    let own = std::iter::once(ruleset)
+        .chain(ruleset.split(','))
         .map(|name| root.join(name))
         .find(|path| path.is_file());
     let builds = ["pom.xml", "build.gradle", "build.gradle.kts"];

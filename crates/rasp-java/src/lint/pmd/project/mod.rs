@@ -43,6 +43,7 @@ pub struct Reference {
     name: Option<String>,
     properties: Vec<(String, String)>,
     is_custom: bool,
+    is_direct: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -66,6 +67,7 @@ pub struct Config {
     excludes: Vec<Pattern>,
     includes: Vec<Pattern>,
     unusable: Vec<(&'static str, &'static str)>,
+    is_direct: bool,
 }
 
 fn entry(category: &str, name: &str) -> Option<&'static Entry> {
@@ -100,6 +102,10 @@ impl Config {
             excludes: Vec::new(),
             includes: Vec::new(),
             unusable: Vec::new(),
+            is_direct: ruleset
+                .references
+                .iter()
+                .any(|reference| reference.is_direct),
         };
         let mut missing = Vec::new();
         for reference in &ruleset.references {
@@ -141,7 +147,8 @@ impl Config {
         if let Some(entries) = all.filter(|entries| !entries.is_empty()) {
             for entry in entries {
                 let is_excluded = reference.excludes.iter().any(|name| name == entry.name);
-                if !is_excluded && !entry.is_deprecated && !self.rules.contains_key(entry.name) {
+                let is_wanted = reference.is_direct || !entry.is_deprecated;
+                if !is_excluded && is_wanted && !self.rules.contains_key(entry.name) {
                     self.insert(entry, reference, path == LISTED, missing);
                 }
             }
@@ -296,7 +303,7 @@ impl Config {
             }
             all.append(&mut found);
         }
-        suppress::filter(&file, &mut all);
+        suppress::filter(&file, &mut all, self.is_direct);
         all.sort();
         all.dedup();
         Ok(all)

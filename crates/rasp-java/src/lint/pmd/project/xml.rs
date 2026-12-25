@@ -10,6 +10,7 @@ impl Ruleset {
         let references = names.split(',').map(|name| {
             super::category(name).map(|_| Reference {
                 path: name.to_owned(),
+                is_direct: true,
                 ..Reference::default()
             })
         });

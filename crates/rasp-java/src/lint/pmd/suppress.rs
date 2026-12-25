@@ -47,18 +47,18 @@ struct Used {
     parts: BTreeSet<Id>,
 }
 
-pub(super) fn filter(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn filter(file: &File<'_>, found: &mut Vec<Violation>, is_direct: bool) {
     let wanted = found
         .iter()
         .position(|violation| violation.rule == unnecessary::RULE)
         .map(|at| found.remove(at));
-    let used = hide(file, found);
+    let used = hide(file, found, is_direct);
     if let Some(wanted) = wanted {
         unnecessary::report_unused(file, &used, wanted.priority, found);
     }
 }
 
-fn hide(file: &File<'_>, found: &mut Vec<Violation>) -> Used {
+fn hide(file: &File<'_>, found: &mut Vec<Violation>, is_direct: bool) -> Used {
     let mut used = Used::default();
     if found.is_empty() {
         return used;
@@ -84,13 +84,13 @@ fn hide(file: &File<'_>, found: &mut Vec<Violation>) -> Used {
         let part = if ANCHORED.contains(&violation.rule) {
             None
         } else if is_outside {
-            suppressing(&unit, violation.rule)
+            suppressing(&unit, violation.rule, is_direct)
         } else {
             let last = regions.partition_point(|region| region.start <= at);
             let before = regions.get(..last).unwrap_or_default().iter().rev();
             before
                 .filter(|region| at < region.end)
-                .find_map(|region| suppressing(&region.annotations, violation.rule))
+                .find_map(|region| suppressing(&region.annotations, violation.rule, is_direct))
         };
         if let Some(part) = part {
             used.parts.insert(part);
@@ -104,9 +104,12 @@ fn hide(file: &File<'_>, found: &mut Vec<Violation>) -> Used {
     used
 }
 
-fn suppressing(annotations: &[Parts], rule: &str) -> Option<Id> {
+fn suppressing(annotations: &[Parts], rule: &str, is_direct: bool) -> Option<Id> {
     annotations.iter().find_map(|parts| {
-        let covering = parts.iter().filter(|part| covers(&part.warning, rule));
+        let covering = parts.iter().filter(|part| {
+            covers(&part.warning, rule)
+                || is_direct && part.warning == "fallthrough" && rule == "ImplicitSwitchFallThrough"
+        });
         let mut covering: Vec<&Part> = covering.collect();
         covering.sort_by_key(|part| specificity(&part.warning));
         if covering.iter().all(|part| is_own(&part.warning)) {
@@ -172,7 +175,7 @@ impl Anchors {
     }
 
     pub fn hides_unit(&self, rule: &str) -> bool {
-        self.noted(suppressing(&self.unit, rule))
+        self.noted(suppressing(&self.unit, rule, false))
     }
 
     pub fn hides(&self, rule: &str, at: u32) -> bool {
@@ -182,7 +185,7 @@ impl Anchors {
         }
         let around = self.regions.iter().rev();
         let mut around = around.filter(|(start, end, _)| holds(*start, *end));
-        self.noted(around.find_map(|(_, _, annotations)| suppressing(annotations, rule)))
+        self.noted(around.find_map(|(_, _, annotations)| suppressing(annotations, rule, false)))
     }
 
     fn noted(&self, part: Option<Id>) -> bool {

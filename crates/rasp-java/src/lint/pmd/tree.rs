@@ -369,12 +369,16 @@ pub fn name_span(file: &File<'_>, id: Id) -> Span {
 }
 
 pub fn written_type(file: &File<'_>, mut ty: Id, name: u32) -> Id {
-    while let Data::ArrayType { element } = file.data(ty)
-        && file.ast[ty].end > name
-    {
-        ty = *element;
+    loop {
+        let array = match file.data(ty) {
+            Data::AnnotatedType { ty, .. } => *ty,
+            _ => ty,
+        };
+        match file.data(array) {
+            Data::ArrayType { element } if file.ast[array].end > name => ty = *element,
+            _ => return ty,
+        }
     }
-    ty
 }
 
 pub fn declared_span(file: &File<'_>, id: Id) -> Span {
