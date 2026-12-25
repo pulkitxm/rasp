@@ -251,6 +251,10 @@ class PrepareTest(unittest.TestCase):
             "cargo fetch: curl: (7) Failed to connect: Connection refused",
             "gem install x: Could not resolve host: rubygems.org",
             "go mod download: reading https://x: 503 Service Unavailable",
+            "rustup toolchain install: could not download file from 'https://x'",
+            "gem install x: getaddrinfo: Name or service not known",
+            "go mod download: unexpected EOF",
+            "cargo fetch: [56] Failure when receiving data from the peer",
         ):
             self.assertTrue(online.UNREACHED.search(note), note)
         for note in (
@@ -259,6 +263,14 @@ class PrepareTest(unittest.TestCase):
             "go mod download: x@v1.2.1503 is not known",
         ):
             self.assertFalse(online.UNREACHED.search(note), note)
+
+    def test_the_network_error_is_kept_when_other_lines_follow_it(self):
+        told = f"{'x' * 300} connection refused\nerror: could not fetch\n"
+        failed = subprocess.CompletedProcess(["cargo"], 1, "", told)
+        with mock.patch.object(online, "run", return_value=failed):
+            note = online.attempt(["cargo", "fetch"], Path())[1]
+        self.assertTrue(online.UNREACHED.search(note), note)
+        self.assertLess(len(note), 230)
 
     def test_a_toolchain_at_a_path_is_never_used(self):
         ran = []

@@ -12,7 +12,8 @@ REPO_S = BUDGET_S / 4
 SKIPPED = re.compile(r"(^|/)(vendor|node_modules|third_party|testdata)/")
 UNREACHED = re.compile(
     r"TimeoutExpired|connection re(?:fused|set)|no such host|resolve host|timed? ?out"
-    r"|network is unreachable|TLS handshake|\b50[0-9] |\b429 ",
+    r"|network is unreachable|TLS handshake|could not download file|getaddrinfo|unexpected EOF"
+    r"|name resolution|name or service not known|curl: \((?:6|7|28|35|52|56)\)|\[(?:6|7|28|35|52|56)\] |\b50[0-9] |\b429 ",
     re.IGNORECASE,
 )
 OUT_OF_TIME = "the time to download is used up, so this repo was not checked"
@@ -122,6 +123,12 @@ def run(command, cwd, timeout):
     return subprocess.CompletedProcess(command, child.returncode, out, err)
 
 
+def shortened(line):
+    cause = UNREACHED.search(line)
+    start = max(0, cause.end() - 200) if cause else 0
+    return line[start : start + 200]
+
+
 def attempt(command, cwd):
     left = _deadline - time.monotonic()
     if left <= 0:
@@ -135,7 +142,8 @@ def attempt(command, cwd):
     if done.returncode == 0:
         return done.stdout, None
     lines = [line for line in done.stderr.splitlines() if line.strip()]
-    return None, f"{' '.join(command)}: {(lines or ['failed'])[-1][:200]}"
+    lines += [line for line in lines if UNREACHED.search(line)][-1:]
+    return None, f"{' '.join(command)}: {shortened((lines or ['failed'])[-1])}"
 
 
 def go(path):
