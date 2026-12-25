@@ -59,6 +59,7 @@ pub(super) struct Evaluated {
     pub(super) values: Values,
     pub(super) facts: HashMap<usize, Facts>,
     pub(super) aborted: bool,
+    pub(super) unknown: BTreeSet<usize>,
     pub(super) issues: Vec<Issue>,
 }
 
@@ -73,6 +74,7 @@ pub(super) fn evaluate<'a>(
         facts: facts::facts(program, &evaluator.values),
         values: evaluator.values,
         aborted: evaluator.aborted,
+        unknown: evaluator.unknown,
         issues: evaluator.issues,
     })
 }
@@ -94,6 +96,7 @@ struct Evaluator<'v, 'a> {
     pseudo: BTreeSet<(usize, bool)>,
     stopped: bool,
     aborted: bool,
+    unknown: BTreeSet<usize>,
     issues: Vec<Issue>,
     values: Values,
 }
@@ -159,6 +162,7 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             pseudo: BTreeSet::new(),
             stopped: false,
             aborted: false,
+            unknown: BTreeSet::new(),
             issues: Vec::new(),
             values: HashMap::new(),
         })
@@ -200,15 +204,17 @@ impl<'v, 'a> Evaluator<'v, 'a> {
         });
     }
 
-    fn element(&self, member: Symbol) -> Found {
+    fn element(&mut self, member: Symbol) -> Found {
         let linked = self.links.get(member.unit).and_then(Option::as_ref);
-        linked
-            .and_then(|linked| linked.members.get(member.at))
-            .copied()
-            .unwrap_or(Found::Unknown)
+        let found = linked.and_then(|linked| linked.members.get(member.at));
+        let found = found.copied().unwrap_or(Found::Unknown);
+        if found == Found::Unknown {
+            self.unknown.insert(member.unit);
+        }
+        found
     }
 
-    fn root(&self, place: Place) -> Option<Symbol> {
+    fn root(&mut self, place: Place) -> Option<Symbol> {
         let unit = self.unit;
         let is_enum = |at: usize| unit.types.get(at).is_some_and(|ty| ty.is_enum);
         let name = match place {

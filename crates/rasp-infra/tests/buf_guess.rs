@@ -16,7 +16,7 @@ fn guessed(files: Files<'_>, input: &str, build_adds_imports: bool) -> Report {
         build_adds_imports: &|_| build_adds_imports,
         ending_with: &ending_with,
     };
-    lint_guessing(&memory, input, &guess).unwrap()
+    lint_guessing(&memory, input, &guess).unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn errors(report: &Report) -> Vec<String> {
@@ -67,7 +67,13 @@ fn an_import_that_is_nowhere_is_an_error_unless_the_build_adds_it() {
     assert_eq!(unresolved.import, "base/money.proto");
     assert_eq!(unresolved.reason, Reason::Absent);
     let report = guessed(files, "app/src", false);
-    assert!(!errors(&report).is_empty());
+    assert_eq!(
+        errors(&report),
+        [
+            "app/src/user.proto:3 imported file does not exist",
+            "app/src/user.proto:4 cannot find `deep.Money` in this scope",
+        ]
+    );
     assert_eq!(report.unresolved, []);
 }
 
@@ -323,10 +329,10 @@ fn a_number_that_two_extensions_share_is_an_error_where_they_meet() {
 
 #[test]
 fn many_copies_of_a_file_are_compared_in_reasonable_time() {
-    let types: String = (0..40)
+    let types: Vec<String> = (0..40)
         .map(|at| format!("message M{at} {{ int64 a = 1; }}\n"))
         .collect();
-    let text = format!("syntax = \"proto3\";\npackage deep;\n{types}");
+    let text = format!("syntax = \"proto3\";\npackage deep;\n{}", types.concat());
     let paths: Vec<String> = (0..500).map(|at| format!("copy{at}/deep.proto")).collect();
     let files: Vec<(&str, &str)> = paths
         .iter()
@@ -405,4 +411,108 @@ fn a_circle_of_borrowed_files_is_named() {
             || report.unchecked.iter().any(|item| item.path == "u/u.proto"),
         "{report:?}"
     );
+}
+
+#[test]
+fn an_error_that_is_there_without_the_import_does_not_blame_it() {
+    let user = "syntax = \"proto3\";\npackage app;\nimport \"base/money.proto\";\nmessage A { string x = 1; string y = 1; }\n";
+    let files: Files<'_> = &[
+        ("app/src/user.proto", user),
+        ("lib/src/base/money.proto", MONEY),
+    ];
+    for has_build in [false, true] {
+        let report = guessed(files, "app/src", has_build);
+        assert_eq!(errors(&report).len(), 1, "{report:?}");
+        assert_eq!(report.unresolved, []);
+        assert_eq!(report.unchecked, []);
+    }
+}
+
+#[test]
+fn an_option_whose_type_is_unknown_behind_another_file_is_named() {
+    let user = "syntax = \"proto3\";\npackage x.v1;\nimport \"x/v1/o.proto\";\noption (x.v1.opt).d.bogus = 1;\nmessage A {}\n";
+    let option = "syntax = \"proto3\";\npackage x.v1;\nimport \"google/protobuf/descriptor.proto\";\nimport \"far/date.proto\";\nmessage O { far.Date d = 1; }\nextend google.protobuf.FileOptions { O opt = 50000; }\n";
+    let plain =
+        "syntax = \"proto3\";\npackage x.v1;\nimport \"x/v1/o.proto\";\nmessage B { O o = 1; }\n";
+    let files: Files<'_> = &[
+        ("x/v1/a.proto", user),
+        ("x/v1/b.proto", plain),
+        ("x/v1/o.proto", option),
+    ];
+    let report = guessed(files, ".", true);
+    assert_eq!(errors(&report), Vec::<String>::new());
+    let named: Vec<&str> = report
+        .unresolved
+        .iter()
+        .map(|item| item.path.as_str())
+        .collect();
+    assert_eq!(named, ["x/v1/a.proto", "x/v1/o.proto"]);
+    let Reason::Behind(behind) = &report.unresolved[0].reason else {
+        panic!("{report:?}");
+    };
+    assert_eq!((behind.path.as_str(), behind.line), ("x/v1/o.proto", 4));
+}
+
+#[test]
+fn an_import_of_an_unknown_public_import_is_unused_when_every_name_is_known() {
+    let config = "version: v2\ndeps:\n  - buf.build/some/where\n";
+    let public =
+        "syntax = \"proto3\";\npackage a.v1;\nimport public \"far/date.proto\";\nmessage B {}\n";
+    let plain = "syntax = \"proto3\";\npackage a.v1;\nimport \"a/v1/b.proto\";\nmessage A {}\n";
+    let user = plain.replace("A {}", "A { far.Date d = 1; }");
+    for (text, unused) in [(plain, 1), (user.as_str(), 0)] {
+        let files: Files<'_> = &[
+            ("buf.yaml", config),
+            ("a/v1/a.proto", text),
+            ("a/v1/b.proto", public),
+        ];
+        let memory: Memory = files.iter().copied().collect();
+        let report = lint(&memory, ".").unwrap();
+        assert_eq!(rules(&report, "IMPORT_USED").len(), unused, "{report:?}");
+        let report = guessed(&files[1..], ".", true);
+        assert_eq!(rules(&report, "IMPORT_USED").len(), unused, "{report:?}");
+    }
+}
+
+#[test]
+fn many_users_of_one_hub_are_checked_in_reasonable_time() {
+    let part = |package: &str, imports: String, body: &str| {
+        format!("syntax = \"proto3\";\npackage {package};\n{imports}message {body}\n")
+    };
+    let mut files: Vec<(String, String)> = Vec::new();
+    let mut hub = String::new();
+    for at in 0..1500 {
+        hub += &format!("import \"leaf/l{at}.proto\";\n");
+        let body = format!("L{at} {{}}");
+        files.push((
+            format!("app/src/leaf/l{at}.proto"),
+            part("leaf", String::new(), &body),
+        ));
+        let imports = "import \"hub.proto\";\n".to_owned();
+        let body = format!("U{at} {{}}");
+        files.push((
+            format!("app/src/users/u{at}.proto"),
+            part("users", imports, &body),
+        ));
+    }
+    files.push(("app/src/hub.proto".to_owned(), part("hub", hub, "H {}")));
+    let wrong = part(
+        "leaf",
+        "import \"base/money.proto\";\n".to_owned(),
+        "W { deep.Gone a = 1; }",
+    );
+    files.push(("app/src/leaf/l0.proto".to_owned(), wrong));
+    files.push(("lib/src/base/money.proto".to_owned(), MONEY.to_owned()));
+    files.push((
+        "app/src/leaf/again.proto".to_owned(),
+        part("leaf", String::new(), "L1 {}"),
+    ));
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let started = std::time::Instant::now();
+    let report = guessed(&files, "app/src", false);
+    assert_eq!(errors(&report).len(), 1, "{:?}", errors(&report));
+    assert!(started.elapsed().as_secs() < 15, "{:?}", started.elapsed());
 }

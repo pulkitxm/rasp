@@ -36,7 +36,7 @@ mod yaml;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
-use blame::{Blame, unresolved, users};
+use blame::{Blame, Unknowns, users};
 use check::Scope;
 use compile::{Clashes, Compiled, Compiler, Error as CompileError};
 use eval::{Evaluated, evaluate};
@@ -221,7 +221,6 @@ fn attempt(
         .map(|(unit, parsed)| resolver.loans(unit, parsed.slot))
         .collect();
     let program = Program::new(units, targets, bytes);
-    let unresolved = unresolved(&program, &parsed, &needs, open);
     let links = limit::spread(
         bytes,
         &externals,
@@ -234,6 +233,13 @@ fn attempt(
         |path| path,
         |at, _| evaluate(&program, &links, at).filter(|_| !limit::look()),
     );
+    let unknowns = Unknowns {
+        program: &program,
+        parsed: &parsed,
+        needs: &needs,
+        evaluated: &evaluated,
+    };
+    let unresolved = unknowns.unresolved(open);
     let mut run = Run {
         workspace,
         parsed: &parsed,

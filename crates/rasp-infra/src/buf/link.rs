@@ -76,6 +76,7 @@ pub(super) struct Linked<'a> {
     pub(super) features: Features<'a>,
     pub(super) issues: Vec<Issue>,
     pub(super) unknown: bool,
+    pub(super) has_unknown_name: bool,
 }
 
 #[derive(Debug, Default)]
@@ -120,6 +121,7 @@ struct Linker<'p, 'a> {
     used: Vec<bool>,
     reached: BTreeSet<usize>,
     unknown: bool,
+    has_unknown_name: bool,
     issues: Vec<Issue>,
     keys: HashMap<usize, Found>,
 }
@@ -334,6 +336,7 @@ impl<'a> Program<'a> {
             used: Vec::new(),
             reached: BTreeSet::new(),
             unknown: linked.unknown,
+            has_unknown_name: false,
             issues: Vec::new(),
             keys: HashMap::new(),
         })
@@ -487,6 +490,7 @@ impl<'a> Program<'a> {
             used: vec![false; targets.len()],
             reached: BTreeSet::new(),
             unknown: false,
+            has_unknown_name: false,
             issues: Vec::new(),
             keys: HashMap::new(),
         };
@@ -546,6 +550,7 @@ impl<'a> Program<'a> {
             options,
             issues: linker.issues,
             unknown: linker.unknown,
+            has_unknown_name: linker.has_unknown_name,
         })
     }
 }
@@ -687,7 +692,7 @@ impl<'a> Linker<'_, 'a> {
         };
         if !want.kinds.contains(&symbol.kind) {
             if self.unknown {
-                return Found::Unknown;
+                return self.unknown_name(want);
             }
             let full_name = self.program.full_name(symbol);
             self.wrong(span, want, symbol.kind.noun(), full_name);
@@ -731,9 +736,14 @@ impl<'a> Linker<'_, 'a> {
         self.issue(span, want, message);
     }
 
+    const fn unknown_name(&mut self, want: Want) -> Found {
+        self.has_unknown_name |= !want.quiet;
+        Found::Unknown
+    }
+
     fn missing(&mut self, span: Span, name: &str, want: Want) -> Found {
         if self.unknown {
-            return Found::Unknown;
+            return self.unknown_name(want);
         }
         self.issue(span, want, format!("cannot find `{name}` in this scope"));
         Found::Missing

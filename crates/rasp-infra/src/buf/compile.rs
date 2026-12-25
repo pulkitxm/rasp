@@ -6,6 +6,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use super::blame::users;
 use super::eval::Evaluated;
 use super::guess::{Guess, Loan, Reason, Refused, Unresolved};
 use super::lines::Range;
@@ -253,6 +254,17 @@ impl Compiler<'_, '_> {
         found
     }
 
+    fn importers(&self) -> Vec<Vec<usize>> {
+        let units = self.program.targets.iter().map(|targets| {
+            let units = targets.iter().filter_map(|target| match target {
+                Target::Unit(at) => Some(*at),
+                Target::Missing | Target::Unknown => None,
+            });
+            units.collect()
+        });
+        users(&units.collect::<Vec<Vec<usize>>>())
+    }
+
     fn sources(&self, local: &[usize]) -> Sources<'_, '_, '_> {
         let users = self.is_guessed.then(|| {
             let units = self.program.units.iter().enumerate();
@@ -261,14 +273,29 @@ impl Compiler<'_, '_> {
             for name in &self.program.repeated {
                 shared.extend(self.program.symbol(name).map(|symbol| symbol.unit));
             }
-            let mut users: HashMap<usize, Vec<usize>> = HashMap::new();
-            for at in local {
-                if shared.len() < 2 || limit::step() {
-                    break;
+            let mut seen_by: HashMap<usize, Vec<usize>> = HashMap::new();
+            if shared.len() > 1 {
+                let importers = self.importers();
+                let is_local: HashSet<usize> = local.iter().copied().collect();
+                for at in &shared {
+                    let mut seen = HashSet::from([*at]);
+                    let mut waiting = vec![*at];
+                    while let Some(user) = waiting.pop() {
+                        if limit::step() {
+                            break;
+                        }
+                        if is_local.contains(&user) {
+                            seen_by.entry(user).or_default().push(*at);
+                        }
+                        let next = importers.get(user).into_iter().flatten();
+                        waiting.extend(next.filter(|next| seen.insert(**next)));
+                    }
                 }
-                let seen = self.reachable(&[*at]).into_iter();
-                for next in seen.filter(|next| shared.contains(next)) {
-                    users.entry(next).or_default().push(*at);
+            }
+            let mut users: HashMap<usize, Vec<usize>> = HashMap::new();
+            for (user, seen) in seen_by.into_iter().filter(|(_, seen)| seen.len() > 1) {
+                for at in seen {
+                    users.entry(at).or_default().push(user);
                 }
             }
             users
