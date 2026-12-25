@@ -179,7 +179,9 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
                 && fence_language(lang.as_deref()).is_some_and(|language| {
                     format_code(language, code)
                         .zip(format_code(language, found_code))
-                        .is_some_and(|(expected, found)| expected == found)
+                        .is_some_and(|(expected, found)| {
+                            expected == found && indents(&found).eq(indents(found_code))
+                        })
                 })
         }
         (Item::Code(kind, expected), Item::Code(found_kind, found)) => {
@@ -201,6 +203,13 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
         }
         _ => false,
     }
+}
+
+fn indents(code: &str) -> impl Iterator<Item = &str> {
+    code.trim_end().lines().map(|line| {
+        line.strip_suffix(line.trim_start_matches([' ', '\t']))
+            .unwrap_or_default()
+    })
 }
 
 fn fence_language(lang: Option<&str>) -> Option<Language> {
