@@ -626,20 +626,20 @@ fn a_test_module_with_a_denied_lint_is_not_called_unchecked() {
         ("Cargo.toml", &package("app", "")),
         (
             "src/lib.rs",
-            "#[cfg(test)]\nmod checks;\n#[cfg(test)]\nmod more;\n#[cfg(windows)]\nmod win;\n",
+            "#[cfg(test)]\nmod checks;\n#[cfg(test)]\nmod more;\n#[cfg(target_os = \"none\")]\nmod none;\n",
         ),
         (
             "src/checks.rs",
             &format!("{EQUAL}#[test]\nfn t() {{\n    assert!(f(1));\n}}\n"),
         ),
         ("src/more.rs", ""),
-        ("src/win.rs", ""),
+        ("src/none.rs", ""),
     ]);
     let report = project.lint(&[]);
     assert_eq!(report.rules, ["src/checks.rs:2 clippy/eq_op"]);
     assert_eq!(
         report.skipped,
-        ["src/win.rs: not compiled by any target of its package here"]
+        ["src/none.rs: not compiled by any target of its package here"]
     );
 }
 
