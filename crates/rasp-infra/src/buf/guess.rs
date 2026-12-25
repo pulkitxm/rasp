@@ -38,10 +38,7 @@ pub enum Reason {
         message: String,
         others: usize,
     },
-    Public {
-        path: String,
-        import: String,
-    },
+    Behind(Box<Unresolved>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

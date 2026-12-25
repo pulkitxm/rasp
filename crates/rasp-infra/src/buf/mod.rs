@@ -36,7 +36,7 @@ mod yaml;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
-use blame::{Blame, unknown_in_public, users};
+use blame::{Blame, unresolved, users};
 use check::Scope;
 use compile::{Clashes, Compiled, Compiler, Error as CompileError};
 use eval::{Evaluated, evaluate};
@@ -214,16 +214,14 @@ fn attempt(
     let targets: Vec<Vec<Target>> = named()
         .map(|(unit, parsed)| resolver.targets(unit, parsed.slot))
         .collect();
-    let mut unresolved: Vec<Unresolved> = named()
-        .flat_map(|(unit, parsed)| resolver.unresolved(unit, parsed.slot))
+    let open: Vec<Vec<(usize, Unresolved)>> = named()
+        .map(|(unit, parsed)| resolver.open(unit, parsed.slot))
         .collect();
     let loans: Vec<Vec<Loan>> = named()
         .map(|(unit, parsed)| resolver.loans(unit, parsed.slot))
         .collect();
     let program = Program::new(units, targets, bytes);
-    if guess.is_some() {
-        unresolved.extend(unknown_in_public(&program, &parsed));
-    }
+    let unresolved = unresolved(&program, &parsed, &needs, open);
     let links = limit::spread(
         bytes,
         &externals,

@@ -30,20 +30,19 @@ pub(super) struct Slot {
     real: String,
     is_target: bool,
     known: Option<&'static str>,
-    text: OnceLock<String>,
+    text: OnceLock<Result<String, (Range, String)>>,
 }
 
 impl Slot {
     fn parse(&self, files: &impl Files) -> Result<Parsed<'_>, String> {
-        let mut broken = None;
-        let text = self.known.unwrap_or_else(|| {
-            self.text.get_or_init(|| {
-                decoded(files.read(&self.external)).unwrap_or_else(|error| {
-                    broken = Some(error);
-                    String::new()
-                })
-            })
-        });
+        let read = || {
+            self.text
+                .get_or_init(|| decoded(files.read(&self.external)))
+        };
+        let (text, mut broken) = match self.known.map_or_else(|| read().as_deref(), Ok) {
+            Ok(text) => (text, None),
+            Err(error) => ("", Some(error.clone())),
+        };
         let file = match crate::proto::parse(text) {
             Ok(file) => file,
             Err(error) => {
@@ -219,10 +218,7 @@ impl<'s, F: Files> Loader<'s, F> {
             real,
             bytes,
         } = hidden;
-        let text = OnceLock::new();
-        if let Ok(decoded) = decoded(bytes.map(Some)) {
-            text.get_or_init(|| decoded);
-        }
+        let text = OnceLock::from(decoded(bytes.map(Some)));
         let slot = self.extra.slot.get_or_init(|| Slot {
             path: path.to_owned(),
             external,

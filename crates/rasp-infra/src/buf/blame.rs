@@ -4,10 +4,11 @@ Finds the imports that rasp guessed and that can be the reason of an error.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use super::compile::{Clashes, Error, import_key};
+use super::compile::{Clashes, Error, import_key, import_line};
 use super::guess::{self, Loan, Reason, Unresolved};
 use super::link::{Linked, Program, Target};
 use super::load::Parsed;
+use super::path::parent;
 use crate::limit;
 
 pub(super) struct Blame<'b, 'a> {
@@ -43,6 +44,11 @@ impl<'b, 'a> Blame<'b, 'a> {
     }
 
     fn fits(&self, owner: usize, loan: &Loan) -> bool {
+        let candidate = self.program.units.get(loan.target);
+        let package = candidate.map_or("", |unit| &unit.package);
+        if !package.is_empty() && package.replace('.', "/") == parent(&loan.edge.1) {
+            return true;
+        }
         let (mut group, _) = self.program.public_imports(loan.target);
         group.insert(loan.target);
         if !loan.is_public {
@@ -130,33 +136,63 @@ pub(super) fn users(needs: &[Vec<usize>]) -> Vec<Vec<usize>> {
     users
 }
 
-pub(super) fn unknown_in_public(program: &Program<'_>, parsed: &[Parsed<'_>]) -> Vec<Unresolved> {
+type Open = [Vec<(usize, Unresolved)>];
+
+fn misfit(needs: &[Vec<usize>], open: &Open, start: usize) -> Option<Unresolved> {
+    let mut seen = BTreeSet::from([start]);
+    let mut waiting = vec![start];
+    while let Some(at) = waiting.pop() {
+        if limit::step() {
+            break;
+        }
+        let found = open.get(at).into_iter().flatten().map(|(_, found)| found);
+        let mut found = found.filter(|found| matches!(found.reason, Reason::Misfit { .. }));
+        if let Some(found) = found.next() {
+            return Some(found.clone());
+        }
+        let next = needs.get(at).into_iter().flatten();
+        waiting.extend(next.filter(|next| seen.insert(**next)));
+    }
+    None
+}
+
+fn unknown_public(program: &Program<'_>, open: &Open, start: usize) -> Option<Unresolved> {
+    let [holder, index] = program.public_imports(start).1?;
+    let mut found = open.get(holder)?.iter();
+    let (_, found) = found.find(|(at, _)| *at == index)?;
+    Some(found.clone())
+}
+
+pub(super) fn unresolved(
+    program: &Program<'_>,
+    parsed: &[Parsed<'_>],
+    needs: &[Vec<usize>],
+    open: Vec<Vec<(usize, Unresolved)>>,
+) -> Vec<Unresolved> {
     let mut output = Vec::new();
-    let parsed_path = |at: usize| Some(parsed.get(at)?.slot.external.clone());
+    if open.iter().all(Vec::is_empty) {
+        return output;
+    }
+    let is_misfit = |found: &(usize, Unresolved)| matches!(found.1.reason, Reason::Misfit { .. });
+    let has_misfit = open.iter().flatten().any(is_misfit);
     let units = program.units.iter().zip(&program.targets).zip(parsed);
     for ((unit, targets), parsed) in units.filter(|(_, parsed)| !parsed.slot.is_hidden) {
         for (import, target) in unit.imports.iter().zip(targets) {
             let Target::Unit(target) = target else {
                 continue;
             };
-            let (_, Some([holder, index])) = program.public_imports(*target) else {
-                continue;
-            };
-            let holding = program.units.get(holder);
-            let unknown = holding.and_then(|unit| unit.imports.get(index));
-            if let (Some(unknown), Some(holder)) = (unknown, parsed_path(holder)) {
-                let range = unit.lines.byte_range(import.decl.span(unit.tokens()));
-                output.push(Unresolved {
-                    path: parsed.slot.external.clone(),
-                    line: range.start_line,
-                    import: import_key(&import.path),
-                    reason: Reason::Public {
-                        path: holder,
-                        import: import_key(&unknown.path),
-                    },
-                });
-            }
+            let behind = unknown_public(program, &open, *target)
+                .or_else(|| misfit(needs, &open, *target).filter(|_| has_misfit));
+            output.extend(behind.map(|behind| Unresolved {
+                path: parsed.slot.external.clone(),
+                line: import_line(unit, import),
+                import: import_key(&import.path),
+                reason: Reason::Behind(Box::new(behind)),
+            }));
         }
     }
+    let named = open.into_iter().zip(parsed);
+    let named = named.filter(|(_, parsed)| !parsed.slot.is_hidden);
+    output.extend(named.flat_map(|(open, _)| open).map(|(_, found)| found));
     output
 }

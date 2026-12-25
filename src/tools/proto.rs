@@ -245,12 +245,20 @@ fn why_unresolved(import: &str, reason: &Reason) -> String {
                 "imports {import}, which does not seem to be {candidate}: with it, line {line} of {path} has an error: {message}{more}"
             )
         }
-        Reason::Public {
-            path,
-            import: hidden,
-        } => format!(
-            "imports {import}, which passes on the names of {hidden}, and rasp does not know that file: {path} imports it"
+        Reason::Behind(behind) => format!(
+            "imports {import}, and line {} of {}, which is behind it, {}",
+            behind.line,
+            behind.path,
+            why_unresolved(&behind.import, &behind.reason)
         ),
+    }
+}
+
+fn is_misfit(reason: &Reason) -> bool {
+    match reason {
+        Reason::Absent | Reason::Several(_) => false,
+        Reason::Misfit { .. } => true,
+        Reason::Behind(behind) => is_misfit(&behind.reason),
     }
 }
 
@@ -263,9 +271,7 @@ fn note_unresolved(
     let mut misfits: BTreeMap<&str, String> = BTreeMap::new();
     for item in unresolved.iter().filter(|item| wanted.contains(&item.path)) {
         let why = why_unresolved(&item.import, &item.reason);
-        if matches!(item.reason, Reason::Misfit { .. })
-            && !has_build_file(root, &root.join(&item.path))
-        {
+        if is_misfit(&item.reason) && !has_build_file(root, &root.join(&item.path)) {
             let line = item.line;
             _ = misfits
                 .entry(&item.path)

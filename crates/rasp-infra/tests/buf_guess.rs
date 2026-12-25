@@ -233,11 +233,12 @@ fn a_public_import_that_is_unknown_is_named_and_can_be_what_an_import_is_for() {
             .filter(|item| item.path == "app/src/user.proto")
             .map(|item| &item.reason)
             .collect();
-        let public = Reason::Public {
-            path: holder.to_owned(),
-            import: "far/away.proto".to_owned(),
+        let [Reason::Behind(behind)] = &reasons[..] else {
+            panic!("{reasons:?}");
         };
-        assert_eq!(reasons, [&public]);
+        assert_eq!((behind.path.as_str(), behind.line), (holder, 3));
+        assert_eq!(behind.import, "far/away.proto");
+        assert_eq!(behind.reason, Reason::Absent);
     }
 }
 
@@ -341,4 +342,68 @@ fn many_copies_of_a_file_are_compared_in_reasonable_time() {
     let report = lint_guessing(&memory, ".", &guess).unwrap();
     assert_eq!(errors(&report), Vec::<String>::new());
     assert!(started.elapsed().as_secs() < 15, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_file_that_is_not_utf8_stays_an_error_after_a_second_attempt() {
+    let user = USER.replace("deep.Money", "Nope");
+    let mut memory: Memory = [
+        ("app/src/user.proto", user.as_str()),
+        ("lib/src/base/money.proto", MONEY),
+    ]
+    .into_iter()
+    .collect();
+    memory.insert(
+        "app/src/latin.proto",
+        b"syntax = \"proto3\";\npackage app;\n// \xf6\n",
+    );
+    let guess = Guess {
+        build_adds_imports: &|_| true,
+        ending_with: &|_| vec!["lib/src/base/money.proto".to_owned()],
+    };
+    let report = lint_guessing(&memory, "app/src", &guess).unwrap();
+    let found = errors(&report);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("app/src/latin.proto:3 "), "{found:?}");
+    let latin = |path: &String| path == "app/src/latin.proto";
+    assert!(!rules(&report, "PACKAGE_DEFINED").iter().any(latin));
+    assert_eq!(report.unresolved.len(), 1, "{report:?}");
+}
+
+#[test]
+fn a_borrowed_file_with_the_package_of_its_folder_fits() {
+    let user = USER.replace("base/money.proto", "deep/money.proto");
+    let user = user.replace("deep.Money", "deep.Mony");
+    let files: Files<'_> = &[
+        ("app/src/user.proto", &user),
+        ("lib/src/deep/money.proto", MONEY),
+    ];
+    let report = guessed(files, "app/src", true);
+    let expected = "app/src/user.proto:4 cannot find `deep.Mony` in this scope";
+    assert_eq!(errors(&report), [expected]);
+}
+
+#[test]
+fn a_circle_of_borrowed_files_is_named() {
+    let part = |name: &str, next: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage {name};\nimport \"{next}/{next}.proto\";\nmessage M {{}}\n"
+        )
+    };
+    let (user, one, two) = (part("u", "a"), part("a", "b"), part("b", "a"));
+    let user = user.replace("M {}", "M { a.M a = 1; }");
+    let files: Files<'_> = &[
+        ("u/u.proto", &user),
+        ("one/a/a.proto", &one),
+        ("two/b/b.proto", &two),
+    ];
+    let report = guessed(files, "u", false);
+    assert!(
+        report
+            .unresolved
+            .iter()
+            .any(|item| item.path == "u/u.proto")
+            || report.unchecked.iter().any(|item| item.path == "u/u.proto"),
+        "{report:?}"
+    );
 }

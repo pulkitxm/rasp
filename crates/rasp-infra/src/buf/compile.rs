@@ -13,7 +13,7 @@ use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind, Target};
 use super::load::Slot;
 use super::names::scope_of;
 use super::path::{base, clean, parent};
-use super::unit::{Unit, integer_of};
+use super::unit::{ImportDecl, Unit, integer_of};
 use super::verify::{Numbers, declared_twice, fields, is_set, verify};
 use super::workspace::is_searched;
 use crate::limit;
@@ -202,28 +202,39 @@ impl Compiled<'_> {
         loans.collect()
     }
 
-    pub(super) fn unresolved(&self, unit: &Unit<'_>, slot: &Slot) -> Vec<Unresolved> {
-        if self.guess.is_none() || slot.is_hidden {
+    pub(super) fn open(&self, unit: &Unit<'_>, slot: &Slot) -> Vec<(usize, Unresolved)> {
+        if self.guess.is_none() {
             return Vec::new();
         }
-        let imports = unit.imports.iter().filter_map(|import| {
-            let key = import_key(&import.path);
-            if !is_searched(&key) || self.unit_of(slot, &key).is_some() || !self.is_open(slot, &key)
-            {
-                return None;
-            }
-            let several = self.several.get(&key).cloned().map(Reason::Several);
-            let reason = self.refused(slot, &key).cloned().or(several);
-            let range = unit.lines.byte_range(import.decl.span(unit.tokens()));
-            Some(Unresolved {
-                path: slot.external.clone(),
-                line: range.start_line,
-                import: key,
-                reason: reason.unwrap_or(Reason::Absent),
-            })
-        });
+        let imports = unit
+            .imports
+            .iter()
+            .enumerate()
+            .filter_map(|(index, import)| {
+                let key = import_key(&import.path);
+                if !is_searched(&key)
+                    || self.unit_of(slot, &key).is_some()
+                    || !self.is_open(slot, &key)
+                {
+                    return None;
+                }
+                let several = self.several.get(&key).cloned().map(Reason::Several);
+                let reason = self.refused(slot, &key).cloned().or(several);
+                let unresolved = Unresolved {
+                    path: slot.external.clone(),
+                    line: import_line(unit, import),
+                    import: key,
+                    reason: reason.unwrap_or(Reason::Absent),
+                };
+                Some((index, unresolved))
+            });
         imports.collect()
     }
+}
+
+pub(super) fn import_line(unit: &Unit<'_>, import: &ImportDecl<'_>) -> usize {
+    let span = import.decl.span(unit.tokens());
+    unit.lines.byte_range(span).start_line
 }
 
 impl Compiler<'_, '_> {

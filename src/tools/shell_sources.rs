@@ -76,11 +76,8 @@ impl<'a> Sources<'a> {
         let parsed = |script: &String| {
             let bytes = std::fs::read(root.join(script)).unwrap_or_default();
             let text = String::from_utf8_lossy(&bytes);
-            let config = configured(&personal.configs, root, script)
-                + &from_editor(personal.editor.as_deref(), root, script);
-            let settings = config
-                .lines()
-                .filter(|line| !line.trim_start().starts_with('#'));
+            let config = settings(personal, root, script);
+            let settings = config.lines();
             let mut lines = settings.clone().chain(text.lines().filter_map(directive));
             let is_silent = personal.has_options || lines.any(silences);
             let mut settings = named_paths(settings);
@@ -154,13 +151,18 @@ impl<'a> Sources<'a> {
     }
 }
 
-pub(super) fn folders(personal: &Personal, root: &Path, script: &str, text: &str) -> Vec<String> {
+fn settings(personal: &Personal, root: &Path, script: &str) -> String {
     let config = configured(&personal.configs, root, script)
         + &from_editor(personal.editor.as_deref(), root, script);
-    let settings = config
-        .lines()
-        .filter(|line| !line.trim_start().starts_with('#'));
-    let named = named_paths(settings.chain(text.lines().filter_map(directive)));
+    let lines = config.split_inclusive('\n');
+    lines
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect()
+}
+
+pub(super) fn folders(personal: &Personal, root: &Path, script: &str, text: &str) -> Vec<String> {
+    let config = settings(personal, root, script);
+    let named = named_paths(config.lines().chain(text.lines().filter_map(directive)));
     named
         .iter()
         .chain(&personal.folders)
