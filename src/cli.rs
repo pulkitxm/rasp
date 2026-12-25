@@ -1619,19 +1619,21 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let named: HashSet<PathBuf> = targets.iter().cloned().collect();
     let found = survey
         .files_within_reach()
-        .filter(|path| !tools::is_left_out(&named, path))
-        .map(Path::to_path_buf);
-    for path in found.chain(tools::workflows(&targets).filter(|path| path.is_file())) {
+        .filter(|entry| !tools::is_left_out(&named, entry.path()))
+        .map(|entry| (entry.path().to_path_buf(), entry.is_regular()));
+    let workflows = tools::workflows(&targets).filter(|path| path.is_file());
+    for (path, regular) in found.chain(workflows.map(|path| (path, false))) {
+        let is_link = !regular && path.is_symlink();
         nested = nested
             || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
             || folders.hold_a_config_above(&path)
-            || walks && path.is_symlink();
+            || walks && is_link;
         let linted = tools::linter(&path).is_some();
         let is_python = python && python::is_python(&path);
         let lintable = linted || is_python || (scripts && oxlint::is_lintable(&path));
         if !lintable
-            || !path.is_file()
-            || (path.is_symlink() && tools::ruby::excludes_link(&setup.root, &path))
+            || !(regular || path.is_file())
+            || (is_link && tools::ruby::excludes_link(&setup.root, &path))
         {
             continue;
         }

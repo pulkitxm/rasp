@@ -80,8 +80,7 @@ fn surveyed(
     }
     let files = || survey.files().iter().map(Entry::path);
     let unreadable = if nested_configs && files().any(|file| nests_config(root, file)) {
-        let files: Vec<&Path> = files().filter(|file| entered(file)).collect();
-        unreadable_configs(&files, root, targets)
+        unreadable_configs(&files(), entered, root, targets)
     } else {
         Vec::new()
     };
@@ -145,7 +144,7 @@ fn listed(
         let excluded = Excluded {
             globs: Vec::new(),
             unreadable: if nested_configs {
-                unreadable_configs(&[], root, targets)
+                unreadable_configs(&std::iter::empty(), |_| true, root, targets)
             } else {
                 Vec::new()
             },
@@ -155,8 +154,8 @@ fn listed(
     let start = [root.to_path_buf()];
     let kept = engine::walk_with(&start, targets, true, true, config.files.vendored);
     let unreadable = if nested_configs {
-        let paths: Vec<&Path> = kept.iter().map(|entry| entry.path.as_path()).collect();
-        unreadable_configs(&paths, root, targets)
+        let paths = kept.iter().map(|entry| entry.path.as_path());
+        unreadable_configs(&paths, |_| true, root, targets)
     } else {
         Vec::new()
     };
@@ -246,10 +245,15 @@ fn configured_dir<'a>(root: &Path, target: &'a Path) -> Option<&'a Path> {
         .find(|dir| !matches!(settings_toml(dir), Ok(None)))
 }
 
-fn unreadable_configs(paths: &[&Path], root: &Path, targets: &[PathBuf]) -> Vec<Unreadable> {
+fn unreadable_configs<'p>(
+    paths: &(impl Iterator<Item = &'p Path> + Clone),
+    mut entered: impl FnMut(&'p Path) -> bool,
+    root: &Path,
+    targets: &'p [PathBuf],
+) -> Vec<Unreadable> {
     let configs: HashSet<&Path> = paths
-        .iter()
-        .filter(|path| nests_config(root, path))
+        .clone()
+        .filter(|path| nests_config(root, path) && entered(path))
         .filter_map(|path| path.parent())
         .chain(
             targets
@@ -267,11 +271,7 @@ fn unreadable_configs(paths: &[&Path], root: &Path, targets: &[PathBuf]) -> Vec<
             Err(error) => error,
         };
         Some(Unreadable {
-            holds_python: paths
-                .iter()
-                .copied()
-                .chain(targets.iter().map(PathBuf::as_path))
-                .any(|path| path.starts_with(dir) && crate::python::is_python(path)),
+            holds_python: false,
             dir: dir.to_path_buf(),
             config: ["ruff.toml", ".ruff.toml"]
                 .iter()
@@ -288,6 +288,14 @@ fn unreadable_configs(paths: &[&Path], root: &Path, targets: &[PathBuf]) -> Vec<
     } else {
         crate::fmt::on_large_stacks(beside).unwrap_or_else(|_| one_by_one())
     };
+    for config in &mut found {
+        let covers = |path: &&Path| config.covers(path) && crate::python::is_python(path);
+        config.holds_python = targets
+            .iter()
+            .map(PathBuf::as_path)
+            .any(|path| covers(&path))
+            || paths.clone().filter(covers).any(&mut entered);
+    }
     found.sort_by(|a, b| a.config.cmp(&b.config));
     found
 }

@@ -28,6 +28,10 @@ impl Entry {
         &self.path
     }
 
+    pub(crate) const fn is_regular(&self) -> bool {
+        self.regular
+    }
+
     pub(crate) fn is_file(&self) -> bool {
         self.regular || self.path.is_file()
     }
@@ -374,8 +378,8 @@ impl Survey {
                 trail
             });
         seen.files.extend(named.into_iter().map(|path| Entry {
+            regular: !path.is_symlink(),
             path,
-            regular: true,
             depth: 0,
         }));
         engine::sort_by_path(&mut seen.files);
@@ -399,13 +403,12 @@ impl Survey {
         &self.files
     }
 
-    pub(crate) fn files_within_reach(&self) -> impl Iterator<Item = &Path> {
+    pub(crate) fn files_within_reach(&self) -> impl Iterator<Item = &Entry> {
         self.files
             .chunk_by(|a, b| a.folder() == b.folder())
             .filter(|folder| !folder.first().is_some_and(|entry| is_locked(&entry.path)))
             .flatten()
             .filter(|entry| entry.is_file())
-            .map(Entry::path)
     }
 
     pub(crate) fn named_dirs(&self) -> &[Entry] {
@@ -482,7 +485,7 @@ impl Surveys {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{FRESH, Follow, Instant, Survey, Surveys};
+    use super::{Entry, FRESH, Follow, Instant, Survey, Surveys};
 
     fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -590,7 +593,7 @@ mod tests {
         let dir = tree(&[("s/.swp", ""), ("s/a.sh", ""), ("s/b.py", ""), ("t.py", "")]);
         let survey = Survey::take(&[dir.path().to_path_buf()], false, Follow::Nothing);
         std::fs::remove_file(dir.path().join("s/.swp")).unwrap();
-        let found: Vec<&Path> = survey.files_within_reach().collect();
+        let found: Vec<&Path> = survey.files_within_reach().map(Entry::path).collect();
         for left in ["s/a.sh", "s/b.py", "t.py"] {
             assert!(found.contains(&dir.path().join(left).as_path()), "{left}");
         }
