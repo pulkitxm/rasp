@@ -5694,9 +5694,9 @@ repo = "apache/spark"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/RF01"
-count = 5
+count = 56
 issue = 886
-reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables; 51 of them name a field of a struct, such as `col1.a`, which Spark reads"
 
 [[known]]
 repo = "apache/spark"
@@ -8485,3 +8485,9 @@ folders = [
 ]
 issue = 881
 reason = "every spelling of third_party and 3rdparty is a vendored folder now, which rasp skips as it skipped vendor and third_party before"
+
+[[known]]
+repo = "Droid-ify/client"
+class = "gate error"
+command = "spell"
+reason = "The last release, 0.1.6, needs more than the 600 seconds of the gate here, so there is nothing to compare with."

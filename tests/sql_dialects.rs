@@ -2109,6 +2109,20 @@ fn a_chosen_dialect_reports_nothing_on_its_own_correct_names() {
 }
 
 #[test]
+fn a_query_that_spark_and_clickhouse_read_keeps_its_findings_on_function_names() {
+    let spark = "SELECT count(a) AS `all of a`, sum(b) AS c FROM t WHERE d < (CAST('2002-02-01' AS DATE) + INTERVAL 60 days);\n";
+    let dir = project(&[("a.sql", spark)]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    let said = stderr(&output);
+    assert!(
+        said.contains("sparksql for 1 file (the first that can read them)"),
+        "{said}"
+    );
+    let found = stdout(&output);
+    assert!(found.contains("sqruff/CP03"), "{found}");
+}
+
+#[test]
 fn a_wrong_table_of_a_column_in_sqlite_is_still_reported() {
     let orders = [
         ("x.b", 1),
