@@ -22,7 +22,7 @@ fn manifest_root(start: &Path) -> Option<PathBuf> {
     while let Some(current) = dir {
         let manifest = current.join("Cargo.toml");
         if manifest.is_file() {
-            let text = crate::engine::read_text(&manifest).unwrap_or_default();
+            let text = crate::deadcode::read_text(&manifest).unwrap_or_default();
             if text.contains("[workspace]") {
                 return Some(current.to_path_buf());
             }
@@ -37,7 +37,7 @@ fn manifest_root(start: &Path) -> Option<PathBuf> {
 
 fn members(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let Ok(text) = crate::engine::read_text(root.join("Cargo.toml")) else {
+    let Ok(text) = crate::deadcode::read_text(root.join("Cargo.toml")) else {
         return out;
     };
     let Ok(doc) = text.parse::<toml::Table>() else {
@@ -193,7 +193,11 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
         .hidden(false)
         .filter_entry(|e| e.file_name() != "target" && e.file_name() != ".git")
         .build();
-    for entry in walker.flatten() {
+    for entry in walker.filter_map(|entry| {
+        entry
+            .map_err(|error| crate::skipped::walk_error(&error))
+            .ok()
+    }) {
         let path = entry.path();
         if nested
             .iter()
@@ -202,7 +206,7 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
             continue;
         }
         if path.extension().is_some_and(|e| e == "rs")
-            && let Ok(content) = std::fs::read_to_string(path)
+            && let Ok(content) = crate::deadcode::read_text(path)
         {
             text.push_str(&content);
             text.push('\n');
@@ -215,14 +219,16 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let Some(root) = manifest_root(start) else {
         return Ok(Vec::new());
     };
-    let root_text = crate::engine::read_text(root.join("Cargo.toml")).unwrap_or_default();
+    let root_text = crate::deadcode::read_text(root.join("Cargo.toml")).unwrap_or_default();
     let workspace_ignored = ignored(&root_text);
     let packages = members(&root);
     let mut findings = Vec::new();
     for dir in &packages {
         let manifest = dir.join("Cargo.toml");
-        let text = crate::engine::read_text(&manifest)
-            .with_context(|| format!("cannot read {}", manifest.display()))?;
+        let text = match crate::deadcode::read_text(&manifest) {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => continue,
+            text => text.with_context(|| format!("cannot read {}", manifest.display()))?,
+        };
         let deps = dependencies(&text);
         if deps.is_empty() {
             continue;
@@ -297,7 +303,7 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
     let mut removed = 0;
     for (file, list) in by_file {
         let path = cwd.join(file);
-        let text = crate::engine::read_text(&path)?;
+        let text = crate::deadcode::read_text(&path)?;
         let mut doc: toml_edit::DocumentMut = text.parse()?;
         for finding in list {
             let section = finding

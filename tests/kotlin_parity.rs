@@ -228,7 +228,7 @@ fn a_ktlint_setting_formats_a_project_whose_build_names_ktfmt() {
         let output = rasp(&root, &java, &["fmt", "."]);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(
-            stderr.contains("left the Kotlin files"),
+            stderr.contains("App.kt belongs to ktfmt"),
             !formats,
             "{stderr}"
         );
