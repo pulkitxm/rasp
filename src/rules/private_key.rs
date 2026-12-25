@@ -35,7 +35,7 @@ static KEY_START: LazyLock<Option<Regex>> = LazyLock::new(|| {
             "|MII[A-Za-z]{any}[DTjz][A-D]{any}Bg[ko]qhkiG9w0B(?:BQ|DAE)",
             "|MI[GH]{any}M{any}{any}GC[Si]qGSIb3DQE[FM]",
             "|b3BlbnNzaC1rZXktdjEA",
-            "|DEK-Info(?::|%3A)(?: |%20|[+])?[A-Za-z0-9-]+(?:,|%2C)[0-9A-Fa-f]{{16}}",
+            "|DEK-Info(?::|%3A)(?: |%20|[+])?[A-Za-z0-9-]+(?:,|%2C)",
             "|{pgp}",
         ),
         any = ESCAPED_KEY_CHAR,
@@ -129,9 +129,9 @@ const SHORTEST_DETACHED_OPENSSH: usize = 100;
 fn pgp_start() -> String {
     format!(
         concat!(
-            "(?:l[A-P]|x[Q-Zab])[AEIMQUYcgkosw048][EG][L-Za-f]{any}{{4}}",
-            "[ABQRghwx][AEIMYk-v]",
-            "|(?:lQ|x[cd]){any}{{2}}B[C-Hi-n]{any}{{5}}[BQ-TWZb]",
+            "(?:l[A-P]|x[Q-Zab])[AEIMQUYcgkosw048][E-G][L-Za-f]{any}{{4}}",
+            "[ABQRghwx][AEIMYk-z]",
+            "|(?:lQ|x[cd]){any}{{2}}B[C-HS-Xi-n]{any}{{5}}[BQ-TWZa-c]",
         ),
         any = ESCAPED_KEY_CHAR,
     )
@@ -193,8 +193,20 @@ impl Detached<'_> {
 }
 
 fn holds_a_key_near_the_field(text: &str) -> bool {
-    let near = text.split(NEXT_BLOCK).next().unwrap_or(text);
-    is_random(&key_at_start(near), SHORTEST_KEY) || holds_a_long_run(&without_public_text(near))
+    let next_key = KEY_START
+        .as_ref()
+        .and_then(|start| start.find_at(text, ENCRYPTION_FIELD.len()));
+    let near = CUTS.iter().fold(
+        text.get(..next_key.map_or(text.len(), |key| key.start()))
+            .unwrap_or(text),
+        |near, cut| near.split(cut).next().unwrap_or(near),
+    );
+    let Some(header) = HEADER.as_ref() else {
+        return false;
+    };
+    let near = header.replace_all(near, " ");
+    let near = without_public_text(near.split(NEXT_BLOCK).next().unwrap_or(&near));
+    is_random(&key_at_start(&near), SHORTEST_KEY) || holds_a_long_run(&near, SHORTEST_KEY)
 }
 
 fn count_key_chars(text: &str) -> usize {
@@ -362,7 +374,12 @@ fn keys_to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
         let start = key.start;
         let rest = text.get(start.max(hidden_to)..)?;
         (start >= hidden_to).then(|| {
-            hidden_to = start + rest.find(FENCE).unwrap_or(rest.len());
+            let end = if key.text.starts_with(ENCRYPTION_FIELD) {
+                None
+            } else {
+                rest.find(FENCE)
+            };
+            hidden_to = start + end.unwrap_or(rest.len());
             start..hidden_to
         })
     })
@@ -405,7 +422,7 @@ impl Block<'_> {
             || is_random(&key_at_start(start), SHORTEST_KEY)
             || (self.closed || KEY_FORMATS.iter().any(|format| start.contains(format))) && {
                 let rest = without_public_text(start);
-                holds_a_long_run(&rest) || self.closed && holds_pieces(&rest)
+                holds_a_long_run(&rest, LONG_RUN_CHARS) || self.closed && holds_pieces(&rest)
             }
     }
 }
@@ -492,12 +509,12 @@ fn is_key_piece(piece: &str) -> bool {
                 && changes(piece) * 5 >= (piece.len() - 1) * 2)
 }
 
-fn holds_a_long_run(body: &str) -> bool {
+fn holds_a_long_run(body: &str, shortest: usize) -> bool {
     let before_a_token = body.split(WEB_TOKEN_START).next().unwrap_or(body);
     LONG_RUN.as_ref().is_some_and(|run| {
         run.find_iter(before_a_token)
             .map(|run| run.as_str())
-            .any(|run| is_random(run, LONG_RUN_CHARS))
+            .any(|run| is_random(run, shortest))
     })
 }
 
@@ -559,6 +576,7 @@ mod tests {
             "b3BlbnNzaC1rZXktdjEA",
             "DEK-Info: AES-256-CBC,0123456789ABCDEF",
             "lFgEay4/oRYJ",
+            "lIwFay5CMBYAAAA/",
             "lQOYBGsuP5gB",
         ] {
             let is_start = KEY_START.as_ref().is_some_and(|key| key.is_match(start));

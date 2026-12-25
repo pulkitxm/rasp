@@ -423,7 +423,9 @@ fn code_after_a_header_is_no_key() {
     assert!(!report.contains("private key"), "{report}");
 }
 
-const KEY_STARTS: [(&str, &str); 33] = [
+const KEY_STARTS: [(&str, &str); 35] = [
+    ("pgp_ed448", "lIwFay5CMBYAAAA/"),
+    ("pgp_ed448_new_algorithm", "xXkGay5CMBwAAAA5"),
     ("pgp_rsa", "lQOYBGsuP5gB"),
     ("pgp_rsa_4096", "lQcYBGsuP5wBEACq"),
     ("pgp_dsa", "lQNTBGsuP54RCACI"),
@@ -624,6 +626,30 @@ fn encrypted_shapes() -> Vec<(&'static str, String)> {
             ),
         ),
         (
+            "field first.js",
+            format!(
+                "const P = '{field}\\n\\n';\nconst H = '{start}';\nconst F = '{end}';\nconst b = '{secret}{rest}';\n"
+            ),
+        ),
+        (
+            "joined_salt.js",
+            format!(
+                "const H = '{start}', F = '{end}';\nconst P = 'DEK-Info: AES-256-CBC,' + '{salt}';\nconst b = '{secret}{rest}';\n"
+            ),
+        ),
+        (
+            "sample.js",
+            format!(
+                "const H = '{start}', F = '{end}';\n// {field}\nconst b = `{field}\n\n{secret}\n{rest}`;\n"
+            ),
+        ),
+        (
+            "plain.js",
+            format!(
+                "const H = '{start}', F = '{end}';\n// {field}\nconst b = 'MIIEowIBAAKCAQEA{secret}{rest}';\n"
+            ),
+        ),
+        (
             "narrow.js",
             format!(
                 "const HEADER = '{start}';\nconst FOOTER = '{end}';\nconst body = `{field}\n\n{}`;\n",
@@ -649,8 +675,17 @@ fn an_encrypted_key_apart_from_its_header_is_found_and_hidden() {
         );
     }
     let secret = short_key();
-    let line = &encrypted_shapes()[4].1;
-    std::fs::write(dir.path().join("one line.js"), format!("{line} \n")).unwrap();
+    for format in [
+        "pretty", "compact", "json", "sarif", "github", "junit", "gitlab",
+    ] {
+        let report = check(dir.path(), format);
+        for part in pieces(&secret, 8) {
+            assert!(!report.contains(part), "{format} {part}: {report}");
+        }
+    }
+    for (file, line) in shapes.iter().filter(|(_, text)| text.lines().count() == 1) {
+        std::fs::write(dir.path().join(file), format!("{line} \n")).unwrap();
+    }
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["check", "--format", "json", "--rule", "trailing-whitespace"])
         .current_dir(dir.path())
@@ -658,8 +693,12 @@ fn an_encrypted_key_apart_from_its_header_is_found_and_hidden() {
         .output()
         .unwrap();
     let report = String::from_utf8(output.stdout).unwrap();
-    assert!(report.contains("trailing-whitespace"), "{report}");
-    assert!(!report.contains(&secret[..12]), "{report}");
+    assert_eq!(
+        report.matches("\"trailing-whitespace\"").count(),
+        2,
+        "{report}"
+    );
+    assert!(!report.contains(&secret[..8]), "{report}");
 }
 
 #[test]
@@ -688,11 +727,26 @@ fn an_encryption_field_without_a_key_is_no_secret() {
             ),
         ),
         (
+            "public.js",
+            format!(
+                "const H = '{start}';\nconst F = '{end}';\nconst I = '{field}';\nconst P = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE{}';\n",
+                short_key()
+            ),
+        ),
+        (
+            "sum.py",
+            format!(
+                "# {start}\n# {field}\nself.sum = \"{}=\"\n",
+                &short_key()[..43]
+            ),
+        ),
+        (
             "digest.txt",
             format!(
-                "{start}\n{field}\n...\n{end}\nsha1 {}\nsee https://example.com/{}\n",
+                "{start}\n{field}\n...\n{end}\nsha1 {}\nsee https://example.com/{}\nsha256 {}\n",
                 "0123456789abcdef".repeat(3),
-                short_key()
+                short_key(),
+                &short_key()[..43]
             ),
         ),
     ];
