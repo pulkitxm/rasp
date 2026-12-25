@@ -4,6 +4,7 @@ pub(crate) mod import;
 mod push;
 mod record;
 mod settings;
+pub(crate) mod work;
 
 use std::fs::{File, TryLockError};
 use std::io::Write as _;
@@ -93,7 +94,9 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
             if args.push {
                 return before_push(&loaded, &mut args);
             }
-            hint(&loaded)?;
+            if args.jobs.is_empty() {
+                hint(&loaded)?;
+            }
             let records = record::is_wanted(&loaded, args.record);
             local(&loaded, DEFAULT_PIPELINE, &args, records)
         }

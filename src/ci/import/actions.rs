@@ -156,7 +156,7 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
     if PUBLISHING.iter().any(|part| lower.contains(part)) {
         return Action::Refuse("publishes or deploys");
     }
-    if REPORTING.iter().any(|part| lower.contains(part)) {
+    if reports(&lower) {
         return Action::Refuse("reports to a service");
     }
     if short.contains("toolchain") {
@@ -166,6 +166,12 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
         return Action::Tool(tool.trim_end_matches("-action").to_owned(), None);
     }
     Action::Unknown
+}
+
+pub(super) fn reports(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    REPORTING.iter().any(|part| lower.contains(part))
+        && !PUBLISHING.iter().any(|part| lower.contains(part))
 }
 
 fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Action> {

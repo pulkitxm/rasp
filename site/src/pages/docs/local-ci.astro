@@ -53,7 +53,7 @@ jobs:
     Most hosted CI minutes repeat what a laptop could have said before the push.
     <code>rasp ci import</code> turns the CI a project already has into tasks in{" "}
     <code>rasp.toml</code>, and <code>rasp ci</code> runs them on your machine,
-    in parallel, with a cache.
+    with a cache.
   </p>
 
   <h2>Walkthrough</h2>
@@ -281,8 +281,10 @@ jobs:
   </ul>
   <p>
     A job is written as a task but kept out of the pipeline when it needs a
-    service container or another system, when it is allowed to fail, or when a
-    step that had to be left out decides whether it passes. Run it with{" "}
+    service container or another system, when it is allowed to fail, when a step
+    that had to be left out decides whether it passes, or when that step builds
+    what a later one tests. The same goes for a job that downloads what such a
+    job makes, or that only says that it passed. Run it with{" "}
     <code>rasp ci --job integration</code> once its service is up. Workflows
     that run only on a schedule, a tag or by hand are not imported.
   </p>
@@ -441,8 +443,17 @@ export GITHUB_TOKEN=...`}</code></pre>
       <code>make</code>, <code>just</code>, <code>task</code>,{" "}
       <code>composer.json</code> and <code>package.json</code> scripts to the
       commands they run, but it cannot see what a program does. Python, Node and
-      other scripts are only searched for calls that publish or push. Read the
-      tasks it wrote before the first run.
+      other scripts are only searched for calls that publish or push and for
+      writes to the files they are given or name. Read the tasks it wrote before
+      the first run.
+    </li>
+    <li>
+      Before the first imported task runs, rasp copies your uncommitted and new
+      files, up to 64 MB and 2000 new files, and names those it cannot copy.
+      When one of them changed by the end, it names the file and the copy, which
+      is in the <code>.git</code> folder. A committed file that changed is
+      named, too. Of the files git ignores, only settings such as{" "}
+      <code>.env</code> are copied.
     </li>
     <li>
       GitLab stages set the order only between jobs that hand over files with{" "}

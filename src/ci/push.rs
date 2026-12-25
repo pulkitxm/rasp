@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use crate::hooks::git;
-use crate::hooks::run::{PUSH_REMOTE, PUSHES_NOTHING};
+use crate::hooks::run::{NO_REFS, PUSH_REMOTE};
 use crate::pipeline::Loaded;
 use crate::pipeline::config::DEFAULT_PIPELINE;
 use crate::workspaces::Workspace;
@@ -85,6 +85,13 @@ fn upstream(top: &Path) -> Option<String> {
         .flatten()
 }
 
+fn place_of_the_remote() -> String {
+    std::env::var(PUSH_REMOTE).map_or_else(
+        |_| "refs/remotes/".to_owned(),
+        |remote| format!("refs/remotes/{remote}/"),
+    )
+}
+
 fn base(top: &Path, pushed: &Ref) -> Option<String> {
     if !is_zero(&pushed.remote_sha) && commit(top, &pushed.remote_sha).is_some() {
         let is_ancestor = [
@@ -97,11 +104,7 @@ fn base(top: &Path, pushed: &Ref) -> Option<String> {
             .is_ok()
             .then(|| pushed.remote_sha.clone());
     }
-    let remote = std::env::var(PUSH_REMOTE).ok();
-    let place = remote.map_or_else(
-        || "refs/remotes/".to_owned(),
-        |remote| format!("refs/remotes/{remote}/"),
-    );
+    let place = place_of_the_remote();
     let there = format!("--glob={place}*");
     let new = ["rev-list", "--boundary", &pushed.sha, "--not", &there, "--"];
     let listed = git::text(top, &new).ok()?;
@@ -188,6 +191,16 @@ fn reaches_everything(top: &Path, root: &Path, base: &str) -> bool {
     !files.iter().all(|file| is_free(&top.join(file)))
 }
 
+fn has_a_tag(top: &Path) -> bool {
+    git::text(top, &["tag", "--points-at", "HEAD"]).is_ok_and(|found| !found.trim().is_empty())
+}
+
+fn is_on_a_remote(top: &Path) -> bool {
+    let there = format!("--glob={}*", place_of_the_remote());
+    let missing = ["rev-list", "--max-count=1", "HEAD", "--not", &there];
+    git::text(top, &missing).is_ok_and(|found| found.trim().is_empty())
+}
+
 pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
     let mut out = std::io::stdout().lock();
     let Ok(top) = git::toplevel(&loaded.root) else {
@@ -196,8 +209,13 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
             base: None,
         }]);
     };
-    if std::env::var_os(PUSHES_NOTHING).is_some() {
-        writeln!(out, "git has nothing to push, so there is nothing to run")?;
+    let has_no_refs = std::env::var_os(NO_REFS).is_some();
+    let may_push_a_tag = has_no_refs && has_a_tag(&top);
+    if has_no_refs && !may_push_a_tag && is_on_a_remote(&top) {
+        writeln!(
+            out,
+            "the hook got no list of what is pushed, and this commit is on a remote already, so there is nothing to run"
+        )?;
         return Ok(Vec::new());
     }
     let patience = if std::env::var_os("RASP_HOOK").is_some() {
@@ -207,7 +225,15 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
     };
     let input = crate::hooks::run::piped(patience).data();
     let head = commit(&top, "HEAD");
-    let refs = refs(&top, &String::from_utf8_lossy(&input));
+    let mut refs = refs(&top, &String::from_utf8_lossy(&input));
+    if let Some(sha) = head.clone().filter(|_| may_push_a_tag) {
+        refs.push(Ref {
+            local: "HEAD".to_owned(),
+            remote: "refs/tags/".to_owned(),
+            sha,
+            remote_sha: "0".to_owned(),
+        });
+    }
     if refs.is_empty() {
         writeln!(out, "there is no commit to push yet")?;
         return Ok(Vec::new());

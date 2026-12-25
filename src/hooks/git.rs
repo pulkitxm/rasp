@@ -7,7 +7,10 @@ use anyhow::{Context as _, Result, bail};
 
 pub(crate) fn git(dir: &Path) -> Command {
     let mut command = Command::new("git");
-    _ = command.current_dir(dir).env("LC_ALL", "C");
+    _ = command
+        .current_dir(dir)
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null());
     for name in ["GIT_DIR", "GIT_WORK_TREE"] {
         if let Some(path) = std::env::var_os(name).filter(|path| !path.is_empty())
             && let Ok(path) = std::path::absolute(path)
@@ -237,6 +240,23 @@ pub(crate) fn name(bytes: &[u8]) -> PathBuf {
 pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
     Ok(output(dir, args)?
         .split(|b| *b == 0)
+        .filter(|item| !item.is_empty())
+        .map(|item| String::from_utf8_lossy(item).into_owned())
+        .collect())
+}
+
+pub(crate) fn paths_of_a_submodule(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
+    let mut command = git(dir);
+    for name in LOCAL_VARIABLES {
+        _ = command.env_remove(name);
+    }
+    let out = command.args(args).output().context("cannot run git")?;
+    if !out.status.success() {
+        bail!("git {} failed in {}", args.join(" "), dir.display());
+    }
+    Ok(out
+        .stdout
+        .split(|byte| *byte == 0)
         .filter(|item| !item.is_empty())
         .map(|item| String::from_utf8_lossy(item).into_owned())
         .collect())

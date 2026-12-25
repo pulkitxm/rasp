@@ -437,6 +437,22 @@ fn apart(command: &mut Command) {
     _ = command.creation_flags(DETACHED | NEW_GROUP);
 }
 
+#[cfg(windows)]
+fn keep_own_output() {
+    use filedescriptor::IntoRawFileDescriptor as _;
+    use filedescriptor::{AsRawFileDescriptor as _, FileDescriptor, StdioDescriptor};
+    let output = FileDescriptor::redirect_stdio(&std::io::stdout(), StdioDescriptor::Stdout);
+    let errors = FileDescriptor::redirect_stdio(&std::io::stderr(), StdioDescriptor::Stderr);
+    if let (Ok(output), Ok(errors)) = (output, errors)
+        && output.as_raw_file_descriptor() == errors.as_raw_file_descriptor()
+    {
+        _ = errors.into_raw_file_descriptor();
+    }
+}
+
+#[cfg(unix)]
+const fn keep_own_output() {}
+
 #[cfg(unix)]
 fn apart(command: &mut Command) {
     use std::os::unix::process::CommandExt as _;
@@ -462,6 +478,7 @@ fn after_the_push(taken: &Snapshot, repo: &Repo, root: &Path) -> Result<PathBuf>
         .stdout(log.try_clone()?)
         .stderr(log);
     apart(&mut command);
+    keep_own_output();
     drop(command.spawn().context("cannot start rasp again")?);
     Ok(path)
 }

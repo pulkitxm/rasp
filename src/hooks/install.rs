@@ -92,12 +92,21 @@ pub(crate) struct Shared {
     pub(crate) own: PathBuf,
 }
 
+fn resolved(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|there| {
+            let rest = path.strip_prefix(there).ok()?;
+            Some(there.canonicalize().ok()?.join(rest))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 pub(crate) fn shared_folder(top: &Path) -> Result<Option<Shared>> {
     let folder = top.join(git::hooks_dir(top)?);
     let common = top.join(git::text(top, &["rev-parse", "--git-common-dir"])?);
     let is_ours = [top, &common]
         .iter()
-        .any(|own| git::real(&folder).starts_with(git::real(own)));
+        .any(|own| resolved(&folder).starts_with(resolved(own)));
     Ok((!is_ours).then(|| Shared {
         folder,
         own: git::real(&common).join("hooks"),

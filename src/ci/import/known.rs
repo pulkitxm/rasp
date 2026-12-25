@@ -642,6 +642,7 @@ const VERBS: &[(&str, &[&str])] = &[
             "ci",
             "clean-install",
             "explain",
+            "dedupe",
             "explore",
             "fund",
             "help",
@@ -682,6 +683,7 @@ const VERBS: &[(&str, &[&str])] = &[
         &[
             "approve-builds",
             "audit",
+            "dedupe",
             "bin",
             "fetch",
             "help",
@@ -719,6 +721,7 @@ const VERBS: &[(&str, &[&str])] = &[
             "bin",
             "cache",
             "check",
+            "dedupe",
             "constraints",
             "exec",
             "dlx",
@@ -1479,7 +1482,7 @@ pub(super) fn judge(name: &str, rest: &[String], allowed: &[String]) -> Judgemen
     }
 }
 
-const CHECKING: &[&str] = &[
+pub(super) const CHECKING: &[&str] = &[
     "--check",
     "--check-only",
     "--check-formatted",
@@ -1824,7 +1827,8 @@ pub(super) fn edits_sources(name: &str, rest: &[String]) -> bool {
     let is_formatter = WRITE_UNLESS_TOLD
         .iter()
         .any(|(program, wanted)| *program == name && (wanted.is_empty() || *wanted == verb));
-    if is_formatter && !rest.is_empty() && !has(CHECKING) {
+    let writes_without_words = matches!(name, "oxfmt" | "pint" | "pip-compile" | "scalafmt");
+    if is_formatter && (!rest.is_empty() || writes_without_words) && !has(CHECKING) {
         return true;
     }
     let is_told = WRITE_WHEN_TOLD.iter().any(|(program, flags)| {
@@ -1833,14 +1837,23 @@ pub(super) fn edits_sources(name: &str, rest: &[String]) -> bool {
     let is_fixed = has(WRITE_ANYWHERE)
         && !has(&["--fix-dry-run", "--dry-run", "--test"])
         && !matches!(name, "mvn" | "mvnw");
-    let relocks = name == "yarn" && rest.iter().any(|word| word.contains("update-lockfile"));
+    let relocks = name == "yarn" && rest.iter().any(|word| word.contains("update-lockfile"))
+        || matches!(name, "yarn" | "pnpm")
+            && has(&[
+                "--no-immutable",
+                "--no-frozen-lockfile",
+                "--immutable=false",
+                "--frozen-lockfile=false",
+                "--fix-lockfile",
+            ]);
     let edits = EDIT
         .iter()
-        .any(|(program, verbs)| *program == name && verbs.contains(&verb));
+        .any(|(program, verbs)| *program == name && verbs.contains(&verb))
+        && !(verb == "dedupe" && has(&["--check", "-c"]));
     let adds = ADD_WHAT_THEY_ARE_GIVEN.contains(&name)
         && matches!(verb, "install" | "i")
         && given.len() > 1
-        && !has(&["--no-save"]);
+        && !has(&["--no-save", "-g", "--global"]);
     let locks =
         LOCK.contains(&name) && verb == "lock" && !has(&["--check", "--locked", "--frozen"]);
     let fixes = matches!(name, "npm" | "pnpm") && verb == "audit" && (given.contains(&"fix"));

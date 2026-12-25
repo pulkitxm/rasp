@@ -909,3 +909,238 @@ fn an_imported_job_never_writes_after_it_ended_and_keeps_its_last_words() {
     std::thread::sleep(std::time::Duration::from_secs(5));
     assert!(!root.join("late.txt").exists(), "it was still running");
 }
+
+#[test]
+fn work_an_imported_task_overwrites_is_kept() {
+    let dir = repo();
+    let root = dir.path();
+    let config = "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo gone > notes.md && echo gone > 'new tea.md' && echo gone > plain.md\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n";
+    write(root, "rasp.toml", config);
+    write(root, "notes.md", "one\n");
+    write(root, "plain.md", "one\n");
+    write(root, "same.md", "one\n");
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    write(root, "notes.md", "hours of work\n");
+    write(root, "same.md", "other work\n");
+    write(root, "new tea.md", "not added yet\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains("3 files of your project changed"), "{said}");
+    assert!(
+        said.contains("plain.md (it was as committed"),
+        "a clean file is named: {said}"
+    );
+    assert!(!said.contains("same.md"), "untouched: {said}");
+    let kept: Vec<_> = std::fs::read_dir(root.join(".git/rasp-ci-work"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    let [folder] = kept.as_slice() else {
+        panic!("{kept:?}");
+    };
+    assert_eq!(read(folder, "notes.md.kept"), "hours of work\n");
+    assert_eq!(read(folder, "new tea.md.kept"), "not added yet\n");
+    assert!(!folder.join("same.md.kept").exists(), "only what changed");
+    assert_eq!(git(root, &["status", "--porcelain", "--", ".rasp"]), "");
+}
+
+#[test]
+fn files_git_was_told_to_overlook_are_kept_too() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo new > settings.txt\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n",
+    );
+    write(root, "settings.txt", "committed\n");
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-q", "-m", "start"]));
+    drop(git(
+        root,
+        &["update-index", "--skip-worktree", "settings.txt"],
+    ));
+    write(root, "settings.txt", "mine\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains("settings.txt (as it was before:"), "{said}");
+}
+
+#[test]
+fn work_in_a_submodule_is_kept_too() {
+    let dir = repo();
+    let root = dir.path();
+    let config = "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo gone > lib/tea.md && echo gone > lib/milk.md\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n";
+    write(root, "rasp.toml", config);
+    let lib = repo();
+    write(lib.path(), "tea.md", "one\n");
+    write(lib.path(), "milk.md", "one\n");
+    drop(git(lib.path(), &["add", "-A"]));
+    drop(git(lib.path(), &["commit", "-qm", "lib"]));
+    let from = lib.path().to_string_lossy().replace('\\', "/");
+    let allow = "protocol.file.allow=always";
+    drop(git(
+        root,
+        &["-c", allow, "submodule", "add", "-q", &from, "lib"],
+    ));
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    let hide = ["-C", "lib", "update-index", "--skip-worktree", "tea.md"];
+    drop(git(root, &hide));
+    write(root, "lib/tea.md", "hours of work\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains("lib/tea.md (as it was before:"), "{said}");
+    assert!(said.contains("lib/milk.md (it was as committed"), "{said}");
+    let first = said;
+    let commit = git(root, &["-C", "lib", "rev-parse", "HEAD"]);
+    let removes = "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"git -C lib checkout -q --orphan other\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n";
+    write(root, "rasp.toml", removes);
+    let said = exits(root, &["ci"], 0);
+    let way_back = "restore --staged --worktree milk.md";
+    assert!(first.contains(way_back), "{first}");
+    let wanted = format!("lib/ (a submodule that was at commit {})", commit.trim());
+    assert!(said.contains(&wanted), "{said}");
+}
+
+#[test]
+fn a_submodule_git_cannot_read_does_not_stop_the_other_copies() {
+    let dir = repo();
+    let root = dir.path();
+    let config = "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo gone > notes.md\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n";
+    write(root, "rasp.toml", config);
+    let lib = repo();
+    write(lib.path(), "tea.md", "one\n");
+    drop(git(lib.path(), &["add", "-A"]));
+    drop(git(lib.path(), &["commit", "-qm", "lib"]));
+    let from = lib.path().to_string_lossy().replace('\\', "/");
+    let allow = "protocol.file.allow=always";
+    drop(git(
+        root,
+        &["-c", allow, "submodule", "add", "-q", &from, "lib"],
+    ));
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    write(root, "lib/.git", "gitdir: ../nowhere\n");
+    write(root, "notes.md", "hours of work\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains("git cannot read lib/"), "{said}");
+    assert!(said.contains("notes.md (as it was before:"), "{said}");
+}
+
+#[test]
+fn work_that_cannot_be_kept_is_said_before_the_run() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo fine\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n",
+    );
+    let said = exits(root, &["ci"], 0);
+    assert!(
+        said.contains("rasp cannot keep copies of your files here"),
+        "{said}"
+    );
+}
+
+fn with_a_task(root: &Path, run: &str) {
+    let config = format!(
+        "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nshell = \"bash\"\nrun = {run:?}\n\n[pipelines.ci]\ntasks = [\"docs\"]\n"
+    );
+    write(root, "rasp.toml", &config);
+}
+
+#[test]
+fn a_task_that_edits_every_file_it_finds_does_not_edit_the_copies() {
+    let dir = repo();
+    let root = dir.path();
+    with_a_task(
+        root,
+        "find . -name '*.ts' -not -path './.git/*' | while read -r file; do echo x > \"$file\"; done",
+    );
+    write(root, "a.ts", "one();\n");
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    write(root, "a.ts", "hours();\n");
+    write(root, "b.ts", "new();\n");
+    let said = exits(root, &["ci"], 0);
+    for (name, text) in [("a.ts", "hours();\n"), ("b.ts", "new();\n")] {
+        let line = said.lines().find(|line| line.trim().starts_with(name));
+        let copy = line
+            .and_then(|line| line.split_once("as it was before: "))
+            .map(|(_, path)| path.trim_end_matches(')'))
+            .expect("the copy is named");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), text, "{said}");
+    }
+}
+
+#[test]
+fn a_file_too_big_to_keep_is_said_before_the_run_and_costs_no_other_copy() {
+    let dir = repo();
+    let root = dir.path();
+    with_a_task(root, "echo started && echo gone > small.txt && rm big.bin");
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    let big = std::fs::File::create(root.join("big.bin")).unwrap();
+    big.set_len(64 * 1024 * 1024).unwrap();
+    drop(big);
+    write(root, "small.txt", "hours of work\n");
+    let said = exits(root, &["ci"], 0);
+    let note = said.find("and none of big.bin").expect("a warning");
+    assert!(note < said.find("started").unwrap_or(usize::MAX), "{said}");
+    assert!(said.contains("small.txt (as it was before:"), "{said}");
+    assert!(said.contains("big.bin (no copy of it was kept)"), "{said}");
+}
+
+#[test]
+fn settings_git_ignores_and_deletions_and_commits_are_seen() {
+    let dir = repo();
+    let root = dir.path();
+    with_a_task(
+        root,
+        "echo gone > .env && git checkout -q -- old.txt && git commit -q --allow-empty -m more",
+    );
+    write(root, ".gitignore", ".env\n");
+    write(root, "old.txt", "old\n");
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    let commit = git(root, &["rev-parse", "HEAD"]);
+    write(root, ".env", "KEY=mine\n");
+    std::fs::remove_file(root.join("old.txt")).unwrap();
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains(".env (as it was before:"), "{said}");
+    assert!(said.contains("old.txt (it was deleted before)"), "{said}");
+    let wanted = format!("the checked out commit (it was {})", commit.trim());
+    assert!(said.contains(&wanted), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lost_permission_is_a_change() {
+    let dir = repo();
+    let root = dir.path();
+    with_a_task(root, "chmod -x run.sh");
+    write(root, "run.sh", "true\n");
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(root.join("run.sh"), mode).unwrap();
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains("run.sh (as it was before:"), "{said}");
+}
+
+#[test]
+fn work_that_no_task_touches_leaves_no_copies() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo fine\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n",
+    );
+    write(root, "notes.md", "work\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(!said.contains("of your project changed"), "{said}");
+    let folder = root.join(".git/rasp-ci-work");
+    assert!(
+        std::fs::read_dir(folder).map_or(0, Iterator::count) == 0,
+        "nothing kept"
+    );
+}

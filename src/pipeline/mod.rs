@@ -1240,6 +1240,7 @@ pub(crate) fn execute(
         graph.parallel
     )?;
     scheduler.prepare();
+    let mut work = crate::ci::work::Guard::new(&loaded.root);
     std::thread::scope(|scope| -> Result<()> {
         let (sender, receiver) = mpsc::channel::<Message>();
         loop {
@@ -1251,6 +1252,7 @@ pub(crate) fn execute(
                     progressed |= !matches!(next, Next::Wait);
                     if matches!(next, Next::Start) {
                         let node = graph.nodes.get(index).context("missing task")?;
+                        work.before(node.spec.source.as_deref(), &mut out)?;
                         let _worker = scope.spawn(worker(index, node, &ctx, sender.clone()));
                     }
                 }
@@ -1264,6 +1266,7 @@ pub(crate) fn execute(
             scheduler.complete(&mut out, message)?;
         }
     })?;
+    work.compare(&mut out)?;
     Ok(Done {
         outcomes: scheduler.outcomes.into_iter().flatten().collect(),
         elapsed: started.elapsed(),

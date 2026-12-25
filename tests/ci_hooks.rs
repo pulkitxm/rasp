@@ -687,11 +687,61 @@ fn a_push_with_nothing_to_push_runs_nothing() {
     drop(rasp(&root, &["hooks", "install", "--local-ci"]));
     commit(&root, "start");
     drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
-    drop(git(&root, &["checkout", "-q", "-b", "wip"]));
+    let out = git(&root, &["push", "origin", "main"]);
+    assert!(out.contains("so there is nothing to run"), "{out}");
+}
+
+#[test]
+fn a_tag_whose_refs_were_read_before_still_runs_the_release_pipeline() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    write(
+        &root,
+        "rasp.toml",
+        &(read(&root, "rasp.toml")
+            + "\n[tasks.notes]\nrun = \"exit 1\"\n\n[pipelines.release]\ntasks = [\"notes\"]\n"),
+    );
+    commit(&root, "start");
+    drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
+    let hook = read(&root, ".git/hooks/pre-push");
+    let script = hook.replacen('\n', "\ncat > /dev/null\n", 1);
+    write(&root, ".git/hooks/pre-push", &script);
+    drop(git(&root, &["tag", "v1"]));
+    let out = refused(&root, &["push", "origin", "v1"]);
+    assert!(out.contains("notes"), "{out}");
+}
+
+#[test]
+fn a_script_that_already_read_the_refs_does_not_let_a_push_through() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    commit(&root, "start");
+    drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
     write(&root, "tea.txt", "cold\n");
     commit(&root, "broken");
-    let out = git(&root, &["push", "origin", "main"]);
-    assert!(out.contains("nothing to push"), "{out}");
+    let hook = root.join(".git/hooks/pre-push");
+    _ = std::fs::copy(&hook, root.join(".git/hooks/pre-push.rasp")).expect("a copy of the hook");
+    let command = format!(
+        "'{}' hooks run pre-push",
+        env!("CARGO_BIN_EXE_rasp").replace('\\', "/")
+    );
+    for next in [command.as_str(), "sh \"$0.rasp\""] {
+        let script = format!("#!/bin/sh\ncat > /dev/null\nexec {next} \"$@\"\n");
+        write(&root, ".git/hooks/pre-push", &script);
+        let out = refused(&root, &["push", "-q"]);
+        assert!(out.contains("the push is stopped"), "{next}: {out}");
+    }
+}
+
+#[test]
+fn a_hooks_folder_of_the_project_may_not_exist_yet() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    drop(git(&root, &["config", "core.hooksPath", ".githooks/tea"]));
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    assert!(root.join(".githooks/tea/pre-push").is_file());
 }
 
 #[test]

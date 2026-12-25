@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
+use super::lost::Lost;
 use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
 use super::{Found, Job, MOST_LEGS, commands, slug, yaml};
@@ -50,7 +51,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     };
     let stages = reader.stages();
     let mut images = BTreeSet::new();
-    let mut made: Vec<(usize, Option<Vec<String>>, bool, Job)> = Vec::new();
+    let mut made: Vec<(usize, Option<Vec<String>>, Takes, Job)> = Vec::new();
     let mut listed: Vec<(String, usize, Option<Vec<String>>)> = Vec::new();
     for (name, job) in yaml::entries(Some(&config)) {
         if name.starts_with('.') || KEYWORDS.contains(&name.as_str()) || !job.is_mapping() {
@@ -62,28 +63,31 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             .iter()
             .position(|known| *known == stage)
             .unwrap_or(stages.len());
-        let needs = job.get("needs").and_then(Yaml::as_sequence).map(|needs| {
+        let needs = job.get("needs").and_then(plain_list).map(|needs| {
             needs
                 .iter()
                 .filter_map(|need| yaml::scalar(need).or_else(|| yaml::text(need, "job")))
                 .map(|need| format!("{FILE}#{need}"))
                 .collect()
         });
-        listed.push((format!("{FILE}#{name}"), stage, needs.clone()));
+        let source = format!("{FILE}#{name}");
+        let has_artifacts = reader.inherited(&job, "artifacts").is_some_and(gives);
+        if has_artifacts {
+            _ = found.gives.insert(source.clone());
+        }
+        listed.push((source, stage, needs.clone()));
+        let takes = takes(&job);
         if let Some(why) = refused(&name, &job) {
             found.leave_out(&name, "", why);
             continue;
         }
-        let has_artifacts = job
-            .get("artifacts")
-            .is_some_and(|artifacts| artifacts.get("paths").is_some());
         images.extend(
             reader
                 .inherited(&job, "image")
                 .and_then(|image| yaml::scalar(image).or_else(|| yaml::text(image, "name"))),
         );
         for built in reader.legs(&name, &job, &mut found) {
-            made.push((stage, needs.clone(), has_artifacts, built));
+            made.push((stage, needs.clone(), takes.clone(), built));
         }
     }
     if !images.is_empty() {
@@ -92,14 +96,14 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             images.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
-    let earlier: Vec<(usize, String)> = made
+    let givers: Vec<(usize, String)> = listed
         .iter()
-        .filter(|(_, _, has_artifacts, _)| *has_artifacts)
-        .map(|(stage, _, _, job)| (*stage, job.source.clone()))
+        .filter(|(source, ..)| found.gives.contains(source))
+        .map(|(source, stage, _)| (*stage, source.clone()))
         .collect();
     let waits_for = |needs: Option<Vec<String>>, stage: usize| {
         needs.unwrap_or_else(|| {
-            earlier
+            givers
                 .iter()
                 .filter(|(other, _)| *other < stage)
                 .map(|(_, source)| source.clone())
@@ -112,7 +116,17 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         .collect();
     found.jobs = made
         .into_iter()
-        .map(|(stage, needs, _, job)| Job {
+        .map(|(stage, needs, takes, job)| Job {
+            takes: match takes {
+                Takes::FromEarlierStages => waits_for(None, stage),
+                Takes::From(named) => named,
+                Takes::Unclear => {
+                    let until_here = givers
+                        .iter()
+                        .filter(|(other, source)| *other <= stage && *source != job.source);
+                    until_here.map(|(_, source)| source.clone()).collect()
+                }
+            },
             needs: waits_for(needs, stage),
             ..job
         })
@@ -274,6 +288,75 @@ fn holds(condition: &str) -> Holds {
         .skip(1)
         .any(|rest| !rest.trim_start_matches('{').starts_with("CI_"));
     if foreign { Holds::Unknown } else { Holds::Yes }
+}
+
+#[derive(Clone, Debug)]
+enum Takes {
+    FromEarlierStages,
+    From(Vec<String>),
+    Unclear,
+}
+
+fn plain_list(value: &Yaml) -> Option<&Vec<Yaml>> {
+    let is_plain = |value: &Yaml| !matches!(value, Yaml::Tagged(_) | Yaml::Sequence(_));
+    match value {
+        Yaml::Sequence(listed) => Some(listed).filter(|listed| listed.iter().all(is_plain)),
+        _ => None,
+    }
+}
+
+fn takes(job: &Yaml) -> Takes {
+    let named = |need: &Yaml| yaml::scalar(need).or_else(|| yaml::text(need, "job"));
+    let has_files = |need: &&Yaml| need.get("artifacts").and_then(Yaml::as_bool) != Some(false);
+    let Some(given) = ["dependencies", "needs"]
+        .iter()
+        .find_map(|key| job.get(*key))
+    else {
+        return Takes::FromEarlierStages;
+    };
+    let Some(listed) = plain_list(given) else {
+        return Takes::Unclear;
+    };
+    let taken = listed.iter().filter(has_files).filter_map(named);
+    Takes::From(taken.map(|need| format!("{FILE}#{need}")).collect())
+}
+
+fn gives(artifacts: &Yaml) -> bool {
+    matches!(artifacts, Yaml::Tagged(_))
+        || ["paths", "untracked"].iter().any(|key| {
+            let value = artifacts.get(*key);
+            value.is_some_and(|value| value.as_bool() != Some(false))
+        })
+}
+
+fn split(
+    variables: Variables,
+    lines: &[Option<String>],
+) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    let mut env = BTreeMap::new();
+    let mut looked_up = BTreeMap::new();
+    let is_for_the_runner = |name: &str| {
+        ["GIT_", "FF_", "DOCKER_"]
+            .iter()
+            .any(|part| name.starts_with(part))
+    };
+    for (name, value) in variables.values {
+        let is_read = || {
+            lines
+                .iter()
+                .flatten()
+                .any(|line| script::mentions(line, &name))
+        };
+        if is_for_the_runner(&name) && !is_read() {
+            continue;
+        }
+        if value.contains('$') && !variables.literal.contains(&name) {
+            drop(looked_up.insert(name, lively(&value)));
+        } else {
+            drop(env.insert(name, value));
+        }
+    }
+    (env, looked_up)
 }
 
 fn unset(variables: &mut BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -538,7 +621,8 @@ impl Reader<'_> {
                 let suffix: Vec<&str> = leg.values().map(String::as_str).collect();
                 built.name = slug(&format!("{name}-{}", suffix.join("-")));
             }
-            built.outside = outside(job, &services, &yaml::strings(self.inherited(job, "tags")));
+            built.outside = outside(job, &services, &yaml::strings(self.inherited(job, "tags")))
+                .or(built.outside);
             jobs.push(built);
         }
         jobs
@@ -557,31 +641,11 @@ impl Reader<'_> {
         };
         let mut lines = self.lines(self.inherited(job, "before_script"), 0);
         lines.extend(self.lines(job.get("script"), 0));
-        let mut env = BTreeMap::new();
-        let mut looked_up = BTreeMap::new();
-        let is_for_the_runner = |name: &str| {
-            ["GIT_", "FF_", "DOCKER_"]
-                .iter()
-                .any(|part| name.starts_with(part))
-        };
-        for (name, value) in variables.values {
-            let is_read = || {
-                lines
-                    .iter()
-                    .flatten()
-                    .any(|line| script::mentions(line, &name))
-            };
-            if is_for_the_runner(&name) && !is_read() {
-                continue;
-            }
-            if value.contains('$') && !variables.literal.contains(&name) {
-                drop(looked_up.insert(name, lively(&value)));
-            } else {
-                drop(env.insert(name, value));
-            }
-        }
+        let (env, mut looked_up) = split(variables, &lines);
         let unset = unset(&mut looked_up);
         let mut kept: Vec<String> = Vec::new();
+        let mut lost = Lost::default();
+        let mut outside = None;
         let mut values = env.clone();
         values.extend(looked_up.clone());
         let project = Project::at(self.root, None).with_values(&values);
@@ -621,8 +685,11 @@ impl Reader<'_> {
                     .map(|name| format!("needs the secret {name}"))
                 });
             if let Some(why) = why {
+                lost.add(&step.label(), &step.run, &why);
                 found.leave_out(name, step.label(), why);
             } else if !step.run.trim().is_empty() {
+                outside = outside.or_else(|| lost.needed_by(&step, self.root));
+                lost.ran(&step.run);
                 kept.push(step.run);
             }
         }
@@ -665,7 +732,8 @@ impl Reader<'_> {
             }],
             env,
             outputs,
-            uncached: loses_outputs,
+            uncached: loses_outputs || outside.is_some(),
+            outside,
             ..Job::default()
         })
     }

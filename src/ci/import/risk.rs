@@ -9,6 +9,7 @@ use super::intent;
 use super::known::locks_anew;
 use super::known::{self, Judgement};
 use super::places::{self, Values, filled, with_known_folders};
+use super::rewrites::{self, Written};
 use super::shell::{Command, SHELLS, commands, joined, program};
 use super::targets;
 
@@ -29,6 +30,20 @@ const TOOLCHAIN: &str = "changes which toolchain is installed";
 const TOOL: &str = "installs a tool, install it yourself";
 const CLEANS: &str = "throws away what the build has cached";
 const INSTALLS: &[&str] = &[SYSTEM, TOOLCHAIN, TOOL, CLEANS];
+const LEAVES_THE_WORK: &[&str] = &[
+    SYSTEM,
+    TOOLCHAIN,
+    TOOL,
+    CLEANS,
+    PUBLISHES,
+    WORK_TREE,
+    SETTINGS,
+    FROM_THE_NETWORK,
+];
+
+pub(super) fn is_an_install(why: &str) -> bool {
+    LEAVES_THE_WORK.iter().any(|known| why.contains(known))
+}
 const DATABASE: &str = "changes a database";
 const WORK_TREE: &str = "changes the git repository or its settings";
 
@@ -1310,6 +1325,7 @@ fn has_long(words: &[String]) -> bool {
     words.iter().any(|word| word == "--no-target-directory")
 }
 
+const GIVEN: &str = "a-file";
 const MOST_FILES: usize = 500;
 
 fn risk_of_merging(source: &str, target: &str, project: &Project) -> Option<&'static str> {
@@ -1765,7 +1781,57 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
     if is_program && project.allow.contains(file) {
         return Some(Ok(()));
     }
-    Some(judged(risk_of_file(file, is_shell, project)))
+    let why = risk_of_file(file, is_shell, project);
+    Some(judged(why.or_else(|| {
+        (!is_shell)
+            .then(|| risk_of_editing(file, &after, project))
+            .flatten()
+    })))
+}
+
+fn risk_of_editing(file: &str, given: &[String], project: &Project) -> Option<String> {
+    let is_only_a_check = given
+        .iter()
+        .any(|word| known::CHECKING.contains(&word.as_str()));
+    if is_only_a_check || project.allow.iter().any(|allowed| allowed == file) {
+        return None;
+    }
+    let Script::Text(text) = project.read(file) else {
+        return None;
+    };
+    if is_shell_script(file, &text) {
+        return None;
+    }
+    let written = rewrites::written_by(&text);
+    let is_given_files = || {
+        given.iter().any(|word| {
+            let value = word
+                .split_once('=')
+                .map_or(word.as_str(), |(_, value)| value);
+            !is_flag(value) && project.is_tracked(value)
+        })
+    };
+    let file = places::shown(file);
+    if let Some(name) = tracked_file_in(&written, project) {
+        return Some(format!("{TRACKED} ({file} writes {name})"));
+    }
+    let edits =
+        written.edits_unnamed && (given.iter().any(|word| word == GIVEN) || is_given_files());
+    edits.then(|| format!("{TRACKED} ({file})"))
+}
+
+fn tracked_file_in<'a>(written: &'a Written, project: &Project) -> Option<&'a String> {
+    written
+        .files
+        .iter()
+        .find(|name| project.is_tracked(name) || project.is_tracked(&format!("$RASP_ROOT/{name}")))
+}
+
+pub(super) fn risk_of_code(text: &str, project: &Project) -> Option<String> {
+    risk_of_text("step.py", text, project).or_else(|| {
+        tracked_file_in(&rewrites::written_by(text), project)
+            .map(|name| format!("{TRACKED} ({name})"))
+    })
 }
 
 fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String> {
@@ -2181,9 +2247,14 @@ fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
     }
     if command.through_xargs
         && let Some((first, rest)) = words.split_first()
-        && known::edits_sources(program(first), &[rest, &["a-file".to_owned()]].concat())
+        && known::edits_sources(program(first), &[rest, &[GIVEN.to_owned()]].concat())
     {
         return Some(TRACKED.to_owned());
+    }
+    if command.through_xargs
+        && let Some(Err(why)) = risk_of_script(&[words, &[GIVEN.to_owned()]].concat(), project)
+    {
+        return Some(why);
     }
     let is_an_archive = command.is_module
         && matches!(
@@ -2314,7 +2385,7 @@ const BLOCKS: &[&str] = &[
     "}", "function",
 ];
 
-pub(super) fn without_installs(whole: &str) -> (String, Vec<String>) {
+pub(super) fn without_installs(whole: &str) -> (String, Vec<(String, String)>) {
     let script = joined(whole);
     let script = script.as_str();
     let is_flat = !script.contains("<<")
@@ -2345,7 +2416,8 @@ pub(super) fn without_installs(whole: &str) -> (String, Vec<String>) {
                         .is_some_and(|why| INSTALLS.contains(&why.as_str()))
                 });
             if only_installs {
-                dropped.extend(risk_in(line, &Project::default()));
+                let why = risk_in(line, &Project::default());
+                dropped.extend(why.map(|why| ((*line).to_owned(), why)));
             }
             !only_installs
         })
@@ -3006,10 +3078,11 @@ mod tests {
             "cargo insta accept",
             "cargo hakari generate",
             "npm test -- -u",
-            "chmod 600 lock.json",
         ] {
             assert!(risk_in(script, &project).is_some(), "{script}");
         }
+        let loses_its_mode = risk_in("chmod 600 lock.json", &project).is_some();
+        assert_eq!(loses_its_mode, cfg!(unix), "only unix has modes");
         for script in [
             "nx affected --target=test",
             "go run ./cmd/check",

@@ -1056,7 +1056,7 @@ fn every_powershell_step_runs_on_its_own() {
         .is_ok_and(|out| out.status.success());
     let runs_here = has_pwsh && (cfg!(windows) || !config.contains("os = "));
     if runs_here {
-        let shown = ok(root, &["ci", "--verbose"]);
+        let shown = ok(root, &["ci", "--job", "a", "--verbose"]);
         assert!(shown.contains("two[]"), "{shown}");
     }
 }
@@ -1739,7 +1739,7 @@ fn make_with_other_variables_never_tests_what_another_leg_built() {
 fn names_every_step_of_a_job_with_only_installs_left() {
     let dir = made_of(&[("go.mod", "module a\n")]);
     let root = dir.path();
-    let steps = "      - run: go mod download && go version\n      - uses: acme/scan@v1\n";
+    let steps = "      - run: go mod download && go vet ./...\n      - uses: acme/scan@v1\n";
     write(root, CI, &workflow(steps));
     let out = rasp(root, &["ci", "import"]);
     let shown = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -2007,4 +2007,412 @@ fn a_test_script_waits_for_the_build_it_reads() {
             text(&out.stdout)
         );
     }
+}
+
+fn job(steps: &str) -> String {
+    format!("on: push\njobs:\n  docs:\n    runs-on: ubuntu-latest\n    steps:\n{steps}")
+}
+
+#[test]
+fn a_script_that_rewrites_tracked_files_is_left_out() {
+    let trim = "my $f = $ARGV[0];\nopen(F, \"<\", $f); my @l = <F>; close(F);\nopen(O, \">\", $f); print O @l; close(O);\n";
+    let edit = "import sys\nfor path in sys.argv[1:]:\n    text = open(path).read()\n    open(path, 'w').write(text)\n";
+    let bump = "const file = new URL('../package.json', import.meta.url);\nfs.writeFileSync(file, '{}');\n";
+    let look = "import sys\nfor path in sys.argv[1:]:\n    print(open(path).read())\n";
+    for (run, is_kept) in [
+        (
+            "git ls-files '*.md' -z | xargs -0 -n1 perl tools/trim.pl",
+            false,
+        ),
+        ("perl tools/trim.pl docs/tea.md", false),
+        ("python3 tools/edit.py docs/*.md", false),
+        ("python3 tools/edit.py --check docs/*.md", true),
+        ("python3 tools/edit.py build/out.md", true),
+        ("node tools/bump.mjs", false),
+        ("npx oxfmt", false),
+        ("npx oxfmt --check", true),
+        ("yarn install --no-immutable", false),
+        ("python3 tools/look.py docs/tea.md", true),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, "docs/tea.md", "# Tea\n");
+        write(root, "package.json", "{}\n");
+        write(root, "tools/trim.pl", trim);
+        write(root, "tools/edit.py", edit);
+        write(root, "tools/bump.mjs", bump);
+        write(root, "tools/look.py", look);
+        write(
+            root,
+            ".github/workflows/ci.yml",
+            &job(&format!(
+                "      - run: |\n          {run}\n      - run: vale docs\n"
+            )),
+        );
+        drop(git(root, &["add", "-A"]));
+        let said = ok(root, &["ci", "import"]);
+        assert_eq!(
+            !said.contains("changes files that are in git"),
+            is_kept,
+            "{run}:\n{said}"
+        );
+    }
+}
+
+#[test]
+fn a_job_that_lost_its_build_never_tests_what_an_older_one_left() {
+    let steps = "      - name: Build\n        run: frob build src/app.c -o src/app\n      - run: ./src/app test all\n";
+    let gitlab =
+        "docs:\n  script:\n    - frob build src/app.c -o src/app\n    - ./src/app test all\n";
+    for (file, text) in [
+        (".github/workflows/ci.yml", job(steps)),
+        (".gitlab-ci.yml", gitlab.to_owned()),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".gitignore", "/src/app\n");
+        write(root, "src/app", "#!/bin/sh\nexit 0\n");
+        write(root, file, &text);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains("docs (not in the ci pipeline:")
+                && said.contains("is left out, and a later step"),
+            "{said}"
+        );
+        let config = read(root, "rasp.toml");
+        assert!(!config.contains("cache = true"), "{config}");
+    }
+}
+
+#[test]
+fn a_build_lost_to_a_secret_or_an_install_is_a_lost_build() {
+    for steps in [
+        "      - run: make build\n        env:\n          TOKEN: ${{ secrets.TOKEN }}\n      - run: ./build/tests all\n",
+        "      - run: sudo apt-get install -y gcc && make build\n      - run: ./build/tests all\n",
+        "      - run: sudo make build\n      - run: ./build/tests all\n",
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".gitignore", "/build/\n");
+        write(root, "Makefile", "build:\n\tcc -o build/tests a.c\n");
+        write(root, "build/tests", "#!/bin/sh\nexit 0\n");
+        write(root, ".github/workflows/ci.yml", &job(steps));
+        let said = ok(root, &["ci", "import"]);
+        assert!(said.contains("is left out, and a later step"), "{said}");
+        let config = read(root, "rasp.toml");
+        assert!(!config.contains("cache = true"), "{config}");
+    }
+}
+
+#[test]
+fn a_job_never_tests_what_a_job_that_is_left_out_would_build() {
+    let github = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob build\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  smoke:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: npm test\n";
+    let gitlab = "stages: [build, test]\nbuild:\n  stage: build\n  script: [frob build]\n  artifacts:\n    paths: [dist]\nsmoke:\n  stage: test\n  script: [npm test]\n";
+    for (file, text) in [
+        (".github/workflows/ci.yml", github),
+        (".gitlab-ci.yml", gitlab),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(
+            root,
+            "package.json",
+            "{ \"scripts\": { \"test\": \"node test.js\" } }\n",
+        );
+        write(root, "test.js", "require('./dist');\n");
+        write(root, file, text);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains("uses what build makes, which is not in the ci pipeline"),
+            "{said}"
+        );
+        assert!(!read(root, "rasp.toml").contains("cache = true"), "{file}");
+    }
+}
+
+#[test]
+fn a_download_counts_through_other_jobs_and_for_each_matrix_run() {
+    let through = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob build\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  lint:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fmt --check\n  smoke:\n    needs: lint\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n";
+    let legs = "on: push\njobs:\n  build:\n    strategy:\n      matrix:\n        make: [cargo build, frob build]\n    runs-on: ubuntu-latest\n    steps:\n      - run: ${{ matrix.make }}\n      - run: cargo doc\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  smoke:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n";
+    for text in [through, legs] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".github/workflows/ci.yml", text);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains("smoke (not in the ci pipeline: uses what build makes"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_download_from_a_job_with_an_unknown_action_is_a_lost_build() {
+    let text = "on: push\njobs:\n  package:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: someone/builds-and-uploads@v2\n  smoke:\n    needs: package\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n";
+    let dir = project(".");
+    let root = dir.path();
+    write(root, ".github/workflows/ci.yml", text);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("smoke (not in the ci pipeline: uses what package makes"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_called_workflow_that_lost_its_build_gives_no_files() {
+    let dir = project(".");
+    let root = dir.path();
+    let caller = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/build.yml\n  smoke:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n  passed:\n    needs: lint\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo passed\n  lint:\n    needs: changed\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fmt --check\n  changed:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: someone/paths@v1\n";
+    let build = "on: workflow_call\njobs:\n  app:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob build\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  docs:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo doc\n";
+    write(root, ".github/workflows/ci.yml", caller);
+    write(root, ".github/workflows/build.yml", build);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("smoke (not in the ci pipeline: uses what build-app makes"),
+        "{said}"
+    );
+    assert!(!said.contains("passed (not in"), "lint runs: {said}");
+}
+
+#[test]
+fn an_upload_inside_a_local_action_counts() {
+    let workflow = |uses: &str| {
+        "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob build\n      - uses: LOCAL\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fmt --check\n      - uses: actions/upload-artifact@v4\n        with:\n          path: report\n  smoke:\n    needs: [build, lint]\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n".replace("LOCAL", uses)
+    };
+    let action = "runs:\n  using: composite\n  steps:\n    - uses: actions/upload-artifact@v4\n      with:\n        path: dist\n";
+    for (uses, file) in [
+        ("./.github/actions/up", ".github/actions/up/action.yml"),
+        ("./", "action.yml"),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".github/workflows/ci.yml", &workflow(uses));
+        write(root, file, action);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains("smoke (not in the ci pipeline: uses what build makes"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_gitlab_job_that_takes_no_files_stays_in() {
+    for (key, is_in) in [
+        ("dependencies: []", true),
+        ("needs: [{job: build, artifacts: false}]", true),
+        ("needs: [build]", false),
+        ("dependencies: !reference [.files, dependencies]", false),
+        ("needs: !reference [.files, needs]", false),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        let text = format!(
+            "stages: [build, test]\nbuild:\n  stage: build\n  script: [frob build]\n  artifacts:\n    paths: [dist]\nsmoke:\n  stage: test\n  {key}\n  script: [cargo test]\n"
+        );
+        write(root, ".gitlab-ci.yml", &text);
+        let said = ok(root, &["ci", "import"]);
+        assert_eq!(
+            !said.contains("not in the ci pipeline"),
+            is_in,
+            "{key}: {said}"
+        );
+    }
+}
+
+#[test]
+fn a_job_that_says_all_passed_needs_the_others() {
+    let text = |run: &str| {
+        format!(
+            "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {run}\n  passed:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo \"all passed\"\n"
+        )
+    };
+    for (run, is_outside) in [("frob test", true), ("cargo test", false)] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".github/workflows/ci.yml", &text(run));
+        let said = ok(root, &["ci", "import"]);
+        assert_eq!(
+            said.contains("only reports on other jobs, and test is not in the ci pipeline"),
+            is_outside,
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_gate_job_is_known_in_every_form() {
+    for gate in [
+        "if [ \"$RESULT\" != success ]; then exit 1; fi; echo all green",
+        "if [[ \"$RESULT\" == *failure* ]]; then exit 1; fi",
+        "for r in $RESULT; do if [ $r != success ]; then exit 1; fi; done",
+        "case \"$RESULT\" in success) echo ok ;; *) exit 1 ;; esac",
+        "echo \"$RESULT\" | grep -q success",
+        "echo \"$RESULT\" | while read -r r; do [ \"$r\" = success ] || exit 1; done",
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        let text = format!(
+            "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob test\n  passed:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          RESULT: success\n        run: |\n          {gate}\n"
+        );
+        write(root, ".github/workflows/ci.yml", &text);
+        let said = ok(root, &["ci", "import"]);
+        let wanted = "only reports on other jobs, and test is not in the ci pipeline";
+        assert!(said.contains(wanted), "{gate}: {said}");
+    }
+}
+
+fn in_the_pipeline(steps: &str) -> (bool, String) {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        ".gitignore",
+        "/target/\n/dist/\n.venv\nnode_modules\n",
+    );
+    let text = format!("on: push\njobs:\n  unit:\n    runs-on: ubuntu-latest\n    steps:\n{steps}");
+    write(root, ".github/workflows/ci.yml", &text);
+    let said = ok(root, &["ci", "import"]);
+    (!said.contains("not in the ci pipeline"), said)
+}
+
+#[test]
+fn a_build_lost_in_any_form_keeps_the_job_out() {
+    for steps in [
+        "      - env:\n          TOKEN: ${{ secrets.TOKEN }}\n        run: cargo build --release --config $TOKEN\n      - run: ./target/release/shop --selftest\n",
+        "      - if: steps.x.outputs.y == 'true'\n        run: cargo build --release\n      - run: ./target/release/shop --selftest\n",
+        "      - uses: docker/build-push-action@v6\n        with:\n          load: true\n          tags: shop:test\n      - run: cargo test\n",
+        "      - uses: acme/build-app@v1\n        if: github.actor == 'mira'\n      - run: cargo test\n",
+        "      - uses: nick-fields/retry@v3\n        with:\n          command: npm run build\n      - run: cargo test\n",
+        "      - uses: goreleaser/goreleaser-action@v6\n      - run: ./dist/shop selftest\n",
+        "      - uses: Wandalen/wretry.action@v3\n        with:\n          action: docker/build-push-action@v6\n      - run: cargo test\n",
+        "      - run: cargo fmt --check\n      - uses: acme/fetch@v1\n      - run: ./dist/shop selftest\n",
+        "      - run: cargo build\n      - uses: acme/fetch@v1\n      - run: ./dist/shop selftest\n",
+        "      - uses: actions/download-artifact@v4\n        with:\n          run-id: 5\n      - run: ./dist/shop selftest\n",
+        "      - uses: acme/fetch@v1\n      - run: node dist/shop.js\n",
+        "      - uses: acme/fetch@v1\n      - run: |\n          cd dist\n          ./shop selftest\n",
+        "      - if: github.base_ref == 'main'\n        run: npx tsc -p .\n      - run: cargo test\n",
+        "      - if: startsWith(github.ref, 'refs/tags/') == false\n        run: npm run build\n      - run: cargo test\n",
+        "      - uses: actions/github-script@v7\n        with:\n          script: await exec.exec('make', ['build'])\n      - run: cargo test\n",
+        "      - uses: acme/fetch@v1\n      - run: cargo test\n      - run: ./dist/shop selftest\n",
+        "      - uses: acme/fetch@v1\n      - run: |\n          (cd src && ls)\n          cd $GITHUB_WORKSPACE\n          ./dist/shop selftest\n",
+        "      - uses: acme/fetch@v1\n      - run: unzip -o app.zip -d dist\n      - run: ./dist/shop selftest\n",
+        "      - uses: actions/github-script@v7\n        with:\n          script: fs.writeFileSync('dist/shop', asset.data)\n      - run: ./dist/shop selftest\n",
+        "      - uses: actions/github-script@v7\n        with:\n          script: await pipeline(res.body, fs.createWriteStream('dist/shop'))\n      - run: ./dist/shop selftest\n",
+        "      - uses: acme/fetch@v1\n      - run: ./dist/shop selftest\n",
+    ] {
+        let (is_in, said) = in_the_pipeline(steps);
+        assert!(!is_in, "{steps}{said}");
+    }
+}
+
+#[test]
+fn a_setup_step_or_an_action_that_builds_nothing_keeps_the_job_in() {
+    for steps in [
+        "      - run: corepack prepare pnpm@9 --activate\n      - run: cargo test\n",
+        "      - run: bundle config set --local path vendor/bundle\n      - run: cargo test\n",
+        "      - uses: jetli/wasm-pack-action@v0.4.0\n      - run: cargo test\n",
+        "      - uses: codecov/codecov-action@v4\n      - run: .venv/bin/mypy src\n      - run: ./node_modules/.bin/jest\n",
+        "      - run: cargo build\n      - uses: codecov/codecov-action@v4\n      - run: node dist/cli.js --version\n",
+        "      - uses: dorny/paths-filter@v3\n      - run: npx tsc -p .\n      - run: node dist/cli.js --version\n",
+        "      - uses: actions/github-script@v7\n        with:\n          script: core.setOutput('build', 1)\n      - run: cargo test\n",
+        "      - if: failure()\n        run: npm run build\n      - run: cargo test\n",
+        "      - if: startsWith(github.ref, 'refs/tags/')\n        run: npm run build\n      - run: cargo test\n",
+        "      - if: github.event_name == 'workflow_dispatch'\n        run: npm run build\n      - run: cargo test\n",
+        "      - uses: acme/notify@v1\n      - run: cargo build\n      - run: ./target/debug/shop --selftest\n",
+        "      - run: cargo test\n      - uses: actions/attest-build-provenance@v2\n      - run: cargo fmt --check\n",
+    ] {
+        let (is_in, said) = in_the_pipeline(steps);
+        assert!(is_in, "{steps}{said}");
+    }
+}
+
+#[test]
+fn a_script_that_writes_into_a_temporary_folder_is_fine() {
+    for (script, is_in) in [
+        (
+            "const manifest = path.join(dir, 'package.json');\nfs.writeFileSync(manifest, '{}');\n",
+            true,
+        ),
+        (
+            "const manifest = path.join(__dirname, 'package.json');\nfs.writeFileSync(manifest, '{}');\n",
+            false,
+        ),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, "package.json", "{ \"name\": \"shop\" }\n");
+        write(root, "run.js", script);
+        write(
+            root,
+            ".github/workflows/ci.yml",
+            "on: push\njobs:\n  unit:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node run.js\n      - run: cargo test\n",
+        );
+        drop(git(root, &["add", "-A"]));
+        let said = ok(root, &["ci", "import"]);
+        assert_eq!(
+            !said.contains("in git (run.js writes package.json)"),
+            is_in,
+            "{script}{said}"
+        );
+    }
+}
+
+#[test]
+fn a_long_chain_of_jobs_is_judged_quickly() {
+    let dir = project(".");
+    let root = dir.path();
+    let first = "job0:\n  script: [frob build]\n  artifacts: {paths: [dist]}\n".to_owned();
+    let next = |at: usize| {
+        format!(
+            "job{at}:\n  needs: [job{}]\n  script: [cargo test]\n  artifacts: {{paths: [dist]}}\n",
+            at - 1
+        )
+    };
+    let text = std::iter::once(first)
+        .chain((1..300).map(next))
+        .collect::<String>();
+    write(root, ".gitlab-ci.yml", &text);
+    let started = std::time::Instant::now();
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("job299 (not in the ci pipeline"), "{said}");
+    assert!(started.elapsed().as_secs() < 8, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_look_for_duplicates_is_a_check_and_removing_them_is_not() {
+    for (run, is_in) in [("yarn dedupe --check", true), ("yarn dedupe", false)] {
+        let dir = project(".");
+        let root = dir.path();
+        let steps = format!("      - run: {run}\n      - run: cargo test\n");
+        write(root, ".github/workflows/ci.yml", &job(&steps));
+        drop(ok(root, &["ci", "import"]));
+        assert_eq!(read(root, "rasp.toml").contains(run), is_in, "{run}");
+    }
+}
+
+#[test]
+fn a_verbose_test_run_is_no_look_at_versions() {
+    for run in ["pytest -v", "ctest -V", "tox -v"] {
+        let dir = project(".");
+        let root = dir.path();
+        let steps = format!("      - run: {run}\n      - uses: codecov/codecov-action@v5\n");
+        write(root, ".github/workflows/ci.yml", &job(&steps));
+        let said = ok(root, &["ci", "import"]);
+        assert!(!said.contains("only prepares"), "{said}");
+        assert!(read(root, "rasp.toml").contains(run), "{run}");
+    }
+}
+
+#[test]
+fn a_job_left_with_a_look_at_versions_is_no_check() {
+    let dir = project(".");
+    let root = dir.path();
+    let steps = "      - run: |\n          gcc --version || true\n          ls\n          rustc -V\n      - run: $BUILD_CMD build --locked\n      - run: $BUILD_CMD test --locked\n";
+    write(root, ".github/workflows/ci.yml", &job(steps));
+    let out = rasp(root, &["ci", "import"]);
+    let said = text(&out.stdout) + &text(&out.stderr);
+    assert!(said.contains("has nothing rasp can run"), "{said}");
+    assert!(!root.join("rasp.toml").exists());
 }

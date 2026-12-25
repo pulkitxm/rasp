@@ -6,6 +6,8 @@ use serde_yaml_ng::Value as Yaml;
 
 use super::actions::{self, Action};
 use super::expr::{self, Scope, Values};
+use super::lost::Lost;
+use super::rewrites;
 use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
 use super::verdict::{self, Verdict, always_fails, can_fail, set_by_a_step};
@@ -103,9 +105,11 @@ pub(super) fn find(root: &Root) -> Result<Found> {
                 job.needs.extend(made.iter().cloned());
             }
         }
+        let inside = found.waits.get(&call).cloned().unwrap_or_default();
         for waits in found.waits.values_mut() {
-            if waits.contains(&call) {
-                waits.extend(made.iter().cloned());
+            if waits.contains(&call) && !inside.is_empty() {
+                waits.retain(|need| *need != call);
+                waits.extend(inside.iter().cloned());
             }
         }
     }
@@ -250,6 +254,8 @@ struct Built {
     is_past_setup: bool,
     toolchain: Option<String>,
     unchecked: Option<String>,
+    lost: Lost,
+    downloads: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -263,6 +269,69 @@ struct Place<'a> {
     depth: usize,
 }
 
+fn in_folder(folder: &str, file: &str) -> String {
+    let folder = folder.trim_end_matches('/');
+    if folder.is_empty() {
+        file.to_owned()
+    } else {
+        format!("{folder}/{file}")
+    }
+}
+
+fn gives_artifacts(root: &Root, steps: Option<&Yaml>, depth: usize) -> bool {
+    let steps = steps.and_then(Yaml::as_sequence);
+    steps.into_iter().flatten().any(|step| {
+        let uses = yaml::text(step, "uses").unwrap_or_default();
+        let Some(folder) = uses.strip_prefix("./").filter(|_| depth < DEEPEST) else {
+            return uses.contains("upload-artifact");
+        };
+        ["action.yml", "action.yaml"].iter().any(|file| {
+            let shown = in_folder(folder, file);
+            let text = yaml::read(root, &shown).ok().flatten();
+            let action = text.and_then(|text| yaml::parse(&text, &shown).ok());
+            action.is_some_and(|action| {
+                let steps = action.get("runs").and_then(|runs| runs.get("steps"));
+                gives_artifacts(root, steps, depth + 1)
+            })
+        })
+    })
+}
+
+fn names_in(uses: &str, step: &Yaml) -> String {
+    let wrapped = step.get("with").and_then(|with| yaml::text(with, "action"));
+    format!("{uses} {}", wrapped.unwrap_or_default())
+}
+
+fn is_for_tags(condition: &str) -> bool {
+    let bare = condition.trim().trim_start_matches("${{").trim_start();
+    let after = bare
+        .strip_prefix("startsWith(github.ref, 'refs/tags/")
+        .and_then(|rest| rest.split_once("')"))
+        .map(|(_, rest)| rest)
+        .or_else(|| bare.strip_prefix("github.ref_type == 'tag'"));
+    let is_whole = |rest: &str| {
+        let rest = rest.trim_start();
+        rest.is_empty() || rest.starts_with("}}") || rest.starts_with("&&")
+    };
+    !condition.contains("||") && after.is_some_and(is_whole)
+}
+
+fn commands_in(step: &Yaml) -> Vec<String> {
+    let with = |key: &str| yaml::text(step.get("with")?, key);
+    let given = ["args", "build", "command", "run"].into_iter();
+    let script = with("script").unwrap_or_default();
+    given
+        .filter_map(with)
+        .chain(rewrites::runs_in_script(&script))
+        .chain(
+            script
+                .to_ascii_lowercase()
+                .contains("write")
+                .then(|| script.clone()),
+        )
+        .collect()
+}
+
 impl Reader<'_> {
     fn jobs(&mut self) -> Result<()> {
         let workflow = self.workflow;
@@ -272,10 +341,17 @@ impl Reader<'_> {
                 .map(|need| format!("{}#{}{need}", self.file, self.prefix))
                 .collect();
             let source = format!("{}#{}{id}", self.file, self.prefix);
+            if gives_artifacts(self.root, job.get("steps"), 0) || job.get("uses").is_some() {
+                _ = self.found.gives.insert(source.clone());
+            }
             drop(self.found.waits.insert(source, needs));
             self.job(&id, job)?;
         }
         Ok(())
+    }
+
+    fn whole(&self) -> String {
+        serde_yaml_ng::to_string(self.workflow).unwrap_or_default()
     }
 
     fn scope(&self) -> Scope {
@@ -483,11 +559,10 @@ impl Reader<'_> {
         };
         let mut built = Built::default();
         self.steps(job.get("steps"), &place, &mut built)?;
-        let whole = serde_yaml_ng::to_string(self.workflow).unwrap_or_default();
         for (name, value) in yaml::entries(job.get("outputs")) {
             let judged = yaml::scalar(value)
                 .and_then(|value| verdict::outcome_in(&value))
-                .filter(|_| whole.contains(&format!(".outputs.{name}")));
+                .filter(|_| self.whole().contains(&format!(".outputs.{name}")));
             let is_kept = |id: &String| built.steps.iter().any(|step| step.id.as_ref() == Some(id));
             if let Some(id) = judged.filter(is_kept) {
                 built.unchecked = Some(format!("another job looks at the result of `{id}`"));
@@ -549,6 +624,7 @@ impl Reader<'_> {
             env: env.known,
             outputs: built.outputs,
             uncached: built.loses_outputs,
+            downloads: built.downloads,
             toolchain: built.toolchain,
             outside: built.unchecked,
             ..Job::default()
@@ -602,7 +678,18 @@ impl Reader<'_> {
                     Some(false) if text.contains("matrix.") || is_quiet => continue,
                     None if only_on.is_some() => {}
                     None if is_quiet => continue,
-                    Some(false) | None => {
+                    never => {
+                        let may_run = never.is_none() && !is_for_tags(&text);
+                        if may_run {
+                            built.lost.skip(&label, &run);
+                        }
+                        if let Some(uses) = uses.as_ref().filter(|_| may_run) {
+                            built.lost.skip_action(
+                                &label,
+                                &names_in(uses, step),
+                                &commands_in(step),
+                            );
+                        }
                         self.found.leave_out(place.job, label, only_if(&text));
                         continue;
                     }
@@ -621,6 +708,7 @@ impl Reader<'_> {
                     );
                 }
             } else if let Some(run) = yaml::text(step, "run") {
+                built.downloads |= commands::downloads_from_a_run(&run);
                 match command(&run, step, place) {
                     Ok(found) => {
                         let found = Step {
@@ -630,7 +718,10 @@ impl Reader<'_> {
                         };
                         self.push(found, &label, place, built);
                     }
-                    Err(why) => self.found.leave_out(place.job, label, why),
+                    Err(why) => {
+                        built.lost.add(&label, &run, &why);
+                        self.found.leave_out(place.job, label, why);
+                    }
                 }
             }
         }
@@ -640,7 +731,8 @@ impl Reader<'_> {
 
     fn push(&mut self, mut step: Step, label: &str, place: &Place<'_>, built: &mut Built) {
         let (kept, dropped) = risk::without_installs(&step.run);
-        for why in dropped {
+        for (line, why) in dropped {
+            built.lost.add(label, &line, &why);
             self.found.leave_out(place.job, label, why);
         }
         if kept.trim().is_empty() {
@@ -648,6 +740,12 @@ impl Reader<'_> {
         }
         step.run = kept;
         if let Some(why) = blocked(&step, place.env, self.root) {
+            let runs_here = step
+                .only_on
+                .is_none_or(|(system, wanted)| (system == place.system) == wanted);
+            if runs_here {
+                built.lost.add(label, &step.run, &why);
+            }
             let others = commands::others_in(&step.run, &why);
             let why = if others.is_empty() {
                 why
@@ -660,6 +758,11 @@ impl Reader<'_> {
             self.found.leave_out(place.job, label, why);
             return;
         }
+        if let Some(why) = built.lost.needed_by(&step, self.root) {
+            built.loses_outputs = true;
+            _ = built.unchecked.get_or_insert(why);
+        }
+        built.lost.ran(&step.run);
         for (name, value) in &place.env.live {
             _ = step
                 .env
@@ -709,11 +812,21 @@ impl Reader<'_> {
             }
             built.loses_outputs |= loses;
         }
+        if uses.starts_with("actions/cache/restore@")
+            && with("fail-on-cache-miss").is_some_and(|value| value == "true")
+        {
+            built.downloads = true;
+        }
+        built.downloads |= uses.starts_with("dawidd6/action-download-artifact@");
         if uses.starts_with("actions/download-artifact@") {
             let path = with("path").unwrap_or_default();
             let path = path.trim().trim_start_matches("./").trim_end_matches('/');
             let download = (place.job.to_owned(), path.trim_matches('.').to_owned());
             _ = self.found.downloads.insert(download);
+            built.downloads = true;
+            if actions::with(step, "run-id").is_some() {
+                built.lost.skip_action(label, uses, &[]);
+            }
         }
         let is_checkout = uses.starts_with("actions/checkout@");
         if is_checkout && (with("path").is_some() || with("repository").is_some()) {
@@ -752,12 +865,22 @@ impl Reader<'_> {
                     self.push(found, label, place, built);
                 }
             }
-            Action::Refuse(why) => self.found.leave_out(place.job, label, why),
-            Action::Unknown => self.found.leave_out(
-                place.job,
-                label,
-                format!("the action {uses} has no local equivalent rasp knows"),
-            ),
+            Action::Refuse(why) => {
+                built
+                    .lost
+                    .skip_action(label, &names_in(uses, step), &commands_in(step));
+                self.found.leave_out(place.job, label, why);
+            }
+            Action::Unknown => {
+                built
+                    .lost
+                    .skip_action(label, &names_in(uses, step), &commands_in(step));
+                self.found.leave_out(
+                    place.job,
+                    label,
+                    format!("the action {uses} has no local equivalent rasp knows"),
+                );
+            }
         }
         Ok(())
     }
@@ -774,7 +897,7 @@ impl Reader<'_> {
         let dir = uses.trim_start_matches("./").trim_end_matches('/');
         let mut action = None;
         for file in ["action.yml", "action.yaml"] {
-            let shown = format!("{dir}/{file}");
+            let shown = in_folder(dir, file);
             if let Some(text) = yaml::read(self.root, &shown)? {
                 action = Some(yaml::parse(&text, &shown)?);
                 break;
@@ -785,6 +908,9 @@ impl Reader<'_> {
             .filter(|runs| yaml::text(runs, "using").as_deref() == Some("composite"))
             .and_then(|runs| runs.get("steps"));
         let Some(steps) = steps.filter(|_| place.depth < DEEPEST) else {
+            built
+                .lost
+                .skip_action(label, &names_in(uses, step), &commands_in(step));
             self.found.leave_out(
                 place.job,
                 label,
@@ -852,19 +978,24 @@ impl Reader<'_> {
             .into_iter()
             .map(|need| format!("{}#{}{need}", self.file, self.prefix))
             .collect();
+        let mut inside = Vec::new();
         for (source, waits) in &mut self.found.waits {
             if !before.contains(source) {
                 waits.extend(needs.iter().cloned());
+                inside.push(source.clone());
             }
+        }
+        let call = format!("{}#{shown}", self.file);
+        if !inside.is_empty() {
+            _ = self.found.gives.remove(&call);
+            drop(self.found.waits.insert(call.clone(), inside));
         }
         let mut made = Vec::new();
         for called in self.found.jobs.iter_mut().skip(first) {
             called.needs.extend(needs.iter().cloned());
             made.push(called.source.clone());
         }
-        self.found
-            .calls
-            .push((format!("{}#{shown}", self.file), made));
+        self.found.calls.push((call, made));
         Ok(())
     }
 }
@@ -1022,7 +1153,7 @@ fn blocked(step: &Step, env: &Environment, root: &Root) -> Option<String> {
     values.extend(step.env.clone());
     let project = Project::at(root, step.dir.as_deref()).with_values(&values);
     let why = if step.lang == Lang::Python {
-        risk::risk_of_text("step.py", &step.run, &project)
+        risk::risk_of_code(&step.run, &project)
     } else {
         risk::risk_in(&step.run, &project)
     };
