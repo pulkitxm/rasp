@@ -286,6 +286,10 @@ fn hooks_of_a_project_in_a_subfolder_run_its_pipeline() {
     let out = git(&root, &["push", "-q", "-u", "origin", "main"]);
     assert!(out.contains("1 passed (0 cached)"), "{out}");
     assert_eq!(runs(&inner), 1, "in the folder of the project");
+    write(&root, "lib/shared.txt", "one\n");
+    commit(&root, "shared");
+    let out = git(&root, &["push", "-q"]);
+    assert!(out.contains("1 passed"), "a file it may read: {out}");
     write(&inner, "tea.txt", "cold\n");
     commit(&root, "bad tea");
     let out = refused(&root, &["push", "-q"]);

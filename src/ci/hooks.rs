@@ -91,6 +91,7 @@ impl Check {
         drop(table.insert("name", toml_edit::value(self.name)));
         if self.verb == "ci" && !place.is_empty() {
             drop(table.insert("root", toml_edit::value(place)));
+            drop(table.insert("always_run", toml_edit::value(true)));
         }
         drop(table.insert("run", toml_edit::value(self.run)));
         table

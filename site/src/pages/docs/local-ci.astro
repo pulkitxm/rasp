@@ -22,8 +22,12 @@ inputs = ["**/package.json", "!**/node_modules/**", "package-lock.json"]
 creates = ["node_modules/.package-lock.json"]
 env = { CI = "true" }
 run = "npm ci"`;
-const trustStep = `permissions:
+const trustStep = `on:
+  pull_request:
+
+permissions:
   contents: read
+  pull-requests: read
   statuses: read
 
 jobs:
@@ -106,6 +110,18 @@ jobs:
       otherwise. A push that only deletes runs nothing.
     </li>
   </ul>
+  <p>
+    In a monorepo, a change inside a package runs the tasks of that package and
+    of those that depend on it. A change outside every package, such as a root{" "}
+    <code>jest.config.js</code>, runs the whole pipeline; only text files such
+    as <code>README.md</code> are left out of that rule.
+  </p>
+  <p>
+    git keeps one set of hooks for each repository. For a project in a
+    subfolder, run the install there: the hooks go into the{" "}
+    <code>rasp.toml</code> at the top of the repository, and{" "}
+    <code>pre-push</code> runs the pipeline of the subfolder.
+  </p>
   <p>
     Cached tasks are not run again, so pushing the same files a second time
     takes almost no time. rasp checks the files in your work tree: it says so
@@ -320,8 +336,9 @@ rasp ci --record`}</code></pre>
     <li>
       rasp records only a pass of the whole <code>ci</code> pipeline on a commit
       without other changes in the work tree, never one of <code>--job</code> or{" "}
-      <code>--affected</code>. A failure on the same commit takes an earlier
-      pass back.
+      <code>--affected</code>. When <code>rasp ci</code> later fails on the same
+      commit in the same folder, it takes the pass back, also without the flag.
+      It needs the token for that, and says so when GitHub does not answer.
     </li>
     <li>
       The files (the git tree), the pipeline and the rasp version must match.{" "}
@@ -336,12 +353,13 @@ rasp ci --record`}</code></pre>
     </li>
     <li>
       Set <code>RASP_GITHUB_TOKEN</code>, <code>GITHUB_TOKEN</code> or{" "}
-      <code>GH_TOKEN</code>. Without a token the run still counts, it is just
-      not recorded.
+      <code>GH_TOKEN</code>. Without a token nothing is recorded, and the
+      pre-push hook runs only what changed.
     </li>
     <li>
-      When the status cannot be read, or anything in it does not fit, the action
-      runs the pipeline.
+      When the status cannot be read, anything in it does not fit, or{" "}
+      <code>args</code> names another <code>--config</code>, the action runs the
+      pipeline.
     </li>
   </ul>
   <p>
@@ -349,7 +367,8 @@ rasp ci --record`}</code></pre>
     the time of the pipeline. To skip steps of your own job, run the action with{" "}
     <code>run: false</code> and test its output <code>passed-locally</code>, or
     call <code>rasp ci verify</code>, which exits 0 when there is a matching
-    pass.
+    pass. It takes <code>--trusted mira,jonas</code>, <code>--same-os</code> and{" "}
+    <code>--config</code>.
   </p>
 
   <h2>Limits</h2>
