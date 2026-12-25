@@ -602,8 +602,17 @@ fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         .skip(1)
         .take_while(|dir| dir.starts_with(&root) && *dir != root)
         .any(configured);
-    if below_root {
-        found.target = metadata_from(cargo, &root.join("Cargo.toml"))?.target;
+    let relative = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_BUILD_DIR",
+    ]
+    .iter()
+    .filter_map(std::env::var_os)
+    .any(|folder| Path::new(&folder).is_relative());
+    if below_root || relative {
+        let above = metadata_from(cargo, &root.join("Cargo.toml"))?;
+        (found.target, found.build) = (above.target, above.build);
     }
     Ok(found)
 }
@@ -974,6 +983,29 @@ impl Run {
         None
     }
 
+    fn errors_without_a_file<'a>(
+        &self,
+        workspace: &'a Workspace,
+        sources: &[PathBuf],
+    ) -> Vec<(&'a Package, String)> {
+        if self.failure.is_none() {
+            return Vec::new();
+        }
+        let manifests = manifests_of(sources);
+        let in_a_file = |path: &str| !path.is_empty() && !Path::new(path).is_absolute();
+        workspace
+            .packages
+            .iter()
+            .filter(|package| manifests.contains(&canonical(&package.manifest_path)))
+            .filter_map(|package| {
+                let own = |error: &&CrateError| error.unit.0 == package.id;
+                let mut errors = self.errors.iter().filter(own);
+                let error = errors.find(|error| error.stops && !in_a_file(&error.path))?;
+                Some((package, error.text.clone()))
+            })
+            .collect()
+    }
+
     fn crashed_in<'a>(
         &self,
         workspace: &'a Workspace,
@@ -983,10 +1015,7 @@ impl Run {
         if trouble::is_of_a_build_script(&ending) {
             return None;
         }
-        let manifests: BTreeSet<PathBuf> = sources
-            .iter()
-            .filter_map(|file| Some(canonical(&manifest_of(file)?)))
-            .collect();
+        let manifests = manifests_of(sources);
         let is_left = |package: &Package, target: &Target| {
             package.builds(target) && !self.is_built(package, target)
         };
@@ -999,6 +1028,13 @@ impl Run {
         })?;
         Some((package, ending))
     }
+}
+
+fn manifests_of(sources: &[PathBuf]) -> BTreeSet<PathBuf> {
+    sources
+        .iter()
+        .filter_map(|file| Some(canonical(&manifest_of(file)?)))
+        .collect()
 }
 
 fn stopped_by(output: &Output, package: &Package) -> String {
@@ -1950,6 +1986,12 @@ impl Lint<'_> {
         {
             let manifest = self.relative(&package.manifest_path);
             self.fail(manifest, reason);
+        }
+        if affected.is_empty() && !is_unexplained && run.trouble.is_none() {
+            for (package, reason) in run.errors_without_a_file(workspace, sources) {
+                let manifest = self.relative(&package.manifest_path);
+                self.fail(manifest, reason);
+            }
         }
         for (manifest, reason) in affected {
             let manifest = self.relative(&manifest);
