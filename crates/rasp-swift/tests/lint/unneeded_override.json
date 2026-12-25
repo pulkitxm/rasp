@@ -1,0 +1,30 @@
+[
+{"config": "only_rules:\n  - unneeded_override\n", "examples": [
+{"path": "1.swift", "source": "class Foo {\n    override func bar() {\n        super.bar()\n        print(\"hi\")\n    }\n}", "findings": []},
+{"path": "2.swift", "source": "class Foo {\n    @available(*, unavailable)\n    override func bar() {\n        super.bar()\n    }\n}", "findings": []},
+{"path": "3.swift", "source": "class Foo {\n    @objc override func bar() {\n        super.bar()\n    }\n}", "findings": []},
+{"path": "4.swift", "source": "class Foo {\n    override func bar() {\n        super.bar()\n        super.bar()\n    }\n}", "findings": []},
+{"path": "5.swift", "source": "class Foo {\n    override func bar() throws {\n        // Doing a different variation of 'try' changes behavior\n        try! super.bar()\n    }\n}", "findings": []},
+{"path": "6.swift", "source": "class Foo {\n    override func bar() throws {\n        // Doing a different variation of 'try' changes behavior\n        try? super.bar()\n    }\n}", "findings": []},
+{"path": "7.swift", "source": "class Foo {\n    override func bar() async throws {\n        // Doing a different variation of 'try' changes behavior\n        await try! super.bar()\n    }\n}", "findings": []},
+{"path": "8.swift", "source": "class Foo {\n    override func bar(arg: Bool) {\n        // Flipping the argument changes behavior\n        super.bar(arg: !arg)\n    }\n}", "findings": []},
+{"path": "9.swift", "source": "class Foo {\n    override func bar(_ arg: Int) {\n        // Changing the argument changes behavior\n        super.bar(arg + 1)\n    }\n}", "findings": []},
+{"path": "10.swift", "source": "class Foo {\n    override func bar(arg: Int) {\n        // Changing the argument changes behavior\n        super.bar(arg: arg.var)\n    }\n}", "findings": []},
+{"path": "11.swift", "source": "class Foo {\n    override func bar(_ arg: Int) {\n        // Not passing arguments because they have default values changes behavior\n        super.bar()\n    }\n}", "findings": []},
+{"path": "12.swift", "source": "class Foo {\n    override func bar(arg: Int, _ arg3: Bool) {\n        // Calling a super function with different argument labels changes behavior\n        super.bar(arg2: arg, arg3: arg3)\n    }\n}", "findings": []},
+{"path": "13.swift", "source": "class Foo {\n    override func bar(animated: Bool, completion: () -> Void) {\n        super.bar(animated: animated) {\n            // This likely changes behavior\n        }\n    }\n}", "findings": []},
+{"path": "14.swift", "source": "class Foo {\n    override func bar(animated: Bool, completion: () -> Void) {\n        super.bar(animated: animated, completion: {\n            // This likely changes behavior\n        })\n    }\n}", "findings": []},
+{"path": "15.swift", "source": "class Baz: Foo {\n    // A default argument might be a change\n    override func bar(value: String = \"Hello\") {\n        super.bar(value: value)\n    }\n}", "findings": []},
+{"path": "16.swift", "source": "class C {\n    override func foo() {\n        super.foo {}\n    }\n    override func bar(_ c: () -> Void) {\n        super.bar {}\n    }\n    override func baz(_ c: () -> Void) {\n        super.baz({})\n    }\n    override func qux(c: () -> Void) {\n        super.qux(c: {})\n    }\n}", "findings": []},
+{"path": "18.swift", "source": "class Foo {\n    override func bar() {\n        super.bar()\n    }\n}", "findings": ["2:5 warning: Remove overridden functions that don't do anything except call their super"], "fixed": "class Foo {\n}"},
+{"path": "19.swift", "source": "class Foo {\n    override func bar() {\n        return super.bar()\n    }\n}", "findings": ["2:5 warning: Remove overridden functions that don't do anything except call their super"], "fixed": "class Foo {\n}"},
+{"path": "20.swift", "source": "class Foo {\n    override func bar() {\n        super.bar()\n        // comments don't affect this\n    }\n}", "findings": ["2:5 warning: Remove overridden functions that don't do anything except call their super"]},
+{"path": "21.swift", "source": "class Foo {\n    override func bar() async {\n        await super.bar()\n    }\n}", "findings": ["2:5 warning: Remove overridden functions that don't do anything except call their super"], "fixed": "class Foo {\n}"},
+{"path": "22.swift", "source": "class Foo {\n    override func bar() throws {\n        try super.bar()\n        // comments don't affect this\n    }\n}", "findings": ["2:5 warning: Remove overridden functions that don't do anything except call their super"]},
+{"path": "23.swift", "source": "class Foo {\n    override func bar(arg: Bool) throws {\n        try super.bar(arg: arg)\n    }\n}", "findings": ["2:5 warning: Remove overridden functions that don't do anything except call their super"], "fixed": "class Foo {\n}"},
+{"path": "24.swift", "source": "class Foo {\n    override func bar(animated: Bool, completion: () -> Void) {\n        super.bar(animated: animated, completion: completion)\n    }\n}", "findings": ["2:5 warning: Remove overridden functions that don't do anything except call their super"], "fixed": "class Foo {\n}"}
+]},
+{"config": "only_rules:\n  - unneeded_override\nunneeded_override:\n  excluded_methods: [\"setUp\"]\n", "examples": [
+{"path": "17.swift", "source": "//\n// excluded_methods: [\"setUp\"]\n//\n\nclass FooTestCase: XCTestCase {\n    override func setUp() {\n        super.setUp()\n    }\n}\n", "findings": []}
+]}
+]

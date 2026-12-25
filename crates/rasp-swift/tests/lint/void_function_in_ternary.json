@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - void_function_in_ternary\n", "examples": [
+{"path": "1.swift", "source": "if success {\n    askQuestion()\n} else {\n    exit()\n}", "findings": []},
+{"path": "2.swift", "source": "var price: Double {\n    return hasDiscount ? calculatePriceWithDiscount() : calculateRegularPrice()\n}", "findings": []},
+{"path": "3.swift", "source": "foo(x == 2 ? a() : b())", "findings": []},
+{"path": "4.swift", "source": "chevronView.image = collapsed ? .icon(.mediumChevronDown) : .icon(.mediumChevronUp)", "findings": []},
+{"path": "5.swift", "source": "array.map { elem in\n    elem.isEmpty() ? .emptyValue() : .number(elem)\n}", "findings": []},
+{"path": "6.swift", "source": "func compute(data: [Int]) -> Int {\n    data.isEmpty ? 0 : expensiveComputation(data)\n}", "findings": []},
+{"path": "7.swift", "source": "var value: Int {\n    mode == .fast ? fastComputation() : expensiveComputation()\n}", "findings": []},
+{"path": "8.swift", "source": "var value: Int {\n    get {\n        mode == .fast ? fastComputation() : expensiveComputation()\n    }\n}", "findings": []},
+{"path": "11.swift", "source": "var a = b ? c() : d()\na += b ? c() : d()\na -= b ? c() : d()\na *= b ? c() : d()\na &<<= b ? c() : d()\na &-= b ? c() : d()", "findings": []},
+{"path": "12.swift", "source": "success ? askQuestion() : exit()", "findings": ["1:9 warning: Using ternary to call Void functions should be avoided"]},
+{"path": "13.swift", "source": "perform { elem in\n    elem.isEmpty() ? .emptyValue() : .number(elem)\n    return 1\n}", "findings": ["2:20 warning: Using ternary to call Void functions should be avoided"]},
+{"path": "14.swift", "source": "DispatchQueue.main.async {\n    self.sectionViewModels[section].collapsed.toggle()\n    self.sectionViewModels[section].collapsed\n        ? self.tableView.deleteRows(at: [IndexPath(row: 0, section: section)], with: .automatic)\n        : self.tableView.insertRows(at: [IndexPath(row: 0, section: section)], with: .automatic)\n    self.tableView.scrollToRow(at: IndexPath(row: NSNotFound, section: section), at: .top, animated: true)\n}", "findings": ["4:9 warning: Using ternary to call Void functions should be avoided"]},
+{"path": "16.swift", "source": "var value: Int {\n    mode == .fast ? something() : somethingElse()\n    return 0\n}", "findings": ["2:19 warning: Using ternary to call Void functions should be avoided"]},
+{"path": "17.swift", "source": "var value: Int {\n    get {\n        mode == .fast ? something() : somethingElse()\n        return 0\n    }\n}", "findings": ["3:23 warning: Using ternary to call Void functions should be avoided"]}
+]}
+]

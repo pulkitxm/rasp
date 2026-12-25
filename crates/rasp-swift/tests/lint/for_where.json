@@ -1,0 +1,22 @@
+[
+{"config": "only_rules:\n  - for_where\n", "examples": [
+{"path": "1.swift", "source": "for user in users where user.id == 1 { }", "findings": []},
+{"path": "2.swift", "source": "for user in users {\n  if let id = user.id { }\n}", "findings": []},
+{"path": "3.swift", "source": "for user in users {\n  if var id = user.id { }\n}", "findings": []},
+{"path": "4.swift", "source": "for user in users {\n  if user.id == 1 { } else { }\n}", "findings": []},
+{"path": "5.swift", "source": "for user in users {\n  if user.id == 1 {\n  } else if user.id == 2 { }\n}", "findings": []},
+{"path": "6.swift", "source": "for user in users {\n  if user.id == 1 { }\n  print(user)\n}", "findings": []},
+{"path": "7.swift", "source": "for user in users {\n  let id = user.id\n  if id == 1 { }\n}", "findings": []},
+{"path": "8.swift", "source": "for user in users {\n  if user.id == 1 { }\n  return true\n}", "findings": []},
+{"path": "9.swift", "source": "for user in users {\n  if user.id == 1 && user.age > 18 { }\n}", "findings": []},
+{"path": "10.swift", "source": "for user in users {\n  if user.id == 1, user.age > 18 { }\n}", "findings": []},
+{"path": "11.swift", "source": "for (index, value) in array.enumerated() {\n  if case .valueB(_) = value {\n    return index\n  }\n}", "findings": []},
+{"path": "14.swift", "source": "for user in users {\n  if user.id == 1 { return true }\n}", "findings": ["2:3 warning: `where` clauses are preferred over a single `if` inside a `for`"]},
+{"path": "15.swift", "source": "for subview in subviews {\n    if !(subview is UIStackView) {\n        subview.removeConstraints(subview.constraints)\n        subview.removeFromSuperview()\n    }\n}", "findings": ["2:5 warning: `where` clauses are preferred over a single `if` inside a `for`"]}
+]},
+{"config": "only_rules:\n  - for_where\nfor_where:\n  allow_for_as_filter: true\n", "examples": [
+{"path": "12.swift", "source": "//\n// allow_for_as_filter: true\n//\n\nfor user in users {\n  if user.id == 1 { return true }\n}\n", "findings": []},
+{"path": "13.swift", "source": "//\n// allow_for_as_filter: true\n//\n\nfor user in users {\n  if user.id == 1 {\n    let derivedValue = calculateValue(from: user)\n    return derivedValue != 0\n  }\n}\n", "findings": []},
+{"path": "16.swift", "source": "//\n// allow_for_as_filter: true\n//\n\nfor subview in subviews {\n    if !(subview is UIStackView) {\n        subview.removeConstraints(subview.constraints)\n        subview.removeFromSuperview()\n    }\n}\n", "findings": ["6:5 warning: `where` clauses are preferred over a single `if` inside a `for`"]}
+]}
+]

@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - sorted_imports\n", "examples": [
+{"path": "1.swift", "source": "import AAA\nimport BBB\nimport CCC\nimport DDD", "findings": []},
+{"path": "2.swift", "source": "import Alamofire\nimport API", "findings": []},
+{"path": "3.swift", "source": "import labc\nimport Ldef", "findings": []},
+{"path": "4.swift", "source": "// comment\nimport AAA\nimport BBB\nimport CCC", "findings": []},
+{"path": "5.swift", "source": "@testable import AAA\nimport   CCC", "findings": []},
+{"path": "6.swift", "source": "import AAA\n@testable import   CCC", "findings": []},
+{"path": "7.swift", "source": "import EEE.A\nimport FFF.B\n#if os(Linux)\nimport DDD.A\nimport EEE.B\n#else\nimport CCC\nimport DDD.B\n#endif\nimport AAA\nimport BBB", "findings": []},
+{"path": "8.swift", "source": "import AAA\nimport ZZZ\nimport BBB\nimport CCC", "findings": ["3:8 warning: Imports should be sorted"], "fixed": "import AAA\nimport BBB\nimport CCC\nimport ZZZ"},
+{"path": "9.swift", "source": "import DDD\n// comment\nimport CCC\nimport AAA", "findings": ["3:8 warning: Imports should be sorted", "4:8 warning: Imports should be sorted"], "fixed": "import AAA\n// comment\nimport CCC\nimport DDD"},
+{"path": "10.swift", "source": "@testable import CCC\nimport   AAA", "findings": ["2:10 warning: Imports should be sorted"], "fixed": "import   AAA\n@testable import CCC"},
+{"path": "11.swift", "source": "import CCC\n@testable import   AAA", "findings": ["2:20 warning: Imports should be sorted"], "fixed": "@testable import   AAA\nimport CCC"},
+{"path": "12.swift", "source": "import FFF.B\nimport EEE.A\n#if os(Linux)\nimport DDD.A\nimport EEE.B\n#else\nimport DDD.B\nimport CCC\n#endif\nimport AAA\nimport BBB", "findings": ["2:8 warning: Imports should be sorted", "8:8 warning: Imports should be sorted"], "fixed": "import EEE.A\nimport FFF.B\n#if os(Linux)\nimport DDD.A\nimport EEE.B\n#else\nimport CCC\nimport DDD.B\n#endif\nimport AAA\nimport BBB"}
+]}
+]

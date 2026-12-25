@@ -1,0 +1,7 @@
+[
+{"config": "only_rules:\n  - leading_whitespace\n", "examples": [
+{"path": "1.swift", "source": "//", "findings": []},
+{"path": "2.swift", "source": "\n//", "findings": ["1:- warning: Files should not contain leading whitespace"], "fixed": "//"},
+{"path": "3.swift", "source": " //", "findings": ["1:- warning: Files should not contain leading whitespace"], "fixed": "//"}
+]}
+]
