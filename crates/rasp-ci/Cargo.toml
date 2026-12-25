@@ -1,0 +1,46 @@
+[package]
+name = "rasp-ci"
+version.workspace = true
+edition = "2024"
+description = "The GitHub Actions workflow linter and Dockerfile linter behind rasp lint"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT AND Apache-2.0"
+rust-version = "1.98"
+keywords = ["lint", "github-actions", "dockerfile", "ci"]
+categories = ["development-tools"]
+exclude = ["parity/", "PARITY.md"]
+
+[dependencies]
+dunce = "1.0"
+globset = "0.4"
+indexmap = "2"
+regex = "1.13"
+unicode-width = "0.2"
+
+[dev-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.20"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "deny"
+unreachable_pub = "deny"
+unused = { level = "deny", priority = -1 }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+redundant_pub_crate = "allow"
+missing_errors_doc = "allow"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+exit = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+panic = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"

@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_yaml_ng::Value;
 
-use super::{Formatter, Linter, dart, java, project_formatter, ruby, rust, swift, take_unusable};
+use super::{Formatter, Linter, dart, java, project_formatter, ruby, rust, take_unusable};
 use crate::fmt::{LeftAlone, turns_ktlint_off};
 use crate::skipped::Skipped;
 
@@ -67,52 +67,16 @@ pub(super) fn to_lint(
 pub(super) fn formatted_here(formatter: Formatter, path: &Path) -> Result<(), LeftAlone> {
     match formatter {
         Formatter::Ktlint => project_formatter::kotlin_by_ktlint(path),
-        Formatter::SwiftFormat => swift::by_swift_format(path),
         _ => Ok(()),
     }
 }
 
-pub(super) fn is_left_alone(formatter: Formatter, path: &Path, text: Option<&str>) -> bool {
-    let is_marked = |has_marker: fn(&str) -> bool| {
-        text.map_or_else(
-            || std::fs::read_to_string(path).is_ok_and(|text| has_marker(&text)),
-            has_marker,
-        )
-    };
+pub(super) fn is_left_alone(formatter: Formatter, path: &Path) -> bool {
     match formatter {
         Formatter::Ktlint => turns_ktlint_off(path),
-        Formatter::SwiftFormat => is_marked(swift_ignores),
-        Formatter::Rustfmt => rust::leaves_alone(path) || is_marked(rustfmt_skips),
         Formatter::Rubocop => rubocop_leaves_out(path, None),
         _ => false,
     }
-}
-
-fn swift_ignores(text: &str) -> bool {
-    let mut lines = text.lines();
-    let is_marked = !text.starts_with(['\n', '\r'])
-        && lines
-            .by_ref()
-            .take_while(|line| line.is_empty() || line.starts_with("//"))
-            .any(|line| line == "// swift-format-ignore-file");
-    is_marked && lines.any(|line| !line.trim().is_empty())
-}
-
-fn rustfmt_skips(text: &str) -> bool {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let is_plain = |line: &str| {
-        let is_attribute = line.starts_with("#![")
-            && line.ends_with(']')
-            && !line.contains('"')
-            && !line.contains("/*");
-        let is_comment = line.starts_with("//") && !line.starts_with("///");
-        line.is_empty() || is_attribute || is_comment
-    };
-    text.lines()
-        .map(str::trim_end)
-        .enumerate()
-        .take_while(|(at, line)| is_plain(line) || (*at == 0 && line.starts_with("#!/")))
-        .any(|(_, line)| line == "#![rustfmt::skip]")
 }
 
 fn rubocop_leaves_out(path: &Path, root: Option<&Path>) -> bool {
@@ -262,7 +226,7 @@ fn part_matches(part: &str, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{by_default, listed, ruby_glob, rustfmt_skips, swift_ignores};
+    use super::{by_default, listed, ruby_glob};
 
     #[test]
     fn the_defaults_of_rubocop_hold_only_while_nothing_can_replace_them() {
@@ -286,41 +250,6 @@ mod tests {
             listed("AllCops:\n  Exclude:\n    - !ruby/regexp /a/\n    - !ruby/sym a.rb\n"),
             Some(Vec::new())
         );
-    }
-
-    #[test]
-    fn a_marker_counts_only_before_the_first_code() {
-        for (text, wanted) in [
-            ("#![rustfmt::skip]\n", true),
-            (
-                "\u{feff}// a\r\n\r\n#![allow(dead_code)]\r\n#![rustfmt::skip]\r\n",
-                true,
-            ),
-            ("#!/usr/bin/env a\n#![rustfmt::skip]\n", true),
-            ("fn a() {}\n#![rustfmt::skip]\n", false),
-            ("/*\n#![rustfmt::skip]\n*/\n", false),
-            ("#![doc = \"\n#![rustfmt::skip]\n\"]\n", false),
-            ("#![allow(a)] /*\n#![rustfmt::skip]\n*/\n", false),
-            ("/// a\n#![rustfmt::skip]\n", false),
-            (" #![rustfmt::skip]\n", false),
-        ] {
-            assert_eq!(rustfmt_skips(text), wanted, "{text}");
-        }
-        for (text, wanted) in [
-            ("// swift-format-ignore-file\nlet a=1\n", true),
-            (
-                "// a\r\n\r\n// swift-format-ignore-file\r\nlet a=1\r\n",
-                true,
-            ),
-            ("\u{feff}// swift-format-ignore-file\nlet a=1\n", false),
-            ("// swift-format-ignore-file \nlet a=1\n", false),
-            ("// swift-format-ignore-file: A\nlet a=1\n", false),
-            ("let a=1\n// swift-format-ignore-file\nlet b=1\n", false),
-            ("// swift-format-ignore-file\n\n", false),
-            ("\n// swift-format-ignore-file\nlet a=1\n", false),
-        ] {
-            assert_eq!(swift_ignores(text), wanted, "{text}");
-        }
     }
 
     #[test]

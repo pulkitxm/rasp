@@ -1,0 +1,59 @@
+[
+{"config": "only_rules:\n  - function_name_whitespace\n", "examples": [
+{"path": "1.swift", "source": "func abc(lhs: Int, rhs: Int) -> Int {}", "findings": []},
+{"path": "2.swift", "source": "func <| (lhs: Int, rhs: Int) -> Int {}", "findings": []},
+{"path": "3.swift", "source": "func <|< <A>(lhs: A, rhs: A) -> A {}", "findings": []},
+{"path": "4.swift", "source": "func <| /* comment */ (lhs: Int, rhs: Int) -> Int {}", "findings": []},
+{"path": "5.swift", "source": "func <|< /* comment */ <A>(lhs: A, rhs: A) -> A {}", "findings": []},
+{"path": "6.swift", "source": "func <|< <A> /* comment */ (lhs: A, rhs: A) -> A {}", "findings": []},
+{"path": "7.swift", "source": "func <| /* comment */ <T> /* comment */ (lhs: T, rhs: T) -> T {}", "findings": []},
+{"path": "15.swift", "source": "func /* comment */ abc(lhs: Int, rhs: Int) -> Int {}", "findings": []},
+{"path": "16.swift", "source": "func /* comment */  abc(lhs: Int, rhs: Int) -> Int {}", "findings": []},
+{"path": "17.swift", "source": "func abc /* comment */ (lhs: Int, rhs: Int) -> Int {}", "findings": []},
+{"path": "24.swift", "source": "func  name(lhs: A, rhs: A) -> A {}", "findings": ["1:5 warning: Too many spaces between 'func' and function name"], "fixed": "func name(lhs: A, rhs: A) -> A {}"},
+{"path": "25.swift", "source": "func name (lhs: A, rhs: A) -> A {}", "findings": ["1:10 warning: Superfluous space between function name and generic parameter(s)"], "fixed": "func name(lhs: A, rhs: A) -> A {}"},
+{"path": "26.swift", "source": "func  name (lhs: A, rhs: A) -> A {}", "findings": ["1:5 warning: Too many spaces between 'func' and function name", "1:11 warning: Superfluous space between function name and generic parameter(s)"], "fixed": "func name(lhs: A, rhs: A) -> A {}"},
+{"path": "27.swift", "source": "func <|(lhs: Int, rhs: Int) -> Int {}", "findings": ["1:8 warning: Operators should be surrounded by a single whitespace when defining them"], "fixed": "func <| (lhs: Int, rhs: Int) -> Int {}"},
+{"path": "28.swift", "source": "func <|<<A>(lhs: A, rhs: A) -> A {}", "findings": ["1:9 warning: Operators should be surrounded by a single whitespace when defining them"], "fixed": "func <|< <A>(lhs: A, rhs: A) -> A {}"},
+{"path": "29.swift", "source": "func <|  (lhs: Int, rhs: Int) -> Int {}", "findings": ["1:8 warning: Operators should be surrounded by a single whitespace when defining them"], "fixed": "func <| (lhs: Int, rhs: Int) -> Int {}"},
+{"path": "30.swift", "source": "func <|<  <A>(lhs: A, rhs: A) -> A {}", "findings": ["1:9 warning: Operators should be surrounded by a single whitespace when defining them"], "fixed": "func <|< <A>(lhs: A, rhs: A) -> A {}"},
+{"path": "31.swift", "source": "func <|/* comment */  (lhs: Int, rhs: Int) -> Int {}", "findings": ["1:8 warning: Superfluous space between function name and generic parameter(s)"], "fixed": "func <| /* comment */ (lhs: Int, rhs: Int) -> Int {}"},
+{"path": "32.swift", "source": "func <|</* comment */  <A>(lhs: A, rhs: A) -> A {}", "findings": ["1:9 warning: Superfluous space between function name and generic parameter(s)"], "fixed": "func <|< /* comment */ <A>(lhs: A, rhs: A) -> A {}"},
+{"path": "33.swift", "source": "func <|< <A>/* comment */  (lhs: A, rhs: A) -> A {}", "findings": ["1:13 warning: Superfluous space after generic parameter(s)"], "fixed": "func <|< <A> /* comment */ (lhs: A, rhs: A) -> A {}"},
+{"path": "34.swift", "source": "func name <T>(lhs: Int, rhs: Int) -> Int {}", "findings": ["1:10 warning: Superfluous space between function name and generic parameter(s)"], "fixed": "func name<T>(lhs: Int, rhs: Int) -> Int {}"}
+]},
+{"config": "only_rules:\n  - function_name_whitespace\nfunction_name_whitespace:\n  generic_spacing: no_space\n", "examples": [
+{"path": "8.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc abc<T>(lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "18.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc abc /* comment */ <T>(lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "19.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc abc<T> /* comment */ (lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "20.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc abc /* comment */ <T> /* comment */ (lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "21.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc foo<\n   T\n>(\n   param1: Int,\n   param2: Bool,\n   param3: [String]\n) { }\n", "findings": []},
+{"path": "35.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc name /* comment */  <T>  /* comment */  (lhs: Int, rhs: Int) -> Int {}\n", "findings": ["5:10 warning: Superfluous space between function name and generic parameter(s)", "5:29 warning: Superfluous space after generic parameter(s)"], "fixed": "//\n// generic_spacing: no_space\n//\n\nfunc name /* comment */ <T> /* comment */ (lhs: Int, rhs: Int) -> Int {}\n"},
+{"path": "36.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc name /* comment */ /* comment */  <T>  /* comment */  (lhs: Int, rhs: Int) -> Int {}\n", "findings": ["5:43 warning: Superfluous space after generic parameter(s)"], "fixed": "//\n// generic_spacing: no_space\n//\n\nfunc name /* comment */ /* comment */  <T> /* comment */ (lhs: Int, rhs: Int) -> Int {}\n"},
+{"path": "37.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc foo<\n   T\n> (\n   param1: Int,\n   param2: Bool,\n   param3: [String]\n) { }\n", "findings": ["7:2 warning: Superfluous space after generic parameter(s)"], "fixed": "//\n// generic_spacing: no_space\n//\n\nfunc foo<\n   T\n>(\n   param1: Int,\n   param2: Bool,\n   param3: [String]\n) { }\n"},
+{"path": "38.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc foo <\n   T\n>(\n   param1: Int,\n   param2: Bool,\n   param3: [String]\n) { }\n", "findings": ["5:9 warning: Superfluous space between function name and generic parameter(s)"], "fixed": "//\n// generic_spacing: no_space\n//\n\nfunc foo<\n   T\n>(\n   param1: Int,\n   param2: Bool,\n   param3: [String]\n) { }\n"},
+{"path": "39.swift", "source": "//\n// generic_spacing: no_space\n//\n\nfunc foo <\n  T\n> (\n   param1: Int,\n   param2: Bool,\n   param3: [String]\n) { }\n", "findings": ["5:9 warning: Superfluous space between function name and generic parameter(s)", "7:2 warning: Superfluous space after generic parameter(s)"], "fixed": "//\n// generic_spacing: no_space\n//\n\nfunc foo<\n  T\n>(\n   param1: Int,\n   param2: Bool,\n   param3: [String]\n) { }\n"}
+]},
+{"config": "only_rules:\n  - function_name_whitespace\nfunction_name_whitespace:\n  generic_spacing: leading_space\n", "examples": [
+{"path": "9.swift", "source": "//\n// generic_spacing: leading_space\n//\n\nfunc abc <T>(lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "11.swift", "source": "//\n// generic_spacing: leading_space\n//\n\nfunc abc <T>(lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "12.swift", "source": "//\n// generic_spacing: leading_space\n//\n\nfunc abc /* comment */ <T> /* comment */ (lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "40.swift", "source": "//\n// generic_spacing: leading_space\n//\n\nfunc abc <T> (lhs: Int, rhs: Int) -> Int {}\n", "findings": ["5:13 warning: Superfluous space after generic parameter(s)"], "fixed": "//\n// generic_spacing: leading_space\n//\n\nfunc abc <T>(lhs: Int, rhs: Int) -> Int {}\n"},
+{"path": "41.swift", "source": "//\n// generic_spacing: leading_space\n//\n\nfunc foo <\nT\n> (\n    param1: Int,\n    param2: Bool,\n    param3: [String]\n) { }\n", "findings": ["7:2 warning: Superfluous space after generic parameter(s)"], "fixed": "//\n// generic_spacing: leading_space\n//\n\nfunc foo <\nT\n>(\n    param1: Int,\n    param2: Bool,\n    param3: [String]\n) { }\n"}
+]},
+{"config": "only_rules:\n  - function_name_whitespace\nfunction_name_whitespace:\n  generic_spacing: trailing_space\n", "examples": [
+{"path": "10.swift", "source": "//\n// generic_spacing: trailing_space\n//\n\nfunc abc<T> (lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "13.swift", "source": "//\n// generic_spacing: trailing_space\n//\n\nfunc abc /* comment */ <T> /* comment */ (lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "42.swift", "source": "//\n// generic_spacing: trailing_space\n//\n\nfunc abc <T> (lhs: Int, rhs: Int) -> Int {}\n", "findings": ["5:9 warning: Superfluous space between function name and generic parameter(s)"], "fixed": "//\n// generic_spacing: trailing_space\n//\n\nfunc abc<T> (lhs: Int, rhs: Int) -> Int {}\n"},
+{"path": "43.swift", "source": "//\n// generic_spacing: trailing_space\n//\n\nfunc foo <\nT\n> (\n    param1: Int,\n    param2: Bool,\n    param3: [String]\n) { }\n", "findings": ["5:9 warning: Superfluous space between function name and generic parameter(s)"], "fixed": "//\n// generic_spacing: trailing_space\n//\n\nfunc foo<\nT\n> (\n    param1: Int,\n    param2: Bool,\n    param3: [String]\n) { }\n"}
+]},
+{"config": "only_rules:\n  - function_name_whitespace\nfunction_name_whitespace:\n  generic_spacing: leading_trailing_space\n", "examples": [
+{"path": "14.swift", "source": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc abc <T> (lhs: Int, rhs: Int) -> Int {}\n", "findings": []},
+{"path": "22.swift", "source": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc foo <\nT\n> (\n    param1: Int,\n    param2: Bool,\n    param3: [String]\n) { }\n", "findings": []},
+{"path": "23.swift", "source": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc foo /* comment */ <\nT\n> (\n    param1: Int,\n    param2: Bool,\n    param3: [String]\n) { }\n", "findings": []},
+{"path": "44.swift", "source": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc abc<T> (lhs: Int, rhs: Int) -> Int {}\n", "findings": ["5:9 warning: Missing space between function name and generic parameter(s)"], "fixed": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc abc <T> (lhs: Int, rhs: Int) -> Int {}\n"},
+{"path": "45.swift", "source": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc abc <T>(lhs: Int, rhs: Int) -> Int {}\n", "findings": ["5:13 warning: Missing space after generic parameter(s)"], "fixed": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc abc <T> (lhs: Int, rhs: Int) -> Int {}\n"},
+{"path": "46.swift", "source": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc abc<T>(lhs: Int, rhs: Int) -> Int {}\n", "findings": ["5:9 warning: Missing space between function name and generic parameter(s)", "5:12 warning: Missing space after generic parameter(s)"], "fixed": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc abc <T> (lhs: Int, rhs: Int) -> Int {}\n"},
+{"path": "47.swift", "source": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc foo /* comment */  <\nT\n>  (\n    param1: Int,\n    param2: Bool,\n    param3: [String]\n) { }\n", "findings": ["5:9 warning: Missing space between function name and generic parameter(s)", "7:2 warning: Missing space after generic parameter(s)"], "fixed": "//\n// generic_spacing: leading_trailing_space\n//\n\nfunc foo /* comment */ <\nT\n> (\n    param1: Int,\n    param2: Bool,\n    param3: [String]\n) { }\n"}
+]}
+]

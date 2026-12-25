@@ -1,0 +1,21 @@
+[
+{"config": "only_rules:\n  - non_optional_string_data_conversion\n", "examples": [
+{"path": "1.swift", "source": "Data(\"foo\".utf8)", "findings": []},
+{"path": "2.swift", "source": "Data(string.utf8)", "findings": []},
+{"path": "3.swift", "source": "\"foo\".data(using: .ascii)", "findings": []},
+{"path": "4.swift", "source": "string.data(using: .unicode)", "findings": []},
+{"path": "9.swift", "source": "\"foo\".data(using: .utf8)", "findings": ["1:1 warning: Prefer non-optional `Data(_:)` initializer when converting `String` to `Data`"]}
+]},
+{"config": "only_rules:\n  - non_optional_string_data_conversion\nnon_optional_string_data_conversion:\n  include_variables: true\n", "examples": [
+{"path": "5.swift", "source": "//\n// include_variables: true\n//\n\nData(\"foo\".utf8)\n", "findings": []},
+{"path": "6.swift", "source": "//\n// include_variables: true\n//\n\nData(string.utf8)\n", "findings": []},
+{"path": "7.swift", "source": "//\n// include_variables: true\n//\n\n\"foo\".data(using: .ascii)\n", "findings": []},
+{"path": "8.swift", "source": "//\n// include_variables: true\n//\n\nstring.data(using: .unicode)\n", "findings": []},
+{"path": "10.swift", "source": "//\n// include_variables: true\n//\n\n\"foo\".data(using: .utf8)\n", "findings": ["5:1 warning: Prefer non-optional `Data(_:)` initializer when converting `String` to `Data`"]},
+{"path": "11.swift", "source": "//\n// include_variables: true\n//\n\nstring.data(using: .utf8)\n", "findings": ["5:1 warning: Prefer non-optional `Data(_:)` initializer when converting `String` to `Data`"]},
+{"path": "12.swift", "source": "//\n// include_variables: true\n//\n\nproperty.data(using: .utf8)\n", "findings": ["5:1 warning: Prefer non-optional `Data(_:)` initializer when converting `String` to `Data`"]},
+{"path": "13.swift", "source": "//\n// include_variables: true\n//\n\nobj.property.data(using: .utf8)\n", "findings": ["5:1 warning: Prefer non-optional `Data(_:)` initializer when converting `String` to `Data`"]},
+{"path": "14.swift", "source": "//\n// include_variables: true\n//\n\ngetString().data(using: .utf8)\n", "findings": ["5:1 warning: Prefer non-optional `Data(_:)` initializer when converting `String` to `Data`"]},
+{"path": "15.swift", "source": "//\n// include_variables: true\n//\n\ngetValue()?.data(using: .utf8)\n", "findings": ["5:1 warning: Prefer non-optional `Data(_:)` initializer when converting `String` to `Data`"]}
+]}
+]

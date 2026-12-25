@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - unused_control_flow_label\n", "examples": [
+{"path": "1.swift", "source": "loop: while true { break loop }", "findings": []},
+{"path": "2.swift", "source": "loop: while true { continue loop }", "findings": []},
+{"path": "3.swift", "source": "loop:\n    while true { break loop }", "findings": []},
+{"path": "4.swift", "source": "while true { break }", "findings": []},
+{"path": "5.swift", "source": "loop: for x in array { break loop }", "findings": []},
+{"path": "6.swift", "source": "label: switch number {\ncase 1: print(\"1\")\ncase 2: print(\"2\")\ndefault: break label\n}", "findings": []},
+{"path": "7.swift", "source": "loop: repeat {\n    if x == 10 {\n        break loop\n    }\n} while true", "findings": []},
+{"path": "8.swift", "source": "loop: while true { break }", "findings": ["1:1 warning: Unused control flow label should be removed"], "fixed": "while true { break }"},
+{"path": "9.swift", "source": "loop: while true { break loop1 }", "findings": ["1:1 warning: Unused control flow label should be removed"], "fixed": "while true { break loop1 }"},
+{"path": "10.swift", "source": "loop: while true { break outerLoop }", "findings": ["1:1 warning: Unused control flow label should be removed"], "fixed": "while true { break outerLoop }"},
+{"path": "11.swift", "source": "loop: for x in array { break }", "findings": ["1:1 warning: Unused control flow label should be removed"], "fixed": "for x in array { break }"},
+{"path": "12.swift", "source": "label: switch number {\ncase 1: print(\"1\")\ncase 2: print(\"2\")\ndefault: break\n}", "findings": ["1:1 warning: Unused control flow label should be removed"], "fixed": "switch number {\ncase 1: print(\"1\")\ncase 2: print(\"2\")\ndefault: break\n}"},
+{"path": "13.swift", "source": "loop: repeat {\n    if x == 10 {\n        break\n    }\n} while true", "findings": ["1:1 warning: Unused control flow label should be removed"], "fixed": "repeat {\n    if x == 10 {\n        break\n    }\n} while true"}
+]}
+]

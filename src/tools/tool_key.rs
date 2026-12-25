@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::UNIX_EPOCH;
 
@@ -38,22 +38,6 @@ impl Key {
 
     pub(crate) fn binary(&mut self, path: &Path) -> Option<()> {
         self.part(stamp(path))
-    }
-
-    pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
-        let output = Command::new(binary)
-            .args(args)
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .output()
-            .ok()
-            .filter(|output| output.status.success())?;
-        self.parts.push(format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ));
-        Some(())
     }
 
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {
@@ -189,9 +173,10 @@ impl Key {
     }
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
-        let mut env: Vec<String> = std::env::vars()
+        let mut env: Vec<String> = std::env::vars_os()
+            .filter_map(|(key, value)| Some((key.into_string().ok()?, value)))
             .filter(|(key, _)| prefixes.iter().any(|prefix| key.starts_with(prefix)))
-            .map(|(key, value)| format!("{key}={value}"))
+            .map(|(key, value)| format!("{key}={}", value.as_encoded_bytes().escape_ascii()))
             .collect();
         env.sort();
         self.parts.extend(env);
@@ -203,16 +188,19 @@ impl Key {
         reject: impl Fn(&Path, &[u8]) -> bool,
     ) -> Option<u128> {
         for candidate in std::mem::take(&mut self.candidates) {
-            if let Ok(bytes) = std::fs::read(&candidate) {
-                if reject(&candidate, &bytes) {
-                    return None;
-                }
-                self.parts.push(format!(
-                    "{}={:x}",
-                    candidate.display(),
-                    XxHash3_128::oneshot(&bytes)
-                ));
+            let bytes = match std::fs::read(&candidate) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if reject(&candidate, &bytes) {
+                return None;
             }
+            self.parts.push(format!(
+                "{}={:x}",
+                candidate.display(),
+                XxHash3_128::oneshot(&bytes)
+            ));
         }
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))
