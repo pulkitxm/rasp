@@ -2,8 +2,9 @@ require 'strscan'
 
 module Shape
   TEXTS = { str: :str, dstr: :str, xstr: :xstr, regexp: :regexp, sym: :sym, dsym: :sym }.freeze
-  OUTSIDE = /[^\\\[#(]+|\\(?:c|C-|M-)*.|\(\?#(?:\\.|[^)\\])*\)|#[^\n]*/m
-  INSIDE = /[^\\\[\]\n]+|\\(?:c|C-|M-)*[^\n]/
+  CONTROL = /(?:\\(?:c|C-|M-))+(?:\\[^\n]|[^\\\n])/
+  OUTSIDE = /[^\\\[#(]+|#{CONTROL}|\\.|\(\?#(?:\\.|[^)\\])*\)|#[^\n]*/m
+  INSIDE = /[^\\\[\]\n]+|#{CONTROL}|\\[^\n]/
 
   class << self
     def of(node)
@@ -32,9 +33,9 @@ module Shape
       depth = 0
       until text.eos?
         next if text.skip(depth.zero? ? OUTSIDE : INSIDE)
-        return true if depth.positive? && text.skip(/\\?\n/)
+        return true if text.match?(/\[\^?\]/) || (depth.positive? && text.match?(/\\?\n/))
 
-        sign = text.skip(/\[\^?\]?/) ? '[' : text.getch
+        sign = text.getch
         depth += 1 if sign == '['
         depth -= 1 if sign == ']' && depth.positive?
       end

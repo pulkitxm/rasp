@@ -187,6 +187,37 @@ fn layout_around_literals_is_fixed_and_their_text_is_kept() {
 }
 
 #[test]
+fn a_class_after_a_control_character_keeps_its_text() {
+    let kept = [
+        r"\cc[", r"\cC[", r"\cM-[", r"\C-c[", r"\C-C-[", r"\M-c[", r"\c\M-c[", r"\c\\[", r"[]#]", r"[^]#]",
+    ];
+    let moved = [r"\c[", r"\C-[", r"[\cc]", r"[\c]]", r"\\c"];
+    let text = |inner: &str| {
+        let regexps = kept.iter().map(|start| (start, "            a]"));
+        let free = moved.iter().map(|start| (start, inner));
+        regexps
+            .chain(free)
+            .map(|(start, rest)| format!("  x = /b{start}\n{rest}/nx\n"))
+            .collect::<String>()
+    };
+    let before = format!(
+        "def f\n{}end\n",
+        text("            a").replace("  x =", "        x =")
+    );
+    let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", &before)]) else {
+        return;
+    };
+    for _ in 0..2 {
+        let output = project.fmt(&["."]);
+        assert_eq!(output.status.code(), Some(0), "{}", told(&output));
+        assert_eq!(
+            project.read("a.rb"),
+            format!("def f\n{}end\n", text("      a"))
+        );
+    }
+}
+
+#[test]
 fn text_that_squish_folds_is_laid_out() {
     let config = format!("{QUIET}  ActiveSupportExtensionsEnabled: true\n");
     let text = "q = <<-SQL.squish\n    SELECT  *\n      FROM #{a}\nSQL\nputs  q\n";
