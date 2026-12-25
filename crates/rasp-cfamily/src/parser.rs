@@ -130,6 +130,8 @@ const fn include_guard_state(style: PPDirectiveIndentStyle) -> IncludeGuardState
     }
 }
 
+const MOST_TOKENS_OF_EVERY_RUN: usize = 2_000_000;
+
 #[derive(Debug, Default)]
 struct BranchPlaces {
     first_branches: usize,
@@ -234,7 +236,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             pp_branch_level: -1,
             pp_level_branch_index: Vec::new(),
             pp_level_branch_count: Vec::new(),
-            branch_places: style.macros.is_empty().then(BranchPlaces::default),
+            branch_places: Some(BranchPlaces::default()),
             pp_chain_branch_index: Vec::new(),
             include_guard: include_guard_state(style.indent_pp_directives),
             include_guard_token: None,
@@ -326,7 +328,9 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             }
             runs.push(shared.share(lines));
 
-            if let Some(places) = self.branch_places.take() {
+            if let Some(places) = self.branch_places.take()
+                && self.tokens_of_every_run() > MOST_TOKENS_OF_EVERY_RUN
+            {
                 waiting = Some(places.later_runs(&self.pp_level_branch_count).into_iter());
             }
             let next = match &mut waiting {
@@ -339,6 +343,15 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             indexes.resize(self.pp_level_branch_count.len(), 0);
             self.pp_level_branch_index = indexes;
         }
+    }
+
+    fn tokens_of_every_run(&self) -> usize {
+        self.pp_level_branch_count
+            .iter()
+            .filter_map(|count| usize::try_from(*count).ok())
+            .fold(self.all_tokens.len(), |tokens, count| {
+                tokens.saturating_mul(count.max(1))
+            })
     }
 
     fn next_combination(&mut self) -> Option<Vec<i32>> {

@@ -129,3 +129,11 @@ fn a_macro_call_that_only_a_later_branch_closes_is_laid_out() {
     let text = formatted(style, "demo.cpp", code, LIMITS).unwrap();
     assert_eq!(text, "int y;\nfoo( a,\n#if A\n#else\n    b);\n#endif\n");
 }
+
+#[test]
+fn a_call_that_goes_on_in_a_later_branch_keeps_its_indent() {
+    let code = "#if 0\n#if A\n#else\n#endif\n#endif\ncall( a\n#if A\n#error x\n#else\n+ b ) ;\n#endif\nint  f1( int a ){\ncall( a,\nc ) ;\n}\n";
+    let wanted = "#if 0\n#if A\n#else\n#endif\n#endif\ncall( a\n#if A\n#error x\n#else\n    + b);\n#endif\nint  f1( int a ){\n  call(a, c);\n}\n";
+    let text = laid_out("demo.cpp", code);
+    assert_eq!(text, wanted);
+}

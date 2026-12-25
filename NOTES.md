@@ -4,9 +4,8 @@ Decisions on this branch that somebody may want to change.
 
 ## C files with many `#if` branches
 
-- Only `lib/common/xxhash.h` made `rasp fmt --check` slow on zstd. clang-format reads a file once for every combination of its branches, and this header has 3,360 of them. The formatter in `rasp-cfamily` did the same. Many of those runs show the same code as an earlier one, so it leaves them out now.
-- One run on 11,643 files of 24 public repositories printed the same bytes before and after.
-- A style with the `Macros` option still gets every run, because the call of such a macro can start in one branch and end in another. A file with thousands of combinations stays slow there.
+- Only `lib/common/xxhash.h` made `rasp fmt --check` slow on zstd. clang-format reads a file once for every combination of its branches, and this header has 3,360 of them. The formatter in `rasp-cfamily` did the same.
+- Many of those runs show the same code as an earlier one. rasp leaves them out, but only when all runs together would read more than 2,000,000 tokens. Leaving them out is not always neutral: in 65 of 25,600 random files made for this, a line that goes on in another branch moved by a column. Below the limit every run is done, so those files come out as before.
 - The test guards the speed with a file of 16 million combinations and a limit of 60 seconds. Such a file never finished before.
 
 ## Shell
