@@ -553,10 +553,10 @@ mod tests {
             super::WINDOWS_DELETE_PENDING,
         ] {
             let dir = tempfile::tempdir().unwrap();
-            let first = std::cell::Cell::new(true);
+            let first = Cell::new(true);
             until_gone(dir.path(), PATIENTLY, |path| {
                 if first.replace(false) {
-                    return Err(std::io::Error::from_raw_os_error(code));
+                    return Err(Error::from_raw_os_error(code));
                 }
                 std::fs::remove_dir_all(path)
             })
