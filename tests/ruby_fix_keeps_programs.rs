@@ -105,7 +105,7 @@ fn a_new_cop_keeps_the_text_of_a_heredoc() {
         ("<<\" A\"\n A\n", ""),
         ("<<~A\n  in #{<<'N'}\nN \nN\n  b\nA\n", ""),
         ("<<\"A\"\ntext\nA\n", "<<~A\n  text\nA\n"),
-        ("<<~A\nA\n", "''\n"),
+        ("<<~A\nA\n", ""),
     ] {
         let after = if after.is_empty() { before } else { after };
         if let Some(fixed) = fixed(&format!("{head}text = {before}puts text\n"), "enable") {
