@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -1116,7 +1115,7 @@ fn no_go_command_may_use_the_network() {
     let report = project.lint(&[("RASP_GO", &asked), ("GOTOOLCHAIN", Path::new("auto"))]);
     assert_eq!(report.code, Some(2), "{:?}", report.failed);
     let log = std::fs::read_to_string(&log).unwrap();
-    let calls: BTreeSet<&str> = log.lines().collect();
+    let calls: std::collections::BTreeSet<&str> = log.lines().collect();
     assert_eq!(
         calls,
         [
