@@ -15,7 +15,7 @@ static TIMING: LazyLock<Regex> =
 static ANSI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07").unwrap());
 
-const EXCLUDED: &[&str] = &["help", "mcp", "hook", "update"];
+const EXCLUDED: &[&str] = &["help", "mcp", "lsp", "hook", "update"];
 
 const ARGUMENTS: &[(&str, &[&str])] = &[
     ("explain", &["trailing-whitespace"]),

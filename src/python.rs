@@ -523,6 +523,7 @@ struct KnownKeys {
 enum BlocksFrom {
     Ruff(BlockSettings),
     Memory(Arc<KnownKeys>),
+    Broken(String),
 }
 
 #[derive(Debug, Clone)]
@@ -567,6 +568,7 @@ impl Blocks {
     fn settings(&self, path: &Path) -> Result<Option<&FormatterSettings>> {
         let settings = match &self.0 {
             BlocksFrom::Ruff(settings) => settings,
+            BlocksFrom::Broken(_) => return Ok(None),
             BlocksFrom::Memory(known) if known.files.is_empty() => return Ok(None),
             BlocksFrom::Memory(known) => known
                 .settings
@@ -581,10 +583,7 @@ impl Blocks {
         if settings.is_empty() {
             return Ok(None);
         }
-        Ok(path
-            .canonicalize()
-            .ok()
-            .and_then(|path| settings.get(&path)))
+        Ok(settings.get(&place(path)))
     }
 
     pub(crate) fn format(
@@ -596,6 +595,20 @@ impl Blocks {
         Ok(self
             .settings(path)?
             .and_then(|settings| formatted_blocks(path, text, settings, verbatim_lines)))
+    }
+
+    pub(crate) fn problem(&self, text: &str) -> Option<&str> {
+        let BlocksFrom::Broken(problem) = &self.0 else {
+            return None;
+        };
+        let has_python = text.lines().any(|line| {
+            let line = line.trim_start_matches([' ', '\t', '>', '-', '*', '+']);
+            let info = line
+                .strip_prefix("```")
+                .or_else(|| line.strip_prefix("~~~"));
+            info.is_some_and(is_python_info)
+        });
+        has_python.then_some(problem.as_str())
     }
 
     pub(crate) fn key(&self, path: &Path) -> String {
@@ -646,6 +659,70 @@ pub(crate) fn blocks(user_args: &[OsString], overrides: &[String]) -> Result<Blo
 
 fn blocks_of(found: &ruff::Found<'_>) -> Blocks {
     Blocks(BlocksFrom::Ruff(block_settings(found)))
+}
+
+fn is_python_info(info: &str) -> bool {
+    let info = info.trim_start_matches(['`', '~', ' ', '\t', '{']);
+    let language = info
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        language.as_str(),
+        "python" | "py" | "python3" | "py3" | "pyi" | "pycon"
+    )
+}
+
+fn place(path: &Path) -> PathBuf {
+    path.canonicalize()
+        .or_else(|_| std::path::absolute(path))
+        .unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub(crate) fn blocks_for(path: &Path, user_args: &[OsString], overrides: &[String]) -> Blocks {
+    settings_of(path, user_args, overrides).map_or_else(
+        |error| Blocks(BlocksFrom::Broken(format!("{error:#}"))),
+        |settings| {
+            let settings = settings.map(|settings| (place(path), settings));
+            Blocks(BlocksFrom::Ruff(settings.into_iter().collect()))
+        },
+    )
+}
+
+fn settings_of(
+    path: &Path,
+    user_args: &[OsString],
+    overrides: &[String],
+) -> Result<Option<FormatterSettings>> {
+    let path = std::path::absolute(path)?;
+    let mut args = user_args.to_vec();
+    args.push(path.as_os_str().to_owned());
+    let project = project(&args, overrides)?;
+    let found = project.find()?;
+    if path.exists() {
+        Ok(found
+            .formattable()
+            .last()
+            .map(|(_, settings)| settings.clone()))
+    } else {
+        Ok(found.formattable_as(&path).cloned())
+    }
+}
+
+pub(crate) fn is_left_out(
+    mode: Mode,
+    base: &Path,
+    file: &Path,
+    is_ignored: impl FnOnce() -> bool,
+) -> bool {
+    let left_out = || -> Result<bool> {
+        let project = project(&[file.into()], &[])?;
+        let found = project.find()?;
+        let formats = mode == Mode::Format;
+        Ok(found.leaves_out(base, file, formats, is_ignored))
+    };
+    left_out().unwrap_or_default()
 }
 
 fn block_settings(found: &ruff::Found<'_>) -> BlockSettings {
@@ -932,7 +1009,11 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
         drop(stdin.write_all(&input));
     }
     let output = child.wait_with_output()?;
-    let stdout = ruff::notebook::in_order(&input, output.stdout);
+    let stdout = if output.stdout == input {
+        output.stdout
+    } else {
+        ruff::notebook::in_order(&input, output.stdout)
+    };
     std::io::stdout().lock().write_all(&stdout)?;
     Ok(output
         .status

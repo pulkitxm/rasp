@@ -321,11 +321,9 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     if enter(&REPORTED, path, reason) {
-        drop(writeln!(
-            std::io::stderr().lock(),
-            "warning: skipped {}: {reason}",
-            shown(path)
-        ));
+        let note = format!("skipped {}: {reason}", shown(path));
+        drop(writeln!(std::io::stderr().lock(), "warning: {note}"));
+        crate::lsp::details::unchecked(note, true);
     }
 }
 

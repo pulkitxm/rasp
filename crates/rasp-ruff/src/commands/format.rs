@@ -425,12 +425,15 @@ pub(crate) fn format_source(
             let options = settings.to_format_options(py_source_type, unformatted, path);
 
             let formatted = if let Some(range) = range {
-                let line_index = LineIndex::from_source_text(unformatted);
-                let byte_range = range.to_text_range(unformatted, &line_index);
-                format_range(unformatted, byte_range, options).map(|formatted_range| {
+                let body = unformatted.strip_prefix('\u{feff}').unwrap_or(unformatted);
+                let mark = unformatted.len() - body.len();
+                let line_index = LineIndex::from_source_text(body);
+                let byte_range = range.to_text_range(body, &line_index);
+                format_range(body, byte_range, options).map(|formatted_range| {
                     let mut formatted = unformatted.clone();
+                    let replaced = std::ops::Range::<usize>::from(formatted_range.source_range());
                     formatted.replace_range(
-                        std::ops::Range::<usize>::from(formatted_range.source_range()),
+                        replaced.start + mark..replaced.end + mark,
                         formatted_range.as_code(),
                     );
 

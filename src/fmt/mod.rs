@@ -1,3 +1,4 @@
+mod aligned;
 #[cfg(feature = "js")]
 mod astro;
 #[cfg(feature = "js")]
@@ -731,7 +732,7 @@ impl FileOutcome {
     }
 
     fn unread(path: &Path, rel: &str) -> Self {
-        match std::fs::read(path) {
+        match rasp_write::read(path) {
             Ok(bytes) => Self::Skipped(Skipped::new(
                 rel,
                 not_text(rel, &bytes)
@@ -846,7 +847,9 @@ pub(crate) fn format_file(
         let kept = Cell::default();
         let printer = Printer {
             yaml: yaml_in(kind),
-            format: |text: &str| format_or_leave(path, kind, text, &settings.options, &kept),
+            format: |text: &str| {
+                format_with_blocks(path, kind, text, &settings.options, &resolver.blocks, &kept)
+            },
         };
         let settled = stable::settle(text, &printer.format)
             .map(|settled| left_for_template(kind, text, &settings.options, settled))?;
@@ -1340,7 +1343,9 @@ fn native(
     let kept = Cell::default();
     let printer = Printer {
         yaml: yaml_in(kind),
-        format: |text: &str| format_with_blocks(path, kind, text, options, mode, &kept),
+        format: |text: &str| {
+            format_with_blocks(path, kind, text, options, &mode.python_blocks, &kept)
+        },
     };
     let settled = stable::settle(text, &printer.format)
         .map(|settled| left_for_template(kind, text, options, settled));
@@ -1390,15 +1395,14 @@ fn format_with_blocks(
     kind: Kind,
     text: &str,
     options: &Options,
-    mode: &Mode,
+    blocks: &crate::python::Blocks,
     kept: &Cell<Kept>,
 ) -> Result<String> {
     let formatted = format_or_leave(path, kind, text, options, kept)?;
     if !matches!(kind.group(), Group::Markdown) {
         return Ok(formatted);
     }
-    Ok(mode
-        .python_blocks
+    Ok(blocks
         .format(path, &formatted, verbatim_lines)?
         .unwrap_or(formatted))
 }

@@ -375,9 +375,14 @@ pub(crate) struct Resolver {
     left: Mutex<Option<String>>,
     untouched: Mutex<Option<String>>,
     external: FmtConfig,
+    pub(crate) blocks: crate::python::Blocks,
 }
 
 impl Resolver {
+    pub(crate) fn with_blocks(self, blocks: crate::python::Blocks) -> Self {
+        Self { blocks, ..self }
+    }
+
     pub(crate) fn new(
         root: &Path,
         fmt: &FmtConfig,
@@ -427,6 +432,7 @@ impl Resolver {
             left: Mutex::new(None),
             untouched: Mutex::new(None),
             external: fmt.clone(),
+            blocks: crate::python::Blocks::default(),
         })
     }
 

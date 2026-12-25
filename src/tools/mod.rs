@@ -68,6 +68,7 @@ use self::batches::{Formatted, Results};
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::lsp::details::Detail;
 use crate::skipped::Skipped;
 
 #[derive(
@@ -132,6 +133,14 @@ impl Linter {
         #[cfg(feature = "sql")]
         Self::Sqruff,
     ];
+
+    pub(crate) const fn runs_in_process(self) -> bool {
+        match self {
+            #[cfg(feature = "sql")]
+            Self::Sqruff => true,
+            _ => false,
+        }
+    }
 
     pub(crate) const fn tool(self) -> &'static str {
         match self {
@@ -318,6 +327,14 @@ impl From<Result<usize>> for Fixed {
 
 pub(crate) fn is_encoded(tool: Formatter, text: &str) -> bool {
     tool == Formatter::Rubocop && ruby::other_encoding(text.as_bytes()).is_some()
+}
+
+pub(crate) fn needs_toolchain(name: &str) -> bool {
+    ruby::is_ruby(name)
+        || rust::is_rust(name)
+        || dart::is_dart(name)
+        || kotlin::is_kotlin(name)
+        || swift::is_swift(name)
 }
 
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
@@ -550,7 +567,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     }
     let name = path.file_name()?.to_str()?;
     if docker::may_be_image(name)
-        && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
+        && rasp_write::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
     {
         return Some(Linter::Hadolint);
     }
@@ -1221,7 +1238,7 @@ fn digests(by_linter: &BTreeMap<Linter, Vec<PathBuf>>) -> HashMap<PathBuf, u128>
         .par_iter()
         .flat_map(|(_, files)| files)
         .filter_map(|file| {
-            let bytes = std::fs::read(file).ok()?;
+            let bytes = rasp_write::read(file).ok()?;
             Some((file.clone(), XxHash3_128::oneshot(&bytes)))
         })
         .collect()
@@ -1246,7 +1263,7 @@ fn write_fixes(
     let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let text = match std::fs::read_to_string(&absolute) {
+        let text = match rasp_write::read_to_string(&absolute) {
             Err(error) => {
                 if error.kind() != std::io::ErrorKind::InvalidData {
                     unsaved.push((absolute, error));
@@ -1393,6 +1410,9 @@ pub(crate) fn lint(
     let unchecked = unchecked::take(&mut found, |tool, path| {
         plan.engine_level(tool, path) != Severity::Off
     });
+    for note in &unchecked {
+        crate::lsp::details::unchecked(note.clone(), false);
+    }
     let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
@@ -1403,14 +1423,14 @@ pub(crate) fn lint(
             continue;
         }
         let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
+            let text = rasp_write::read_to_string(&root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
             (text, index, BTreeMap::new())
         });
         let source = lines
             .entry(item.line)
             .or_insert_with(|| crate::rules::shown_line(index.line_text(text, item.line)));
-        outcome.diagnostics.push(Diagnostic {
+        let diagnostic = Diagnostic {
             source: Some(source.clone()),
             rule: item.rule,
             severity,
@@ -1421,7 +1441,9 @@ pub(crate) fn lint(
             end_column: item.end_column,
             message: item.message,
             fixable: !item.fixes.is_empty(),
-        });
+        };
+        crate::lsp::details::record(&diagnostic, || Detail::default().with_fix(item.fixes, true));
+        outcome.diagnostics.push(diagnostic);
     }
     outcome.diagnostics.sort();
     skipped.extend(lintable.turned_off);

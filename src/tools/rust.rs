@@ -406,8 +406,7 @@ fn keep_going(cargo: &Path, command: &Command) -> Result<Output> {
         if keep_going {
             _ = again.arg("--keep-going");
         }
-        again
-            .output()
+        crate::child::whole_project(&mut again)
             .with_context(|| format!("cannot run {}", cargo.display()))
     };
     let output = run(true)?;
@@ -793,6 +792,16 @@ impl Reader<'_> {
     }
 }
 
+fn may_write_lock(workspace: &Path) -> Result<()> {
+    if crate::child::stops_whole_projects() {
+        bail!(
+            "{} has no Cargo.lock, and clippy would write one: run `cargo generate-lockfile` once",
+            workspace.display()
+        );
+    }
+    Ok(())
+}
+
 fn clippy(
     cargo: &Path,
     root: &Path,
@@ -802,7 +811,11 @@ fn clippy(
 ) -> Result<Vec<Found>> {
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
-    let locked = had_lock && !ignored(root, &lock);
+    let is_kept = !ignored(root, &lock);
+    if !had_lock && is_kept {
+        may_write_lock(workspace)?;
+    }
+    let locked = had_lock && is_kept;
     let target = private_target(cargo, root, workspace);
     let command = |selection: &[&str]| {
         let mut command = Command::new(cargo);
@@ -838,7 +851,7 @@ fn clippy(
         }
         _ => None,
     };
-    if !had_lock && lock.is_file() && !ignored(root, &lock) {
+    if !had_lock && lock.is_file() && is_kept {
         drop(std::fs::remove_file(&lock));
     }
     if locked

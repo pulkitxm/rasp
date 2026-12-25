@@ -98,6 +98,10 @@ enum Command {
     },
     #[command(about = "Run an MCP server over stdio for coding agents")]
     Mcp,
+    #[command(
+        about = "Run a language server over stdio: findings, formatting and fixes as you type, in any editor"
+    )]
+    Lsp(crate::lsp::LspArgs),
     #[command(about = "Run as a coding agent hook, reading the hook payload on stdin")]
     Hook {
         #[arg(value_enum)]
@@ -303,6 +307,14 @@ pub(crate) fn run() -> Result<Finished> {
     dispatch(cli).map(|code| Finished { code, gate })
 }
 
+pub(crate) fn run_with(args: impl IntoIterator<Item = OsString>) -> Result<ExitCode> {
+    dispatch(Cli::try_parse_from(args)?)
+}
+
+pub(crate) fn warm() {
+    <Cli as clap::CommandFactory>::command().build();
+}
+
 fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
@@ -316,6 +328,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Explain { rule }) => explain(&rule),
         Some(Command::Licenses) => print_licenses(),
         Some(Command::Mcp) => agents::mcp_server::serve(),
+        Some(Command::Lsp(args)) => crate::lsp::run(args),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
             agents,
@@ -2388,8 +2401,14 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             "--log-level" => flags.log_level = Some(parse_log_level(&value(&name)?)?),
             "--range" => {
                 let range = value(&name)?;
-                flags.range = Some(parse_line_range(&range)?);
-                rest.push(format!("--range={range}").into());
+                let span = parse_line_range(&range)?;
+                flags.range = Some(span);
+                rest.push(match span {
+                    fmt::Span::Lines(start, end) if !range.contains(':') => {
+                        format!("--range={start}:1-{}:1", end.saturating_add(1)).into()
+                    }
+                    _ => format!("--range={range}").into(),
+                });
             }
             "--config" => {
                 let config = value(&name)?;
@@ -2425,6 +2444,13 @@ fn python_targets(
         return invocation.stdin.then_some(invocation);
     }
     python_only(invocation, rest, python::Mode::Format, overrides)
+}
+
+pub(crate) fn formats_as_python(path: &Path) -> bool {
+    python::is_python(path)
+        || cfg!(feature = "python")
+            && (python::is_named(path, python::Mode::Format)
+                || path.is_file() && python_script(path).unwrap_or(false))
 }
 
 pub(crate) fn python_script(path: &Path) -> std::io::Result<bool> {
@@ -2544,7 +2570,7 @@ fn ruff_flags(flags: &WebFlags, rest: &mut Vec<OsString>) {
     if let Some(path) = flags
         .stdin_filepath
         .as_ref()
-        .filter(|path| python::is_python(path))
+        .filter(|path| formats_as_python(path))
     {
         rest.insert(0, path.as_os_str().to_owned());
         rest.insert(0, "--stdin-filename".into());
@@ -2983,8 +3009,14 @@ fn native_report(
     if let Some(path) = flags
         .stdin_filepath
         .as_ref()
-        .filter(|path| !python::is_python(path))
+        .filter(|path| !formats_as_python(path))
     {
+        let blocks = if path.extension().is_some_and(|ext| ext == "md") {
+            python::blocks_for(path, &prepared.ruff_args, &prepared.overrides)
+        } else {
+            python::Blocks::default()
+        };
+        let resolver = resolver.with_blocks(blocks);
         let configured = prepared.config.fmt.strict;
         return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
@@ -3048,6 +3080,7 @@ fn format_stdin(
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = crate::canonical::named(path)?;
+    rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
     let rel = engine::relative(root, &absolute);
     let written = crate::canonical::as_written(root, path)?;
     let ignored = is_left_out(resolver, root, &absolute, &bytes)?
@@ -3059,15 +3092,21 @@ fn format_stdin(
         if ignored || engine::skip_by_name(&rel) {
             return Ok(0);
         }
-        if level >= LogLevel::Warn {
+        let is_unchecked = flags.dry();
+        let (needed, label) = if is_unchecked {
+            (LogLevel::Error, "error")
+        } else {
+            (LogLevel::Warn, "warning")
+        };
+        if level >= needed {
             writeln!(
                 std::io::stderr().lock(),
-                "warning: {}",
+                "{label}: {}",
                 fmt::left_unformatted(&path.display().to_string(), reason)
             )?;
         }
         let fails = strict::conclude(&[Skipped::new(&rel, reason)], strict, quiet)?;
-        return Ok(if fails { 2 } else { 0 });
+        return Ok(if fails || is_unchecked { 2 } else { 0 });
     }
     let text = String::from_utf8(bytes)?;
     let mut skipped = crate::skipped::reported(root);
@@ -3097,8 +3136,13 @@ fn format_stdin(
             }
         }
     };
+    let unread = resolver.blocks.problem(&text).filter(|_| !ignored);
+    let unread = unread.map(|problem| format!("its Python code was left as written: {problem}"));
+    if let Some(reason) = &unread {
+        resolver.warn(format!("{rel}: {reason}"));
+    }
     if flags.dry()
-        && let Some(reason) = resolver.unchecked()
+        && let Some(reason) = resolver.unchecked().or(unread)
     {
         if level >= LogLevel::Error {
             writeln!(

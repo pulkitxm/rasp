@@ -494,6 +494,9 @@ mod checker {
         failed.extend(unlocked(unsaved));
         skipped.extend(crate::skipped::reported(request.root));
         skipped.sort();
+        for note in &notes {
+            crate::lsp::details::unchecked(note.clone(), false);
+        }
         Ok(Outcome {
             notes,
             failed,

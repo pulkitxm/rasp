@@ -1,5 +1,5 @@
 use rasp_cfamily::budget::Spent;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{
@@ -18,7 +18,13 @@ use crate::process_tree::{ask_to_end, kill_group};
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
 pub(crate) fn rasp() -> std::io::Result<Command> {
-    let mut command = Command::new(std::env::current_exe()?);
+    let exe = std::env::current_exe()?;
+    let replaced = cfg!(target_os = "linux") && !exe.exists();
+    let mut command = Command::new(if replaced {
+        PathBuf::from("/proc/self/exe")
+    } else {
+        exe
+    });
     _ = command.env(SPAWNED, "1");
     Ok(command)
 }
@@ -137,8 +143,7 @@ pub(crate) fn private_temp_folder() -> std::io::Result<tempfile::TempDir> {
 }
 
 #[cfg(target_os = "linux")]
-static SCRATCH: Mutex<std::collections::BTreeSet<PathBuf>> =
-    Mutex::new(std::collections::BTreeSet::new());
+static SCRATCH: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 #[cfg(target_os = "linux")]
 pub(crate) struct Scratch(tempfile::TempDir);
@@ -170,6 +175,10 @@ impl Drop for Scratch {
 
 static COMPANIONS: Mutex<BTreeMap<u32, PathBuf>> = Mutex::new(BTreeMap::new());
 
+static WHOLE_PROJECT: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+
+static STOPS_WHOLE_PROJECTS: OnceLock<()> = OnceLock::new();
+
 static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 static SLOTS: AtomicU64 = AtomicU64::new(0);
@@ -181,6 +190,9 @@ const LEAST: u64 = 600 * MIB;
 const LEAST_JAVA: u64 = 2300 * MIB;
 
 const GRACE: Duration = Duration::from_secs(2);
+
+#[cfg(unix)]
+const STOPPED_WITHIN: Duration = Duration::from_secs(1);
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
 
@@ -217,7 +229,7 @@ pub(crate) fn run_unless(
     }))
 }
 
-fn end(child: &mut ProcessTree) -> std::io::Result<()> {
+pub(crate) fn end(child: &mut ProcessTree) -> std::io::Result<()> {
     #[cfg(unix)]
     if let Ok(pid) = i32::try_from(child.id()) {
         _ = nix::sys::signal::kill(
@@ -385,6 +397,55 @@ fn run_within(
             Ok(output) => return Ok(output),
             Err(End::Crowded(rss)) => needed = needed.max(rss),
             Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
+        }
+    }
+}
+
+pub(crate) fn stop_whole_projects_with_rasp() {
+    _ = STOPS_WHOLE_PROJECTS.set(());
+    watch_signals();
+}
+
+pub(crate) fn stops_whole_projects() -> bool {
+    STOPS_WHOLE_PROJECTS.get().is_some()
+}
+
+pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
+    if !stops_whole_projects() {
+        return command.output();
+    }
+    watch_signals();
+    let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut child = crate::tools::managed::spawn(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
+    _ = running.insert(child.id());
+    drop(running);
+    let stdout = drain(child.take_stdout());
+    let stderr = drain(child.take_stderr());
+    let status = child.wait();
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
+    let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
+    _ = running.remove(&child.id());
+    drop(running);
+    Ok(Output {
+        status: status?,
+        stdout,
+        stderr,
+    })
+}
+
+#[cfg(unix)]
+fn stop_whole_projects(running: &BTreeSet<u32>) {
+    running.iter().copied().for_each(kill_group);
+    let asked = Instant::now();
+    for id in running {
+        while in_group(*id, *id) && asked.elapsed() < STOPPED_WITHIN {
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -641,7 +702,7 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
 
 #[cfg(windows)]
 fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
-    let mut family = std::collections::BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
+    let mut family = BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
     loop {
         let known = family.len();
         let children: Vec<sysinfo::Pid> = system
@@ -963,6 +1024,8 @@ pub(crate) fn watch_signals() {
                                 .filter_map(|running| running.pid)
                                 .for_each(kill_group);
                         }
+                        let whole = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
+                        stop_whole_projects(&whole);
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions
@@ -980,10 +1043,14 @@ pub(crate) fn watch_signals() {
                         if std::process::id() == 1 {
                             signal_hook::low_level::exit(128 + signal);
                         }
+                        if stops_whole_projects() {
+                            kill_group(std::process::id());
+                        }
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         #[cfg(target_os = "linux")]
                         drop(scratch);
                         drop(companions);
+                        drop(whole);
                         drop(starting);
                     }
                 }),
