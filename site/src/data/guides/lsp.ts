@@ -83,7 +83,7 @@ const guide: CommandGuide = {
       title: "How it works",
       blocks: [
         "The server keeps the text of each open file. After a change it runs the checks in short-lived child processes on the text in memory and publishes once all of them are done. A new change stops the runs it makes stale, so typing never waits for rasp.",
-        "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk. They run when the text in the editor is the text on disk, that is on open and after each save. Line endings and a missing last newline do not count as a difference. Their findings move along with your edits and stay until the next save.",
+        "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk. They run when the text in the editor is the text on disk, that is on open and after each save. The rules for Terraform and Protobuf run at the same times. Line endings and a missing last newline do not count as a difference. Their findings move along with your edits and stay until the next save.",
         "The server never changes your files. Fixes and formatting are sent to the editor as edits, and an edit made for an older text is refused. The tools it starts keep their own caches. Clippy would write a `Cargo.lock` into a project that has none, so the server asks you to run `cargo generate-lockfile` there first, unless git ignores that file.",
       ],
     },

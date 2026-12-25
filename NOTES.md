@@ -19,6 +19,7 @@ Known limits:
 - A selection of one item in a long Markdown list can change other lists nearby, because the growth of a selection goes in steps of four times the last one.
 - On Linux and macOS, findings of ruff in a file with a backslash in its name are shown on the first line.
 - Formatting a very large C header can take minutes, as with `rasp fmt`: the `xxhash.h` of zstd (262 KB) was not done after 100 seconds.
+- The rules for Terraform and Protobuf are part of rasp but still read files from disk, so the server shows them on open and after a save only.
 - `rasp lint` counts bytes instead of characters in the column of a syntax error in a script. The server's place is right.
 
 Next steps:

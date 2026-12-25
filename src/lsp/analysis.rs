@@ -75,9 +75,7 @@ fn skipped(kind: Kind, state: State, names: &[PathBuf]) -> Vec<String> {
             "{shown} shows no findings of rasp {}, because runs on the whole project skip it",
             kind.name()
         )],
-        State::Unsaved => vec![format!(
-            "{shown} is checked by its linter, a separate program, once it is saved"
-        )],
+        State::Unsaved => vec![format!("{shown} is checked by its linter once it is saved")],
         _ => Vec::new(),
     }
 }

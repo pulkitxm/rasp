@@ -1630,6 +1630,16 @@
       "url": "https://github.com/sharkdp/lscolors"
     },
     {
+      "name": "lsp-server",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/rust-lang/rust-analyzer/tree/master/lib/lsp-server"
+    },
+    {
+      "name": "lsp-types",
+      "license": "MIT",
+      "url": "https://github.com/gluon-lang/lsp-types"
+    },
+    {
       "name": "markdown",
       "license": "MIT",
       "url": "https://github.com/wooorm/markdown-rs"
@@ -2588,6 +2598,11 @@
       "name": "serde_regex",
       "license": "MIT OR Apache-2.0",
       "url": ""
+    },
+    {
+      "name": "serde_repr",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/dtolnay/serde-repr"
     },
     {
       "name": "serde_spanned",
