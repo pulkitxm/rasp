@@ -1006,3 +1006,56 @@ type B = (| /* prettier-ignore */ (X | Y) /* c
         assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
     }
 }
+
+#[test]
+fn a_comment_in_the_text_of_an_ignored_single_member_is_printed_once() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for (source, formatted) in [
+        (
+            include_str!("fixtures/fuzz/comment-before-ignored-single-member.ts"),
+            "type T =\n  | A\n  | & // b\n B; // prettier-ignore\n",
+        ),
+        (
+            include_str!("fixtures/fuzz/comment-lines-before-ignored-single-member.ts"),
+            "type T =\n  | B\n  | (|\n // c5\n X // prettier-ignore\n  );\n",
+        ),
+        (
+            "type T = B | (|\n/* c5 */\n X /* prettier-ignore */\n);\n",
+            "type T =\n  | B\n  /* c5 */\n  | X /* prettier-ignore */;\n",
+        ),
+    ] {
+        for text in [source, formatted] {
+            let output = prettier::format_stdin(rasp, &["fmt"], "ignored.ts", text);
+            assert_eq!(output.status.code(), Some(0));
+            assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
+        }
+    }
+}
+
+#[test]
+fn a_type_tag_comment_on_the_line_of_the_pipe_stays_with_its_member() {
+    for source in [
+        include_str!("fixtures/fuzz/type-tag-comment-before-single-member.ts"),
+        "type Z = A | /** @type {c} */\nB;\n",
+        "type Z = A | (/** @type {c} */\nB);\n",
+        "type Z = A | /** @type {c} */\nB | C;\n",
+        "type Z = A | (& /** @type {c} */\nB);\n",
+    ] {
+        assert_matches_prettier("tag.ts", source);
+    }
+}
+
+#[test]
+fn the_comments_around_a_parenthesis_in_a_template_type_stay_in_order() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let source = include_str!("fixtures/fuzz/comments-around-parenthesis-in-template-type.ts");
+    let output = prettier::format_stdin(rasp, &["fmt"], "template.ts", source);
+    assert_eq!(output.status.code(), Some(0));
+    let formatted = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(
+        formatted,
+        "type T = `a${A &\n  (\n    B | C /*c*/\n  )\n//e\n/* d */\n}b${D}`;\n"
+    );
+    let again = prettier::format_stdin(rasp, &["fmt"], "template.ts", &formatted);
+    assert_eq!(String::from_utf8_lossy(&again.stdout), formatted);
+}

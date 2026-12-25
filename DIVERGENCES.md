@@ -2248,7 +2248,7 @@ In CSS and Less, Prettier 3.10.3 prints a space after the sign of a percentage t
 
 ## CSS: a dot with a minus behind it stays in a number
 
-No CSS value holds `.-` outside a string, a `url()` or a comment. For `calc(1.-2px + 3px)`, Prettier 3.10.3 prints `calc(1-2px + 3px)`. rasp keeps such a word as written and does not break a list for it. In SCSS it prints the value like Prettier, and in Less it reports a syntax error.
+No CSS value holds `.-` before a digit outside a string, a `url()` or a comment. For `calc(1.-2px + 3px)`, Prettier 3.10.3 prints `calc(1-2px + 3px)`. rasp keeps the dot and does not break a list for it. Before a letter, as in `1.-x`, it removes the dot like Prettier. In SCSS it prints the value like Prettier, and in Less it reports a syntax error.
 
 ## Svelte: a comment after an expression is kept
 
@@ -3193,6 +3193,16 @@ const ratio = () =>
 ```
 
 Prettier 3.10.3 leaves out the parentheses and prints `{}  / total` behind the arrow. The `{` then opens the body of the function, and the file no longer parses. rasp prints `({}  / total)`. The same holds for an expression that starts a statement, such as `(function () {}  ())` or `(let  [a] = 1)`, and for a called function behind `export default`.
+
+## TypeScript: a function type behind `extends` keeps its parentheses around a conditional parameter
+
+```ts
+type Handles<T> = T extends ((value: T extends string ? 1 : 2) => void)
+  ? true
+  : false;
+```
+
+Prettier 3.10.3 removes the parentheses around the function type. TypeScript then reports a syntax error, because it reads no conditional type in the parameters of a function there.
 
 ## TypeScript: an ignored union of one member keeps its `|`
 

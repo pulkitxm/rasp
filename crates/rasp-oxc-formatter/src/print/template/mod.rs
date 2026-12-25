@@ -407,8 +407,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
             }
             TemplateExpression::TSType(t) => {
                 t.fmt(f);
-                let unclaimed =
-                    f.context().comments().comments_before_character(t.span().end, b'}');
+                let comments = f.context().comments();
+                let end = t.span().end;
+                let end = comments
+                    .comments_before_character(end, b'}')
+                    .last()
+                    .map_or(end, |last| last.span.end);
+                // Also the ones that the type left in its own parentheses
+                let unclaimed = comments.comments_before(end);
                 FormatTrailingComments::Comments(unclaimed).fmt(f);
             }
         });

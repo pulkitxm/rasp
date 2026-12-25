@@ -7,7 +7,7 @@ use prettier::assert_matches_prettier;
 
 fn format_without_semicolons(name: &str, text: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::write(dir.path().join(".prettierrc"), "{\"semi\": false}").unwrap();
     let path = dir.path().join(name);
     std::fs::write(&path, text).unwrap();

@@ -498,7 +498,8 @@ fn comments_before_member_pipe_len(
         comments.len()
     };
     let casts = comments[..len].iter().rev().take_while(|comment| {
-        !comment.followed_by_newline() && f.comments().has_type_cast_tag(comment)
+        !(comment.preceded_by_newline() && comment.followed_by_newline())
+            && f.comments().has_type_cast_tag(comment)
     });
     len - casts.count()
 }
@@ -771,7 +772,10 @@ fn should_indent_alias_union<'a>(
 /// so the ones behind that operator (`X | (| // c⏎ A)`) lead it like any other.
 fn comments_end_before_member(member: &TSType<'_>, f: &JsFormatter<'_, '_>) -> u32 {
     let start = member.span().start;
-    if union_operand(member).is_some() {
+    // The text of an ignored member holds the ones behind its operator
+    if union_operand(member).is_some()
+        || f.comments().has_trailing_suppression_comment(member.span().end)
+    {
         return start;
     }
     let sole_start = sole_member(member).span().start;

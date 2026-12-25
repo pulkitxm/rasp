@@ -9,6 +9,8 @@ on:
     paths:
       - "crates/rasp-oxc-formatter*/**"
       - "crates/rasp-svelte-fmt/**"
+      - "src/fmt/**"
+      - "Cargo.lock"
       - "tests/fuzz_fmt.rs"
       - "tests/fixtures/fuzz/**"
       - ".github/workflows/fuzz.yml"
