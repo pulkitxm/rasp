@@ -429,7 +429,7 @@ class ToolFailureTest(unittest.TestCase):
     def test_every_tool_failure_is_kept_for_the_known_list(self):
         failed = [{"tool": "sqruff", "message": f"{i}.sql"} for i in range(30)]
         failed.append({"tool": "rubocop", "message": "the last one"})
-        kept = sweep.tool_failures({"stdout": json.dumps({"failed": failed})})
+        kept = sweep.tool_failures({"stdout": json.dumps({"failed": failed}).encode()})
         self.assertEqual(len(kept), 31)
         self.assertEqual(kept[-1]["message"], "the last one")
 
