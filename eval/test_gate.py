@@ -267,7 +267,8 @@ class RunTest(unittest.TestCase):
             if entry["class"] == "tool failure":
                 self.assertTrue(entry["message"])
                 whole = re.match(
-                    r"oxlint |Cannot find package|Rule '", entry["message"]
+                    r"type-aware rules|Cannot find package|Rule '|CUDA ",
+                    entry["message"],
                 )
                 self.assertTrue(entry.get("files") or whole)
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))

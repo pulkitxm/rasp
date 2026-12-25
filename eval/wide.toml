@@ -1184,6 +1184,7 @@ class = "tool failure"
 command = "lint"
 message = "clang-tidy crashes on it in bugprone-pointer-arithmetic-on-polymorphic-object, cert-ctr56-cpp"
 reason = "clang-tidy 23.1.7 crashes on plugin.cpp in these two names of one check; rasp runs every other check on the file and names the two that did not run"
+files = ["src/base/plugins/plugin.cpp"]
 
 [[known]]
 repos = ["ggml-org/llama.cpp", "ggml-org/whisper.cpp", "ollama/ollama"]
@@ -1191,6 +1192,17 @@ class = "tool failure"
 command = "lint"
 message = "clang-tidy crashes on it in bugprone-pointer-arithmetic-on-polymorphic-object"
 reason = "clang-tidy 23.1.7 crashes in this check on files whose headers it does not find; rasp runs every other check on them and names the one that did not run"
+files = [
+  "ggml/src/ggml-backend-meta.cpp",
+  "ggml/src/ggml-backend.cpp",
+  "ggml/src/ggml-hexagon/htp-lower.cpp",
+  "ggml/src/ggml-openvino/utils.cpp",
+  "ggml/src/ggml-opt.cpp",
+  "llama/compat/llama-ollama-compat-util.cpp",
+  "llama/compat/llama-ollama-compat.cpp",
+  "src/llama-context.cpp",
+  "src/llama-moe-cache.cpp",
+]
 
 [[known]]
 repos = ["233boy/v2ray", "acmesh-official/acme.sh", "nvm-sh/nvm"]
@@ -1198,6 +1210,7 @@ class = "tool failure"
 command = "lint"
 message = "shellcheck used more than 4096 MiB of memory while it followed the data flow"
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on one large script; the rules that work without it run, and rasp names the file and the rules that did not"
+files = ["acme.sh", "nvm.sh", "src/core.sh", "update_test_mocks.sh"]
 
 [[known]]
 repo = "nvm-sh/nvm"
@@ -1205,6 +1218,10 @@ class = "tool failure"
 command = "lint"
 message = "actionlint used more than 4096 MiB of memory, so the file was linted without ShellCheck"
 reason = "actionlint starts ShellCheck 0.12.0 on steps that read nvm.sh, whose data flow analysis needs more than 4096 MiB; the workflows are linted without it and named"
+files = [
+  ".github/workflows/latest-npm.yml",
+  ".github/workflows/nvm-install-test.yml",
+]
 
 [[known]]
 repos = ["233boy/v2ray", "acmesh-official/acme.sh", "nvm-sh/nvm"]
