@@ -791,6 +791,7 @@ impl Run {
         if message.stops_the_crate() {
             _ = self.broken.insert((package.clone(), path.clone()));
         }
+        let known = self.suggestions.len();
         if let Ok(Suggested { message }) = serde_json::from_str(line)
             && let Some(suggestion) = rustfix::collect_suggestions(
                 &message,
@@ -816,6 +817,7 @@ impl Run {
             end_line: span.line_end,
             end_column: span.column_end,
             message: message.text.clone(),
+            has_fix: self.suggestions.len() > known,
             fixes: Vec::new(),
         });
     }
@@ -1002,6 +1004,7 @@ fn stale_lockfile(root: &Path, lock: &Path) -> Found {
         end_line: 1,
         end_column: 1,
         message: "Cargo.lock is out of date with Cargo.toml, so rasp did not lint this workspace; run `cargo update --workspace` here and commit the lockfile".to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     }
 }

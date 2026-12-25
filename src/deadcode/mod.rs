@@ -16,6 +16,8 @@ use std::time::Instant;
 use anyhow::{Context as _, Result};
 use clap::{Args, ValueEnum};
 
+#[cfg(feature = "js")]
+pub(crate) use self::js::is_too_deep;
 use self::report::{Report, Reporter};
 use crate::style::plural;
 

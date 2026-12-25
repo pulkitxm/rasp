@@ -27,6 +27,7 @@ use oxc_resolver::{ResolveError, ResolveOptions, Resolver, TsconfigDiscovery};
 use rayon::prelude::*;
 use serde_json::Value as Json;
 
+pub(crate) use self::blocks::is_too_deep;
 use self::config::{KnipConfig, Scope, matches_name};
 use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind};
 use self::plugins::Plugin;

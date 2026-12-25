@@ -166,6 +166,91 @@ fn only_the_same_name_closes_an_element() {
 }
 
 #[test]
+fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
+    let tick = '`';
+    for (rel, text) in [
+        (
+            "a.jsx",
+            "const a = <p>use ` here</p>;\nconst b = `y  \n`;\n",
+        ),
+        ("a.js", "if (x) /`/.test(y);\nconst z = `y  \n`;\n"),
+        ("a.js", "const a = <b title=\"y  \n\" />;\n"),
+        ("a.ts", "type A = `y  \n`;\nconst a = /`/;\n"),
+        ("a.js", "let a: = `y  \n`;\n"),
+        ("a.vue", "<template>\n  <p>{{ `x  \n` }}</p>\n</template>\n"),
+        ("a.svelte", "<p>{a({ b: `x  \n` })}</p>\n"),
+        ("a.astro", "---\nlet a = {};\n---\n<p>{`x  \n`}</p>\n"),
+        ("a.html", "<div title=\"v  \nw\"></div>\n"),
+        ("a.html", "<div class=\"a\" data-a='v  \nw'></div>\n"),
+        ("a.xml", "<a b=\"v  \nw\"/>\n"),
+        ("a.ejs", "<%= a(`v  \nw`) %>\n"),
+        ("a.html.erb", "<%= a \"v  \nw\" %>\n"),
+        ("a.php", "<?php\n__halt_compiler();\nraw  \n"),
+        ("a.php", "<?php\n__HALT_COMPILER ( ) ;raw  \n"),
+        ("a.ex", "b = 'q  \n'\n"),
+        ("a.kt", "val a = \"\"\"${\"\"\"x  \n\"\"\"}\"\"\"\n"),
+        ("a.tf", "a = \"${b(<<EOT\nx  \nEOT\n)}\"\n"),
+    ] {
+        for text in [text.to_owned(), text.replace('\n', "\r\n")] {
+            let at = text.find("  \r").or_else(|| text.find("  \n")).unwrap();
+            assert!(
+                Literals::find(rel, &text).keeps_blank(&text, at),
+                "{rel} {text}"
+            );
+        }
+    }
+    for (rel, text) in [
+        (
+            "a.jsx",
+            format!("const a = <p>use {tick} here</p>;  \nconst b = {tick}y\n{tick};\n"),
+        ),
+        ("a.js", format!("const b = {tick}y\n{tick};  \n")),
+        (
+            "a.vue",
+            format!(
+                "<script>\nfunction a() {{\n  let b = 1;  \n  return {tick}a{tick} + {tick}b{tick};\n}}\n</script>\n"
+            ),
+        ),
+        (
+            "a.vue",
+            format!(
+                "<template>\n  <p>{{{{ {tick}x{tick} }}}}</p>  \n  <p>{{{{ {tick}x{tick} }}}}</p>\n</template>\n"
+            ),
+        ),
+        ("a.html", "<div class=\"a  \n b\"></div>\n".to_owned()),
+        (
+            "a.html",
+            "<div title=\"v\"  \n id=\"w\"></div>\n".to_owned(),
+        ),
+        (
+            "a.vue",
+            "<template>\n  <p :a=\"b  \n + c\"></p>\n</template>\n".to_owned(),
+        ),
+        ("a.html.erb", "<% a \"b\" %>  \n<% c %>\n".to_owned()),
+        ("a.php", "<?php\n$a = 1;  \n__halt_compiler();\n".to_owned()),
+        ("a.ex", "b = 'q'  \nc = 'd'\n".to_owned()),
+    ] {
+        let at = text.find("  \n").unwrap();
+        assert!(
+            !Literals::find(rel, &text).keeps_blank(&text, at),
+            "{rel} {text}"
+        );
+    }
+    let halted = "<?php\n__halt_compiler();raw";
+    assert!(Literals::find("a.php", halted).keeps_end(halted));
+}
+
+#[test]
+fn many_open_marks_in_a_page_are_read_once() {
+    for mark in ["{", "<%", "{`", "=\"", " a=\"", "<script>"] {
+        let text = mark.repeat(200_000);
+        for rel in ["a.vue", "a.html", "a.erb"] {
+            drop(Literals::find(rel, &text));
+        }
+    }
+}
+
+#[test]
 fn names_say_what_a_file_is() {
     for (rel, keep) in [
         ("a/key.pem", Keep::Key),

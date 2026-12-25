@@ -447,7 +447,7 @@ pub(super) fn stops_early(ret: &ParserReturn<'_>, text: &str) -> bool {
     !is_empty(text.len())
 }
 
-pub(super) fn is_too_deep(text: &str) -> bool {
+pub(crate) fn is_too_deep(text: &str) -> bool {
     [true, false]
         .into_iter()
         .all(|skips| nests_too_deep(text.as_bytes(), skips))

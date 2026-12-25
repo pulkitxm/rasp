@@ -374,6 +374,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         end_line: line,
         end_column: column,
         message,
+        has_fix: false,
         fixes: Vec::new(),
     };
     if let Err(error) = Limits::new(&settings, Use::Lint)?.require(&text) {
@@ -419,12 +420,14 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
                 } else {
                     Severity::Error
                 };
-                found(
+                let mut item = found(
                     format!("sqruff/{}", violation.rule_code()),
                     severity,
                     (violation.line_no, violation.line_pos),
                     result.message(violation),
-                )
+                );
+                item.has_fix = violation.fixable;
+                item
             }),
     );
     Ok(())

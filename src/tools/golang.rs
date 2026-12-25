@@ -151,6 +151,7 @@ fn compile_error(root: &Path, module: &Path, line: &str) -> Option<Found> {
         end_line: line,
         end_column: column,
         message: message.to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     })
 }
@@ -267,6 +268,7 @@ fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vetted> {
                         end_line: line,
                         end_column: column,
                         message: item["message"].as_str().unwrap_or_default().to_owned(),
+                        has_fix: false,
                         fixes: Vec::new(),
                     });
                 }
@@ -301,6 +303,7 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
         end_line: 1,
         end_column: 1,
         message: "go.mod or go.sum is not tidy; run `go mod tidy`".to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     }))
 }
@@ -366,6 +369,7 @@ fn vet_package(root: &Path, dir: &Path) -> Vec<Found> {
             end_line: finding.line,
             end_column: finding.column,
             message: finding.message,
+            has_fix: false,
             fixes: Vec::new(),
         })
         .collect()

@@ -271,6 +271,7 @@ impl Run {
                 end_line: finding.range.end_line.max(1),
                 end_column: finding.range.end_column.max(1),
                 message: finding.message,
+                has_fix: false,
                 fixes: Vec::new(),
             });
         }
@@ -588,6 +589,7 @@ fn official(root: &Path, dir: &Path, binary: &Path, limits: Limits) -> Result<Ve
             end_line: annotation.end_line.max(1),
             end_column: annotation.end_column.max(1),
             message: annotation.message,
+            has_fix: false,
             fixes: Vec::new(),
         });
     }

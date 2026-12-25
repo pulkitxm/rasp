@@ -172,9 +172,21 @@ struct Issue {
     code: String,
     message: String,
     annotations: Vec<Annotation>,
+    #[serde(default)]
+    edits: Vec<(serde_json::Value, Vec<Change>)>,
+}
+
+#[derive(Deserialize)]
+struct Change {
+    safety: String,
 }
 
 impl Issue {
+    fn has_fix(&self) -> bool {
+        let mut edits = self.edits.iter().flat_map(|(_, edits)| edits);
+        edits.any(|edit| edit.safety == "safe")
+    }
+
     fn needs_newer_php(&self) -> bool {
         self.code == "semantics" && self.message.contains("available in PHP")
     }
@@ -492,6 +504,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
                     column: span.start.column,
                     end_line: span.end.line,
                     end_column: span.end.column,
+                    has_fix: issue.has_fix(),
                     message: issue.message,
                     fixes: Vec::new(),
                 });

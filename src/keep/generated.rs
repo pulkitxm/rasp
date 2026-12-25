@@ -46,6 +46,7 @@ const BEFORE_A_HEADER: &[&str] = &[
     "package ",
     "declare(",
     "@echo off",
+    "set -",
 ];
 const TEMPLATES: &[&str] = &[
     "mustache",
@@ -208,7 +209,14 @@ struct Comment<'a> {
     text: &'a str,
     is_block: bool,
     follows_a_break: bool,
-    follows_an_import: bool,
+    place: Place,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Place {
+    Top,
+    BelowImports,
+    AboutAnInclude,
 }
 
 #[derive(Default)]
@@ -220,10 +228,16 @@ struct Header {
 fn leading_comments(rel: &str, text: &str, lang: Lang) -> Header {
     let mut whole = Header::default();
     let mut is_open = false;
+    let is_quote = |line: &&str| {
+        line.trim_start_matches([' ', '\t', '*'])
+            .strip_prefix("// ")
+            .is_some()
+            || lang == Lang::Go && line.starts_with('\t')
+    };
     let has_examples = lang == Lang::Python || is_starlark(rel);
     each_comment(rel, text, lang, &mut |comment| {
         is_open &= !comment.follows_a_break;
-        let header = if comment.follows_an_import {
+        let header = if comment.place == Place::BelowImports {
             &mut whole.below_imports
         } else {
             &mut whole.top
@@ -235,16 +249,17 @@ fn leading_comments(rel: &str, text: &str, lang: Lang) -> Header {
         {
             return;
         }
+        if comment.place == Place::AboutAnInclude {
+            return;
+        }
         if !comment.is_block {
+            if is_quote(&comment.text) {
+                return;
+            }
             add(header, &mut is_open, comment.text);
             return;
         }
         is_open = false;
-        let is_quote = |line: &&str| {
-            line.trim_start_matches([' ', '\t', '*'])
-                .strip_prefix("// ")
-                .is_some()
-        };
         let mut own: Vec<&str> = comment
             .text
             .lines()
@@ -270,7 +285,8 @@ fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<
     let is_starlark = is_starlark(rel);
     let mut is_new_line = true;
     let mut follows_a_break = false;
-    let mut follows_an_import = false;
+    let mut place = Place::Top;
+    let mut has_an_include = false;
     let mut rest = text.trim_start_matches('\u{feff}');
     loop {
         let start = rest.trim_start();
@@ -283,11 +299,15 @@ fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<
             break;
         }
         if let Some((inside, after)) = block(rest, lang, begins_a_line, is_starlark) {
+            let is_next = after
+                .trim_start_matches([' ', '\t', '\r'])
+                .strip_prefix('\n')
+                .is_some_and(is_an_include);
             each(Comment {
                 text: inside,
                 is_block: true,
                 follows_a_break,
-                follows_an_import,
+                place: place_of(place, is_next || has_an_include, inside),
             });
             follows_a_break = false;
             rest = after;
@@ -308,7 +328,7 @@ fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<
                 if !is_an_import(line, lang) {
                     break;
                 }
-                follows_an_import = true;
+                place = Place::BelowImports;
                 rest = after;
                 is_new_line = true;
                 continue;
@@ -317,13 +337,37 @@ fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<
                 text: inside,
                 is_block: false,
                 follows_a_break,
-                follows_an_import,
+                place: place_of(place, is_an_include(after) || has_an_include, inside),
             });
             follows_a_break = false;
         }
+        has_an_include |= is_an_include(line);
         rest = after;
         is_new_line = true;
     }
+}
+
+fn place_of(place: Place, is_by_an_include: bool, comment: &str) -> Place {
+    if is_by_an_include && names_a_header(comment) {
+        Place::AboutAnInclude
+    } else {
+        place
+    }
+}
+
+fn is_an_include(line: &str) -> bool {
+    let directive = line.strip_prefix('#');
+    directive.is_some_and(|name| name.trim_start().starts_with("include"))
+}
+
+fn names_a_header(comment: &str) -> bool {
+    static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        pattern(r"(?i)\bthis header (?:is|was|gets) (?:auto(?:matically)?[ -]?)?generated\b")
+    });
+    NAMED.as_ref().is_some_and(|named| named.is_match(comment))
+        && !FORBIDDEN
+            .as_ref()
+            .is_some_and(|forbidden| forbidden.is_match(&comment.to_lowercase()))
 }
 
 fn is_an_import(line: &str, lang: Lang) -> bool {
@@ -332,6 +376,7 @@ fn is_an_import(line: &str, lang: Lang) -> bool {
         Lang::JavaScript | Lang::TypeScript => {
             line.starts_with("import ") && line.ends_with([';', '"', '\''])
         }
+        Lang::Go => line.starts_with("package "),
         Lang::C | Lang::Cpp => line.starts_with("extern \"C\" {"),
         Lang::Java | Lang::Kotlin | Lang::Text => line.starts_with("import "),
         _ => false,
@@ -532,7 +577,6 @@ static SENTENCES: LazyLock<Option<Regex>> = LazyLock::new(|| {
         |(?-x:{start})(?:
             (?-x:(?:@[\w-]+\s+)*(?:[\w-]+\.\w+ )?(?:this (?:file|module|code) {was} )?(?:automatically )?@generated(?:\s+(?:(?:automatically )?by|from|signedsource)\b|{alone}))
             |(?-x:(?:this )?file {auto}?generated(?: automatically)?(?:{alone}|\s+{by}))
-            |(?-x:{not} {edit} (?:it )?(?:manually|by hand){end})
             |(?-x:please,?\s+(?:do not|don't|don\x{{2019}}t|never) {edit} it directly{end})
         )
         |^(?:
@@ -555,7 +599,11 @@ static SENTENCES: LazyLock<Option<Regex>> = LazyLock::new(|| {
             |(?-x:generated code exported from unrealheadertool\b)
             |(?-x:\S+ generated by valac\b)
             |(?-x:generated from (?:\# ?)?\S+-\d+\.\d+\.\d+\.txt$)
-            |(?-x:(?:\W*(?:form|widget) (?:implementation )?generated from reading ui file|meta object code from reading c\+\+ file|created by: (?:the resource compiler for (?:qt|py)|the qt meta object compiler|(?:py)?qt\d? (?:ui code generator|user interface compiler)))\b)
+            |(?-x:(?:\W*(?:form|widget) (?:implementation )?generated from reading ui file|meta object code from reading c\+\+ file|created by: (?:the resource compiler for (?:py)?qt\d?|the qt meta object compiler|(?:py)?qt\d? (?:ui code generator|user interface compiler)))\b)
+            |(?-x:generated file, master is \S+)
+            |(?-x:{not} {edit} (?:manually|by hand){end})
+            |(?-x:\S+ -+ generated by trunnel\b)
+            |(?-x:package \w+ code generated by \S+\. {not} {edit}\b)
             |(?-x:a bison parser, made (?:by|from) )
             |(?-x:(?:ansi-c|c\+\+|kr-c|c) code produced by gperf\b)
             |(?-x:(?:a lexical scanner generated by flex|parser generated by jison|(?:makefile|config\.h)\.in generated by auto|config\.h\.in\. generated from configure|(?:\w+ )?mocks generated by mockito))
@@ -568,13 +616,13 @@ static SENTENCES: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 static BY_A_TOOL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(&format!(
-        r"(?m)^(?:\S+\. |(?:this )?code )?(?:is |was )?generated (?:code )?(?:automatically )?(?:by|using|with|from)\b[:\s]*(?:the\s+)?[`'\x22]?(?:(?:swift generator plugin for the )?protocol buffer|grpc\b|microsoft \(r\) \w|versioneer|jiff-cli|projen\b|gsoap|asn1c|autorest\b|apple swift version|cython\b|nanopb|upb\b|swiftgen|sourcery|r\.swift|dagger|gnu autoconf|automake|swig\b|bison\b|flex \d|re2c|ragel|jflex|javacc|coffeescript|livescript|haxe|rescript|bucklescript|purs\b|peg\.js|peggy|nearley|delombok|open[ -]?api|@?openapi|ariadne-codegen|swagger|https?://(?:openapi-generator\.tech|github\.com/(?:swagger-api|openapitools))|nswag|orval\b|sqlc\b|thrift|flatbuffers|flatc\b|rust-bindgen|cbindgen|gpb_compile|wayland-scanner|protoc\b|wsdl2|wsimport|xjc|graphql[ -]code|prisma\b|hasura|datamodel-codegen|diesel cli|sea-orm-codegen|wrangler\b|terragrunt|unplugin-|generateds|smithy-|ts-to-zod|snowball|\S+ by snowball|vite-plugin-|graphviz|\S+\.g4? by antlr|\S+ by antlr|antlr|\S+\.in by configure|dts-bundle-generator|@kontent-ai/)|^\W*seaorm\W+entity[.,] @?generated by |^smithy-\w+ generated code|^generated__ by terraform|^generated by the jasper component|^types generated for queries found in [`'\x22]|^this file is maintained automatically by|^generated by jtb \d|^generated\s+[^\n]* by generateds|^generated(?:!|\s+(?:by|from|with|using|on|at|automatically)\b|\s+(?:\w+\s+)?(?:file|code)\s*(?:[.!,;:(-]|$|(?:for|by|from|with|using)\b))[^\n]*(?:\n[^\n]*){{0,6}}(?:{PROHIBITION})"
+        r"(?m)^(?:\S+\. |(?:this )?code )?(?:is |was )?generated (?:code )?(?:automatically )?(?:by|using|with|from)\b[:\s]*(?:the\s+)?[`'\x22]?(?:(?:swift generator plugin for the )?protocol buffer|grpc\b|microsoft \(r\) \w|versioneer|jiff-cli|projen\b|gsoap|asn1c|autorest\b|apple swift version|cython\b|nanopb|upb\b|swiftgen|sourcery|r\.swift|dagger|gnu autoconf|automake|swig\b|bison\b|flex \d|re2c|ragel|jflex|javacc|coffeescript|livescript|haxe|rescript|bucklescript|purs\b|peg\.js|peggy|nearley|delombok|open[ -]?api|@?openapi|ariadne-codegen|swagger|https?://(?:openapi-generator\.tech|github\.com/(?:swagger-api|openapitools))|nswag|orval\b|go-bindata\b|sqlc\b|thrift|flatbuffers|flatc\b|rust-bindgen|cbindgen|gpb_compile|wayland-scanner|protoc\b|wsdl2|wsimport|xjc|graphql[ -]code|prisma\b|hasura|datamodel-codegen|diesel cli|sea-orm-codegen|wrangler\b|terragrunt|unplugin-|generateds|smithy-|ts-to-zod|snowball|\S+ by snowball|vite-plugin-|graphviz|\S+\.g4? by antlr|\S+ by antlr|antlr|\S+\.in by configure|dts-bundle-generator|@kontent-ai/)|^\W*seaorm\W+entity[.,] @?generated by |^smithy-\w+ generated code|^generated__ by terraform|^generated by the jasper component|^types generated for queries found in [`'\x22]|^this file is maintained automatically by|^generated by jtb \d|^generated\s+[^\n]* by generateds|^generated(?:!|\s+(?:by|from|with|using|on|at|automatically)\b|\s+(?:\w+\s+)?(?:file|code)\s*(?:[.!,;:(-]|$|(?:for|by|from|with|using)\b))[^\n]*(?:\n[^\n]*){{0,6}}(?:{PROHIBITION})"
     ))
 });
 
 static BY_A_PERSON: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(
-        r"generated by hand|\bgenerated by (?:gpt|chatgpt|an? (?:llm|ai)\b)|\bgenerated by (?:our|my) (?:\w+ )?team\b|\bgenerated (?:by|with|using|from) [`'\x22]?(?:helm create|cargo (?:new|init)|rails new|create-[a-z]|cookiecutter|yeoman)|generated from the java source file\b|generated by the build system and contains:|\bgenerated by \S+ files (?:are|live|go)\b|generated by [^\n]{0,30}\binit\b|generated by default\b|generated [^\n]{0,60}\b(?:when|if) (?:(?:the|an?|it) )?(?:\w+ ){0,2}(?:is|are|missing|given|absent|empty)\b|(?:edit|modify|customi[sz]e|change|adjust|adapt)(?: (?:it|this|this file|the values))? (?:as (?:needed|required|necessary|desired|you)|to (?:your|taste|fit|suit))\b|\bthen (?:\w+ )?(?:customi[sz]ed|modified|adapted)\b|\bmanually maintained\b|\bthis hand[ -]written\b|\bhand[ -]edited\b|(?:edit|modify|change)(?: \w+)? freely\b|and then (?:\w+ )?edited\b|owned by you\b|\bcode generated by \S+ (?:lives?|is|goes|belongs)\b|maintained (?:manually|by hand)\b|feel free to (?:edit|modify|change|adapt|adjust|customi[sz]e|extend|tweak|delete|remove|update)\b|you (?:can|may) (?:\w+ )?(?:edit|modify|change) (?:it|this|the file)(?:\s*[.,;!)]|\s+(?:to|as|if|by|and|manually|freely|however|later)\b|$)|safe to (?:edit|modify|change)|please (?:edit|modify|adapt|change) (?:it |this file )?(?:to|as)\b|(?:then|now|later|since|subsequently|afterwards)\s+(?:\w+\s+){0,2}(?:edited|modified|maintained|changed)\s+(?:by hand|manually)|`(?:rspec --init|rails generate|rails g)\b",
+        r"generated by hand|\bgenerated by (?:gpt|chatgpt|an? (?:llm|ai)\b)|\bgenerated by (?:our|my) (?:\w+ )?team\b|\bgenerated (?:by|with|using|from) [`'\x22]?(?:helm create|cargo (?:new|init)|rails new|create-[a-z]|cookiecutter|yeoman)|generated from the java source file\b|generated from (?:the |an? )?(?:user|untrusted|external|client|request)\b|generated by the build system and contains:|\bgenerated by \S+ files (?:are|live|go)\b|generated by [^\n]{0,30}\binit\b|generated by default\b|generated [^\n]{0,60}\b(?:when|if) (?:(?:the|an?|it) )?(?:\w+ ){0,2}(?:is|are|missing|given|absent|empty)\b|(?:edit|modify|customi[sz]e|change|adjust|adapt)(?: (?:it|this|this file|the values))? (?:as (?:needed|required|necessary|desired|you)|to (?:your|taste|fit|suit))\b|\bthen (?:\w+ )?(?:customi[sz]ed|modified|adapted)\b|\bmanually maintained\b|\bthis hand[ -]written\b|\bhand[ -]edited\b|(?:edit|modify|change)(?: \w+)? freely\b|and then (?:\w+ )?edited\b|owned by you\b|\bcode generated by \S+ (?:lives?|is|goes|belongs)\b|maintained (?:manually|by hand)\b|feel free to (?:edit|modify|change|adapt|adjust|customi[sz]e|extend|tweak|delete|remove|update)\b|you (?:can|may) (?:\w+ )?(?:edit|modify|change) (?:it|this|the file)(?:\s*[.,;!)]|\s+(?:to|as|if|by|and|manually|freely|however|later)\b|$)|safe to (?:edit|modify|change)|please (?:edit|modify|adapt|change) (?:it |this file )?(?:to|as)\b|(?:then|now|later|since|subsequently|afterwards)\s+(?:\w+\s+){0,2}(?:edited|modified|maintained|changed)\s+(?:by hand|manually)|`(?:rspec --init|rails generate|rails g)\b",
     )
 });
 

@@ -1570,6 +1570,7 @@ fn finding(root: &Path, folders: &Folders, line: &str) -> Option<Found> {
         end_line: line,
         end_column: column,
         message: text(5).to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     })
 }
@@ -1630,6 +1631,7 @@ impl Merged {
                 end_line: spot.line,
                 end_column: spot.column,
                 message: spot.message,
+                has_fix: false,
                 fixes: Vec::new(),
             })
             .collect()
@@ -1718,6 +1720,7 @@ mod tests {
             end_line: line,
             end_column: 1,
             message: "suspicious".to_owned(),
+            has_fix: false,
             fixes: Vec::new(),
         }
     }

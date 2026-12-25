@@ -4,6 +4,16 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+mod embedded;
+#[cfg(feature = "js")]
+mod script;
+#[cfg(not(feature = "js"))]
+mod script {
+    pub(super) const fn of_script(_: &str, _: &str) -> Option<Vec<std::ops::Range<usize>>> {
+        None
+    }
+}
+
 use super::scanner::scan;
 use crate::lang::Lang;
 
@@ -286,6 +296,8 @@ fn other(ext: &str) -> Option<Grammar> {
         },
         "ex" | "exs" => Grammar {
             dialect: Dialect::Elixir,
+            long: const { &[quote("\"\"\""), quote("'''"), quote("\""), quote("'")] },
+            short: b"",
             ..SCRIPTED
         },
         "jl" => Grammar {
@@ -702,6 +714,16 @@ fn has_one_line_strings(lang: Lang, ext: &str, text: &str) -> bool {
     }
 }
 
+fn nests_text(lang: Lang, text: &str) -> bool {
+    static HEREDOC: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#""[^"\n]*\$\{[^"\n]*<<[-~]?\w"#).ok());
+    match lang {
+        Lang::Kotlin => text.contains("${\"\"\""),
+        Lang::Terraform => HEREDOC.as_ref().is_some_and(|nested| nested.is_match(text)),
+        _ => false,
+    }
+}
+
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -729,7 +751,12 @@ impl Literals {
         if has_one_line_strings(lang, ext, text) {
             return Self { ranges, lost, rule };
         }
-        if lang.is_js_family() || lang == Lang::Rust {
+        let read = matches!(lang, Lang::JavaScript | Lang::TypeScript)
+            .then(|| script::of_script(rel, text))
+            .flatten();
+        if let Some(strings) = read {
+            ranges.extend(strings);
+        } else if lang.is_js_family() || lang == Lang::Rust {
             let strings = strings(lang).into_iter();
             ranges.extend(strings.map(|(start, end)| start..end));
         } else if lang == Lang::Yaml {
@@ -738,6 +765,10 @@ impl Literals {
             ranges.extend(make_values(text));
         } else if let Some(grammar) = grammar(lang, ext) {
             (ranges, lost) = scan(text, grammar);
+            lost |= nests_text(lang, text);
+        }
+        if lang == Lang::Php {
+            ranges.extend(embedded::after_the_halt(text));
         }
         let has_markup = matches!(
             lang,
@@ -745,6 +776,11 @@ impl Literals {
         );
         if has_markup || matches!(rule, Rule::Markup | Rule::Xml) {
             ranges.extend(kept_elements(text));
+        }
+        if has_markup && lang != Lang::Markdown || matches!(rule, Rule::Markup | Rule::Xml) {
+            ranges.extend(embedded::attributes(text));
+            ranges.extend(embedded::templates(text));
+            ranges.extend(embedded::tags(text));
         }
         if rule == Rule::Xml {
             ranges.extend(xml_content(text));

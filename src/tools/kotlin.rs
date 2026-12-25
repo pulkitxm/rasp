@@ -479,6 +479,19 @@ fn corrected(files: &[PathBuf]) -> Result<Fixed> {
     Ok(fixed)
 }
 
+const UNFIXABLE: &[&str] = &[
+    "backing-property-naming",
+    "class-naming",
+    "filename",
+    "function-naming",
+    "kdoc",
+    "max-line-length",
+    "no-empty-file",
+    "no-wildcard-imports",
+    "package-name",
+    "property-naming",
+];
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
@@ -497,6 +510,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
                 end_line: error.line,
                 end_column: error.column,
                 message: error.message,
+                has_fix: !rule.is_empty()
+                    && !UNFIXABLE.contains(&rule.trim_start_matches("standard/")),
                 fixes: Vec::new(),
             });
         }

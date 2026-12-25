@@ -29,6 +29,7 @@ const OFTEN_IGNORED: &[&str] = &[
     "checksums",
     "artifacts",
 ];
+const SFV: &str = "sfv";
 const DIGEST_LENGTHS: &[usize] = &[32, 40, 56, 64, 96, 128];
 const NAME_KEYS: &[&str] = &["name", "path", "file", "filename", "fileName", "file_name"];
 const VAGUE_DIGESTS: &[&str] = &["digests", "hash", "sum"];
@@ -482,6 +483,7 @@ fn is_a_digest_or_signature(ext: &[u8]) -> bool {
             | b"digests"
             | b"hash"
             | b"sum"
+            | b"sfv"
     )
 }
 
@@ -504,6 +506,7 @@ fn may_list_files(name: &str) -> bool {
             name,
             "PKGBUILD" | "APKBUILD" | "Manifest" | "atlas.sum" | ".cargo-checksum.json" | "RECORD"
         )
+        || has_extension(name, SFV)
         || Path::new(name)
             .extension()
             .is_some_and(|ext| DIGESTS.iter().any(|known| ext.eq_ignore_ascii_case(known)))
@@ -526,7 +529,7 @@ fn holds_a_digest(path: &Path) -> bool {
 }
 
 pub(super) fn is_digest_file(ext: &str, text: &str) -> bool {
-    DIGESTS.contains(&ext) && (!VAGUE_DIGESTS.contains(&ext) || holds_digest(text))
+    ext == SFV || DIGESTS.contains(&ext) && (!VAGUE_DIGESTS.contains(&ext) || holds_digest(text))
 }
 
 pub(super) fn holds_a_list(text: &str) -> bool {
@@ -627,6 +630,21 @@ fn names_in_json(value: &Value, found: &mut HashSet<String>) {
     }
 }
 
+fn has_extension(name: &str, ext: &str) -> bool {
+    let end = name.rsplit_once('.').map_or("", |(_, end)| end);
+    end.eq_ignore_ascii_case(ext)
+}
+
+fn names_in_sfv(text: &str) -> HashSet<String> {
+    let lines = text.lines().map(str::trim_end);
+    lines
+        .filter(|line| !line.starts_with(';'))
+        .filter_map(|line| line.rsplit_once([' ', '\t']))
+        .filter(|(_, sum)| sum.len() == 8 && is_hex(sum))
+        .map(|(name, _)| name.trim_end().replace('\\', "/"))
+        .collect()
+}
+
 fn sources_of(text: &str) -> String {
     let mut sources = String::new();
     for found in SOURCES.iter().flat_map(|re| re.find_iter(text)) {
@@ -696,10 +714,14 @@ fn list(dir: &Path, name: &Path) -> Option<List> {
     let path = dir.join(name);
     let bytes = contents(&path)?;
     let text = text_of(&bytes);
-    if is_script(&text) || !holds_digest(&text) {
+    let file_name = path.file_name()?.to_str()?;
+    let found = if has_extension(file_name, SFV) {
+        names_in_sfv(&text)
+    } else if is_script(&text) || !holds_digest(&text) {
         return None;
-    }
-    let found = names_in(path.file_name()?.to_str()?, &text)?;
+    } else {
+        names_in(file_name, &text)?
+    };
     let is_rooted_here = name.ends_with("entry.json");
     if is_rooted_here && !is_an_entry(&text) {
         return None;

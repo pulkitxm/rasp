@@ -44,6 +44,12 @@ fn source_maps_and_the_files_tied_to_them_are_known() {
     for (rel, text) in [
         ("a.json", MAP.to_owned()),
         ("a.json", format!("{MAP}\n")),
+        (
+            "a.json",
+            format!(
+                "{{\"version\":3,\"sections\":[{{\"offset\":{{\"line\":0,\"column\":0}},\"map\":{MAP}}}]}}"
+            ),
+        ),
         ("a.json", format!("\u{feff}{MAP}\n")),
         ("a.json", format!(")]}}'\n{MAP}")),
         ("a.js", format!("{built}//# sourceMappingURL=a.js.map")),
@@ -77,6 +83,15 @@ fn code_that_a_person_wrote_is_not_minified() {
     let lines = "const a = (b) => { return c(b); };\n".repeat(400);
     for (rel, text) in [
         ("a.js", String::new()),
+        (
+            "a.css",
+            ".b{background:url(a.png) -0px 0;width:16px;height:16px;display:inline-block;vertical-align:middle;margin:0 2px;padding:0;border:0;line-height:16px;text-indent:-9999px;overflow:hidden;cursor:pointer;zoom:1}\n".repeat(8),
+        ),
+        (
+            "a.js",
+            format!("export const f=a=>a{};\n", ".map(b=>b.c(d))".repeat(16)).repeat(30),
+        ),
+        ("a.json", "{\"version\":3,\"sections\":[],\"mappings\":1}".to_owned()),
         ("a.js", "a()".to_owned()),
         ("a.js", "\u{feff}".to_owned()),
         ("a.js", "/*".to_owned()),

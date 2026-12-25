@@ -539,6 +539,8 @@ struct Offense {
     severity: String,
     message: String,
     cop_name: String,
+    #[serde(default)]
+    correctable: bool,
     location: Location,
 }
 
@@ -736,6 +738,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> 
                 end_line: offense.location.last_line,
                 end_column: offense.location.last_column,
                 message: offense.message,
+                has_fix: offense.correctable,
                 fixes: Vec::new(),
             });
         }

@@ -506,10 +506,10 @@ fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
     }
     assert!(all.iter().any(|(path, ..)| path.ends_with("Box.java")));
     let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(reported(&output, "checkstyle/"), all);
     let output = rasp(&root, &java, &["lint", "."]);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     for want in [
         "checkstyle could not lint src/main/java/demo/Ax.java: 4:0: mismatched input",

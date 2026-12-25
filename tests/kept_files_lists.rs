@@ -115,6 +115,11 @@ fn plain_lists() -> Vec<Case> {
     let long = digest::<sha2::Sha384>(TEXT).to_uppercase();
     let base64 = "RpAQ3vUnZ0b8sTq1xYc5dWm7eJk2hLf9gNr4oPi6aBc=";
     vec![
+        (
+            "all.sfv",
+            "a b.json",
+            text("; made by a tool\r\na b.json 1234ABCD\r\n".to_owned()),
+        ),
         ("SHA224SUMS", "a.json", text(format!("{short}  a.json\n"))),
         ("SHA384SUMS", "a.json", text(format!("{long}  a.json\n"))),
         (

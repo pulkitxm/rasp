@@ -9,9 +9,12 @@ const MAP_LINK: &str = "sourceMappingURL=";
 
 #[derive(Debug, Default)]
 struct Code {
+    lines: usize,
+    longest: usize,
     bytes: usize,
     spaces: usize,
     marks: usize,
+    rules: usize,
 }
 
 pub(super) fn by_content(lang: Lang, text: &str) -> Option<Keep> {
@@ -33,16 +36,28 @@ fn is_a_map(text: &str) -> bool {
     let start = text.trim_start_matches('\u{feff}');
     let start = start.trim_start_matches(")]}'").trim_start();
     start.starts_with('{')
-        && ["\"mappings\"", "\"version\"", "\"sources\""]
+        && ["\"mappings\"", "\"version\""]
             .iter()
             .all(|key| memchr::memmem::find(text.as_bytes(), key.as_bytes()).is_some())
-        && serde_json::from_str::<serde_json::Value>(start).is_ok_and(|map| {
-            map.get("version").is_some_and(|version| version == 3)
-                && map
-                    .get("mappings")
-                    .is_some_and(serde_json::Value::is_string)
-                && map.get("sources").is_some_and(serde_json::Value::is_array)
+        && serde_json::from_str::<serde_json::Value>(start).is_ok_and(|map| is_a_part(&map))
+}
+
+fn is_a_part(map: &serde_json::Value) -> bool {
+    let has =
+        |key: &str, is_kind: fn(&serde_json::Value) -> bool| map.get(key).is_some_and(is_kind);
+    let is_an_index = || {
+        let sections = map.get("sections").and_then(serde_json::Value::as_array);
+        sections.is_some_and(|sections| {
+            !sections.is_empty()
+                && sections
+                    .iter()
+                    .all(|section| section.get("map").is_some_and(is_a_part))
         })
+    };
+    map.get("version").is_some_and(|version| version == 3)
+        && (has("mappings", serde_json::Value::is_string)
+            && has("sources", serde_json::Value::is_array)
+            || is_an_index())
 }
 
 fn links_a_map(text: &str) -> bool {
@@ -73,10 +88,11 @@ fn is_minified(text: &str, is_script: bool) -> bool {
         all += own.bytes;
         if line.len() >= LONG_LINE {
             long += own.bytes;
+            own.longest = line.len();
             code.add(&own);
         }
     }
-    long >= SMALLEST && long * 5 >= all * 4 && code.is_dense()
+    long >= SMALLEST && long * 5 >= all * 4 && code.is_dense(is_script)
 }
 
 fn is_a_comment(line: &str) -> bool {
@@ -100,11 +116,24 @@ fn without_comments_before(text: &str) -> &str {
 }
 
 impl Code {
-    const fn is_dense(&self) -> bool {
-        self.spaces * 10 < self.bytes && self.marks >= 8 && self.marks * 100 >= self.bytes
+    const fn is_dense(&self, is_script: bool) -> bool {
+        let is_packed = if is_script {
+            self.longest >= SMALLEST
+        } else {
+            self.rules > self.lines
+        };
+        is_packed
+            && self.spaces * 10 < self.bytes
+            && self.marks >= 8
+            && self.marks * 100 >= self.bytes
     }
 
     const fn add(&mut self, other: &Self) {
+        self.lines += 1;
+        if other.longest > self.longest {
+            self.longest = other.longest;
+        }
+        self.rules += other.rules;
         self.bytes += other.bytes;
         self.spaces += other.spaces;
         self.marks += other.marks;
@@ -123,7 +152,10 @@ impl Code {
                 b' ' | b'\t' => self.spaces += 1,
                 b';' => self.marks += 1,
                 b'(' if is_script => self.marks += 1,
-                b'{' if !is_script => self.marks += 1,
+                b'{' if !is_script => {
+                    self.marks += 1;
+                    self.rules += 1;
+                }
                 _ => {}
             }
             if !matches!(byte, b' ' | b'\t') {

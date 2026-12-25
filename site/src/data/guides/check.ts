@@ -33,7 +33,7 @@ const guide: CommandGuide = {
           list: [
             "Encrypted files: SOPS, Ansible Vault, age, PGP and git-crypt.",
             "Signed files, also when the signature is in a file beside them, such as `install.sh.asc`, and signed PowerShell scripts.",
-            "Checksum files such as `SHA256SUMS`, and every file that a list names. A name is read from the folder of the list, so `release/SHA256SUMS` can name `../src/app.ts`; a list can also name files from up to three folders above it, and then counts when one of its hashes is the hash of the file. `PKGBUILD`, `.cargo-checksum.json`, `atlas.sum`, Python `RECORD` files, the `MD5` file of an R package, the `SIGNATURE` file of a Perl package, Debian `.dsc` and `.changes` files, SPDX documents, the `FILES.json` and `MANIFEST.json` of an Ansible collection, and the `entry.json` of an F-Droid repository count as lists.",
+            "Checksum files such as `SHA256SUMS` and `.sfv`, and every file that a list names. A name is read from the folder of the list, so `release/SHA256SUMS` can name `../src/app.ts`; a list can also name files from up to three folders above it, and then counts when one of its hashes is the hash of the file. `PKGBUILD`, `.cargo-checksum.json`, `atlas.sum`, Python `RECORD` files, the `MD5` file of an R package, the `SIGNATURE` file of a Perl package, Debian `.dsc` and `.changes` files, SPDX documents, the `FILES.json` and `MANIFEST.json` of an Ansible collection, and the `entry.json` of an F-Droid repository count as lists.",
             "Files that hold a hash of their own content in a comment. rasp computes the hash, so any other hash in a comment does not count. The same goes for the hash of a block that Argument Clinic or cog wrote into a file.",
             "Keys and certificates, `known_hosts`, `.netrc`, `.env` and other credentials files.",
             "Lock files, Git LFS pointers, patches, emails and SQL migrations that a tool compares by hash.",
@@ -50,7 +50,7 @@ const guide: CommandGuide = {
         },
         "`include` takes `migrations`, `snapshots`, `fixtures`, `generated`, `licences` and `minified`. The other kinds are never fixed. See [`[fix]`](/docs/configuration/#fix).",
         "rasp reads the checksum lists that git tracks and those in folders it checks. A list in a folder that git ignores counts when the folder is named `dist`, `build`, `out`, `target`, `release`, `releases`, `checksums` or `artifacts` and is next to the file or to a folder above it. rasp does not look in other ignored folders. When you name files or folders on the command line, a list that git does not track yet counts only in a folder above them. The hashes in an HTML `integrity` attribute and in the metadata of The Update Framework are not read as a list.",
-        "In every other file, a fix leaves values alone. rasp does not remove blanks inside a string of more than one line, a here-document, a YAML block, a `.properties` or Makefile value, or a `<pre>` element. It keeps a blank line at the end of a CSV file, and an invisible character that holds two others apart, such as `*` and `/` in a comment. In a text format rasp does not know, it reports trailing blanks and does not remove them. `rasp spell` never changes a word inside armour, a token, a hash or base64 text.",
+        "In every other file, a fix leaves values alone. rasp does not remove blanks inside a string of more than one line, an HTML attribute such as `title`, a here-document, a YAML block, a `.properties` or Makefile value, or a `<pre>` element. It keeps a blank line at the end of a CSV file, and an invisible character that holds two others apart, such as `*` and `/` in a comment. In a text format rasp does not know, it reports trailing blanks and does not remove them. `rasp spell` never changes a word inside armour, a token, a hash or base64 text.",
       ],
     },
     {
@@ -260,6 +260,12 @@ const guide: CommandGuide = {
                 '`text = """a··` in a Python string of several lines, `a··` in a here-document, `··b··` in a YAML block',
                 "The blanks at the end were removed, which changed the value.",
                 "Reported with `(not fixed: part of a value)`.",
+              ],
+              [
+                "`trailing-whitespace`",
+                '`` `c··`` in a template literal of several lines, also next to a lone backtick in JSX text or in `{{ }}` of a Vue template, `title="a··` in an attribute of several lines, `a··` after `__halt_compiler();` in PHP, `\'b··` in an Elixir charlist',
+                "The blanks at the end were removed, which changed the value.",
+                "Reported with `(not fixed: part of a value)`. In `class`, `style` and other attributes where blanks mean nothing they are still removed.",
               ],
               [
                 "`trailing-whitespace`",
