@@ -267,20 +267,7 @@ impl List {
 }
 
 fn names_a_foreign_hash(text: &str) -> bool {
-    if ["blake", "sha3-", "sha3_"]
-        .iter()
-        .any(|kind| text.contains(kind))
-    {
-        return true;
-    }
-    ["b2", "b3"].iter().any(|kind| {
-        text.match_indices(kind).any(|(at, _)| {
-            let (before, after) = text.split_at_checked(at).unwrap_or(("", ""));
-            let after = after.get(kind.len()..).unwrap_or("");
-            !before.ends_with(|c: char| c.is_ascii_alphanumeric())
-                && (after.starts_with("sum") || after.starts_with([':', '-', '"', ' ', '=']))
-        })
-    })
+    FOREIGN.as_ref().is_some_and(|kinds| kinds.is_match(text))
 }
 
 fn digests_in(list: &Path) -> Digests {
@@ -308,7 +295,7 @@ fn digests_in(list: &Path) -> Digests {
             add(word.to_owned());
         }
     }
-    let is_foreign = text.contains("h1:") || names_a_foreign_hash(&text);
+    let is_foreign = names_a_foreign_hash(&text);
     Digests { known, is_foreign }
 }
 
@@ -387,6 +374,13 @@ static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
             | (?-i:FILES|MANIFEST)\.json
             | .*\.spdx\.json
         )$",
+    )
+    .ok()
+});
+
+static FOREIGN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        "(?:^|[^0-9a-z])(?:blake[23]?[bs]?|b[23](?:sum)?|sha3|ripemd|rmd|whirlpool|streebog|sm3)(?:[-_]?[0-9]+)?[\"']?[ \t]*[:=>]|(?:^|[^0-9a-z])h1:[0-9a-z+/]{43}=|(?:blake|b[23]sum|sha3-|sha3_)[0-9a-z_-]*[-:=(> \t]+[\"']?[0-9a-f]{40}",
     )
     .ok()
 });
@@ -753,33 +747,49 @@ const fn parts_names(c: char) -> bool {
         )
 }
 
+fn starts_with_a_digest(line: &str) -> bool {
+    let word = line.split([' ', '\t']).next().unwrap_or(line);
+    word.len() < line.len() && word.len() >= 32 && is_hex(word)
+}
+
 fn names_nearby(text: &str) -> HashSet<String> {
     if json_in(text).is_some() {
         return HashSet::new();
     }
-    let parts = |c: char| parts_names(c) || matches!(c, '<' | '>' | '[' | ']' | '{' | '}');
-    let is_structured = |line: &&str| line.contains(['<', '[', '{']) || !holds_digest(line);
-    let lines = text.lines().map(str::trim);
-    let lines = lines.filter(is_structured);
-    let quotes = |c: char| matches!(c, '"' | '\'' | '<' | '>');
+    let brackets = |c: char| matches!(c, '<' | '>' | '[' | ']' | '{' | '}');
+    let parts = |c: char| parts_names(c) || brackets(c);
+    let is_quote = |c: char| matches!(c, '"' | '\'');
+    let quotes = |c: char| is_quote(c) || matches!(c, '<' | '>');
     let mut found = HashSet::new();
-    for line in lines {
-        let bare = line.split_once(" #").map_or(line, |(bare, _)| bare).trim();
-        let value = bare.split_once([':', '=']).map(|(_, value)| value.trim());
-        let key = bare.trim_start_matches("- ").trim_end_matches(':');
-        let names = line.split(parts).chain(line.split(quotes));
-        for name in names
-            .chain(value)
-            .chain([key])
-            .filter(|name| !name.is_empty())
-        {
+    let lines = text.lines().map(str::trim);
+    for line in lines.filter(|line| !starts_with_a_digest(line)) {
+        let bare = line.split_once(" #").map_or(line, |(bare, _)| bare);
+        let bare = bare.trim_start_matches("- ").trim_end_matches([':', ',']);
+        let around = |(before, after)| [before, after];
+        let sides = [
+            bare.split_once([':', '=']).map(around),
+            bare.rsplit_once([':', '=']).map(around),
+        ];
+        let sides = sides.into_iter().flatten().flatten().chain([bare]);
+        let sides = sides.map(|side| side.trim().trim_matches(is_quote));
+        let fields = line.split([',', ';', '|', '\t']);
+        let fields = fields.map(|field| field.trim().trim_matches(is_quote));
+        let names = line
+            .split(parts)
+            .chain(line.split(quotes))
+            .chain(line.split('"'))
+            .chain(sides)
+            .chain(fields);
+        for name in names.filter(|name| !name.is_empty()) {
             if name.contains('\\') {
                 _ = found.insert(name.replace("\\\\", "/").replace('\\', "/"));
             }
             if name.contains("&amp;") {
                 _ = found.insert(name.replace("&amp;", "&"));
             }
-            _ = found.insert(name.to_owned());
+            if !found.contains(name) {
+                _ = found.insert(name.to_owned());
+            }
         }
     }
     found
@@ -1170,6 +1180,7 @@ mod tests;
 pub(super) fn patterns_compile() -> bool {
     LIST_NAME.is_some()
         && ENCODED.is_some()
+        && FOREIGN.is_some()
         && VARIABLE.is_some()
         && DIGEST.is_some()
         && SOURCES.is_some()

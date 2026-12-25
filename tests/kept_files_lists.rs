@@ -517,7 +517,9 @@ fn a_name_near_the_digest_of_another_file_does_not_protect_a_file() {
         &format!("sha256: {hex}"),
         &format!("integrity: sha256-{}", "A".repeat(43)),
     );
-    for list in [list, encoded] {
+    let numbered = list.replace("config:", "path1:");
+    let tool = list.replace("name: jq", "name: blake3");
+    for list in [list, encoded, numbered, tool] {
         let dir = repository(&[
             ("a.json", TEXT.as_bytes()),
             ("tool-checksums.yml", list.as_bytes()),
@@ -587,6 +589,51 @@ fn a_list_over_several_lines_names_a_file_in_any_way() {
             "checksums.yml",
             format!("- path: a.json\n  integrity: sha256-{base64}\n- path: b\n  sha256: {other}\n"),
         ),
+        (
+            "app/(main)/a.json",
+            "checksums.yml",
+            format!("app/(main)/a.json: {hex}\n"),
+        ),
+        (
+            "app/(main)/a.json",
+            "checksums.yml",
+            format!("\"app/(main)/a.json\": \"{hex}\"\n"),
+        ),
+        (
+            "app/(main)/a.json",
+            "checksums.toml",
+            format!("\"app/(main)/a.json\" = \"{hex}\"\n"),
+        ),
+        (
+            "app/(main)/a.json",
+            "checksums.csv",
+            format!("{hex},app/(main)/a.json\n"),
+        ),
+        (
+            "my file.json",
+            "checksums.yml",
+            format!("my file.json: {hex}\n"),
+        ),
+        (
+            "my file.json",
+            "checksums.csv",
+            format!("1,my file.json,{hex}\n"),
+        ),
+        (
+            "it's.json",
+            "checksums.yml",
+            format!("- path: \"it's.json\"\n  sha256: {hex}\n"),
+        ),
+        (
+            "a.json",
+            "checksums.yml",
+            format!("- path: a.json\n  sha3: {other}\n"),
+        ),
+        (
+            "a.json",
+            "checksums.yml",
+            format!("- path: a.json\n  ripemd160: {}\n", &other[..40]),
+        ),
     ] {
         let dir = repository(&[(file, TEXT.as_bytes()), (name, list.as_bytes())]);
         let output = rasp(dir.path(), &["fmt"]);
@@ -603,6 +650,10 @@ fn a_page_about_a_licence_or_terms_is_fixed() {
         (
             "docs/notices.md",
             "Your data is subject to the terms of your plan.",
+        ),
+        (
+            "app/license.hbs",
+            "Files here are licensed under the plan you chose.",
         ),
         (
             "app/notice.twig",

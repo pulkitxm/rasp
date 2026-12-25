@@ -710,7 +710,10 @@ fn template_grants(text: &str) -> bool {
     let words = [
         "without any warrant",
         "you can redistribute",
-        "licensed under the",
+        "licensed under the apache",
+        "licensed under the gnu",
+        "licensed under the mit",
+        "licensed under the mozilla",
     ];
     grants(text) || words.iter().any(|words| holds(&known, words))
 }
