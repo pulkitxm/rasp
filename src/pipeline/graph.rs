@@ -183,9 +183,12 @@ impl Builder<'_> {
             let listed = only.as_ref().map_or_else(
                 || package.path != ".",
                 |patterns| {
-                    patterns
-                        .iter()
-                        .any(|pattern| matches_package(pattern, &package.name, &package.path))
+                    let mut names = std::iter::once(&package.name).chain(&package.aliases);
+                    names.any(|name| {
+                        patterns
+                            .iter()
+                            .any(|pattern| matches_package(pattern, name, &package.path))
+                    })
                 },
             );
             if !listed {
