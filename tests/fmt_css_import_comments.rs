@@ -174,3 +174,35 @@ fn a_line_comment_in_an_import_condition_does_not_join_the_next_one() {
         assert_matches_prettier(&name, &LINE_COMMENTS_IN_SUPPORTS.replace('\n', "\r\n"));
     }
 }
+
+#[test]
+fn a_line_comment_behind_a_custom_property_does_not_hide_the_parenthesis() {
+    assert_matches_prettier(
+        "property.scss",
+        include_str!("fixtures/fuzz/line-comment-behind-custom-property-in-import-supports.scss"),
+    );
+}
+
+#[test]
+fn no_space_goes_before_the_parenthesis_behind_a_negated_import_condition() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let source = "@import 'a' supports(not // c
+ (display: grid));
+@import 'a' supports(// c
+not (a: b));
+@import 'a' supports(// c
+selector(a > b));
+";
+    let formatted = "@import \"a\" supports(not // c
+  (display: grid));
+@import \"a\" supports(// c
+  not (a: b));
+@import \"a\" supports(// c
+  selector(a > b));
+";
+    for text in [source, formatted] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "negated.scss", text);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
+    }
+}

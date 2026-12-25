@@ -1505,7 +1505,7 @@ fn write_import_prelude_inner<'a>(import: &ImportPrelude<'a>, f: &mut CssFormatt
         value::write_with_comments(span, prelude_end, f, |f| value::write_verbatim(span, f));
     }
     if let Some(supports) = &import.supports {
-        if has_line_comment_inside(supports, f) {
+        if line_comment_hides_close(supports, f) {
             write!(f, soft_line_break_or_space());
         } else {
             write!(f, space());
@@ -1540,7 +1540,7 @@ fn write_import_supports<'a>(supports: &ImportPreludeSupports<'a>, f: &mut CssFo
         }
     });
     // A `//` opens the parens, so that the `)` is no part of it
-    if has_line_comment_inside(supports, f) {
+    if line_comment_hides_close(supports, f) {
         write!(
             f,
             group(&format_args!("supports(", soft_block_indent(&content), ")")).should_expand(true)
@@ -1550,12 +1550,29 @@ fn write_import_supports<'a>(supports: &ImportPreludeSupports<'a>, f: &mut CssFo
     }
 }
 
-fn has_line_comment_inside(supports: &ImportPreludeSupports<'_>, f: &CssFormatter<'_, '_>) -> bool {
+/// Whether a `//` would hide the `)` of `supports()` on its line, so that the parens open.
+/// Not for any other `//`: Sass allows no space before the `)` behind `not (a: b)` and `selector(a > b)`.
+fn line_comment_hides_close(
+    supports: &ImportPreludeSupports<'_>,
+    f: &CssFormatter<'_, '_>,
+) -> bool {
     let span = supports.span();
-    f.context()
-        .comments()
-        .iter_before(span.end)
-        .any(|comment| comment.inline && comment.span.start > span.start)
+    let close = span.end - 1;
+    let source = f.context().source_text();
+    if matches!(supports.kind, ImportPreludeSupportsKind::Declaration(_)) {
+        // The value of a custom property holds its comments as text
+        return source
+            .bytes_range(span.start, close)
+            .split(|&byte| byte == b'\n')
+            .rev()
+            .skip(1)
+            .any(|line| memchr::memmem::find(line, b"//").is_some());
+    }
+    f.context().comments().iter_before(close).last().is_some_and(|comment| {
+        comment.inline
+            && comment.span.start > span.start
+            && source.bytes_range(comment.span.end, close).iter().all(u8::is_ascii_whitespace)
+    })
 }
 
 /// A non-standard import tail, laid out like `write_import_words` (a fill over the comma groups,

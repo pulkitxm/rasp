@@ -4,7 +4,7 @@ use oxc_span::GetSpan;
 use crate::{
     Format, format_args,
     formatter::{JsFormatContext, JsFormatter, prelude::*, trivia::FormatTrailingComments},
-    print::union_operand,
+    print::{sole_member, union_operand},
     utils::typecast::cast_target_end,
     write,
 };
@@ -48,6 +48,25 @@ pub fn is_suppressed_across_lines(start: u32, next_start: u32, f: &JsFormatter<'
     let before_token = &comments[..comments.len().saturating_sub(behind_token.len())];
     before_token.iter().any(Comment::is_multiline_block)
         && before_token.iter().any(|comment| f.comments().is_suppression_comment(comment))
+}
+
+/// `is_suppressed_across_lines` for a type, also when the suppression comment stands behind the `|` of a union of one member.
+pub fn is_type_suppressed_across_lines(
+    ty: &TSType<'_>,
+    next_start: u32,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let member = sole_member(ty).span();
+    let comments = f.comments();
+    is_suppressed_across_lines(member.end, next_start, f)
+        || comments
+            .comments_in_range(ty.span().start, member.start)
+            .iter()
+            .any(|comment| comments.is_suppression_comment(comment))
+            && comments
+                .comments_in_range(member.end, next_start)
+                .iter()
+                .any(Comment::is_multiline_block)
 }
 
 pub struct FormatBeforeSameLineToken<'b, T> {

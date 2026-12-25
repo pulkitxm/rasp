@@ -86,7 +86,7 @@ use crate::{
         format_node_without_trailing_comments::{
             FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
             format_content_without_comments_after, is_suppressed_across_lines,
-            write_type_behind_line_comments,
+            is_type_suppressed_across_lines, write_type_behind_line_comments,
         },
         is_keyword_property_key,
         object::{
@@ -1655,8 +1655,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSLiteralType<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSConditionalType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        let check_end = sole_member(&self.check_type).span().end;
-        if is_suppressed_across_lines(check_end, self.extends_type.span().start, f) {
+        if is_type_suppressed_across_lines(&self.check_type, self.extends_type.span().start, f) {
             FormatSuppressedNode(self.span).fmt(f);
             return;
         }
@@ -1687,7 +1686,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
             keeps_comments_in_parentheses: is_parenthesized_union,
         };
         let element_end = before_bracket.node_end;
-        if is_suppressed_across_lines(element_end, before_bracket.next_start, f) {
+        if is_type_suppressed_across_lines(&self.element_type, before_bracket.next_start, f) {
             FormatSuppressedNode(self.span).fmt(f);
             return;
         }
@@ -1723,7 +1722,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexedAccessType<'a>> {
             next_start: self.index_type.span().start,
             keeps_comments_in_parentheses: union_operand(&self.object_type).is_some(),
         };
-        if is_suppressed_across_lines(object_type.node_end, object_type.next_start, f) {
+        if is_type_suppressed_across_lines(&self.object_type, object_type.next_start, f) {
             FormatSuppressedNode(self.span).fmt(f);
             return;
         }
@@ -1751,6 +1750,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSNamedTupleMember<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSOptionalType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        if is_type_suppressed_across_lines(&self.type_annotation, self.span.end - 1, f) {
+            FormatSuppressedNode(self.span).fmt(f);
+            return;
+        }
         write!(f, [self.type_annotation(), "?"]);
     }
 }

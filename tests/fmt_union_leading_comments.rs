@@ -987,3 +987,22 @@ fn a_function_type_behind_a_lone_pipe_prints_without_the_pipe() {
         include_str!("fixtures/fuzz/function-type-behind-a-lone-pipe.ts"),
     );
 }
+
+#[test]
+fn an_ignored_type_of_several_lines_keeps_its_text_before_a_bracket_or_question_mark() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let source = include_str!("fixtures/fuzz/ignored-type-of-several-lines-in-tuple.ts");
+    let formatted = "type A = [
+  ((X | Y /* c
+ d */) // prettier-ignore
+)?,
+];
+type B = (| /* prettier-ignore */ (X | Y) /* c
+ d */)[];
+";
+    for text in [source, formatted] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "ignored.ts", text);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
+    }
+}
