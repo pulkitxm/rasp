@@ -2,6 +2,8 @@
 
 Goal: run a project's CI on the developer's machine, so hosted CI has less to do.
 
+The branch `local-ci` holds the import and `rasp ci` alone (#945). `local-ci-2` contains that commit and adds the hooks, the agent section and the recorded results, so that #945 stays as it was reviewed. Where the two differ, `local-ci-2` has the later code.
+
 ## Import (`rasp ci import`)
 
 - One task per job, one per matrix combination that runs something different (up to 8). Steps are subshells of one script, so `cd` and `export` in one step do not leak into the next, as on a hosted runner.
