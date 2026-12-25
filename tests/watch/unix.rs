@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use crate::watching::Project;
+use crate::watching::{Project, Watch};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 fn fake(project: &Project, name: &str, body: &str) -> PathBuf {
@@ -75,6 +75,54 @@ fn ctrl_c_leaves_no_process_behind() {
             assert!(!alive(&pid), "{signal} left {pid} running");
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_first_process_of_a_container_stops_in_order() {
+    let alone = [
+        "--user",
+        "--map-root-user",
+        "--pid",
+        "--fork",
+        "--kill-child",
+    ];
+    if !Command::new("unshare")
+        .args(alone)
+        .args(["pgrep", "--version"])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+    {
+        return;
+    }
+    let project = Project::new(&[("a.js", "debugger;\n")]);
+    let rasp = project.rasp(&["watch", "--only", "check", "--exit-code"]);
+    let mut inside = Command::new("unshare");
+    _ = inside
+        .args(alone)
+        .arg(rasp.get_program())
+        .args(rasp.get_args())
+        .current_dir(rasp.get_current_dir().unwrap());
+    for (name, value) in rasp.get_envs() {
+        _ = match value {
+            Some(value) => inside.env(name, value),
+            None => inside.env_remove(name),
+        };
+    }
+    let mut watch = Watch::start(inside);
+    drop(watch.next());
+    let found = Command::new("pgrep")
+        .args(["-x", "rasp", "-P", &watch.pid().to_string()])
+        .output()
+        .unwrap();
+    let pid = String::from_utf8(found.stdout).unwrap();
+    let sent = Command::new("kill")
+        .args(["-TERM", pid.trim()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    assert_eq!(watch.wait().code(), Some(1), "{:?}", watch.seen);
 }
 
 #[test]
