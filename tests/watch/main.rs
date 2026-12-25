@@ -743,3 +743,31 @@ fn a_noisy_folder_does_not_hold_up_a_file_that_waits() {
         std::thread::sleep(Duration::from_millis(3));
     }
 }
+
+#[test]
+fn a_config_in_a_folder_counts_for_the_files_below_it() {
+    let project = Project::new(&[
+        ("rasp.toml", ""),
+        ("a.js", "let a;\n"),
+        ("sub/kept.js", "let b;\n"),
+        ("sub/left/c.js", "let c;\n"),
+    ]);
+    let mut watch = ready(&project, CHECK);
+    project.write("sub/rasp.toml", "[files]\nexclude = [\"left/**\"]\n");
+    drop(watch.next());
+    drop(watch.quiet(SILENCE));
+    project.write("sub/left/c.js", "debugger;\n");
+    project.write("sub/kept.js", "debugger;\n");
+    let seen = watch.until(|summary| summary.names("sub/kept.js:1:1"));
+    assert!(!seen.names("sub/left/c.js"));
+    drop(watch.quiet(SILENCE));
+    assert!(!watch.seen.concat().contains("left/c.js"));
+    project.write("sub/rasp.toml", "[files]\nexclude = [\"kept.js\"]\n");
+    drop(watch.until(|summary| summary.names("sub/left/c.js:1:1")));
+    project.write("sub/rasp.toml", "[files\n");
+    drop(watch.quiet(SILENCE));
+    project.write("a.js", "let a;\n\n\ndebugger;\n");
+    project.write("sub/rasp.toml", "");
+    let last = watch.until(|summary| summary.has(" 3 remaining"));
+    assert!(last.names("a.js:4:1") && last.names("sub/kept.js:1:1"));
+}

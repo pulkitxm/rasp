@@ -4,7 +4,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::super::config::{Settings, guess_dialect, read_more};
 use super::super::fixed::{Setup, Use};
-use super::{names, syntax, text};
+use super::{Configs, names, syntax, text};
 
 const SAMPLES: &[(&str, &[&str])] = &[
     (
@@ -253,4 +253,16 @@ fn the_dialects_of_the_config_are_those_of_sqruff() {
     let mut known = sqruff_lib_core::dialects::init::dialect_readout();
     known.sort_unstable();
     assert_eq!(known, crate::tools::sql_config::SQL_DIALECTS);
+}
+
+#[test]
+fn a_named_config_without_a_dialect_reaches_the_helper_as_one() {
+    for configs in [
+        Configs::OfFolders,
+        Configs::Only(None),
+        Configs::Only(Some("mysql".to_owned())),
+    ] {
+        let sent = serde_json::to_string(&configs).unwrap();
+        assert_eq!(serde_json::from_str::<Configs>(&sent).unwrap(), configs);
+    }
 }

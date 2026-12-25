@@ -16,6 +16,7 @@ use rayon::prelude::*;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
+use ruff_workspace::pyproject::find_user_settings_toml;
 use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
 use ruff_workspace::{FormatterSettings, Settings};
 
@@ -60,12 +61,14 @@ pub(crate) struct Invocation {
     mode: Mode,
     pub(crate) user_args: Vec<OsString>,
     notebook_stdout: bool,
-    overrides: Vec<String>,
+    selection: Vec<OsString>,
+    pub(crate) overrides: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
     pub(crate) only_shows: bool,
+    pub(crate) one_config: bool,
 }
 
 static MAPPED_EXTENSIONS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -104,12 +107,7 @@ fn mapped_extensions(sub: &clap::ArgMatches) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn overrides(
-    config: &Config,
-    root: &Path,
-    targets: &[PathBuf],
-    user_args: &[OsString],
-) -> Result<(Vec<String>, Vec<Unreadable>)> {
+pub(crate) fn settings(config: &Config) -> Vec<String> {
     let mut notes = Vec::new();
     let mut python = crate::fmt::Options::from_rasp(&config.fmt.options, &mut notes);
     python.layer(&crate::fmt::Options::from_rasp(
@@ -159,6 +157,76 @@ pub(crate) fn overrides(
     if !config.lint.python.is_empty() {
         values.push(ruff_sections(&config.lint.python).to_string());
     }
+    values
+}
+
+pub(crate) fn forces_excludes(invocation: &Invocation) -> bool {
+    invocation
+        .user_args
+        .iter()
+        .any(|arg| arg == "--force-exclude")
+}
+
+pub(crate) fn may_list_ignored(cwd: &Path, config: &Config, user_args: &[OsString]) -> bool {
+    config.lint.python.contains_key("respect-gitignore")
+        || user_args.iter().any(|arg| {
+            arg.to_str().is_none_or(|arg| {
+                arg == "--no-respect-gitignore" || arg == "--config" || arg.starts_with("--config=")
+            })
+        })
+        || cwd
+            .ancestors()
+            .flat_map(|dir| {
+                [".ruff.toml", "ruff.toml", "pyproject.toml"].map(|name| dir.join(name))
+            })
+            .chain(find_user_settings_toml())
+            .filter_map(|file| std::fs::read_to_string(file).ok())
+            .any(|text| text.contains("respect-gitignore") || extends(&text))
+}
+
+fn extends(text: &str) -> bool {
+    text.match_indices("extend").any(|(at, word)| {
+        let before = text.get(..at).and_then(|text| text.chars().next_back());
+        let after = text
+            .get(at + word.len()..)
+            .and_then(|text| text.chars().next());
+        let joins = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+        !before.is_some_and(joins) && !after.is_some_and(joins)
+    })
+}
+
+pub(crate) fn sets_excludes(config: &Config) -> bool {
+    let sections = ruff_sections(&config.lint.python);
+    let holds = |table: &toml::Table| {
+        ["exclude", "extend-exclude"]
+            .iter()
+            .any(|key| table.contains_key(*key))
+    };
+    holds(&sections)
+        || ["lint", "format"].iter().any(|key| {
+            sections
+                .get(*key)
+                .and_then(toml::Value::as_table)
+                .is_some_and(holds)
+        })
+}
+
+pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
+    if std::env::var_os("RUFF_CACHE_DIR").is_some() || config.lint.python.contains_key("cache-dir")
+    {
+        return None;
+    }
+    let dir = crate::cache::ruff_cache(root)?.to_str()?.to_owned();
+    Some(toml::Table::from_iter([("cache-dir".to_owned(), toml::Value::String(dir))]).to_string())
+}
+
+pub(crate) fn overrides(
+    config: &Config,
+    root: &Path,
+    targets: &[PathBuf],
+    user_args: &[OsString],
+) -> Result<(Vec<String>, Vec<Unreadable>)> {
+    let mut values = settings(config);
     let excluded = crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args))?;
     if !excluded.globs.is_empty() {
         let globs = toml::Value::Array(
@@ -170,16 +238,7 @@ pub(crate) fn overrides(
         );
         values.push(toml::Table::from_iter([("extend-exclude".to_owned(), globs)]).to_string());
     }
-    if std::env::var_os("RUFF_CACHE_DIR").is_none()
-        && !config.lint.python.contains_key("cache-dir")
-        && let Some(dir) =
-            crate::cache::ruff_cache(root).and_then(|dir| dir.to_str().map(str::to_owned))
-    {
-        values.push(
-            toml::Table::from_iter([("cache-dir".to_owned(), toml::Value::String(dir))])
-                .to_string(),
-        );
-    }
+    values.extend(cache_dir(config, root));
     Ok((values, excluded.unreadable))
 }
 
@@ -504,6 +563,14 @@ impl Blocks {
         self.0.get(&path.canonicalize().ok()?)
     }
 
+    pub(crate) fn files(&self) -> Vec<PathBuf> {
+        self.0.keys().cloned().collect()
+    }
+
+    pub(crate) fn extend(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+
     pub(crate) fn format(
         &self,
         path: &Path,
@@ -613,6 +680,28 @@ fn discover<T>(
     Ok(pick(&files, &resolver))
 }
 
+pub(crate) fn resolved(mode: Mode, invocation: &Invocation) -> Result<Vec<PathBuf>> {
+    discover(
+        &invocation.selection,
+        &invocation.overrides,
+        |files, resolver| {
+            files
+                .iter()
+                .filter(|file| {
+                    let settings = resolver.resolve(file.path());
+                    let exclude = match mode {
+                        Mode::Check => &settings.linter.exclude,
+                        Mode::Format => &settings.formatter.exclude,
+                    };
+                    (file.is_root() && !settings.file_resolver.force_exclude)
+                        || !match_exclusion(file.path(), file.file_name(), exclude)
+                })
+                .map(|file| file.path().to_path_buf())
+                .collect()
+        },
+    )
+}
+
 fn candidates<T>(
     user_args: &[OsString],
     overrides: &[String],
@@ -718,11 +807,15 @@ pub(crate) fn parse(
     let check = mode == Mode::Format && flag("check");
     let diff = flag("diff");
     let range = (mode == Mode::Format && explicit("range")).then(String::new);
-    let standalone = mode == Mode::Check
-        && (["show_files", "show_settings", "statistics", "watch"]
+    let one_config = mode == Mode::Check
+        && ["show_files", "show_settings", "statistics", "watch"]
             .into_iter()
-            .any(flag)
-            || explicit("add_noqa"));
+            .any(flag);
+    let standalone = one_config || (mode == Mode::Check && explicit("add_noqa"));
+    let selection = match mode {
+        Mode::Format => user_args.to_vec(),
+        Mode::Check => selection_args(sub, &files),
+    };
     let notebook_stdout = sub
         .get_one::<PathBuf>("stdin_filename")
         .is_some_and(|name| name.extension().is_some_and(|ext| ext == "ipynb"))
@@ -736,13 +829,80 @@ pub(crate) fn parse(
         mode,
         user_args: user_args.to_vec(),
         notebook_stdout,
+        selection,
         overrides: overrides.to_vec(),
         files,
         stdin,
         range,
         standalone,
         only_shows: mode == Mode::Check && (flag("show_files") || flag("show_settings")),
+        one_config,
     })
+}
+
+pub(crate) fn without_files(mode: Mode, invocation: &Invocation) -> Vec<OsString> {
+    let args = &invocation.user_args;
+    let named = |arg: &OsString| {
+        invocation
+            .files
+            .iter()
+            .any(|file| file.as_os_str() == arg.as_os_str())
+    };
+    let ambiguous = args.iter().filter(|arg| named(arg)).count() > invocation.files.len();
+    let is_file = |at: usize| {
+        let mut probe = args.clone();
+        let Some(slot) = probe.get_mut(at) else {
+            return false;
+        };
+        *slot = "rasp-probe".into();
+        parse(mode, &probe, &invocation.overrides)
+            .is_ok_and(|parsed| parsed.files.iter().any(|file| file == "rasp-probe"))
+    };
+    args.iter()
+        .enumerate()
+        .filter(|(at, arg)| !named(arg) || (ambiguous && !is_file(*at)))
+        .map(|(_, arg)| arg.clone())
+        .collect()
+}
+
+const SELECTION_VALUES: &[(&str, &str)] = &[
+    ("exclude", "--exclude"),
+    ("extend_exclude", "--extend-exclude"),
+    ("extension", "--extension"),
+];
+
+const SELECTION_FLAGS: &[(&str, &str)] = &[
+    ("respect_gitignore", "--respect-gitignore"),
+    ("no_respect_gitignore", "--no-respect-gitignore"),
+    ("force_exclude", "--force-exclude"),
+    ("no_force_exclude", "--no-force-exclude"),
+];
+
+fn selection_args(sub: &clap::ArgMatches, files: &[PathBuf]) -> Vec<OsString> {
+    let explicit = |id: &str| {
+        matches!(
+            sub.value_source(id),
+            Some(ValueSource::CommandLine | ValueSource::EnvVariable)
+        )
+    };
+    let mut args: Vec<OsString> = Vec::new();
+    for (id, flag) in SELECTION_VALUES {
+        if explicit(id)
+            && let Some(values) = sub.get_raw(id)
+        {
+            for value in values {
+                args.push((*flag).into());
+                args.push(value.to_owned());
+            }
+        }
+    }
+    for (id, flag) in SELECTION_FLAGS {
+        if explicit(id) && sub.get_flag(id) {
+            args.push((*flag).into());
+        }
+    }
+    args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
+    args
 }
 
 impl Invocation {
@@ -766,9 +926,18 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     crate::child::watch_signals();
     Ok(code(match invocation.mode {
-        Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
-        Mode::Check => ruff::run(invocation.args)?,
+        Mode::Format => crate::fmt::on_large_stacks(|| ruff_run(invocation.args))??,
+        Mode::Check => ruff_run(invocation.args)?,
     }))
+}
+
+fn ruff_run(args: Args) -> Result<ruff::ExitStatus> {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        ruff::run_command(args)
+    } else {
+        ruff::run(args)
+    }
 }
 
 fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {

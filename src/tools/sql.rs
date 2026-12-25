@@ -17,9 +17,7 @@ use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
 use super::threads::largest_first;
 use super::{Corrected, FileFailure, Fixed, Found};
-use crate::config::Config;
 use crate::diagnostic::Severity;
-use crate::engine::Plan;
 use crate::fmt::Left;
 use crate::fmt::stable::{self, Settled};
 
@@ -53,7 +51,7 @@ mod template;
 mod trail;
 mod withheld;
 
-const SQRUFF: &str = "sqruff";
+pub(super) const SQRUFF: &str = "sqruff";
 
 pub(crate) fn is_sql(name: &str) -> bool {
     name.rsplit_once('.')
@@ -504,24 +502,6 @@ pub(crate) fn lost_a_file(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<FileFailure>()
         .is_some_and(|file| file.tool == SQRUFF)
-}
-
-pub(crate) fn switched_on(
-    root: &Path,
-    config: &Config,
-    plan: &Plan,
-    files: &[PathBuf],
-) -> Vec<PathBuf> {
-    let named = super::named(config, SQRUFF);
-    files
-        .iter()
-        .filter(|file| {
-            !named
-                || !is_sql(&file.to_string_lossy())
-                || !plan.engine_is_off(SQRUFF, &crate::engine::relative(root, file))
-        })
-        .cloned()
-        .collect()
 }
 
 const UNREAD: &str = "sqruff/unread";

@@ -377,7 +377,9 @@ impl Work {
         if !self.fixing.is_empty() {
             drop(send.send(Message::Fixed));
         }
-        let files = match engine::collect_files(&self.root, &self.starts, &self.config) {
+        let vendored = self.config.files.vendored;
+        let walked = engine::walk_watched(&self.root, &self.starts, &[], vendored);
+        let files = match walked.files(&self.config) {
             Ok(files) => files,
             Err(error) => {
                 return Some(Outcome {

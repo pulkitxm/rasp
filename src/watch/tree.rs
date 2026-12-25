@@ -426,9 +426,11 @@ impl Tree {
 
     fn list(&mut self, within: &[PathBuf]) -> Result<Vec<PathBuf>> {
         loop {
-            let entries =
-                engine::walk_with(&self.starts, within, true, true, self.config.files.vendored);
-            let new: Vec<PathBuf> = entries
+            let vendored = self.config.files.vendored;
+            let root = self.root.clone();
+            let walked = engine::walk_watched(&root, &self.starts, within, vendored);
+            let new: Vec<PathBuf> = walked
+                .entries
                 .iter()
                 .filter(|entry| entry.is_dir)
                 .map(|entry| &entry.path)
@@ -445,7 +447,7 @@ impl Tree {
                 .extend(links.into_iter().map(|link| (link.clone(), route(&link))));
             if new.is_empty() || !EACH_FOLDER {
                 self.folders.extend(new);
-                let mut files = engine::kept_files(&self.root, entries, &self.config)?;
+                let mut files = walked.files(&self.config)?;
                 files.retain(|file| !self.output_files.contains(file));
                 return Ok(files);
             }

@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
+use super::apart::Name;
+use crate::config::{Config, Tree};
+use crate::tools::SqlConfig;
 
 mod misread;
 mod names;
@@ -134,10 +137,18 @@ type Lazy<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
 
 type SetDialect = Result<Option<DialectKind>, String>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+enum Configs {
+    #[default]
+    OfFolders,
+    Only(Option<String>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Told {
     run: u64,
-    configured: Option<Named>,
+    root: Name,
+    configs: Configs,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -149,7 +160,9 @@ pub(super) struct Learned {
 #[derive(Default)]
 struct Run {
     number: u64,
-    configured: Option<DialectKind>,
+    root: PathBuf,
+    configs: Configs,
+    tree: Option<Arc<Tree>>,
     sqlfluff: HashMap<PathBuf, SetDialect>,
     folders: HashMap<PathBuf, Arc<Folder>>,
     chosen: BTreeMap<PathBuf, Choice>,
@@ -162,31 +175,46 @@ fn run() -> MutexGuard<'static, Run> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn configure(dialect: Option<&str>) {
+impl Run {
+    fn new(number: u64, root: PathBuf, configs: Configs) -> Self {
+        let tree = match &configs {
+            Configs::OfFolders => Tree::new(&root, None),
+            Configs::Only(dialect) => {
+                let mut config = Config::default();
+                config.sql.dialect.clone_from(dialect);
+                Tree::single(&root, config)
+            }
+        };
+        Self {
+            number,
+            root,
+            configs,
+            tree: tree.ok().map(Arc::new),
+            ..Self::default()
+        }
+    }
+}
+
+pub(crate) fn configure(root: &Path, only: Option<&SqlConfig>) {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let configs = only.map_or(Configs::OfFolders, |sql| Configs::Only(sql.dialect.clone()));
     let mut run = run();
-    *run = Run {
-        number: run.number + 1,
-        configured: dialect.and_then(|name| DialectKind::from_str(name).ok()),
-        ..Run::default()
-    };
+    *run = Run::new(run.number + 1, root, configs);
 }
 
 pub(super) fn told() -> Told {
     let run = run();
     Told {
         run: run.number,
-        configured: run.configured.map(Named),
+        root: Name::of(&run.root),
+        configs: run.configs.clone(),
     }
 }
 
-pub(super) fn follow(told: Told) {
+pub(super) fn follow(told: &Told) {
     let mut run = run();
     if run.number != told.run {
-        *run = Run {
-            number: told.run,
-            configured: told.configured.map(|Named(dialect)| dialect),
-            ..Run::default()
-        };
+        *run = Run::new(told.run, told.root.path(), told.configs.clone());
     }
 }
 
@@ -209,8 +237,14 @@ pub(super) fn learn(file: &Path, learned: Learned) {
     }
 }
 
-pub(super) fn configured() -> Option<DialectKind> {
-    run().configured
+pub(super) fn configured(file: &Path) -> Result<Option<DialectKind>> {
+    let Some(tree) = run().tree.clone() else {
+        return Ok(None);
+    };
+    let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    let home = tree.home(absolute.parent().unwrap_or(&absolute))?;
+    let dialect = home.config.sql.dialect.as_deref();
+    Ok(dialect.and_then(|name| DialectKind::from_str(name).ok()))
 }
 
 const CONFIGS_OF_SQLFLUFF: [&str; 3] = ["pep8.ini", "tox.ini", "setup.cfg"];

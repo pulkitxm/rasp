@@ -143,6 +143,26 @@ fn a_file_that_sqruff_could_not_lint_fails_the_run() {
 }
 
 #[test]
+fn a_config_in_a_folder_switches_sqruff_off_for_the_files_below_it() {
+    for args in [&["lint"][..], &["lint", "--fix"]] {
+        let dir = project(&[
+            ("rasp.toml", "[rules]\nsqruff = \"warn\"\n"),
+            ("on/a.sql", UNFORMATTED),
+            ("off/rasp.toml", "[rules]\nsqruff = \"off\"\n"),
+            ("off/below/bad.sql", "SELECT a FROM t WHERE;\n"),
+            ("off/fine.sql", UNFORMATTED),
+            ("off/crash/a.sql", UNFORMATTED),
+            ("off/crash/pyproject.toml", CRASHES_SQRUFF),
+        ]);
+        let output = run(dir.path(), args);
+        let text = shown(&output);
+        assert_ne!(output.status.code(), Some(2), "{text}");
+        assert!(!text.contains("off/"), "{text}");
+        assert_eq!(read(dir.path(), "off/fine.sql"), UNFORMATTED, "{text}");
+    }
+}
+
+#[test]
 fn a_file_that_sqruff_is_switched_off_for_is_not_touched_and_does_not_fail_lint() {
     let unreadable = "SELECT a FROM t WHERE;\n";
     let of_folder = |rules: &str| format!("[[overrides]]\nfiles = [\"m/**\"]\nrules = {rules}\n");
@@ -669,7 +689,7 @@ fn a_helper_works_with_the_threads_it_can_start() {
 
     let question = |id| {
         format!(
-            "{{\"id\":{id},\"request\":{{\"work\":\"Warm\",\"path\":{{\"Text\":\"a.sql\"}},\"text\":\"\",\"told\":{{\"run\":0,\"configured\":null}}}}}}\n"
+            "{{\"id\":{id},\"request\":{{\"work\":\"Warm\",\"path\":{{\"Text\":\"a.sql\"}},\"text\":\"\",\"told\":{{\"run\":0,\"root\":{{\"Text\":\"\"}},\"configs\":\"OfFolders\"}}}}}}\n"
         )
     };
     let questions: String = (0..64).map(question).collect();
@@ -710,7 +730,7 @@ fn a_helper_that_cannot_work_does_not_say_that_it_is_ready() {
     use std::io::BufRead as _;
 
     let dir = project(&[]);
-    let question = "{\"id\":1,\"request\":{\"work\":\"Warm\",\"path\":{\"Text\":\"a.sql\"},\"text\":\"\",\"told\":{\"run\":0,\"configured\":null}}}\n";
+    let question = "{\"id\":1,\"request\":{\"work\":\"Warm\",\"path\":{\"Text\":\"a.sql\"},\"text\":\"\",\"told\":{\"run\":0,\"root\":{\"Text\":\"\"},\"configs\":\"OfFolders\"}}}\n";
     let mut outcomes = std::collections::BTreeSet::new();
     for megabytes in (0..3000).step_by(40) {
         let limited = format!("ulimit -v {}; exec \"$0\" --sql-helper", megabytes << 10);
