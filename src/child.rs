@@ -411,6 +411,7 @@ pub(crate) fn converse<T: Send>(
     let answered = AtomicBool::new(false);
     let (waited, talked) = thread::scope(|scope| {
         let talking = scope.spawn(|| {
+            hold_broken_pipes();
             let talked = pipes.map(|(input, output)| talk(input, BufReader::new(output)));
             answered.store(true, Ordering::Release);
             talked
@@ -466,7 +467,10 @@ fn attempt(
     let mut child = start(command, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
-        thread::spawn(move || pipe.write_all(text.as_bytes()))
+        thread::spawn(move || {
+            hold_broken_pipes();
+            pipe.write_all(text.as_bytes())
+        })
     });
     let stdout = drain(child.take_stdout());
     let stderr = drain(child.take_stderr());
@@ -981,8 +985,13 @@ impl Companion {
 
     pub(crate) fn ask(&mut self, request: &[u8]) -> std::io::Result<()> {
         let requests = self.requests.as_mut().ok_or(ErrorKind::BrokenPipe)?;
-        requests.write_all(request)?;
-        requests.flush()
+        let asking = || {
+            hold_broken_pipes();
+            requests.write_all(request)?;
+            requests.flush()
+        };
+        thread::scope(|scope| scope.spawn(asking).join())
+            .unwrap_or_else(|_| Err(ErrorKind::BrokenPipe.into()))
     }
 
     pub(crate) fn end(&mut self) {
@@ -1116,6 +1125,9 @@ pub(crate) const fn end_by_noted_signal(_: &Path) {}
 pub(crate) const fn hold_signals() {}
 
 #[cfg(not(unix))]
+pub(crate) const fn hold_broken_pipes() {}
+
+#[cfg(not(unix))]
 pub(crate) const fn let_signals_through() {}
 
 #[cfg(unix)]
@@ -1182,6 +1194,12 @@ fn signals() -> nix::sys::signal::SigSet {
 #[cfg(unix)]
 pub(crate) fn hold_signals() {
     _ = signals().thread_block();
+}
+
+#[cfg(unix)]
+pub(crate) fn hold_broken_pipes() {
+    let broken = nix::sys::signal::SigSet::from(nix::sys::signal::Signal::SIGPIPE);
+    _ = broken.thread_block();
 }
 
 #[cfg(unix)]
