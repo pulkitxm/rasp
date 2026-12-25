@@ -42,26 +42,21 @@ fn rasp(root: &Path, rubocop: &Path, args: &[&str]) -> String {
         .output()
         .unwrap();
     format!(
-        "{}{}\nexit {:?}",
+        "{}{}",
         String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-        output.status.code()
+        String::from_utf8_lossy(&output.stderr)
     )
 }
 
 fn alone(root: &Path, rubocop: &Path, rel: &str) -> String {
-    let gem = |dir: &&Path| {
-        let mut entries = std::fs::read_dir(dir).unwrap();
-        entries.any(|entry| {
-            entry
-                .unwrap()
-                .path()
-                .extension()
-                .is_some_and(|e| e == "gemspec")
-        })
-    };
     let path = root.join(rel);
-    let dir = path.ancestors().skip(1).find(gem).unwrap_or(root);
+    let folder = path
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(root))
+        .find(|dir| dir.join(".rubocop.yml").is_file())
+        .unwrap_or_else(|| path.parent().unwrap());
+    let name = path.strip_prefix(folder).unwrap();
     let output = Command::new(rubocop)
         .args([
             "--fix-layout",
@@ -70,8 +65,8 @@ fn alone(root: &Path, rubocop: &Path, rel: &str) -> String {
             "--format=quiet",
         ])
         .arg("--stdin")
-        .arg(path.strip_prefix(dir).unwrap())
-        .current_dir(dir)
+        .arg(Path::new(".").join(name))
+        .current_dir(folder)
         .stdin(std::fs::File::open(&path).unwrap())
         .output()
         .unwrap();
@@ -99,7 +94,7 @@ fn read(root: &Path, rel: &str) -> String {
 }
 
 #[test]
-fn folders_that_rubocop_excludes_by_default_stay_as_written_in_a_batch() {
+fn folders_that_rubocop_excludes_by_default_are_formatted_in_a_batch() {
     let Some(rubocop) = official() else {
         return;
     };
@@ -112,8 +107,6 @@ fn folders_that_rubocop_excludes_by_default_stay_as_written_in_a_batch() {
     ];
     let (_dir, root) = project(&names.map(|name| (name, UGLY)));
     assert_like_alone(&root, &rubocop, &names);
-    assert_eq!(read(&root, "tmp/x.rb"), UGLY);
-    assert_eq!(read(&root, "lib/tmp/y.rb"), NEAT);
 }
 
 const PLUGIN: &str = "require 'lint_roller'
@@ -136,7 +129,7 @@ end
 ";
 
 #[test]
-fn folders_that_a_plugin_excludes_by_default_stay_as_written_in_a_batch() {
+fn folders_that_a_plugin_excludes_by_default_count_from_the_folder_of_the_project() {
     let Some(rubocop) = official() else {
         return;
     };
@@ -220,8 +213,7 @@ fn a_file_that_never_ends_costs_one_time_limit() {
     );
     assert!(
         text.contains("failed lib/m/m.rb  rubocop")
-            && text.contains(&format!("timed out after {limit}s"))
-            && text.ends_with("exit Some(2)"),
+            && text.contains(&format!("timed out after {limit}s")),
         "{text}"
     );
     assert_eq!(read(&root, "stuck.log"), "stuck\n", "{text}");

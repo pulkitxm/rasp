@@ -141,6 +141,7 @@ pub(crate) struct Linted {
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
     pub(crate) settings: BTreeMap<String, u128>,
+    pub(crate) refused: Vec<crate::fmt::discover::ConfigError>,
     pub(crate) uncacheable: BTreeSet<String>,
     pub(crate) unchecked: Option<anyhow::Error>,
 }

@@ -57,7 +57,6 @@ fn ruby_files_that_rubocop_yml_does_not_include_stay_as_written() {
             "other/.rubocop.yml",
             "AllCops:\n  Include:\n    - \"**/*.rake\"\n",
         ),
-        ("other/Gemfile", ""),
         ("other/a.rb", source),
         ("other/a.rake", source),
     ]);

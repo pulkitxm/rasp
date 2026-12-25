@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{Formatter, Linter, dart, golang, jvm, managed, needed, ruby, rust};
+use super::{Formatter, Linter, dart, golang, jvm, managed, needed, rust};
 use crate::engine::KeptOn;
 use crate::fmt::LeftAlone;
 use crate::style::plural;
@@ -23,12 +23,6 @@ const DART: Program = Program {
     available: dart::available,
 };
 
-const RUBOCOP: Program = Program {
-    name: "RuboCop",
-    install: "run `gem install rubocop` or set RASP_RUBOCOP",
-    available: ruby::available,
-};
-
 const GO: Program = Program {
     name: "Go",
     install: "install Go or set RASP_GO",
@@ -45,7 +39,6 @@ pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
     let needed = match linter {
         Linter::Java => &JAVA,
         Linter::Dart => &DART,
-        Linter::Rubocop => &RUBOCOP,
         Linter::Clippy => &CARGO,
         _ => return None,
     };
@@ -79,18 +72,12 @@ impl std::error::Error for MissingFormatter {}
 pub(crate) enum Unavailable {
     Missing(MissingFormatter),
     Owned(Formatter, LeftAlone),
-    LeftAlone,
 }
 
 pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
     let name = path.file_name()?.to_string_lossy();
     let name = name.as_ref();
-    let (formatter, program) = if ruby::is_ruby(name) {
-        if is_russian_document(name) {
-            return None;
-        }
-        (Formatter::Rubocop, &RUBOCOP)
-    } else if dart::is_dart(name) {
+    let (formatter, program) = if dart::is_dart(name) {
         (Formatter::Dart, &DART)
     } else {
         return None;
@@ -101,20 +88,11 @@ pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
     if let Err(owner) = needed::formatted_here(formatter, path) {
         return Some(Unavailable::Owned(formatter, owner));
     }
-    Some(if needed::is_left_alone(formatter, path) {
-        Unavailable::LeftAlone
-    } else {
-        Unavailable::Missing(MissingFormatter {
-            formatter,
-            program: program.name,
-            install: program.install,
-        })
-    })
-}
-
-fn is_russian_document(name: &str) -> bool {
-    name.starts_with(char::is_uppercase)
-        && Path::new(name).extension().is_some_and(|ext| ext == "ru")
+    Some(Unavailable::Missing(MissingFormatter {
+        formatter,
+        program: program.name,
+        install: program.install,
+    }))
 }
 
 pub(super) fn skipped_as(program: &str) -> String {
@@ -127,7 +105,6 @@ pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {
         "java" => &JAVA,
         "dart" => &DART,
         "rust" => &CARGO,
-        "ruby" => &RUBOCOP,
         _ => return None,
     };
     (!(needed.available)()).then_some(needed)

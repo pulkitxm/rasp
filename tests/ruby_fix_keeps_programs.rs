@@ -136,6 +136,23 @@ puts list, text, first, last
     );
 }
 
+#[test]
+fn a_call_after_a_top_level_return_stays() {
+    assert_fixed(
+        "# frozen_string_literal: true\n\nreturn abort('no input') if ARGV.empty?\n\nreturn 1 if ARGV.one?\n",
+        "# frozen_string_literal: true\n\nreturn abort('no input') if ARGV.empty?\n\nreturn if ARGV.one?\n",
+    );
+}
+
+#[test]
+fn the_line_ends_after_the_end_mark_stay() {
+    let source = "# frozen_string_literal: true\r\n\r\nputs( DATA.read )\r\n__END__\r\nfoo  \r\n";
+    if let Some(fixed) = fixed(source) {
+        assert!(fixed.contains("puts(DATA.read)"), "{fixed:?}");
+        assert!(fixed.ends_with("foo  \r\n"), "{fixed:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_running_rubocop_server_keeps_working() {
@@ -258,7 +275,7 @@ fn a_rubocop_that_writes_a_file_itself_is_reported() {
     let fake = dir.path().join("rubocop");
     std::fs::write(
         &fake,
-        "#!/bin/sh\nfor a in \"$@\"; do\n  case $a in\n    --out=*) printf '{\"files\":[]}' > \"${a#--out=}\" ;;\n    a.rb|*/a.rb) printf 'changed\\n' > \"$a\" ;;\n  esac\ndone\nexit 40\n",
+        "#!/bin/sh\nfor a in \"$@\"; do\n  case $a in\n    --out=*) printf '{\"files\":[]}' > \"${a#--out=}\" ;;\n    a.rb|*/a.rb) printf 'changed\\n' > \"$a\" ;;\n  esac\ndone\nexit 0\n",
     )
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();

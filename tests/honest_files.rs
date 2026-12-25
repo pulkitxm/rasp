@@ -216,26 +216,20 @@ fn a_named_file_without_a_formatter_is_never_passed_over_in_silence() {
 
 #[test]
 fn a_language_without_its_runtime_is_named_and_fails_the_check() {
-    let project = Project::new(&[
-        ("a.rb", b"x=1\n"),
-        ("b.kt", b"val a=1\n"),
-        ("c.dart", b"var a=1;\n"),
-    ]);
+    let project = Project::new(&[("b.kt", b"val a=1\n"), ("c.dart", b"var a=1;\n")]);
     let ran = ran(&project
         .command(&["fmt", "--check"])
         .env("PATH", "")
         .env("HOME", project.root())
         .env_remove("JAVA_HOME")
         .env_remove("RASP_JAVA")
-        .env_remove("RASP_RUBOCOP")
         .env_remove("RASP_DART")
         .output()
         .unwrap());
     for said in [
-        "failed a.rb  RuboCop is not installed",
         "would reformat b.kt",
         "failed c.dart  the Dart SDK is not installed",
-        "2 files could not be formatted because RuboCop and the Dart SDK are not installed",
+        "1 file could not be formatted because the Dart SDK is not installed",
     ] {
         assert!(ran.stdout.contains(said), "{said}: {}", ran.both());
     }

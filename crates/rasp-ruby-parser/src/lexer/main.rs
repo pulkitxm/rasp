@@ -1,0 +1,1459 @@
+use crate::lexer::*;
+use crate::maybe_byte::*;
+use crate::source::buffer::*;
+use crate::source::Comment;
+use crate::str_term::{str_types::*, HeredocEnd, StrTerm, StringLiteral};
+use crate::Loc;
+use crate::SharedContext;
+use crate::StackState;
+use crate::StaticEnvironment;
+use crate::Token;
+use crate::TokenBuf;
+use crate::{error::Diagnostics, Bytes};
+use crate::{lex_states::*, LexState};
+use crate::{Diagnostic, DiagnosticMessage, ErrorLevel};
+
+/// A struct responsible for converting a given input
+/// into a sequence of tokens
+#[derive(Debug, Clone, Default)]
+pub struct Lexer {
+    pub(crate) buffer: Buffer,
+
+    pub(crate) lval: Option<Bytes>,
+    pub(crate) lval_start: Option<usize>,
+    pub(crate) lval_end: Option<usize>,
+
+    pub(crate) strterm: Option<Box<StrTerm>>,
+    /// Current state of the lexer, used internally for testing
+    pub lex_state: LexState,
+    pub(crate) paren_nest: i32,
+    pub(crate) lpar_beg: i32,
+    pub(crate) brace_nest: i32,
+
+    /// Internal field, used to differentiate kDO_COND vs kDO,
+    /// exposed for internal testing
+    pub cond: StackState,
+    /// Internal field, used to differentiate kDO_BLOCK vs kDO,
+    /// exposed for internal testing
+    pub cmdarg: StackState,
+
+    pub(crate) tokenbuf: TokenBuf,
+
+    // pub(crate) max_numparam: usize,
+    pub(crate) context: SharedContext,
+
+    pub(crate) command_start: bool,
+
+    /// Stack of sets of variables in current scopes.
+    /// Each stack item represents locals in the scope.
+    ///
+    /// You can use it to pre-define some locals and parse
+    /// your input as if these locals exist.
+    ///
+    /// For example, you can parse the following code
+    ///
+    /// ```text
+    /// a = b + c
+    /// ```
+    ///
+    /// as
+    ///
+    /// ```text
+    /// Send(LocalVar(a), "+", LocalVar(b))
+    /// ```
+    ///
+    /// by declaring `a` and `b` as locals using
+    ///
+    /// ```text
+    /// parser.lexer.static_env.declare("a")
+    /// parser.lexer.static_env.declare("b")
+    /// parser.parse()
+    /// ```
+    pub static_env: StaticEnvironment,
+
+    pub(crate) diagnostics: Diagnostics,
+    pub(crate) comments: Vec<Comment>,
+
+    pub(crate) version: u16,
+    pub(crate) is_binary: bool,
+    leading_dots: Option<usize>,
+    pub(crate) heredoc_newline: Option<(usize, usize)>,
+}
+
+impl Lexer {
+    pub(crate) const NULL_CHAR: u8 = 0x00;
+    pub(crate) const CTRL_D_CHAR: u8 = 0x04;
+    pub(crate) const CTRL_Z_CHAR: u8 = 0x1a;
+    pub(crate) const LF_CHAR: u8 = 0x0c;
+    pub(crate) const VTAB_CHAR: u8 = 0x0b;
+
+    /// Constructs an instance of Lexer
+    pub fn new<Bytes, Name>(bytes: Bytes, name: Name) -> Self
+    where
+        Bytes: Into<Vec<u8>>,
+        Name: Into<String>,
+    {
+        Self {
+            cond: StackState::new("cond"),
+            cmdarg: StackState::new("cmdarg"),
+            lpar_beg: -1, /* make lambda_beginning_p() == FALSE at first */
+            buffer: Buffer::new(name.into(), bytes.into()),
+            ..Self::default()
+        }
+    }
+
+    /// Tokenizes given input until EOF
+    ///
+    /// Keep in mind that Lexer in Ruby is driven by Parser,
+    /// and so this method on its own can return a wrong sequence
+    /// of tokens. It's used internally to test simple inputs.
+    ///
+    /// If you need to get tokens better use `ParserResult::tokens` field
+    pub fn tokenize_until_eof(&mut self) -> Vec<Token> {
+        let mut tokens = vec![];
+
+        loop {
+            let token = *self.yylex();
+            match token.token_type {
+                Self::END_OF_INPUT => break,
+                _ => tokens.push(token),
+            }
+        }
+
+        tokens
+    }
+
+    pub(crate) fn pop_brackets(&mut self) {
+        if self.version < 24 {
+            self.cond.pop_active();
+            self.cmdarg.pop_active();
+        } else {
+            self.cond.pop();
+            self.cmdarg.pop();
+        }
+    }
+
+    pub(crate) fn enter_cmdarg(&mut self) -> StackState {
+        let saved = self.cmdarg.clone();
+        if self.version < 24 {
+            self.cmdarg.clear();
+        } else {
+            self.cmdarg.push(false);
+        }
+        saved
+    }
+
+    pub(crate) fn leave_cmdarg(&mut self, saved: StackState) {
+        if self.version < 24 {
+            self.cmdarg = saved;
+        } else {
+            self.cmdarg.pop();
+        }
+    }
+
+    pub(crate) fn yylex(&mut self) -> Box<Token> {
+        self.lval = None;
+
+        let after_heredoc = self.newline_after_heredoc();
+        let token_type = self.parser_yylex();
+
+        let mut begin = std::mem::take(&mut self.lval_start).unwrap_or(self.buffer.ptok);
+        let mut end = std::mem::take(&mut self.lval_end).unwrap_or(self.buffer.pcur);
+
+        let mut token_value = self
+            .lval
+            .take()
+            .or_else(|| {
+                // take raw value if nothing was manually captured
+                self.buffer
+                    .substr_at(begin, end)
+                    .map(|s| Bytes::new(Vec::from(s)))
+            })
+            .unwrap_or_else(|| Bytes::new(vec![]));
+
+        if token_type == Self::tNL {
+            token_value = Bytes::new(vec![b'\n']);
+            end = begin + 1;
+            if let Some(newline) = after_heredoc {
+                begin = newline;
+                end = newline;
+            }
+        }
+
+        Box::new(Token {
+            token_type,
+            token_value,
+            loc: Loc { begin, end },
+        })
+    }
+
+    fn newline_after_heredoc(&self) -> Option<usize> {
+        let (line, newline) = self.heredoc_newline?;
+        let rest = self.buffer.substr_at(self.buffer.pcur, self.buffer.pend)?;
+        (self.version < 33
+            && line == self.buffer.lastline
+            && self.lex_state.is_arg()
+            && rest.iter().all(u8::is_ascii_whitespace))
+        .then_some(newline)
+    }
+
+    fn is_block_comment_mark(&self, word: &str) -> bool {
+        let begin = self.buffer.pcur;
+        if self.version < 33 {
+            self.buffer.substr_at(begin, begin + word.len()) == Some(word.as_bytes())
+        } else {
+            self.buffer.is_word_match(word)
+        }
+    }
+
+    fn is_end_marker(&self, cmd_state: bool) -> bool {
+        if self.version >= 33 {
+            return self.buffer.was_bol() && self.buffer.is_whole_match(b"__END__", 0);
+        }
+        let begin = self.buffer.pcur - 1;
+        cmd_state
+            && self.buffer.substr_at(begin, begin + 7) == Some(b"__END__")
+            && matches!(
+                self.buffer.byte_at(begin + 7).as_option(),
+                None | Some(b'\n')
+            )
+            && self
+                .buffer
+                .substr_at(self.buffer.pbeg, begin)
+                .is_some_and(|text| text.iter().all(|c| b" \t\r\x0b\x0c".contains(c)))
+    }
+
+    pub(crate) fn has_newline(&self, begin: usize, end: usize) -> bool {
+        self.buffer
+            .substr_at(begin, end)
+            .is_some_and(|text| text.contains(&b'\n'))
+    }
+
+    pub(crate) fn is_before_term(&self, from: usize) -> bool {
+        let mut ptr = from;
+        while matches!(
+            self.buffer.byte_at(ptr).as_option(),
+            Some(b' ' | b'\t' | b'\r')
+        ) {
+            ptr += 1;
+        }
+        matches!(
+            self.buffer.byte_at(ptr).as_option(),
+            None | Some(b'\n' | b';' | b'#')
+        )
+    }
+
+    fn is_before_number(&self) -> bool {
+        let mut ptr = self.buffer.pcur;
+        while let Some(byte) = self.buffer.byte_at(ptr).as_option() {
+            match byte {
+                b'0'..=b'9' => return true,
+                b'\\' if self.buffer.byte_at(ptr + 1) == b'\n' => ptr += 2,
+                b'\\'
+                    if self.buffer.byte_at(ptr + 1) == b'\r'
+                        && self.buffer.byte_at(ptr + 2) == b'\n' =>
+                {
+                    ptr += 3;
+                }
+                b' ' | b'\t' | b'\r' | b'\n' | 0x0b | 0x0c => ptr += 1,
+                b'#' => {
+                    while !matches!(self.buffer.byte_at(ptr).as_option(), None | Some(b'\n')) {
+                        ptr += 1;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    fn is_leading_keyword(&self, c: MaybeByte) -> bool {
+        let ptr = self.buffer.pcur;
+        let keyword = |rest: &[u8]| {
+            let end = ptr + rest.len();
+            self.buffer.substr_at(ptr, end) == Some(rest)
+                && !matches!(
+                    self.buffer.byte_at(end).as_option(),
+                    Some(b'!' | b'?' | b'_' | 0x80..)
+                )
+                && !self
+                    .buffer
+                    .byte_at(end)
+                    .as_option()
+                    .is_some_and(|byte| byte.is_ascii_alphanumeric())
+        };
+        match c.as_option() {
+            Some(b'a') => keyword(b"nd"),
+            Some(b'o') => keyword(b"r"),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn nextc(&mut self) -> MaybeByte {
+        self.buffer.nextc()
+    }
+    pub(crate) fn char_at(&self, idx: usize) -> MaybeByte {
+        self.buffer.byte_at(idx)
+    }
+    pub(crate) fn token_flush(&mut self) {
+        self.buffer.token_flush()
+    }
+
+    pub(crate) fn parser_yylex(&mut self) -> i32 {
+        let mut c: MaybeByte;
+        let mut space_seen: bool = false;
+        let label: usize;
+        let mut last_state: LexState;
+
+        if let Some(strterm) = self.strterm.as_ref().map(|i| i.as_ref()) {
+            match strterm {
+                StrTerm::HeredocLiteral(_) => {
+                    return self.here_document();
+                }
+
+                StrTerm::StringLiteral(_) => {
+                    self.token_flush();
+                    return self.parse_string();
+                }
+            }
+        }
+
+        let cmd_state = self.command_start;
+        self.command_start = false;
+
+        'retrying: loop {
+            last_state = self.lex_state;
+            self.token_flush();
+
+            // handle EOF
+            c = self.nextc();
+
+            if c.is_eof() {
+                return Self::END_OF_INPUT;
+            }
+
+            match c.as_option() {
+                None
+                | Some(Self::NULL_CHAR)
+                | Some(Self::CTRL_D_CHAR)
+                | Some(Self::CTRL_Z_CHAR) => return Self::END_OF_INPUT,
+
+                // whitespaces
+                Some(b'\r') => {
+                    if !self.buffer.cr_seen {
+                        self.buffer.cr_seen = true;
+                        self.warn(
+                            DiagnosticMessage::SlashRAtMiddleOfLine {},
+                            self.current_loc(),
+                        );
+                    }
+                    space_seen = true;
+                    continue 'retrying;
+                }
+
+                Some(b' ') | Some(b'\t') | Some(Self::LF_CHAR) | Some(Self::VTAB_CHAR) => {
+                    space_seen = true;
+                    continue 'retrying;
+                }
+
+                Some(b'#') | Some(b'\n') => {
+                    if c == b'#' {
+                        // it's a comment
+                        self.buffer.goto_eol();
+                        self.comments
+                            .push(Comment::new(self.current_loc(), &self.buffer.input.decoded))
+                    }
+                    let cc = self
+                        .lex_state
+                        .is_some(EXPR_BEG | EXPR_CLASS | EXPR_FNAME | EXPR_DOT)
+                        && !self.lex_state.is_some(EXPR_LABELED);
+                    if cc || self.lex_state.is_all(EXPR_ARG | EXPR_LABELED) {
+                        if !cc && self.context.in_kwarg() {
+                            return self.normal_newline_leaf_label();
+                        }
+                        continue 'retrying;
+                    }
+
+                    loop {
+                        // while(1)
+                        c = self.nextc();
+
+                        #[allow(clippy::never_loop)]
+                        // emulate ugly C switch with fall-through logic
+                        loop {
+                            if c == b' '
+                                || c == b'\t'
+                                || c == Self::LF_CHAR
+                                || c == b'\r'
+                                || c == Self::VTAB_CHAR
+                            {
+                                space_seen = true;
+                                break;
+                            }
+
+                            if c == b'#' && self.version >= 27 {
+                                self.buffer.pushback(c);
+                                continue 'retrying;
+                            }
+
+                            if c == b'&' || c == b'.' {
+                                if self.buffer.peek(b'.') == (c == b'&') {
+                                    self.buffer.pushback(c);
+                                    continue 'retrying;
+                                }
+                            }
+
+                            if self.version >= 40 {
+                                if (c == b'&' && self.buffer.peek(b'&'))
+                                    || (c == b'|' && self.buffer.peek(b'|'))
+                                {
+                                    let token = if c == b'&' { Self::tANDOP } else { Self::tOROP };
+                                    self.buffer.set_ptok(self.buffer.pcur - 1);
+                                    self.nextc();
+                                    self.lex_state.set(EXPR_BEG);
+                                    return token;
+                                }
+                                if self.is_leading_keyword(c) {
+                                    self.buffer.pushback(c);
+                                    continue 'retrying;
+                                }
+                            }
+
+                            if c.is_eof() {
+                                // EOF no decrement
+                                self.buffer.eof_no_decrement();
+                                return self.normal_newline_leaf_label();
+                            }
+
+                            if self.version < 33 && c == b'.' {
+                                self.leading_dots = Some(self.buffer.pbeg);
+                            }
+
+                            // default:
+                            self.buffer.ruby_sourceline -= 1;
+                            self.buffer.nextline = self.buffer.lastline;
+                            // -1 branch fallthrough
+                            self.buffer.eof_no_decrement();
+                            return self.normal_newline_leaf_label();
+                        }
+                    }
+                }
+
+                Some(b'*') => {
+                    let result: i32;
+
+                    c = self.nextc();
+
+                    if c == b'*' {
+                        c = self.nextc();
+                        if c == b'=' {
+                            self.set_yylval_id("**=");
+                            self.lex_state.set(EXPR_BEG);
+                            return Self::tOP_ASGN;
+                        }
+                        self.buffer.pushback(c);
+                        if self.lex_state.is_spacearg(c, space_seen) {
+                            self.warn(
+                                DiagnosticMessage::DStarInterpretedAsArgPrefix {},
+                                self.current_loc(),
+                            );
+                            result = Self::tDSTAR;
+                        } else if self.lex_state.is_beg() {
+                            result = Self::tDSTAR;
+                        } else {
+                            result = self.warn_balanced(
+                                Self::tPOW,
+                                "**",
+                                "argument prefix",
+                                c,
+                                space_seen,
+                                last_state,
+                            );
+                        }
+                    } else {
+                        if c == b'=' {
+                            self.set_yylval_id("*=");
+                            self.lex_state.set(EXPR_BEG);
+                            return Self::tOP_ASGN;
+                        }
+                        self.buffer.pushback(c);
+                        if self.lex_state.is_spacearg(c, space_seen) {
+                            self.warn(
+                                DiagnosticMessage::StarInterpretedAsArgPrefix {},
+                                self.current_loc(),
+                            );
+                            result = Self::tSTAR;
+                        } else if self.lex_state.is_beg() {
+                            result = Self::tSTAR;
+                        } else {
+                            result = self.warn_balanced(
+                                Self::tSTAR2,
+                                "*",
+                                "argument prefix",
+                                c,
+                                space_seen,
+                                last_state,
+                            );
+                        }
+                    }
+
+                    self.lex_state.set(if self.lex_state.is_after_operator() {
+                        EXPR_ARG
+                    } else {
+                        EXPR_BEG
+                    });
+                    return result;
+                }
+
+                Some(b'!') => {
+                    c = self.nextc();
+                    if self.lex_state.is_after_operator() {
+                        self.lex_state.set(EXPR_ARG);
+                        if c == b'@' {
+                            self.set_yylval_id(if self.version < 33 { "!@" } else { "!" });
+                            return Self::tBANG;
+                        }
+                    } else {
+                        self.lex_state.set(EXPR_BEG);
+                    }
+                    if c == b'=' {
+                        return Self::tNEQ;
+                    }
+                    if c == b'~' {
+                        return Self::tNMATCH;
+                    }
+                    self.buffer.pushback(c);
+                    return Self::tBANG;
+                }
+
+                Some(b'=') => {
+                    if self.buffer.was_bol() {
+                        // skip embedded rd document
+                        if self.is_block_comment_mark("begin") {
+                            let begin_loc = self.loc(self.buffer.pcur - 1, self.buffer.pcur + 5);
+                            self.buffer.goto_eol();
+                            loop {
+                                self.buffer.goto_eol();
+                                c = self.nextc();
+                                if c.is_eof() {
+                                    self.compile_error(
+                                        DiagnosticMessage::EmbeddedDocumentMeetsEof {},
+                                        begin_loc,
+                                    );
+                                    return Self::END_OF_INPUT;
+                                }
+                                if c == b'=' && self.is_block_comment_mark("end") {
+                                    break;
+                                }
+                                self.buffer.pushback(c);
+                            }
+                            self.buffer.goto_eol();
+                            self.comments.push(Comment::new(
+                                begin_loc.with_end(self.buffer.pcur),
+                                &self.buffer.input.decoded,
+                            ));
+                            continue 'retrying;
+                        }
+                    }
+
+                    self.lex_state.set(if self.lex_state.is_after_operator() {
+                        EXPR_ARG
+                    } else {
+                        EXPR_BEG
+                    });
+                    c = self.nextc();
+                    if c == b'=' {
+                        c = self.nextc();
+                        if c == b'=' {
+                            return Self::tEQQ;
+                        }
+                        self.buffer.pushback(c);
+                        return Self::tEQ;
+                    }
+                    if c == b'~' {
+                        return Self::tMATCH;
+                    } else if c == b'>' {
+                        return Self::tASSOC;
+                    }
+                    self.buffer.pushback(c);
+                    return Self::tEQL;
+                }
+
+                Some(b'<') => {
+                    c = self.nextc();
+                    if c == b'<'
+                        && !self.lex_state.is_some(EXPR_DOT | EXPR_CLASS)
+                        && !self.lex_state.is_end()
+                        && (!self.lex_state.is_arg()
+                            || self.lex_state.is_some(EXPR_LABELED)
+                            || space_seen)
+                    {
+                        if let Some(token) = self.heredoc_identifier() {
+                            return token;
+                        }
+                    }
+                    if self.lex_state.is_after_operator() {
+                        self.lex_state.set(EXPR_ARG);
+                    } else {
+                        if self.lex_state.is_some(EXPR_CLASS) {
+                            self.command_start = true;
+                        }
+                        self.lex_state.set(EXPR_BEG);
+                    }
+                    if c == b'=' {
+                        c = self.nextc();
+                        if c == b'>' {
+                            return Self::tCMP;
+                        }
+                        self.buffer.pushback(c);
+                        return Self::tLEQ;
+                    }
+                    if c == b'<' {
+                        c = self.nextc();
+                        if c == b'=' {
+                            self.set_yylval_id("<<=");
+                            self.lex_state.set(EXPR_BEG);
+                            return Self::tOP_ASGN;
+                        }
+                        self.buffer.pushback(c);
+                        return self.warn_balanced(
+                            Self::tLSHFT,
+                            "<<",
+                            "here document",
+                            c,
+                            space_seen,
+                            last_state,
+                        );
+                    }
+                    self.buffer.pushback(c);
+                    return Self::tLT;
+                }
+
+                Some(b'>') => {
+                    self.lex_state.set(if self.lex_state.is_after_operator() {
+                        EXPR_ARG
+                    } else {
+                        EXPR_BEG
+                    });
+
+                    c = self.nextc();
+                    if c == b'=' {
+                        return Self::tGEQ;
+                    }
+
+                    if c == b'>' {
+                        c = self.nextc();
+                        if c == b'=' {
+                            self.set_yylval_id(">>=");
+                            self.lex_state.set(EXPR_BEG);
+                            return Self::tOP_ASGN;
+                        }
+                        self.buffer.pushback(c);
+                        return Self::tRSHFT;
+                    }
+                    self.buffer.pushback(c);
+                    return Self::tGT;
+                }
+
+                Some(b'"') => {
+                    label = if self.is_label_allowed(cmd_state) {
+                        str_label
+                    } else {
+                        0
+                    };
+                    self.strterm = self.new_strterm(str_dquote | label, b'"', None, None);
+                    self.buffer.set_ptok(self.buffer.pcur - 1);
+                    return Self::tSTRING_BEG;
+                }
+
+                Some(b'`') => {
+                    if self.lex_state.is_some(EXPR_FNAME) {
+                        self.lex_state.set(EXPR_ENDFN);
+                        return Self::tBACK_REF2;
+                    }
+                    if self.lex_state.is_some(EXPR_DOT) {
+                        if cmd_state {
+                            self.lex_state.set(EXPR_CMDARG);
+                        } else {
+                            self.lex_state.set(EXPR_ARG);
+                        }
+                        return Self::tBACK_REF2;
+                    }
+                    self.strterm = self.new_strterm(str_xquote, b'`', None, None);
+                    return Self::tXSTRING_BEG;
+                }
+
+                Some(b'\'') => {
+                    label = if self.is_label_allowed(cmd_state) {
+                        str_label
+                    } else {
+                        0
+                    };
+                    self.strterm = self.new_strterm(str_squote | label, b'\'', None, None);
+                    self.buffer.set_ptok(self.buffer.pcur - 1);
+                    return Self::tSTRING_BEG;
+                }
+
+                Some(b'?') => {
+                    return self.parse_qmark(space_seen).unwrap_or(-1);
+                }
+
+                Some(b'&') => {
+                    c = self.nextc();
+                    if c == b'&' && self.version < 33 && self.lex_state.is_beg() {
+                        self.buffer.pushback(c);
+                        return Self::tAMPER;
+                    }
+                    if c == b'&' {
+                        self.lex_state.set(EXPR_BEG);
+                        c = self.nextc();
+                        if c == b'=' {
+                            self.set_yylval_id("&&=");
+                            self.lex_state.set(EXPR_BEG);
+                            return Self::tOP_ASGN;
+                        }
+                        self.buffer.pushback(c);
+                        return Self::tANDOP;
+                    } else if c == b'=' {
+                        self.set_yylval_id("&=");
+                        self.lex_state.set(EXPR_BEG);
+                        return Self::tOP_ASGN;
+                    } else if c == b'.'
+                        && !(self.version < 33 && self.lex_state.is_some(EXPR_MID | EXPR_DOT))
+                    {
+                        self.set_yylval_id("&.");
+                        self.lex_state.set(EXPR_DOT);
+                        if self.version < 23 {
+                            self.yyerror0(DiagnosticMessage::UnexpectedToken {
+                                token_name: "tANDDOT".to_string(),
+                            });
+                        }
+                        return Self::tANDDOT;
+                    }
+                    self.buffer.pushback(c);
+                    let result: i32 = if self.lex_state.is_spacearg(c, space_seen) {
+                        let next = self.buffer.peekc_n(1);
+                        let is_symbol = c == b':'
+                            && (next == b'\''
+                                || next == b'"'
+                                || self
+                                    .buffer
+                                    .is_identchar(self.buffer.pcur + 1, self.buffer.pend));
+                        if self.version < 33 || !is_symbol {
+                            self.warn(
+                                DiagnosticMessage::AmpersandInterpretedAsArgPrefix {},
+                                self.current_loc(),
+                            );
+                        }
+                        Self::tAMPER
+                    } else if self.lex_state.is_beg() {
+                        Self::tAMPER
+                    } else {
+                        self.warn_balanced(
+                            Self::tAMPER2,
+                            "&",
+                            "argument prefix",
+                            c,
+                            space_seen,
+                            last_state,
+                        )
+                    };
+                    self.lex_state.set(if self.lex_state.is_after_operator() {
+                        EXPR_ARG
+                    } else {
+                        EXPR_BEG
+                    });
+                    return result;
+                }
+
+                Some(b'|') => {
+                    c = self.nextc();
+                    if c == b'|' {
+                        self.lex_state.set(EXPR_BEG);
+                        c = self.nextc();
+                        if c == b'=' {
+                            self.set_yylval_id("||=");
+                            self.lex_state.set(EXPR_BEG);
+                            return Self::tOP_ASGN;
+                        }
+                        self.buffer.pushback(c);
+                        if last_state.is_some(EXPR_BEG)
+                            || matches!(self.version, 27..=32) && last_state.is_some(EXPR_MID)
+                        {
+                            self.buffer.pushback(b'|');
+                            return Self::tPIPE;
+                        }
+                        return Self::tOROP;
+                    }
+                    if c == b'=' {
+                        self.set_yylval_id("|=");
+                        self.lex_state.set(EXPR_BEG);
+                        return Self::tOP_ASGN;
+                    }
+                    self.lex_state.set(if self.lex_state.is_after_operator() {
+                        EXPR_ARG
+                    } else {
+                        EXPR_BEG | EXPR_LABEL
+                    });
+                    self.buffer.pushback(c);
+                    return Self::tPIPE;
+                }
+
+                Some(b'+') => {
+                    c = self.nextc();
+                    if self.lex_state.is_after_operator() {
+                        self.lex_state.set(EXPR_ARG);
+                        if c == b'@' {
+                            return Self::tUPLUS;
+                        }
+                        self.buffer.pushback(c);
+                        return Self::tPLUS;
+                    }
+                    if c == b'=' {
+                        self.set_yylval_id("+=");
+                        self.lex_state.set(EXPR_BEG);
+                        return Self::tOP_ASGN;
+                    }
+                    if self.lex_state.is_beg()
+                        || (self.lex_state.is_spacearg(c, space_seen)
+                            && self.arg_ambiguous(b'+', self.current_loc().adjust_end(-1)))
+                    {
+                        self.lex_state.set(EXPR_BEG);
+                        self.buffer.pushback(c);
+                        if self.version < 33 && self.is_before_number() {
+                            return Self::tUMINUS_NUM;
+                        }
+                        if !c.is_eof() && c.is_digit() {
+                            return self.parse_numeric(b'+');
+                        }
+                        return Self::tUPLUS;
+                    }
+                    self.lex_state.set(EXPR_BEG);
+                    self.buffer.pushback(c);
+                    return self.warn_balanced(
+                        Self::tPLUS,
+                        "+",
+                        "unary operator",
+                        c,
+                        space_seen,
+                        last_state,
+                    );
+                }
+
+                Some(b'-') => {
+                    c = self.nextc();
+                    if self.lex_state.is_after_operator() {
+                        self.lex_state.set(EXPR_ARG);
+                        if c == b'@' {
+                            return Self::tUMINUS;
+                        }
+                        self.buffer.pushback(c);
+                        return Self::tMINUS;
+                    }
+                    if c == b'=' {
+                        self.set_yylval_id("-=");
+                        self.lex_state.set(EXPR_BEG);
+                        return Self::tOP_ASGN;
+                    }
+                    if c == b'>' {
+                        self.lex_state.set(EXPR_ENDFN);
+                        return Self::tLAMBDA;
+                    }
+                    if self.lex_state.is_beg()
+                        || (self.lex_state.is_spacearg(c, space_seen)
+                            && self.arg_ambiguous(b'-', self.current_loc().adjust_end(-1)))
+                    {
+                        self.lex_state.set(EXPR_BEG);
+                        self.buffer.pushback(c);
+                        if (self.version < 33 && self.is_before_number())
+                            || (!c.is_eof() && c.is_digit())
+                        {
+                            return Self::tUMINUS_NUM;
+                        }
+                        return Self::tUMINUS;
+                    }
+                    self.lex_state.set(EXPR_BEG);
+                    self.buffer.pushback(c);
+                    return self.warn_balanced(
+                        Self::tMINUS,
+                        "-",
+                        "unary operator",
+                        c,
+                        space_seen,
+                        last_state,
+                    );
+                }
+
+                Some(b'.') => {
+                    let is_beg = self.lex_state.is_beg();
+                    self.lex_state.set(EXPR_BEG);
+                    let is_beg = is_beg && self.version >= 27;
+                    c = self.nextc();
+                    if c == b'.' {
+                        self.lval_start = self.leading_dots.take();
+                        c = self.nextc();
+                        if c == b'.' {
+                            if self.context.in_argdef() {
+                                self.lex_state.set(EXPR_ENDARG);
+                                return Self::tBDOT3;
+                            }
+                            if self.paren_nest == 0 && self.buffer.is_looking_at_eol() {
+                                self.warn(DiagnosticMessage::TripleDotAtEol {}, self.current_loc());
+                            } else if self.lpar_beg >= 0
+                                && self.lpar_beg + 1 == self.paren_nest
+                                && last_state.is_some(EXPR_LABEL)
+                            {
+                                return Self::tDOT3;
+                            }
+                            return if is_beg { Self::tBDOT3 } else { Self::tDOT3 };
+                        }
+                        self.buffer.pushback(c);
+                        return if is_beg { Self::tBDOT2 } else { Self::tDOT2 };
+                    }
+                    self.buffer.pushback(c);
+                    if !c.is_eof() && c.is_digit() {
+                        let prev = if self.buffer.pcur - 1 > self.buffer.pbeg {
+                            self.buffer.byte_at(self.buffer.pcur - 2)
+                        } else {
+                            MaybeByte::EndOfInput
+                        };
+                        self.parse_numeric(b'.');
+                        if prev.is_digit() {
+                            self.yyerror0(DiagnosticMessage::FractionAfterNumeric {});
+                        } else {
+                            self.yyerror0(DiagnosticMessage::NoDigitsAfterDot {});
+                        }
+                        self.lex_state.set(EXPR_END);
+                        self.buffer.set_ptok(self.buffer.pcur);
+                        continue 'retrying;
+                    }
+                    self.set_yylval_id(".");
+                    self.lex_state.set(EXPR_DOT);
+                    return Self::tDOT;
+                }
+
+                Some(c) if c.is_ascii_digit() => {
+                    return self.parse_numeric(c);
+                }
+
+                Some(b')') => {
+                    self.pop_brackets();
+                    self.lex_state.set(EXPR_ENDFN);
+                    self.paren_nest -= 1;
+
+                    return Self::tRPAREN;
+                }
+
+                Some(b']') => {
+                    self.pop_brackets();
+                    self.lex_state.set(if self.version < 25 {
+                        EXPR_ENDARG
+                    } else {
+                        EXPR_END
+                    });
+                    self.paren_nest -= 1;
+
+                    return Self::tRBRACK;
+                }
+
+                Some(b'}') => {
+                    // tSTRING_DEND does COND.POP and CMDARG.POP in the yacc's rule (lalrpop here)
+                    if self.brace_nest == 0 {
+                        self.brace_nest -= 1;
+                        return Self::tSTRING_DEND;
+                    }
+                    self.brace_nest -= 1;
+                    self.pop_brackets();
+                    self.lex_state.set(if self.version < 25 {
+                        EXPR_ENDARG
+                    } else {
+                        EXPR_END
+                    });
+                    self.paren_nest -= 1;
+
+                    return Self::tRCURLY;
+                }
+
+                Some(b':') => {
+                    c = self.nextc();
+                    if c == b':' {
+                        if self.lex_state.is_beg()
+                            || self.lex_state.is_some(EXPR_CLASS)
+                            || self
+                                .lex_state
+                                .is_spacearg(MaybeByte::EndOfInput, space_seen)
+                        {
+                            self.lex_state.set(EXPR_BEG);
+                            return Self::tCOLON3;
+                        }
+                        self.set_yylval_id("::");
+                        self.lex_state.set(EXPR_DOT);
+                        return Self::tCOLON2;
+                    }
+                    if self.lex_state.is_end() || c.is_space() || c == Some(b'#') {
+                        self.buffer.pushback(c);
+                        let result = self.warn_balanced(
+                            Self::tCOLON,
+                            ":",
+                            "symbol literal",
+                            c,
+                            space_seen,
+                            last_state,
+                        );
+                        self.lex_state.set(EXPR_BEG);
+                        return result;
+                    }
+                    match c.as_option() {
+                        Some(c) if c == b'\'' => {
+                            self.strterm = self.new_strterm(str_ssym, c, None, None)
+                        }
+                        Some(c) if c == b'"' => {
+                            self.strterm = self.new_strterm(str_dsym, c, None, None)
+                        }
+                        _ => self.buffer.pushback(c),
+                    }
+                    self.lex_state.set(EXPR_FNAME);
+                    return Self::tSYMBEG;
+                }
+
+                Some(b'/') => {
+                    if self.lex_state.is_beg() {
+                        self.strterm = self.new_strterm(str_regexp, b'/', None, None);
+                        return Self::tREGEXP_BEG;
+                    }
+                    c = self.nextc();
+                    if c == b'=' {
+                        self.set_yylval_id("/=");
+                        self.lex_state.set(EXPR_BEG);
+                        return Self::tOP_ASGN;
+                    }
+                    self.buffer.pushback(c);
+                    if self.lex_state.is_spacearg(c, space_seen) {
+                        self.arg_ambiguous(b'/', self.current_loc());
+                        self.strterm = self.new_strterm(str_regexp, b'/', None, None);
+                        return Self::tREGEXP_BEG;
+                    }
+                    self.lex_state.set(if self.lex_state.is_after_operator() {
+                        EXPR_ARG
+                    } else {
+                        EXPR_BEG
+                    });
+                    return self.warn_balanced(
+                        Self::tDIVIDE,
+                        "/",
+                        "regexp literal",
+                        c,
+                        space_seen,
+                        last_state,
+                    );
+                }
+
+                Some(b'^') => {
+                    c = self.nextc();
+                    if c == b'=' {
+                        self.set_yylval_id("^=");
+                        self.lex_state.set(EXPR_BEG);
+                        return Self::tOP_ASGN;
+                    }
+                    self.lex_state.set(if self.lex_state.is_after_operator() {
+                        EXPR_ARG
+                    } else {
+                        EXPR_BEG
+                    });
+                    self.buffer.pushback(c);
+                    return Self::tCARET;
+                }
+
+                Some(b';') => {
+                    self.lex_state.set(EXPR_BEG);
+                    self.command_start = true;
+                    return Self::tSEMI;
+                }
+
+                Some(b',') => {
+                    self.lex_state.set(EXPR_BEG | EXPR_LABEL);
+                    return Self::tCOMMA;
+                }
+
+                Some(b'~') => {
+                    if self.lex_state.is_after_operator() {
+                        c = self.nextc();
+                        if c == b'@' {
+                            self.set_yylval_id(if self.version < 33 { "~@" } else { "~" });
+                        } else {
+                            self.buffer.pushback(c);
+                        }
+                        self.lex_state.set(EXPR_ARG);
+                    } else {
+                        self.lex_state.set(EXPR_BEG);
+                    }
+
+                    return Self::tTILDE;
+                }
+
+                Some(b'(') => {
+                    let mut result: i32 = Self::tLPAREN2;
+
+                    if self.lex_state.is_beg() {
+                        result = Self::tLPAREN;
+                    } else if !space_seen {
+                        // foo( ... ) => method call, no ambiguity
+                    } else if self.lex_state.is_arg()
+                        || self.lex_state.is_all(EXPR_END | EXPR_LABEL)
+                    {
+                        if self.version >= 25 || self.lex_state.is_arg() {
+                            result = Self::tLPAREN_ARG;
+                        }
+                    } else if self.lex_state.is_some(EXPR_ENDFN) && !self.is_lambda_beginning() {
+                        self.warn(
+                            DiagnosticMessage::ParenthesesIterpretedAsArglist {},
+                            self.current_loc(),
+                        );
+                    }
+
+                    self.paren_nest += 1;
+                    self.cond.push(false);
+                    self.cmdarg.push(false);
+                    self.lex_state.set(EXPR_BEG | EXPR_LABEL);
+
+                    return result;
+                }
+
+                Some(b'[') => {
+                    let mut result: i32 = Self::tLBRACK2;
+
+                    self.paren_nest += 1;
+                    if self.lex_state.is_after_operator() {
+                        c = self.nextc();
+                        if c == b']' {
+                            self.paren_nest -= 1;
+                            self.lex_state.set(EXPR_ARG);
+                            c = self.nextc();
+                            if c == b'=' {
+                                return Self::tASET;
+                            }
+                            self.buffer.pushback(c);
+                            return Self::tAREF;
+                        }
+                        self.buffer.pushback(c);
+                        self.lex_state.set(EXPR_ARG | EXPR_LABEL);
+                        return Self::tLBRACK2;
+                    } else if self.lex_state.is_beg()
+                        || (self.lex_state.is_arg()
+                            && (space_seen || self.lex_state.is_some(EXPR_LABELED)))
+                    {
+                        result = Self::tLBRACK;
+                    }
+                    self.lex_state.set(EXPR_BEG | EXPR_LABEL);
+                    self.cond.push(false);
+                    self.cmdarg.push(false);
+                    return result;
+                }
+
+                Some(b'{') => {
+                    self.brace_nest += 1;
+
+                    let result: i32 = if self.is_lambda_beginning() {
+                        Self::tLAMBEG
+                    } else if self.lex_state.is_some(EXPR_LABELED) {
+                        Self::tLBRACE
+                    } else if self.lex_state.is_some(EXPR_ARG_ANY | EXPR_END | EXPR_ENDFN) {
+                        Self::tLCURLY
+                    } else if self.lex_state.is_some(EXPR_ENDARG) {
+                        Self::tLBRACE_ARG
+                    } else {
+                        Self::tLBRACE
+                    };
+
+                    if result != Self::tLBRACE {
+                        self.command_start = true;
+                        self.lex_state.set(EXPR_BEG);
+                    } else {
+                        self.lex_state.set(EXPR_BEG | EXPR_LABEL);
+                    }
+
+                    self.paren_nest += 1;
+                    self.cond.push(false);
+                    self.cmdarg.push(false);
+                    return result;
+                }
+
+                Some(b'\\') => {
+                    c = self.nextc();
+                    if c == b'\n' {
+                        space_seen = true;
+                        continue 'retrying; /* skip \\n */
+                    }
+                    if c == b' ' {
+                        return Self::tSP;
+                    }
+                    if c.is_space() {
+                        match c.as_option() {
+                            Some(b'\t') => return Self::tSLASH_T,
+                            Some(Self::LF_CHAR) => return Self::tSLASH_F,
+                            Some(b'\r') => return Self::tSLASH_R,
+                            Some(Self::VTAB_CHAR) => return Self::tVTAB,
+                            Some(other) => unreachable!("unsupported space char {:?}", other),
+                            None => {}
+                        }
+                    }
+                    self.buffer.pushback(c);
+                    return Self::tBACKSLASH;
+                }
+
+                Some(b'%') => {
+                    return self.parse_percent(space_seen, last_state);
+                }
+
+                Some(b'$') => {
+                    return self.parse_gvar(last_state);
+                }
+
+                Some(b'@') => {
+                    return self.parse_atmark(last_state);
+                }
+
+                Some(b'_') => {
+                    if self.is_end_marker(cmd_state) {
+                        self.buffer.eofp = true;
+                        return Self::END_OF_INPUT;
+                    }
+                    self.newtok();
+                }
+
+                Some(c) => {
+                    if !self.is_identchar() {
+                        self.compile_error(
+                            DiagnosticMessage::InvalidChar { c },
+                            self.current_loc(),
+                        );
+                        self.token_flush();
+                        continue 'retrying;
+                    }
+
+                    self.newtok();
+                }
+            }
+
+            break;
+        }
+
+        self.parse_ident(c, cmd_state)
+    }
+
+    fn normal_newline_leaf_label(&mut self) -> i32 {
+        self.command_start = true;
+        self.lex_state.set(EXPR_BEG);
+        Self::tNL
+    }
+
+    pub(crate) fn warn(&mut self, message: DiagnosticMessage, loc: Loc) {
+        let diagnostic = Diagnostic {
+            level: ErrorLevel::Warning,
+            message,
+            loc,
+        };
+        self.diagnostics.emit(diagnostic);
+    }
+
+    pub(crate) fn warn_balanced(
+        &mut self,
+        token_type: i32,
+        op: &'static str,
+        syn: &'static str,
+        c: MaybeByte,
+        space_seen: bool,
+        last_state: LexState,
+    ) -> i32 {
+        if !last_state.is_some(EXPR_CLASS | EXPR_DOT | EXPR_FNAME | EXPR_ENDFN)
+            && space_seen & !c.is_space()
+        {
+            self.warn(
+                DiagnosticMessage::AmbiguousOperator {
+                    operator: op.to_string(),
+                    interpreted_as: syn.to_string(),
+                },
+                self.current_loc(),
+            );
+        }
+        token_type
+    }
+
+    pub(crate) fn compile_error(&mut self, message: DiagnosticMessage, loc: Loc) {
+        let diagnostic = Diagnostic {
+            level: ErrorLevel::Error,
+            message,
+            loc,
+        };
+        self.diagnostics.emit(diagnostic);
+    }
+
+    pub(crate) fn new_strterm(
+        &self,
+        func: usize,
+        term: u8,
+        paren: Option<u8>,
+        heredoc_end: Option<HeredocEnd>,
+    ) -> Option<Box<StrTerm>> {
+        Some(Box::new(StrTerm::new_literal(StringLiteral::new(
+            0,
+            func,
+            paren,
+            term,
+            heredoc_end,
+        ))))
+    }
+
+    pub(crate) fn loc(&self, begin_pos: usize, end_pos: usize) -> Loc {
+        Loc {
+            begin: begin_pos,
+            end: end_pos,
+        }
+    }
+
+    pub(crate) fn current_loc(&self) -> Loc {
+        self.loc(self.buffer.ptok, self.buffer.pcur)
+    }
+
+    pub(crate) fn arg_ambiguous(&mut self, c: u8, loc: Loc) -> bool {
+        if c == b'/' {
+            self.warn(DiagnosticMessage::AmbiguousRegexp {}, loc);
+        } else {
+            self.warn(
+                DiagnosticMessage::AmbiguousFirstArgument { operator: c },
+                loc,
+            );
+        }
+        true
+    }
+
+    pub(crate) fn toklen(&self) -> usize {
+        self.tokenbuf.len()
+    }
+
+    pub(crate) fn tokfix(&self) {
+        // nop
+    }
+
+    pub(crate) fn yyerror0(&mut self, message: DiagnosticMessage) {
+        self.yyerror1(message, self.current_loc());
+    }
+
+    pub(crate) fn yyerror1(&mut self, message: DiagnosticMessage, loc: Loc) {
+        if self.version < 33
+            && matches!(
+                message,
+                DiagnosticMessage::UnterminatedList {}
+                    | DiagnosticMessage::UnterminatedRegexp {}
+                    | DiagnosticMessage::UnterminatedString {}
+                    | DiagnosticMessage::UnterminatedQuotedString {}
+                    | DiagnosticMessage::UnterminatedHeredoc { .. }
+                    | DiagnosticMessage::InvalidUnicodeEscape {}
+                    | DiagnosticMessage::InvalidEscapeCharacter {}
+                    | DiagnosticMessage::InvalidHexEscape {}
+                    | DiagnosticMessage::EmbeddedDocumentMeetsEof {}
+                    | DiagnosticMessage::InvalidChar { .. }
+                    | DiagnosticMessage::GvarWithoutId {}
+                    | DiagnosticMessage::IvarWithoutId {}
+                    | DiagnosticMessage::CvarWithoutId {}
+            )
+        {
+            self.diagnostics.stop();
+        }
+        let diagnostic = Diagnostic {
+            level: ErrorLevel::Error,
+            message,
+            loc,
+        };
+        self.diagnostics.emit(diagnostic);
+    }
+
+    pub(crate) fn is_lambda_beginning(&self) -> bool {
+        self.lpar_beg == self.paren_nest
+    }
+
+    pub(crate) fn tokadd_ident(&mut self, mut c: MaybeByte) -> bool {
+        loop {
+            if self.tokadd_mbchar(c).is_err() {
+                return true;
+            }
+            c = self.nextc();
+
+            if !self.is_identchar() {
+                break;
+            }
+        }
+
+        self.buffer.pushback(c);
+        false
+    }
+
+    pub(crate) fn newtok(&mut self) {
+        self.buffer.tokidx = 0;
+        self.buffer.tokline = self.buffer.ruby_sourceline;
+        self.tokenbuf = TokenBuf::default();
+    }
+
+    pub(crate) fn literal_flush(&mut self, ptok: usize) {
+        self.buffer.set_ptok(ptok);
+    }
+
+    pub(crate) fn tokadd_mbchar(&mut self, c: MaybeByte) -> Result<(), ()> {
+        let mut len = match self.multibyte_char_len(self.buffer.pcur - 1) {
+            Some(len) => len,
+            None => return Err(()),
+        };
+
+        match c {
+            MaybeByte::EndOfInput => return Err(()),
+            _ => self.tokadd(c),
+        }
+
+        len -= 1;
+        self.buffer.pcur += len;
+        self.tokcopy(len);
+        Ok(())
+    }
+
+    fn _multibyte_char_len(&self, ptr: usize) -> Option<usize> {
+        let c1 = self.buffer.byte_at(ptr).as_option()?;
+
+        let len = if c1 & 0x80 == 0 {
+            1
+        } else if c1 & 0xE0 == 0xC0 {
+            2
+        } else if c1 & 0xF0 == 0xE0 {
+            3
+        } else if c1 & 0xF8 == 0xF0 {
+            4
+        } else {
+            // malformed
+            return None;
+        };
+
+        let bytes = self.buffer.substr_at(ptr, ptr + len)?;
+        std::str::from_utf8(bytes).ok()?;
+        Some(len)
+    }
+
+    pub(crate) fn multibyte_char_len(&mut self, ptr: usize) -> Option<usize> {
+        let result = self._multibyte_char_len(ptr);
+        if result.is_none() {
+            self.yyerror0(DiagnosticMessage::InvalidMultibyteChar {});
+        }
+        result
+    }
+
+    pub(crate) fn is_label_allowed(&self, cmd_state: bool) -> bool {
+        self.version < 33 && self.lex_state.is_some(EXPR_MID)
+            || self.lex_state.is_label_possible(cmd_state)
+    }
+
+    pub(crate) fn is_label_suffix(&self, n: usize) -> bool {
+        self.buffer.peek_n(b':', n) && !self.buffer.peek_n(b':', n + 1)
+    }
+
+    pub(crate) fn is_lvar_defined(&self, name: &str) -> bool {
+        self.static_env.is_declared(name)
+    }
+}

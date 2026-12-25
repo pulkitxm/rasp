@@ -40,32 +40,8 @@ end
 
 RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
 
-named = begin
-  RuboCop::Options.new.parse(['--fix-layout']).first
-rescue StandardError, LoadError
-  {}
-end
-
-store_for = lambda do
-  store = RuboCop::ConfigStore.new
-  store.options_config = named[:config] if named[:config]
-  store.force_default_config! if named[:force_default_config]
-  store
-end
-
-config_of = lambda do |directory|
-  next if named[:force_default_config]
-  next File.absolute_path(named[:config]) if named[:config]
-
-  RuboCop::ConfigLoader.configuration_file_for(directory)
-end
-
 refused = Hash.new do |known, config|
-  if named[:config]
-    store_for.call
-  else
-    RuboCop::ConfigLoader.configuration_from_file(config, check: true)
-  end
+  RuboCop::ConfigLoader.configuration_from_file(config, check: true)
   known[config] = nil
 rescue StandardError, SyntaxError, LoadError => e
   known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
@@ -98,24 +74,24 @@ if seconds
 end
 
 included = lambda do |name|
-  finder = RuboCop::TargetFinder.new(store_for.call)
+  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new)
   finder.find([name], :only_recognized_file_types).any?
 rescue StandardError, LoadError
   true
 end
 
-format = lambda do |name, text, folder|
+format = lambda do |path, text, folder, name|
   turn.synchronize { started = now.call }
   SyntaxErrors.first = nil
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
   arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
+  directory = File.absolute_path(File.dirname(path))
   refusal, status = Dir.chdir(folder) do
     RuboCop::PathUtil.reset_pwd if RuboCop::PathUtil.respond_to?(:reset_pwd)
     RuboCop::ConfigFinder.project_root = nil
-    config = config_of.call(File.absolute_path(File.dirname(name)))
-    broken = refused[config] if config
+    broken = refused[RuboCop::ConfigLoader.configuration_file_for(directory)]
     if broken
       [broken, 2]
     elsif included.call(name)
@@ -135,11 +111,11 @@ ensure
   $stdout = output
 end
 
-request['files'].each do |name, text, folder|
-  refusal, broken, once = format.call(name, text, folder)
+request['files'].each do |path, text, folder, name|
+  refusal, broken, once = format.call(path, text, folder, name)
   piped = Gem.win_platform? ? once&.gsub("\r\n", "\n") : once
   tried = once && !broken && piped != text
-  settled = tried && format.call(name, piped, folder) == [nil, nil, once]
+  settled = tried && format.call(path, piped, folder, name) == [nil, nil, once]
   turn.synchronize do
     answer.call(
       if refusal
