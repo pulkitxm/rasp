@@ -105,7 +105,7 @@ Measured the cache in 3ms`;
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, SwiftLint or ktlint, several at a time: a quarter of the CPU
+    ShellCheck, PMD or ktlint, several at a time: a quarter of the CPU
     cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
     change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
     laptop. A value that is not a whole number above 0 prints one warning and
@@ -334,8 +334,8 @@ rasp check src/payments`}</code></pre>
     more than finding its stored result. <code>rasp check</code> is already
     fast, so the cache mostly saves reading files. The <code>rasp fmt</code> and{" "}
     <code>rasp lint</code> numbers were measured before rasp cached the results
-    of external formatters such as shfmt and swift-format and of linters such as
-    shellcheck and hadolint, as{" "}
+    of external formatters such as shfmt and clang-format and of linters such as
+    shellcheck and ktlint, as{" "}
     <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
     explains; a repeat run now skips those too. oxlint, ruff and clippy still
     run every time, but in Rust projects rasp keeps clippy's build directory
