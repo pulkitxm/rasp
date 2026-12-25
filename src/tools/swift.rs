@@ -273,8 +273,7 @@ fn corrected(
 pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(String, String)>> {
     let corrected = for_each(root, &open(root)?, files, |file, relative, text, folder| {
         let rules = lint::correct(file, text, &folder.configuration)
-            .map(|corrected| corrected.rules)
-            .unwrap_or_default();
+            .map_or_else(|_| Vec::new(), |corrected| corrected.rules);
         let named = |rule: &str| (relative.to_owned(), format!("swiftlint/{rule}"));
         Ok(Read::Done(rules.into_iter().map(named).collect::<Vec<_>>()))
     })?;

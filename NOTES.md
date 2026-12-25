@@ -41,9 +41,9 @@ Choices made where the task left room.
   It ran forever before.
 - Only a finding that had a fix names the kind of file. A finding without a fix in
   a generated file reads as before and does not fail the run. RuboCop, Mago and
-  ktlint say which findings they can fix, clippy sends the suggestion, and rasp
-  knows the rules of SwiftLint. Every finding of `dart analyze` counts as
-  one with a fix.
+  ktlint say which findings they can fix, clippy sends the suggestion, and for
+  Swift rasp makes the fix without writing it. Every finding of `dart analyze`
+  counts as one with a fix.
 - `// Do not edit by hand.` counts as a header only at the start of a line, and
   `Never change it manually` does not count, because people write both.
 - A minified script has a line of 500 bytes or more, or more than two statements
@@ -63,9 +63,17 @@ Choices made where the task left room.
   their own exit code when nobody reads their output to the end. On main most of
   them stopped there with `0`, also after an error. `i18n translate` still stops,
   so that it asks for no more translations, and so do the other commands.
+- `rasp lint --fix` with only names that lead nowhere fixes nothing. On main a
+  missing `.js` file or a broken link made it fix the whole project.
+- A Swift file that `.swiftlint.yml` or `.swift-format-ignore` leaves out, and a
+  Rust file that `ignore` in `rustfmt.toml` leaves out, count as skipped. They do
+  not fail a strict run, because the project asked for it.
 
 Not done, and the same on main:
 
+- `rasp lint` counts a Swift file that is not UTF-8 text as skipped and passes.
+- A Swift file with an `#if compiler` branch for a newer compiler is checked
+  without some rules. rasp names the file and the rules, and `--strict` passes.
 - `rasp run` does not start its task and exits `0` when nobody reads its output.
   `rasp schema validate` exits `0` there for a broken config, and `rasp files`
   exits `1`.

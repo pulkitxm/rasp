@@ -151,7 +151,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "The exit code is the same when a program stops reading the output early, as in `| head`.",
+        "The exit code is the same when a program stops reading the output early, as in `| head` or `2>&1 | head`.",
       ],
     },
     {

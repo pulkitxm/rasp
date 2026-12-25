@@ -474,7 +474,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "The exit code is the same when a program stops reading the output early, as in `| head`.",
+        "The exit code is the same when a program stops reading the output early, as in `| head` or `2>&1 | head`.",
         "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0` unless rasp left a file alone. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`.",
       ],
     },
