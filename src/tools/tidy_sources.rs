@@ -187,11 +187,11 @@ fn without_comments(text: &str) -> Cow<'_, str> {
 }
 
 fn names_cpp(text: &str) -> bool {
-    text.contains("cplusplus") || text.contains("c_plusplus")
+    text.contains("__cplusplus") || text.contains("c_plusplus")
 }
 
-pub(super) fn has_text_for_cpp(header: &Path) -> bool {
-    names_cpp(&text_of(header))
+pub(super) fn is_all_seen_by_c(header: &Path) -> bool {
+    twin(header) != Some(Twin::Cpp) && !names_cpp(&text_of(header))
 }
 
 fn text_of(header: &Path) -> String {
@@ -208,14 +208,15 @@ fn reads_as_cpp(text: &str) -> bool {
             .strip_prefix('#')
             .map_or("", str::trim_start);
         if directive.starts_with("if") {
-            conditions.push(names_cpp(directive));
-        } else if directive.starts_with("elif") {
-            if let Some(branch) = conditions.last_mut() {
-                *branch |= names_cpp(directive);
+            let is_about_cpp = names_cpp(directive);
+            conditions.push((is_about_cpp, is_about_cpp));
+        } else if directive.starts_with("el") {
+            if let Some((all, branch)) = conditions.last_mut() {
+                *branch = *all || names_cpp(directive);
             }
         } else if directive.starts_with("endif") {
             _ = conditions.pop();
-        } else if !conditions.contains(&true) {
+        } else if !conditions.iter().any(|(_, branch)| *branch) {
             let cpp_only = if line.trim_start().starts_with('#') {
                 CPP_LIBRARY.is_match(directive)
             } else {
@@ -614,6 +615,7 @@ mod tests {
             "#define BEGIN_CLASS_MAP(x)\nnamespace demo {}\n",
             "enum class Color { Red };\n",
             "struct Size {\n  explicit Size(int width);\n};\n",
+            "#if defined(_MSC_VER)\nint a;\n#elif __cplusplus >= 201703L\n#include <string_view>\n#else\n#include <string>\n#endif\n",
             "#ifdef IMPORT\n#define API\n#else\nextern \"C\" int start(int argc);\n#endif\n",
             "struct Shape {\n  virtual ~Shape();\n};\n",
             "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n#ifdef __cplusplus\n}\n#endif\nnamespace demo {}\n",

@@ -1139,6 +1139,36 @@ fn a_cpp_header_that_looks_like_c_keeps_an_error_that_only_cpp_has() {
 }
 
 #[test]
+fn an_error_in_text_that_c_does_not_see_is_kept() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let narrow = "inline int raw(int v) { unsigned char b[] = {v}; return b[0]; }\n";
+    let guard =
+        "#ifdef __cplusplus\nextern \"C\" {\n#endif\nbool ready(int v);\n#ifdef __cplusplus\n}\n";
+    for (rel, text) in [
+        ("twin.h", format!("#pragma once\n{narrow}")),
+        ("twin.cpp", "int twin() { return 1; }\n".to_owned()),
+        ("block.h", format!("{guard}{narrow}#endif\n")),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let value = lint_json(&root, &tidy, false);
+    let rule = "clang-tidy/clang-diagnostic-c++11-narrowing";
+    let errors: BTreeSet<(&str, u64, &str)> = found_lines(&value)
+        .into_iter()
+        .filter(|(_, _, found)| found.starts_with("clang-tidy/clang-diagnostic-"))
+        .collect();
+    assert_eq!(
+        errors,
+        [("block.h", 7, rule), ("twin.h", 2, rule)].into(),
+        "{value}"
+    );
+}
+
+#[test]
 fn a_library_that_refuses_c_does_not_hide_the_cpp_text_of_its_header() {
     let Some(tidy) = official() else {
         return;

@@ -16,7 +16,7 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, has_text_for_cpp, is_a_system_header,
+    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, is_a_system_header, is_all_seen_by_c,
     is_header, other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
@@ -977,7 +977,7 @@ impl Tidy<'_> {
                 return self.read_in_a_source(own, rel, flags).map(Run::or_first);
             }
         }
-        let may_be_c = first_as_cpp && own.errors_only_in_cpp() > 0;
+        let may_be_c = first_as_cpp && own.errors_only_in_cpp() > 0 && is_all_seen_by_c(&path);
         if own.compile_error().is_none() && !may_be_c || own.refusal.is_some() {
             return Ok(own.or_first());
         }
@@ -990,7 +990,7 @@ impl Tidy<'_> {
                 && (run.reads().is_ok()
                     || run.compile_error().is_some()
                         && (run.is_part_of(&own)
-                            || run.is_c_with_a_broken_library(&own) && !has_text_for_cpp(&path)));
+                            || run.is_c_with_a_broken_library(&own) && is_all_seen_by_c(&path)));
             if is_better {
                 std::mem::swap(&mut run, &mut own);
             }
@@ -1016,7 +1016,9 @@ impl Tidy<'_> {
                 })?;
                 let clean = run.reads().is_ok();
                 let new_errors = run.errors_only_in_cpp();
-                if clean && (new_errors == 0 || new_errors < own.errors()) {
+                if clean
+                    && (new_errors == 0 || new_errors < own.errors() || !is_all_seen_by_c(&path))
+                {
                     run.cpp = cpp;
                     return Ok(run.after(own.consulted()));
                 }
