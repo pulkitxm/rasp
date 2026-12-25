@@ -18,11 +18,37 @@ const MARK: &str = "\u{1}rasp-oxlint-config\u{1}";
 const SCRIPT: &str = r#"
 const { pathToFileURL, fileURLToPath } = await import("node:url");
 const { registerHooks } = await import("node:module");
-const file = process.argv.at(-1);
+const { existsSync, readFileSync } = await import("node:fs");
+const { join } = await import("node:path");
+const [listed, file] = process.argv.slice(-2);
+const packages = listed === "-" ? {} : JSON.parse(readFileSync(listed, "utf8"));
 const loaded = typeof registerHooks === "function" ? new Set() : null;
+const DEFINE = "data:text/javascript,export const defineConfig = (config) => config;";
+const NOT_FOUND = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND"]);
+function fromProject(specifier, context, next, error) {
+  if (!NOT_FOUND.has(error?.code)) throw error;
+  if (specifier === "oxlint") return { url: DEFINE, format: "module", shortCircuit: true };
+  const name = specifier.split("/", specifier.startsWith("@") ? 2 : 1).join("/");
+  if (!Object.hasOwn(packages, name)) throw error;
+  const manifest = join(packages[name], "package.json");
+  loaded.add(manifest);
+  const { exports, module, main } = JSON.parse(readFileSync(manifest, "utf8"));
+  if (exports !== undefined) {
+    return next(specifier, { ...context, parentURL: pathToFileURL(manifest).href });
+  }
+  const inside = specifier.slice(name.length + 1);
+  const entries = inside ? [inside] : [main, module, "index.js"].filter(Boolean);
+  const present = entries.find((entry) => existsSync(join(packages[name], entry)));
+  return next(pathToFileURL(join(packages[name], present ?? entries[0])).href, context);
+}
 loaded && registerHooks({
   resolve(specifier, context, next) {
-    const resolved = next(specifier, context);
+    let resolved;
+    try {
+      resolved = next(specifier, context);
+    } catch (error) {
+      resolved = fromProject(specifier, context, next, error);
+    }
     if (resolved.url.startsWith("file:")) loaded.add(fileURLToPath(resolved.url));
     return resolved;
   },
@@ -100,14 +126,17 @@ impl Runtime {
         self.kind.name()
     }
 
-    fn command(&self, script: &str, file: &Path) -> Command {
+    fn command(&self, script: &str, packages: Option<&Path>, file: &Path) -> Command {
         let mut command = Command::new(&self.path);
         _ = match self.kind {
             Kind::Node => command.args(["--input-type=module", "-e"]),
             Kind::Bun => command.args(["--no-install", "-e"]),
             Kind::Deno => command.args(["eval", "--cached-only"]),
         };
-        _ = command.arg(script).arg(file);
+        _ = command
+            .arg(script)
+            .arg(packages.unwrap_or_else(|| Path::new("-")))
+            .arg(file);
         if let Some(dir) = file.parent() {
             _ = command.current_dir(dir);
         }
@@ -162,8 +191,20 @@ fn load(
         let cached = slot.as_deref().and_then(|slot| cached(slot, &identity));
         let evaluated: Result<Value, String> = cached.map_or_else(
             || {
-                let evaluated = evaluate(file, runtimes, limit)?;
-                if let (Some(slot), Some(read)) = (slot.as_deref(), &evaluated.loaded) {
+                let mut installed = true;
+                let evaluated =
+                    evaluate(file, runtimes, None, limit).or_else(
+                        |error| match workspace_packages(file) {
+                            Some(packages) if error.contains(NO_PACKAGE) => {
+                                installed = false;
+                                evaluate(file, runtimes, Some(packages.path()), limit)
+                            }
+                            _ => Err(error),
+                        },
+                    )?;
+                if let (Some(slot), Some(read), true) =
+                    (slot.as_deref(), &evaluated.loaded, installed)
+                {
                     keep(slot, &identity, file, read, &evaluated.config);
                 }
                 Ok(evaluated.config)
@@ -186,6 +227,25 @@ fn load(
         return Err(errors);
     }
     parse_js_config_response(&json!({ "Success": loaded }).to_string())
+}
+
+const NO_PACKAGE: &str = "Cannot find package";
+
+fn workspace_packages(file: &Path) -> Option<tempfile::NamedTempFile> {
+    let workspace = crate::workspaces::Workspace::load(file.parent()?).ok()?;
+    let packages: serde_json::Map<String, Value> = workspace
+        .packages
+        .iter()
+        .map(|package| (package, workspace.abs(package)))
+        .filter(|(_, dir)| dir.join("package.json").is_file())
+        .map(|(package, dir)| (package.name.clone(), json!(dir.to_string_lossy())))
+        .collect();
+    if packages.is_empty() {
+        return None;
+    }
+    let listed = tempfile::NamedTempFile::new().ok()?;
+    std::fs::write(listed.path(), Value::Object(packages).to_string()).ok()?;
+    Some(listed)
 }
 
 fn store(root: &Path) -> Option<PathBuf> {
@@ -260,7 +320,12 @@ fn keep(slot: &Path, identity: &str, file: &Path, loaded: &[PathBuf], config: &V
     }
 }
 
-fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Evaluated, String> {
+fn evaluate(
+    file: &Path,
+    runtimes: &[Runtime],
+    packages: Option<&Path>,
+    limit: Duration,
+) -> Result<Evaluated, String> {
     if runtimes.is_empty() {
         return Err(format!(
             "{} needs a JavaScript runtime to load, and rasp found none on PATH: it runs the file with Node.js 22.18 or newer, Bun or Deno.",
@@ -270,7 +335,7 @@ fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Evalua
     let script = SCRIPT.replace("MARK", &serde_json::to_string(MARK).unwrap_or_default());
     let mut failures = String::new();
     for runtime in runtimes {
-        match run(runtime, &script, file, limit) {
+        match run(runtime, &script, packages, file, limit) {
             Ok(evaluated) => return Ok(evaluated),
             Err(error) => _ = write!(failures, "\n  {}: {error}", runtime.name()),
         }
@@ -278,8 +343,14 @@ fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Evalua
     Err(format!("Could not load {}:{failures}", file.display()))
 }
 
-fn run(runtime: &Runtime, script: &str, file: &Path, limit: Duration) -> Result<Evaluated, String> {
-    let output = match child::run(&mut runtime.command(script, file), limit) {
+fn run(
+    runtime: &Runtime,
+    script: &str,
+    packages: Option<&Path>,
+    file: &Path,
+    limit: Duration,
+) -> Result<Evaluated, String> {
+    let output = match child::run(&mut runtime.command(script, packages, file), limit) {
         Outcome::Finished(output) => output,
         Outcome::Missing => return Err("not found".to_owned()),
         Outcome::TimedOut => return Err(format!("took longer than {} s", limit.as_secs())),

@@ -66,6 +66,7 @@ pub(super) enum Target {
 pub(super) struct Linked<'a> {
     pub(super) targets: Vec<Target>,
     pub(super) used: Vec<bool>,
+    pub(super) reached: BTreeSet<usize>,
     pub(super) members: Vec<Found>,
     pub(super) extendees: Vec<Found>,
     pub(super) extended: Vec<Found>,
@@ -75,6 +76,7 @@ pub(super) struct Linked<'a> {
     pub(super) features: Features<'a>,
     pub(super) issues: Vec<Issue>,
     pub(super) unknown: bool,
+    pub(super) has_unknown_name: bool,
 }
 
 #[derive(Debug, Default)]
@@ -117,7 +119,9 @@ struct Linker<'p, 'a> {
     unit: &'p Unit<'a>,
     visible: Arc<Visible>,
     used: Vec<bool>,
+    reached: BTreeSet<usize>,
     unknown: bool,
+    has_unknown_name: bool,
     issues: Vec<Issue>,
     keys: HashMap<usize, Found>,
 }
@@ -330,7 +334,9 @@ impl<'a> Program<'a> {
             unit: self.units.get(at)?,
             visible: self.visible(at),
             used: Vec::new(),
+            reached: BTreeSet::new(),
             unknown: linked.unknown,
+            has_unknown_name: false,
             issues: Vec::new(),
             keys: HashMap::new(),
         })
@@ -444,8 +450,13 @@ impl<'a> Program<'a> {
     }
 
     fn public_closure(&self, unit: usize) -> (HashSet<usize>, bool) {
+        let (found, unknown) = self.public_imports(unit);
+        (found, unknown.is_some())
+    }
+
+    pub(super) fn public_imports(&self, unit: usize) -> (HashSet<usize>, Option<[usize; 2]>) {
         let mut found = HashSet::new();
-        let mut unknown = false;
+        let mut unknown = None;
         let mut waiting = vec![unit];
         while let Some(at) = waiting.pop() {
             if limit::step() {
@@ -453,12 +464,14 @@ impl<'a> Program<'a> {
             }
             let imports = self.units.get(at).map_or(&[][..], |unit| &unit.imports);
             let targets = self.targets.get(at).map_or(&[][..], Vec::as_slice);
-            for (import, target) in imports.iter().zip(targets) {
+            for (index, (import, target)) in imports.iter().zip(targets).enumerate() {
                 match target {
                     Target::Unit(next) if import.public && found.insert(*next) => {
                         waiting.push(*next);
                     }
-                    Target::Unknown if import.public => unknown = true,
+                    Target::Unknown if import.public => {
+                        unknown.get_or_insert([at, index]);
+                    }
                     Target::Unit(_) | Target::Missing | Target::Unknown => {}
                 }
             }
@@ -475,7 +488,9 @@ impl<'a> Program<'a> {
             unit,
             visible: self.visible(at),
             used: vec![false; targets.len()],
+            reached: BTreeSet::new(),
             unknown: false,
+            has_unknown_name: false,
             issues: Vec::new(),
             keys: HashMap::new(),
         };
@@ -525,6 +540,7 @@ impl<'a> Program<'a> {
         Some(Linked {
             targets,
             used: linker.used,
+            reached: linker.reached,
             members,
             extendees,
             extended,
@@ -534,6 +550,7 @@ impl<'a> Program<'a> {
             options,
             issues: linker.issues,
             unknown: linker.unknown,
+            has_unknown_name: linker.has_unknown_name,
         })
     }
 }
@@ -553,6 +570,7 @@ impl<'a> Linker<'_, 'a> {
         let cause = self.visible.seen.get(&unit).map(|seen| seen.cause);
         if let Some(used) = cause.and_then(|cause| self.used.get_mut(cause)) {
             *used = true;
+            self.reached.insert(unit);
         }
     }
 
@@ -674,7 +692,7 @@ impl<'a> Linker<'_, 'a> {
         };
         if !want.kinds.contains(&symbol.kind) {
             if self.unknown {
-                return Found::Unknown;
+                return self.unknown_name(want);
             }
             let full_name = self.program.full_name(symbol);
             self.wrong(span, want, symbol.kind.noun(), full_name);
@@ -718,9 +736,14 @@ impl<'a> Linker<'_, 'a> {
         self.issue(span, want, message);
     }
 
+    const fn unknown_name(&mut self, want: Want) -> Found {
+        self.has_unknown_name |= !want.quiet;
+        Found::Unknown
+    }
+
     fn missing(&mut self, span: Span, name: &str, want: Want) -> Found {
         if self.unknown {
-            return Found::Unknown;
+            return self.unknown_name(want);
         }
         self.issue(span, want, format!("cannot find `{name}` in this scope"));
         Found::Missing
@@ -839,6 +862,7 @@ impl<'a> Linker<'_, 'a> {
                 Some((_, name)) => self.resolve(scope, name, after_slash(tokens, span), ANY),
                 None => self.resolve(scope, &name, span, KEY),
             };
+            self.has_unknown_name |= found == Found::Unknown;
             self.keys.insert(span.start, found);
         }
         if let Some(value) = &field.value {

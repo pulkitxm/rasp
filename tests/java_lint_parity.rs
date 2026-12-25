@@ -523,6 +523,23 @@ fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
 }
 
 #[test]
+fn a_found_java_file_that_cannot_be_parsed_fails_the_run() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(dir.path().join("Bad.java"), "not java\nat all;\n").unwrap();
+    let output = rasp(dir.path(), &java, &["lint", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("checkstyle could not lint Bad.java"),
+        "{stderr}"
+    );
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+}
+
+#[test]
 fn java_files_with_non_ascii_names_are_linted_without_a_utf8_locale() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;

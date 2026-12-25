@@ -858,11 +858,14 @@ fn ruff_globs_match_from_the_folder_of_their_config() {
 }
 
 #[cfg(unix)]
-fn recorder(repo: &Repo, name: &str) -> (PathBuf, PathBuf) {
+fn recorder(repo: &Repo, name: &str, report: &str) -> (PathBuf, PathBuf) {
     use std::os::unix::fs::PermissionsExt as _;
     let folder = repo.root.parent().unwrap();
     let (tool, log) = (folder.join(name), folder.join(format!("{name}.log")));
-    let script = format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display());
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{}'\necho '{report}'\n",
+        log.display()
+    );
     std::fs::write(&tool, script).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     (tool, log)
@@ -881,7 +884,7 @@ fn a_linter_path_starts_at_the_folder_of_its_config() {
         ("packages/api/src/a.cpp", "int a() { return 1; }\n"),
         ("b.cpp", "int b() { return 1; }\n"),
     ]);
-    let (tool, log) = recorder(&repo, "clang-tidy");
+    let (tool, log) = recorder(&repo, "clang-tidy", "");
     let database = repo.root.join("packages/api/out");
     for dir in ["", "packages/api", "packages/api/src"] {
         drop(std::fs::remove_file(&log));
@@ -915,7 +918,7 @@ fn packages_with_the_same_linter_settings_share_one_run() {
         ("api/rasp.toml", "[fmt]\nsingle_quote = true\n"),
         ("api/c.sh", "#!/bin/sh\necho c\n"),
     ]);
-    let (tool, log) = recorder(&repo, "shellcheck");
+    let (tool, log) = recorder(&repo, "shellcheck", r#"{"comments":[]}"#);
     let run = repo.rasp_with("", &["lint"], "", |command| {
         _ = command
             .env("RASP_NO_CACHE", "1")

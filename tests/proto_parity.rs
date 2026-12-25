@@ -390,7 +390,7 @@ fn proto_files_of_a_maven_or_gradle_module_match_buf_lint_in_their_source_folder
 }
 
 #[test]
-fn a_proto_import_that_only_the_build_provides_is_a_warning() {
+fn a_proto_import_that_only_the_build_provides_is_named_in_a_warning() {
     let broken = "syntax = \"proto3\";\n\npackage demo;\n\nimport \"validate/validate.proto\";\n\nmessage Person {\n  validate.Rules rules = 1;\n}\n";
     let (_dir, root) = project(&[
         ("pom.xml", "<project></project>\n"),
@@ -398,11 +398,14 @@ fn a_proto_import_that_only_the_build_provides_is_a_warning() {
     ]);
     let output = rasp(&root, &["lint", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(proto_findings(&root), []);
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let found = proto_findings(&root);
+    assert!(
+        matches!(&found[..], [(_, 3, 1, rule)] if rule == "buf/PACKAGE_VERSION_SUFFIX"),
+        "{found:?}"
+    );
     assert!(
         stderr.contains(
-            "buf could not lint src/main/proto/demo/person.proto: line 5 imports a file that is not in src/main/proto"
+            "the names that src/main/proto/demo/person.proto takes from an import are not checked: line 5 imports validate/validate.proto, which is not in the project"
         ),
         "{stderr}"
     );

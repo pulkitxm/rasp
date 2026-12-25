@@ -1,4 +1,5 @@
 import collections
+import re
 import unittest
 
 import gate
@@ -264,6 +265,11 @@ class RunTest(unittest.TestCase):
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertTrue(entry.get("reason") or entry.get("issue"))
             if entry["class"] == "tool failure":
-                self.assertTrue(entry["files"] and entry["message"])
+                self.assertTrue(entry["message"])
+                whole = re.match(
+                    r"type-aware rules|Cannot find package|Rule '|CUDA ",
+                    entry["message"],
+                )
+                self.assertTrue(entry.get("files") or whole)
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))

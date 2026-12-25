@@ -306,3 +306,939 @@ files = [
   "demo-task-quartz/init/dbTables/tables_h2.sql",
   "demo-task-quartz/init/dbTables/tables_informix.sql",
 ]
+
+[[known]]
+repo = "233boy/v2ray"
+class = "high memory"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
+
+[[known]]
+repo = "acmesh-official/acme.sh"
+class = "high memory"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on acme.sh; the rules that work without it run"
+
+[[known]]
+repos = [
+  "Anxcye/anx-reader",
+  "apache/spark",
+  "AppFlowy-IO/AppFlowy",
+  "apple/container",
+  "aria2/aria2",
+  "aseprite/aseprite",
+  "asmvik/yabai",
+  "AvaloniaUI/Avalonia",
+  "bagisto/opensource-ecommerce-mobile-app",
+  "bggRGjQaUbCoE/PiliPlus",
+  "bilibili/ijkplayer",
+  "bitcoin/bitcoin",
+  "cfug/dio",
+  "CocoaPods/CocoaPods",
+  "concord-net/FlClash",
+  "curl/curl",
+  "dotnet/aspnetcore",
+  "duckdb/duckdb",
+  "electron/electron",
+  "ente/ente",
+  "ethereum/go-ethereum",
+  "exelban/stats",
+  "facebook/react-native",
+  "facebookresearch/faiss",
+  "FFmpeg/FFmpeg",
+  "files-community/Files",
+  "firebase/flutterfire",
+  "flame-engine/flame",
+  "flutter/flutter",
+  "flutter/samples",
+  "Genymobile/scrcpy",
+  "getlantern/lantern",
+  "ggml-org/llama.cpp",
+  "ggml-org/whisper.cpp",
+  "git/git",
+  "github-linguist/linguist",
+  "golang/go",
+  "google/googletest",
+  "google/leveldb",
+  "grpc/grpc",
+  "hiddify/hiddify-app",
+  "iina/iina",
+  "infiniflow/ragflow",
+  "jonataslaw/getx",
+  "jqlang/jq",
+  "KaringX/clashmi",
+  "KaringX/karing",
+  "kingToolbox/WindTerm",
+  "LadybirdBrowser/ladybird",
+  "librepods-org/librepods",
+  "localsend/localsend",
+  "lollipopkit/ServerBox",
+  "meta/zstd",
+  "microsoft/BitNet",
+  "microsoft/calculator",
+  "microsoft/PowerToys",
+  "microsoft/terminal",
+  "mudler/LocalAI",
+  "NationalSecurityAgency/ghidra",
+  "netdata/netdata",
+  "netty/netty",
+  "nginx/nginx",
+  "nlohmann/json",
+  "nomic-ai/gpt4all",
+  "nothings/stb",
+  "Notsfsssf/pixez-flutter",
+  "obsproject/obs-studio",
+  "ocornut/imgui",
+  "ollama/ollama",
+  "opencv/opencv",
+  "pbatard/rufus",
+  "permissionlesstech/bitchat",
+  "php/php-src",
+  "Predidit/Kazumi",
+  "protocolbuffers/protobuf",
+  "qbittorrent/qBittorrent",
+  "QL-Win/QuickLook",
+  "rapid7/metasploit-framework",
+  "raysan5/raylib",
+  "react/react-native",
+  "ReactiveX/RxSwift",
+  "redis/redis",
+  "RikkaApps/Shizuku",
+  "romkatv/powerlevel10k",
+  "ruby/ruby",
+  "rust-lang/rust",
+  "rustdesk/rustdesk",
+  "ruvnet/RuView",
+  "sbt/sbt",
+  "Sle2p/AniCh",
+  "slopus/happy",
+  "software-mansion/react-native-reanimated",
+  "steipete/CodexBar",
+  "SunshineStream/Sunshine",
+  "swiftlang/swift",
+  "tauri-apps/tauri",
+  "tensorflow/tensorflow",
+  "tesseract-ocr/tesseract",
+  "tiann/KernelSU",
+  "tmux/tmux",
+  "topjohnwu/Magisk",
+  "twitter/the-algorithm",
+  "utmapp/UTM",
+  "ValdikSS/GoodbyeDPI",
+  "ventoy/Ventoy",
+  "vercel/turborepo",
+  "wanghongenpin/proxypin",
+  "warpdotdev/warp",
+  "wg/wrk",
+  "x64dbg/x64dbg",
+  "xiaojieonly/Ehviewer_CN_SXJ",
+  "xiaoyaocz/dart_simple_live",
+  "yuliskov/SmartTube",
+  "zhongyang219/TrafficMonitor",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "apache/spark",
+  "google/googletest",
+  "google/leveldb",
+  "infiniflow/ragflow",
+  "meta/zstd",
+  "microsoft/calculator",
+  "NationalSecurityAgency/ghidra",
+  "raysan5/raylib",
+  "slopus/happy",
+  "SunshineStream/Sunshine",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "aseprite/aseprite",
+  "facebookresearch/faiss",
+  "google/googletest",
+  "grpc/grpc",
+  "microsoft/terminal",
+  "nlohmann/json",
+  "opencv/opencv",
+  "protocolbuffers/protobuf",
+  "redis/redis",
+  "tensorflow/tensorflow",
+  "tesseract-ocr/tesseract",
+  "x64dbg/x64dbg",
+  "zhongyang219/TrafficMonitor",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = ["aseprite/aseprite", "ggml-org/llama.cpp"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-unused-parameters"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "aseprite/aseprite",
+  "bitcoin/bitcoin",
+  "ggml-org/llama.cpp",
+  "LadybirdBrowser/ladybird",
+  "qbittorrent/qBittorrent",
+  "x64dbg/x64dbg",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "asmvik/yabai",
+  "CocoaPods/CocoaPods",
+  "facebook/react-native",
+  "flutter/flutter",
+  "git/git",
+  "kingToolbox/WindTerm",
+  "LadybirdBrowser/ladybird",
+  "microsoft/terminal",
+  "netdata/netdata",
+  "obsproject/obs-studio",
+  "pbatard/rufus",
+  "php/php-src",
+  "react/react-native",
+  "redis/redis",
+  "ruby/ruby",
+  "swiftlang/swift",
+  "ventoy/Ventoy",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "asmvik/yabai",
+  "curl/curl",
+  "FFmpeg/FFmpeg",
+  "ggml-org/llama.cpp",
+  "ggml-org/whisper.cpp",
+  "git/git",
+  "jqlang/jq",
+  "netdata/netdata",
+  "obsproject/obs-studio",
+  "php/php-src",
+  "ventoy/Ventoy",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "bilibili/ijkplayer",
+  "dotnet/aspnetcore",
+  "Genymobile/scrcpy",
+  "ggml-org/llama.cpp",
+  "google/leveldb",
+  "infiniflow/ragflow",
+  "kingToolbox/WindTerm",
+  "meta/zstd",
+  "microsoft/calculator",
+  "NationalSecurityAgency/ghidra",
+  "nginx/nginx",
+  "nomic-ai/gpt4all",
+  "ocornut/imgui",
+  "opencv/opencv",
+  "pbatard/rufus",
+  "php/php-src",
+  "rapid7/metasploit-framework",
+  "raysan5/raylib",
+  "redis/redis",
+  "steipete/CodexBar",
+  "tesseract-ocr/tesseract",
+  "tmux/tmux",
+  "twitter/the-algorithm",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "bitcoin/bitcoin",
+  "ethereum/go-ethereum",
+  "FFmpeg/FFmpeg",
+  "grpc/grpc",
+  "microsoft/PowerToys",
+  "obsproject/obs-studio",
+  "ocornut/imgui",
+  "opencv/opencv",
+  "pbatard/rufus",
+  "permissionlesstech/bitchat",
+  "php/php-src",
+  "redis/redis",
+  "steipete/CodexBar",
+  "swiftlang/swift",
+  "ventoy/Ventoy",
+  "wg/wrk",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "bitcoin/bitcoin",
+  "ethereum/go-ethereum",
+  "permissionlesstech/bitchat",
+  "php/php-src",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-incompatible-pointer-types"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "error exit"
+command = "lint"
+reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
+
+[[known]]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+
+[[known]]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+
+[[known]]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+
+[[known]]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+
+[[known]]
+repo = "coolsnowwolf/lede"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-int-conversion"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+
+[[known]]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
+
+[[known]]
+repos = ["dotnet/aspnetcore", "twitter/the-algorithm"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-empty-catch"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/cppcoreguidelines-avoid-non-const-global-variables"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = ["ethereum/go-ethereum", "permissionlesstech/bitchat"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-warning"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "lint"
+reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
+
+[[known]]
+repos = ["facebook/react-native", "react/react-native"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
+
+[[known]]
+repos = ["facebook/react-native", "react/react-native"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
+
+[[known]]
+repos = [
+  "FFmpeg/FFmpeg",
+  "Genymobile/scrcpy",
+  "kingToolbox/WindTerm",
+  "meta/zstd",
+  "nginx/nginx",
+  "nothings/stb",
+  "ocornut/imgui",
+  "opencv/opencv",
+  "pbatard/rufus",
+  "raysan5/raylib",
+  "ruvnet/RuView",
+  "steipete/CodexBar",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "flutter/flutter"
+class = "nondeterministic"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about the limit of 4096 MiB, so one run can report it and the next can name it as unchecked"
+
+[[known]]
+repo = "flutter/flutter"
+class = "high memory"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about the limit of 4096 MiB"
+
+[[known]]
+repo = "Genymobile/scrcpy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-not-null-terminated-result"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "ggml-org/llama.cpp",
+  "ggml-org/whisper.cpp",
+  "microsoft/calculator",
+  "microsoft/PowerToys",
+  "NationalSecurityAgency/ghidra",
+  "ocornut/imgui",
+  "ollama/ollama",
+  "opencv/opencv",
+  "pbatard/rufus",
+  "php/php-src",
+  "ReactiveX/RxSwift",
+  "steipete/CodexBar",
+  "topjohnwu/Magisk",
+  "ventoy/Ventoy",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "ggml-org/llama.cpp",
+  "google/googletest",
+  "google/leveldb",
+  "infiniflow/ragflow",
+  "meta/zstd",
+  "nginx/nginx",
+  "nomic-ai/gpt4all",
+  "ocornut/imgui",
+  "pbatard/rufus",
+  "steipete/CodexBar",
+]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-include-cleaner"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; four findings, on htp-common.h, ggml-cpu/common.h, models.h and mtmd-impl.h, are real and need the include folders, which rasp does not search for in a run over 500 C and C++ files"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/performance-no-int-to-ptr"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/performance-type-promotion-in-math-fn"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = ["ggml-org/llama.cpp", "grpc/grpc"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-inconsistent-declaration-parameter-name"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-named-parameter"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = ["ggml-org/llama.cpp", "LadybirdBrowser/ladybird", "x64dbg/x64dbg"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-redundant-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = ["git/git", "ocornut/imgui", "php/php-src"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-ignored-attributes"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = ["google/googletest", "google/leveldb"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-derived-method-shadowing-base-method"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = ["google/googletest", "twitter/the-algorithm"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-std-namespace-modification"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-unused-local-non-trivial-variable"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = [
+  "lichess-org/lila",
+  "software-mansion/react-native-reanimated",
+  "trpc/trpc",
+]
+class = "error exit"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+
+[[known]]
+repos = ["meta/zstd", "pbatard/rufus"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-implicit-widening-of-multiplication-result"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "nondeterministic"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, so one run can report it and the next can name it as unchecked"
+
+[[known]]
+repos = ["microsoft/PowerToys", "microsoft/terminal"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-c23-extensions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-default-const-init-var-unsafe"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "nothings/stb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-suspicious-realloc-usage"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "high memory"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh; the rules that work without it run"
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC1091"
+reason = "update_test_mocks.sh is linted with nvm.sh, which it reads, so nothing is left unfollowed"
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2329"
+reason = "update_test_mocks.sh reads nvm.sh, whose data flow needs too much memory, so the file is named as not fully checked"
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-switch-missing-default-case"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repos = ["qbittorrent/qBittorrent", "swiftlang/swift"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-include-cleaner"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-suspicious-memory-comparison"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "redis/redis"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
+
+[[known]]
+repos = ["redis/redis", "wg/wrk"]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-int-conversion"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-builtin-requires-header"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+
+[[known]]
+repo = "scala-native/scala-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+reason = "0.1.6 did not read the compile_flags.txt of the project, whose defines and include folders decide what clang-tidy reports"
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-elaborated-enum-base"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-misplaced-const"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "TanStack/query"
+class = "error exit"
+command = "lint"
+reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-undef-true"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/llvm-include-order"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ventoy/Ventoy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-builtin-requires-header"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "error exit"
+command = "lint"
+reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
+
+[[known]]
+repo = "vitejs/vite"
+class = "error exit"
+command = "lint"
+reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 8 files that lost an error"
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 compiled example files of separate folders together, did not look for an import in the other source folders of the project, and called an import that the Bazel build adds an error; rasp names the files whose import it cannot find in a warning"
+
+[[known]]
+repo = "moby/moby"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 10 files that lost an error"
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts both files that lost an error"
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; of the 49 files that lost an error protoc 35.1 accepts 41, 2 keep the error for their missing import, and 6 need edition 2026, which protoc 35.1 cannot read"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 30 files that lost an error"
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+reason = "0.1.6 did not find imports from another source folder of the project; of the 55 files that lost an error protoc 35.1 accepts 54, and the other keeps the error for its missing import"
+
+[[known]]
+repo = "grpc/grpc"
+class = "tool failure"
+command = "lint"
+message = "which has an error in line 68: `SimpleRequest` declared multiple times"
+reason = "messages.proto and simple_messages.proto declare SimpleRequest in one folder and one package, and buf 1.76.0 reports the same duplicate"
+files = [
+  "src/proto/grpc/testing/benchmark_service.proto",
+  "src/proto/grpc/testing/test.proto",
+]
+
+[[known]]
+repos = ["lichess-org/lila", "software-mansion/react-native-reanimated"]
+class = "tool failure"
+command = "lint"
+message = "type-aware rules"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+
+[[known]]
+repo = "TanStack/query"
+class = "tool failure"
+command = "lint"
+message = "Cannot find package '@tanstack/oxlint-config'"
+reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+
+[[known]]
+repo = "vitejs/vite"
+class = "tool failure"
+command = "lint"
+message = "Cannot find package 'eslint-plugin-regexp'"
+reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "tool failure"
+command = "lint"
+message = "Rule 'react-compiler' not found in plugin 'react'"
+reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "tool failure"
+command = "lint"
+message = "clang-tidy timed out after 120s"
+reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, so a busy machine names it as unchecked"
+files = ["src/modules/ZoomIt/ZoomIt/rnnoise/rnnoise_data_little.c"]
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "error exit"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, and a file that passes a limit makes the run exit with 2"
+
+[[known]]
+repo = "grpc/grpc"
+class = "error exit"
+command = "lint"
+reason = "two files need messages.proto, which does not compile: it and simple_messages.proto declare SimpleRequest in one folder and one package, and buf 1.76.0 reports the same duplicate"
+
+[[known]]
+repos = [
+  "facebookresearch/faiss",
+  "FFmpeg/FFmpeg",
+  "ggml-org/llama.cpp",
+  "ggml-org/whisper.cpp",
+]
+class = "tool failure"
+command = "lint"
+message = "CUDA is not installed"
+reason = "the sweep has no CUDA toolkit, so clang-tidy 23.1.7 cannot compile the CUDA files; rasp names them as unchecked and does not report their missing names as errors"
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "tool failure"
+command = "lint"
+message = "clang-tidy crashes on it in bugprone-pointer-arithmetic-on-polymorphic-object, cert-ctr56-cpp"
+reason = "clang-tidy 23.1.7 crashes on plugin.cpp in these two names of one check; rasp runs every other check on the file and names the two that did not run"
+files = ["src/base/plugins/plugin.cpp"]
+
+[[known]]
+repos = ["ggml-org/llama.cpp", "ggml-org/whisper.cpp", "ollama/ollama"]
+class = "tool failure"
+command = "lint"
+message = "clang-tidy crashes on it in bugprone-pointer-arithmetic-on-polymorphic-object"
+reason = "clang-tidy 23.1.7 crashes in this check on files whose headers it does not find; rasp runs every other check on them and names the one that did not run"
+files = [
+  "ggml/src/ggml-backend-meta.cpp",
+  "ggml/src/ggml-backend.cpp",
+  "ggml/src/ggml-hexagon/htp-lower.cpp",
+  "ggml/src/ggml-openvino/utils.cpp",
+  "ggml/src/ggml-opt.cpp",
+  "llama/compat/llama-ollama-compat-util.cpp",
+  "llama/compat/llama-ollama-compat.cpp",
+  "src/llama-context.cpp",
+  "src/llama-moe-cache.cpp",
+]
+
+[[known]]
+repos = ["233boy/v2ray", "acmesh-official/acme.sh", "nvm-sh/nvm"]
+class = "tool failure"
+command = "lint"
+message = "shellcheck used more than 4096 MiB of memory while it followed the data flow"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on one large script; the rules that work without it run, and rasp names the file and the rules that did not"
+files = ["acme.sh", "nvm.sh", "src/core.sh", "update_test_mocks.sh"]
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "tool failure"
+command = "lint"
+message = "actionlint used more than 4096 MiB of memory, so the file was linted without ShellCheck"
+reason = "actionlint starts ShellCheck 0.12.0 on steps that read nvm.sh, whose data flow analysis needs more than 4096 MiB; the workflows are linted without it and named"
+files = [
+  ".github/workflows/latest-npm.yml",
+  ".github/workflows/nvm-install-test.yml",
+]
+
+[[known]]
+repos = ["233boy/v2ray", "acmesh-official/acme.sh", "nvm-sh/nvm"]
+class = "error exit"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on one large script, and a file that passes a limit makes the run exit with 2"
+
+[[known]]
+repo = "flutter/flutter"
+class = "tool failure"
+command = "lint"
+message = "dart used more than 4096 MiB of memory"
+files = ["packages/flutter/test"]
+reason = "packages/flutter/test turns on an analyzer plugin, so dart 3.14.4 analyzes it in one run, which needs about the limit of 4096 MiB; every other folder is analyzed"
+
+[[known]]
+repo = "flutter/flutter"
+class = "error exit"
+command = "lint"
+reason = "dart 3.14.4 needs about the limit of 4096 MiB for packages/flutter/test, and a folder that passes a limit makes the run exit with 2"

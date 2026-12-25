@@ -13,7 +13,7 @@ pub(super) use facts::{Aim, Facts, Life};
 
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind};
 use super::option::{OptionUse, Place};
-use super::unit::{Edition, Unit};
+use super::unit::{Edition, Unit, canonical};
 use super::verify::is_set;
 use crate::limit;
 use crate::proto::tree::{Expr, PathComponent};
@@ -59,6 +59,7 @@ pub(super) struct Evaluated {
     pub(super) values: Values,
     pub(super) facts: HashMap<usize, Facts>,
     pub(super) aborted: bool,
+    pub(super) unknown: BTreeSet<usize>,
     pub(super) issues: Vec<Issue>,
 }
 
@@ -73,6 +74,7 @@ pub(super) fn evaluate<'a>(
         facts: facts::facts(program, &evaluator.values),
         values: evaluator.values,
         aborted: evaluator.aborted,
+        unknown: evaluator.unknown,
         issues: evaluator.issues,
     })
 }
@@ -94,6 +96,7 @@ struct Evaluator<'v, 'a> {
     pseudo: BTreeSet<(usize, bool)>,
     stopped: bool,
     aborted: bool,
+    unknown: BTreeSet<usize>,
     issues: Vec<Issue>,
     values: Values,
 }
@@ -159,6 +162,7 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             pseudo: BTreeSet::new(),
             stopped: false,
             aborted: false,
+            unknown: BTreeSet::new(),
             issues: Vec::new(),
             values: HashMap::new(),
         })
@@ -200,15 +204,47 @@ impl<'v, 'a> Evaluator<'v, 'a> {
         });
     }
 
-    fn element(&self, member: Symbol) -> Found {
+    fn element(&mut self, member: Symbol) -> Found {
         let linked = self.links.get(member.unit).and_then(Option::as_ref);
-        linked
-            .and_then(|linked| linked.members.get(member.at))
-            .copied()
-            .unwrap_or(Found::Unknown)
+        let found = linked.and_then(|linked| linked.members.get(member.at));
+        let found = found.copied().unwrap_or(Found::Unknown);
+        if found == Found::Unknown {
+            self.unknown.insert(member.unit);
+        }
+        found
     }
 
-    fn root(&self, place: Place) -> Option<Symbol> {
+    fn has_unknown_owner(&mut self, member: Symbol) -> bool {
+        let unit = self.program.units.get(member.unit);
+        let extend = unit.and_then(|unit| unit.members.get(member.at)?.extend);
+        let linked = self.links.get(member.unit).and_then(Option::as_ref);
+        let owner = linked
+            .zip(extend)
+            .and_then(|(linked, at)| linked.extendees.get(at));
+        let is_unknown = owner == Some(&Found::Unknown);
+        if is_unknown {
+            self.unknown.insert(member.unit);
+        }
+        is_unknown
+    }
+
+    fn may_extend(&self, member: Symbol, ty: Symbol) -> bool {
+        let unit = self.program.units.get(member.unit);
+        let extend = unit.and_then(|unit| {
+            let extend = unit.members.get(member.at)?.extend?;
+            Some(canonical(
+                unit.tokens(),
+                unit.extends.get(extend)?.def.name?,
+            ))
+        });
+        extend.is_some_and(|name| {
+            let name = name.trim_start_matches('.');
+            let before = self.program.full_name(ty).strip_suffix(name);
+            before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
+        })
+    }
+
+    fn root(&mut self, place: Place) -> Option<Symbol> {
         let unit = self.unit;
         let is_enum = |at: usize| unit.types.get(at).is_some_and(|ty| ty.is_enum);
         let name = match place {
@@ -496,6 +532,9 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             let Found::Symbol(member) = found else {
                 return None;
             };
+            if self.has_unknown_owner(member) {
+                return None;
+            }
             let container = container(self.links, self.program, member)?;
             if container != message {
                 let wanted = self.program.full_name(message);
