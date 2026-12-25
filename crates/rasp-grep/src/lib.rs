@@ -10,6 +10,7 @@ mod messages;
 mod flags;
 mod global_excludes;
 mod haystack;
+pub mod ignore;
 mod logger;
 mod search;
 

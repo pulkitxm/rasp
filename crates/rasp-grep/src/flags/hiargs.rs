@@ -10,6 +10,7 @@ use {
     grep::printer::{ColorSpecs, SummaryKind},
 };
 
+use crate::ignore;
 use crate::{
     flags::lowargs::{
         BinaryMode, BoundaryMode, BufferMode, CaseMode, ColorChoice, ContextMode, ContextSeparator,

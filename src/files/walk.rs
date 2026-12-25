@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, anyhow};
 use crossbeam_channel::{Receiver, RecvTimeoutError, SendError, Sender, bounded};
 use etcetera::BaseStrategy;
-use ignore::overrides::{Override, OverrideBuilder};
-use ignore::{WalkBuilder, WalkParallel, WalkState};
+use rasp_grep::ignore::overrides::{Override, OverrideBuilder};
+use rasp_grep::ignore::{WalkBuilder, WalkParallel, WalkState};
 
 use crate::files::config::Config;
 use crate::files::dir_entry::DirEntry;
@@ -33,7 +33,7 @@ enum ReceiverMode {
 #[derive(Debug)]
 pub(crate) enum WorkerResult {
     Entry(DirEntry),
-    Error(ignore::Error),
+    Error(rasp_grep::ignore::Error),
 }
 
 #[derive(Clone)]
@@ -333,7 +333,7 @@ impl WorkerState {
                     continue;
                 }
                 if let Some(err) = builder.add_ignore(global_ignore_file)
-                    && !matches!(err, ignore::Error::Partial(_))
+                    && !matches!(err, rasp_grep::ignore::Error::Partial(_))
                 {
                     print_error!("Malformed pattern in global ignore file. {}.", err);
                 }
@@ -342,7 +342,7 @@ impl WorkerState {
 
         for ignore_file in &config.ignore_files {
             if let Some(err) = builder.add_ignore(ignore_file)
-                && !matches!(err, ignore::Error::Partial(_))
+                && !matches!(err, rasp_grep::ignore::Error::Partial(_))
             {
                 print_error!("Malformed pattern in custom ignore file. {}.", err);
             }
@@ -571,8 +571,10 @@ fn accepts(entry: &DirEntry, patterns: &Patterns, config: &Config) -> bool {
     true
 }
 
-fn broken_symlink_from_err(mut err: ignore::Error) -> Result<DirEntry, ignore::Error> {
-    use ignore::Error::{Io, WithDepth, WithPath};
+fn broken_symlink_from_err(
+    mut err: rasp_grep::ignore::Error,
+) -> Result<DirEntry, rasp_grep::ignore::Error> {
+    use rasp_grep::ignore::Error::{Io, WithDepth, WithPath};
     let mut depth = None;
     let mut path = None;
     let mut current = &mut err;
