@@ -832,6 +832,48 @@ fn a_key_apart_from_its_header_is_found_and_hidden_however_its_lines_are_joined(
 }
 
 #[test]
+fn an_encrypted_openssh_key_with_a_plain_second_line_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = short_key();
+    let start = "b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABBZ6tKVtG";
+    let plain = "AAAAEAAAAAEAAABoAAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBA";
+    let rest: String = pieces(&secret, 8).into_iter().rev().collect();
+    let key = format!("{start}{plain}{secret}{rest}{secret}");
+    let mut files = Vec::new();
+    for (name, join) in [
+        ("array.js", "',\n  '"),
+        ("added.js", "\\n';\nk += '"),
+        ("numbered.env", "\nKEY_LINE_2="),
+        ("built.java", "\").append(\"\\n\");\nsb.append(\""),
+    ] {
+        files.push((
+            name,
+            format!(
+                "k = '{}';\nuse({});\n",
+                pieces(&key, 70).join(join),
+                template("OPENSSH ")
+            ),
+        ));
+    }
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    std::fs::write(
+        dir.path().join("sample.js"),
+        format!(
+            "k = '{start}',\n  '{plain}',\n  '...';\nuse({});\n",
+            template("OPENSSH ")
+        ),
+    )
+    .unwrap();
+    let report = check(dir.path(), "compact");
+    for (file, _) in &files {
+        assert!(report.contains(file), "{file}: {report}");
+    }
+    assert!(!report.contains("sample.js"), "{report}");
+}
+
+#[test]
 fn cut_samples_of_keys_next_to_other_text_are_no_secret() {
     let dir = tempfile::tempdir().unwrap();
     let cut = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj";

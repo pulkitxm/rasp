@@ -226,11 +226,17 @@ fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
             return true;
         }
         is_next &= line.len() < WORD;
-        if line == last || !is_key_piece(&line) {
+        if line == last {
             continue;
         }
-        if line.len() == start.len() {
+        let is_as_wide = line.len() == start.len();
+        if is_as_wide {
             end = place.end;
+        }
+        if !is_key_piece(&line) {
+            continue;
+        }
+        if is_as_wide {
             is_next = true;
             length += line.len();
             last = line;

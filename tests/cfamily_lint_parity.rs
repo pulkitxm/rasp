@@ -728,6 +728,50 @@ fn a_header_for_c_and_cpp_gets_the_warnings_of_c_next_to_a_cpp_file() {
 }
 
 #[test]
+fn a_header_for_c_and_cpp_is_read_as_cpp_when_its_settings_are_not_for_c() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "Checks: 'clang-diagnostic-*,bugprone-*'\nExtraArgs: ['-std=c++20']\n",
+    )
+    .unwrap();
+    let guarded = |code: &str| {
+        format!(
+            "#ifdef __cplusplus\nextern \"C\" {{\n#endif\n{code}\n#ifdef __cplusplus\n}}\n#endif\n"
+        )
+    };
+    for (rel, code) in [
+        ("clean.h", "int count(int *value);"),
+        (
+            "found.h",
+            "int count(const struct job *job);\nstatic inline int size(int *p) { return sizeof(p) / sizeof(int *); }",
+        ),
+    ] {
+        std::fs::write(root.join(rel), guarded(code)).unwrap();
+        std::fs::write(root.join(rel).with_extension("cpp"), "").unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["failed"], serde_json::json!([]), "{value}");
+        let found: Vec<(&str, &str)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (d["path"].as_str().unwrap(), d["rule"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            found,
+            [("found.h", "clang-tidy/bugprone-sizeof-expression")],
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn a_nested_clang_tidy_file_that_disables_every_check_silences_only_its_folder() {
     let Some(tidy) = official() else {
         return;

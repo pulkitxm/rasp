@@ -594,6 +594,7 @@ const AFTER_MISSING_CODE: [&str; 3] = [
     "clang-tidy/clang-diagnostic-incompatible-function-pointer-types",
 ];
 const WITHOUT_CUDA: &str = "CUDA is not installed, so compile errors in CUDA code cannot be told from missing headers; install the CUDA toolkit or put its `ptxas` on PATH";
+const REFUSED_FOR_C: &str = "' not allowed with 'C'";
 const NO_CUDA: &str = "error: cannot find CUDA installation;";
 
 type CompileError = (String, usize, usize, String);
@@ -602,6 +603,7 @@ struct Run {
     found: Vec<Found>,
     errors: BTreeSet<CompileError>,
     needs_cuda: bool,
+    is_refused: bool,
     stderr: String,
     failure: Option<FileFailure>,
 }
@@ -671,12 +673,12 @@ fn check(
     let mut run = tidied(languages.first().copied().flatten())?;
     let mut missing = run.missing();
     if let Some(other) = languages.get(1)
-        && !run.errors.is_empty()
+        && (!run.errors.is_empty() || run.is_refused)
     {
         let mut second = tidied(*other)?;
         missing.extend(second.missing());
         let takes_second = if other.is_some() {
-            second.failure.is_some() || !run.is_better_than(&second)
+            run.is_refused || second.failure.is_some() || !run.is_better_than(&second)
         } else {
             second.failure.is_none() && second.is_better_than(&run)
         };
@@ -733,6 +735,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 found: Vec::new(),
                 errors: BTreeSet::new(),
                 needs_cuda: false,
+                is_refused: false,
                 stderr: String::new(),
                 failure: Some(failure_of(rel, stopped.to_string(), true)),
             });
@@ -745,6 +748,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             found: Vec::new(),
             errors: BTreeSet::new(),
             needs_cuda: false,
+            is_refused: false,
             stderr,
             failure: Some(failure_of(rel, reason, false)),
         });
@@ -815,6 +819,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
         found,
         errors,
         needs_cuda,
+        is_refused: error.is_some_and(|error| error.contains(REFUSED_FOR_C)),
         stderr,
         failure: reason.map(|reason| failure_of(rel, reason, false)),
     })
