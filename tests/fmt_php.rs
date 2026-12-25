@@ -54,6 +54,47 @@ fn php_formats_without_the_mago_binary() {
 }
 
 #[test]
+fn php_stays_as_it_is_when_its_formatter_is_off() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a.php", MESSY);
+    write(dir.path(), "rasp.toml", "[fmt]\noff = [\"mago\"]\n");
+    for args in [&["fmt", "."][..], &["fmt", "--check", "--strict", "a.php"]] {
+        let output = rasp(dir.path(), args);
+        let shown = text(&output);
+        assert!(output.status.success(), "{args:?}: {shown}");
+        assert!(shown.contains("1 file skipped"), "{args:?}: {shown}");
+        assert_eq!(read(dir.path(), "a.php"), MESSY);
+    }
+}
+
+#[test]
+fn many_files_share_a_process() {
+    let dir = tempfile::tempdir().unwrap();
+    for at in 0..120 {
+        write(dir.path(), &format!("{at}.php"), MESSY);
+    }
+    let timings = tempfile::NamedTempFile::new().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--no-cache", "."])
+        .current_dir(dir.path())
+        .env("HOME", dir.path().join("home"))
+        .env("USERPROFILE", dir.path().join("home"))
+        .env("RASP_TIMINGS", timings.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    for at in 0..120 {
+        assert_eq!(read(dir.path(), &format!("{at}.php")), TIDY);
+    }
+    let runs = std::fs::read_to_string(timings.path())
+        .unwrap()
+        .lines()
+        .filter(|line| line.contains(r#""kind":"tool""#))
+        .count();
+    assert!((1..=60).contains(&runs), "{runs} processes");
+}
+
+#[test]
 fn a_changed_config_is_not_hidden_by_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -286,7 +327,9 @@ fn a_file_that_takes_too_long_costs_the_others_nothing() {
     }
     assert!(read(dir.path(), "f30-slow.php") == slow, "{shown}");
     assert!(
-        shown.contains("failed f30-slow.php  mago's formatter used more than 3s of processor time"),
+        shown.contains(
+            "failed f30-slow.php  mago's formatter used more than 3s of processor time; raise `[limits]`"
+        ),
         "{shown}"
     );
     let output = rasp(dir.path(), &["fmt", "--check", "."]);
