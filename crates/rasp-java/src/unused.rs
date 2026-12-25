@@ -4,7 +4,9 @@ use crate::ast::{Ast, Data, Id};
 use crate::docrefs;
 use crate::edit::Replacement;
 use crate::format::Parsed;
+use crate::imports;
 use crate::text::line_separator;
+use crate::token::SyntaxError;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -42,17 +44,16 @@ fn qualified_name(ast: &Ast, id: Id, out: &mut String) {
     }
 }
 
-#[must_use]
-pub fn find(parsed: &Parsed) -> Vec<Replacement> {
+pub fn find(parsed: &Parsed) -> Result<Vec<Replacement>, SyntaxError> {
     let ast = &parsed.ast;
     let Data::CompilationUnit {
         package, imports, ..
     } = &ast[parsed.root].data
     else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     if imports.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut own_package = None;
     if let Some(Data::Package { name, .. }) = package.map(|package| &ast[package].data) {
@@ -91,10 +92,20 @@ pub fn find(parsed: &Parsed) -> Vec<Replacement> {
             if rest.len() > separator.len() && rest.starts_with(separator) {
                 end += separator.len();
             }
-            Some(Replacement {
+            let comments = &parsed.lexed.comments;
+            let inside = comments.partition_point(|comment| comment.start < node.start);
+            if let Some(comment) = comments.get(inside)
+                && comment.start < node.end
+            {
+                return Some(Err(SyntaxError {
+                    offset: comment.start,
+                    message: imports::UNSUPPORTED.to_owned(),
+                }));
+            }
+            Some(Ok(Replacement {
                 range: node.start as usize..end,
                 text: String::new(),
-            })
+            }))
         })
         .collect()
 }

@@ -15,12 +15,14 @@ fn the_acknowledgement_of_pmd_is_in_the_documentation() {
     for path in [
         "NOTICE",
         "../../README.md",
+        "../../THIRD-PARTY-LICENSES.txt",
         "../../site/src/pages/docs/languages.astro",
         "../../site/src/data/licenses.json",
-        "../../THIRD-PARTY-LICENSES.txt",
     ] {
         assert!(read(path).contains(ACKNOWLEDGEMENT), "{path}");
     }
+    let page = read("../../site/src/pages/docs/licenses.astro");
+    assert!(page.contains("licenses.acknowledgements.map"), "{page}");
 }
 
 #[test]

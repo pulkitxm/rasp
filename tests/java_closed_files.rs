@@ -132,3 +132,70 @@ fn a_java_file_whose_folder_the_tool_cannot_take_is_named() {
         assert_eq!(failed[0], want);
     }
 }
+
+fn run_beside_java(
+    engine: &str,
+    java: &str,
+    files: &[(&str, &str)],
+) -> (serde_json::Value, String) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let config = format!("[lint.java]\nengine = \"{engine}\"\n");
+    std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    let tools = tempfile::tempdir().unwrap();
+    let program = tools.path().join("java");
+    let log = tools.path().join("runs.log");
+    std::fs::write(&program, java).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(&log, "").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "."])
+        .current_dir(dir.path())
+        .env("RASP_JAVA", &program)
+        .env("RASP_CHECKSTYLE", &program)
+        .env("RASP_PMD", &program)
+        .env("RASP_CACHE_DIR", tools.path().join("cache"))
+        .env("LOG", &log)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let report = serde_json::from_slice(&output.stdout).unwrap();
+    let said = std::fs::read_to_string(log).unwrap() + &String::from_utf8_lossy(&output.stderr);
+    (report, said)
+}
+
+const FAILING_JAVA: &str = "#!/bin/sh\ncase \"$*\" in *-version*) exit 0 ;; esac\necho \"ran $*\" >> \"$LOG\"\necho broken >&2\nexit 1\n";
+
+#[test]
+fn a_typo_beside_a_newer_word_starts_no_java() {
+    let typo = "class A {\n  void f() {\n    int a = 1\n    var b = 2;\n  }\n}\n";
+    for engine in ["checkstyle", "pmd"] {
+        let (report, said) = run_beside_java(engine, FAILING_JAVA, &[("A.java", typo)]);
+        assert!(!said.contains("ran "), "{engine}: {said}");
+        assert_eq!(report["failed"].as_array().unwrap().len(), 1, "{report}");
+    }
+}
+
+#[test]
+fn an_official_tool_that_fails_on_older_java_keeps_what_rasp_found() {
+    let older = "class A {\n  int _ = 1;\n}\n";
+    let good = "class Good {\n  int Bad;\n  void f(int Value) {}\n}\n";
+    for engine in ["checkstyle", "pmd"] {
+        let files = [("A.java", older), ("Good.java", good)];
+        let (report, said) = run_beside_java(engine, FAILING_JAVA, &files);
+        let runs: Vec<&str> = said.lines().filter(|run| run.starts_with("ran ")).collect();
+        assert!(!runs.is_empty(), "{engine}: {said}");
+        assert!(runs.iter().all(|run| !run.contains("Good.java")), "{said}");
+        let failed = report["failed"].to_string();
+        assert!(failed.contains("could not lint A.java: "), "{failed}");
+        let found = report["diagnostics"].as_array().unwrap();
+        assert!(
+            found.iter().any(|found| found["path"] == "Good.java"),
+            "{report}"
+        );
+    }
+}

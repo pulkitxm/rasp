@@ -337,7 +337,7 @@ fn a_format_in_the_hadolint_config_does_not_hide_its_findings() {
 
 type Files = &'static [(&'static str, &'static str)];
 
-const LINTERS: [(&str, &str, Files); 12] = [
+const LINTERS: [(&str, &str, Files); 13] = [
     (
         "JAVA",
         "checkstyle",
@@ -346,6 +346,18 @@ const LINTERS: [(&str, &str, Files); 12] = [
             (
                 "checkstyle.xml",
                 "<module name=\"Checker\"><module name=\"com.example.Own\"/></module>\n",
+            ),
+        ],
+    ),
+    (
+        "JAVA",
+        "pmd",
+        &[
+            ("A.java", "class A {}\n"),
+            ("rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
+            (
+                "pmd.xml",
+                "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>Own</description><rule name=\"Own\" language=\"java\" message=\"Own\" class=\"net.sourceforge.pmd.lang.rule.xpath.XPathRule\"><properties><property name=\"xpath\"><value>//ForStatement</value></property></properties></rule></ruleset>\n",
             ),
         ],
     ),
@@ -436,7 +448,13 @@ fn a_linter_that_gives_no_answer_never_means_no_problems() {
                 .map(|(path, text)| (*path, text.as_bytes()))
                 .collect();
             if what == "no end" {
-                files.push(("rasp.toml", b"[limits]\ntimeout = 1\n"));
+                files.retain(|(path, _)| *path != "rasp.toml");
+                let limited: &[u8] = if name == "pmd" {
+                    b"[limits]\ntimeout = 1\n[lint.java]\nengine = \"pmd\"\n"
+                } else {
+                    b"[limits]\ntimeout = 1\n"
+                };
+                files.push(("rasp.toml", limited));
             }
             let project = Project::new(&files);
             let body = if name == "clippy" {

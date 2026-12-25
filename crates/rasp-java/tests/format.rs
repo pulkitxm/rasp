@@ -64,6 +64,14 @@ fn refuses_what_it_cannot_format_safely() {
     assert_eq!(message("class A { int x = ; }").0, 18);
     let (_, separated) = message("import a.B;\n/* c */\nimport a.A;\nclass C { A a; B b; }\n");
     assert!(separated.contains("a comment separates the imports"));
+    for source in [
+        "import a./* c */B;\nclass C {}\n",
+        "import a./* c */B;\nclass C { B b; }\n",
+    ] {
+        let (offset, inside) = message(source);
+        assert_eq!(offset, 9, "{source}");
+        assert!(inside.contains("an import with a comment"), "{inside}");
+    }
     let (_, escaped) = message("class A { int \\u0061; }");
     assert!(escaped.contains("unicode escapes"), "{escaped}");
 }

@@ -32,8 +32,12 @@ pub(crate) fn note(engine: Engine, name: &str, reason: &str) {
         Engine::Checkstyle => "checkstyle",
         Engine::Pmd => "pmd",
     };
+    warn(format!("ran the official {tool} for {name}; {reason}"));
+}
+
+pub(crate) fn warn(warning: String) {
     _ = NOTES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(format!("ran the official {tool} for {name}; {reason}"));
+        .insert(warning);
 }

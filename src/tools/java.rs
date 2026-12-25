@@ -2,11 +2,13 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Output;
+use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rasp_java::lint::{checkstyle, pmd};
 use rayon::iter::Either;
 use rayon::prelude::*;
+use regex::Regex;
 use serde::Deserialize;
 
 use super::build_options;
@@ -742,17 +744,11 @@ fn lint_open(root: &Path, open: &[&PathBuf], engine: Engine, chosen: Chosen) -> 
         Choice::BuiltIn { rules, left_out } => {
             let mut linted = built_in(root, open, &rules, &chosen)?;
             linted.found.extend(left_out);
-            if engine == Engine::Pmd {
-                check_older(root, &chosen, &mut linted);
-            }
-            match undecided(root, &rules, &linted)? {
-                Some(reason) if super::jvm::java().is_some() => reason,
-                _ => return Ok(linted),
-            }
+            retry(root, open, engine, chosen, &rules, &mut linted)?;
+            return Ok(linted);
         }
         Choice::Official { reason } => reason,
     };
-    let rules = &chosen.prepared;
     if super::jvm::java().is_none() {
         return Ok(Linted {
             failed: open
@@ -766,12 +762,23 @@ fn lint_open(root: &Path, open: &[&PathBuf], engine: Engine, chosen: Chosen) -> 
             ..Linted::default()
         });
     }
+    official(root, open, engine, chosen, &reason)
+}
+
+fn official(
+    root: &Path,
+    open: &[&PathBuf],
+    engine: Engine,
+    chosen: Chosen,
+    reason: &str,
+) -> Result<Linted> {
+    let rules = &chosen.prepared;
     let name = if rules.config == GOOGLE {
         google_suppressions(root).unwrap_or(GOOGLE).to_owned()
     } else {
         named(root, &rules.source)
     };
-    super::java_rules::note(engine, &name, &reason);
+    super::java_rules::note(engine, &name, reason);
     let chunks = batches(root, open);
     match engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, chosen.prepared),
@@ -793,47 +800,97 @@ fn named(root: &Path, source: &Path) -> String {
     sets.collect::<Vec<_>>().join(", ")
 }
 
-const NAMES_IN_OLDER_JAVA: [&str; 8] = [
-    "enum", "assert", "_", "var", "record", "yield", "sealed", "permits",
-];
-
-fn may_be_older_java(failure: &FileFailure) -> bool {
-    NAMES_IN_OLDER_JAVA.iter().any(|name| {
-        [
-            format!(": expected a name, found '{name}'"),
-            format!(": '{name}' is not allowed here"),
-        ]
-        .iter()
-        .any(|problem| failure.reason.ends_with(problem))
-    })
+fn retry(
+    root: &Path,
+    open: &[&PathBuf],
+    engine: Engine,
+    chosen: Chosen,
+    rules: &Rules,
+    linted: &mut Linted,
+) -> Result<()> {
+    if linted.failed.is_empty() {
+        return Ok(());
+    }
+    let refused = undecided(root, rules, linted)?
+        .map(|reason| (open.to_vec(), reason))
+        .or_else(|| older_java(root, open, engine, linted));
+    let Some((mut refused, reason)) = refused.filter(|_| super::jvm::java().is_some()) else {
+        return Ok(());
+    };
+    if checks_folders(&chosen.prepared) {
+        refused = open.to_vec();
+    }
+    match official(root, &refused, engine, chosen, &reason) {
+        Ok(run) => replace(root, linted, &refused, run),
+        Err(error) => {
+            let tool = match engine {
+                Engine::Checkstyle => CHECKSTYLE.name,
+                Engine::Pmd => PMD.name,
+            };
+            super::java_rules::warn(format!(
+                "the official {tool} could not run; {reason}: {error}"
+            ));
+        }
+    }
+    Ok(())
 }
 
-fn check_older(root: &Path, chosen: &Chosen, linted: &mut Linted) {
-    let older = linted
-        .failed
-        .iter()
-        .filter(|failure| may_be_older_java(failure));
-    let mut older: Vec<String> = older.map(|failure| failure.path.clone()).collect();
-    older.sort();
-    if older.is_empty() || super::jvm::java().is_none() {
-        return;
-    }
-    let rules = chosen.pmd(root);
-    let files: Vec<PathBuf> = older.iter().map(|path| root.join(path)).collect();
-    let files: Vec<&PathBuf> = files.iter().collect();
-    let Ok(checked) = run_chunks(PMD.name, &batches(root, &files), |sources| {
-        pmd(root, sources, &rules)
-    }) else {
-        return;
+const UNREAD: [&str; 2] = ["illegal character '\\u{1a}'", "unicode escapes outside of"];
+
+static NEWER_NAMES: LazyLock<Regex> =
+    LazyLock::new(|| used_as_names("_|permits|record|sealed|var|yield"));
+
+static NEWER_KEYWORDS: LazyLock<Regex> =
+    LazyLock::new(|| used_as_names("_|assert|enum|permits|record|sealed|var|yield"));
+
+#[expect(clippy::unwrap_used, reason = "the pattern is a constant")]
+fn used_as_names(words: &str) -> Regex {
+    Regex::new(&format!(
+        r"\b(?:class|interface|extends|implements|new)\s+(?:{words})\b|\b(?:{words})\s*[=;,.\[)]"
+    ))
+    .unwrap()
+}
+
+fn checks_folders(rules: &Prepared) -> bool {
+    rules.config == SUN
+        || std::fs::read(&rules.config)
+            .is_ok_and(|bytes| checkstyle_compat::decoded(&bytes).contains("JavadocPackage"))
+}
+
+fn older_java<'a>(
+    root: &Path,
+    files: &[&'a PathBuf],
+    engine: Engine,
+    linted: &Linted,
+) -> Option<(Vec<&'a PathBuf>, String)> {
+    let names = match engine {
+        Engine::Checkstyle => &NEWER_NAMES,
+        Engine::Pmd => &NEWER_KEYWORDS,
     };
-    super::java_rules::note(
-        Engine::Pmd,
-        &super::first_of(&older),
-        "rasp reads the newest Java only",
-    );
-    linted.failed.retain(|failed| !older.contains(&failed.path));
-    linted.found.retain(|found| !older.contains(&found.path));
-    linted.append(checked);
+    let is_older = |failure: &&FileFailure| {
+        let bytes = std::fs::read(root.join(&failure.path)).unwrap_or_default();
+        UNREAD.iter().any(|reason| failure.reason.contains(reason))
+            || names.is_match(&String::from_utf8_lossy(&bytes))
+    };
+    let refused: Vec<&FileFailure> = linted.failed.iter().filter(is_older).collect();
+    let FileFailure { path, reason, .. } = refused.first()?;
+    let reason = format!("rasp cannot read {path} as the newest Java, {reason}");
+    let paths: HashSet<&str> = refused.iter().map(|one| one.path.as_str()).collect();
+    let is_refused = |file: &&PathBuf| paths.contains(crate::engine::relative(root, file).as_str());
+    Some((files.iter().filter(is_refused).copied().collect(), reason))
+}
+
+fn replace(root: &Path, linted: &mut Linted, files: &[&PathBuf], mut run: Linted) {
+    let paths: HashSet<String> = files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    linted.found.retain(|found| !paths.contains(&found.path));
+    linted
+        .failed
+        .retain(|failure| !paths.contains(&failure.path));
+    run.found.retain(|found| paths.contains(&found.path));
+    linted.append(run);
 }
 
 fn one_ruleset(root: &Path, config: String) -> String {

@@ -124,6 +124,7 @@ pub(super) fn skipped_as(program: &str) -> String {
 pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {
     let needed = match name {
         "go" => &GO,
+        "java" => &JAVA,
         "dart" => &DART,
         "rust" => &CARGO,
         "ruby" => &RUBOCOP,

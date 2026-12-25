@@ -932,6 +932,34 @@ fn java_and_kotlin_need_no_program() {
 }
 
 #[test]
+fn only_java_rules_that_rasp_lacks_name_java() {
+    let project = Bare::new(&[("A.java", "class A {}\n")]);
+    for args in [&["fmt", "--check"][..], &["lint"], &["init"]] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.both());
+        assert!(!ran.both().contains("not installed"), "{}", ran.both());
+    }
+    project.write(
+        "checkstyle.xml",
+        "<module name=\"Checker\"><module name=\"com.example.Own\"/></module>\n",
+    );
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(
+        ran.both().contains("Java is not installed"),
+        "{}",
+        ran.both()
+    );
+    let ran = project.rasp(&["init"]);
+    assert!(
+        ran.both()
+            .contains("java: needs your Java to run Checkstyle or PMD; Java is not installed"),
+        "{}",
+        ran.both()
+    );
+}
+
+#[test]
 fn init_does_not_download_what_is_turned_off() {
     let project = Bare::new(&[
         ("a.sh", "echo a\n"),

@@ -39,6 +39,10 @@ fn the_notices_name_the_ported_code() {
         "VarCon (http://wordlist.aspell.net/)",
         "musl (https://musl.libc.org/)",
         "PCRE2 (https://github.com/PCRE2Project/pcre2)",
+        "google-java-format 2.0.0 (https://github.com/google/google-java-format)",
+        "PMD 7.30.0 (https://github.com/pmd/pmd)",
+        "commonmark-java 0.29.0 (https://github.com/commonmark/commonmark-java)",
+        "This product includes software developed in part by support from the Defense Advanced Research Project Agency (DARPA)",
     ] {
         assert!(OTHERS.contains(&format!("\n{line}\n")), "{line}");
     }
