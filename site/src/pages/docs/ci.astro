@@ -689,6 +689,31 @@ const annotations = `::group::check failed
       </tr>
       <tr>
         <td>
+          <code>trust-local</code>
+        </td>
+        <td>
+          <code>false</code>
+        </td>
+        <td>
+          Skip the pipeline when <code>rasp ci --record</code> recorded a pass
+          for exactly these files: <code>true</code>, or <code>same-os</code>.
+          Read <a href="/docs/local-ci/#record">what you trust then</a> first.
+          In a private repository use the action itself, because this workflow
+          cannot read commit statuses there.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>trusted-users</code>
+        </td>
+        <td>empty</td>
+        <td>
+          With <code>trust-local</code>, count only results of these GitHub
+          users.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <code>fetch-depth</code>
         </td>
         <td>

@@ -5,9 +5,12 @@ use std::process::{Command, Output};
 
 use anyhow::{Context as _, Result, bail};
 
-fn git(dir: &Path) -> Command {
+pub(crate) fn git(dir: &Path) -> Command {
     let mut command = Command::new("git");
-    _ = command.current_dir(dir).env("LC_ALL", "C");
+    _ = command
+        .current_dir(dir)
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null());
     for name in ["GIT_DIR", "GIT_WORK_TREE"] {
         if let Some(path) = std::env::var_os(name).filter(|path| !path.is_empty())
             && let Ok(path) = std::path::absolute(path)
@@ -28,6 +31,33 @@ fn own_repository(dir: &Path) -> Option<(PathBuf, PathBuf)> {
         .filter(|found| found.status.success())?;
     let mut lines = found.stdout.split(|byte| *byte == b'\n').map(name);
     Some((lines.next()?.canonicalize().ok()?, lines.next()?))
+}
+
+pub(crate) const LOCAL_VARIABLES: [&str; 9] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_PREFIX",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_QUARANTINE_PATH",
+    "GIT_INTERNAL_SUPER_PREFIX",
+];
+
+pub(crate) fn temporary_index() -> Option<PathBuf> {
+    let named = PathBuf::from(std::env::var_os("GIT_INDEX_FILE")?);
+    if named.file_name().is_none_or(|name| name == "index") {
+        return None;
+    }
+    std::path::absolute(named).ok()
+}
+
+pub(crate) fn finds_the_same(dir: &Path) -> bool {
+    std::env::var_os("GIT_DIR").is_none_or(|named| {
+        let named = Path::new(&named).canonicalize().ok();
+        named.is_some() && own_repository(dir).map(|(own, _)| own) == named
+    })
 }
 
 pub(crate) fn is_elsewhere(top: &Path, entries: &HashMap<PathBuf, Entry>) -> bool {
@@ -213,6 +243,27 @@ pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
         .filter(|item| !item.is_empty())
         .map(|item| String::from_utf8_lossy(item).into_owned())
         .collect())
+}
+
+pub(crate) fn paths_of_a_submodule(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
+    let mut command = git(dir);
+    for name in LOCAL_VARIABLES {
+        _ = command.env_remove(name);
+    }
+    let out = command.args(args).output().context("cannot run git")?;
+    if !out.status.success() {
+        bail!("git {} failed in {}", args.join(" "), dir.display());
+    }
+    Ok(out
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|item| !item.is_empty())
+        .map(|item| String::from_utf8_lossy(item).into_owned())
+        .collect())
+}
+
+pub(crate) fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 pub(crate) fn toplevel(dir: &Path) -> Result<PathBuf> {

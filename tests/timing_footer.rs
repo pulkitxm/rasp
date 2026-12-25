@@ -239,6 +239,9 @@ fn every_subcommand_ends_with_how_long_it_took() {
             std::fs::create_dir_all(dir.path().join("shards")).unwrap();
             std::fs::write(dir.path().join("shards/report.json"), SHARD).unwrap();
         }
+        if name == "ci import" {
+            std::fs::write(dir.path().join("Makefile"), "test:\n\ttrue\n").unwrap();
+        }
         let output = in_terminal(dir.path(), &args);
         let last = last_line(&output);
         if !TIMING.is_match(last) {

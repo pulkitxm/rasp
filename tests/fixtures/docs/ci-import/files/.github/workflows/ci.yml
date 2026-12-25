@@ -1,0 +1,32 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh scripts/style.sh
+  test:
+    needs: style
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        blend: [green, black]
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get install -y jq
+      - run: sh scripts/brew.sh ${{ matrix.blend }}
+      - uses: codecov/codecov-action@v5
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - run: sh scripts/deploy.sh

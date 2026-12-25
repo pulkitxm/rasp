@@ -1,0 +1,19 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+
+[[step]]
+rasp = ["ci", "import"]
+show = "none"
+
+[[step]]
+write = "scripts/style.sh"
+text = """
+echo "recipes/black.txt: no name for this tea"
+exit 1
+"""
+
+[[step]]
+rasp = ["ci", "-j", "1"]
+exit = 1

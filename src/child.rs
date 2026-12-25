@@ -2,7 +2,9 @@ use rasp_cfamily::budget::Spent;
 use std::collections::BTreeMap;
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
+use std::process::{
+    ChildStderr, ChildStdin, ChildStdout, Command, ExitCode, ExitStatus, Output, Stdio,
+};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -32,6 +34,183 @@ pub(crate) fn end_with_parent() {
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) const fn end_with_parent() {}
+
+#[cfg(unix)]
+const OWN_SESSION: &str = "RASP_OWN_SESSION";
+
+#[cfg(unix)]
+pub(crate) fn enter_own_session() -> Option<ExitCode> {
+    use std::os::unix::process::CommandExt as _;
+    drop(std::env::var_os(OWN_SESSION)?);
+    let mut args = std::env::args_os().skip(1);
+    let program = args.next()?;
+    _ = nix::unistd::setsid();
+    let error = Command::new(&program)
+        .args(args)
+        .env_remove(OWN_SESSION)
+        .exec();
+    drop(writeln!(
+        std::io::stderr(),
+        "rasp: cannot start {}: {error}",
+        program.display()
+    ));
+    Some(ExitCode::from(127))
+}
+
+#[cfg(not(unix))]
+pub(crate) const fn enter_own_session() -> Option<ExitCode> {
+    None
+}
+
+pub(crate) struct Session {
+    tree: ProcessTree,
+    is_own: bool,
+}
+
+#[cfg(unix)]
+static SESSIONS: Mutex<std::collections::BTreeSet<u32>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+#[cfg(unix)]
+const TIME_TO_END: Duration = Duration::from_secs(3);
+
+#[cfg(unix)]
+const TIME_TO_END_INSIDE: Duration = Duration::from_secs(1);
+
+impl Session {
+    #[cfg(unix)]
+    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
+        let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        let tree = ProcessTree::foreground(command)?;
+        if is_own {
+            _ = sessions.insert(tree.id());
+        }
+        drop(sessions);
+        Ok(Self { tree, is_own })
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
+        let tree = ProcessTree::spawn(command)?;
+        Ok(Self { tree, is_own })
+    }
+
+    pub(crate) fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        self.tree.try_wait()
+    }
+
+    pub(crate) fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        self.tree.wait()
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn end(self) -> bool {
+        if !self.is_own {
+            return false;
+        }
+        let id = self.tree.id();
+        let was_running = end_sessions(&[id]);
+        _ = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        was_running
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn end(mut self) -> bool {
+        if self.is_own {
+            self.tree.kill();
+        }
+        false
+    }
+}
+
+#[cfg(unix)]
+fn end_sessions(sessions: &[u32]) -> bool {
+    use nix::sys::signal::Signal::{SIGCONT, SIGKILL, SIGSTOP, SIGTERM};
+    if sessions.is_empty() {
+        return false;
+    }
+    let mut members = members_of(sessions);
+    if members.is_empty() {
+        return false;
+    }
+    for signal in [SIGSTOP, SIGTERM, SIGCONT] {
+        signal_all(&members, signal);
+    }
+    let time = if crate::pipeline::is_inside_a_run() {
+        TIME_TO_END_INSIDE
+    } else {
+        TIME_TO_END
+    };
+    let asked = Instant::now();
+    while asked.elapsed() < time {
+        thread::sleep(Duration::from_millis(20));
+        members = members_of(sessions);
+        if members.is_empty() {
+            return true;
+        }
+    }
+    signal_all(&members, SIGKILL);
+    true
+}
+
+#[cfg(unix)]
+fn signal_all(members: &[nix::unistd::Pid], signal: nix::sys::signal::Signal) {
+    for member in members {
+        _ = nix::sys::signal::kill(*member, signal);
+    }
+}
+
+#[cfg(unix)]
+fn members_of(sessions: &[u32]) -> Vec<nix::unistd::Pid> {
+    use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate};
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().without_tasks(),
+    );
+    let is_in = |pid: nix::unistd::Pid| {
+        let session = nix::unistd::getsid(Some(pid));
+        session.is_ok_and(|session| {
+            u32::try_from(session.as_raw()).is_ok_and(|session| sessions.contains(&session))
+        })
+    };
+    system
+        .processes()
+        .iter()
+        .filter(|(_, found)| !matches!(found.status(), ProcessStatus::Zombie | ProcessStatus::Dead))
+        .filter_map(|(pid, _)| i32::try_from(pid.as_u32()).ok())
+        .map(nix::unistd::Pid::from_raw)
+        .filter(|pid| is_in(*pid))
+        .collect()
+}
+
+#[cfg(windows)]
+pub(crate) const fn in_own_session(_command: &Command) -> Option<Command> {
+    None
+}
+
+#[cfg(unix)]
+pub(crate) fn in_own_session(command: &Command) -> Option<Command> {
+    let rasp = std::env::current_exe().ok().filter(|path| path.is_file())?;
+    watch_signals();
+    let mut own = Command::new(rasp);
+    _ = own.arg(command.get_program()).args(command.get_args());
+    if let Some(dir) = command.get_current_dir() {
+        _ = own.current_dir(dir);
+    }
+    for (name, value) in command.get_envs() {
+        _ = match value {
+            Some(value) => own.env(name, value),
+            None => own.env_remove(name),
+        };
+    }
+    _ = own.env(OWN_SESSION, "1");
+    Some(own)
+}
 
 pub(crate) struct Finished {
     pub(crate) status: ExitStatus,
@@ -170,6 +349,8 @@ const LEAST: u64 = 600 * MIB;
 const LEAST_JAVA: u64 = 2300 * MIB;
 
 const GRACE: Duration = Duration::from_secs(2);
+#[cfg(unix)]
+const GRACE_FOR_TASKS: Duration = Duration::from_secs(5);
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
 
@@ -208,13 +389,23 @@ pub(crate) fn run_unless(
 
 fn end(child: &mut ProcessTree) -> std::io::Result<()> {
     #[cfg(unix)]
-    if let Ok(pid) = i32::try_from(child.id()) {
-        _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGTERM,
-        );
+    if let Ok(pid) = i32::try_from(child.id()).map(nix::unistd::Pid::from_raw) {
+        use nix::sys::signal::{Signal, kill, killpg};
+        let leads_a_group = nix::unistd::getpgid(Some(pid)) == Ok(pid);
+        if !leads_a_group {
+            _ = kill(pid, Signal::SIGTERM);
+        } else if killpg(pid, Signal::SIGTERM).is_ok() {
+            let asked = Instant::now();
+            while asked.elapsed() < GRACE_FOR_TASKS {
+                let is_done = child.try_wait()?.is_some();
+                if is_done && killpg(pid, None).is_err() {
+                    return Ok(());
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
         let asked = Instant::now();
-        while asked.elapsed() < GRACE {
+        while !leads_a_group && asked.elapsed() < GRACE {
             if child.try_wait()?.is_some() {
                 return Ok(());
             }
@@ -1004,13 +1195,28 @@ impl Drop for Companion {
 pub(crate) const fn watch_signals() {}
 
 #[cfg(unix)]
+fn ignored_signals() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            let mask = status
+                .lines()
+                .find_map(|line| line.strip_prefix("SigIgn:"))?;
+            u64::from_str_radix(mask.trim(), 16).ok()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
 pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
     WATCHING.call_once(|| {
         use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-        let Ok(mut signals) =
-            signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP, SIGQUIT])
-        else {
+        let ignored = ignored_signals();
+        let wanted = [SIGINT, SIGTERM, SIGHUP, SIGQUIT]
+            .into_iter()
+            .filter(|signal| ignored >> (signal - 1) & 1 == 0);
+        let Ok(mut signals) = signal_hook::iterator::Signals::new(wanted) else {
             return;
         };
         drop(
@@ -1019,6 +1225,10 @@ pub(crate) fn watch_signals() {
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
                         end_the_running();
+                        let sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+                        let ids: Vec<u32> = sessions.iter().copied().collect();
+                        ids.iter().copied().for_each(ask_to_end);
+                        _ = end_sessions(&ids);
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions
@@ -1041,6 +1251,7 @@ pub(crate) fn watch_signals() {
                         #[cfg(target_os = "linux")]
                         drop(scratch);
                         drop(companions);
+                        drop(sessions);
                     }
                 }),
         );
