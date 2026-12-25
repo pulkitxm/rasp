@@ -173,8 +173,7 @@ fn dunce_root(path: &Path) -> std::path::PathBuf {
 fn check_json_fails_for_a_file_it_could_not_read() {
     let dir = project(&[("app.ts", "const a = {b:1,\n  c:2}\n")]);
     std::fs::write(dir.path().join("latin.ts"), b"const a = '\xe9'\n").unwrap();
-    let failure =
-        "error: latin.ts: the file could not be read as UTF-8 text, so it was not checked";
+    let failure = "\n  latin.ts: could not be read as UTF-8 text\n";
     for (format, quiet) in [("json", false), ("json-lines", false), ("json", true)] {
         let mut args = vec!["--check", "--output-format", format];
         if quiet {
