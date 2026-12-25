@@ -63,7 +63,7 @@ impl Invocation {
     }
 }
 
-pub(crate) const fn skip_vendored() {}
+pub(crate) const fn leave_out(_: bool) {}
 
 pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {
     None

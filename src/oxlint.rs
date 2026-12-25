@@ -217,8 +217,12 @@ fn see(messages: &[oxc_linter::Message]) {
     }));
 }
 
-pub(crate) fn skip_vendored() {
-    skip_folders_with(crate::engine::is_vendored);
+pub(crate) fn leave_out(vendored: bool) {
+    skip_folders_with(if vendored {
+        crate::engine::is_installed
+    } else {
+        crate::engine::is_not_linted
+    });
 }
 
 pub(crate) const VERSION: &str = oxlint::cli::VERSION;

@@ -107,6 +107,7 @@ fn every_tool_names_the_files_it_left_out_and_keeps_to_its_schema() {
     let late = json!([{ "path": "late.js", "reason": "not UTF-8 text" }]);
     assert_eq!(content(0)["skipped"], late);
     assert_eq!(content(1)["skipped"], late);
+    assert_eq!(content(3)["skipped"], late);
     assert_eq!(content(2)["failed"][0]["path"], "bad.js", "{}", content(2));
     assert_eq!(
         content(2)["skipped"][0]["path"],
@@ -114,6 +115,37 @@ fn every_tool_names_the_files_it_left_out_and_keeps_to_its_schema() {
         "{}",
         content(2)
     );
+}
+
+#[test]
+fn every_tool_names_what_was_asked_for_and_left_out() {
+    let project = project(&[
+        ("rasp.toml", b"[files]\nexclude = [\"data\"]\n"),
+        ("data/a.json", b"{ \"a\": 1 }\n"),
+        ("n.txt", b"hello\n"),
+    ]);
+    let calls = [
+        ("check", json!({ "paths": ["data/a.json"] })),
+        ("spell", json!({ "paths": ["data/a.json"] })),
+        ("fix", json!({ "paths": ["data/a.json"], "dry_run": true })),
+        (
+            "format",
+            json!({ "paths": ["data/a.json"], "dry_run": true }),
+        ),
+        ("lint", json!({ "paths": ["n.txt"] })),
+    ];
+    let mut answers = answers(project.path(), &calls);
+    let listed = answers.remove(0);
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    for ((name, _), answer) in calls.iter().zip(&answers) {
+        let tool = tools.iter().find(|tool| tool["name"] == *name).unwrap();
+        let content = &answer["result"]["structuredContent"];
+        if let Err(problem) = follows(content, &tool["outputSchema"]) {
+            panic!("{name}: {problem}");
+        }
+        let skipped = content["skipped"].as_array().unwrap();
+        assert_eq!(skipped.len(), 1, "{name}: {answer}");
+    }
 }
 
 #[cfg(unix)]
@@ -159,6 +191,33 @@ fn every_tool_names_what_it_cannot_read() {
         let failed = &answer["result"]["structuredContent"]["failed"];
         assert!(failed.to_string().contains(path), "{name}: {answer}");
     }
+}
+
+#[test]
+fn fix_leaves_binary_files_alone_and_names_the_folders_it_left_out() {
+    let binary = b"x=\0 y  \n\n\n";
+    let project = project(&[
+        ("bin.txt", binary),
+        ("ok.js", b"export const a = 1;\n"),
+        ("vendor/d.js", b"const d = 1  \n"),
+    ]);
+    let calls = [("fix", json!({})), ("lint", json!({}))];
+    let answers = answers(project.path(), &calls);
+    let content = |at: usize| &answers[at]["result"]["structuredContent"];
+    let left = json!([{ "path": "bin.txt", "reason": "binary" }]);
+    assert_eq!(content(1)["skipped"], left, "{}", content(1));
+    for at in [1, 2] {
+        assert_eq!(
+            content(at)["left_out"],
+            json!(["vendor"]),
+            "{}",
+            answers[at]
+        );
+    }
+    assert_eq!(
+        std::fs::read(project.path().join("bin.txt")).unwrap(),
+        binary
+    );
 }
 
 #[test]

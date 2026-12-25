@@ -95,7 +95,20 @@ fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
 }
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    put(&Rooms::default(), path, None, contents.as_ref(), true)
+    let _writing = writing();
+    replace_now(path, contents.as_ref())
+}
+
+pub fn replace_while_blocked(
+    _blocked: &RwLockWriteGuard<'static, ()>,
+    path: &Path,
+    contents: impl AsRef<[u8]>,
+) -> io::Result<()> {
+    replace_now(path, contents.as_ref())
+}
+
+fn replace_now(path: &Path, contents: &[u8]) -> io::Result<()> {
+    put(&Rooms::default(), path, None, contents, true)
 }
 
 pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -116,6 +129,7 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let _writing = writing();
     let read = Some(read.as_ref());
     put(&Rooms::default(), path, read, contents.as_ref(), true).inspect_err(|_| note_unsaved(path))
 }
@@ -214,7 +228,6 @@ fn put(
     if is_holding() {
         return held::put(path, read, contents, merges);
     }
-    let _writing = writing();
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {
             return match read {

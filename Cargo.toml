@@ -194,7 +194,8 @@ sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
 php = ["dep:blake3", "dep:mago-allocator", "dep:mago-database", "dep:mago-formatter", "dep:mago-php-version", "dep:mago-span", "dep:mago-syntax", "dep:mago-syntax-core"]
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs", "resource"] }
+nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs", "resource", "socket"] }
+notify = "9.0"
 signal-hook = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -147,6 +147,7 @@ impl Desk {
     }
 
     fn put(&self, job: &Job) -> io::Result<()> {
+        let _writing = crate::writing();
         crate::put(
             &self.rooms,
             &job.path,

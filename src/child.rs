@@ -20,7 +20,7 @@ mod served;
 #[cfg(feature = "sql")]
 pub(crate) use served::{Question, Served};
 
-const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
+pub(crate) const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
 pub(crate) fn rasp() -> std::io::Result<Command> {
     let exe = std::env::current_exe()?;
@@ -200,6 +200,7 @@ impl Drop for Scratch {
         _ = folders.remove(self.0.path());
     }
 }
+static BUILDING: Mutex<Option<u32>> = Mutex::new(None);
 
 #[cfg(unix)]
 static ENDING: AtomicBool = AtomicBool::new(false);
@@ -306,12 +307,85 @@ pub(crate) fn run_unless(
     command: &mut Command,
     cancelled: &AtomicBool,
 ) -> std::io::Result<Option<Finished>> {
-    let mut child = ProcessTree::foreground(
+    let child = ProcessTree::foreground(
         command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped()),
     )?;
+    read(child, cancelled)
+}
+
+struct Building;
+
+impl Drop for Building {
+    fn drop(&mut self) {
+        *BUILDING.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+pub(crate) fn run_build(command: &mut Command, stdin: Stdio) -> std::io::Result<Finished> {
+    let mut building = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut child = ProcessTree::spawn(
+        command
+            .stdin(stdin)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
+    *building = Some(child.id());
+    drop(building);
+    let _building = Building;
+    let stdout = Heard::listen(child.take_stdout());
+    let stderr = Heard::listen(child.take_stderr());
+    let status = loop {
+        if let Some(status) = child.try_wait_unless_asked()? {
+            break status;
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    let ended = Instant::now();
+    Ok(Finished {
+        status,
+        stdout: stdout.until(ended),
+        stderr: stderr.until(ended),
+    })
+}
+
+struct Heard {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    listener: JoinHandle<()>,
+}
+
+impl Heard {
+    fn listen<R: Read + Send + 'static>(mut pipe: Option<R>) -> Self {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&bytes);
+        let listener = thread::spawn(move || {
+            let mut part = [0; 8192];
+            while let Some(pipe) = &mut pipe {
+                match pipe.read(&mut part) {
+                    Ok(0) => break,
+                    Ok(count) => heard
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .extend(part.iter().take(count)),
+                    Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        });
+        Self { bytes, listener }
+    }
+
+    fn until(self, ended: Instant) -> Vec<u8> {
+        while !self.listener.is_finished() && ended.elapsed() < GRACE {
+            thread::sleep(pause(ended.elapsed()));
+        }
+        std::mem::take(&mut self.bytes.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+fn read(mut child: ProcessTree, cancelled: &AtomicBool) -> std::io::Result<Option<Finished>> {
     let stdout = drain(child.take_stdout());
     let stderr = drain(child.take_stderr());
     let status = loop {
@@ -1436,6 +1510,25 @@ impl Drop for Companion {
     }
 }
 
+#[cfg(unix)]
+pub(crate) type Undo = Box<dyn FnOnce(&std::sync::RwLockWriteGuard<'static, ()>) + Send>;
+
+#[cfg(unix)]
+static BEFORE_STOP: Mutex<Option<Undo>> = Mutex::new(None);
+
+#[cfg(unix)]
+pub(crate) fn before_stop(undo: Undo) {
+    watch_signals();
+    *BEFORE_STOP.lock().unwrap_or_else(PoisonError::into_inner) = Some(undo);
+}
+
+#[cfg(unix)]
+pub(crate) fn finish(last: impl FnOnce(), then: Option<Undo>) {
+    let mut undo = BEFORE_STOP.lock().unwrap_or_else(PoisonError::into_inner);
+    last();
+    *undo = then;
+}
+
 #[cfg(not(unix))]
 pub(crate) const fn watch_signals() {}
 
@@ -1460,6 +1553,15 @@ pub(crate) fn watch_signals() {
                         let whole = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
                         stop_whole_projects(&whole);
                         let trials = take_trials_back();
+                        let build = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
+                        if let Some(build) = *build {
+                            kill_group(build);
+                        }
+                        let written = rasp_write::wait_and_block();
+                        let mut undo = BEFORE_STOP.lock().unwrap_or_else(PoisonError::into_inner);
+                        if let Some(undo) = undo.take() {
+                            undo(&written);
+                        }
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions
@@ -1474,7 +1576,6 @@ pub(crate) fn watch_signals() {
                         #[cfg(target_os = "linux")]
                         let folders = folders.chain(scratch.iter().map(PathBuf::as_path));
                         clear(&folders.collect::<Vec<&Path>>());
-                        let _written = rasp_write::wait_and_block();
                         if std::process::id() == 1 {
                             signal_hook::low_level::exit(128 + signal);
                         }
@@ -1484,7 +1585,7 @@ pub(crate) fn watch_signals() {
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         #[cfg(target_os = "linux")]
                         drop(scratch);
-                        drop(companions);
+                        drop((companions, build, undo));
                         drop(whole);
                         drop(trials);
                         drop(starting);
@@ -1608,6 +1709,26 @@ mod tests {
             stopped(&[(100, 40), (199, 40), (200, 40)]),
             ["runs", "runs", "stands still"]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_that_ends_waits_for_a_stop_that_is_under_way() {
+        use std::sync::PoisonError;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let ended = AtomicBool::new(false);
+        let under_way = super::BEFORE_STOP
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        std::thread::scope(|scope| {
+            let end = scope.spawn(|| super::finish(|| ended.store(true, Ordering::SeqCst), None));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!ended.load(Ordering::SeqCst));
+            drop(under_way);
+            end.join().unwrap();
+        });
+        assert!(ended.load(Ordering::SeqCst));
     }
 
     #[test]

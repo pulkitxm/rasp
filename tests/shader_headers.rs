@@ -56,6 +56,9 @@ fn shader_headers_named_like_shell_scripts_are_left_alone() {
         .collect();
     found.dedup();
     assert_eq!(found, ["probe.sh"], "{report}");
+    assert_eq!(report["filesChecked"], 1, "{report}");
+    let skipped = report["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), SHADERS.len(), "{report}");
     let fmt = rasp(root, &["fmt"]);
     assert!(
         fmt.status.success(),

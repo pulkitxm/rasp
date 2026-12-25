@@ -672,15 +672,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             bail!("dart analyze failed: {}{hint}", super::reason(&output));
         }
         for item in findings {
-            if super::unchecked::is_marker(&item) {
+            let is_wanted = if super::unchecked::is_marker(&item) {
                 let folder = Path::new(&item.path).parent();
-                let covers = wanted
+                wanted
                     .iter()
-                    .any(|file| folder.is_some_and(|folder| Path::new(file).starts_with(folder)));
-                if covers {
-                    found.push(item);
-                }
-            } else if wanted.contains(&item.path) {
+                    .any(|file| folder.is_some_and(|folder| Path::new(file).starts_with(folder)))
+            } else {
+                wanted.contains(&item.path)
+            };
+            if is_wanted {
                 if seen.insert((
                     item.path.clone(),
                     item.line,
@@ -690,7 +690,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 )) {
                     found.push(item);
                 }
-            } else if item.path.ends_with("analysis_options.yaml") {
+            } else if item.path.ends_with("analysis_options.yaml")
+                && !super::unchecked::is_marker(&item)
+            {
                 super::note(format!(
                     "dart analyze does not use all of {}:{}: {}",
                     item.path, item.line, item.message

@@ -13,12 +13,20 @@ use super::{
 };
 use crate::diagnostic::Diagnostic;
 use crate::memory::{self, Memory};
-use crate::{fmt, output, oxlint, python, tools};
+use crate::{fmt, left_out, output, oxlint, python, tools};
 
 pub(super) enum Python {
     Nothing,
     Fresh(Box<python::Invocation>),
-    Known(u8, Vec<Diagnostic>, Vec<String>),
+    Known(Box<Known>),
+}
+
+pub(super) struct Known {
+    pub(super) code: u8,
+    pub(super) found: Vec<Diagnostic>,
+    pub(super) said: Vec<String>,
+    pub(super) checked: usize,
+    pub(super) left_out: left_out::State,
 }
 
 impl From<Option<python::Invocation>> for Python {
@@ -81,7 +89,9 @@ pub(super) fn remember_lint(reports: &mut Reports, scan: &Scan, scripts: bool) {
         return;
     };
     let code = reports.python_code;
-    if let Some(answer) = memory::Linted::new(code, found, scan, scripts, said) {
+    if let Some(answer) =
+        memory::Linted::new((code, found), scan, scripts, said, reports.python_checked)
+    {
         _ = memory.keep(trail, &reach, &answer);
     }
 }
@@ -96,9 +106,7 @@ pub(super) fn say(said: &[String]) -> Result<()> {
 
 fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
     let started = Instant::now();
-    if !setup.config.files.vendored {
-        oxlint::skip_vendored();
-    }
+    oxlint::leave_out(setup.config.files.vendored);
     let script = if answer.scripts {
         let args = json_for(&engine_args(&setup.extras.rest).1, "--format");
         match oxlint::parse(&args) {
@@ -109,11 +117,16 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
         None
     };
     let found = answer.take_findings();
-    let python = Python::Known(answer.code, found, answer.said);
+    let python = Python::Known(Box::new(Known {
+        code: answer.code,
+        found,
+        said: answer.said,
+        checked: answer.python_checked,
+        left_out: answer.left_out,
+    }));
     let scan = Scan {
         external: answer.external,
-        checked: answer.checked,
-        python: answer.python_files,
+        beside_python: answer.beside_python,
         scripts: answer.script_files,
     };
     let reports = engine_reports(setup, &scan.external, python, script)?;
@@ -155,6 +168,7 @@ pub(super) fn remember_format(
         others: ruff.others,
         selected,
         blocks,
+        left_out: left_out::State::now(),
     };
     _ = memory.keep(trail, &reach, &answer);
 }
@@ -166,6 +180,7 @@ fn repeat_format(
     started: Instant,
 ) -> Result<ExitCode> {
     say(&answer.said)?;
+    answer.left_out.restore();
     let ruff_args = setup.extras.rest;
     let files = Files {
         selected: Some(answer.selected),

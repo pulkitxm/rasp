@@ -45,8 +45,9 @@ mod session;
 mod stdin;
 mod unchanged;
 pub mod undone;
-mod unsaved;
 mod version;
+
+pub use commands::check::{folders_read, linted_files, named_read};
 
 #[derive(Copy, Clone, Debug)]
 pub enum ExitStatus {
@@ -521,11 +522,7 @@ fn check_with(
         )?;
     }
 
-    let unsaved = fix_only && unsaved::name(&diagnostics);
     if !cli.exit_zero {
-        if unsaved {
-            return Ok(ExitStatus::Failure);
-        }
         let max_severity = diagnostics
             .inner
             .iter()

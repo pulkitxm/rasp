@@ -121,10 +121,38 @@ fn run(
         .map_err(|error| crate::child::blame(error, "rubocop", rubocop))
 }
 
-fn asks_for_a_server(dir: &Path) -> bool {
+fn options_of_the_project(dir: &Path) -> String {
     let options = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-    let options = options + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
-    options.contains("--server")
+    options + "\n" + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default()
+}
+
+fn asks_for_a_server(dir: &Path) -> bool {
+    options_of_the_project(dir).contains("--server")
+}
+
+const WRITES_OR_HIDES: [&str; 9] = [
+    "--autocorrect",
+    "--auto-correct",
+    "--auto-gen-config",
+    "--disable-uncorrectable",
+    "--display-only",
+    "--fail-fast",
+    "--fix-layout",
+    "--regenerate-todo",
+    "--safe-auto-correct",
+];
+
+fn writes_or_hides(options: &str) -> bool {
+    let options = options.replace(['"', '\'', '\\'], "");
+    options.split_whitespace().any(|option| {
+        if option.starts_with("--") {
+            WRITES_OR_HIDES.iter().any(|known| {
+                option.starts_with(known) || (option.len() > 2 && known.starts_with(option))
+            })
+        } else {
+            option.starts_with('-') && option.contains(['a', 'A', 'x', 'F'])
+        }
+    })
 }
 
 const CONFIGS: [&str; 3] = [CONFIG, ".config/.rubocop.yml", ".config/rubocop/config.yml"];
@@ -227,11 +255,15 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
     }
-    if let Some(error) = String::from_utf8_lossy(&output.stderr)
+    let said = String::from_utf8_lossy(&output.stderr);
+    if let Some(error) = said
         .lines()
         .find_map(|line| line.strip_prefix(SYNTAX_ERROR))
     {
         return Err(syntax_error(error));
+    }
+    if !said.lines().any(|line| line == BEFORE_THE_SOURCE) {
+        bail!("{}", super::reason(&output));
     }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
 }
@@ -243,6 +275,7 @@ pub(crate) fn leaves_out(path: &Path) -> bool {
     )
 }
 
+const BEFORE_THE_SOURCE: &str = "====================";
 const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
 
 fn syntax_error(error: &str) -> anyhow::Error {
@@ -582,6 +615,7 @@ fn ask(files: &[Source<'_>], only_asks: bool, dir: &Path) -> Option<()> {
 }
 
 const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
+const READS_ONLY: &str = include_str!("rubocop_reads_only.rb");
 
 fn run_correction(
     args: &[String],
@@ -589,16 +623,28 @@ fn run_correction(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let own = tempfile::tempdir()?;
-    let script = own.path().join("literals.rb");
-    std::fs::write(&script, KEEP_LITERALS)?;
+    let cache = tempfile::tempdir()?;
+    let own_cache = Some(("RUBOCOP_CACHE_ROOT", cache.path()));
+    run_with(KEEP_LITERALS, args, stdin, dir, own_cache, limits)
+}
+
+fn run_with(
+    code: &str,
+    args: &[String],
+    stdin: Option<&str>,
+    dir: &Path,
+    settings: Option<(&str, &Path)>,
+    limits: crate::child::Limits,
+) -> Result<Output> {
+    let script = tempfile::Builder::new().suffix(".rb").tempfile()?;
+    std::fs::write(&script, code)?;
+    let script = script.into_temp_path();
     let mut guarded = vec!["--require".to_owned(), script.display().to_string()];
     if asks_for_a_server(dir) {
         guarded.push("--no-server".to_owned());
     }
     guarded.extend_from_slice(args);
-    let no_server = Some(("RUBOCOP_CACHE_ROOT", own.path()));
-    run(&guarded, stdin, dir, no_server, limits)
+    run(&guarded, stdin, dir, settings, limits)
 }
 
 #[derive(Deserialize)]
@@ -792,13 +838,12 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
         "--force-exclusion".to_owned(),
     ];
     args.extend_from_slice(chunk);
-    let output = run(
-        &args,
-        None,
-        dir,
-        None,
-        crate::child::Limits::per_file(chunk.len()),
-    )?;
+    let limits = crate::child::Limits::per_file(chunk.len());
+    let output = if writes_or_hides(&options_of_the_project(dir)) {
+        run_with(READS_ONLY, &args, None, dir, None, limits)?
+    } else {
+        run(&args, None, dir, None, limits)?
+    };
     let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
         bail!("rubocop {}", failure(dir, &output));
     };

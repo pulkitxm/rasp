@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
+use rayon::iter::Either;
 use rayon::prelude::*;
 use serde::Deserialize;
 
@@ -64,6 +65,7 @@ impl Dialect {
     }
 }
 use crate::diagnostic::{Fix, LineIndex, Severity};
+use crate::skipped::{SHADER, Skipped};
 
 pub(crate) static SHFMT: Tool = Tool {
     name: "shfmt",
@@ -185,7 +187,7 @@ fn shfmt_args(options: &ShellFormat) -> Vec<String> {
 
 pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
     if shader::is_shader(text) {
-        return Ok(text.to_owned());
+        return crate::fmt::LeftAlone::because(SHADER);
     }
     let formatted = run_shfmt(path, text, options, true)?;
     if !formatted.is_empty() || text.trim().is_empty() {
@@ -452,15 +454,16 @@ enum Flow {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let scripts: Vec<Script> = files
-        .par_iter()
-        .filter_map(|file| {
-            let bytes = std::fs::read(file).unwrap_or_default();
-            let text = String::from_utf8_lossy(&bytes);
-            (!shader::is_shader(&text))
-                .then(|| Script::new(crate::engine::relative(root, file), &text))
-        })
-        .collect();
+    let (scripts, shaders): (Vec<Script>, Vec<Skipped>) = files.par_iter().partition_map(|file| {
+        let bytes = std::fs::read(file).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        let rel = crate::engine::relative(root, file);
+        if shader::is_shader(&text) {
+            Either::Right(Skipped::new(&rel, SHADER))
+        } else {
+            Either::Left(Script::new(rel, &text))
+        }
+    });
     let library = Library::new(root, scripts);
     let run = Run {
         root,
@@ -478,7 +481,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let all = 0..run.library.scripts.len();
     if run.stage.is_none() && run.library.fits_the_official_run() {
         run.lint(vec![all.collect()], &mut together);
-        return run.finish(together);
+        return run.finish(together, shaders);
     }
     let large = run.library.large_sources();
     run.lint(large.iter().map(|at| vec![*at]).collect(), &mut together);
@@ -489,7 +492,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         run.library.batches(rest)
     };
     run.lint(batches, &mut together);
-    run.finish(together)
+    run.finish(together, shaders)
 }
 
 struct Run<'a> {
@@ -553,12 +556,15 @@ impl Run<'_> {
         self.settle(again);
     }
 
-    fn finish(self, together: Vec<Found>) -> Result<Linted> {
+    fn finish(self, together: Vec<Found>, shaders: Vec<Skipped>) -> Result<Linted> {
         let broken = self.broken.into_inner();
         if let Some(error) = broken.unwrap_or_else(PoisonError::into_inner) {
             return Err(error);
         }
-        let mut linted = Linted::from(Vec::new());
+        let mut linted = Linted {
+            skipped: shaders,
+            ..Linted::default()
+        };
         let mut settled = HashSet::new();
         let library = self.library;
         for (script, alone) in library.scripts.iter().zip(self.alone) {

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result};
-use notify_debouncer_mini::notify::RecursiveMode;
+use notify::RecursiveMode;
 use notify_debouncer_mini::{
     Config as Debounce, DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer_opt,
 };
@@ -300,11 +300,8 @@ pub(super) fn is_exclude(path: &Path) -> bool {
     path.ends_with(".git/info/exclude")
 }
 
-fn explain(error: notify_debouncer_mini::notify::Error, folder: &Path) -> anyhow::Error {
-    let full = matches!(
-        error.kind,
-        notify_debouncer_mini::notify::ErrorKind::MaxFilesWatch
-    );
+fn explain(error: notify::Error, folder: &Path) -> anyhow::Error {
+    let full = matches!(error.kind, notify::ErrorKind::MaxFilesWatch);
     let error = anyhow::Error::new(error).context(format!("cannot watch {}", folder.display()));
     if full {
         error.context(
@@ -315,10 +312,10 @@ fn explain(error: notify_debouncer_mini::notify::Error, folder: &Path) -> anyhow
     }
 }
 
-fn is_denied(error: &notify_debouncer_mini::notify::Error) -> bool {
+fn is_denied(error: &notify::Error) -> bool {
     matches!(
         &error.kind,
-        notify_debouncer_mini::notify::ErrorKind::Io(error)
+        notify::ErrorKind::Io(error)
             if error.kind() == std::io::ErrorKind::PermissionDenied
     )
 }

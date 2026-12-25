@@ -407,6 +407,14 @@ fn a_proto_import_that_only_the_build_provides_is_a_warning() {
         "{stderr}"
     );
     std::fs::write(
+        root.join("src/main/proto/demo/person.proto"),
+        format!("{broken}message Open {{\n  string s = 1;\n"),
+    )
+    .unwrap();
+    let found = proto_findings(&root);
+    assert!(found.len() == 1 && found[0].3 == "buf/COMPILE", "{found:?}");
+    std::fs::write(root.join("src/main/proto/demo/person.proto"), broken).unwrap();
+    std::fs::write(
         root.join("buf.yaml"),
         "version: v2\nmodules:\n  - path: src/main/proto\n",
     )

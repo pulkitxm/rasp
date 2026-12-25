@@ -255,6 +255,7 @@ fn mcp_server_speaks_json_rpc_over_stdio() {
             "spell",
             "deadcode",
             "audit",
+            "audit_fix",
             "fix",
             "explain",
             "rules",

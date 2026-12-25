@@ -72,8 +72,8 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
             .iter()
             .map(|(rel, _)| std::fs::read_to_string(dir.path().join(rel)).unwrap())
             .collect(),
-        report: String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
         code: output.status.code(),
+        report: String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
         log: std::fs::read_to_string(log).unwrap(),
     }
 }

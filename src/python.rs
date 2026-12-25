@@ -795,6 +795,18 @@ impl PythonFiles<'_> {
         self.files.reach()
     }
 
+    pub(crate) fn sources(&self) -> Vec<PathBuf> {
+        self.files
+            .formattable()
+            .map(|(path, _)| path)
+            .filter(|path| {
+                !named_markdown(path.file_name())
+                    && path.extension().is_none_or(|ext| ext != "toml")
+            })
+            .map(Path::to_path_buf)
+            .collect()
+    }
+
     pub(crate) fn format(self, out: &mut (dyn Write + Send)) -> Result<Formatted> {
         let mut files = self.files;
         files.retain(|path| !named_markdown(path.file_name()));
@@ -895,6 +907,14 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
         return relay(invocation.mode, &invocation.user_args);
     }
     run_here(invocation)
+}
+
+pub(crate) fn places_read() -> [Vec<PathBuf>; 2] {
+    [ruff::folders_read(), ruff::named_read()]
+}
+
+pub(crate) fn linted_files() -> usize {
+    ruff::linted_files()
 }
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {

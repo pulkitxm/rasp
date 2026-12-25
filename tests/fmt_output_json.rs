@@ -214,3 +214,33 @@ fn check_json_fails_for_a_file_it_could_not_read() {
         );
     }
 }
+
+#[test]
+fn every_machine_format_names_the_files_of_every_language() {
+    let dir = project(&[
+        ("bad.js", "const a = ;\n"),
+        ("bad.py", "def f(:\n"),
+        ("good.js", "const a = 1;\n"),
+        ("ugly.py", "x  =  1\n"),
+        ("ugly.ts", "const a = [ 1 ]\n"),
+    ]);
+    for format in ["github", "gitlab", "junit", "rdjson", "sarif"] {
+        let output = fmt(dir.path(), &["--check", "--output-format", format]);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(2), "{format}: {stdout}");
+        for name in ["bad.js", "bad.py", "ugly.py", "ugly.ts"] {
+            assert!(
+                stdout.contains(name),
+                "{format} is silent about {name}: {stdout}"
+            );
+        }
+        assert!(!stdout.contains("good.js"), "{format}: {stdout}");
+        assert!(
+            !stdout.contains("could not be formatted,"),
+            "{format}: {stdout}"
+        );
+        if !["github", "junit"].contains(&format) {
+            drop(serde_json::from_str::<Value>(&stdout).unwrap());
+        }
+    }
+}
