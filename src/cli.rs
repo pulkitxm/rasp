@@ -2769,6 +2769,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let python::Discovered { mut blocks, others } = if stdin || only_plain_files {
         python::Discovered::default()
     } else {
+        fmt::on_large_stacks(|| ())?;
         python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()
     };
     blocks_by_home(&prepared, &mut blocks)?;
