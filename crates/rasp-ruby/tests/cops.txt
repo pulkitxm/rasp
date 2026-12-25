@@ -1,0 +1,10075 @@
+@@ Bundler/DuplicatedGem
+# cop will not read these contents
+gem('rubocop')
+gem('rubocop')
+
+== offenses
+3:0 Gem `rubocop` requirements already given on line 2 of the Gemfile.
+@@ Bundler/DuplicatedGem
+        gem 'rubocop'
+        if Dir.exist? local
+          gem 'rubocop', path: local
+        else
+          gem 'rubocop', '~> 0.90.0'
+        end
+
+== offenses
+3:10 Gem `rubocop` requirements already given on line 1 of the Gemfile.
+5:10 Gem `rubocop` requirements already given on line 1 of the Gemfile.
+@@ Bundler/DuplicatedGroup
+group :a do
+  gem 'x'
+end
+group :a do
+  gem 'y'
+end
+
+== offenses
+4:0 Gem group `:a` already defined on line 1 of the Gemfile.
+@@ Bundler/GemComment
+gem 'rake'
+
+== offenses
+1:0 Missing gem description comment.
+@@ Bundler/GemVersion
+gem 'rspec'
+
+== offenses
+1:0 Gem version specification is required.
+@@ Bundler/GemVersion
+gem 'rubocop'
+gem 'rubocop', require: false
+
+== offenses
+1:0 Gem version specification is required.
+2:0 Gem version specification is required.
+@@ Bundler/InsecureProtocolSource
+source :rubygems
+
+== offenses
+1:7 The source `:rubygems` is deprecated because HTTP requests are insecure. Please change your source to 'https://rubygems.org' if possible, or 'http://rubygems.org' if not.
+== corrected
+source 'https://rubygems.org'
+
+@@ Bundler/OrderedGems
+gem 'Z'
+gem 'a'
+
+== offenses
+2:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `a` should appear before `Z`.
+== corrected
+gem 'a'
+gem 'Z'
+
+@@ Bundler/OrderedGems
+gem 'rubocop' # For code quality
+gem 'pry'
+gem 'rspec'   # For test
+
+== offenses
+2:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `pry` should appear before `rubocop`.
+3:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `rspec` should appear before `rubocop`.
+== corrected
+gem 'pry'
+gem 'rspec'   # For test
+gem 'rubocop' # For code quality
+
+@@ Bundler/OrderedGems
+gem "d"
+gem "b"
+gem "e"
+gem "a"
+gem "c"
+
+gem "h"
+gem "g"
+gem "j"
+gem "f"
+gem "i"
+
+== offenses
+2:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `a` should appear before `b`.
+2:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `b` should appear before `d`.
+3:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `a` should appear before `d`.
+4:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `a` should appear before `e`.
+4:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `c` should appear before `d`.
+5:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `c` should appear before `e`.
+8:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `f` should appear before `g`.
+8:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `g` should appear before `h`.
+9:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `f` should appear before `h`.
+10:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `f` should appear before `j`.
+11:0 Gems should be sorted in an alphabetical order within their section of the Gemfile. Gem `i` should appear before `j`.
+== corrected
+gem "a"
+gem "b"
+gem "c"
+gem "d"
+gem "e"
+
+gem "f"
+gem "g"
+gem "h"
+gem "i"
+gem "j"
+
+@@ Gemspec/AddRuntimeDependency
+Gem::Specification.new do |spec|
+  spec.add_runtime_dependency 'parser'
+end
+
+== offenses
+2:7 Use `add_dependency` instead of `add_runtime_dependency`.
+== corrected
+Gem::Specification.new do |spec|
+  spec.add_dependency 'parser'
+end
+
+@@ Gemspec/AddRuntimeDependency
+Gem::Specification.new do |spec|
+  spec.add_runtime_dependency('parallel', '~> 1.10')
+  spec.add_runtime_dependency('parser', '>= 2.3.3.1', '< 3.0')
+end
+
+== offenses
+2:7 Use `add_dependency` instead of `add_runtime_dependency`.
+3:7 Use `add_dependency` instead of `add_runtime_dependency`.
+== corrected
+Gem::Specification.new do |spec|
+  spec.add_dependency('parallel', '~> 1.10')
+  spec.add_dependency('parser', '>= 2.3.3.1', '< 3.0')
+end
+
+@@ Gemspec/AttributeAssignment
+Gem::Specification.new do |spec|
+  spec.metadata['a'] = 'b'
+  spec.metadata = { 'c' => 'd' }
+end
+
+== offenses
+2:2 Use consistent style for Gemspec attributes assignment.
+@@ Gemspec/DependencyVersion
+Gem::Specification.new do |spec|
+  spec.add_dependency 'parser'
+end
+
+== offenses
+2:2 Dependency version specification is required.
+@@ Gemspec/DependencyVersion
+Gem::Specification.new do |spec|
+  spec.add_dependency 'rubocop'
+  spec.add_development_dependency 'rubocop-ast', '~> 0.1'
+
+  spec.add_dependency 'parser'
+end
+
+== offenses
+2:2 Dependency version specification is required.
+5:2 Dependency version specification is required.
+@@ Gemspec/DeprecatedAttributeAssignment
+Gem::Specification.new do |spec|
+  spec.name = 'x'
+  spec.test_files = Dir.glob('test/**/*')
+end
+
+== offenses
+3:2 Do not set `test_files` in gemspec.
+== corrected
+Gem::Specification.new do |spec|
+  spec.name = 'x'
+end
+
+@@ Gemspec/DevelopmentDependencies
+Gem::Specification.new do |spec|
+  spec.add_development_dependency 'parser'
+end
+
+== offenses
+2:2 Specify development dependencies in Gemfile.
+@@ Gemspec/DuplicatedAssignment
+Gem::Specification.new do |spec|
+  spec.name = 'rubocop'
+  spec.name = 'rubocop2'
+end
+
+== offenses
+3:2 `name=` method calls already given on line 2 of the gemspec.
+@@ Gemspec/OrderedDependencies
+Gem::Specification.new do |spec|
+  spec.add_dependency 'b'
+  spec.add_dependency 'a'
+end
+
+== offenses
+3:2 Dependencies should be sorted in an alphabetical order within their section of the gemspec. Dependency `a` should appear before `b`.
+== corrected
+Gem::Specification.new do |spec|
+  spec.add_dependency 'a'
+  spec.add_dependency 'b'
+end
+
+@@ Gemspec/RequireMFA
+Gem::Specification.new do |spec|
+end
+
+== offenses
+1:0 `metadata['rubygems_mfa_required']` must be set to `'true'`.
+== corrected
+Gem::Specification.new do |spec|
+spec.metadata['rubygems_mfa_required'] = 'true'
+end
+
+@@ Gemspec/RequireMFA
+Gem::Specification.new do |spec|
+  spec.metadata = Metadata.new
+end
+
+== offenses
+1:0 `metadata['rubygems_mfa_required']` must be set to `'true'`.
+@@ Gemspec/RequiredRubyVersion
+Gem::Specification.new do |spec|
+  spec.required_ruby_version = ''
+end
+
+== offenses
+2:31 `required_ruby_version` and `TargetRubyVersion` (3.1, which may be specified in .rubocop.yml) should be equal.
+@@ Gemspec/RubyVersionGlobalsUsage
+Gem::Specification.new do |spec|
+  RUBY_VERSION
+end
+
+== offenses
+2:2 Do not use `RUBY_VERSION` in gemspec file.
+@@ Layout/AccessModifierIndentation
+func do
+
+private
+
+  def test; end
+end
+
+== offenses
+3:0 Indent access modifiers like `private`.
+== corrected
+func do
+
+  private
+
+  def test; end
+end
+
+@@ Layout/AccessModifierIndentation
+class Test
+
+  class Nested
+
+  private
+
+    def a; end
+  end
+
+protected
+
+  def test; end
+end
+
+== offenses
+5:2 Indent access modifiers like `private`.
+10:0 Indent access modifiers like `protected`.
+== corrected
+class Test
+
+  class Nested
+
+    private
+
+    def a; end
+  end
+
+  protected
+
+  def test; end
+end
+
+@@ Layout/ArgumentAlignment
+func1(a,
+     b,)
+
+== offenses
+2:5 Align the arguments of a method call if they span more than one line.
+== corrected
+func1(a,
+      b,)
+
+@@ Layout/ArgumentAlignment
+func(a,
+       b,
+c)
+
+== offenses
+2:7 Align the arguments of a method call if they span more than one line.
+3:0 Align the arguments of a method call if they span more than one line.
+== corrected
+func(a,
+     b,
+     c)
+
+@@ Layout/ArrayAlignment
+array = [ a, b,
+  c, d ]
+
+== offenses
+2:2 Align the elements of an array literal if they span more than one line.
+== corrected
+array = [ a, b,
+          c, d ]
+
+@@ Layout/ArrayAlignment
+array = [a,
+  b,
+  c,
+  d]
+
+== offenses
+2:2 Align the elements of an array literal if they span more than one line.
+3:2 Align the elements of an array literal if they span more than one line.
+4:2 Align the elements of an array literal if they span more than one line.
+== corrected
+array = [a,
+         b,
+         c,
+         d]
+
+@@ Layout/AssignmentIndentation
+a =
+if b ; end
+
+== offenses
+2:0 Indent the first line of the right-hand-side of a multi-line assignment.
+== corrected
+a =
+  if b ; end
+
+@@ Layout/BeginEndAlignment
+def my_method
+  begin
+  foo && bar
+end
+end
+
+== offenses
+4:0 `end` at 4, 0 is not aligned with `begin` at 2, 2.
+== corrected
+def my_method
+  begin
+  foo && bar
+  end
+end
+
+@@ Layout/BlockAlignment
+test {
+  }
+
+== offenses
+2:2 `}` at 2, 2 is not aligned with `test {` at 1, 0.
+== corrected
+test {
+}
+
+@@ Layout/BlockAlignment
+a = test do
+ end
+b = test do
+ end
+
+== offenses
+2:1 `end` at 2, 1 is not aligned with `a = test do` at 1, 0.
+4:1 `end` at 4, 1 is not aligned with `b = test do` at 3, 0.
+== corrected
+a = test do
+end
+b = test do
+end
+
+@@ Layout/BlockAlignment
+e,
+f = [5, 6].map do |i|
+  i - 5
+    end
+
+== offenses
+4:4 `end` at 4, 4 is not aligned with `e,` at 1, 0 or `f = [5, 6].map do |i|` at 2, 0.
+== corrected
+e,
+f = [5, 6].map do |i|
+  i - 5
+end
+
+@@ Layout/BlockEndNewline
+test {
+  foo }
+
+== offenses
+2:6 Expression at 2, 7 should be on its own line.
+== corrected
+test {
+  foo
+}
+
+@@ Layout/CaseIndentation
+case test when something
+end
+
+== offenses
+1:10 Indent `when` as deep as `case`.
+@@ Layout/CaseIndentation
+output = case variable
+in pattern
+  'output1'
+else
+  'output2'
+end
+
+== offenses
+2:0 Indent `in` as deep as `case`.
+== corrected
+output = case variable
+         in pattern
+  'output1'
+else
+  'output2'
+end
+
+@@ Layout/CaseIndentation
+case a
+  in 0 then return
+  else
+        case b
+          in 1 then return
+        end
+end
+
+== offenses
+2:2 Indent `in` as deep as `case`.
+5:10 Indent `in` as deep as `case`.
+== corrected
+case a
+in 0 then return
+  else
+        case b
+        in 1 then return
+        end
+end
+
+@@ Layout/ClassStructure
+class Foo
+  def name; end
+
+  LIMIT = 10
+end
+
+== offenses
+4:2 `constants` is supposed to appear before `public_methods`.
+== corrected
+class Foo
+  LIMIT = 10
+  def name; end
+end
+
+@@ Layout/ClassStructure
+class Person
+  def name; end
+
+  foo = 5
+  LIMIT = foo + 1
+end
+
+== offenses
+5:2 `constants` is supposed to appear before `public_methods`.
+@@ Layout/ClosingHeredocIndentation
+def foo
+  <<-NIL
+
+    NIL
+end
+
+== offenses
+4:0 `NIL` is not aligned with `<<-NIL`.
+== corrected
+def foo
+  <<-NIL
+
+  NIL
+end
+
+@@ Layout/ClosingParenthesisIndentation
+some_method(a
+)
+
+== offenses
+2:0 Align `)` with `(`.
+== corrected
+some_method(a
+           )
+
+@@ Layout/ClosingParenthesisIndentation
+some_method(
+  a
+  )
+
+== offenses
+3:2 Indent `)` to column 0 (not 2)
+== corrected
+some_method(
+  a
+)
+
+@@ Layout/ClosingParenthesisIndentation
+some_method(a,
+  x: 1,
+  y: 2
+            )
+b =
+  some_method(a,
+              )
+
+== offenses
+4:12 Indent `)` to column 0 (not 12)
+7:14 Align `)` with `(`.
+== corrected
+some_method(a,
+  x: 1,
+  y: 2
+)
+b =
+  some_method(a,
+             )
+
+@@ Layout/CommentIndentation
+ #
+  #
+
+== offenses
+1:1 Incorrect indentation detected (column 1 instead of 2).
+1:2 Incorrect indentation detected (column 2 instead of 0).
+2:2 Incorrect indentation detected (column 2 instead of 0).
+== corrected
+#
+#
+
+@@ Layout/CommentIndentation
+# a
+  # b
+    # c
+# d
+def test; end
+
+== offenses
+1:0 Incorrect indentation detected (column 0 instead of 2).
+1:2 Incorrect indentation detected (column 2 instead of 4).
+1:4 Incorrect indentation detected (column 4 instead of 0).
+2:2 Incorrect indentation detected (column 2 instead of 4).
+2:4 Incorrect indentation detected (column 4 instead of 0).
+3:4 Incorrect indentation detected (column 4 instead of 0).
+== corrected
+# a
+# b
+# c
+# d
+def test; end
+
+@@ Layout/CommentIndentation
+=begin
+Doc comment
+=end
+  hello
+ #
+hi
+
+== offenses
+5:1 Incorrect indentation detected (column 1 instead of 0).
+== corrected
+=begin
+Doc comment
+=end
+  hello
+#
+hi
+
+@@ Layout/ConditionPosition
+if something
+  test
+elsif
+  something
+  test
+end
+
+== offenses
+4:2 Place the condition on the same line as `elsif`.
+== corrected
+if something
+  test
+elsif something
+  test
+end
+
+@@ Layout/DefEndAlignment
+foo def a
+  a1
+end
+foo def b
+      b1
+    end
+
+== offenses
+6:4 `end` at 6, 4 is not aligned with `foo def` at 4, 0.
+== corrected
+foo def a
+  a1
+end
+foo def b
+      b1
+end
+
+@@ Layout/DefEndAlignment
+foo def a
+  a1
+    end
+foo def b
+      b1
+    end
+
+== offenses
+3:4 `end` at 3, 4 is not aligned with `foo def` at 1, 0.
+6:4 `end` at 6, 4 is not aligned with `foo def` at 4, 0.
+== corrected
+foo def a
+  a1
+end
+foo def b
+      b1
+end
+
+@@ Layout/DotPosition
+l.
+(1)
+
+== offenses
+1:1 Place the . on the next line, together with the method name.
+== corrected
+l
+.(1)
+
+@@ Layout/DotPosition
+something&.
+  method_name
+
+== offenses
+1:9 Place the &. on the next line, together with the method name.
+== corrected
+something
+  &.method_name
+
+@@ Layout/DotPosition
+File.new(something).
+readlines.map.
+compact.join("
+")
+
+== offenses
+1:19 Place the . on the next line, together with the method name.
+2:13 Place the . on the next line, together with the method name.
+== corrected
+File.new(something)
+.readlines.map
+.compact.join("
+")
+
+@@ Layout/ElseAlignment
+var = if a
+  0
+else
+  1
+end
+
+== offenses
+3:0 Align `else` with `if`.
+== corrected
+var = if a
+  0
+      else
+  1
+end
+
+@@ Layout/ElseAlignment
+foo.bar = if baz
+  derp1
+elsif meh
+  derp2
+else
+  derp3
+end
+
+== offenses
+3:0 Align `elsif` with `if`.
+5:0 Align `else` with `if`.
+== corrected
+foo.bar = if baz
+  derp1
+          elsif meh
+  derp2
+          else
+  derp3
+end
+
+@@ Layout/EmptyComment
+#
+
+== offenses
+1:0 Source code comment is empty.
+== corrected
+
+@@ Layout/EmptyComment
+#
+#
+
+== offenses
+1:0 Source code comment is empty.
+2:0 Source code comment is empty.
+== corrected
+
+@@ Layout/EmptyLineAfterGuardClause
+raise(<<-FAIL) unless true
+  #{1 + 1}
+FAIL
+1
+
+== offenses
+3:0 Add empty line after guard clause.
+== corrected
+raise(<<-FAIL) unless true
+  #{1 + 1}
+FAIL
+
+1
+
+@@ Layout/EmptyLineAfterMagicComment
+# typed: true
+class Foo; end
+
+== offenses
+2:0 Expected at least 1 empty line after magic comments; found 0.
+== corrected
+# typed: true
+
+class Foo; end
+
+@@ Layout/EmptyLineAfterMultilineCondition
+case x
+when foo,
+    bar
+  do_something
+end
+
+== offenses
+2:0 Use empty line after multiline condition.
+== corrected
+case x
+when foo,
+    bar
+
+  do_something
+end
+
+@@ Layout/EmptyLineBetweenDefs
+def n
+end
+def o
+end
+
+== offenses
+3:0 Expected 1 empty line between method definitions; found 0.
+== corrected
+def n
+end
+
+def o
+end
+
+@@ Layout/EmptyLineBetweenDefs
+class Foo
+end
+class Baz
+end
+def example
+end
+
+== offenses
+3:0 Expected 1 empty line between class definitions; found 0.
+5:0 Expected 1 empty line between method definitions; found 0.
+== corrected
+class Foo
+end
+
+class Baz
+end
+
+def example
+end
+
+@@ Layout/EmptyLineBetweenDefs
+class Foo
+end
+module Baz
+end
+def example
+end
+
+== offenses
+3:0 Expected 1 empty line between module definitions; found 0.
+5:0 Expected 1 empty line between method definitions; found 0.
+== corrected
+class Foo
+end
+
+module Baz
+end
+
+def example
+end
+
+@@ Layout/EmptyLines
+test = 5
+
+
+top
+
+== offenses
+3:0 Extra blank line detected.
+== corrected
+test = 5
+
+top
+
+@@ Layout/EmptyLinesAfterModuleInclusion
+extend M
+class C
+end
+
+== offenses
+1:0 Add an empty line after module inclusion.
+== corrected
+extend M
+
+class C
+end
+
+@@ Layout/EmptyLinesAfterModuleInclusion
+class C
+  include M
+  def self.class_method; end
+end
+
+class C
+  prepend M
+  def self.class_method; end
+end
+
+== offenses
+2:2 Add an empty line after module inclusion.
+7:2 Add an empty line after module inclusion.
+== corrected
+class C
+  include M
+
+  def self.class_method; end
+end
+
+class C
+  prepend M
+
+  def self.class_method; end
+end
+
+@@ Layout/EmptyLinesAroundAccessModifier
+class A
+  def b; end
+  private
+  def c; end
+end
+
+== offenses
+3:2 Keep a blank line before and after `private`.
+== corrected
+class A
+  def b; end
+
+  private
+
+  def c; end
+end
+
+@@ Layout/EmptyLinesAroundArguments
+foo(
+
+  bar,
+
+  baz
+
+)
+
+== offenses
+2:0 Empty line detected around arguments.
+4:0 Empty line detected around arguments.
+6:0 Empty line detected around arguments.
+== corrected
+foo(
+  bar,
+  baz
+)
+
+@@ Layout/EmptyLinesAroundAttributeAccessor
+attr_accessor :foo
+def do_something
+end
+
+== offenses
+1:0 Add an empty line after attribute accessor.
+== corrected
+attr_accessor :foo
+
+def do_something
+end
+
+@@ Layout/EmptyLinesAroundBeginBody
+begin
+
+  foo
+end
+
+== offenses
+2:0 Extra empty line detected at `begin` body beginning.
+== corrected
+begin
+  foo
+end
+
+@@ Layout/EmptyLinesAroundBeginBody
+begin
+  foo
+
+end
+
+== offenses
+3:0 Extra empty line detected at `begin` body end.
+== corrected
+begin
+  foo
+end
+
+@@ Layout/EmptyLinesAroundBeginBody
+begin
+
+  do_something1
+rescue RuntimeError
+  do_something2
+rescue ArgumentError => ex
+  do_something3
+rescue
+  do_something3
+else
+  do_something4
+ensure
+  do_something4
+
+end
+
+== offenses
+2:0 Extra empty line detected at `begin` body beginning.
+14:0 Extra empty line detected at `begin` body end.
+== corrected
+begin
+  do_something1
+rescue RuntimeError
+  do_something2
+rescue ArgumentError => ex
+  do_something3
+rescue
+  do_something3
+else
+  do_something4
+ensure
+  do_something4
+end
+
+@@ Layout/EmptyLinesAroundBlockBody
+foo do
+
+  bar
+
+end
+
+== offenses
+2:0 Extra empty line detected at block body beginning.
+4:0 Extra empty line detected at block body end.
+== corrected
+foo do
+  bar
+end
+
+@@ Layout/EmptyLinesAroundClassBody
+class << self
+
+end
+
+== offenses
+2:0 Extra empty line detected at class body beginning.
+== corrected
+class << self
+end
+
+@@ Layout/EmptyLinesAroundClassBody
+class << self
+  do_something
+
+end
+
+== offenses
+3:0 Extra empty line detected at class body end.
+== corrected
+class << self
+  do_something
+end
+
+@@ Layout/EmptyLinesAroundClassBody
+class << self
+
+  do_something
+
+end
+
+== offenses
+2:0 Extra empty line detected at class body beginning.
+4:0 Extra empty line detected at class body end.
+== corrected
+class << self
+  do_something
+end
+
+@@ Layout/EmptyLinesAroundExceptionHandlingKeywords
+begin
+  f1
+rescue
+
+foo after the `rescue`.
+  f2
+end
+
+== offenses
+4:0 Extra empty line detected after the `rescue`.
+== corrected
+begin
+  f1
+rescue
+foo after the `rescue`.
+  f2
+end
+
+@@ Layout/EmptyLinesAroundMethodBody
+def some_method
+
+foo
+  do_something
+end
+
+== offenses
+2:0 Extra empty line detected at method body beginning.
+== corrected
+def some_method
+foo
+  do_something
+end
+
+@@ Layout/EmptyLinesAroundModuleBody
+module SomeModule
+
+  do_something
+end
+
+== offenses
+2:0 Extra empty line detected at module body beginning.
+== corrected
+module SomeModule
+  do_something
+end
+
+@@ Layout/EmptyLinesAroundModuleBody
+module SomeModule
+  do_something
+
+end
+
+== offenses
+3:0 Extra empty line detected at module body end.
+== corrected
+module SomeModule
+  do_something
+end
+
+@@ Layout/EmptyLinesAroundModuleBody
+module SomeModule
+
+  do_something
+
+end
+
+== offenses
+2:0 Extra empty line detected at module body beginning.
+4:0 Extra empty line detected at module body end.
+== corrected
+module SomeModule
+  do_something
+end
+
+@@ Layout/EndAlignment
+module A
+puts a end
+
+== offenses
+2:7 `end` at 2, 7 is not aligned with `module` at 1, 0.
+== corrected
+module A
+puts a 
+end
+
+@@ Layout/EndOfLine
+class Test
+
+  foo
+
+  def test; end
+end
+
+== offenses
+1:0 Carriage return character detected.
+@@ Layout/ExtraSpacing
+m    = "hello"
+
+== offenses
+1:1 Unnecessary spacing detected.
+== corrected
+m = "hello"
+
+@@ Layout/ExtraSpacing
+hash = {a:   1,  b:    2}
+
+== offenses
+1:10 Unnecessary spacing detected.
+1:15 Unnecessary spacing detected.
+1:19 Unnecessary spacing detected.
+== corrected
+hash = {a: 1, b: 2}
+
+@@ Layout/FirstArgumentIndentation
+foo(
+ bar(
+  7
+)
+)
+
+== offenses
+2:1 Indent the first argument one step more than the start of the previous line.
+3:3 Indent the first argument one step more than `bar(`.
+== corrected
+foo(
+  bar(
+    7
+ )
+)
+
+@@ Layout/FirstArgumentIndentation
+@x =
+  run(
+  :foo)
+
+== offenses
+3:2 Indent the first argument one step more than the start of the previous line.
+== corrected
+@x =
+  run(
+    :foo)
+
+@@ Layout/FirstArgumentIndentation
+foo(
+  bar(
+   7
+ )
+)
+
+== offenses
+3:3 Indent the first argument one step more than `bar(`.
+== corrected
+foo(
+  bar(
+    7
+ )
+)
+
+@@ Layout/FirstArrayElementIndentation
+a << [
+  ]
+
+== offenses
+2:2 Indent the right bracket the same as the start of the line where the left bracket is.
+== corrected
+a << [
+]
+
+@@ Layout/FirstArrayElementIndentation
+a << [
+ 1
+]
+
+== offenses
+2:1 Use 2 spaces for indentation in an array, relative to the start of the line where the left square bracket is.
+== corrected
+a << [
+  1
+]
+
+@@ Layout/FirstArrayElementIndentation
+func([
+  1
+])
+
+== offenses
+2:2 Use 2 spaces for indentation in an array, relative to the first position after the preceding left parenthesis.
+3:0 Indent the right bracket the same as the first position after the preceding left parenthesis.
+== corrected
+func([
+       1
+     ])
+
+@@ Layout/FirstArrayElementLineBreak
+%w(a b
+   c d)
+
+== offenses
+1:3 Add a line break before the first element of a multi-line array.
+== corrected
+%w(
+a b
+   c d)
+
+@@ Layout/FirstHashElementIndentation
+a << {
+  }
+
+== offenses
+2:2 Indent the right brace the same as the start of the line where the left brace is.
+== corrected
+a << {
+}
+
+@@ Layout/FirstHashElementIndentation
+a << {
+ a: 1
+}
+
+== offenses
+2:1 Use 2 spaces for indentation in a hash, relative to the start of the line where the left curly brace is.
+== corrected
+a << {
+  a: 1
+}
+
+@@ Layout/FirstHashElementIndentation
+func({
+  a: 1
+})
+
+== offenses
+2:2 Use 2 spaces for indentation in a hash, relative to the first position after the preceding left parenthesis.
+3:0 Indent the right brace the same as the first position after the preceding left parenthesis.
+== corrected
+func({
+       a: 1
+     })
+
+@@ Layout/FirstHashElementLineBreak
+{ foo: {
+  bar: 2,
+} }
+
+== offenses
+1:2 Add a line break before the first element of a multi-line hash.
+== corrected
+{ 
+foo: {
+  bar: 2,
+} }
+
+@@ Layout/FirstMethodArgumentLineBreak
+foo(bar,
+  baz)
+
+== offenses
+1:4 Add a line break before the first argument of a multi-line method argument list.
+== corrected
+foo(
+bar,
+  baz)
+
+@@ Layout/FirstMethodParameterLineBreak
+def foo(bar,
+  baz)
+  do_something
+end
+
+== offenses
+1:8 Add a line break before the first parameter of a multi-line method parameter list.
+== corrected
+def foo(
+bar,
+  baz)
+  do_something
+end
+
+@@ Layout/FirstParameterIndentation
+def abc(
+         foo,
+            bar,
+            baz
+)
+  foo
+end
+
+== offenses
+2:9 Use 2 spaces for indentation in method args, relative to the start of the line where the left parenthesis is.
+== corrected
+def abc(
+  foo,
+            bar,
+            baz
+)
+  foo
+end
+
+@@ Layout/HashAlignment
+func(a:,
+  b:)
+
+== offenses
+2:2 Align the keys of a hash literal if they span more than one line.
+== corrected
+func(a:,
+     b:)
+
+@@ Layout/HashAlignment
+foo a: 1,
+      **rest
+
+== offenses
+2:6 Align keyword splats with the rest of the hash if it spans more than one line.
+== corrected
+foo a: 1,
+    **rest
+
+@@ Layout/HashAlignment
+{a: 1,
+  'b' => 2,
+   **params}
+
+== offenses
+2:2 Align the keys of a hash literal if they span more than one line.
+3:3 Align keyword splats with the rest of the hash if it spans more than one line.
+== corrected
+{a: 1,
+ 'b' => 2,
+ **params}
+
+@@ Layout/HeredocArgumentClosingParenthesis
+foo(<<-SQL
+  foo
+SQL
+)
+
+== offenses
+4:0 Put the closing parenthesis for a method call with a HEREDOC parameter on the same line as the HEREDOC opening.
+== corrected
+foo(<<-SQL)
+  foo
+SQL
+
+@@ Layout/HeredocIndentation
+<<RUBY2
+foo
+RUBY2
+
+== offenses
+2:0 Use 2 spaces for indentation in a heredoc by using `<<~` instead of `<<`.
+2:0 Use 2 spaces for indentation in a heredoc.
+== corrected
+<<~RUBY2
+  foo
+RUBY2
+
+@@ Layout/IndentationConsistency
+func {
+   b
+  c
+}
+
+== offenses
+3:2 Inconsistent indentation detected.
+== corrected
+func {
+   b
+   c
+}
+
+@@ Layout/IndentationConsistency
+require 'spec_helper'
+describe ArticlesController do
+  render_views
+    describe "GET 'index'" do
+            it "returns success" do
+            end
+        describe "admin user" do
+             before(:each) do
+            end
+        end
+    end
+end
+
+== offenses
+4:4 Inconsistent indentation detected.
+7:6 Inconsistent indentation detected.
+== corrected
+require 'spec_helper'
+describe ArticlesController do
+  render_views
+  describe "GET 'index'" do
+          it "returns success" do
+          end
+          describe "admin user" do
+               before(:each) do
+              end
+          end
+  end
+end
+
+@@ Layout/IndentationStyle
+	x = 0
+
+== offenses
+1:0 Tab detected in indentation.
+== corrected
+  x = 0
+
+@@ Layout/IndentationStyle
+	x = 0
+	x = 0
+
+== offenses
+1:0 Tab detected in indentation.
+2:0 Tab detected in indentation.
+== corrected
+  x = 0
+  x = 0
+
+@@ Layout/IndentationWidth
+func {
+   b
+}
+
+== offenses
+2:0 Use 2 (not 3) spaces for indentation.
+== corrected
+func {
+  b
+}
+
+@@ Layout/IndentationWidth
+var = if a
+  0
+end
+
+== offenses
+2:2 Use 2 (not -4) spaces for indentation.
+== corrected
+var = if a
+        0
+end
+
+@@ Layout/IndentationWidth
+var = if a
+  b
+end
+
+var = while a
+  b
+end
+
+== offenses
+2:2 Use 2 (not -4) spaces for indentation.
+6:2 Use 2 (not -4) spaces for indentation.
+== corrected
+var = if a
+        b
+end
+
+var = while a
+        b
+end
+
+@@ Layout/InitialIndentation
+  foo
+
+== offenses
+1:2 Indentation of first line in file detected.
+== corrected
+foo
+
+@@ Layout/LeadingCommentSpace
+#:nodoc:
+
+== offenses
+1:0 Missing space after `#`.
+== corrected
+# :nodoc:
+
+@@ Layout/LeadingCommentSpace
+#**
+# Some comment
+# Another comment on a second line
+#*
+
+== offenses
+1:0 Missing space after `#`.
+4:0 Missing space after `#`.
+== corrected
+# **
+# Some comment
+# Another comment on a second line
+# *
+
+@@ Layout/LeadingEmptyLines
+
+puts 1
+
+== offenses
+2:0 Unnecessary blank line at the beginning of the source.
+== corrected
+puts 1
+
+@@ Layout/LineContinuationLeadingSpace
+"foo #{bar}" \
+' long'
+
+== offenses
+2:1 Move leading spaces to the end of the previous line.
+== corrected
+"foo #{bar} " \
+'long'
+
+@@ Layout/LineContinuationLeadingSpace
+'this text is too' \
+  ' very' \
+  ' long'
+
+== offenses
+2:3 Move leading spaces to the end of the previous line.
+3:3 Move leading spaces to the end of the previous line.
+== corrected
+'this text is too ' \
+  'very ' \
+  'long'
+
+@@ Layout/LineContinuationSpacing
+if 2 + 2\
+  == 4
+  foo
+end
+
+== offenses
+1:8 Use one space in front of backslash.
+== corrected
+if 2 + 2 \
+  == 4
+  foo
+end
+
+@@ Layout/LineEndStringConcatenationIndentation
+puts 'a' \
+ 'b'
+
+== offenses
+2:1 Align parts of a string concatenated with backslash.
+== corrected
+puts 'a' \
+     'b'
+
+@@ Layout/LineEndStringConcatenationIndentation
+if cond1
+  'a' \
+  'b'
+elsif cond2
+  'c' \
+  'd'
+else
+  'e' \
+  'f'
+end
+
+== offenses
+3:2 Indent the first part of a string concatenated with backslash.
+6:2 Indent the first part of a string concatenated with backslash.
+9:2 Indent the first part of a string concatenated with backslash.
+== corrected
+if cond1
+  'a' \
+    'b'
+elsif cond2
+  'c' \
+    'd'
+else
+  'e' \
+    'f'
+end
+
+@@ Layout/LineEndStringConcatenationIndentation
+MESSAGES = { KeyAlignment => 'Align the keys of a hash literal if ' \
+  'they span more than one line.',
+             SeparatorAlignment => 'Align the separators of a hash ' \
+               'literal if they span more than one line.',
+             TableAlignment => 'Align the keys and values of a hash ' \
+               'literal if they span more than one line.' }.freeze
+
+== offenses
+2:2 Align parts of a string concatenated with backslash.
+4:15 Align parts of a string concatenated with backslash.
+6:15 Align parts of a string concatenated with backslash.
+== corrected
+MESSAGES = { KeyAlignment => 'Align the keys of a hash literal if ' \
+                             'they span more than one line.',
+             SeparatorAlignment => 'Align the separators of a hash ' \
+                                   'literal if they span more than one line.',
+             TableAlignment => 'Align the keys and values of a hash ' \
+                               'literal if they span more than one line.' }.freeze
+
+@@ Layout/MultilineArrayBraceLayout
+{
+  key1: [a, # comment 1
+        b # comment 2
+  ],
+  key2: 'foo'
+}
+
+== offenses
+4:2 The closing array brace must be on the same line as the last array element when the opening brace is on the same line as the first array element.
+== corrected
+{
+  key1: [a, # comment 1
+        b], # comment 2
+  key2: 'foo'
+}
+
+@@ Layout/MultilineArrayLineBreaks
+[1,
+  2, 4]
+
+== offenses
+2:5 Each item in a multi-line array must start on a separate line.
+== corrected
+[1,
+  2, 
+4]
+
+@@ Layout/MultilineAssignmentLayout
+a,
+b = if foo
+end
+
+== offenses
+1:0 Right hand side of multi-line assignment is on the same line as the assignment operator `=`.
+== corrected
+a,
+b =
+ if foo
+end
+
+@@ Layout/MultilineBlockLayout
+test { _1
+}
+
+== offenses
+1:7 Block body expression is on the same line as the block start.
+== corrected
+test { 
+  _1
+}
+
+@@ Layout/MultilineBlockLayout
+test do
+  |x|
+end
+
+== offenses
+2:2 Block argument expression is not on the same line as the block start.
+== corrected
+test do |x|
+end
+
+@@ Layout/MultilineHashBraceLayout
+foo = { a: 1,
+  b: 2
+}
+
+== offenses
+3:0 Closing hash brace must be on the same line as the last hash element when opening brace is on the same line as the first hash element.
+== corrected
+foo = { a: 1,
+  b: 2}
+
+@@ Layout/MultilineHashKeyLineBreaks
+{foo: 1,
+  baz: 3, bar: "2"}
+
+== offenses
+2:10 Each key in a multi-line hash must start on a separate line.
+== corrected
+{foo: 1,
+  baz: 3, 
+bar: "2"}
+
+@@ Layout/MultilineMethodArgumentLineBreaks
+taz("abc", {
+  foo: "edf",
+})
+
+== offenses
+1:11 Each argument in a multi-line method call must start on a separate line.
+== corrected
+taz("abc", 
+{
+  foo: "edf",
+})
+
+@@ Layout/MultilineMethodArgumentLineBreaks
+do_something(foo, bar, baz,
+  quux)
+
+== offenses
+1:18 Each argument in a multi-line method call must start on a separate line.
+1:23 Each argument in a multi-line method call must start on a separate line.
+== corrected
+do_something(foo, 
+bar, 
+baz,
+  quux)
+
+@@ Layout/MultilineMethodCallBraceLayout
+super(bar(baz,
+  ham # comment
+))
+
+== offenses
+3:0 Closing method call brace must be on the same line as the last argument when opening brace is on the same line as the first argument.
+== corrected
+super(bar(baz,
+  ham)) # comment
+
+@@ Layout/MultilineMethodCallIndentation
+a.
+b
+
+== offenses
+2:0 Use 2 (not 0) spaces for indenting an expression spanning multiple lines.
+== corrected
+a.
+  b
+
+@@ Layout/MultilineMethodCallIndentation
+a = b.c.
+ d
+
+== offenses
+2:1 Align `d` with `b.c.` on line 1.
+== corrected
+a = b.c.
+    d
+
+@@ Layout/MultilineMethodCallIndentation
+1 + a
+  .b
+  .c
+
+== offenses
+2:2 Align `.b` with `a` on line 1.
+3:2 Align `.c` with `a` on line 1.
+== corrected
+1 + a
+    .b
+    .c
+
+@@ Layout/MultilineMethodDefinitionBraceLayout
+def foo(a,
+  b
+)
+end
+
+== offenses
+3:0 Closing method definition brace must be on the same line as the last parameter when opening brace is on the same line as the first parameter.
+== corrected
+def foo(a,
+  b)
+end
+
+@@ Layout/MultilineMethodParameterLineBreaks
+def taz(abc,
+foo, bar,
+baz
+)
+end
+
+== offenses
+2:5 Each parameter in a multi-line method definition must start on a separate line.
+== corrected
+def taz(abc,
+foo, 
+bar,
+baz
+)
+end
+
+@@ Layout/MultilineMethodParameterLineBreaks
+def taz(abc,
+foo, bar, barz,
+baz
+)
+end
+
+== offenses
+2:5 Each parameter in a multi-line method definition must start on a separate line.
+2:10 Each parameter in a multi-line method definition must start on a separate line.
+== corrected
+def taz(abc,
+foo, 
+bar, 
+barz,
+baz
+)
+end
+
+@@ Layout/MultilineOperationIndentation
+a +
+b
+
+== offenses
+2:0 Use 2 (not 0) spaces for indenting an expression spanning multiple lines.
+== corrected
+a +
+  b
+
+@@ Layout/MultilineOperationIndentation
+puts a, 1 +
+  2
+
+== offenses
+2:2 Align the operands of an expression spanning multiple lines.
+== corrected
+puts a, 1 +
+        2
+
+@@ Layout/MultilineOperationIndentation
+a = b +
+  c +
+  d
+
+== offenses
+2:2 Align the operands of an expression in an assignment spanning multiple lines.
+3:2 Align the operands of an expression in an assignment spanning multiple lines.
+== corrected
+a = b +
+    c +
+    d
+
+@@ Layout/ParameterAlignment
+def method(a,
+  b)
+end
+
+== offenses
+2:2 Align the parameters of a method definition if they span more than one line.
+== corrected
+def method(a,
+           b)
+end
+
+@@ Layout/ParameterAlignment
+def func2(a,
+  *b,
+  c)
+end
+
+== offenses
+2:2 Align the parameters of a method definition if they span more than one line.
+3:2 Align the parameters of a method definition if they span more than one line.
+== corrected
+def func2(a,
+          *b,
+          c)
+end
+
+@@ Layout/RedundantLineBreak
+my_method(1) \
+  [:a]
+
+== offenses
+1:0 Redundant line break detected.
+== corrected
+my_method(1) [:a]
+
+@@ Layout/RedundantLineBreak
+my_method("a" \
+          'b')
+my_method('a' \
+          "b")
+
+== offenses
+1:0 Redundant line break detected.
+3:0 Redundant line break detected.
+== corrected
+my_method("a" + 'b')
+my_method('a' + "b")
+
+@@ Layout/RescueEnsureAlignment
+super do
+  nil
+    ensure
+  nil
+end
+
+== offenses
+3:4 `ensure` at 3, 4 is not aligned with `super do` at 1, 0.
+== corrected
+super do
+  nil
+ensure
+  nil
+end
+
+@@ Layout/RescueEnsureAlignment
+def test
+  'foo'; ensure; 'baz'
+end
+
+def test
+  begin
+    'foo'; ensure; 'baz'
+  end
+end
+
+== offenses
+2:9 `ensure` at 2, 9 is not aligned with `def test` at 1, 0.
+7:11 `ensure` at 7, 11 is not aligned with `begin` at 6, 2.
+@@ Layout/SingleLineBlockChain
+example.select { |item| item.cond? }.(42)
+
+== offenses
+1:36 Put method call on a separate line if chained to a single line block.
+== corrected
+example.select { |item| item.cond? }
+.(42)
+
+@@ Layout/SpaceAfterColon
+{a:3}
+
+== offenses
+1:2 Space missing after colon.
+== corrected
+{a: 3}
+
+@@ Layout/SpaceAfterComma
+{foo:bar,}
+== offenses
+1:8 Space missing after comma.
+== corrected
+{foo:bar, }
+@@ Layout/SpaceAfterMethodName
+def func (x)
+  a
+end
+
+== offenses
+1:8 Do not put a space between a method name and the opening parenthesis.
+== corrected
+def func(x)
+  a
+end
+
+@@ Layout/SpaceAfterNot
+! (model)
+
+== offenses
+1:0 Do not leave space between `!` and its argument.
+== corrected
+!(model)
+
+@@ Layout/SpaceAfterSemicolon
+test { ;}
+== offenses
+1:7 Space missing after semicolon.
+== corrected
+test { ; }
+@@ Layout/SpaceAroundBlockParameters
+->(  x ) { puts x }
+
+== offenses
+1:3 Extra space before block parameter detected.
+== corrected
+->( x ) { puts x }
+
+@@ Layout/SpaceAroundBlockParameters
+{}.each { | x, y | }
+== offenses
+1:11 Space before first block parameter detected.
+1:16 Space after last block parameter detected.
+== corrected
+{}.each { |x, y| }
+@@ Layout/SpaceAroundBlockParameters
+->(  x,  y) { puts x }
+
+== offenses
+1:3 Extra space before block parameter detected.
+1:7 Extra space before block parameter detected.
+== corrected
+->( x, y) { puts x }
+
+@@ Layout/SpaceAroundEqualsInParameterDefault
+def f(x, y="")
+end
+
+== offenses
+1:10 Surrounding space missing in default value assignment.
+== corrected
+def f(x, y = "")
+end
+
+@@ Layout/SpaceAroundEqualsInParameterDefault
+def f(x, y= 0, z=1)
+end
+
+== offenses
+1:10 Surrounding space missing in default value assignment.
+1:16 Surrounding space missing in default value assignment.
+== corrected
+def f(x, y = 0, z = 1)
+end
+
+@@ Layout/SpaceAroundKeyword
+x = 1if(a)
+y = b||defined?(c)and(d)
+
+== offenses
+1:5 Space before keyword `if` is missing.
+1:6 Space after keyword `if` is missing.
+2:18 Space before keyword `and` is missing.
+2:19 Space after keyword `and` is missing.
+== corrected
+x = 1 if (a)
+y = b||defined?(c) and (d)
+
+@@ Layout/SpaceAroundMethodCallOperator
+foo . # comment
+  bar.baz
+
+== offenses
+1:3 Avoid using spaces around a method call operator.
+== corrected
+foo. # comment
+  bar.baz
+
+@@ Layout/SpaceAroundOperators
+x.y=2
+
+== offenses
+1:3 Surrounding space missing for operator `=`.
+== corrected
+x.y = 2
+
+@@ Layout/SpaceAroundOperators
+-1  - arg
+
+== offenses
+1:4 Operator `-` should be surrounded by a single space.
+== corrected
+-1 - arg
+
+@@ Layout/SpaceAroundOperators
+x == 0?1:2
+
+== offenses
+1:6 Surrounding space missing for operator `?`.
+1:8 Surrounding space missing for operator `:`.
+== corrected
+x == 0 ? 1 : 2
+
+@@ Layout/SpaceBeforeBlockBraces
+->{}
+== offenses
+1:2 Space missing to the left of {.
+== corrected
+-> {}
+@@ Layout/SpaceBeforeBlockBraces
+each{ _1 }
+each{ _1 }
+
+== offenses
+1:4 Space missing to the left of {.
+2:4 Space missing to the left of {.
+== corrected
+each { _1 }
+each { _1 }
+
+@@ Layout/SpaceBeforeBrackets
+$collection [index_or_key]
+
+== offenses
+1:11 Remove the space before the opening brackets.
+== corrected
+$collection[index_or_key]
+
+@@ Layout/SpaceBeforeComma
+a(1 , 2)
+
+== offenses
+1:3 Space found before comma.
+== corrected
+a(1, 2)
+
+@@ Layout/SpaceBeforeComma
+each { |s  , t| a(1  , formats[0  , 1])}
+
+== offenses
+1:9 Space found before comma.
+1:19 Space found before comma.
+1:32 Space found before comma.
+== corrected
+each { |s, t| a(1, formats[0, 1])}
+
+@@ Layout/SpaceBeforeComment
+a += 1# increment
+
+== offenses
+1:6 Put a space before an end-of-line comment.
+== corrected
+a += 1 # increment
+
+@@ Layout/SpaceBeforeFirstArg
+a&.something  y, z
+
+== offenses
+1:12 Put one space between the method name and the first argument.
+== corrected
+a&.something y, z
+
+@@ Layout/SpaceBeforeFirstArg
+something  x
+a.something  y, z
+
+== offenses
+1:9 Put one space between the method name and the first argument.
+2:11 Put one space between the method name and the first argument.
+== corrected
+something x
+a.something y, z
+
+@@ Layout/SpaceBeforeSemicolon
+x = 1 ; y = 2
+
+== offenses
+1:5 Space found before semicolon.
+== corrected
+x = 1; y = 2
+
+@@ Layout/SpaceInLambdaLiteral
+a = -> (b, c) { b + c }
+== offenses
+1:6 Do not use spaces between `->` and `(` in lambda literals.
+== corrected
+a = ->(b, c) { b + c }
+@@ Layout/SpaceInLambdaLiteral
+a = -> (b = -> (c) {}, d) { b + d }
+
+== offenses
+1:6 Do not use spaces between `->` and `(` in lambda literals.
+1:14 Do not use spaces between `->` and `(` in lambda literals.
+== corrected
+a = ->(b = ->(c) {}, d) { b + d }
+
+@@ Layout/SpaceInsideArrayLiteralBrackets
+a = [ ]
+== offenses
+1:4 Do not use space inside empty array brackets.
+== corrected
+a = []
+@@ Layout/SpaceInsideArrayLiteralBrackets
+[ 2, 3, 4]
+
+== offenses
+1:1 Do not use space inside array brackets.
+== corrected
+[2, 3, 4]
+
+@@ Layout/SpaceInsideArrayLiteralBrackets
+[[ 2, 3, [ 4 ]]]
+
+== offenses
+1:2 Do not use space inside array brackets.
+1:10 Do not use space inside array brackets.
+== corrected
+[[2, 3, [4]]]
+
+@@ Layout/SpaceInsideArrayPercentLiteral
+%w(a  b   c)
+
+== offenses
+1:4 Use only a single space inside array percent literal.
+1:7 Use only a single space inside array percent literal.
+== corrected
+%w(a b c)
+
+@@ Layout/SpaceInsideBlockBraces
+each { }
+== offenses
+1:6 Space inside empty braces detected.
+== corrected
+each {}
+@@ Layout/SpaceInsideBlockBraces
+->(x) {x}
+== offenses
+1:7 Space missing inside {.
+1:8 Space missing inside }.
+== corrected
+->(x) { x }
+@@ Layout/SpaceInsideBlockBraces
+each { puts}
+
+== offenses
+1:11 Space missing inside }.
+== corrected
+each { puts }
+
+@@ Layout/SpaceInsideHashLiteralBraces
+h = { }
+== offenses
+1:5 Space inside empty hash literal braces detected.
+== corrected
+h = {}
+@@ Layout/SpaceInsideHashLiteralBraces
+h = {a: 1}
+
+== offenses
+1:4 Space inside { missing.
+1:9 Space inside } missing.
+== corrected
+h = { a: 1 }
+
+@@ Layout/SpaceInsideHashLiteralBraces
+h = { a: 1}
+
+== offenses
+1:10 Space inside } missing.
+== corrected
+h = { a: 1 }
+
+@@ Layout/SpaceInsideParens
+f( )
+
+== offenses
+1:2 Space inside parentheses detected.
+== corrected
+f()
+
+@@ Layout/SpaceInsideParens
+f(( 3 + 5 ) * x )
+
+== offenses
+1:3 Space inside parentheses detected.
+1:9 Space inside parentheses detected.
+1:15 Space inside parentheses detected.
+== corrected
+f((3 + 5) * x)
+
+@@ Layout/SpaceInsidePercentLiteralDelimiters
+%i( a b )
+
+== offenses
+1:3 Do not use spaces inside percent literal delimiters.
+1:7 Do not use spaces inside percent literal delimiters.
+== corrected
+%i(a b)
+
+@@ Layout/SpaceInsideRangeLiteral
+x = 0 ..
+    10
+
+== offenses
+1:4 Space inside range literal.
+== corrected
+x = 0..10
+
+@@ Layout/SpaceInsideRangeLiteral
+1 .. 2
+1.. 2
+1 ..2
+
+== offenses
+1:0 Space inside range literal.
+2:0 Space inside range literal.
+3:0 Space inside range literal.
+== corrected
+1..2
+1..2
+1..2
+
+@@ Layout/SpaceInsideReferenceBrackets
+a[ ]
+== offenses
+1:1 Do not use space inside empty reference brackets.
+== corrected
+a[]
+@@ Layout/SpaceInsideReferenceBrackets
+b[ 89 ]
+
+== offenses
+1:2 Do not use space inside reference brackets.
+== corrected
+b[89]
+
+@@ Layout/SpaceInsideReferenceBrackets
+a[ 5, 1 ][ :key]
+
+== offenses
+1:2 Do not use space inside reference brackets.
+1:10 Do not use space inside reference brackets.
+== corrected
+a[5, 1][:key]
+
+@@ Layout/SpaceInsideStringInterpolation
+"#{ var }"
+
+== offenses
+1:3 Do not use space inside string interpolation.
+== corrected
+"#{var}"
+
+@@ Layout/SpaceInsideStringInterpolation
+/regexp #{ var}/
+`backticks #{ var}`
+:"symbol #{ var}"
+
+== offenses
+1:10 Do not use space inside string interpolation.
+2:13 Do not use space inside string interpolation.
+3:11 Do not use space inside string interpolation.
+== corrected
+/regexp #{var}/
+`backticks #{var}`
+:"symbol #{var}"
+
+@@ Layout/TrailingEmptyLines
+
+
+
+== offenses
+2:0 1 trailing blank lines detected.
+== corrected
+
+
+@@ Layout/TrailingWhitespace
+x = 0	
+
+== offenses
+1:5 Trailing whitespace detected.
+== corrected
+x = 0
+
+@@ Layout/TrailingWhitespace
+x = 0	
+foo
+x = 0	
+
+== offenses
+1:5 Trailing whitespace detected.
+3:5 Trailing whitespace detected.
+== corrected
+x = 0
+foo
+x = 0
+
+@@ Lint/AmbiguousAssignment
+x =- 1
+x =+ 1
+x =! y
+
+== offenses
+1:2 Suspicious assignment detected. Did you mean `-=`?
+2:2 Suspicious assignment detected. Did you mean `+=`?
+3:2 Suspicious assignment detected. Did you mean `!=`?
+@@ Lint/AmbiguousBlockAssociation
+some_method a { |el| puts el }
+
+== offenses
+1:0 Parenthesize the param `a { |el| puts el }` to make sure that the block will be associated with the `a` method call.
+== corrected
+some_method(a { |el| puts el })
+
+@@ Lint/AmbiguousOperator
+do_something **kwargs
+
+== offenses
+1:13 Ambiguous keyword splat operator. Parenthesize the method arguments if it's surely a keyword splat operator, or add a whitespace to the right of the `**` if it should be an exponent.
+== corrected
+do_something(**kwargs)
+
+@@ Lint/AmbiguousOperator
+array = [1, 2, 3]
+puts *array
+
+== offenses
+2:5 Ambiguous splat operator. Parenthesize the method arguments if it's surely a splat operator, or add a whitespace to the right of the `*` if it should be a multiplication.
+== corrected
+array = [1, 2, 3]
+puts(*array)
+
+@@ Lint/AmbiguousOperator
+do_something
+do_something +42
+
+== offenses
+2:13 Ambiguous positive number operator. Parenthesize the method arguments if it's surely a positive number operator, or add a whitespace to the right of the `+` if it should be an addition.
+== corrected
+do_something
+do_something(+42)
+
+@@ Lint/AmbiguousOperatorPrecedence
+a + b * c
+
+== offenses
+1:4 Wrap expressions with varying precedence with parentheses to avoid ambiguity.
+== corrected
+a + (b * c)
+
+@@ Lint/AmbiguousOperatorPrecedence
+(a + b * c ** d)
+
+== offenses
+1:5 Wrap expressions with varying precedence with parentheses to avoid ambiguity.
+1:9 Wrap expressions with varying precedence with parentheses to avoid ambiguity.
+== corrected
+(a + (b * (c ** d)))
+
+@@ Lint/AmbiguousRange
+x || 1..2
+a..b + 1
+
+== offenses
+1:0 Wrap complex range boundaries with parentheses to avoid ambiguity.
+2:3 Wrap complex range boundaries with parentheses to avoid ambiguity.
+== corrected
+(x || 1)..2
+a..(b + 1)
+
+@@ Lint/AmbiguousRegexpLiteral
+p /pattern/
+
+== offenses
+1:2 Ambiguous regexp literal. Parenthesize the method arguments if it's surely a regexp literal, or add a whitespace to the right of the `/` if it should be a division.
+== corrected
+p(/pattern/)
+
+@@ Lint/AmbiguousRegexpLiteral
+p /pattern/ do
+  p /pattern/
+end
+
+== offenses
+1:2 Ambiguous regexp literal. Parenthesize the method arguments if it's surely a regexp literal, or add a whitespace to the right of the `/` if it should be a division.
+2:4 Ambiguous regexp literal. Parenthesize the method arguments if it's surely a regexp literal, or add a whitespace to the right of the `/` if it should be a division.
+== corrected
+p(/pattern/) do
+  p(/pattern/)
+end
+
+@@ Lint/ArrayLiteralInRegexp
+/#{[1, 2, 3]}/
+/a#{[foo, bar]}/
+
+== offenses
+1:1 Use a character class instead of interpolating an array in a regexp.
+2:2 Use alternation or a character class instead of interpolating an array in a regexp.
+== corrected
+/[123]/
+/a#{[foo, bar]}/
+
+@@ Lint/AssignmentInCondition
+if TEST = 10
+end
+
+== offenses
+1:8 Use `==` if you meant to do a comparison or wrap the expression in parentheses to indicate you meant to assign in a condition.
+== corrected
+if (TEST = 10)
+end
+
+@@ Lint/BigDecimalNew
+BigDecimal.new(123.456, 3)
+
+== offenses
+1:11 `BigDecimal.new()` is deprecated. Use `BigDecimal()` instead.
+== corrected
+BigDecimal(123.456, 3)
+
+@@ Lint/BinaryOperatorWithIdenticalOperands
+a == a
+x && x
+b - b
+
+== offenses
+1:0 Binary operator `==` has identical operands.
+2:0 Binary operator `&&` has identical operands.
+@@ Lint/BooleanSymbol
+:true
+
+== offenses
+1:0 Symbol with a boolean name - you probably meant to use `true`.
+== corrected
+true
+
+@@ Lint/BooleanSymbol
+{ false: :false }
+
+== offenses
+1:2 Symbol with a boolean name - you probably meant to use `false`.
+1:9 Symbol with a boolean name - you probably meant to use `false`.
+== corrected
+{ false => false }
+
+@@ Lint/ConstantDefinitionInBlock
+describe do
+  FOO = 1
+end
+
+== offenses
+2:2 Do not define constants this way within a block.
+@@ Lint/ConstantOverwrittenInRescue
+begin
+  something
+rescue => StandardError
+end
+
+== offenses
+3:7 `StandardError` is overwritten by `rescue =>`.
+== corrected
+begin
+  something
+rescue StandardError
+end
+
+@@ Lint/ConstantReassignment
+Float::INFINITY = 1
+Float::INFINITY = 2
+
+== offenses
+2:0 Constant `Float::INFINITY` is already assigned in this namespace.
+@@ Lint/ConstantReassignment
+CONST = 'foo'.count
+CONST = 'foo'.count('f')
+CONST = [1, 2, 3].count { |n| n > 2 }
+CONST = [1, 2, 3].count(2) { |n| n > 2 }
+CONST = 'foo'.length
+CONST = 'foo'.size
+
+== offenses
+2:0 Constant `CONST` is already assigned in this namespace.
+3:0 Constant `CONST` is already assigned in this namespace.
+4:0 Constant `CONST` is already assigned in this namespace.
+5:0 Constant `CONST` is already assigned in this namespace.
+6:0 Constant `CONST` is already assigned in this namespace.
+@@ Lint/ConstantResolution
+MyConst
+
+== offenses
+1:0 Fully qualify this constant to avoid possibly ambiguous resolution.
+@@ Lint/CopDirectiveSyntax
+# rubocop:disable UnknownCop
+
+== offenses
+1:0 Unknown cop name `UnknownCop`.
+@@ Lint/CopDirectiveSyntax
+# rubocop:disable Style:Alias
+alias :ala :bala
+
+== offenses
+1:0 Malformed directive comment detected. Cop names must be separated by commas. Comment in the directive must start with `--`.
+@@ Lint/CopDirectiveSyntax
+# rubocop:disable Metrics/MethodLenght, KlassLength
+
+== offenses
+1:0 Unknown cop name `Metrics/MethodLenght` (did you mean `Metrics/MethodLength`?).
+@@ Lint/DataDefineOverride
+Point = Data.define(:hash, :x)
+
+== offenses
+1:20 `:hash` member overrides `Data#hash` and it may be unexpected.
+@@ Lint/Debugger
+pry
+== offenses
+1:0 Remove debugger entry point `pry`.
+@@ Lint/Debugger
+def method
+  Pry.rescue { puts 1 }
+  ::Pry.rescue { puts 1 }
+end
+
+== offenses
+2:2 Remove debugger entry point `Pry.rescue`.
+3:2 Remove debugger entry point `::Pry.rescue`.
+@@ Lint/DeprecatedClassMethods
+ENV.dup
+
+== offenses
+1:0 `ENV.dup` is deprecated in favor of `ENV.to_h`.
+== corrected
+ENV.to_h
+
+@@ Lint/DeprecatedClassMethods
+Socket.gethostbyname("hal")
+
+== offenses
+1:0 `Socket.gethostbyname` is deprecated in favor of `Addrinfo.getaddrinfo`.
+@@ Lint/DeprecatedConstants
+NIL
+
+== offenses
+1:0 Use `nil` instead of `NIL`, deprecated since Ruby 2.4.
+== corrected
+nil
+
+@@ Lint/DeprecatedOpenSSLConstant
+OpenSSL::Cipher::AES128.new
+
+== offenses
+1:0 Use `OpenSSL::Cipher.new('aes-128-cbc')` instead of `OpenSSL::Cipher::AES128.new`.
+== corrected
+OpenSSL::Cipher.new('aes-128-cbc')
+
+@@ Lint/DisjunctiveAssignmentInConstructor
+class Banana
+  def initialize
+    @delicious ||= true
+  end
+end
+
+== offenses
+3:15 Unnecessary disjunctive assignment. Use plain assignment.
+== corrected
+class Banana
+  def initialize
+    @delicious = true
+  end
+end
+
+@@ Lint/DuplicateBranch
+res = foo ? do_foo : do_foo
+
+== offenses
+1:21 Duplicate branch body detected.
+@@ Lint/DuplicateBranch
+if x
+  foo
+elsif y
+  foo
+else
+  foo
+end
+
+== offenses
+3:0 Duplicate branch body detected.
+5:0 Duplicate branch body detected.
+@@ Lint/DuplicateCaseCondition
+case x
+when a, b
+  first_method
+when b, a
+  second_method
+end
+
+== offenses
+4:5 Duplicate `when` condition detected.
+4:8 Duplicate `when` condition detected.
+@@ Lint/DuplicateCaseCondition
+case x
+when false
+  first_method
+when false
+  second_method
+end
+
+== offenses
+4:5 Duplicate `when` condition detected.
+@@ Lint/DuplicateElsifCondition
+if x == 1
+elsif x == 2
+elsif x == 1
+end
+
+== offenses
+3:6 Duplicate `elsif` condition detected.
+@@ Lint/DuplicateElsifCondition
+if x == 1
+elsif x == 2
+elsif x == 1
+elsif x == 2
+end
+
+== offenses
+3:6 Duplicate `elsif` condition detected.
+4:6 Duplicate `elsif` condition detected.
+@@ Lint/DuplicateHashKey
+hash = { 1 => 2, 1 => 3, 1 => 4 }
+
+== offenses
+1:17 Duplicated key in hash literal.
+1:25 Duplicated key in hash literal.
+@@ Lint/DuplicateHashKey
+hash = { 'otherkey' => 'value', 'key' => 'value', 'key' => 'hi' }
+
+== offenses
+1:50 Duplicated key in hash literal.
+@@ Lint/DuplicateMagicComment
+# encoding: ascii
+# encoding: ascii
+
+== offenses
+2:0 Duplicate magic comment detected.
+== corrected
+# encoding: ascii
+
+@@ Lint/DuplicateMagicComment
+# encoding: ascii
+# frozen_string_literal: true
+# encoding: ascii
+# frozen_string_literal: true
+
+== offenses
+3:0 Duplicate magic comment detected.
+4:0 Duplicate magic comment detected.
+== corrected
+# encoding: ascii
+# frozen_string_literal: true
+
+@@ Lint/DuplicateMatchPattern
+case variable
+in pattern then 'output1'
+in pattern then 'output2' end
+
+== offenses
+3:3 Duplicate `in` pattern detected.
+@@ Lint/DuplicateMatchPattern
+y = case a
+    in 0 then break
+    in 0 then return
+      z = case b
+          in 1 then return
+          in 1 then break
+          end
+    end
+case c
+in 2 then encoding
+end
+
+== offenses
+3:7 Duplicate `in` pattern detected.
+6:13 Duplicate `in` pattern detected.
+@@ Lint/DuplicateMethods
+def something
+end
+def something
+end
+
+== offenses
+3:0 Method `Object#something` is defined at both a.rb:1 and a.rb:3.
+@@ Lint/DuplicateRegexpCharacterClassElement
+/[\0\08]/
+
+== offenses
+1:4 Duplicate element inside regexp character class
+== corrected
+/[\08]/
+
+@@ Lint/DuplicateRegexpCharacterClassElement
+foo = /([a#{foo}a#{bar}a])/
+
+== offenses
+1:16 Duplicate element inside regexp character class
+1:23 Duplicate element inside regexp character class
+== corrected
+foo = /([a#{foo}#{bar}])/
+
+@@ Lint/DuplicateRequire
+require 'foo'
+require 'foo'
+
+== offenses
+2:0 Duplicate `require` detected.
+== corrected
+require 'foo'
+
+@@ Lint/DuplicateRequire
+require 'foo'
+require_relative '../bar'
+require 'foo/baz'
+require_relative '../bar'
+Kernel.require 'foo'
+require 'quux'
+
+== offenses
+4:0 Duplicate `require_relative` detected.
+5:0 Duplicate `require` detected.
+== corrected
+require 'foo'
+require_relative '../bar'
+require 'foo/baz'
+require 'quux'
+
+@@ Lint/DuplicateRescueException
+begin
+  something
+rescue *ERRORS
+rescue SecondError, *ERRORS
+end
+
+== offenses
+4:20 Duplicate `rescue` exception detected.
+@@ Lint/DuplicateRescueException
+begin
+  something
+rescue FirstError
+rescue SecondError
+rescue FirstError
+rescue SecondError
+end
+
+== offenses
+5:7 Duplicate `rescue` exception detected.
+6:7 Duplicate `rescue` exception detected.
+@@ Lint/DuplicateSetElement
+Set[:a, :b, :a]
+Set.new([1, 1])
+
+== offenses
+1:12 Remove the duplicate element in Set.
+2:12 Remove the duplicate element in Set.
+== corrected
+Set[:a, :b]
+Set.new([1])
+
+@@ Lint/EachWithObjectArgument
+collection.each_with_object(0) { |e, a| a + e }
+
+== offenses
+1:0 The argument to each_with_object cannot be immutable.
+@@ Lint/ElseLayout
+if something
+  test
+else something_else
+end
+
+== offenses
+3:5 Odd `else` layout detected. Did you mean to use `elsif`?
+== corrected
+if something
+  test
+else
+  something_else
+end
+
+@@ Lint/EmptyBlock
+Foo.proc {}
+
+== offenses
+1:0 Empty block detected.
+@@ Lint/EmptyClass
+class << obj
+end
+
+== offenses
+1:0 Empty metaclass detected.
+@@ Lint/EmptyClass
+class Foo
+  # Comment.
+end
+
+== offenses
+1:0 Empty class detected.
+@@ Lint/EmptyConditionalBody
+if condition
+end
+
+== offenses
+1:0 Avoid `if` branches without a body.
+@@ Lint/EmptyConditionalBody
+if condition
+else
+  do_something
+end
+
+== offenses
+1:0 Avoid `if` branches without a body.
+== corrected
+unless condition
+  do_something
+end
+
+@@ Lint/EmptyConditionalBody
+if condition
+elsif other_condition
+end
+
+== offenses
+1:0 Avoid `if` branches without a body.
+2:0 Avoid `elsif` branches without a body.
+@@ Lint/EmptyEnsure
+begin
+  something
+ensure # hello
+  # world
+end
+
+== offenses
+3:0 Empty `ensure` block detected.
+== corrected
+begin
+  something
+ # hello
+  # world
+end
+
+@@ Lint/EmptyExpression
+()
+
+== offenses
+1:0 Avoid empty expressions.
+@@ Lint/EmptyInPattern
+case condition
+in [a]
+in [a, b]
+  # do nothing
+end
+
+== offenses
+2:0 Avoid `in` branches without a body.
+@@ Lint/EmptyInterpolation
+"this is the #{}"
+
+== offenses
+1:13 Empty interpolation detected.
+== corrected
+"this is the "
+
+@@ Lint/EmptyInterpolation
+/regexp #{}/
+`backticks #{}`
+:"symbol #{}"
+
+== offenses
+1:8 Empty interpolation detected.
+2:11 Empty interpolation detected.
+3:9 Empty interpolation detected.
+== corrected
+/regexp /
+`backticks `
+:"symbol "
+
+@@ Lint/EmptyWhen
+case condition
+when foo
+  42 # magic number
+when bar
+when baz # more comments mixed
+  21 # another magic number
+end
+
+== offenses
+4:0 Avoid `when` branches without a body.
+@@ Lint/EnsureReturn
+begin
+  foo
+ensure
+  return baz
+end
+
+== offenses
+4:2 Do not return from an `ensure` block.
+@@ Lint/ErbNewArguments
+ERB.new(str, nil)
+
+== offenses
+1:13 Passing safe_level with the 2nd argument of `ERB.new` is deprecated. Do not use it, and specify other arguments as keyword arguments.
+== corrected
+ERB.new(str)
+
+@@ Lint/ErbNewArguments
+ERB.new(str, nil, '-')
+
+== offenses
+1:13 Passing safe_level with the 2nd argument of `ERB.new` is deprecated. Do not use it, and specify other arguments as keyword arguments.
+1:18 Passing trim_mode with the 3rd argument of `ERB.new` is deprecated. Use keyword argument like `ERB.new(str, trim_mode: '-')` instead.
+== corrected
+ERB.new(str, trim_mode: '-')
+
+@@ Lint/ErbNewArguments
+ERB.new(str, nil, '-', '@output_buffer')
+
+== offenses
+1:13 Passing safe_level with the 2nd argument of `ERB.new` is deprecated. Do not use it, and specify other arguments as keyword arguments.
+1:18 Passing trim_mode with the 3rd argument of `ERB.new` is deprecated. Use keyword argument like `ERB.new(str, trim_mode: '-')` instead.
+1:23 Passing eoutvar with the 4th argument of `ERB.new` is deprecated. Use keyword argument like `ERB.new(str, eoutvar: '@output_buffer')` instead.
+== corrected
+ERB.new(str, trim_mode: '-', eoutvar: '@output_buffer')
+
+@@ Lint/FlipFlop
+DATA.each_line do |line|
+print line if (line =~ /begin/)..(line =~ /end/)
+end
+
+== offenses
+2:14 Avoid the use of flip-flop operators.
+@@ Lint/FloatComparison
+x == 0.1.abs
+
+== offenses
+1:0 Avoid equality comparisons of floats as they are unreliable.
+@@ Lint/FloatComparison
+x == Float(1)
+x == '0.1'.to_f
+x == 1.fdiv(2)
+
+== offenses
+1:0 Avoid equality comparisons of floats as they are unreliable.
+2:0 Avoid equality comparisons of floats as they are unreliable.
+3:0 Avoid equality comparisons of floats as they are unreliable.
+@@ Lint/FloatComparison
+x == 0.1
+0.1 == x
+x != 0.1
+0.1 != x
+x.eql?(0.1)
+0.1.eql?(x)
+
+== offenses
+1:0 Avoid equality comparisons of floats as they are unreliable.
+2:0 Avoid equality comparisons of floats as they are unreliable.
+3:0 Avoid inequality comparisons of floats as they are unreliable.
+4:0 Avoid inequality comparisons of floats as they are unreliable.
+5:0 Avoid equality comparisons of floats as they are unreliable.
+6:0 Avoid equality comparisons of floats as they are unreliable.
+@@ Lint/FloatOutOfRange
+1.0e-400
+
+== offenses
+1:0 Float out of range.
+@@ Lint/FormatParameterMismatch
+format("%*d", id)
+
+== offenses
+1:0 Number of arguments (1) to `format` doesn't match the number of fields (2).
+@@ Lint/FormatParameterMismatch
+format('%s %2$s', 'foo', 'bar')
+
+== offenses
+1:0 Format string is invalid because formatting sequence types (numbered, named or unnumbered) are mixed.
+@@ Lint/HashCompareByIdentity
+hash.key?(object_id)
+
+== offenses
+1:0 Use `Hash#compare_by_identity` instead of using `object_id` for keys.
+@@ Lint/HashCompareByIdentity
+hash.key?(foo.object_id)
+hash.has_key?(foo.object_id)
+hash[foo.object_id] = bar
+hash[foo.object_id]
+hash.fetch(foo.object_id, 42)
+
+== offenses
+1:0 Use `Hash#compare_by_identity` instead of using `object_id` for keys.
+2:0 Use `Hash#compare_by_identity` instead of using `object_id` for keys.
+3:0 Use `Hash#compare_by_identity` instead of using `object_id` for keys.
+4:0 Use `Hash#compare_by_identity` instead of using `object_id` for keys.
+5:0 Use `Hash#compare_by_identity` instead of using `object_id` for keys.
+@@ Lint/HashNewWithKeywordArgumentsAsDefault
+Hash.new(foo: 1)
+
+== offenses
+1:9 Use a hash literal instead of keyword arguments.
+== corrected
+Hash.new({foo: 1})
+
+@@ Lint/HeredocMethodCallPosition
+<<-SQL
+  foo
+SQL
+.abc
+.foo
+
+== offenses
+4:0 Put a method call with a HEREDOC receiver on the same line as the HEREDOC opening.
+@@ Lint/HeredocMethodCallPosition
+bar(<<-SQL
+  foo
+SQL
+.abc,
+)
+
+== offenses
+4:0 Put a method call with a HEREDOC receiver on the same line as the HEREDOC opening.
+== corrected
+bar(<<-SQL.abc,
+  foo
+SQL
+)
+
+@@ Lint/IdentityComparison
+foo.object_id == bar.object_id
+
+== offenses
+1:0 Use `equal?` instead of `==` when comparing `object_id`.
+== corrected
+foo.equal?(bar)
+
+@@ Lint/ImplicitStringConcatenation
+method("abc" "def")
+
+== offenses
+1:7 Combine "abc" and "def" into a single string literal, rather than using implicit string concatenation. Or, if they were intended to be separate method arguments, separate them with a comma.
+== corrected
+method("abc" + "def")
+
+@@ Lint/ImplicitStringConcatenation
+array = ["abc" "def"]
+
+== offenses
+1:9 Combine "abc" and "def" into a single string literal, rather than using implicit string concatenation. Or, if they were intended to be separate array elements, separate them with a comma.
+== corrected
+array = ["abc" + "def"]
+
+@@ Lint/ImplicitStringConcatenation
+def method
+  "ab
+c" "de
+f"
+end
+
+== offenses
+2:2 Combine "ab\nc" and "de\nf" into a single string literal, rather than using implicit string concatenation.
+== corrected
+def method
+  "ab
+c" + "de
+f"
+end
+
+@@ Lint/IncompatibleIoSelectWithFiberScheduler
+IO.select([io])
+
+== offenses
+1:0 Use `io.wait_readable` instead of `IO.select([io])`.
+== corrected
+io.wait_readable
+
+@@ Lint/IncompatibleIoSelectWithFiberScheduler
+rs, _ = IO.select([rp], [])
+
+== offenses
+1:8 Use `rp.wait_readable` instead of `IO.select([rp], [])`.
+@@ Lint/IneffectiveAccessModifier
+class C
+  private
+
+  def self.method
+    puts "hi"
+  end
+end
+
+== offenses
+4:2 `private` (on line 2) does not make singleton methods private. Use `private_class_method` or `private` inside a `class << self` block instead.
+@@ Lint/IneffectiveAccessModifier
+class C
+  protected
+
+  def self.method
+    puts "hi"
+  end
+end
+
+== offenses
+4:2 `protected` (on line 2) does not make singleton methods protected. Use `protected` inside a `class << self` block instead.
+@@ Lint/InheritException
+Class.new(Exception)
+
+== offenses
+1:10 Inherit from `StandardError` instead of `Exception`.
+== corrected
+Class.new(StandardError)
+
+@@ Lint/InterpolationCheck
+'foo #{bar}'
+
+== offenses
+1:0 Interpolation in single quoted string detected. Use double quoted strings if you need interpolation.
+== corrected
+"foo #{bar}"
+
+@@ Lint/ItWithoutArgumentsInBlock
+foo { it }
+
+== offenses
+1:6 `it` calls without arguments will refer to the first block param in Ruby 3.4; use `it()` or `self.it`.
+@@ Lint/LambdaWithoutLiteralBlock
+lambda(&proc { do_something })
+
+== offenses
+1:0 lambda without a literal block is deprecated; use the proc without lambda instead.
+== corrected
+proc { do_something }
+
+@@ Lint/LiteralAsCondition
+case [1, 2, [3, 4]]
+in [1, 2, 5] then top
+end
+
+== offenses
+1:5 Literal `[1, 2, [3, 4]]` appeared as a condition.
+@@ Lint/LiteralAssignmentInCondition
+if TEST = 10
+end
+
+== offenses
+1:8 Don't use literal assignment `= 10` in conditional, should be `==` or non-literal operand.
+@@ Lint/LiteralInInterpolation
+"this is #{"1"} silly"
+
+== offenses
+1:11 Literal interpolation detected.
+== corrected
+"this is 1 silly"
+
+@@ Lint/LiteralInInterpolation
+"this is #{"#{1}"} silly"
+
+== offenses
+1:11 Literal interpolation detected.
+1:14 Literal interpolation detected.
+== corrected
+"this is 1 silly"
+
+@@ Lint/Loop
+begin
+  something
+end until test
+
+== offenses
+3:4 Use `Kernel#loop` with `break` rather than `begin/end/until`(or `while`).
+== corrected
+loop do
+  something
+break if test
+end
+
+@@ Lint/MisplacedMagicComment
+def foo() end
+# encoding: utf-8
+
+== offenses
+2:0 The `encoding` magic comment is ignored unless placed on the first line (or below a shebang on the first line).
+== corrected
+# encoding: utf-8
+def foo() end
+
+@@ Lint/MisplacedMagicComment
+puts 1
+# frozen-string-literal: true
+
+== offenses
+2:0 The `frozen_string_literal` magic comment is ignored after any code.
+== corrected
+# frozen-string-literal: true
+puts 1
+
+@@ Lint/MissingCopEnableDirective
+# rubocop:disable Layout
+x =   0
+# Some other code
+
+== offenses
+1:0 Re-enable Layout department with `# rubocop:enable` after disabling it.
+@@ Lint/MissingCopEnableDirective
+# rubocop:enable Layout/LineLength
+# rubocop:disable Layout/LineLength
+
+== offenses
+2:0 Re-enable Layout/LineLength cop with `# rubocop:enable` after disabling it.
+@@ Lint/MissingCopEnableDirective
+# rubocop:disable Layout/SpaceAroundOperators
+x =   0
+# Some other code
+
+== offenses
+1:0 Re-enable Layout/SpaceAroundOperators cop with `# rubocop:enable` after disabling it.
+@@ Lint/MissingSuper
+class Foo
+  def method_added(*)
+  end
+end
+
+== offenses
+2:2 Call `super` to invoke callback defined in the parent class.
+@@ Lint/MissingSuper
+class Child < Parent
+  def initialize
+  end
+end
+
+== offenses
+2:2 Call `super` to initialize state of the parent class.
+@@ Lint/MixedCaseRange
+/[A-z]/
+('a'..'Z')
+
+== offenses
+1:2 Ranges from upper to lower case ASCII letters may include unintended characters. Instead of `A-z` (which also includes several symbols) specify each range individually: `A-Za-z` and individually specify any symbols.
+2:1 Ranges from upper to lower case ASCII letters may include unintended characters. Instead of `A-z` (which also includes several symbols) specify each range individually: `A-Za-z` and individually specify any symbols.
+== corrected
+/[A-Za-z]/
+('a'..'Z')
+
+@@ Lint/MixedRegexpCaptureTypes
+/(?<foo>bar)(baz)/
+
+== offenses
+1:0 Do not mix named captures and numbered captures in a Regexp literal.
+@@ Lint/MultipleComparison
+x < y < z
+1 <= x <= 3
+
+== offenses
+1:0 Use the `&&` operator to compare multiple values.
+2:0 Use the `&&` operator to compare multiple values.
+== corrected
+x < y && y < z
+1 <= x && x <= 3
+
+@@ Lint/NestedMethodDefinition
+def x; def y; end; end
+
+== offenses
+1:7 Method definitions must not be nested. Use `lambda` instead.
+@@ Lint/NestedPercentLiteral
+%W[\xff %W[]]
+
+== offenses
+1:0 Within percent literals, nested percent literals do not function and may be unwanted in the result.
+@@ Lint/NextWithoutAccumulator
+foo.reduce(0) do |acc, i|
+  next if i.odd?
+  acc + i
+end
+
+== offenses
+2:2 Use `next` with an accumulator argument in a `reduce`.
+@@ Lint/NoReturnInBeginEndBlocks
+@foo ||= begin
+  return 1 if bar
+  2
+end
+
+== offenses
+2:2 Do not `return` in `begin..end` blocks in assignment contexts.
+@@ Lint/NonAtomicFileOperation
+FileUtils.remove(path) if FileTest.exist?(path)
+
+== offenses
+1:23 Remove unnecessary existence check `FileTest.exist?`.
+== corrected
+FileUtils.rm_f(path)
+
+@@ Lint/NonAtomicFileOperation
+if condition
+  do_something
+elsif FileTest.exist?(path)
+  FileUtils.rm_f path
+end
+
+== offenses
+3:0 Remove unnecessary existence check `FileTest.exist?`.
+@@ Lint/NonLocalExitFromIterator
+items.each do |item|
+  return if item.stock == 0
+  item.update!(foobar: true)
+end
+
+== offenses
+2:2 Non-local exit from iterator, without return value. `next`, `break`, `Array#find`, `Array#any?`, etc. is preferred.
+@@ Lint/NonLocalExitFromIterator
+transaction do
+  return unless update_necessary?
+  items.each do |item|
+    return if item.nil?
+    item.with_lock do
+      return if item.stock == 0
+      item.very_complicated_update_operation!
+    end
+  end
+end
+
+== offenses
+4:4 Non-local exit from iterator, without return value. `next`, `break`, `Array#find`, `Array#any?`, etc. is preferred.
+6:6 Non-local exit from iterator, without return value. `next`, `break`, `Array#find`, `Array#any?`, etc. is preferred.
+@@ Lint/NumberConversion
+"10".to_c
+
+== offenses
+1:0 Replace unsafe number conversion with number class parsing, instead of using `"10".to_c`, use stricter `Complex("10")`.
+== corrected
+Complex("10")
+
+@@ Lint/NumericOperationWithConstantResult
+x * 0
+x / x
+x ** 0
+x *= 0
+
+== offenses
+1:0 Numeric operation with a constant result detected.
+2:0 Numeric operation with a constant result detected.
+3:0 Numeric operation with a constant result detected.
+4:0 Numeric operation with a constant result detected.
+== corrected
+0
+1
+1
+x = 0
+
+@@ Lint/OrAssignmentToConstant
+CONST ||= 1
+
+== offenses
+1:6 Avoid using or-assignment with constants.
+== corrected
+CONST = 1
+
+@@ Lint/OrderedMagicComments
+# frozen_string_literal: true
+# coding: ascii
+
+== offenses
+2:0 The encoding magic comment should precede all other magic comments.
+== corrected
+# coding: ascii
+# frozen_string_literal: true
+
+@@ Lint/OutOfRangeRegexpRef
+puts $3
+
+== offenses
+1:5 $3 is out of range (no regexp capture groups detected).
+@@ Lint/OutOfRangeRegexpRef
+"foobar"[/(foo)(bar)/]
+puts $3
+
+== offenses
+2:5 $3 is out of range (2 regexp capture groups detected).
+@@ Lint/OutOfRangeRegexpRef
+%w[foo foobar].grep(/(foo)/) { $2 }
+
+== offenses
+1:31 $2 is out of range (1 regexp capture group detected).
+@@ Lint/ParenthesesAsGroupedExpression
+is? (x)
+
+== offenses
+1:3 `(x)` interpreted as grouped expression.
+== corrected
+is?(x)
+
+@@ Lint/PercentStringArray
+%w("#{a}-foo")
+
+== offenses
+1:0 Within `%w`/`%W`, quotes and ',' are unnecessary and may be unwanted in the resulting strings.
+== corrected
+%w(#{a}-foo)
+
+@@ Lint/PercentSymbolArray
+%i(:a, :b)
+
+== offenses
+1:0 Within `%i`/`%I`, ':' and ',' are unnecessary and may be unwanted in the resulting symbols.
+== corrected
+%i(a b)
+
+@@ Lint/RaiseException
+fail Exception
+
+== offenses
+1:5 Use `StandardError` over `Exception`.
+== corrected
+fail StandardError
+
+@@ Lint/RandOne
+rand(1)
+Kernel.rand(-1.0)
+
+== offenses
+1:0 `rand(1)` always returns `0`. Perhaps you meant `rand(2)` or `rand`?
+2:0 `Kernel.rand(-1.0)` always returns `0`. Perhaps you meant `rand(2)` or `rand`?
+@@ Lint/RedundantCopEnableDirective
+foo
+# rubocop:enable all
+
+== offenses
+2:17 Unnecessary enabling of all cops.
+== corrected
+foo
+
+@@ Lint/RedundantCopEnableDirective
+foo
+# rubocop:enable Layout
+
+== offenses
+2:17 Unnecessary enabling of Layout.
+== corrected
+foo
+
+@@ Lint/RedundantCopEnableDirective
+foo
+# rubocop:enable Layout/LineLength
+
+== offenses
+2:17 Unnecessary enabling of Layout/LineLength.
+== corrected
+foo
+
+@@ Lint/RedundantDirGlobSort
+Dir['./lib/**/*.rb'].sort.each do |file|
+end
+
+== offenses
+1:21 Remove redundant `sort`.
+== corrected
+Dir['./lib/**/*.rb'].each do |file|
+end
+
+@@ Lint/RedundantRegexpQuantifiers
+/(?:a+)?/
+/(?:x*)*y/
+
+== offenses
+1:5 Replace redundant quantifiers `+` and `?` with a single `*`.
+2:5 Replace redundant quantifiers `*` and `*` with a single `*`.
+== corrected
+/(?:a*)/
+/(?:x*)y/
+
+@@ Lint/RedundantRequireStatement
+require 'fiber'
+
+== offenses
+1:0 Remove unnecessary `require` statement.
+== corrected
+
+@@ Lint/RedundantRequireStatement
+require 'rational'
+require 'complex'
+
+== offenses
+1:0 Remove unnecessary `require` statement.
+2:0 Remove unnecessary `require` statement.
+== corrected
+
+@@ Lint/RedundantSafeNavigation
+do_something unless foo&.respond_to?(:bar)
+
+== offenses
+1:23 Redundant safe navigation detected, use `.` instead.
+== corrected
+do_something unless foo.respond_to?(:bar)
+
+@@ Lint/RedundantSafeNavigation
+do_something if foo&.respond_to?(:bar) && !foo&.respond_to?(:baz)
+
+== offenses
+1:19 Redundant safe navigation detected, use `.` instead.
+1:46 Redundant safe navigation detected, use `.` instead.
+== corrected
+do_something if foo.respond_to?(:bar) && !foo.respond_to?(:baz)
+
+@@ Lint/RedundantSplatExpansion
+[*Array.new(foo)]
+
+== offenses
+1:1 Replace splat expansion with comma separated values.
+== corrected
+Array.new(foo)
+
+@@ Lint/RedundantSplatExpansion
+[:a, :b, *%i(c d), :e]
+
+== offenses
+1:9 Pass array contents as separate arguments.
+== corrected
+[:a, :b, :c, :d, :e]
+
+@@ Lint/RedundantStringCoercion
+"#{to_s}"
+
+== offenses
+1:3 Use `self` instead of `Object#to_s` in interpolation.
+== corrected
+"#{self}"
+
+@@ Lint/RedundantStringCoercion
+"this is the #{top; result.to_s}"
+
+== offenses
+1:27 Redundant use of `Object#to_s` in interpolation.
+== corrected
+"this is the #{top; result}"
+
+@@ Lint/RedundantStringCoercion
+"this is the #{result.to_s}"
+/regexp #{result.to_s}/
+:"symbol #{result.to_s}"
+`backticks #{result.to_s}`
+
+== offenses
+1:22 Redundant use of `Object#to_s` in interpolation.
+2:17 Redundant use of `Object#to_s` in interpolation.
+3:18 Redundant use of `Object#to_s` in interpolation.
+4:20 Redundant use of `Object#to_s` in interpolation.
+== corrected
+"this is the #{result}"
+/regexp #{result}/
+:"symbol #{result}"
+`backticks #{result}`
+
+@@ Lint/RedundantTypeConversion
+42.to_f
+42.0.to_f
+
+== offenses
+2:5 Redundant `to_f` detected.
+== corrected
+42.to_f
+42.0
+
+@@ Lint/RedundantWithIndex
+ary.each.with_index { _1 }
+
+== offenses
+1:9 Remove redundant `with_index`.
+== corrected
+ary.each { _1 }
+
+@@ Lint/RedundantWithIndex
+ary.each_with_index { _1 }
+
+== offenses
+1:4 Use `each` instead of `each_with_index`.
+== corrected
+ary.each { _1 }
+
+@@ Lint/RedundantWithObject
+ary.each.with_object([]) { _1 }
+
+== offenses
+1:9 Remove redundant `with_object`.
+== corrected
+ary.each { _1 }
+
+@@ Lint/RedundantWithObject
+ary.each_with_object([]) { _1 }
+
+== offenses
+1:4 Use `each` instead of `each_with_object`.
+== corrected
+ary.each { _1 }
+
+@@ Lint/RefinementImportMethods
+refine Foo do
+  include Bar
+end
+
+== offenses
+2:2 Use `import_methods` instead of `include` because it is deprecated in Ruby 3.1.
+== corrected
+refine Foo do
+  import_methods Bar
+end
+
+@@ Lint/RegexpAsCondition
+if /foo/
+end
+
+== offenses
+1:3 Do not use regexp literal as a condition. The regexp literal matches `$_` implicitly.
+== corrected
+if /foo/ =~ $_
+end
+
+@@ Lint/RequireParentheses
+day_is? 'tuesday' || true
+
+== offenses
+1:0 Use parentheses in the method call to avoid confusion about precedence.
+@@ Lint/RequireRangeParentheses
+42..
+do_something
+
+== offenses
+1:0 Wrap the range literal `42..` in parentheses to avoid confusion with an endless range.
+@@ Lint/RequireRelativeSelfPath
+require_relative 'a'
+
+== offenses
+1:0 Remove the `require_relative` that requires itself.
+== corrected
+
+@@ Lint/RescueException
+begin
+  something
+rescue Exception
+  #do nothing
+end
+
+== offenses
+3:0 Avoid rescuing the `Exception` class. Perhaps you meant to rescue `StandardError`?
+@@ Lint/RescueType
+begin
+  a
+rescue nil
+  b
+rescue 'x', C
+  d
+end
+
+== offenses
+3:0 Rescuing from `nil` will raise a `TypeError` instead of catching the actual exception.
+5:0 Rescuing from `'x'` will raise a `TypeError` instead of catching the actual exception.
+== corrected
+begin
+  a
+rescue
+  b
+rescue C
+  d
+end
+
+@@ Lint/ReturnInVoidContext
+class A
+  def foo=(bar)
+    return 42
+  end
+end
+
+== offenses
+3:4 Do not return a value in `foo=`.
+@@ Lint/SafeNavigationChain
+x&.foo.bar
+
+== offenses
+1:6 Do not chain ordinary method call after safe navigation operator.
+== corrected
+x&.foo&.bar
+
+@@ Lint/SafeNavigationChain
+x&.foo(x).bar(y).baz(z)
+
+== offenses
+1:9 Do not chain ordinary method call after safe navigation operator.
+1:17 Do not chain ordinary method call after safe navigation operator.
+== corrected
+x&.foo(x)&.bar(y)&.baz(z)
+
+@@ Lint/SafeNavigationConsistency
+foo&.bar || foo.baz
+
+== offenses
+1:15 Use `&.` for consistency with safe navigation.
+== corrected
+foo&.bar || foo&.baz
+
+@@ Lint/SafeNavigationConsistency
+foo.bar && foo&.baz
+
+== offenses
+1:14 Use `.` instead of unnecessary `&.`.
+== corrected
+foo.bar && foo.baz
+
+@@ Lint/SafeNavigationConsistency
+foo&.zero? || foo > 5
+
+== offenses
+1:14 Use `&.` for consistency with safe navigation.
+@@ Lint/SafeNavigationWithEmpty
+return unless foo&.empty?
+
+== offenses
+1:14 Avoid calling `empty?` with the safe navigation operator in conditionals.
+== corrected
+return unless foo && foo.empty?
+
+@@ Lint/SelfAssignment
+Foo = Foo
+
+== offenses
+1:0 Self-assignment detected.
+@@ Lint/SendWithMixinArgument
+Foo.send(:extend, Bar)
+
+== offenses
+1:4 Use `extend Bar` instead of `send(:extend, Bar)`.
+== corrected
+Foo.extend Bar
+
+@@ Lint/ShadowedArgument
+def do_something(foo)
+  foo = 42
+  super
+end
+
+== offenses
+2:2 Argument `foo` was shadowed by a local variable before it was used.
+@@ Lint/ShadowedException
+begin
+  a
+rescue Exception
+  b
+rescue *BAR
+  c
+end
+
+== offenses
+3:0 Do not shadow rescued Exceptions.
+@@ Lint/ShadowingOuterLocalVariable
+def some_method
+  foo = 1
+  puts foo
+  1.times do |foo|
+  end
+end
+
+== offenses
+4:14 Shadowing outer local variable - `foo`.
+@@ Lint/SharedMutableDefault
+Hash.new([])
+Hash.new({})
+
+== offenses
+1:0 Do not create a Hash with a mutable default value as the default value can accidentally be changed.
+2:0 Do not create a Hash with a mutable default value as the default value can accidentally be changed.
+@@ Lint/StructNewOverride
+Bad = Struct.new(:members)
+
+== offenses
+1:17 `:members` member overrides `Struct#members` and it may be unexpected.
+@@ Lint/StructNewOverride
+Struct.new(:members, :clone, :zip)
+
+== offenses
+1:11 `:members` member overrides `Struct#members` and it may be unexpected.
+1:21 `:clone` member overrides `Struct#clone` and it may be unexpected.
+1:29 `:zip` member overrides `Struct#zip` and it may be unexpected.
+@@ Lint/SuppressedException
+foo do
+rescue
+end
+
+== offenses
+2:0 Do not suppress exceptions.
+@@ Lint/SuppressedExceptionInNumberConversion
+Integer(x) rescue nil
+begin
+  Float(y)
+rescue
+  nil
+end
+
+== offenses
+1:0 Use `Integer(x, exception: false)` instead.
+2:0 Use `Float(y, exception: false)` instead.
+== corrected
+Integer(x, exception: false)
+Float(y, exception: false)
+
+@@ Lint/SymbolConversion
+"#{foo}".to_sym
+
+== offenses
+1:0 Unnecessary symbol conversion; use `:"#{foo}"` instead.
+== corrected
+:"#{foo}"
+
+@@ Lint/SymbolConversion
+{
+  "a": 1,
+  "b": 2,
+  'c': 3,
+  'd-e': 4
+}
+
+== offenses
+2:2 Unnecessary symbol conversion; use `a:` instead.
+3:2 Unnecessary symbol conversion; use `b:` instead.
+4:2 Unnecessary symbol conversion; use `c:` instead.
+== corrected
+{
+  a: 1,
+  b: 2,
+  c: 3,
+  'd-e': 4
+}
+
+@@ Lint/SymbolConversion
+{
+  'a': 1,
+  "b": 2,
+  "c-d": 3,
+  'e-f': 4
+}
+
+== offenses
+2:2 Unnecessary symbol conversion; use `a:` instead.
+3:2 Unnecessary symbol conversion; use `b:` instead.
+== corrected
+{
+  a: 1,
+  b: 2,
+  "c-d": 3,
+  'e-f': 4
+}
+
+@@ Lint/ToEnumArguments
+def m(x)
+  return to_enum(:m) unless block_given?
+end
+
+== offenses
+2:9 Ensure you correctly provided all the arguments.
+@@ Lint/ToJSON
+def to_json
+end
+
+== offenses
+1:0 `#to_json` requires an optional argument to be parsable via JSON.generate(obj).
+== corrected
+def to_json(*_args)
+end
+
+@@ Lint/TopLevelReturnWithArgument
+return 1, 2, 3
+
+== offenses
+1:0 Top level return with argument detected.
+== corrected
+return
+
+@@ Lint/TopLevelReturnWithArgument
+return 1, 2, 3
+
+return 1, 2, 3
+
+return 1, 2, 3
+
+== offenses
+1:0 Top level return with argument detected.
+3:0 Top level return with argument detected.
+5:0 Top level return with argument detected.
+== corrected
+return
+
+return
+
+return
+
+@@ Lint/TrailingCommaInAttributeDeclaration
+class Foo
+  attr_reader :bar,
+
+  def baz
+    puts "Qux"
+  end
+end
+
+== offenses
+2:18 Avoid leaving a trailing comma in attribute declarations.
+== corrected
+class Foo
+  attr_reader :bar
+
+  def baz
+    puts "Qux"
+  end
+end
+
+@@ Lint/TripleQuotes
+""""""
+
+== offenses
+1:0 Delimiting a string with multiple quotes has no effect, use a single quote instead.
+== corrected
+""
+
+@@ Lint/UnderscorePrefixedVariableName
+/(?<_foo>\w+)/ =~ 'FOO'
+puts _foo
+
+== offenses
+1:0 Do not use prefix `_` for a variable that is used.
+@@ Lint/UnescapedBracketInRegexp
+/abc]123/
+Regexp.new('a]')
+
+== offenses
+1:4 Regular expression has `]` without escape.
+2:13 Regular expression has `]` without escape.
+== corrected
+/abc\]123/
+Regexp.new('a\]')
+
+@@ Lint/UnexpectedBlockArity
+values.reduce { }
+
+== offenses
+1:0 `reduce` expects at least 2 positional arguments, got 0.
+@@ Lint/UnexpectedBlockArity
+values.reduce { |a| a }
+values.inject { }
+
+== offenses
+1:0 `reduce` expects at least 2 positional arguments, got 1.
+2:0 `inject` expects at least 2 positional arguments, got 0.
+@@ Lint/UnifiedInteger
+1.is_a?(Fixnum)
+x = ::Bignum
+
+== offenses
+1:8 Use `Integer` instead of `Fixnum`.
+2:4 Use `Integer` instead of `Bignum`.
+== corrected
+1.is_a?(Integer)
+x = ::Integer
+
+@@ Lint/UnmodifiedReduceAccumulator
+(1..4).reduce(0) do |acc, el|
+  el * 2
+end
+foo.inject(:x) { |a, b| b }
+
+== offenses
+2:2 Ensure the accumulator `acc` will be modified by `reduce`.
+4:24 Ensure the accumulator `a` will be modified by `inject`.
+@@ Lint/UnreachableCode
+loop do
+  next foo o == 1
+  puts o
+end
+
+== offenses
+3:2 Unreachable code detected.
+@@ Lint/UnreachableCode
+return 1, 2, 3
+
+return 1, 2, 3
+
+return 1, 2, 3
+
+== offenses
+3:0 Unreachable code detected.
+5:0 Unreachable code detected.
+@@ Lint/UnreachableLoop
+2.times { raise _1 }
+
+== offenses
+1:0 This loop will have at most one iteration.
+@@ Lint/UnreachableLoop
+until x > 0
+
+  items.each do |item|
+    next if item.odd?
+    break
+  end
+
+  if x > 0
+    break some_value
+  else
+    raise MyError
+  end
+
+  loop do
+
+    case y
+    when 1
+      return something
+    when 2
+      break
+    else
+      throw :exit
+    end
+  end
+end
+
+== offenses
+1:0 This loop will have at most one iteration.
+14:2 This loop will have at most one iteration.
+@@ Lint/UnreachablePatternBranch
+case a
+in b
+  c
+  c
+in d
+else
+  f
+end
+
+== offenses
+5:0 Unreachable `in` pattern branch detected.
+6:0 Unreachable `else` branch detected.
+@@ Lint/UnreachablePatternBranch
+case foo; in pattern then 1; else 0; end
+== offenses
+1:29 Unreachable `else` branch detected.
+@@ Lint/UnreachablePatternBranch
+case variable
+in pattern then 'output1'
+in pattern then 'output2' end
+
+== offenses
+3:0 Unreachable `in` pattern branch detected.
+@@ Lint/UnusedBlockArgument
+->(arg) { 1 }
+
+== offenses
+1:3 Unused block argument - `arg`. If it's necessary, use `_` or `_arg` as an argument name to indicate that it won't be used. Also consider using a proc without arguments instead of a lambda if you want it to accept any arguments but don't care about them.
+== corrected
+->(_arg) { 1 }
+
+@@ Lint/UnusedBlockArgument
+-> (foo, bar) { puts bar }
+
+== offenses
+1:4 Unused block argument - `foo`. If it's necessary, use `_` or `_foo` as an argument name to indicate that it won't be used.
+== corrected
+-> (_foo, bar) { puts bar }
+
+@@ Lint/UnusedBlockArgument
+->(arg1, arg2, *others) { 1 }
+
+== offenses
+1:3 Unused block argument - `arg1`. If it's necessary, use `_` or `_arg1` as an argument name to indicate that it won't be used. Also consider using a proc without arguments instead of a lambda if you want it to accept any arguments but don't care about them.
+1:9 Unused block argument - `arg2`. If it's necessary, use `_` or `_arg2` as an argument name to indicate that it won't be used. Also consider using a proc without arguments instead of a lambda if you want it to accept any arguments but don't care about them.
+1:16 Unused block argument - `others`. If it's necessary, use `_` or `_others` as an argument name to indicate that it won't be used. Also consider using a proc without arguments instead of a lambda if you want it to accept any arguments but don't care about them.
+== corrected
+->(_arg1, _arg2, *_others) { 1 }
+
+@@ Lint/UnusedMethodArgument
+def method(arg)
+  1
+end
+
+== offenses
+1:11 Unused method argument - `arg`. If it's necessary, use `_` or `_arg` as an argument name to indicate that it won't be used. If it's unnecessary, remove it. You can also write as `method(*)` if you want the method to accept any arguments but don't care about them.
+== corrected
+def method(_arg)
+  1
+end
+
+@@ Lint/UnusedMethodArgument
+def foo(a, b)
+  a, b = b, 42
+end
+
+== offenses
+1:8 Unused method argument - `a`. If it's necessary, use `_` or `_a` as an argument name to indicate that it won't be used. If it's unnecessary, remove it.
+== corrected
+def foo(_a, b)
+  a, b = b, 42
+end
+
+@@ Lint/UnusedMethodArgument
+def method(a, b, *others)
+  1
+end
+
+== offenses
+1:11 Unused method argument - `a`. If it's necessary, use `_` or `_a` as an argument name to indicate that it won't be used. If it's unnecessary, remove it. You can also write as `method(*)` if you want the method to accept any arguments but don't care about them.
+1:14 Unused method argument - `b`. If it's necessary, use `_` or `_b` as an argument name to indicate that it won't be used. If it's unnecessary, remove it. You can also write as `method(*)` if you want the method to accept any arguments but don't care about them.
+1:18 Unused method argument - `others`. If it's necessary, use `_` or `_others` as an argument name to indicate that it won't be used. If it's unnecessary, remove it. You can also write as `method(*)` if you want the method to accept any arguments but don't care about them.
+== corrected
+def method(_a, _b, *_others)
+  1
+end
+
+@@ Lint/UriEscapeUnescape
+URI.decode(enc_uri)
+
+== offenses
+1:0 `URI.decode` method is obsolete and should not be used. Instead, use `CGI.unescape`, `URI.decode_www_form` or `URI.decode_www_form_component` depending on your specific use case.
+@@ Lint/UriRegexp
+URI.regexp
+
+== offenses
+1:4 `URI.regexp` is obsolete and should not be used. Instead, use `URI::DEFAULT_PARSER.make_regexp`.
+== corrected
+URI::DEFAULT_PARSER.make_regexp
+
+@@ Lint/UselessAccessModifier
+class SomeClass
+  private
+end
+
+== offenses
+2:2 Useless `private` access modifier.
+== corrected
+class SomeClass
+end
+
+@@ Lint/UselessAccessModifier
+class SomeClass
+  concerning :FirstThing do
+    def foo
+    end
+    private
+
+    def method
+    end
+  end
+
+  concerning :SecondThing do
+    def omg
+    end
+    private
+    def method
+    end
+    private
+    def another_method
+    end
+  end
+ end
+
+== offenses
+14:4 Useless `private` access modifier.
+17:4 Useless `private` access modifier.
+== corrected
+class SomeClass
+  concerning :FirstThing do
+    def foo
+    end
+    private
+
+    def method
+    end
+  end
+
+  concerning :SecondThing do
+    def omg
+    end
+    def method
+    end
+    def another_method
+    end
+  end
+ end
+
+@@ Lint/UselessAssignment
+foo = 1
+
+== offenses
+1:0 Useless assignment to variable - `foo`.
+== corrected
+1
+
+@@ Lint/UselessAssignment
+def some_method
+  foo, bar = do_something
+  puts foo
+end
+
+== offenses
+2:7 Useless assignment to variable - `bar`. Use `_` or `_bar` as a variable name to indicate that it won't be used.
+== corrected
+def some_method
+  foo, _ = do_something
+  puts foo
+end
+
+@@ Lint/UselessAssignment
+def some_method
+  foo = 1
+  bar = 2
+  foo = 3
+  puts bar
+end
+
+== offenses
+2:2 Useless assignment to variable - `foo`.
+4:2 Useless assignment to variable - `foo`.
+== corrected
+def some_method
+  1
+  bar = 2
+  3
+  puts bar
+end
+
+@@ Lint/UselessConstantScoping
+class A
+  private
+
+  B = 1
+end
+
+== offenses
+4:2 Useless `private` access modifier for constant scope.
+@@ Lint/UselessDefaultValueArgument
+hash.fetch(:a, 1) { 2 }
+
+== offenses
+1:15 Block supersedes default value argument.
+== corrected
+hash.fetch(:a) { 2 }
+
+@@ Lint/UselessDefined
+defined?('Foo')
+defined?(:bar)
+
+== offenses
+1:0 Calling `defined?` with a string argument will always return a truthy value.
+2:0 Calling `defined?` with a symbol argument will always return a truthy value.
+@@ Lint/UselessMethodDefinition
+class Foo
+  def useful_instance_method
+    do_something
+  end
+
+  def instance_method
+    super
+  end
+
+  def instance_method_with_args(arg)
+    super(arg)
+  end
+
+  def self.useful_class_method
+    do_something
+  end
+
+  def self.class_method
+    super
+  end
+
+  def self.class_method_with_args(arg)
+    super(arg)
+  end
+
+  class << self
+    def self.other_useful_class_method
+      do_something
+    end
+
+    def other_class_method
+      super
+    end
+
+    def other_class_method_with_parens
+      super()
+    end
+
+    def other_class_method_with_args(arg)
+      super(arg)
+    end
+  end
+end
+
+== offenses
+6:2 Useless method definition detected.
+10:2 Useless method definition detected.
+18:2 Useless method definition detected.
+22:2 Useless method definition detected.
+31:4 Useless method definition detected.
+35:4 Useless method definition detected.
+39:4 Useless method definition detected.
+== corrected
+class Foo
+  def useful_instance_method
+    do_something
+  end
+
+  
+
+  
+
+  def self.useful_class_method
+    do_something
+  end
+
+  
+
+  
+
+  class << self
+    def self.other_useful_class_method
+      do_something
+    end
+
+    
+
+    
+
+    
+  end
+end
+
+@@ Lint/UselessNumericOperation
+a-3
+x&0xff
+z+0
+
+== offenses
+3:0 Do not apply inconsequential numeric operations to variables.
+== corrected
+a-3
+x&0xff
+z
+
+@@ Lint/UselessOr
+x.to_s || 'a'
+foo.to_a or bar
+
+== offenses
+1:7 `'a'` will never evaluate because `x.to_s` always returns a truthy value.
+2:9 `bar` will never evaluate because `foo.to_a` always returns a truthy value.
+== corrected
+x.to_s
+foo.to_a
+
+@@ Lint/UselessRescue
+begin
+  fail
+rescue Exception
+  raise
+end
+
+== offenses
+3:0 Useless `rescue` detected.
+@@ Lint/UselessRuby2Keywords
+ruby2_keywords def foo
+end
+
+== offenses
+1:0 `ruby2_keywords` is unnecessary for method `foo`.
+@@ Lint/UselessSetterCall
+def test
+  top = Top.new
+  top.attr = 5
+end
+
+== offenses
+3:2 Useless setter call to local variable `top`.
+== corrected
+def test
+  top = Top.new
+  top.attr = 5
+  top
+end
+
+@@ Lint/UselessTimes
+0.times(&:something)
+
+== offenses
+1:0 Useless call to `0.times` detected.
+== corrected
+
+@@ Lint/UselessTimes
+foo(0.times { do_something })
+
+== offenses
+1:4 Useless call to `0.times` detected.
+@@ Lint/Void
+self; top
+
+== offenses
+1:0 `self` used in void context.
+== corrected
+; top
+
+@@ Lint/Void
+begin
+ 1
+ 2
+end
+
+== offenses
+2:1 Literal `1` used in void context.
+== corrected
+begin
+ 2
+end
+
+@@ Lint/Void
+foo = 5
+foo
+top
+
+== offenses
+2:0 Variable `foo` used in void context.
+== corrected
+foo = 5
+top
+
+@@ Metrics/AbcSize
+def foo(a, b)
+  x = a.one
+  y = b.two
+  z = a.three if x == y
+  w = b.four unless z
+  v = x.five(y.six, z.seven) || w.eight
+  u = v.nine ? a.ten : b.eleven
+  t = u.twelve && v.thirteen
+  [x, y, z, w, v, u, t].map(&:fourteen).select(&:fifteen).reject(&:sixteen)
+end
+
+== offenses
+1:0 Assignment Branch Condition size for `foo` is too high. [<7, 16, 9> 19.65/17]
+@@ Metrics/BlockLength
+foo do
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+  a
+end
+
+== offenses
+1:0 Block has too many lines. [26/25]
+@@ Metrics/BlockNesting
+if a
+  if b
+    if c
+      if d
+        puts d
+      end
+    end
+  end
+end
+
+== offenses
+4:6 Avoid more than 3 levels of block nesting.
+@@ Metrics/CyclomaticComplexity
+def foo(a)
+  return 1 if a == 1
+  return 2 if a == 2
+  return 3 if a == 3
+  return 4 if a == 4
+  return 5 if a == 5
+  return 6 if a == 6
+  return 7 if a == 7
+  8
+end
+
+== offenses
+1:0 Cyclomatic complexity for `foo` is too high. [8/7]
+@@ Metrics/MethodLength
+def foo
+  a
+  b
+  c
+  d
+  e
+  f
+  g
+  h
+  i
+  j
+  k
+end
+
+== offenses
+1:0 Method has too many lines. [11/10]
+@@ Metrics/ParameterLists
+def foo(a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7)
+end
+
+def foo(a = 1, b = 2, c = 3, d = 4)
+end
+
+== offenses
+1:0 Method has too many optional parameters. [7/3]
+1:7 Avoid parameter lists longer than 5 parameters. [7/5]
+4:0 Method has too many optional parameters. [4/3]
+@@ Metrics/PerceivedComplexity
+def foo(a)
+  if a == 1
+    b
+  else
+    c
+  end
+  return 2 if a == 2
+  return 3 if a == 3
+  return 4 if a == 4
+  return 5 if a == 5
+  return 6 if a == 6
+  return 7 if a == 7
+end
+
+== offenses
+1:0 Perceived complexity for `foo` is too high. [9/8]
+@@ Migration/DepartmentName
+# rubocop:todo Alias, LineLength
+alias :ala :bala
+# rubocop:enable Alias, LineLength
+
+== offenses
+1:15 Department name is missing.
+1:22 Department name is missing.
+3:17 Department name is missing.
+3:24 Department name is missing.
+== corrected
+# rubocop:todo Style/Alias, Layout/LineLength
+alias :ala :bala
+# rubocop:enable Style/Alias, Layout/LineLength
+
+@@ Migration/DepartmentName
+# rubocop:disable SingleSpaceBeforeFirstArg, Layout/LineLength
+name             "apache_kafka"
+
+== offenses
+1:18 Department name is missing.
+== corrected
+# rubocop:disable Style/SingleSpaceBeforeFirstArg, Layout/LineLength
+name             "apache_kafka"
+
+@@ Naming/AccessorMethodName
+def get_something
+  # ...
+end
+
+== offenses
+1:4 Do not prefix reader method names with `get_`.
+@@ Naming/AccessorMethodName
+def set_something(arg)
+  # ...
+end
+
+== offenses
+1:4 Do not prefix writer method names with `set_`.
+@@ Naming/BinaryOperatorParameterName
+def +(foo); end
+
+== offenses
+1:6 When defining the `+` operator, name its argument `other`.
+== corrected
+def +(other); end
+
+@@ Naming/BlockForwarding
+def foo(&block)
+end
+
+== offenses
+1:8 Use anonymous block forwarding.
+== corrected
+def foo(&)
+end
+
+@@ Naming/BlockForwarding
+def foo(&block)
+  bar(&block)
+end
+
+== offenses
+1:8 Use anonymous block forwarding.
+2:6 Use anonymous block forwarding.
+== corrected
+def foo(&)
+  bar(&)
+end
+
+@@ Naming/BlockParameterName
+something { |number_One| do_stuff }
+
+== offenses
+1:13 Only use lowercase characters for block parameter.
+@@ Naming/ClassAndModuleCamelCase
+class My_Class
+end
+
+module My_Module
+end
+
+== offenses
+1:6 Use CamelCase for classes and modules.
+4:7 Use CamelCase for classes and modules.
+@@ Naming/ConstantName
+TopCase = 5
+
+== offenses
+1:0 Use SCREAMING_SNAKE_CASE for constants.
+@@ Naming/ConstantName
+TopCase, Test2, TEST_3 = 5, 6, 7
+
+== offenses
+1:0 Use SCREAMING_SNAKE_CASE for constants.
+1:9 Use SCREAMING_SNAKE_CASE for constants.
+@@ Naming/HeredocDelimiterCase
+<<-Sql
+  foo
+Sql
+
+== offenses
+3:0 Use uppercase heredoc delimiters.
+== corrected
+<<-SQL
+  foo
+SQL
+
+@@ Naming/HeredocDelimiterNaming
+<<END
+  foo
+END
+
+== offenses
+3:0 Use meaningful heredoc delimiters.
+@@ Naming/InclusiveLanguage
+# white-list of IPs
+
+== offenses
+1:2 Consider replacing 'white-list' with 'allowlist' or 'permit'.
+@@ Naming/InclusiveLanguage
+master, slave = nodes
+
+== offenses
+1:8 Consider replacing 'slave' with 'replica', 'secondary', or 'follower'.
+@@ Naming/InclusiveLanguage
+# working on replacing whitelist and blacklist
+
+== offenses
+1:23 Consider replacing 'whitelist' with 'allowlist' or 'permit'.
+1:37 Consider replacing 'blacklist' with 'denylist' or 'block'.
+@@ Naming/MemoizedInstanceVariableName
+def x
+  @_x ||= :foo
+end
+
+== offenses
+2:2 Memoized variable `@_x` does not match method name `x`. Use `@x` instead.
+== corrected
+def x
+  @x ||= :foo
+end
+
+@@ Naming/MemoizedInstanceVariableName
+def x
+  return @_x if defined?(@_x)
+  @_x = false
+end
+
+== offenses
+2:9 Memoized variable `@_x` does not match method name `x`. Use `@x` instead.
+2:25 Memoized variable `@_x` does not match method name `x`. Use `@x` instead.
+3:2 Memoized variable `@_x` does not match method name `x`. Use `@x` instead.
+== corrected
+def x
+  return @x if defined?(@x)
+  @x = false
+end
+
+@@ Naming/MethodName
+def myMethod
+  # ...
+end
+
+== offenses
+1:4 Use snake_case for method names.
+@@ Naming/MethodName
+attr_reader :myMethod
+attr_accessor :myMethod
+attr_writer :myMethod
+
+== offenses
+1:12 Use snake_case for method names.
+2:14 Use snake_case for method names.
+3:12 Use snake_case for method names.
+@@ Naming/MethodParameterName
+def something(ab)
+  do_stuff
+end
+
+== offenses
+1:14 Method parameter must be at least 3 characters long.
+@@ Naming/MethodParameterName
+def something(fooBar:)
+  do_stuff
+end
+
+== offenses
+1:14 Only use lowercase characters for method parameter.
+@@ Naming/MethodParameterName
+def self.something(y, num1, oFo)
+  do_stuff
+end
+
+== offenses
+1:19 Method parameter must be at least 3 characters long.
+1:28 Only use lowercase characters for method parameter.
+@@ Naming/PredicateMethod
+def foo
+  bar > baz
+end
+
+== offenses
+1:4 Predicate method names should end with `?`.
+@@ Naming/PredicateMethod
+class Test
+  def foo
+    true
+  end
+  def self.bar
+    true
+  end
+end
+
+== offenses
+2:6 Predicate method names should end with `?`.
+5:11 Predicate method names should end with `?`.
+@@ Naming/PredicateMethod
+def foo?
+  case condition
+  when foo
+    [!!foo0, bar0, baz0]
+  when bar
+    [!!foo1, bar1, baz1]
+  else
+    [!!foo2, bar2, baz2]
+  end
+end
+
+def foo?
+  case condition
+  when foo
+    do_something
+    [!!foo0, bar0, baz0]
+  when bar
+    do_something
+    [!!foo1, bar1, baz1]
+  else
+    do_something
+    [!!foo2, bar2, baz2]
+  end
+end
+
+== offenses
+1:4 Non-predicate method names should not end with `?`.
+12:4 Non-predicate method names should not end with `?`.
+@@ Naming/PredicatePrefix
+def is_attr; end
+
+== offenses
+1:4 Rename `is_attr` to `attr?`.
+@@ Naming/RescuedExceptionsVariableName
+begin
+  something
+rescue => exc
+  # do something
+end
+
+== offenses
+3:10 Use `e` instead of `exc`.
+== corrected
+begin
+  something
+rescue => e
+  # do something
+end
+
+@@ Naming/RescuedExceptionsVariableName
+begin
+  something
+rescue FooException => foo
+  # do something
+rescue BarException => bar
+  # do something
+end
+
+== offenses
+3:23 Use `e` instead of `foo`.
+5:23 Use `e` instead of `bar`.
+== corrected
+begin
+  something
+rescue FooException => e
+  # do something
+rescue BarException => e
+  # do something
+end
+
+@@ Naming/RescuedExceptionsVariableName
+begin
+  something
+rescue MyException => exc
+  # do something
+rescue OtherException => exc
+  # do something else
+end
+
+== offenses
+3:22 Use `e` instead of `exc`.
+5:25 Use `e` instead of `exc`.
+== corrected
+begin
+  something
+rescue MyException => e
+  # do something
+rescue OtherException => e
+  # do something else
+end
+
+@@ Naming/VariableName
+myLocal = 1
+== offenses
+1:0 Use snake_case for variable names.
+@@ Naming/VariableName
+firstArg = 'foo'
+secondArg = 'foo'
+
+do_something(firstArg, secondArg)
+
+== offenses
+1:0 Use snake_case for variable names.
+2:0 Use snake_case for variable names.
+4:13 Use snake_case for variable names.
+4:23 Use snake_case for variable names.
+@@ Naming/VariableNumber
+:sym_1
+== offenses
+1:0 Use normalcase for symbol numbers.
+@@ Naming/VariableNumber
+$arg_1 = :foo
+
+== offenses
+1:0 Use normalcase for variable numbers.
+@@ Naming/VariableNumber
+def method_1; end
+== offenses
+1:4 Use normalcase for method name numbers.
+@@ Security/CompoundHash
+[1, 2.hash, 3].hash
+
+== offenses
+1:4 Calling .hash on elements of a hashed array is redundant.
+@@ Security/CompoundHash
+def hash
+  [1].hash
+end
+
+== offenses
+2:2 Delegate hash directly without wrapping in an array when only using a single value.
+@@ Security/CompoundHash
+def hash
+  1 ^ 2 ^ 3
+end
+
+== offenses
+2:2 Use `[...].hash` instead of combining hash values manually.
+@@ Security/Eval
+eval something
+
+== offenses
+1:0 The use of `eval` is a serious security risk.
+@@ Security/IoMethods
+IO.foreach(path) { |x| puts x }
+
+== offenses
+1:0 `File.foreach` is safer than `IO.foreach`.
+== corrected
+File.foreach(path) { |x| puts x }
+
+@@ Security/JSONLoad
+JSON.load(arg)
+::JSON.load(arg)
+
+== offenses
+1:5 Prefer `JSON.parse` over `JSON.load`.
+2:7 Prefer `JSON.parse` over `JSON.load`.
+== corrected
+JSON.parse(arg)
+::JSON.parse(arg)
+
+@@ Security/MarshalLoad
+Marshal.load('{}')
+::Marshal.load('{}')
+
+== offenses
+1:8 Avoid using `Marshal.load`.
+2:10 Avoid using `Marshal.load`.
+@@ Security/Open
+open "| foo"
+== offenses
+1:0 The use of `Kernel#open` is a serious security risk.
+@@ Style/AccessModifierDeclarations
+class A
+  private def foo; end
+  protected :bar
+end
+
+== offenses
+2:2 `private` should not be inlined in method definitions.
+== corrected
+class A
+  protected :bar
+private
+
+def foo; end
+end
+
+@@ Style/AccessorGrouping
+class Foo
+  attr_reader :bar
+  attr_reader :baz
+end
+
+== offenses
+2:2 Group together all `attr_reader` attributes.
+3:2 Group together all `attr_reader` attributes.
+== corrected
+class Foo
+  attr_reader :bar, :baz
+end
+
+@@ Style/Alias
+alias :ala :bala
+
+== offenses
+1:6 Use `alias ala bala` instead of `alias :ala :bala`.
+== corrected
+alias ala bala
+
+@@ Style/Alias
+alias_method :ala, :bala
+== offenses
+1:0 Use `alias` instead of `alias_method` at the top level.
+1:6 Use `alias ala bala` instead of `alias :ala :bala`.
+== corrected
+alias ala bala
+@@ Style/Alias
+class C
+  alias_method :ala, :bala
+end
+
+== offenses
+2:2 Use `alias` instead of `alias_method` in a class body.
+2:8 Use `alias ala bala` instead of `alias :ala :bala`.
+== corrected
+class C
+  alias ala bala
+end
+
+@@ Style/AmbiguousEndlessMethodDefinition
+def foo = true if bar
+def foo = true and bar
+
+== offenses
+1:0 Avoid using `if` statements with endless methods.
+2:0 Avoid using `and` statements with endless methods.
+== corrected
+def foo
+  true
+end if bar
+def foo
+  true
+end and bar
+
+@@ Style/AndOr
+foo if bar and baz
+foo if bar or not baz
+
+== offenses
+1:11 Use `&&` instead of `and`.
+2:11 Use `||` instead of `or`.
+== corrected
+foo if bar && baz
+foo if bar || (not baz)
+
+@@ Style/ArgumentsForwarding
+def foo(*args, &)
+  bar(*args, &)
+end
+
+== offenses
+1:8 Use shorthand syntax `...` for arguments forwarding.
+2:6 Use shorthand syntax `...` for arguments forwarding.
+== corrected
+def foo(...)
+  bar(...)
+end
+
+@@ Style/ArgumentsForwarding
+def foo(*args, &block)
+  bar(*arguments, &block)
+end
+
+== offenses
+1:15 Use anonymous block arguments forwarding (`&`).
+2:18 Use anonymous block arguments forwarding (`&`).
+== corrected
+def foo(*args, &)
+  bar(*arguments, &)
+end
+
+@@ Style/ArrayCoercion
+paths = [paths] unless paths.is_a?(Array)
+
+== offenses
+1:0 Use `Array(paths)` instead of explicit `Array` check.
+== corrected
+paths = Array(paths)
+
+@@ Style/ArrayCoercion
+[*paths].each { |path| do_something(path) }
+
+== offenses
+1:0 Use `Array(paths)` instead of `[*paths]`.
+== corrected
+Array(paths).each { |path| do_something(path) }
+
+@@ Style/ArrayFirstLast
+subject.[](0)
+== offenses
+1:8 Use `first`.
+== corrected
+subject.first
+@@ Style/ArrayFirstLast
+[ 1, 2, 3 ][0]
+[ foo, bar ][ 1]
+[ "qux", "baz" ][ -1 ]
+[ { foo: 1 }, { bar: 2} ][0]
+
+== offenses
+1:11 Use `first`.
+3:16 Use `last`.
+4:25 Use `first`.
+== corrected
+[ 1, 2, 3 ].first
+[ foo, bar ][ 1]
+[ "qux", "baz" ].last
+[ { foo: 1 }, { bar: 2} ].first
+
+@@ Style/ArrayIntersect
+(a & b).any?
+(a & b).empty?
+a.intersection(b).any?
+
+== offenses
+1:0 Use `a.intersect?(b)` instead of `(a & b).any?`.
+2:0 Use `!a.intersect?(b)` instead of `(a & b).empty?`.
+3:0 Use `a.intersect?(b)` instead of `a.intersection(b).any?`.
+== corrected
+a.intersect?(b)
+!a.intersect?(b)
+a.intersect?(b)
+
+@@ Style/ArrayIntersectWithSingleElement
+a.intersect?([b])
+
+== offenses
+1:2 Use `include?(element)` instead of `intersect?([element])`.
+== corrected
+a.include?(b)
+
+@@ Style/ArrayJoin
+%w(one two three)*", "
+
+== offenses
+1:17 Favor `Array#join` over `Array#*`.
+== corrected
+%w(one two three).join(", ")
+
+@@ Style/Attr
+attr :name
+
+== offenses
+1:0 Do not use `attr`. Use `attr_reader` instead.
+== corrected
+attr_reader :name
+
+@@ Style/AutoResourceCleanup
+File.open("filename")
+
+== offenses
+1:0 Use the block version of `File.open`.
+@@ Style/BarePercentLiterals
+%Q(hi)
+== offenses
+1:0 Use `%` instead of `%Q`.
+== corrected
+%(hi)
+@@ Style/BeginBlock
+BEGIN { test }
+
+== offenses
+1:0 Avoid the use of `BEGIN` blocks.
+@@ Style/BitwisePredicate
+(x & 1).positive?
+(x & y) == 0
+(x & y) == y
+
+== offenses
+1:0 Replace with `x.anybits?(1)` for comparison with bit flags.
+2:0 Replace with `x.nobits?(y)` for comparison with bit flags.
+3:0 Replace with `x.allbits?(y)` for comparison with bit flags.
+== corrected
+x.anybits?(1)
+x.nobits?(y)
+x.allbits?(y)
+
+@@ Style/BlockComments
+=begin
+comment
+=end
+
+== offenses
+1:0 Do not use block comments.
+== corrected
+# comment
+
+@@ Style/BlockDelimiters
+each { |x|
+}
+
+== offenses
+1:5 Avoid using `{...}` for multi-line blocks.
+== corrected
+each do |x|
+end
+
+@@ Style/BlockDelimiters
+each do _1 end
+
+== offenses
+1:5 Prefer `{...}` over `do...end` for single-line blocks.
+== corrected
+each { _1 }
+
+@@ Style/BlockDelimiters
+s.subspec 'Subspec' do |sp| end
+
+== offenses
+1:20 Prefer `{...}` over `do...end` for single-line blocks.
+@@ Style/CaseEquality
+foo === var
+
+== offenses
+1:4 Avoid the use of the case equality operator `===`.
+@@ Style/CaseEquality
+Array === var
+
+== offenses
+1:6 Avoid the use of the case equality operator `===`.
+== corrected
+var.is_a?(Array)
+
+@@ Style/CaseLikeIf
+if Integer === x
+elsif /foo/ === x
+elsif (1..10) === x
+else
+end
+
+== offenses
+1:0 Convert `if-elsif` to `case-when`.
+== corrected
+case x
+when Integer
+when /foo/
+when (1..10)
+else
+end
+
+@@ Style/CharacterLiteral
+x = ?'
+
+== offenses
+1:4 Do not use the character literal - use string literal instead.
+== corrected
+x = "'"
+
+@@ Style/ClassAndModuleChildren
+class Foo::Bar::Baz
+end
+
+== offenses
+1:6 Use nested module/class definitions instead of compact style.
+1:7 Use nested module/class definitions instead of compact style.
+== corrected
+module Foo
+  module Bar
+  class Baz
+  end
+  end
+end
+
+@@ Style/ClassAndModuleChildren
+class FooClass::BarClass
+end
+
+== offenses
+1:6 Use nested module/class definitions instead of compact style.
+== corrected
+module FooClass
+  class BarClass
+  end
+end
+
+@@ Style/ClassCheck
+x.kind_of? y
+
+== offenses
+1:2 Prefer `Object#is_a?` over `Object#kind_of?`.
+== corrected
+x.is_a? y
+
+@@ Style/ClassEqualityComparison
+var.class == Date
+
+== offenses
+1:4 Use `instance_of?(Date)` instead of comparing classes.
+== corrected
+var.instance_of?(Date)
+
+@@ Style/ClassEqualityComparison
+module Foo
+  def bar?(value)
+    bar.class.name == @class_name
+  end
+end
+
+== offenses
+3:8 Use `instance_of?` instead of comparing classes.
+@@ Style/ClassMethods
+class Test
+  def Test.some_method
+    do_something
+  end
+end
+
+== offenses
+2:6 Use `self.some_method` instead of `Test.some_method`.
+== corrected
+class Test
+  def self.some_method
+    do_something
+  end
+end
+
+@@ Style/ClassMethodsDefinitions
+class A
+  class << self
+    def one
+    end
+  end
+end
+
+== offenses
+2:2 Do not define public methods within class << self.
+== corrected
+class A
+  def self.one
+  end
+end
+
+@@ Style/ClassVars
+class TestClass; @@test = 10; end
+
+== offenses
+1:17 Replace class var @@test with a class instance var.
+@@ Style/ClassVars
+class TestClass
+  class_variable_set(:@@test, 2)
+end
+
+== offenses
+2:21 Replace class var :@@test with a class instance var.
+@@ Style/CollectionCompact
+array.reject &:nil?
+
+== offenses
+1:6 Use `compact` instead of `reject &:nil?`.
+== corrected
+array.compact
+
+@@ Style/CollectionCompact
+array.reject(&:nil?)
+array.reject!(&:nil?)
+
+== offenses
+1:6 Use `compact` instead of `reject(&:nil?)`.
+2:6 Use `compact!` instead of `reject!(&:nil?)`.
+== corrected
+array.compact
+array.compact!
+
+@@ Style/CollectionMethods
+[1, 2, 3].inject(:+)
+
+== offenses
+1:10 Prefer `reduce` over `inject`.
+== corrected
+[1, 2, 3].reduce(:+)
+
+@@ Style/CollectionQuerying
+foo.count.positive?
+foo.count { |x| x.a? } == 0
+foo.count(&:b?) == 1
+
+== offenses
+1:4 Use `!empty?` instead.
+2:4 Use `none?` instead.
+3:4 Use `one?` instead.
+== corrected
+!foo.empty?
+foo.none? { |x| x.a? }
+foo.one?(&:b?)
+
+@@ Style/ColonMethodCall
+test::method_name
+
+== offenses
+1:4 Do not use `::` for method calls.
+== corrected
+test.method_name
+
+@@ Style/ColonMethodDefinition
+class Foo
+  def Foo::bar
+    something
+  end
+end
+
+== offenses
+2:9 Do not use `::` for defining class methods.
+== corrected
+class Foo
+  def Foo.bar
+    something
+  end
+end
+
+@@ Style/CombinableDefined
+defined?(Foo) && defined?(Foo::Bar)
+
+== offenses
+1:0 Combine nested `defined?` calls.
+== corrected
+defined?(Foo::Bar)
+
+@@ Style/CombinableLoops
+for item in items do do_something(item) end
+for item in items do do_something_else(item, arg) end
+
+== offenses
+2:0 Combine this loop with the previous loop.
+== corrected
+for item in items do do_something(item)
+do_something_else(item, arg) end
+
+@@ Style/CombinableLoops
+items.each { do_something(_1) }
+items.each { do_something_else(_1, arg) }
+
+items.each_with_index { do_something(_1) }
+items.each_with_index { do_something_else(_1, arg) }
+
+items.reverse_each { do_something(_1) }
+items.reverse_each { do_something_else(_1, arg) }
+
+== offenses
+2:0 Combine this loop with the previous loop.
+5:0 Combine this loop with the previous loop.
+8:0 Combine this loop with the previous loop.
+== corrected
+items.each { do_something(_1)
+do_something_else(_1, arg) }
+
+items.each_with_index { do_something(_1)
+do_something_else(_1, arg) }
+
+items.reverse_each { do_something(_1)
+do_something_else(_1, arg) }
+
+@@ Style/CommandLiteral
+%x$ls$
+
+== offenses
+1:0 Use backticks around command string.
+== corrected
+`ls`
+
+@@ Style/CommandLiteral
+foo = `echo \`ls\``
+== offenses
+1:6 Use `%x` around command string.
+@@ Style/CommentAnnotation
+# HACK:
+
+== offenses
+1:2 Annotation comment, with keyword `HACK`, is missing a note.
+@@ Style/CommentAnnotation
+# TODO make better
+== offenses
+1:2 Annotation keywords like `TODO` should be all upper case, followed by a colon, and a space, then a note describing the problem.
+== corrected
+# TODO: make better
+@@ Style/CommentAnnotation
+class ToBeDone
+  ITEMS = [
+    '', # TODO Item 1
+    '', # TODO Item 2
+  ].freeze
+end
+
+== offenses
+3:10 Annotation keywords like `TODO` should be all upper case, followed by a colon, and a space, then a note describing the problem.
+4:10 Annotation keywords like `TODO` should be all upper case, followed by a colon, and a space, then a note describing the problem.
+== corrected
+class ToBeDone
+  ITEMS = [
+    '', # TODO: Item 1
+    '', # TODO: Item 2
+  ].freeze
+end
+
+@@ Style/CommentedKeyword
+def x; end # comment
+
+== offenses
+1:11 Do not place comments on the same line as the `def` keyword.
+== corrected
+# comment
+def x; end
+
+@@ Style/ComparableBetween
+x >= a && x <= b
+
+== offenses
+1:0 Prefer `x.between?(a, b)` over logical comparison.
+== corrected
+x.between?(a, b)
+
+@@ Style/ComparableClamp
+[[x, low].max, high].min
+if x < low
+  low
+elsif high < x
+  high
+else
+  x
+end
+
+== offenses
+1:0 Use `Comparable#clamp` instead.
+2:0 Use `x.clamp(low, high)` instead of `if/elsif/else`.
+== corrected
+[[x, low].max, high].min
+x.clamp(low, high)
+
+@@ Style/ConcatArrayLiterals
+foo.concat([bar])
+foo.concat([a, b], [c])
+
+== offenses
+1:4 Use `push(bar)` instead of `concat([bar])`.
+2:4 Use `push(a, b, c)` instead of `concat([a, b], [c])`.
+== corrected
+foo.push(bar)
+foo.push(a, b, c)
+
+@@ Style/ConditionalAssignment
+foo? ? bar = 1 : bar = 2
+
+== offenses
+1:0 Use the return of the conditional for variable assignment and comparison.
+== corrected
+bar = foo? ? 1 : 2
+
+@@ Style/ConditionalAssignment
+if(x)
+  a = 3
+else
+  if(y == 0)
+    a = 0
+  elsif(z == 0)
+    a = 1
+  else
+    a = 2
+  end
+end
+
+== offenses
+1:0 Use the return of the conditional for variable assignment and comparison.
+4:2 Use the return of the conditional for variable assignment and comparison.
+== corrected
+a = if(x)
+  3
+else
+  if(y == 0)
+    0
+  elsif(z == 0)
+    1
+  else
+    2
+      end
+    end
+
+@@ Style/ConstantVisibility
+class Foo
+  BAR = 42
+end
+
+== offenses
+2:2 Explicitly make `BAR` public or private using either `#public_constant` or `#private_constant`.
+@@ Style/ConstantVisibility
+class Foo
+  SomeClass = Class.new()
+  SomeModule = Module.new()
+  SomeStruct = Struct.new()
+end
+
+== offenses
+2:2 Explicitly make `SomeClass` public or private using either `#public_constant` or `#private_constant`.
+3:2 Explicitly make `SomeModule` public or private using either `#public_constant` or `#private_constant`.
+4:2 Explicitly make `SomeStruct` public or private using either `#public_constant` or `#private_constant`.
+@@ Style/DateTime
+DateTime.now
+
+== offenses
+1:0 Prefer `Time` over `DateTime`.
+== corrected
+Time.now
+
+@@ Style/DateTime
+thing.to_datetime
+== offenses
+1:0 Do not use `#to_datetime`.
+@@ Style/DefWithParentheses
+def func()
+end
+
+== offenses
+1:8 Omit the parentheses in defs when the method doesn't accept any arguments.
+== corrected
+def func
+end
+
+@@ Style/DigChain
+x.dig(:a).dig(:b, :c)
+
+== offenses
+1:2 Use `dig(:a, :b, :c)` instead of chaining.
+== corrected
+x.dig(:a, :b, :c)
+
+@@ Style/Dir
+File.dirname(File.realpath(__FILE__))
+
+== offenses
+1:0 Use `__dir__` to get an absolute path to the current file's directory.
+== corrected
+__dir__
+
+@@ Style/DirEmpty
+Dir.entries('a').size == 2
+Dir.children('a').empty?
+Dir.each_child('a').none?
+
+== offenses
+1:0 Use `Dir.empty?('a')` instead.
+2:0 Use `Dir.empty?('a')` instead.
+3:0 Use `Dir.empty?('a')` instead.
+== corrected
+Dir.empty?('a')
+Dir.empty?('a')
+Dir.empty?('a')
+
+@@ Style/DirectiveScope
+# rubocop:disable Layout
+x =   0
+# rubocop:enable Layout
+# Some other code
+
+== offenses
+1:0 Use `disable-next` instead of a `disable`/`enable` pair around a single statement.
+== corrected
+# rubocop:disable-next Layout
+x =   0
+# Some other code
+
+@@ Style/DisableCopsWithinSourceCodeDirective
+def foo # rubocop:enable all
+end
+
+== offenses
+1:8 RuboCop disable/enable directives are not permitted.
+== corrected
+def foo 
+end
+
+@@ Style/DocumentDynamicEvalDefinition
+stringio.instance_eval("def original_filename; 'stringio#{n}.txt'; end")
+
+== offenses
+1:9 Add a comment block showing its appearance if interpolated.
+@@ Style/Documentation
+class Test
+  if //
+  end
+end
+
+== offenses
+1:0 Missing top-level documentation comment for `class Test`.
+@@ Style/DocumentationMethod
+def method; end
+
+== offenses
+1:0 Missing method documentation comment.
+@@ Style/DoubleNegation
+!!test.something
+
+== offenses
+1:0 Avoid the use of double negation (`!!`).
+== corrected
+!test.something.nil?
+
+@@ Style/DoubleNegation
+def foo
+  [
+    foo1,
+    !!bar1,
+    !!baz1
+  ]
+end
+
+== offenses
+4:4 Avoid the use of double negation (`!!`).
+5:4 Avoid the use of double negation (`!!`).
+== corrected
+def foo
+  [
+    foo1,
+    !bar1.nil?,
+    !baz1.nil?
+  ]
+end
+
+@@ Style/EachForSimpleLoop
+(0..10).each {}
+
+== offenses
+1:0 Use `Integer#times` for a simple loop which iterates a fixed number of times.
+== corrected
+11.times {}
+
+@@ Style/EachWithObject
+[1, 2, 3].inject({}) do |h, i|
+  h
+end
+
+== offenses
+1:10 Use `each_with_object` instead of `inject`.
+== corrected
+[1, 2, 3].each_with_object({}) do |i, h|
+end
+
+@@ Style/EachWithObject
+[].inject({}) { |a, e| a }
+
+[].reduce({}) do |a, e|
+  a[e] = 1
+  a[e] = 1
+  a
+end
+
+== offenses
+1:3 Use `each_with_object` instead of `inject`.
+3:3 Use `each_with_object` instead of `reduce`.
+== corrected
+[].each_with_object({}) { |e, a|  }
+
+[].each_with_object({}) do |e, a|
+  a[e] = 1
+  a[e] = 1
+end
+
+@@ Style/EmptyBlockParameter
+a do ||
+end
+
+== offenses
+1:5 Omit pipes for the empty block parameters.
+== corrected
+a do
+end
+
+@@ Style/EmptyCaseCondition
+case
+when a == 1
+  b
+when c, d
+  e
+else
+  f
+end
+
+== offenses
+1:0 Do not use empty `case` condition, instead use an `if` expression.
+== corrected
+if a == 1
+  b
+elsif c || d
+  e
+else
+  f
+end
+
+@@ Style/EmptyClassDefinition
+Invalid = Class.new(StandardError)
+== offenses
+1:0 Use the `class` keyword instead of `Class.new` to define an empty class.
+== corrected
+class Invalid < StandardError
+end
+@@ Style/EmptyElse
+if a; foo else end
+== offenses
+1:10 Redundant `else`-clause.
+@@ Style/EmptyHeredoc
+<<EOS
+EOS
+
+== offenses
+1:0 Use an empty string literal instead of heredoc.
+== corrected
+''
+
+@@ Style/EmptyLambdaParameter
+-> () { a }
+
+== offenses
+1:3 Omit parentheses for the empty lambda parameters.
+== corrected
+-> { a }
+
+@@ Style/EmptyLiteral
+test = Hash.new
+
+== offenses
+1:7 Use hash literal `{}` instead of `Hash.new`.
+== corrected
+test = {}
+
+@@ Style/EmptyLiteral
+test = Array.new
+
+== offenses
+1:7 Use array literal `[]` instead of `Array.new`.
+== corrected
+test = []
+
+@@ Style/EmptyLiteral
+# frozen_string_literal: false
+test = String.new
+
+== offenses
+2:7 Use string literal `''` instead of `String.new`.
+== corrected
+# frozen_string_literal: false
+test = ''
+
+@@ Style/EmptyMethod
+def foo
+
+end
+
+== offenses
+1:0 Put empty method definitions on a single line.
+== corrected
+def foo; end
+
+@@ Style/EmptyStringInsideInterpolation
+"#{a ? b : ''}"
+"#{a ? nil : b}"
+
+== offenses
+1:3 Do not return empty strings in string interpolation.
+2:3 Do not return empty strings in string interpolation.
+== corrected
+"#{b if a}"
+"#{b unless a}"
+
+@@ Style/Encoding
+# encoding: utf-8
+def foo() end
+
+== offenses
+1:0 Unnecessary utf-8 encoding comment.
+== corrected
+def foo() end
+
+@@ Style/Encoding
+# encoding: utf-8
+# coding: utf-8
+def foo() end
+
+== offenses
+1:0 Unnecessary utf-8 encoding comment.
+2:0 Unnecessary utf-8 encoding comment.
+== corrected
+def foo() end
+
+@@ Style/EndBlock
+END { test }
+
+== offenses
+1:0 Avoid the use of `END` blocks. Use `Kernel#at_exit` instead.
+== corrected
+at_exit { test }
+
+@@ Style/EndlessMethod
+def my_method() = begin
+  foo && bar
+end
+
+== offenses
+1:0 Avoid endless method definitions with multiple lines.
+== corrected
+def my_method
+  begin
+  foo && bar
+end
+end
+
+@@ Style/EnvHome
+ENV['HOME']
+
+== offenses
+1:0 Use `Dir.home` instead.
+== corrected
+Dir.home
+
+@@ Style/EvalWithLocation
+instance_eval('@foo = foo')
+
+== offenses
+1:0 Pass `__FILE__` and `__LINE__` to `instance_eval`.
+== corrected
+instance_eval('@foo = foo', __FILE__, __LINE__)
+
+@@ Style/EvalWithLocation
+eval <<-CODE
+  do_something
+CODE
+
+== offenses
+1:0 Pass a binding, `__FILE__`, and `__LINE__` to `eval`.
+@@ Style/EvalWithLocation
+eval <<-CODE, binding
+  do_something
+CODE
+
+== offenses
+1:0 Pass a binding, `__FILE__`, and `__LINE__` to `eval`.
+== corrected
+eval <<-CODE, binding, __FILE__, __LINE__ + 1
+  do_something
+CODE
+
+@@ Style/EvenOdd
+1 % 2 != 1
+
+== offenses
+1:0 Replace with `Integer#even?`.
+== corrected
+1.even?
+
+@@ Style/EvenOdd
+if (y % 2) != 1
+  method == :== ? :even : :odd
+elsif x % 2 == 1
+  method == :== ? :odd : :even
+end
+
+== offenses
+1:3 Replace with `Integer#even?`.
+3:6 Replace with `Integer#odd?`.
+== corrected
+if y.even?
+  method == :== ? :even : :odd
+elsif x.odd?
+  method == :== ? :odd : :even
+end
+
+@@ Style/ExactRegexpMatch
+a =~ /\Afoo\z/
+a.match?(/\Abar\z/)
+a !~ /\Ab\z/
+
+== offenses
+1:0 Use `a == 'foo'`.
+2:0 Use `a == 'bar'`.
+3:0 Use `a != 'b'`.
+== corrected
+a == 'foo'
+a == 'bar'
+a != 'b'
+
+@@ Style/ExpandPathArguments
+File.expand_path('.', __FILE__)
+
+== offenses
+1:5 Use `expand_path(__FILE__)` instead of `expand_path('.', __FILE__)`.
+== corrected
+File.expand_path(__FILE__)
+
+@@ Style/ExplicitBlockArgument
+def m
+  3.times { yield }
+end
+
+== offenses
+2:2 Consider using explicit block argument in the surrounding method's signature over `yield`.
+== corrected
+def m(&block)
+  3.times(&block)
+end
+
+@@ Style/ExplicitBlockArgument
+def m
+  items.something { |i| yield i }
+
+  if condition
+    yield 2
+  elsif other_condition
+    3.times { yield }
+  else
+    other_items.something { |i, j| yield i, j }
+  end
+end
+
+== offenses
+2:2 Consider using explicit block argument in the surrounding method's signature over `yield`.
+7:4 Consider using explicit block argument in the surrounding method's signature over `yield`.
+9:4 Consider using explicit block argument in the surrounding method's signature over `yield`.
+== corrected
+def m(&block)
+  items.something(&block)
+
+  if condition
+    yield 2
+  elsif other_condition
+    3.times(&block)
+  else
+    other_items.something(&block)
+  end
+end
+
+@@ Style/ExponentialNotation
+-84e7
+== offenses
+1:0 Use a mantissa >= 1 and < 10.
+@@ Style/FetchEnvVar
+ENV['X']
+
+== offenses
+1:0 Use `ENV.fetch('X', nil)` instead of `ENV['X']`.
+== corrected
+ENV.fetch('X', nil)
+
+@@ Style/FetchEnvVar
+[
+  ENV['X'],
+  ENV['Y']
+]
+
+== offenses
+2:2 Use `ENV.fetch('X', nil)` instead of `ENV['X']`.
+3:2 Use `ENV.fetch('Y', nil)` instead of `ENV['Y']`.
+== corrected
+[
+  ENV.fetch('X', nil),
+  ENV.fetch('Y', nil)
+]
+
+@@ Style/FetchEnvVar
+y || ENV['X']
+
+y || z || ENV['X']
+
+== offenses
+1:5 Use `ENV.fetch('X', nil)` instead of `ENV['X']`.
+3:10 Use `ENV.fetch('X', nil)` instead of `ENV['X']`.
+== corrected
+y || ENV.fetch('X', nil)
+
+y || z || ENV.fetch('X', nil)
+
+@@ Style/FileEmpty
+File.zero?('a')
+File.size('a') == 0
+File.read('a').empty?
+
+== offenses
+1:0 Use `File.empty?('a')` instead.
+2:0 Use `File.empty?('a')` instead.
+3:0 Use `File.empty?('a')` instead.
+== corrected
+File.empty?('a')
+File.empty?('a')
+File.empty?('a')
+
+@@ Style/FileNull
+x = '/dev/null'
+y = 'NUL'
+
+== offenses
+1:4 Use `File::NULL` instead of `/dev/null`.
+2:4 Use `File::NULL` instead of `NUL`.
+== corrected
+x = File::NULL
+y = File::NULL
+
+@@ Style/FileOpen
+File.open(something)
+== offenses
+1:0 `File.open` without a block may leak a file descriptor; use the block form.
+@@ Style/FileRead
+File.open(filename).read
+
+== offenses
+1:0 Use `File.read`.
+== corrected
+File.read(filename)
+
+@@ Style/FileTouch
+File.open('a', 'a') {}
+
+== offenses
+1:0 Use `FileUtils.touch('a')` instead of `File.open` in append mode with empty block.
+== corrected
+FileUtils.touch('a')
+
+@@ Style/FileWrite
+File.open('a', 'w').write(b)
+File.open('a', 'wb') do |f|
+  f.write(c)
+end
+
+== offenses
+1:0 Use `File.write`.
+2:0 Use `File.binwrite`.
+== corrected
+File.write('a', b)
+File.binwrite('a', c)
+
+@@ Style/FloatDivision
+a.to_f / b.to_f
+
+== offenses
+1:0 Prefer using `.to_f` on one side only.
+== corrected
+a.to_f / b
+
+@@ Style/For
+def func
+  for n in 1...value
+    puts n
+  end
+end
+
+== offenses
+2:2 Prefer `each` over `for`.
+== corrected
+def func
+  (1...value).each do |n|
+    puts n
+  end
+end
+
+@@ Style/For
+def func
+  for _ in [1, 2, 3] do
+    puts _1
+  end
+end
+
+== offenses
+2:2 Prefer `each` over `for`.
+@@ Style/For
+def func
+  for n in [1, 2, 3] do
+    puts n
+  end
+  for n in [1, 2, 3] do
+    puts n
+  end
+end
+
+== offenses
+2:2 Prefer `each` over `for`.
+5:2 Prefer `each` over `for`.
+== corrected
+def func
+  [1, 2, 3].each do |n|
+    puts n
+  end
+  [1, 2, 3].each do |n|
+    puts n
+  end
+end
+
+@@ Style/FormatString
+puts "%d" % 10
+== offenses
+1:10 Favor `format` over `String#%`.
+== corrected
+puts format("%d", 10)
+@@ Style/FormatString
+puts "%f" % a
+
+== offenses
+1:10 Favor `format` over `String#%`.
+@@ Style/FormatStringToken
+"%{a}"
+== offenses
+1:1 Prefer annotated tokens (like `%<foo>s`) over template tokens (like `%{foo}`).
+@@ Style/FormatStringToken
+format('%foo %s', foo, bar)
+== offenses
+1:8 Prefer annotated tokens (like `%<foo>s`) over unannotated tokens (like `%s`).
+1:13 Prefer annotated tokens (like `%<foo>s`) over unannotated tokens (like `%s`).
+@@ Style/FormatStringToken
+redirect("%{foo}", bye: "%{foo}")
+
+== offenses
+1:10 Prefer annotated tokens (like `%<foo>s`) over template tokens (like `%{foo}`).
+1:25 Prefer annotated tokens (like `%<foo>s`) over template tokens (like `%{foo}`).
+@@ Style/FrozenStringLiteralComment
+puts 1
+== offenses
+1:0 Missing frozen string literal comment.
+== corrected
+# frozen_string_literal: true
+puts 1
+@@ Style/GlobalStdStream
+STDOUT.puts('hello')
+
+hash = { out: STDOUT, key: value }
+
+def m(out = STDOUT)
+  out.puts('hello')
+end
+
+== offenses
+1:0 Use `$stdout` instead of `STDOUT`.
+3:14 Use `$stdout` instead of `STDOUT`.
+5:12 Use `$stdout` instead of `STDOUT`.
+== corrected
+$stdout.puts('hello')
+
+hash = { out: $stdout, key: value }
+
+def m(out = $stdout)
+  out.puts('hello')
+end
+
+@@ Style/GlobalVars
+puts $allowed
+== offenses
+1:5 Do not introduce global variables.
+@@ Style/GuardClause
+def func
+  if foo?
+    work
+  end
+
+  if bar?
+    work
+  end
+end
+
+== offenses
+6:2 Use a guard clause (`return unless bar?`) instead of wrapping the code inside a conditional expression.
+== corrected
+def func
+  if foo?
+    work
+  end
+
+  return unless bar?
+    work
+  
+end
+
+@@ Style/GuardClause
+def func
+  if something
+    work
+  else
+    test and return
+  end
+end
+
+== offenses
+2:2 Use a guard clause (`test and return unless something`) instead of wrapping the code inside a conditional expression.
+@@ Style/GuardClause
+def func
+  if something
+    foo
+  end
+end
+
+def func
+  unless something
+    foo
+  end
+end
+
+== offenses
+2:2 Use a guard clause (`return unless something`) instead of wrapping the code inside a conditional expression.
+8:2 Use a guard clause (`return if something`) instead of wrapping the code inside a conditional expression.
+== corrected
+def func
+  return unless something
+    foo
+  
+end
+
+def func
+  return if something
+    foo
+  
+end
+
+@@ Style/HashAsLastArrayItem
+[1, 2, one: 1, two: 2]
+
+== offenses
+1:7 Wrap hash in `{` and `}`.
+== corrected
+[1, 2, {one: 1, two: 2}]
+
+@@ Style/HashConversion
+Hash[]
+
+== offenses
+1:0 Prefer literal hash to `Hash[arg1, arg2, ...]`.
+== corrected
+{}
+
+@@ Style/HashConversion
+Hash[ary]
+
+== offenses
+1:0 Prefer `ary.to_h` to `Hash[ary]`.
+== corrected
+ary.to_h
+
+@@ Style/HashConversion
+Hash[a, b, c]
+
+== offenses
+1:0 Prefer literal hash to `Hash[arg1, arg2, ...]`.
+@@ Style/HashEachMethods
+{}.keys.each(&:bar)
+
+== offenses
+1:3 Use `each_key` instead of `keys.each`.
+== corrected
+{}.each_key(&:bar)
+
+@@ Style/HashExcept
+hash.reject { |k, v| k == 'str' }
+
+== offenses
+1:5 Use `except('str')` instead.
+== corrected
+hash.except('str')
+
+@@ Style/HashFetchChain
+x.fetch('a', nil)&.fetch('b', nil)
+x.fetch('a', {}).fetch('b', nil)
+
+== offenses
+1:2 Use `dig('a', 'b')` instead.
+2:2 Use `dig('a', 'b')` instead.
+== corrected
+x.dig('a', 'b')
+x.dig('a', 'b')
+
+@@ Style/HashLikeCase
+case a
+when 'b' then 1
+when 'c' then 2
+when 'd' then 3
+end
+
+== offenses
+1:0 Consider replacing `case-when` with a hash lookup.
+@@ Style/HashLookupMethod
+foo.bar(
+  baz: 1,
+).fetch(:qux)
+
+== offenses
+3:2 Use `Hash#[]` instead of `Hash#fetch`.
+== corrected
+foo.bar(
+  baz: 1,
+)[:qux]
+
+@@ Style/HashSlice
+{foo: 1, bar: 2, baz: 3}.reject { |k, v| k != :bar }
+
+== offenses
+1:25 Use `slice(:bar)` instead.
+== corrected
+{foo: 1, bar: 2, baz: 3}.slice(:bar)
+
+@@ Style/HashSyntax
+foo:bar => 1
+
+== offenses
+1:3 Use the new Ruby 1.9 hash syntax.
+== corrected
+foo bar: 1
+
+@@ Style/HashSyntax
+{ :a=>1, :b=>2 }
+
+== offenses
+1:2 Use the new Ruby 1.9 hash syntax.
+1:9 Use the new Ruby 1.9 hash syntax.
+== corrected
+{ a: 1, b: 2 }
+
+@@ Style/HashTransformKeys
+{a: 1, b: 2}.map do |k, v|
+  [k.to_s, v]
+end.to_h
+
+== offenses
+1:0 Prefer `transform_keys` over `map {...}.to_h`.
+== corrected
+{a: 1, b: 2}.transform_keys do |k|
+  k.to_s
+end
+
+@@ Style/HashTransformValues
+{a: 1, b: 2}.to_h { |key, val| [key, value: val] }
+
+== offenses
+1:0 Prefer `transform_values` over `to_h {...}`.
+== corrected
+{a: 1, b: 2}.transform_values { |val| { value: val } }
+
+@@ Style/IdenticalConditionalBranches
+x ? y : y
+
+== offenses
+1:4 Move `y` out of the conditional.
+1:8 Move `y` out of the conditional.
+@@ Style/IdenticalConditionalBranches
+if something
+  do_x
+else
+  do_x
+end
+
+== offenses
+2:2 Move `do_x` out of the conditional.
+4:2 Move `do_x` out of the conditional.
+== corrected
+if something
+else
+end
+do_x
+
+@@ Style/IfInsideElse
+if a
+  blah
+else
+  foo if b
+end
+
+== offenses
+4:6 Convert `if` nested inside `else` to `elsif`.
+== corrected
+if a
+  blah
+elsif b
+  foo
+end
+
+@@ Style/IfUnlessModifier
+unless a
+  b
+end
+
+== offenses
+1:0 Favor modifier `unless` usage when having a single-line body. Another good alternative is the usage of control flow `&&`/`||`.
+== corrected
+b unless a
+
+@@ Style/IfUnlessModifier
+a && if b
+  1
+end
+
+== offenses
+1:5 Favor modifier `if` usage when having a single-line body. Wrap the expression in parentheses to keep the current behavior, as it is part of a larger expression.
+== corrected
+a && (1 if b)
+
+@@ Style/IfUnlessModifierOfIfUnless
+unless condition
+  then_part
+end if external_condition
+
+== offenses
+3:4 Avoid modifier `if` after another conditional.
+== corrected
+if external_condition
+unless condition
+  then_part
+end
+end
+
+@@ Style/IfWithBooleanLiteralBranches
+if !!condition
+  false
+else
+  true
+end
+
+== offenses
+1:0 Remove redundant `if` with boolean literal branches.
+== corrected
+!!!condition
+
+@@ Style/IfWithBooleanLiteralBranches
+if foo
+  true
+elsif bar > baz
+  true
+else
+  false
+end
+
+== offenses
+3:0 Use `else` instead of redundant `elsif` with boolean literal branches.
+== corrected
+if foo
+  true
+else
+  bar > baz
+end
+
+@@ Style/IfWithSemicolon
+if cond; run end
+
+== offenses
+1:0 Do not use `if cond;` - use a ternary operator instead.
+== corrected
+cond ? run : nil
+
+@@ Style/IfWithSemicolon
+if cond; run elsif cond2; run2 end
+
+== offenses
+1:0 Do not use `if cond;` - use `if/else` instead.
+== corrected
+if cond
+  run
+elsif cond2
+  run2
+end
+
+@@ Style/ImplicitRuntimeError
+fail 'message'
+
+== offenses
+1:0 Use `fail` with an explicit exception class and message, rather than just a message.
+@@ Style/InPatternThen
+case a
+in b; c
+end
+
+== offenses
+2:4 Do not use `in b;`. Use `in b then` instead.
+== corrected
+case a
+in b then c
+end
+
+@@ Style/InfiniteLoop
+until false
+  a = 43
+  break
+end
+
+== offenses
+1:0 Use `Kernel#loop` for infinite loops.
+== corrected
+loop do
+  a = 43
+  break
+end
+
+@@ Style/InfiniteLoop
+a = 0
+while true
+  a = 42 # `a` is in scope outside of the `while`
+  break
+end
+until false
+  a = 43 # `a` is in scope outside of the `until`
+  break
+end
+puts a
+
+== offenses
+2:0 Use `Kernel#loop` for infinite loops.
+6:0 Use `Kernel#loop` for infinite loops.
+== corrected
+a = 0
+loop do
+  a = 42 # `a` is in scope outside of the `while`
+  break
+end
+loop do
+  a = 43 # `a` is in scope outside of the `until`
+  break
+end
+puts a
+
+@@ Style/InlineComment
+two = 1 + 1 # A trailing inline comment
+
+== offenses
+1:12 Avoid trailing inline comments.
+@@ Style/InverseMethods
+!foo.none?
+
+== offenses
+1:0 Use `any?` instead of inverting `none?`.
+== corrected
+foo.any?
+
+@@ Style/InvertibleUnlessCondition
+foo unless !bar
+== offenses
+1:0 Prefer `if bar` over `unless !bar`.
+== corrected
+foo if bar
+@@ Style/InvertibleUnlessCondition
+unless !!condition
+  some_method
+end
+some_method unless !!condition
+
+== offenses
+1:0 Prefer `if !condition` over `unless !!condition`.
+4:0 Prefer `if !condition` over `unless !!condition`.
+== corrected
+if !condition
+  some_method
+end
+some_method if !condition
+
+@@ Style/InvertibleUnlessCondition
+[1, 2, 3, 4].each do |num|
+  next unless !opts.nil?
+  puts num
+  next unless num != 2
+  puts 'hello'
+  puts 'world'
+end
+
+== offenses
+2:2 Prefer `if opts.nil?` over `unless !opts.nil?`.
+4:2 Prefer `if num == 2` over `unless num != 2`.
+== corrected
+[1, 2, 3, 4].each do |num|
+  next if opts.nil?
+  puts num
+  next if num == 2
+  puts 'hello'
+  puts 'world'
+end
+
+@@ Style/IpAddresses
+"A::B"
+== offenses
+1:0 Do not hardcode IP addresses.
+@@ Style/ItAssignment
+it = 5
+def foo(it); end
+
+== offenses
+1:0 `it` is the default block parameter; consider another name.
+2:8 `it` is the default block parameter; consider another name.
+@@ Style/KeywordArgumentsMerging
+foo(x, **opts.merge(a: 1))
+foo(**opts.merge(b))
+
+== offenses
+1:9 Provide additional arguments directly rather than using `merge`.
+2:6 Provide additional arguments directly rather than using `merge`.
+== corrected
+foo(x, **opts, a: 1)
+foo(**opts, **b)
+
+@@ Style/KeywordParametersOrder
+def m(arg, optional: 1, required:)
+end
+
+== offenses
+1:11 Place optional keyword parameters at the end of the parameters list.
+== corrected
+def m(arg, required:, optional: 1)
+end
+
+@@ Style/Lambda
+->do
+  x
+end
+
+== offenses
+1:0 Use the `lambda` method for multiline lambdas.
+== corrected
+lambda do
+  x
+end
+
+@@ Style/Lambda
+f = lambda { x }
+
+== offenses
+1:4 Use the `-> { ... }` lambda literal syntax for single line lambdas.
+== corrected
+f = -> { x }
+
+@@ Style/LambdaCall
+a.()
+
+== offenses
+1:0 Prefer the use of `a.call` over `a.()`.
+== corrected
+a.call
+
+@@ Style/LambdaCall
+x.(a, b)
+x.(a, b)
+
+== offenses
+1:0 Prefer the use of `x.call(a, b)` over `x.(a, b)`.
+2:0 Prefer the use of `x.call(a, b)` over `x.(a, b)`.
+== corrected
+x.call(a, b)
+x.call(a, b)
+
+@@ Style/LineEndConcatenation
+top = "test" +
+"top"
+
+== offenses
+1:13 Use `\` instead of `+` to concatenate multiline strings.
+== corrected
+top = "test" \
+"top"
+
+@@ Style/LineEndConcatenation
+top = "test#{x}" +
+"top" +
+"foo"
+
+== offenses
+1:17 Use `\` instead of `+` to concatenate multiline strings.
+2:6 Use `\` instead of `+` to concatenate multiline strings.
+== corrected
+top = "test#{x}" \
+"top" \
+"foo"
+
+@@ Style/LineEndConcatenation
+top = "test#{x}" <<
+"top" +
+"foo" <<
+"bar"
+
+== offenses
+1:17 Use `\` instead of `<<` to concatenate multiline strings.
+2:6 Use `\` instead of `+` to concatenate multiline strings.
+3:6 Use `\` instead of `<<` to concatenate multiline strings.
+== corrected
+top = "test#{x}" \
+"top" \
+"foo" \
+"bar"
+
+@@ Style/MagicCommentFormat
+# ENCODING: utf-8
+puts 1
+
+== offenses
+1:2 Prefer lower snake case for magic comments.
+== corrected
+# encoding: utf-8
+puts 1
+
+@@ Style/MagicCommentFormat
+# frozen-string-literal: true
+# encoding: utf-8
+# shareable-constant-value: literal
+# typed: ignore
+puts 1
+
+== offenses
+1:2 Prefer lower snake case for magic comments.
+3:2 Prefer lower snake case for magic comments.
+== corrected
+# frozen_string_literal: true
+# encoding: utf-8
+# shareable_constant_value: literal
+# typed: ignore
+puts 1
+
+@@ Style/MapCompactWithConditionalBlock
+foo.map { |item| item if item.bar? }.compact
+
+== offenses
+1:4 Replace `map { ... }.compact` with `select`.
+== corrected
+foo.select { |item| item.bar? }
+
+@@ Style/MapIntoArray
+dest = []
+src.each { |e| dest << e * 2 }
+dest
+
+== offenses
+2:0 Use `map` instead of `each` to map elements into an array.
+== corrected
+dest = src.map { |e| e * 2 }
+
+@@ Style/MapJoin
+foo.map(&:to_s).join(', ')
+foo.map { |x| x.to_s }.join
+
+== offenses
+1:4 Remove redundant `map(&:to_s)` before `join`.
+2:4 Remove redundant `map(&:to_s)` before `join`.
+== corrected
+foo.join(', ')
+foo.join
+
+@@ Style/MapToHash
+foo.map { |x| [x, 1] }.to_h
+foo.collect(&:bar).to_h
+
+== offenses
+1:4 Pass a block to `to_h` instead of calling `map.to_h`.
+2:4 Pass a block to `to_h` instead of calling `collect.to_h`.
+== corrected
+foo.to_h { |x| [x, 1] }
+foo.to_h(&:bar)
+
+@@ Style/MapToSet
+foo.map { |x| x + 1 }.to_set
+
+== offenses
+1:4 Pass a block to `to_set` instead of calling `map.to_set`.
+== corrected
+foo.to_set { |x| x + 1 }
+
+@@ Style/MethodCallWithArgsParentheses
+top.test a, b
+
+== offenses
+1:0 Use parentheses for method calls with arguments.
+== corrected
+top.test(a, b)
+
+@@ Style/MethodCallWithArgsParentheses
+def foo
+  eq 1, (2 + 3)
+  eq 1, 2, 3
+end
+
+== offenses
+2:2 Use parentheses for method calls with arguments.
+3:2 Use parentheses for method calls with arguments.
+== corrected
+def foo
+  eq(1, (2 + 3))
+  eq(1, 2, 3)
+end
+
+@@ Style/MethodCallWithoutArgsParentheses
+s()
+== offenses
+1:1 Do not use parentheses for method calls with no arguments.
+== corrected
+s
+@@ Style/MethodCallWithoutArgsParentheses
+Hash.new()
+Array.new()
+String.new()
+
+== offenses
+1:8 Do not use parentheses for method calls with no arguments.
+2:9 Do not use parentheses for method calls with no arguments.
+3:10 Do not use parentheses for method calls with no arguments.
+== corrected
+Hash.new
+Array.new
+String.new
+
+@@ Style/MethodCalledOnDoEndBlock
+a do
+end.c
+
+== offenses
+2:0 Avoid chaining a method call on a do...end block.
+@@ Style/MethodDefParentheses
+def func a, b
+end
+
+== offenses
+1:9 Use def with parentheses when there are parameters.
+== corrected
+def func(a, b)
+end
+
+@@ Style/MethodDefParentheses
+def func a, b
+end
+def func a, b
+end
+
+== offenses
+1:9 Use def with parentheses when there are parameters.
+3:9 Use def with parentheses when there are parameters.
+== corrected
+def func(a, b)
+end
+def func(a, b)
+end
+
+@@ Style/MinMax
+[foo.min, foo.max]
+
+== offenses
+1:0 Use `foo.minmax` instead of `[foo.min, foo.max]`.
+== corrected
+foo.minmax
+
+@@ Style/MinMaxComparison
+a > b ? a : b
+if a <= b
+  a
+else
+  b
+end
+
+== offenses
+1:0 Use `[a, b].max` instead.
+2:0 Use `[a, b].min` instead.
+== corrected
+[a, b].max
+[a, b].min
+
+@@ Style/MissingElse
+if cond; foo end
+
+== offenses
+1:0 `if` condition requires an `else`-clause.
+@@ Style/MissingRespondToMissing
+class Test
+  def method_missing
+  end
+end
+
+== offenses
+2:2 When using `method_missing`, define `respond_to_missing?`.
+@@ Style/MixinGrouping
+class Foo
+  extend Bar, Qux
+end
+
+== offenses
+2:2 Put `extend` mixins in separate statements.
+== corrected
+class Foo
+  extend Qux
+  extend Bar
+end
+
+@@ Style/MixinGrouping
+class Foo
+  include Bar, Baz
+  include FooBar, FooBaz
+  include Qux, FooBarBaz
+end
+
+== offenses
+2:2 Put `include` mixins in separate statements.
+3:2 Put `include` mixins in separate statements.
+4:2 Put `include` mixins in separate statements.
+== corrected
+class Foo
+  include Baz
+  include Bar
+  include FooBaz
+  include FooBar
+  include FooBarBaz
+  include Qux
+end
+
+@@ Style/MixinUsage
+include M
+
+== offenses
+1:0 `include` is used at the top level. Use inside `class` or `module`.
+@@ Style/ModuleFunction
+module Test
+  extend self
+  def test; end
+end
+
+== offenses
+2:2 Use `module_function` instead of `extend self`.
+== corrected
+module Test
+  module_function
+  def test; end
+end
+
+@@ Style/ModuleMemberExistenceCheck
+A.instance_methods.include?(:b)
+A.constants.include? c
+
+== offenses
+1:2 Use `method_defined?(:b)` instead.
+== corrected
+A.method_defined?(:b)
+A.constants.include? c
+
+@@ Style/MultilineBlockChain
+a do
+end.c1.c2 do
+end
+
+== offenses
+2:0 Avoid multi-line chains of blocks.
+@@ Style/MultilineBlockChain
+a do
+  b
+end.c do
+  d
+end.e do
+  f
+end
+
+== offenses
+3:0 Avoid multi-line chains of blocks.
+5:0 Avoid multi-line chains of blocks.
+@@ Style/MultilineIfModifier
+{
+  result: run
+} if cond
+
+== offenses
+1:0 Favor a normal if-statement over a modifier clause in a multiline statement.
+== corrected
+if cond
+  {
+    result: run
+  }
+end
+
+@@ Style/MultilineIfModifier
+{
+  result: run
+} unless cond
+
+== offenses
+1:0 Favor a normal unless-statement over a modifier clause in a multiline statement.
+== corrected
+unless cond
+  {
+    result: run
+  }
+end
+
+@@ Style/MultilineIfThen
+unless cond then
+end
+
+== offenses
+1:12 Do not use `then` for multi-line `unless`.
+== corrected
+unless cond
+end
+
+@@ Style/MultilineIfThen
+if cond then
+end
+if cond then	
+end
+if cond then
+end
+if cond
+then
+end
+if cond then # bad
+end
+
+== offenses
+1:8 Do not use `then` for multi-line `if`.
+3:8 Do not use `then` for multi-line `if`.
+5:8 Do not use `then` for multi-line `if`.
+8:0 Do not use `then` for multi-line `if`.
+10:8 Do not use `then` for multi-line `if`.
+== corrected
+if cond
+end
+if cond	
+end
+if cond
+end
+if cond
+end
+if cond # bad
+end
+
+@@ Style/MultilineInPatternThen
+case foo
+in bar then
+end
+
+== offenses
+2:7 Do not use `then` for multiline `in` statement.
+== corrected
+case foo
+in bar
+end
+
+@@ Style/MultilineMemoization
+foo ||= (
+  bar
+  baz
+)
+
+== offenses
+1:0 Wrap multiline memoization blocks in `begin` and `end`.
+== corrected
+foo ||= begin
+  bar
+  baz
+end
+
+@@ Style/MultilineMethodSignature
+def foo(bar
+    )
+end
+
+== offenses
+1:0 Avoid multi-line method signatures.
+== corrected
+def foo(bar)
+end
+
+@@ Style/MultilineTernaryOperator
+cond ? b :
+c
+
+== offenses
+1:0 Avoid multi-line ternary operators, use `if` or `unless` instead.
+== corrected
+if cond
+  b
+else
+  c
+end
+
+@@ Style/MultilineTernaryOperator
+next cond ?
+     foo :
+     bar
+
+== offenses
+1:5 Avoid multi-line ternary operators, use single-line instead.
+== corrected
+next cond ? foo : bar
+
+@@ Style/MultilineWhenThen
+case foo
+when bar then
+end
+
+== offenses
+2:9 Do not use `then` for multiline `when` statement.
+== corrected
+case foo
+when bar
+end
+
+@@ Style/MultipleComparison
+def foo(x)
+  x == 1 || x == 2 || x == 3
+end
+
+== offenses
+2:2 Avoid comparing a variable with multiple items in a conditional, use `Array#include?` instead.
+== corrected
+def foo(x)
+  [1, 2, 3].include?(x)
+end
+
+@@ Style/MultipleComparison
+def foo(a)
+  if a == 'foo' || a == 'bar'
+  elsif a == 'baz' || a == 'qux'
+  elsif a == 'quux'
+  end
+end
+
+== offenses
+2:5 Avoid comparing a variable with multiple items in a conditional, use `Array#include?` instead.
+3:8 Avoid comparing a variable with multiple items in a conditional, use `Array#include?` instead.
+== corrected
+def foo(a)
+  if ['foo', 'bar'].include?(a)
+  elsif ['baz', 'qux'].include?(a)
+  elsif a == 'quux'
+  end
+end
+
+@@ Style/MutableConstant
+FOO = *1..10
+
+== offenses
+1:6 Freeze mutable objects assigned to constants.
+== corrected
+FOO = (1..10).to_a.freeze
+
+@@ Style/MutableConstant
+X = [1, 2, 3] # shareable_constant_value: literal
+Y = [4, 5, 6]
+
+== offenses
+1:4 Freeze mutable objects assigned to constants.
+2:4 Freeze mutable objects assigned to constants.
+== corrected
+X = [1, 2, 3].freeze # shareable_constant_value: literal
+Y = [4, 5, 6].freeze
+
+@@ Style/NegatedIf
+foo if !bar
+== offenses
+1:0 Favor `unless` over `if` for negative conditions.
+== corrected
+foo unless bar
+@@ Style/NegatedIf
+if !a_condition
+  some_method
+end
+some_method if !a_condition
+
+== offenses
+1:0 Favor `unless` over `if` for negative conditions.
+4:0 Favor `unless` over `if` for negative conditions.
+== corrected
+unless a_condition
+  some_method
+end
+some_method unless a_condition
+
+@@ Style/NegatedIfElseCondition
+!x ? do_something : do_something_else
+
+== offenses
+1:0 Invert the negated condition and swap the ternary branches.
+== corrected
+x ? do_something_else : do_something
+
+@@ Style/NegatedIfElseCondition
+if !condition.nil?
+else
+  foo = 42
+end
+
+== offenses
+1:0 Invert the negated condition and swap the if-else branches.
+== corrected
+if condition.nil?
+  foo = 42
+end
+
+@@ Style/NegatedIfElseCondition
+if !x
+  do_something
+else
+  if !y
+    do_something_else_1
+  else
+    do_something_else_2
+  end
+end
+
+== offenses
+1:0 Invert the negated condition and swap the if-else branches.
+2:2 Invert the negated condition and swap the if-else branches.
+== corrected
+if x
+  if y
+    do_something_else_2
+  else
+    do_something_else_1
+  end
+else
+  do_something
+end
+
+@@ Style/NegatedUnless
+foo unless !bar
+== offenses
+1:0 Favor `if` over `unless` for negative conditions.
+== corrected
+foo if bar
+@@ Style/NegatedUnless
+unless !a_condition
+  some_method
+end
+some_method unless !a_condition
+
+== offenses
+1:0 Favor `if` over `unless` for negative conditions.
+4:0 Favor `if` over `unless` for negative conditions.
+== corrected
+if a_condition
+  some_method
+end
+some_method if a_condition
+
+@@ Style/NegatedWhile
+something until !x.even?
+
+== offenses
+1:0 Favor `while` over `until` for negative conditions.
+== corrected
+something while x.even?
+
+@@ Style/NegatedWhile
+something while !x.even?
+something while(!x.even?)
+
+== offenses
+1:0 Favor `until` over `while` for negative conditions.
+2:0 Favor `until` over `while` for negative conditions.
+== corrected
+something until x.even?
+something until(x.even?)
+
+@@ Style/NegativeArrayIndex
+a[a.length - 2]
+a[a.size - 1]
+
+== offenses
+1:2 Use `a[-2]` instead of `a[a.length - 2]`.
+2:2 Use `a[-1]` instead of `a[a.size - 1]`.
+== corrected
+a[-2]
+a[-1]
+
+@@ Style/NestedFileDirname
+File.dirname(File.dirname(path))
+
+== offenses
+1:5 Use `dirname(path, 2)` instead.
+== corrected
+File.dirname(path, 2)
+
+@@ Style/NestedModifier
+something if a if b
+
+== offenses
+1:10 Avoid using nested modifiers.
+== corrected
+something if b && a
+
+@@ Style/NestedModifier
+something until a while b if d && !c
+
+== offenses
+1:18 Avoid using nested modifiers.
+@@ Style/NestedModifier
+something until a while b unless c if d
+
+== offenses
+1:18 Avoid using nested modifiers.
+1:26 Avoid using nested modifiers.
+== corrected
+something until a while b if d && !c
+
+@@ Style/NestedParenthesizedCalls
+puts(compute something)
+
+== offenses
+1:5 Add parentheses to nested method call `compute something`.
+== corrected
+puts(compute(something))
+
+@@ Style/NestedTernaryOperator
+a ? (b ? b1 : b2) : a2
+
+== offenses
+1:5 Ternary operators must not be nested. Prefer `if` or `else` constructs instead.
+== corrected
+if a
+b ? b1 : b2
+else
+a2
+end
+
+@@ Style/NestedTernaryOperator
+a ? b : c ? d : e ? f : g
+
+== offenses
+1:8 Ternary operators must not be nested. Prefer `if` or `else` constructs instead.
+4:8 Ternary operators must not be nested. Prefer `if` or `else` constructs instead.
+== corrected
+if a
+b
+else
+if c
+d
+else
+e ? f : g
+end
+end
+
+@@ Style/Next
+loop do
+  if test
+    loop do
+      if test
+        something
+      end
+    end
+  end
+end
+
+== offenses
+2:2 Use `next` to skip iteration.
+== corrected
+loop do
+  next unless test
+  loop do
+    if test
+      something
+    end
+  end
+end
+
+@@ Style/NilComparison
+x == nil
+
+== offenses
+1:2 Prefer the use of the `nil?` predicate.
+== corrected
+x.nil?
+
+@@ Style/NilLambda
+-> { nil }
+
+== offenses
+1:0 Use an empty lambda instead of always returning nil.
+== corrected
+-> {}
+
+@@ Style/NilLambda
+proc { nil }
+
+== offenses
+1:0 Use an empty proc instead of always returning nil.
+== corrected
+proc {}
+
+@@ Style/NonNilCheck
+x != nil
+
+== offenses
+1:0 Prefer `!x.nil?` over `x != nil`.
+== corrected
+!x.nil?
+
+@@ Style/Not
+not test
+
+== offenses
+1:0 Use `!` instead of `not`.
+== corrected
+!test
+
+@@ Style/NumberedParameters
+collection.each do
+  puts _1
+end
+
+== offenses
+1:0 Avoid using numbered parameters for multi-line blocks.
+@@ Style/NumberedParametersLimit
+foo { do_something(_1, _2) }
+
+== offenses
+1:0 Avoid using more than 1 numbered parameter; 2 detected.
+@@ Style/NumericLiteralPrefix
+b = 0567
+== offenses
+1:4 Use 0o for octal literals.
+== corrected
+b = 0o567
+@@ Style/NumericLiteralPrefix
+a = 01234
+b(01234)
+
+== offenses
+1:4 Use 0o for octal literals.
+2:2 Use 0o for octal literals.
+== corrected
+a = 0o1234
+b(0o1234)
+
+@@ Style/NumericLiteralPrefix
+a = 0X1AC
+b(0XABC)
+
+== offenses
+1:4 Use 0x for hexadecimal literals.
+2:2 Use 0x for hexadecimal literals.
+== corrected
+a = 0x1AC
+b(0xABC)
+
+@@ Style/NumericLiterals
+12345678
+
+== offenses
+1:0 Use underscores(_) as thousands separator and separate every 3 digits with them.
+== corrected
+12_345_678
+
+@@ Style/NumericLiterals
+a = 123_456_78_90_00
+b = 1_8192
+
+== offenses
+1:4 Use underscores(_) as thousands separator and separate every 3 digits with them.
+2:4 Use underscores(_) as thousands separator and separate every 3 digits with them.
+== corrected
+a = 123_456_789_000
+b = 18_192
+
+@@ Style/NumericPredicate
+number < 0
+== offenses
+1:0 Use `number.negative?` instead of `number < 0`.
+== corrected
+number.negative?
+@@ Style/NumericPredicate
+number == 0
+0 == number
+
+== offenses
+1:0 Use `number.zero?` instead of `number == 0`.
+2:0 Use `number.zero?` instead of `0 == number`.
+== corrected
+number.zero?
+number.zero?
+
+@@ Style/ObjectThen
+obj.yield_self(&:test)
+
+== offenses
+1:4 Prefer `then` over `yield_self`.
+== corrected
+obj.then(&:test)
+
+@@ Style/OneClassPerFile
+class Foo; end
+class Baz; end
+
+== offenses
+2:0 Do not define multiple classes/modules at the top level in a single file.
+@@ Style/OneClassPerFile
+class TestOne
+  foo def foo; end
+end
+
+class TestTwo
+end
+
+class TestThree
+end
+
+== offenses
+5:0 Do not define multiple classes/modules at the top level in a single file.
+8:0 Do not define multiple classes/modules at the top level in a single file.
+@@ Style/OneLineConditional
+if cond then else dont end
+
+== offenses
+1:0 Favor the ternary operator (`?:`) over single-line `if/then/else/end` constructs.
+== corrected
+cond ? nil : dont
+
+@@ Style/OneLineConditional
+if cond1 then run elsif cond2 then maybe end
+
+== offenses
+1:0 Favor multi-line `if` over single-line `if/then/else/end` constructs.
+== corrected
+if cond1
+  run
+elsif cond2
+  maybe
+end
+
+@@ Style/OpenStructUse
+OpenStruct.new(a: 1)
+x = ::OpenStruct
+
+== offenses
+1:0 Avoid using `OpenStruct`; use `Struct`, `Hash`, a class or test doubles instead.
+2:4 Avoid using `OpenStruct`; use `Struct`, `Hash`, a class or test doubles instead.
+@@ Style/OperatorMethodCall
+foo.+ bar.to_s
+
+== offenses
+1:3 Redundant dot detected.
+== corrected
+foo + bar.to_s
+
+@@ Style/OptionHash
+def to_json(options = {})
+end
+
+== offenses
+1:12 Prefer keyword arguments to options hashes.
+@@ Style/OptionalArguments
+def foo(a = 1, b)
+end
+
+== offenses
+1:8 Optional arguments should appear at the end of the argument list.
+@@ Style/OptionalArguments
+def foo(a = 1, b = 2, c)
+end
+
+== offenses
+1:8 Optional arguments should appear at the end of the argument list.
+1:15 Optional arguments should appear at the end of the argument list.
+@@ Style/OptionalBooleanParameter
+def some_method(bar=false)
+end
+
+== offenses
+1:16 Prefer keyword arguments for arguments with a boolean default value; use `bar: false` instead of `bar=false`.
+@@ Style/OptionalBooleanParameter
+def some_method(foo = true, bar = 1, baz = false, quux: true)
+end
+
+== offenses
+1:16 Prefer keyword arguments for arguments with a boolean default value; use `foo: true` instead of `foo = true`.
+1:37 Prefer keyword arguments for arguments with a boolean default value; use `baz: false` instead of `baz = false`.
+@@ Style/OrAssignment
+foo = 'default' unless foo
+
+== offenses
+1:0 Use the double pipe equals operator `||=` instead.
+== corrected
+foo ||= 'default'
+
+@@ Style/ParallelAssignment
+a, b = 1, a
+
+== offenses
+1:0 Do not use parallel assignment.
+== corrected
+b = a
+a = 1
+
+@@ Style/ParenthesesAroundCondition
+x if (a ? b : c)
+
+== offenses
+1:5 Don't use parentheses around the condition of an `if`.
+== corrected
+x if a ? b : c
+
+@@ Style/ParenthesesAroundCondition
+if (x > 10)
+elsif (x < 3)
+end
+unless (x > 10)
+end
+while (x > 10)
+end
+until (x > 10)
+end
+x += 1 if (x < 10)
+x += 1 unless (x < 10)
+x += 1 until (x < 10)
+x += 1 while (x < 10)
+
+== offenses
+1:3 Don't use parentheses around the condition of an `if`.
+2:6 Don't use parentheses around the condition of an `elsif`.
+4:7 Don't use parentheses around the condition of an `unless`.
+6:6 Don't use parentheses around the condition of a `while`.
+8:6 Don't use parentheses around the condition of an `until`.
+10:10 Don't use parentheses around the condition of an `if`.
+11:14 Don't use parentheses around the condition of an `unless`.
+12:13 Don't use parentheses around the condition of an `until`.
+13:13 Don't use parentheses around the condition of a `while`.
+== corrected
+if x > 10
+elsif x < 3
+end
+unless x > 10
+end
+while x > 10
+end
+until x > 10
+end
+x += 1 if x < 10
+x += 1 unless x < 10
+x += 1 until x < 10
+x += 1 while x < 10
+
+@@ Style/PartitionInsteadOfDoubleSelect
+a = foo.select { |x| x.bar? }
+b = foo.reject { |x| x.bar? }
+
+== offenses
+2:0 Use `partition` instead of consecutive `select` and `reject` calls.
+== corrected
+a, b = foo.partition { |x| x.bar? }
+
+@@ Style/PercentLiteralDelimiters
+%[]
+
+== offenses
+1:0 `%`-literals should be delimited by `(` and `)`.
+== corrected
+%()
+
+@@ Style/PercentQLiterals
+%Q(hi)
+%Q[a 'b' "c"]
+
+== offenses
+1:0 Do not use `%Q` unless interpolation is needed. Use `%q`.
+2:0 Do not use `%Q` unless interpolation is needed. Use `%q`.
+== corrected
+%q(hi)
+%q[a 'b' "c"]
+
+@@ Style/PerlBackrefs
+$&
+
+== offenses
+1:0 Prefer `Regexp.last_match(0)` over `$&`.
+== corrected
+Regexp.last_match(0)
+
+@@ Style/PerlBackrefs
+$`
+
+== offenses
+1:0 Prefer `Regexp.last_match.pre_match` over `$``.
+== corrected
+Regexp.last_match.pre_match
+
+@@ Style/PredicateWithKind
+foo.any? { |x| x.is_a?(Bar) }
+foo.all? { |x| x.kind_of?(Baz) }
+
+== offenses
+1:0 Prefer `any?(Bar)` to `any? { ... }` with a kind check.
+2:0 Prefer `all?(Baz)` to `all? { ... }` with a kind check.
+== corrected
+foo.any?(Bar)
+foo.all?(Baz)
+
+@@ Style/PreferredHashMethods
+o.has_key?(o)
+
+== offenses
+1:2 Use `Hash#key?` instead of `Hash#has_key?`.
+== corrected
+o.key?(o)
+
+@@ Style/Proc
+f = Proc.new { puts _1 }
+
+== offenses
+1:4 Use `proc` instead of `Proc.new`.
+== corrected
+f = proc { puts _1 }
+
+@@ Style/QuotedSymbols
+:"a"
+
+== offenses
+1:0 Prefer single-quoted symbols when you don't need string interpolation or special symbols.
+== corrected
+:'a'
+
+@@ Style/RaiseArgs
+raise Ex.new
+
+== offenses
+1:0 Provide an exception class and message as arguments to `raise`.
+== corrected
+raise Ex
+
+@@ Style/RaiseArgs
+if a
+  raise RuntimeError.new(msg)
+else
+  raise Ex.new(msg)
+end
+
+== offenses
+2:2 Provide an exception class and message as arguments to `raise`.
+4:2 Provide an exception class and message as arguments to `raise`.
+== corrected
+if a
+  raise RuntimeError, msg
+else
+  raise Ex, msg
+end
+
+@@ Style/RandomWithOffset
+1 + rand(6)
+
+== offenses
+1:0 Prefer ranges when generating random numbers instead of integers with offsets.
+== corrected
+rand(1..6)
+
+@@ Style/ReduceToHash
+[1, 2, 3].inject({}) do |h, i|
+  h[i] = i
+  h
+end
+
+== offenses
+1:10 Use `to_h { ... }` instead of `inject`.
+== corrected
+[1, 2, 3].to_h do |i|
+  [i, i]
+end
+
+@@ Style/RedundantArgument
+[1, 2, 3].join ''
+
+== offenses
+1:14 Argument '' is redundant because it is implied by default.
+== corrected
+[1, 2, 3].join
+
+@@ Style/RedundantArgument
+foo.join ''
+foo.split ' '
+
+== offenses
+1:8 Argument '' is redundant because it is implied by default.
+2:9 Argument ' ' is redundant because it is implied by default.
+== corrected
+foo.join
+foo.split
+
+@@ Style/RedundantArgument
+foo.join('')
+foo.split(' ')
+foo.chomp("\n")
+foo.chomp!("\n")
+
+== offenses
+1:8 Argument '' is redundant because it is implied by default.
+2:9 Argument ' ' is redundant because it is implied by default.
+3:9 Argument "\n" is redundant because it is implied by default.
+4:10 Argument "\n" is redundant because it is implied by default.
+== corrected
+foo.join
+foo.split
+foo.chomp
+foo.chomp!
+
+@@ Style/RedundantArrayConstructor
+Array.new([])
+Array[1, 2]
+Array([])
+
+== offenses
+1:0 Remove the redundant `Array` constructor.
+2:0 Remove the redundant `Array` constructor.
+3:0 Remove the redundant `Array` constructor.
+== corrected
+[]
+[1, 2]
+[]
+
+@@ Style/RedundantArrayFlatten
+x.flatten.join
+x.flatten(1).join(',')
+
+== offenses
+1:1 Remove the redundant `flatten`.
+== corrected
+x.join
+x.flatten(1).join(',')
+
+@@ Style/RedundantAssignment
+def func
+  some_preceding_statements
+  x = something
+  x
+end
+
+== offenses
+3:2 Redundant assignment before returning detected.
+== corrected
+def func
+  some_preceding_statements
+  something
+  
+end
+
+@@ Style/RedundantAssignment
+def func
+  1
+  x = 2
+  x
+rescue SomeException
+  3
+  x = 4
+  x
+rescue AnotherException
+  5
+end
+
+== offenses
+3:2 Redundant assignment before returning detected.
+7:2 Redundant assignment before returning detected.
+== corrected
+def func
+  1
+  2
+  
+rescue SomeException
+  3
+  4
+  
+rescue AnotherException
+  5
+end
+
+@@ Style/RedundantBegin
+begin
+  do_something
+end
+
+== offenses
+1:0 Redundant `begin` block detected.
+== corrected
+
+  do_something
+
+
+@@ Style/RedundantBegin
+@foo ||= begin
+  @bar ||= begin
+    baz
+  end
+end
+
+== offenses
+1:9 Redundant `begin` block detected.
+2:11 Redundant `begin` block detected.
+== corrected
+@foo ||= @bar ||= baz
+  
+
+
+@@ Style/RedundantCapitalW
+%W(cat dog)
+
+== offenses
+1:0 Do not use `%W` unless interpolation is needed. If not, use `%w`.
+== corrected
+%w(cat dog)
+
+@@ Style/RedundantCondition
+b ? b : c
+
+== offenses
+1:2 Use double pipes `||` instead.
+== corrected
+b || c
+
+@@ Style/RedundantCondition
+if do_something
+  do_something
+end
+
+== offenses
+1:0 This condition is not needed.
+== corrected
+do_something
+
+@@ Style/RedundantConditional
+x == y ? false : true
+
+== offenses
+1:0 This conditional expression can just be replaced by `!(x == y)`.
+== corrected
+!(x == y)
+
+@@ Style/RedundantCurrentDirectoryInPath
+require_relative './a/b'
+
+== offenses
+1:18 Remove the redundant current directory path.
+== corrected
+require_relative 'a/b'
+
+@@ Style/RedundantDoubleSplatHashBraces
+foo(**{ a: 1, b: 2 })
+foo(**{ c: 1 }.merge(d))
+
+== offenses
+1:4 Remove the redundant double splat and braces, use keyword arguments directly.
+2:4 Remove the redundant double splat and braces, use keyword arguments directly.
+== corrected
+foo(a: 1, b: 2)
+foo(c: 1, **d)
+
+@@ Style/RedundantEach
+array.each.each(&:foo)
+
+== offenses
+1:6 Remove redundant `each`.
+== corrected
+array.each(&:foo)
+
+@@ Style/RedundantEach
+context.reverse_each.each_with_index.any? do |node, index|
+end
+
+== offenses
+1:21 Use `with_index` to remove redundant `each`.
+== corrected
+context.reverse_each.with_index.any? do |node, index|
+end
+
+@@ Style/RedundantException
+raise RuntimeError, 'a'
+raise RuntimeError.new(b)
+
+== offenses
+1:0 Redundant `RuntimeError` argument can be removed.
+2:0 Redundant `RuntimeError.new` call can be replaced with just the message.
+== corrected
+raise 'a'
+raise b.to_s
+
+@@ Style/RedundantFetchBlock
+hash.fetch(:key) {}
+
+== offenses
+1:5 Use `fetch(:key, nil)` instead of `fetch(:key) {}`.
+== corrected
+hash.fetch(:key, nil)
+
+@@ Style/RedundantFileExtensionInRequire
+require 'foo.rb'
+require_relative '../foo.rb'
+
+== offenses
+1:12 Redundant `.rb` file extension detected.
+2:24 Redundant `.rb` file extension detected.
+== corrected
+require 'foo'
+require_relative '../foo'
+
+@@ Style/RedundantFilterChain
+a.select { |x| x > 1 }.any?
+a.filter(&:odd?).empty?
+a.find_all { b }.none?
+
+== offenses
+1:2 Use `any?` instead of `select.any?`.
+2:2 Use `none?` instead of `filter.empty?`.
+3:2 Use `none?` instead of `find_all.none?`.
+== corrected
+a.any? { |x| x > 1 }
+a.none?(&:odd?)
+a.none? { b }
+
+@@ Style/RedundantFormat
+format("%*d", 10, 3)
+== offenses
+1:0 Use `"         3"` directly instead of `format`.
+== corrected
+"         3"
+@@ Style/RedundantFreeze
+A = 1.freeze
+B = :c.freeze
+D = (1..2).freeze
+
+== offenses
+1:4 Do not freeze immutable objects, as freezing them has no effect.
+2:4 Do not freeze immutable objects, as freezing them has no effect.
+3:4 Do not freeze immutable objects, as freezing them has no effect.
+== corrected
+A = 1
+B = :c
+D = (1..2)
+
+@@ Style/RedundantHeredocDelimiterQuotes
+<<-"END"
+  foo
+END
+
+== offenses
+1:0 Remove the redundant heredoc delimiter quotes, use `<<-END` instead.
+== corrected
+<<-END
+  foo
+END
+
+@@ Style/RedundantInitialize
+def initialize
+end
+
+== offenses
+1:0 Remove unnecessary empty `initialize` method.
+== corrected
+
+@@ Style/RedundantInitialize
+def initialize
+  super
+end
+
+== offenses
+1:0 Remove unnecessary `initialize` method.
+== corrected
+
+@@ Style/RedundantInterpolation
+"#$+"
+
+== offenses
+1:0 Prefer `to_s` over string interpolation.
+== corrected
+$+.to_s
+
+@@ Style/RedundantInterpolationUnfreeze
++"a#{b}"
+"a#{b}".dup
+
+== offenses
+1:0 Don't unfreeze interpolated strings as they are already unfrozen.
+2:8 Don't unfreeze interpolated strings as they are already unfrozen.
+== corrected
+"a#{b}"
+"a#{b}"
+
+@@ Style/RedundantLineContinuation
+"five is #{2 + \
+  3}"
+
+== offenses
+1:15 Redundant line continuation.
+== corrected
+"five is #{2 + 
+  3}"
+
+@@ Style/RedundantMinMaxBy
+a.max_by { |x| x }
+a.min_by { |x| x }
+
+== offenses
+1:2 Use `max` instead of `max_by { |x| x }`.
+2:2 Use `min` instead of `min_by { |x| x }`.
+== corrected
+a.max
+a.min
+
+@@ Style/RedundantParentheses
+[(1)]
+
+== offenses
+1:1 Don't use parentheses around a literal.
+== corrected
+[1]
+
+@@ Style/RedundantParentheses
+(x).y(z)
+
+== offenses
+1:0 Don't use parentheses around a method call.
+== corrected
+x.y(z)
+
+@@ Style/RedundantParentheses
+"#{(foo)}"
+
+== offenses
+1:3 Don't use parentheses around an interpolated expression.
+== corrected
+"#{foo}"
+
+@@ Style/RedundantPercentQ
+%Q("hi")
+
+== offenses
+1:0 Use `%Q` only for strings that contain both single quotes and double quotes, or for dynamic strings that contain double quotes.
+== corrected
+'"hi"'
+
+@@ Style/RedundantPercentQ
+%q("hi")
+
+== offenses
+1:0 Use `%q` only for strings that contain both single quotes and double quotes.
+== corrected
+'"hi"'
+
+@@ Style/RedundantRegexpArgument
+string.split(//)
+
+== offenses
+1:13 Use string `''` as argument instead of regexp `//`.
+== corrected
+string.split('')
+
+@@ Style/RedundantRegexpCharacterClass
+foo = /[ ]/
+
+== offenses
+1:7 Redundant single-element character class, `[ ]` can be replaced with ` `.
+== corrected
+foo = / /
+
+@@ Style/RedundantRegexpCharacterClass
+foo = /[a]b[c]d/
+
+== offenses
+1:7 Redundant single-element character class, `[a]` can be replaced with `a`.
+1:11 Redundant single-element character class, `[c]` can be replaced with `c`.
+== corrected
+foo = /abcd/
+
+@@ Style/RedundantRegexpConstructor
+Regexp.new(/a/)
+Regexp.compile(/b/i)
+
+== offenses
+1:0 Remove the redundant `Regexp.new`.
+2:0 Remove the redundant `Regexp.compile`.
+== corrected
+/a/
+/b/i
+
+@@ Style/RedundantRegexpEscape
+r = /\-/i
+
+== offenses
+1:5 Redundant escape inside regexp literal
+== corrected
+r = /-/i
+
+@@ Style/RedundantRegexpEscape
+foo = %r{\/a\/}
+
+== offenses
+1:9 Redundant escape inside regexp literal
+1:12 Redundant escape inside regexp literal
+== corrected
+foo = %r{/a/}
+
+@@ Style/RedundantReturn
+def Test.func
+  return something
+end
+
+== offenses
+2:2 Redundant `return` detected.
+== corrected
+def Test.func
+  something
+end
+
+@@ Style/RedundantReturn
+def func
+  return something, test
+end
+
+== offenses
+2:2 Redundant `return` detected. To return multiple values, use an array.
+== corrected
+def func
+  [something, test]
+end
+
+@@ Style/RedundantReturn
+def func
+  some_preceding_statements
+  if x
+    return 1
+  elsif y
+    return 2
+  else
+    return 3
+  end
+end
+
+== offenses
+4:4 Redundant `return` detected.
+6:4 Redundant `return` detected.
+8:4 Redundant `return` detected.
+== corrected
+def func
+  some_preceding_statements
+  if x
+    1
+  elsif y
+    2
+  else
+    3
+  end
+end
+
+@@ Style/RedundantSelf
+self.call
+
+== offenses
+1:0 Redundant `self` detected.
+== corrected
+call
+
+@@ Style/RedundantSelfAssignment
+foo = foo.concat(ary)
+
+== offenses
+1:4 Redundant self assignment detected. Method `concat` modifies its receiver in place.
+== corrected
+foo.concat(ary)
+
+@@ Style/RedundantSelfAssignmentBranch
+foo = condition ? bar : foo
+
+== offenses
+1:24 Remove the self-assignment branch.
+== corrected
+foo = bar if condition
+
+@@ Style/RedundantSort
+[1, 2].sort.last
+
+== offenses
+1:7 Use `max` instead of `sort...last`.
+== corrected
+[1, 2].max
+
+@@ Style/RedundantSortBy
+array.sort_by { _1 }
+
+== offenses
+1:6 Use `sort` instead of `sort_by { _1 }`.
+== corrected
+array.sort
+
+@@ Style/RedundantStringEscape
+"\'"\
+  "\'"
+
+== offenses
+1:1 Redundant escape of ' inside string literal.
+2:3 Redundant escape of ' inside string literal.
+== corrected
+"'"\
+  "'"
+
+@@ Style/RedundantStringEscape
+<<~MYHEREDOC
+  \#
+MYHEREDOC
+
+== offenses
+2:2 Redundant escape of # inside string literal.
+== corrected
+<<~MYHEREDOC
+  #
+MYHEREDOC
+
+@@ Style/RedundantStringEscape
+<<~MYHEREDOC
+  \'
+MYHEREDOC
+
+== offenses
+2:2 Redundant escape of ' inside string literal.
+== corrected
+<<~MYHEREDOC
+  '
+MYHEREDOC
+
+@@ Style/RegexpLiteral
+/\//
+
+== offenses
+1:0 Use `%r` around regular expression.
+== corrected
+%r{/}
+
+@@ Style/RequireOrder
+require 'foo'
+require 'bar'
+
+== offenses
+2:0 Sort `require` in alphabetical order.
+== corrected
+require 'bar'
+require 'foo'
+
+@@ Style/RequireOrder
+require 'enumerator'
+require 'rational'
+require 'complex'
+require 'thread'
+require 'pp'
+require 'uri'
+
+== offenses
+3:0 Sort `require` in alphabetical order.
+5:0 Sort `require` in alphabetical order.
+== corrected
+require 'complex'
+require 'enumerator'
+require 'pp'
+require 'rational'
+require 'thread'
+require 'uri'
+
+@@ Style/RescueModifier
+foo rescue bar
+== offenses
+1:0 Avoid using `rescue` in its modifier form.
+== corrected
+begin
+  foo
+rescue
+  bar
+end
+@@ Style/RescueStandardError
+def baz
+  foo
+rescue
+  bar
+end
+
+== offenses
+3:0 Avoid rescuing without specifying an error class.
+== corrected
+def baz
+  foo
+rescue StandardError
+  bar
+end
+
+@@ Style/ReturnNil
+return nil
+
+== offenses
+1:0 Use `return` instead of `return nil`.
+== corrected
+return
+
+@@ Style/ReturnNilInPredicateMethodDefinition
+def foo?
+  return if a
+  return nil if b
+  c?
+end
+
+== offenses
+2:2 Return `false` instead of `nil` in predicate methods.
+3:2 Return `false` instead of `nil` in predicate methods.
+== corrected
+def foo?
+  return false if a
+  return false if b
+  c?
+end
+
+@@ Style/SafeNavigation
+foo.bar if foo
+== offenses
+1:0 Use safe navigation (`&.`) instead of checking if an object exists before calling the method.
+== corrected
+foo&.bar
+@@ Style/SafeNavigationChainLength
+foo&.one&.two&.three
+
+== offenses
+1:0 Avoid safe navigation chains longer than 2 calls.
+@@ Style/Sample
+a.shuffle.first
+a.shuffle.last(2)
+a.shuffle(random: b)[0]
+
+== offenses
+1:2 Use `sample` instead of `shuffle.first`.
+2:2 Use `sample(2)` instead of `shuffle.last(2)`.
+3:2 Use `sample(random: b)` instead of `shuffle(random: b)[0]`.
+== corrected
+a.sample
+a.sample(2)
+a.shuffle(random: b)[0]
+
+@@ Style/SelectByKind
+a.select { |x| x.is_a?(Foo) }
+a.reject { |x| x.kind_of?(Foo) }
+
+== offenses
+1:0 Prefer `grep` to `select` with a kind check.
+2:0 Prefer `grep_v` to `reject` with a kind check.
+== corrected
+a.grep(Foo)
+a.grep_v(Foo)
+
+@@ Style/SelectByRange
+a.select { |x| x.between?(1, 10) }
+a.reject { |x| (1..2).cover?(x) }
+
+== offenses
+1:0 Prefer `grep` to `select` with a range check.
+2:0 Prefer `grep_v` to `reject` with a range check.
+== corrected
+a.grep(1..10)
+a.grep_v(1..2)
+
+@@ Style/SelectByRegexp
+a.select { |x| x.match?(/b/) }
+a.reject { |x| x =~ /c/ }
+
+== offenses
+1:0 Prefer `grep` to `select` with a regexp match.
+2:0 Prefer `grep_v` to `reject` with a regexp match.
+== corrected
+a.grep(/b/)
+a.grep_v(/c/)
+
+@@ Style/SelfAssignment
+x = x + 1
+@y = @y || z
+$w = $w * 2
+
+== offenses
+1:0 Use self-assignment shorthand `+=`.
+2:0 Use self-assignment shorthand `||=`.
+== corrected
+x += 1
+@y ||= z
+$w = $w * 2
+
+@@ Style/Semicolon
+42..;
+
+== offenses
+1:4 Do not use semicolons to terminate expressions.
+== corrected
+(42..)
+
+@@ Style/Semicolon
+42..;
+42...;
+
+== offenses
+1:4 Do not use semicolons to terminate expressions.
+2:5 Do not use semicolons to terminate expressions.
+== corrected
+(42..)
+(42...)
+
+@@ Style/Send
+send(:inspect)
+
+== offenses
+1:0 Prefer `Object#__send__` or `Object#public_send` to `send`.
+@@ Style/SendWithLiteralMethodName
+public_send(:inspect)
+== offenses
+1:0 Use `inspect` method call directly instead.
+== corrected
+inspect
+@@ Style/SignalException
+Kernel.fail
+
+== offenses
+1:7 Always use `raise` to signal exceptions.
+== corrected
+Kernel.raise
+
+@@ Style/SignalException
+begin
+  fail
+rescue Exception
+  fail
+end
+
+== offenses
+2:2 Always use `raise` to signal exceptions.
+4:2 Always use `raise` to signal exceptions.
+== corrected
+begin
+  raise
+rescue Exception
+  raise
+end
+
+@@ Style/SingleArgumentDig
+data.dig(var)
+
+== offenses
+1:0 Use `data[var]` instead of `data.dig(var)`.
+== corrected
+data[var]
+
+@@ Style/SingleArgumentDig
+data.dig(var1)[0].dig(var2)
+
+== offenses
+1:0 Use `data.dig(var1)[0][var2]` instead of `data.dig(var1)[0].dig(var2)`.
+1:0 Use `data[var1]` instead of `data.dig(var1)`.
+== corrected
+data[var1][0][var2]
+
+@@ Style/SingleLineBlockParams
+test.reduce(x) { |a| foo(a) }
+
+== offenses
+1:17 Name `reduce` block params `|acc|`.
+== corrected
+test.reduce(x) { |acc| foo(acc) }
+
+@@ Style/SingleLineBlockParams
+def m
+  [0, 1].reduce { |a, e| a + e }
+  [0, 1].reduce{ |a, e| a + e }
+  [0, 1].reduce(5) { |a, e| a + e }
+  [0, 1].reduce(5){ |a, e| a + e }
+  [0, 1].reduce (5) { |a, e| a + e }
+  [0, 1].reduce(5) { |a, e| a + e }
+  ala.test { |x, y| bala }
+end
+
+== offenses
+2:18 Name `reduce` block params `|acc, elem|`.
+3:17 Name `reduce` block params `|acc, elem|`.
+4:21 Name `reduce` block params `|acc, elem|`.
+5:20 Name `reduce` block params `|acc, elem|`.
+6:22 Name `reduce` block params `|acc, elem|`.
+7:21 Name `reduce` block params `|acc, elem|`.
+== corrected
+def m
+  [0, 1].reduce { |acc, elem| acc + elem }
+  [0, 1].reduce{ |acc, elem| acc + elem }
+  [0, 1].reduce(5) { |acc, elem| acc + elem }
+  [0, 1].reduce(5){ |acc, elem| acc + elem }
+  [0, 1].reduce (5) { |acc, elem| acc + elem }
+  [0, 1].reduce(5) { |acc, elem| acc + elem }
+  ala.test { |x, y| bala }
+end
+
+@@ Style/SingleLineDoEndBlock
+a do b end.c
+
+== offenses
+1:0 Prefer multiline `do`...`end` block.
+== corrected
+a do
+ b 
+end.c
+
+@@ Style/SingleLineMethods
+def foo() (do_something) end
+
+== offenses
+1:0 Avoid single-line method definitions.
+== corrected
+def foo() 
+  (do_something) 
+end
+
+@@ Style/SingleLineMethods
+def some_method; body end
+def link_to(name, url); {:name => name}; end
+def @table.columns; super; end
+
+== offenses
+1:0 Avoid single-line method definitions.
+2:0 Avoid single-line method definitions.
+3:0 Avoid single-line method definitions.
+== corrected
+def some_method() = body
+def link_to(name, url) = {:name => name}
+def @table.columns() = super
+
+@@ Style/SlicingWithRange
+ary[1..-1]
+
+== offenses
+1:3 Prefer `[1..]` over `[1..-1]`.
+== corrected
+ary[1..]
+
+@@ Style/SoleNestedConditional
+if foo
+  do_something
+end if bar
+
+== offenses
+1:0 Consider merging nested conditions into outer `if` conditions.
+== corrected
+if bar && foo
+  do_something
+end
+
+@@ Style/SoleNestedConditional
+if foo
+  do_something if bar
+end if baz
+
+== offenses
+1:0 Consider merging nested conditions into outer `if` conditions.
+2:15 Consider merging nested conditions into outer `if` conditions.
+== corrected
+if baz && foo && bar
+  do_something
+end
+
+@@ Style/SpecialGlobalVars
+$/
+
+== offenses
+1:0 Prefer `$INPUT_RECORD_SEPARATOR` or `$RS` from the stdlib 'English' module (don't forget to require it) over `$/`.
+== corrected
+require 'English'
+$INPUT_RECORD_SEPARATOR
+
+@@ Style/SpecialGlobalVars
+$0
+
+== offenses
+1:0 Prefer `$PROGRAM_NAME` over `$0`.
+== corrected
+$PROGRAM_NAME
+
+@@ Style/SpecialGlobalVars
+"#{$!}"
+
+== offenses
+1:3 Prefer `$ERROR_INFO` from the stdlib 'English' module (don't forget to require it) over `$!`.
+== corrected
+require 'English'
+"#{$ERROR_INFO}"
+
+@@ Style/StabbyLambdaParentheses
+->a,b,c { a + b + c }
+
+== offenses
+1:2 Wrap stabby lambda arguments with parentheses.
+== corrected
+->(a,b,c) { a + b + c }
+
+@@ Style/StaticClass
+class C
+  def self.class_method; end
+end
+
+== offenses
+1:0 Prefer modules to classes with only class methods.
+== corrected
+module C
+module_function
+
+  def class_method; end
+end
+
+@@ Style/StderrPuts
+STDERR.puts('hello')
+
+== offenses
+1:0 Use `warn` instead of `STDERR.puts` to allow such output to be disabled.
+== corrected
+warn('hello')
+
+@@ Style/StringChars
+string.split("")
+
+== offenses
+1:7 Use `chars` instead of `split("")`.
+== corrected
+string.chars
+
+@@ Style/StringConcatenation
+        '"bar"' + foo
+
+== offenses
+1:8 Prefer string interpolation to string concatenation.
+== corrected
+        "\"bar\"#{foo}"
+
+@@ Style/StringConcatenation
+"Hello " + user.name
+"Hello " + user.name + "!!"
+
+== offenses
+1:0 Prefer string interpolation to string concatenation.
+2:0 Prefer string interpolation to string concatenation.
+== corrected
+"Hello #{user.name}"
+"Hello #{user.name}!!"
+
+@@ Style/StringConcatenation
+"result:" + if condition
+  "true"
+else
+  "false"
+end
+
+== offenses
+1:0 Prefer string interpolation to string concatenation.
+@@ Style/StringHashKeys
+{ 'one' => 1 }
+
+== offenses
+1:2 Prefer symbols instead of strings as hash keys.
+== corrected
+{ :one => 1 }
+
+@@ Style/StringLiterals
+"\""
+
+== offenses
+1:0 Prefer single-quoted strings when you don't need string interpolation or special symbols.
+== corrected
+'"'
+
+@@ Style/StringLiterals
+"abc" \
+"def"
+
+== offenses
+1:0 Prefer single-quoted strings when you don't need string interpolation or special symbols.
+2:0 Prefer single-quoted strings when you don't need string interpolation or special symbols.
+== corrected
+'abc' \
+'def'
+
+@@ Style/StringLiteralsInInterpolation
+"#{"A"}"
+
+== offenses
+1:3 Prefer single-quoted strings inside interpolations.
+== corrected
+"#{'A'}"
+
+@@ Style/StringMethods
+something&.intern
+
+== offenses
+1:11 Prefer `to_sym` over `intern`.
+== corrected
+something&.to_sym
+
+@@ Style/Strip
+str.lstrip.rstrip
+
+== offenses
+1:4 Use `strip` instead of `lstrip.rstrip`.
+== corrected
+str.strip
+
+@@ Style/StructInheritance
+class Person < Struct.new(:first_name, :last_name)
+end
+
+== offenses
+1:15 Don't extend an instance initialized by `Struct.new`. Use a block to customize the struct.
+== corrected
+Person = Struct.new(:first_name, :last_name)
+
+@@ Style/SuperArguments
+def initialize()
+  super()
+end
+
+== offenses
+2:2 Call `super` without arguments and parentheses when the signature is identical.
+== corrected
+def initialize()
+  super
+end
+
+@@ Style/SuperWithArgsParentheses
+super foo(bar)
+== offenses
+1:0 Use parentheses for `super` with arguments.
+== corrected
+super(foo(bar))
+@@ Style/SwapValues
+tmp = foo
+foo = foo
+foo = tmp
+
+== offenses
+1:0 Replace this and assignments at lines 2 and 3 with `foo, foo = foo, foo`.
+== corrected
+foo, foo = foo, foo
+
+@@ Style/SwapValues
+tmp = x # comment 1
+# comment 2
+x = y
+y = tmp # comment 3
+
+== offenses
+1:0 Replace this and assignments at lines 3 and 4 with `x, y = y, x`.
+@@ Style/SymbolArray
+[:one, :two, :three]
+== offenses
+1:0 Use `%i` or `%I` for an array of symbols.
+== corrected
+%i[one two three]
+@@ Style/SymbolArray
+%i(one \) three \( ] [)
+
+== offenses
+1:0 Use `[:one, :')', :three, :'(', :']', :'[']` for an array of symbols.
+== corrected
+[:one, :')', :three, :'(', :']', :'[']
+
+@@ Style/SymbolLiteral
+x = { :"test" => 0, :"other" => 1 }
+
+== offenses
+1:6 Do not use strings for word-like symbol literals.
+1:20 Do not use strings for word-like symbol literals.
+== corrected
+x = { :test => 0, :other => 1 }
+
+@@ Style/SymbolProc
+-> { _1.method }
+== offenses
+1:0 Use `lambda(&:method)` instead of `-> { _1.method }`.
+== corrected
+lambda(&:method)
+@@ Style/SymbolProc
+proc { _1.method }
+== offenses
+1:5 Pass `&:method` as an argument to `proc` instead of a block.
+== corrected
+proc(&:method)
+@@ Style/SymbolProc
+coll.map { |s| s.upcase }.map { |s| s.downcase }
+
+== offenses
+1:9 Pass `&:upcase` as an argument to `map` instead of a block.
+1:30 Pass `&:downcase` as an argument to `map` instead of a block.
+== corrected
+coll.map(&:upcase).map(&:downcase)
+
+@@ Style/TallyMethod
+a.each_with_object(Hash.new(0)) { |x, h| h[x] += 1 }
+a.group_by(&:itself).transform_values(&:count)
+
+== offenses
+1:2 Use `tally` instead of `each_with_object`.
+2:2 Use `tally` instead of `group_by` and `transform_values`.
+== corrected
+a.tally
+a.tally
+
+@@ Style/TernaryParentheses
+(foo)? a : b
+
+== offenses
+1:0 Omit parentheses for ternary conditions.
+== corrected
+foo ? a : b
+
+@@ Style/TernaryParentheses
+foo = (not bar) ? a : b
+
+== offenses
+1:6 Omit parentheses for ternary conditions.
+@@ Style/TimeNow
+Time.new
+x = ::Time.new
+
+== offenses
+1:0 Prefer `Time.now` over `Time.new` to retrieve the current time.
+2:4 Prefer `Time.now` over `Time.new` to retrieve the current time.
+== corrected
+Time.now
+x = ::Time.now
+
+@@ Style/TopLevelMethodDefinition
+class Foo
+end
+
+def foo; end
+
+== offenses
+4:0 Do not define methods at the top-level.
+@@ Style/TrailingBodyOnClass
+class BarQux; foo # comment
+end
+
+== offenses
+1:14 Place the first line of class body on its own line.
+== corrected
+# comment
+class BarQux 
+  foo 
+end
+
+@@ Style/TrailingBodyOnClass
+class Foo; body
+end
+class Foo body
+end
+class Bar; def bar; end
+end
+class Bar def bar; end
+end
+
+== offenses
+1:11 Place the first line of class body on its own line.
+3:10 Place the first line of class body on its own line.
+5:11 Place the first line of class body on its own line.
+7:10 Place the first line of class body on its own line.
+== corrected
+class Foo 
+  body
+end
+class Foo 
+  body
+end
+class Bar 
+  def bar; end
+end
+class Bar 
+  def bar; end
+end
+
+@@ Style/TrailingBodyOnMethodDefinition
+def some_method; foo = {}
+  more_body(foo)
+end
+
+== offenses
+1:17 Place the first line of a multi-line method definition's body on its own line.
+== corrected
+def some_method 
+  foo = {}
+  more_body(foo)
+end
+
+@@ Style/TrailingBodyOnMethodDefinition
+def some_method; body
+end
+def extra_large; { size: 15 };
+end
+def seven_times(stuff) 7.times { do_this(stuff) }
+end
+
+== offenses
+1:17 Place the first line of a multi-line method definition's body on its own line.
+3:17 Place the first line of a multi-line method definition's body on its own line.
+5:23 Place the first line of a multi-line method definition's body on its own line.
+== corrected
+def some_method 
+  body
+end
+def extra_large 
+  { size: 15 };
+end
+def seven_times(stuff) 
+  7.times { do_this(stuff) }
+end
+
+@@ Style/TrailingBodyOnModule
+
+module Foo; bodyfoo
+end
+
+== offenses
+2:12 Place the first line of module body on its own line.
+== corrected
+
+module Foo 
+  bodyfoo
+end
+
+@@ Style/TrailingBodyOnModule
+module Foo body
+end
+module Bar extend self
+end
+module Bar; def bar; end
+end
+module Bar def bar; end
+end
+
+== offenses
+1:11 Place the first line of module body on its own line.
+3:11 Place the first line of module body on its own line.
+5:12 Place the first line of module body on its own line.
+7:11 Place the first line of module body on its own line.
+== corrected
+module Foo 
+  body
+end
+module Bar 
+  extend self
+end
+module Bar 
+  def bar; end
+end
+module Bar 
+  def bar; end
+end
+
+@@ Style/TrailingCommaInArguments
+method(
+  1,
+)
+
+== offenses
+2:3 Avoid comma after the last parameter of a method call.
+== corrected
+method(
+  1
+)
+
+@@ Style/TrailingCommaInArguments
+some_method(
+  bar: <<-BAR,
+    #{other_method(a, b,)} foo, bar
+  BAR
+  baz: <<-BAZ
+    #{third_method(c, d,)} foo, bar
+  BAZ
+)
+
+== offenses
+3:23 Avoid comma after the last parameter of a method call.
+6:23 Avoid comma after the last parameter of a method call.
+== corrected
+some_method(
+  bar: <<-BAR,
+    #{other_method(a, b)} foo, bar
+  BAR
+  baz: <<-BAZ
+    #{third_method(c, d)} foo, bar
+  BAZ
+)
+
+@@ Style/TrailingCommaInArrayLiteral
+foo = [
+  1,
+]
+
+== offenses
+2:3 Avoid comma after the last item of an array.
+== corrected
+foo = [
+  1
+]
+
+@@ Style/TrailingCommaInBlockArgs
+test { |a, b,| a + b }
+
+== offenses
+1:12 Useless trailing comma present in block arguments.
+== corrected
+test { |a, b| a + b }
+
+@@ Style/TrailingCommaInHashLiteral
+bar = {
+  a: 123,
+}
+
+== offenses
+2:8 Avoid comma after the last item of a hash.
+== corrected
+bar = {
+  a: 123
+}
+
+@@ Style/TrailingMethodEndStatement
+def some_method
+foo; end
+
+== offenses
+2:5 Place the end statement of a multi-line method on its own line.
+== corrected
+def some_method
+foo; 
+end
+
+@@ Style/TrailingMethodEndStatement
+class Foo
+  def some_method
+    [] end
+  def another_method
+    {} end
+end
+
+== offenses
+3:7 Place the end statement of a multi-line method on its own line.
+5:7 Place the end statement of a multi-line method on its own line.
+== corrected
+class Foo
+  def some_method
+    [] 
+  end
+  def another_method
+    {} 
+  end
+end
+
+@@ Style/TrailingUnderscoreVariable
+(_,) = foo()
+
+== offenses
+1:0 Do not use trailing `_`s in parallel assignment. Prefer `foo()`.
+== corrected
+foo()
+
+@@ Style/TrailingUnderscoreVariable
+a, (_, (b, _), *_) = foo()
+
+== offenses
+1:10 Do not use trailing `_`s in parallel assignment. Prefer `a, (_, (b,), *_) = foo()`.
+1:14 Do not use trailing `_`s in parallel assignment. Prefer `a, (_, (b, _),) = foo()`.
+== corrected
+a, (_, (b,),) = foo()
+
+@@ Style/TrivialAccessors
+class Foo
+  def foo; @foo; end
+end
+
+== offenses
+2:2 Use `attr_reader` to define trivial reader methods.
+== corrected
+class Foo
+  attr_reader :foo
+end
+
+@@ Style/TrivialAccessors
+class Foo
+  def foo=(val); @foo=val; end
+end
+
+== offenses
+2:2 Use `attr_writer` to define trivial writer methods.
+== corrected
+class Foo
+  attr_writer :foo
+end
+
+@@ Style/TrivialAccessors
+class Foo
+  private def foo
+    @foo
+  end
+end
+
+== offenses
+2:10 Use `attr_reader` to define trivial reader methods.
+@@ Style/UnlessElse
+if abc
+  unless cde
+    b
+  else
+    c
+  end
+else
+  a
+end
+
+== offenses
+2:2 Do not use `unless` with `else`. Rewrite these with the positive case first.
+== corrected
+if abc
+  if cde
+    c
+  else
+    b
+  end
+else
+  a
+end
+
+@@ Style/UnlessElse
+unless abc
+  a
+else
+  unless cde
+    b
+  else
+    c
+  end
+end
+
+== offenses
+1:0 Do not use `unless` with `else`. Rewrite these with the positive case first.
+2:2 Do not use `unless` with `else`. Rewrite these with the positive case first.
+== corrected
+if abc
+  if cde
+    c
+  else
+    b
+  end
+else
+  a
+end
+
+@@ Style/UnlessLogicalOperators
+return unless a && b or c
+
+== offenses
+1:0 Do not use mixed logical operators in an `unless`.
+@@ Style/UnpackFirst
+''.unpack(y)[0]
+
+== offenses
+1:3 Use `unpack1(y)` instead of `unpack(y)[0]`.
+== corrected
+''.unpack1(y)
+
+@@ Style/VariableInterpolation
+puts "this is a #$+"
+
+== offenses
+1:17 Replace interpolated variable `$+` with expression `#{$+}`.
+== corrected
+puts "this is a #{$+}"
+
+@@ Style/WhenThen
+case a
+when b; c
+end
+
+== offenses
+2:6 Do not use `when b;`. Use `when b then` instead.
+== corrected
+case a
+when b then c
+end
+
+@@ Style/WhileUntilDo
+until cond do
+end
+
+== offenses
+1:11 Do not use `do` with multi-line `until`.
+== corrected
+until cond
+end
+
+@@ Style/WhileUntilModifier
+until foo
+  top
+end
+
+== offenses
+1:0 Favor modifier `until` usage when having a single-line body.
+== corrected
+top until foo
+
+@@ Style/WhileUntilModifier
+while !a_condition && another_condition
+  some_method
+end
+while not a_condition or another_condition
+  some_method
+end
+some_method while not a_condition or other_cond
+
+== offenses
+1:0 Favor modifier `while` usage when having a single-line body.
+4:0 Favor modifier `while` usage when having a single-line body.
+== corrected
+some_method while !a_condition && another_condition
+some_method while not a_condition or another_condition
+some_method while not a_condition or other_cond
+
+@@ Style/WordArray
+['g', 'h']
+== offenses
+1:0 Use `%w` or `%W` for an array of words.
+== corrected
+%w[g h]
+@@ Style/WordArray
+%w(one\ two three\ four)
+
+== offenses
+1:0 Use `['one two', 'three four']` for an array of words.
+== corrected
+['one two', 'three four']
+
+@@ Style/YAMLFileRead
+YAML.load(File.read('a'))
+YAML.safe_load(File.read(b), c: 1)
+
+== offenses
+1:5 Use `load_file('a')` instead.
+2:5 Use `safe_load_file(b, c: 1)` instead.
+== corrected
+YAML.load_file('a')
+YAML.safe_load_file(b, c: 1)
+
+@@ Style/YodaCondition
+42 < bar
+== offenses
+1:0 Reverse the order of the operands `42 < bar`.
+== corrected
+bar > 42
+@@ Style/YodaCondition
+"bar" > foo[0] || "bar" != baz
+== offenses
+1:0 Reverse the order of the operands `"bar" > foo[0]`.
+1:18 Reverse the order of the operands `"bar" != baz`.
+== corrected
+foo[0] < "bar" || baz != "bar"
+@@ Style/YodaExpression
+Foo.+(bar)
+
+== offenses
+1:0 Non-literal operand (`bar`) should be first.
+== corrected
+bar.+(Foo)
+
+@@ Style/ZeroLengthPredicate
+"string".size != 0
+
+== offenses
+1:0 Use `!empty?` instead of `size != 0`.
+== corrected
+!"string".empty?
+
+@@ Style/MethodCallWithoutArgsParentheses
+foo = 1
+foo()
+bar
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+a
+foo().each { |foo| foo.bar }
+b
+
+== offenses
+2:3 Do not use parentheses for method calls with no arguments.
+== corrected
+a
+foo.each { |foo| foo.bar }
+b
+
+@@ Style/MethodCallWithoutArgsParentheses
+def a(foo)
+  b
+  foo()
+  c()
+end
+
+== offenses
+4:3 Do not use parentheses for method calls with no arguments.
+== corrected
+def a(foo)
+  b
+  foo()
+  c
+end
+
+@@ Style/MethodCallWithoutArgsParentheses
+a do |foo|
+  foo()
+  bar()
+end
+foo()
+b
+
+== offenses
+3:5 Do not use parentheses for method calls with no arguments.
+5:3 Do not use parentheses for method calls with no arguments.
+== corrected
+a do |foo|
+  foo()
+  bar
+end
+foo
+b
+
+@@ Style/MethodCallWithoutArgsParentheses
+x => {bar:}
+bar()
+/(?<n>x)/ =~ n()
+n()
+a
+
+== offenses
+3:14 Do not use parentheses for method calls with no arguments.
+== corrected
+x => {bar:}
+bar()
+/(?<n>x)/ =~ n
+n()
+a
+
+@@ Style/MethodCallWithoutArgsParentheses
+x = 1
+class << x
+  a
+  foo()
+  b
+end
+foo()
+
+== offenses
+7:3 Do not use parentheses for method calls with no arguments.
+== corrected
+x = 1
+class << x
+  a
+  foo()
+  b
+end
+foo
+
+@@ Style/MethodCallWithoutArgsParentheses
+def a; b(); foo <<X; c(); end
+ x
+X
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+a
+foo(
+)
+b = __LINE__
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+foo do a; b()end
+c
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+a(<<~X, foo = 1)
+  #{foo(); foo()}
+X
+foo()
+b
+
+== offenses
+2:7 Do not use parentheses for method calls with no arguments.
+2:14 Do not use parentheses for method calls with no arguments.
+== corrected
+a(<<~X, foo = 1)
+  #{foo; foo}
+X
+foo()
+b
+
+@@ Style/MethodCallWithoutArgsParentheses
+a { b; it() }
+a { it; it() }
+
+== offenses
+
+@@ Style/RedundantParentheses
+a
+(b; c)
+d
+
+== offenses
+2:0 Don't use parentheses around a method call.
+== corrected
+a
+b; c
+d
+
+@@ Style/RedundantParentheses
+def f
+  (a; b)
+  c
+end
+
+== offenses
+2:2 Don't use parentheses around a method call.
+== corrected
+def f
+  a; b
+  c
+end
+
+@@ Style/RedundantParentheses
+a
+(b
+c)
+x
+
+== offenses
+2:0 Don't use parentheses around a method call.
+== corrected
+a
+b
+c
+x
+
+@@ Style/RedundantParentheses
+if a then(b); c end
+if a then (b); c else(d); e end
+
+== offenses
+2:10 Don't use parentheses around a method call.
+== corrected
+if a then(b); c end
+if a then b; c else(d); e end
+
+@@ Style/RedundantParentheses
+a
+(b; c \
+)
+
+== offenses
+2:0 Don't use parentheses around a method call.
+== corrected
+a
+b; c \
+
+@@ Style/RedundantParentheses
+a
+(
+b
+)
+c = __LINE__
+
+== offenses
+
+@@ Style/RedundantLineContinuation
+puts(<<A, # see a \
+#{b # c
+}
+A
+  c)
+
+== offenses
+
+@@ Style/RedundantLineContinuation
+puts $\
+a \
+  .b
+
+== offenses
+2:2 Redundant line continuation.
+== corrected
+puts $\
+a 
+  .b
+
+@@ Style/SendWithLiteralMethodName
+a
+public_send(:foo).each { |foo| foo.b }
+c
+
+== offenses
+2:0 Use `foo` method call directly instead.
+== corrected
+a
+foo.each { |foo| foo.b }
+c
+
+@@ Style/YodaExpression
+a
+1 + b
+
+== offenses
+2:0 Non-literal operand (`b`) should be first.
+== corrected
+a
+b + 1
+
+@@ Style/RedundantParentheses
+q { r; (1..) }
+q { r; (1..); s }
+
+== offenses
+1:7 Don't use parentheses around block body.
+== corrected
+q { r; 1.. }
+q { r; (1..); s }
+
+@@ Style/RedundantParentheses
+q
+(1..)
+
+== offenses
+2:0 Don't use parentheses around block body.
+== corrected
+q
+1..
+
+@@ Style/RedundantParentheses
+def m; q; <<~H; end
+  h #{(a)}
+  \tb
+H
+
+== offenses
+
+@@ Style/FileWrite
+foo(<<~A, "x
+  #{File.open(<<~F, 'w') { |g|
+    name
+  F
+    g.write(1) }}
+A
+y")
+
+== offenses
+2:4 Use `File.write`.
+
+@@ Style/FileWrite
+foo(<<~A, b {
+  #{File.open(<<~F, 'w') { |g|
+    name
+  F
+    g.write(1) }}
+A
+y })
+
+== offenses
+2:4 Use `File.write`.
+== corrected
+foo(<<~A, b {
+  #{File.write(<<~F, 1)}
+    name
+  F
+A
+y })
+
+@@ Style/MethodCallWithoutArgsParentheses
+def m; a; __END__(); end
+
+== offenses
+1:17 Do not use parentheses for method calls with no arguments.
+== corrected
+def m; a; __END__; end
+
+@@ Style/MethodCallWithoutArgsParentheses
+if a()
+  b
+  if c()
+    d
+    c = c()
+    e()
+  end
+end
+f
+
+== offenses
+1:4 Do not use parentheses for method calls with no arguments.
+3:6 Do not use parentheses for method calls with no arguments.
+6:5 Do not use parentheses for method calls with no arguments.
+== corrected
+if a
+  b
+  if c
+    d
+    c = c()
+    e
+  end
+end
+f
+
+@@ Style/RedundantParentheses
+if (a)
+  b
+  if (c)
+    d
+    x = (c rescue d)
+    y = (a and b)
+    (e)
+  end
+  (f)
+end
+g
+
+== offenses
+1:3 Don't use parentheses around a method call.
+3:5 Don't use parentheses around a method call.
+5:8 Don't use parentheses around a one-line rescue.
+7:4 Don't use parentheses around a method call.
+9:2 Don't use parentheses around a method call.
+== corrected
+if a
+  b
+  if c
+    d
+    x = c rescue d
+    y = (a and b)
+    e
+  end
+  f
+end
+g
+
+@@ Layout/HeredocIndentation
+a(<<~X) # c
+	b
+X
+c
+
+== offenses
+2:0 Use 2 spaces for indentation in a heredoc.
+== corrected
+a(<<~X) # c
+  b
+X
+c
+
+@@ Layout/HeredocIndentation
+a(<<~X); d
+	b
+X
+c
+
+== offenses
+2:0 Use 2 spaces for indentation in a heredoc.
+== corrected
+a(<<~X); d
+  b
+X
+c
+
+@@ Style/RedundantSelfAssignmentBranch
+a
+b = c ? b : 1
+d
+
+== offenses
+2:8 Remove the self-assignment branch.
+== corrected
+a
+b = 1 unless c
+d
+
+@@ Style/MethodCallWithoutArgsParentheses
+x = 1
+class Foo < x.bar()
+end
+b
+
+== offenses
+
+@@ Style/RedundantParentheses
+x = 1
+class << (x)
+  a
+end
+b
+
+== offenses
+
+@@ Layout/RedundantLineBreak
+x = 1
+class Foo < bar(x,
+    2)
+end
+b
+
+== offenses
+
+@@ Style/RedundantLineContinuation
+x = 1
+class << x \
+  .foo
+ a
+end
+b
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+x = 1
+class << x
+  class Foo < bar()
+  end
+  y
+end
+
+== offenses
+3:17 Do not use parentheses for method calls with no arguments.
+== corrected
+x = 1
+class << x
+  class Foo < bar
+  end
+  y
+end
+
+@@ Style/MethodCallWithoutArgsParentheses
+base = 1
+class Foo < DelegateClass(base.first())
+  a
+end
+
+== offenses
+
+@@ Style/RedundantParentheses
+class << (a rescue b)
+  c
+end
+d
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+def a(if:)
+  b()
+  c
+end
+
+== offenses
+2:3 Do not use parentheses for method calls with no arguments.
+== corrected
+def a(if:)
+  b
+  c
+end
+
+@@ Style/MethodCallWithoutArgsParentheses
+def m() = a()
+b
+
+== offenses
+
+@@ Style/RedundantParentheses
+foo(def x = (a # w
+))
+b
+
+== offenses
+1:12 Don't use parentheses around a method call.
+== corrected
+foo(def x = a # w
+)
+b
+
+@@ Style/RedundantParentheses
+x { def x = (a # w
+) }
+b
+
+== offenses
+1:12 Don't use parentheses around a method call.
+== corrected
+x { def x = a # w
+ }
+b
+
+@@ Style/MethodCallWithoutArgsParentheses
+x = {
+  a: Class.new { def call; run(); end },
+  b: Class.new { def call; run(); end }
+}
+
+== offenses
+2:30 Do not use parentheses for method calls with no arguments.
+3:30 Do not use parentheses for method calls with no arguments.
+== corrected
+x = {
+  a: Class.new { def call; run; end },
+  b: Class.new { def call; run; end }
+}

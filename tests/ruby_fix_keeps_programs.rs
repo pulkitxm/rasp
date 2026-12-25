@@ -136,6 +136,23 @@ puts list, text, first, last
     );
 }
 
+#[test]
+fn a_call_after_a_top_level_return_stays() {
+    assert_fixed(
+        "# frozen_string_literal: true\n\nreturn abort('no input') if ARGV.empty?\n\nreturn 1 if ARGV.one?\n",
+        "# frozen_string_literal: true\n\nreturn abort('no input') if ARGV.empty?\n\nreturn if ARGV.one?\n",
+    );
+}
+
+#[test]
+fn the_line_ends_after_the_end_mark_stay() {
+    let source = "# frozen_string_literal: true\r\n\r\nputs( DATA.read )\r\n__END__\r\nfoo  \r\n";
+    if let Some(fixed) = fixed(source) {
+        assert!(fixed.contains("puts(DATA.read)"), "{fixed:?}");
+        assert!(fixed.ends_with("foo  \r\n"), "{fixed:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_running_rubocop_server_keeps_working() {

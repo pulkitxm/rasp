@@ -11,7 +11,7 @@ rasp fmt is a median 62.3x faster than prettier and 40.2x faster than Black. ras
 rasp walks your repository in parallel and checks, formats, lints and spell checks every language in it. It also runs your git hooks and your CI pipeline, so one tool replaces a pile of linters, formatters and hook managers.
 
 - Native checks for secrets, conflict markers, invisible Unicode, debug leftovers, whitespace, file budgets and broken JSON or TOML
-- `rasp fmt` and `rasp lint` with Prettier, Biome and gofmt compatible formatting, ruff and oxlint built in, a rustfmt-compatible Rust formatter that needs no toolchain, pinned official tools for shell, Docker, Java, C and more, and your own toolchain for `cargo clippy` and `go vet`
+- `rasp fmt` and `rasp lint` with Prettier, Biome, gofmt and RuboCop compatible formatting, ruff, oxlint and RuboCop's cops built in, a rustfmt-compatible Rust formatter that needs no toolchain, pinned official tools for shell, Docker, Java, C and more, and your own toolchain for `cargo clippy` and `go vet`
 - `rasp grep`, `rasp files`, `rasp loc` and `rasp spell` with ripgrep, fd, tokei and typos behavior
 - Git hooks, monorepo workspaces and cached, parallel pipelines from one `rasp.toml`
 - Dead code, env and schema validation, translations, and a Lighthouse report for every page of a site

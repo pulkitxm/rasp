@@ -33,6 +33,7 @@ static LEADING: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicBool = AtomicBool::new(false);
 static LET_GO: AtomicBool = AtomicBool::new(false);
 static ANSWERED: AtomicBool = AtomicBool::new(false);
+static UNNAMED: AtomicBool = AtomicBool::new(false);
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
@@ -477,11 +478,20 @@ pub(crate) fn failures() -> impl Iterator<Item = ToolFailure> {
     files.chain(engines)
 }
 
+pub(crate) fn name_every_file() {
+    UNNAMED.store(true, Ordering::Release);
+}
+
 pub(crate) fn settle(code: ExitCode) -> ExitCode {
     if rasp_crash::crashes().is_empty() {
         return code;
     }
-    for crash in rasp_crash::untold() {
+    let unnamed = if UNNAMED.load(Ordering::Acquire) {
+        rasp_crash::crashes().iter().collect()
+    } else {
+        rasp_crash::untold()
+    };
+    for crash in unnamed {
         say(&format!("rasp: {}", line(crash)));
     }
     for engine in rasp_crash::stopped() {

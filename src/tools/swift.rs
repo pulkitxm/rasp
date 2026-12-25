@@ -96,6 +96,7 @@ fn format_configuration(path: &Path) -> Result<FormatConfiguration> {
 }
 
 fn open(root: &Path) -> Result<Project> {
+    let _reading = rasp_crash::reading(Linter::Swiftlint.tool(), &root.join(CONFIG_FILE_NAME));
     Project::open(root).map_err(|error| anyhow!("{error}"))
 }
 

@@ -98,6 +98,8 @@ const EXCLUDED_NAMES: &[&str] = &[
     "pdm.lock",
 ];
 
+const RUBY: Kind = Kind::External(crate::tools::Formatter::Rubocop);
+
 impl Kind {
     pub(crate) fn detect(rel: &str) -> Option<Self> {
         let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -337,7 +339,7 @@ pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new()
             .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, work)
+            .spawn_scoped(scope, rasp_crash::carried(work))
             .with_context(|| {
                 format!(
                     "cannot start a formatter thread with a {} MiB stack",
@@ -831,7 +833,8 @@ pub(crate) fn format_file(
     text: &str,
     range: Option<Span>,
 ) -> Result<Option<String>> {
-    let Some(kind) = Kind::detect(rel) else {
+    let script = || crate::tools::ruby::is_script_text(path, text).then_some(RUBY);
+    let Some(kind) = Kind::detect(rel).or_else(script) else {
         match crate::tools::missing::formatter(path) {
             Some(Unavailable::Missing(missing)) if !is_off(resolver, path, missing.formatter) => {
                 bail!("{missing}")
@@ -847,19 +850,23 @@ pub(crate) fn format_file(
         return Ok(None);
     }
     if let Kind::External(formatter) = kind {
-        if formatter == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::leaves_out(path)
-        {
-            return Ok(None);
+        if kind == RUST {
+            if let Some(reason) = crate::tools::rustfmt::unknown_modules(Path::new(".")) {
+                bail!("{reason}");
+            }
+            if crate::tools::rustfmt::leaves_out(path) {
+                return Ok(None);
+            }
         }
         let _working = rasp_crash::reading(kind.engine(), path);
         let home = resolver.home(path)?;
-        return on_large_stack(rasp_crash::carried(|| {
+        return on_large_stack(|| {
             let settled = settle_external(root, formatter, path, rel, text, &home)?;
             let printer = external_printer(formatter, path, &home.config.fmt);
             settled_text(resolver, rel, text, settled, |formatted| {
                 chosen_lines(path, text, formatted, range, &printer)
             })
-        }))?
+        })?
         .map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
@@ -1000,6 +1007,14 @@ pub(crate) fn select(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<P
     Ok(engine::flattened(groups))
 }
 
+fn note_skipped_links(request: &Request<'_>, files: &[(PathBuf, String, Kind)]) -> Result<()> {
+    if request.only.is_some() {
+        return Ok(());
+    }
+    let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
+    crate::tools::ruby::note_skipped_links(request.root, &request.paths, &checked, request.tree)
+}
+
 fn to_format(
     root: &Path,
     selected: Vec<PathBuf>,
@@ -1057,7 +1072,8 @@ pub(crate) fn run(
     let mut unhandled = Vec::new();
     for path in scoped {
         let rel = engine::relative(request.root, &path);
-        match Kind::detect(&rel) {
+        let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
+        match Kind::detect(&rel).or_else(script) {
             Some(kind) if kind == RUST || !engine::skip_by_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
@@ -1076,6 +1092,7 @@ pub(crate) fn run(
             }
         }
     }
+    note_skipped_links(request, &files)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
@@ -1086,6 +1103,17 @@ pub(crate) fn run(
         let count = done.fetch_add(1, Ordering::Relaxed) + 1;
         if count.is_multiple_of(64) {
             progress(count);
+        }
+        if *kind == RUST
+            && let Some(message) = crate::tools::rustfmt::unknown_modules(request.root)
+        {
+            let failed = Failed {
+                path: rel.clone(),
+                message,
+                missing: None,
+                unread: false,
+            };
+            return Some((FileOutcome::Failed(failed), None));
         }
         let Some(_working) = rasp_crash::working(kind.engine(), path) else {
             return Some((left_out(kind.engine(), path, rel, view), None));

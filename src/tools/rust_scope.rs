@@ -4,8 +4,9 @@ use std::path::{Component, Path, PathBuf};
 use rasp_rustfmt::{Module, Modules, declared_modules, may_skip_modules};
 use rayon::iter::{IntoParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
 
-use super::Formatter;
 use super::rust::is_rust;
+
+pub(super) const MODULES: &str = "rustfmt modules";
 
 const TARGET_FOLDERS: &[(&str, &str)] = &[
     ("bin", "src/bin"),
@@ -252,8 +253,7 @@ impl Scope {
 }
 
 fn modules_of(file: &Path, text: &str) -> Modules {
-    let _reading = rasp_crash::reading(Formatter::Rustfmt.name(), file);
-    declared_modules(text)
+    rasp_crash::working(MODULES, file).map_or_default(|_working| declared_modules(text))
 }
 
 fn read(file: &Path) -> Option<String> {
