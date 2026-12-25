@@ -501,7 +501,7 @@ mod tests {
             "MIIBOgIBADAN",
             "MIIEvQIBADAN",
             "MIGkAgEBBDCk",
-            "MIGHAgEAMBMG",
+            "MIG2AgEAMBAG",
             "MHcCAQEEIBkg",
             "MC4CAQAwBQYDK2V",
             "MDkCAQEwBQYDK2V",
