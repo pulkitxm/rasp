@@ -1739,8 +1739,8 @@ fn every_declaration_of_a_dependency_chooses_its_features() {
 #[test]
 fn a_published_crate_with_the_name_of_a_member_is_another_crate() {
     let published = "[package]\nname = \"log\"\nversion = \"0.4.0\"\nedition = \"2021\"\n[features]\nstd = []\n";
-    let uses = "[features]\nstd = []\n[dev-dependencies]\npublished = { package = \"log\", version = \"0.4\", features = [\"std\"] }\n";
-    let member = package("log", uses).replace("0.1.0", "0.5.0");
+    let published_too = "[features]\nstd = []\n[dev-dependencies]\npublished = { package = \"log\", version = \"0.4\", features = [\"std\"] }\n";
+    let member = package("log", published_too).replace("0.1.0", "0.5.0");
     let project = Project::new(&[
         (
             "Cargo.toml",
