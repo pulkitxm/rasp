@@ -30,9 +30,10 @@ fn a_diff_names_the_files_in_the_same_order_every_time() {
         std::fs::write(file, text).unwrap();
     };
     write("rasp.toml", "");
-    let names: Vec<String> = (0..FILES)
-        .map(|at| format!("part{}/file{at:02}.py", at / 10))
+    let mut names: Vec<String> = (0..FILES)
+        .map(|at| format!("part{}/file{at:02}.py", at % 4))
         .collect();
+    names.sort();
     for (at, name) in names.iter().enumerate() {
         let lines = if at % 7 == 0 { 400 } else { 1 };
         write(
