@@ -5,20 +5,48 @@ use std::time::SystemTime;
 
 use super::{OUTPUT_DIRS, relative};
 
-type Folders = Arc<HashSet<Vec<u8>>>;
-type Known = (PathBuf, (SystemTime, u64), Folders);
+type Paths = Arc<HashSet<Vec<u8>>>;
+type Known = (PathBuf, (SystemTime, u64), Paths);
 
 const TIMES_AND_OWNER: usize = 40;
 
 pub(super) fn is_tracked(dir: &Path) -> bool {
-    let Ok(dir) = std::path::absolute(dir) else {
-        return false;
-    };
+    known(dir).is_some_and(|(paths, rel)| paths.contains(rel.as_bytes()))
+}
+
+pub(super) fn holds_one_of(dir: &Path, names: &[Vec<u8>]) -> bool {
+    !names.is_empty()
+        && known(dir).is_some_and(|(paths, rel)| {
+            let mut path = format!("{rel}/").into_bytes();
+            let start = path.len();
+            names.iter().any(|name| {
+                path.truncate(start);
+                path.extend_from_slice(name);
+                paths.contains(&path)
+            })
+        })
+}
+
+pub(super) fn is_source(name: &[u8]) -> bool {
+    [".rs", ".swift", ".dart"]
+        .iter()
+        .any(|end| name.ends_with(end.as_bytes()))
+}
+
+fn known(dir: &Path) -> Option<(Paths, String)> {
+    let dir = std::path::absolute(dir).ok()?;
+    let top = repository_of(&dir)?;
+    Some((tracked_paths(&index_file(top)?)?, relative(top, &dir)))
+}
+
+fn repository_of(dir: &Path) -> Option<&Path> {
     dir.ancestors()
         .skip(1)
         .find(|ancestor| ancestor.join(".git").exists())
-        .and_then(|top| Some((tracked_folders(&index_file(top)?)?, relative(top, &dir))))
-        .is_some_and(|(folders, rel)| folders.contains(rel.as_bytes()))
+}
+
+pub(crate) fn index_asked_for(dir: &Path) -> Option<PathBuf> {
+    repository_of(dir).and_then(index_file)
 }
 
 fn index_file(top: &Path) -> Option<PathBuf> {
@@ -31,19 +59,19 @@ fn index_file(top: &Path) -> Option<PathBuf> {
     Some(top.join(target).join("index"))
 }
 
-fn tracked_folders(path: &Path) -> Option<Folders> {
+fn tracked_paths(path: &Path) -> Option<Paths> {
     static LAST: Mutex<Option<Known>> = Mutex::new(None);
     let file = std::fs::metadata(path).ok()?;
     let changed = (file.modified().ok()?, file.len());
     let last = LAST.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    if let Some((_, _, folders)) = last.filter(|(known, at, _)| known == path && *at == changed) {
-        return Some(folders);
+    if let Some((_, _, paths)) = last.filter(|(known, at, _)| known == path && *at == changed) {
+        return Some(paths);
     }
     let bytes = std::fs::read(path).ok()?;
-    let mut folders = None;
-    for index in output_folders(&bytes) {
+    let mut paths = None;
+    for index in output_paths(&bytes) {
         let Some(shared) = index.shared else {
-            folders = Some(index.folders);
+            paths = Some(index.paths);
             break;
         };
         let name: Vec<String> = shared
@@ -53,19 +81,18 @@ fn tracked_folders(path: &Path) -> Option<Folders> {
             .collect();
         let file = path.with_file_name(format!("sharedindex.{}", name.concat()));
         let base = std::fs::read(file).ok().and_then(|bytes| {
-            folders_with(&bytes, TIMES_AND_OWNER + shared.hash.len(), &shared.deleted)
+            paths_with(&bytes, TIMES_AND_OWNER + shared.hash.len(), &shared.deleted)
         });
         if let Some(base) = base {
-            folders = Some(index.folders.into_iter().chain(base.folders).collect());
+            paths = Some(index.paths.into_iter().chain(base.paths).collect());
             break;
         }
-        folders = folders.or(Some(index.folders));
+        paths = paths.or(Some(index.paths));
     }
-    let folders = folders?;
-    let folders = Arc::new(folders);
-    let read = (path.to_path_buf(), changed, Arc::clone(&folders));
+    let paths = Arc::new(paths?);
+    let read = (path.to_path_buf(), changed, Arc::clone(&paths));
     *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
-    Some(folders)
+    Some(paths)
 }
 
 struct Shared {
@@ -74,14 +101,14 @@ struct Shared {
 }
 
 struct Index {
-    folders: HashSet<Vec<u8>>,
+    paths: HashSet<Vec<u8>>,
     shared: Option<Shared>,
 }
 
-fn output_folders(index: &[u8]) -> impl Iterator<Item = Index> {
+fn output_paths(index: &[u8]) -> impl Iterator<Item = Index> {
     [20, 32]
         .into_iter()
-        .filter_map(|hash| folders_with(index, TIMES_AND_OWNER + hash, &HashSet::new()))
+        .filter_map(|hash| paths_with(index, TIMES_AND_OWNER + hash, &HashSet::new()))
 }
 
 const ENTRY_LIMIT: usize = 5_000_000;
@@ -125,13 +152,13 @@ fn set_bits(bitmap: &[u8]) -> Option<HashSet<usize>> {
     Some(bits)
 }
 
-fn folders_with(index: &[u8], flags: usize, deleted: &HashSet<usize>) -> Option<Index> {
+fn paths_with(index: &[u8], flags: usize, deleted: &HashSet<usize>) -> Option<Index> {
     let number = |at: usize| {
         let bytes = index.get(at..at + 4)?.try_into().ok()?;
         Some(u32::from_be_bytes(bytes))
     };
     let compressed = number(4)? == 4;
-    let mut folders = HashSet::new();
+    let mut paths = HashSet::new();
     let mut name: Vec<u8> = Vec::new();
     let mut at = 12;
     for entry in 0..usize::try_from(number(8)?).ok()? {
@@ -158,7 +185,7 @@ fn folders_with(index: &[u8], flags: usize, deleted: &HashSet<usize>) -> Option<
             start + (at + end - start + 1).next_multiple_of(8)
         };
         if !deleted.contains(&entry) {
-            add_folders(&name, &mut folders);
+            add_paths(&name, &mut paths);
         }
     }
     let hash = flags - TIMES_AND_OWNER;
@@ -180,7 +207,7 @@ fn folders_with(index: &[u8], flags: usize, deleted: &HashSet<usize>) -> Option<
         }
         at = end;
     }
-    Some(Index { folders, shared })
+    Some(Index { paths, shared })
 }
 
 fn dropped_bytes(bytes: &[u8]) -> Option<(usize, usize)> {
@@ -195,7 +222,7 @@ fn dropped_bytes(bytes: &[u8]) -> Option<(usize, usize)> {
     Some((dropped, read))
 }
 
-fn add_folders(name: &[u8], folders: &mut HashSet<Vec<u8>>) {
+fn add_paths(name: &[u8], paths: &mut HashSet<Vec<u8>>) {
     let mut start = 0;
     for at in memchr::memchr_iter(b'/', name) {
         let part = name.get(start..at).unwrap_or_default();
@@ -204,10 +231,18 @@ fn add_folders(name: &[u8], folders: &mut HashSet<Vec<u8>>) {
         let folder = name.get(..at).unwrap_or_default();
         if holds_file
             && OUTPUT_DIRS.iter().any(|output| output.as_bytes() == part)
-            && !folders.contains(folder)
+            && !paths.contains(folder)
         {
-            _ = folders.insert(folder.to_vec());
+            _ = paths.insert(folder.to_vec());
         }
+    }
+    let is_loose = OUTPUT_DIRS.iter().any(|output| {
+        name.get(..start)
+            .and_then(|folder| folder.strip_suffix(b"/")?.strip_suffix(output.as_bytes()))
+            .is_some_and(|parent| parent.is_empty() || parent.ends_with(b"/"))
+    });
+    if is_loose && is_source(name) {
+        _ = paths.insert(name.to_vec());
     }
 }
 
@@ -215,12 +250,12 @@ fn add_folders(name: &[u8], folders: &mut HashSet<Vec<u8>>) {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{output_folders, set_bits};
+    use super::{output_paths, set_bits};
 
-    fn folders(index: &[u8]) -> HashSet<Vec<u8>> {
-        output_folders(index)
+    fn paths(index: &[u8]) -> HashSet<Vec<u8>> {
+        output_paths(index)
             .next()
-            .map_or_default(|index| index.folders)
+            .map_or_default(|index| index.paths)
     }
 
     fn index(version: u32, hash: usize, names: &[&str]) -> Vec<u8> {
@@ -262,18 +297,25 @@ mod tests {
             "builds/a.js",
             "coverage/index.ts",
             "src/build.js",
+            "é/dist/.made.rs",
             "é/target/main.rs",
         ];
         for version in [2, 3, 4] {
             for hash in [20, 32] {
-                let mut found: Vec<String> = folders(&index(version, hash, &names))
+                let mut found: Vec<String> = paths(&index(version, hash, &names))
                     .into_iter()
                     .map(|name| String::from_utf8(name).unwrap())
                     .collect();
                 found.sort();
                 assert_eq!(
                     found,
-                    ["a/build", "coverage", "é/target"],
+                    [
+                        "a/build",
+                        "coverage",
+                        "é/dist/.made.rs",
+                        "é/target",
+                        "é/target/main.rs"
+                    ],
                     "{version} {hash}"
                 );
             }
@@ -284,7 +326,7 @@ mod tests {
     fn a_broken_index_names_no_folder() {
         let whole = index(2, 20, &["a/build/x.js", "b/build/x.js"]);
         for end in 0..whole.len() - 8 {
-            let found = folders(&whole[..end]);
+            let found = paths(&whole[..end]);
             assert!(found.is_empty(), "{end}: {found:?}");
         }
     }

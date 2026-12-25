@@ -10,7 +10,7 @@ const guide: CommandGuide = {
         "One run has up to three parts, and the exit code is the highest of them.",
         {
           numbered: [
-            "Files handled by an official tool are linted first and reported in rasp's format, with one rule name per finding, such as `shellcheck/SC2086` or `hadolint/DL3008`. Several of these tools run at once: a quarter of the CPU cores, at least one and at most four. Set `RASP_LINT_JOBS` to change that, for example `RASP_LINT_JOBS=1` to run them one at a time on a busy machine. Findings and failures are printed in the same order either way. A value that is not a whole number above 0 prints one warning and the default is used. If one tool crashes, rasp reports it as that tool's failure and still prints the other tools' findings.",
+            "Files handled by an official tool are linted first and reported in rasp's format, with one rule name per finding, such as `shellcheck/SC2086` or `hadolint/DL3008`. Several of these tools run at once: a quarter of the CPU cores, at least one and at most four. Set `RASP_LINT_JOBS` to change that, for example `RASP_LINT_JOBS=1` to run them one at a time on a busy machine. Findings and failures are printed in the same order either way. A value that is not a whole number above 0 prints one warning and the default is used. If one tool crashes, rasp reports it as that tool's failure and still prints the other tools' findings. `RASP_TIMINGS=timings.jsonl` [writes how long](/docs/performance/) each engine and each start of a tool took.",
             "JavaScript, TypeScript, JSX, TSX, Vue, Svelte and Astro files go to oxlint 1.98, which runs inside rasp and prints its own report.",
             "Python files (`.py`, `.pyi`, `.ipynb`, and scripts without an extension whose shebang runs Python) go to ruff 0.17.7, which runs inside rasp and prints its own report. A file you name that is not Python, such as `action.yml` or `notes.txt`, is never sent to ruff.",
           ],
@@ -57,8 +57,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Terraform",
-                "tflint 0.66.0",
-                "managed",
+                "the rules of tflint 0.66.0, built in",
+                "compiled in",
                 "`tflint/terraform_required_version`",
               ],
               [
@@ -81,8 +81,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Protocol Buffers",
-                "buf lint 1.76.0",
-                "managed",
+                "the rules of buf lint 1.76.0, built in",
+                "compiled in",
                 "`buf/PACKAGE_DEFINED`",
               ],
               ["PHP", "mago 1.66.3", "managed", "`mago/strict-types`"],
@@ -155,6 +155,10 @@ const guide: CommandGuide = {
               text: "Only lint the workspace packages changed since `REF` and the packages that depend on them.",
               default: "`HEAD` when the flag has no value",
             },
+            {
+              flag: "--stdin-filename <PATH>",
+              text: "Lint Python from stdin as if it lived at `PATH`. No other file is linted or changed. Only Python can be linted from stdin, so a path with another extension is an error, unless ruff's `extension` setting maps it to Python. A name without an extension is read as Python, unless it belongs to another language, like `Dockerfile` or a script on disk that starts with `#!/bin/sh`. `--output-file` does not work together with `--fix` or `--diff` here, because both print the fixed input. A file or a flag that chooses files cannot be given beside it.",
+            },
           ],
         },
         { h3: "Fixing" },
@@ -190,7 +194,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--exit-zero",
-              text: "Exit `0` even when a linter finds problems. It never hides a wrong config or a path that does not exist: those still exit `2`.",
+              text: "Exit `0` even when a linter finds problems. It never hides a wrong config, a path that does not exist, or a file or folder that rasp cannot read: those still exit `2`.",
             },
             {
               flag: "--deny-warnings",
@@ -270,11 +274,15 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.terraform]`",
-              "`config` names a tflint config. The default is `.tflint.hcl` in the project root.",
+              "`config` names a tflint config. Without it each folder uses its own `.tflint.hcl` or `.tflint.json`, or else the one in the project root. `skip_plugins = true` accepts that the rules of plugins such as `aws` do not run, and rasp then never starts tflint.",
+            ],
+            [
+              "`[lint.protobuf]`",
+              "`skip_plugins = true` accepts that the plugins and policies in `buf.yaml` do not run, and rasp then never starts buf.",
             ],
             [
               "`[lint.links]`",
-              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check.',
+              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check. A link such as `/guide/`, from the root of a site, is checked only when `root_dir` in `lychee.toml` names the folder it starts from.',
             ],
             [
               "`[sql]`",
@@ -282,7 +290,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[rules]`",
-              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
+              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. A tool that is `"off"` as a whole does not run. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
             ],
           ],
         },
@@ -315,7 +323,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, or a tool that could not run on a file named on the command line. A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, a tool that ran and failed, for example `cargo clippy` when a build script fails, or a file that was left unchecked, or checked without a part of the rules, because a tool passed a [limit](/docs/configuration/#limits). rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. rasp also exits `2` when a Java that Kotlin or your Java rules file needs, the Dart SDK, RuboCop, `go` or `cargo` is missing, when the toolchain has no clippy, and when the project needs a Go or Rust version that you do not have. It names the program and how to install it, and counts the files as not checked. A linter that is turned off as a whole under `[rules]` is not run and may be missing. Go modules or crates that are not downloaded yet only skip those files: rasp warns, counts them and leaves the exit code to the other files.",
               ],
             ],
           },
@@ -327,7 +335,7 @@ const guide: CommandGuide = {
       blocks: [
         "Inside GitHub Actions the official tools' findings become annotations without any flag. The built-in `lint` step of [rasp run](/docs/commands/run/) runs `rasp lint` and collects ruff's and oxlint's findings into the run's reports as `ruff/<code>` and `oxlint/<rule>`.",
         { code: "rasp lint --output-format github" },
-        "Cache the managed tools between CI runs by caching the directory in `RASP_TOOLS_DIR`. A tool download that stalls fails within about two minutes after three attempts, naming the tool and URL with exit 2, instead of holding the job. In a pre-commit hook, lint only what you commit:",
+        "The rasp action keeps the managed tools between runs; on another CI, cache the directory in `RASP_TOOLS_DIR`. A download that sends no data for 30 seconds is tried three times, then rasp names the tool and URL and exits 2 instead of holding the job. In a pre-commit hook, lint only what you commit:",
         {
           code: '[[hooks.pre-commit.commands]]\nname = "lint"\nrun = "rasp lint --fix {staged_files}"',
         },
@@ -391,10 +399,16 @@ const guide: CommandGuide = {
         {
           list: [
             "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
-            "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
-            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Kotlin linting, and Java linting with a rules file that needs the official Checkstyle or PMD, need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
-            "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
-            "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
+            "`--fix` applies every fix a tool offers, including fixes for single rules you set to `off` in `[rules]`. A tool that is turned off as a whole does not run at all.",
+            'If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Kotlin linting, and Java linting with a rules file that needs the official Checkstyle or PMD, need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, the run is incomplete and exits `2`: `✗ incomplete: Java is not installed`, with `Java is not installed, so ktlint did not lint 3 files; install a JDK or set JAVA_HOME or RASP_JAVA` on stderr. To go without a linter, turn it off, for everything or per folder, for example `ktlint = "off"` under `[rules]` or in `[[overrides]]`: `checkstyle` or `pmd`, `ktlint`, `dart`, `rubocop`, `govet`, `clippy`, `links` for lychee, or the name of any other tool. Alone, `clippy` also stands for `rustc` and `cargo`, and `govet` for `gomod`; once a level asks for one of them or for one of their rules, the tool runs and only what is set to `off` by name is left out. A script that ShellCheck is off for is still read when another script sources it, and no finding in it is reported. A tool that is off for some files keeps its own levels for the others. `shellcheck`, or `"actionlint/shellcheck"` alone, also keeps actionlint from calling ShellCheck on the scripts of a workflow. rasp then counts its files as left out on purpose. A level other than `off` for one rule of the tool, such as `"ktlint/standard/indent" = "warn"`, asks for the tool again. rasp says nothing about a tool that no file needs.',
+            "`go vet` runs per module and a package that does not compile is a `govet/compile` finding at its position, next to the findings of the other packages. So is an import that no download can bring. A package that go cannot load, for example because files for `go:embed` are not built yet, does not stop the others: its files are counted as skipped with the reason. A `go.mod` without packages has nothing to vet. Go files outside a module get the checks of go vet that need no types, and files that go leaves out of the build, for example by their build constraints, are counted as skipped. When `go mod tidy`, which ignores `go.work`, cannot find another module of the workspace, rasp does not judge whether that module is tidy. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
+            "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are analyzed on their own. Hidden files and folders of a package are left out, as `dart analyze` does, unless you name them. Problems in `pubspec.yaml` and `analysis_options.yaml` are reported too. An `analysis_options.yaml` that Dart cannot read is an error, because its rules do not apply. A Dart file that is not UTF-8 is counted as skipped, because Dart reports nothing for it. When one run goes past the time or memory of `[limits]`, rasp splits it into smaller runs, down to a single file, and names a file that still does not fit. After 8 runs in a row that do not fit it stops and names the packages and files that are left. A folder whose `analysis_options.yaml` turns on analyzer plugins is not split and has a run of its own, because Dart reports the findings of a plugin for only one folder per run; raise `timeout` or `memory` in `[limits]` when such a folder does not fit. `cargo clippy` needs a package, so Rust files outside one, files that no target of the package compiles, and packages that their workspace does not list are counted as skipped. When a denied lint or an error stops a crate, the files that clippy did not reach are counted too. A file that is only read with `include_str!` is counted as well. Firmware for a target without `std`, such as `thumbv7em-none-eabi`, cannot build test code, so rasp lints everything else, counts the files that only tests use and says when test code was left out. A workspace that cargo cannot load, for example because one member has no target, is a failure that names the member. Firmware whose tests cannot be built for its target is linted without them.",
+            "Files that lint selects but no tool read are counted: `Skipped 2 files: 1 not UTF-8 text, 1 left out of the Go build here` in the text output, and one entry with `path` and `reason` for each in the `skipped` list of `--output-format json`. The summary `Checked N files` leaves them out. When nothing was left to check, rasp says `no file was checked` instead of `no problems`. A `.sql` file that sqruff cannot parse in the dialect of its config is one of them, so set the `dialect` in `.sqruff`.",
+            "A shell script whose data flow is too large for ShellCheck within `[limits]` is linted again without the data flow analysis. Its other findings are reported, and rasp names the script and the rules that were left out and exits `2`. When ShellCheck takes too much for a script inside a workflow, actionlint checks that workflow without it.",
+            "A C or C++ file that does not compile alone, such as a header that relies on its includer or an `.h++` or `.cuh` file, is read through a file of the project that includes it. The `.clang-tidy` file of the included file applies either way. An `.h++` or `.cuh` file that compiles neither way, or that needs a header that is not found, is counted as skipped with the first compile error; any other file keeps its compile errors as findings. When CUDA is not installed, `.cu` and `.cuh` files that do not compile are counted as skipped, without their compile errors. `.inl` and `.ipp` files are linted only as part of the files that include them. C and C++ sources in UTF-16 are read as UTF-8 copies. When clang-tidy crashes inside one check, rasp runs the other checks and names the one it left out.",
+            "A file that `compile_commands.json` does not list takes the flags of the listed file most like it, as in clang-tidy itself, and flags that only another compiler knows are left out. When it does not compile with those flags but does without a command, and no other file includes it, rasp reads it without one. When the database cannot be read, has no command that fits, or names a build folder that is not there, rasp reads the files without a command and names the database. A file that does not compile that way is counted as skipped.",
+            "A Protobuf file outside a `buf.yaml` may import a file from another source root of the project, for example another Maven module. rasp finds that file and lints with both. An import that is nowhere in the project is an error, or, next to a Maven, Gradle or sbt build that may add it, means that the file is counted as skipped. So is a file whose import could be any of several files, with the line; a `buf.yaml` settles which one is meant. Files of different folders that declare the same name are linted apart, because projects often keep copies of a file, so rules that compare files see one group at a time and the repeated name is not reported; a file that imports two of them is counted as skipped. The same name declared twice in one folder and package is an error. A file that needs a file with an error is checked once that error is fixed, and a warning counts such files. When rasp cannot read a whole module, for example because its `buf.yaml` is broken, it names the folder of the module.",
+            "When an oxlint config turns on type-aware rules and neither `oxlint-tsgolint` nor `tsrs` is installed, every other rule still runs. rasp says how many rules were left out and exits `2`.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",
           ],
         },

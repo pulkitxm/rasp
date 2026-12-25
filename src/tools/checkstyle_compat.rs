@@ -7,7 +7,7 @@ use anyhow::Result;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 use rasp_java::lint::checkstyle::project::{self, Known};
-use regex::Regex;
+use regex::{Captures, Regex};
 
 const MAX_STEPS: usize = 64;
 const MAX_STEPS_WITHOUT_JAVA: usize = 1024;
@@ -35,8 +35,17 @@ pub(crate) fn adapt(
     let adapted = dir.path().join("checkstyle.xml");
     let bytes = std::fs::read(config)?;
     let is_latin = std::str::from_utf8(&bytes).is_err();
+    let write = |text: &str| std::fs::write(&adapted, encoded(text, is_latin));
     let text = decoded(&bytes);
     let mut text = without_mark(&text).to_owned();
+    let english = in_english(&text);
+    if english != text {
+        write(&english)?;
+        let Some(told) = load(&adapted)? else {
+            return Ok(None);
+        };
+        error = told;
+    }
     let mut left_out = Vec::new();
     for _ in 0..MAX_STEPS {
         let Some((next, note)) =
@@ -46,17 +55,17 @@ pub(crate) fn adapt(
         };
         text = next;
         left_out.extend(note);
-        std::fs::write(&adapted, encoded(&text, is_latin))?;
-        match load(&adapted)? {
-            Some(next) => error = next,
-            None => {
-                return Ok(Some(Adapted {
-                    config: adapted,
-                    left_out,
-                    _dir: dir,
-                }));
-            }
+        write(&in_english(&text))?;
+        if let Some(next) = load(&adapted)? {
+            error = next;
+            continue;
         }
+        write(&text)?;
+        return Ok(Some(Adapted {
+            config: adapted,
+            left_out,
+            _dir: dir,
+        }));
     }
     Ok(None)
 }
@@ -80,6 +89,59 @@ fn without_mark(text: &str) -> &str {
     text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
+fn in_english(text: &str) -> String {
+    let translates = |item: &&Element| {
+        !item.module
+            && item.name == "localeLanguage"
+            && item.parent == Some(0)
+            && (!item.value.contains("${") || !item.default().is_empty())
+    };
+    elements(text)
+        .and_then(|all| {
+            all.iter()
+                .rev()
+                .filter(translates)
+                .try_fold(text.to_owned(), |text, item| {
+                    blanked(&text, item.start, item.end)
+                })
+        })
+        .unwrap_or_else(|| text.to_owned())
+}
+
+pub(crate) fn basedir(config: &str, folder: &Path, properties: &[String]) -> Option<PathBuf> {
+    let all = elements(config)?;
+    let item = all
+        .iter()
+        .find(|item| !item.module && item.name == "basedir" && item.parent == Some(0))?;
+    let mut missing = false;
+    let value = UNSET.replace_all(&item.value, |found: &Captures<'_>| {
+        let name = found.get(1).map_or("", |name| name.as_str());
+        if name == "config_loc" {
+            return folder.to_string_lossy().into_owned();
+        }
+        let start = format!("-D{name}=");
+        let set = properties
+            .iter()
+            .find_map(|property| property.strip_prefix(&start));
+        missing |= set.is_none();
+        set.unwrap_or_default().to_owned()
+    });
+    let value = if missing {
+        item.default()
+    } else {
+        value.as_ref()
+    };
+    (!value.is_empty()).then(|| PathBuf::from(value))
+}
+
+static UNSET: LazyLock<Regex> = LazyLock::new(|| {
+    #[expect(
+        clippy::expect_used,
+        reason = "the pattern is a constant exercised by the tests"
+    )]
+    Regex::new(r"\$\{([^}]*)\}").expect("valid property pattern")
+});
+
 #[derive(Debug, Clone)]
 struct Element {
     module: bool,
@@ -94,6 +156,10 @@ struct Element {
 }
 
 impl Element {
+    fn default(&self) -> &str {
+        self.default.as_deref().unwrap_or_default()
+    }
+
     fn names(&self, file: &str) -> bool {
         let values = std::iter::once(&self.value).chain(&self.default);
         values.into_iter().any(|value| {
@@ -328,7 +394,8 @@ fn step(
             let property = (simple(&owner.name), user.name.as_str());
             if matches!(
                 property,
-                ("Checker", "basedir" | "cacheFile") | ("TreeWalker", "cacheFile")
+                ("Checker", "basedir" | "cacheFile" | "localeLanguage")
+                    | ("TreeWalker", "cacheFile")
             ) {
                 return Some((blanked(text, user.start, user.end)?, None));
             }
@@ -557,7 +624,7 @@ fn moved(text: &str, module: &Element, right: &Element) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use super::{Places, without_java};
 
@@ -650,6 +717,40 @@ mod tests {
             );
             let (_, notes) = repaired(&rule);
             assert_eq!(notes.len(), 1, "{notes:?}");
+        }
+    }
+
+    #[test]
+    fn the_basedir_of_a_config_is_read_with_its_properties() {
+        let config = |property: &str| format!("<module name=\"Checker\">{property}</module>");
+        let folder = Path::new("/p/config");
+        let set = ["-Dtop=/top".to_owned()];
+        for (property, want) in [
+            ("", None),
+            ("<property name=\"basedir\" value=\"/a\"/>", Some("/a")),
+            (
+                "<property name=\"basedir\" value=\"${config_loc}/../src\"/>",
+                Some("/p/config/../src"),
+            ),
+            (
+                "<property name=\"basedir\" value=\"${top}/x\" default=\"/d\"/>",
+                Some("/top/x"),
+            ),
+            (
+                "<property name=\"basedir\" value=\"${unset}\" default=\"/d\"/>",
+                Some("/d"),
+            ),
+            ("<property name=\"basedir\" value=\"${unset}\"/>", None),
+            (
+                "<module name=\"Other\"><property name=\"basedir\" value=\"/a\"/></module>",
+                None,
+            ),
+        ] {
+            assert_eq!(
+                super::basedir(&config(property), folder, &set),
+                want.map(PathBuf::from),
+                "{property}"
+            );
         }
     }
 }

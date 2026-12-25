@@ -1,0 +1,11 @@
+The spelling dictionary of rasp is built from the crate typos-dict, which merges the
+word lists of several projects. These parts are under the Creative Commons
+Attribution-ShareAlike License 3.0, printed below:
+
+- the dictionaries of codespell, https://github.com/codespell-project/codespell,
+  derived from English Wikipedia
+- the list of common misspellings of English Wikipedia,
+  https://en.wikipedia.org/wiki/Wikipedia:Lists_of_common_misspellings/For_machines
+
+typos merges and edits the lists, and rasp converts the result into its own
+lookup table.

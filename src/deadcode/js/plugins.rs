@@ -186,7 +186,7 @@ pub(crate) fn pinned_names(ws_dir: &Path) -> Vec<String> {
         )
         .ok()
     });
-    let text = crate::engine::read_text(ws_dir.join("config/importmap.rb")).unwrap_or_default();
+    let text = crate::deadcode::read_text(ws_dir.join("config/importmap.rb")).unwrap_or_default();
     NAME.iter()
         .flat_map(|name| name.captures_iter(&text))
         .filter_map(|found| found.get(1).or_else(|| found.get(2)))

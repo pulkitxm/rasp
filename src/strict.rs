@@ -1,0 +1,116 @@
+use std::collections::BTreeMap;
+use std::io::Write as _;
+
+use anyhow::Result;
+
+use crate::skipped::Skipped;
+use crate::style::plural;
+
+pub(crate) const VARIABLE: &str = "RASP_STRICT";
+pub(crate) const SKIPPED_FILE: &str = "RASP_SKIPPED_FILE";
+const NAMED: usize = 20;
+
+pub(crate) fn requested(flag: bool, configured: bool) -> bool {
+    flag || configured || environment()
+}
+
+fn environment() -> bool {
+    std::env::var(VARIABLE)
+        .is_ok_and(|value| !matches!(value.trim(), "" | "0" | "false" | "no" | "off"))
+}
+
+pub(crate) fn conclude(skipped: &[Skipped], strict: bool, quiet: bool) -> Result<bool> {
+    if skipped.is_empty() {
+        return Ok(false);
+    }
+    tell_the_pipeline(skipped.len());
+    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        annotate(skipped)?;
+    }
+    let unexpected: Vec<Skipped> = skipped
+        .iter()
+        .filter(|file| !file.by_design)
+        .cloned()
+        .collect();
+    let fails = strict && !unexpected.is_empty();
+    if fails && !quiet {
+        let mut err = std::io::stderr().lock();
+        writeln!(
+            err,
+            "rasp: strict mode: {} not checked: {}",
+            count_were(unexpected.len()),
+            crate::skipped::by_reason(&unexpected)
+        )?;
+        for file in unexpected.iter().take(NAMED) {
+            writeln!(err, "  {}: {}", file.path, file.reason)?;
+        }
+        if unexpected.len() > NAMED {
+            writeln!(err, "  and {} more", unexpected.len() - NAMED)?;
+        }
+    }
+    Ok(fails)
+}
+
+fn count_were(count: usize) -> String {
+    let verb = if count == 1 { "was" } else { "were" };
+    format!("{} {verb}", plural(count, "file"))
+}
+
+pub(crate) fn tell_the_pipeline(count: usize) {
+    if let Some(file) = std::env::var_os(SKIPPED_FILE) {
+        drop(std::fs::write(file, count.to_string()));
+    }
+}
+
+fn annotate(skipped: &[Skipped]) -> Result<()> {
+    let mut reasons: BTreeMap<String, Vec<&Skipped>> = BTreeMap::new();
+    for file in skipped {
+        reasons
+            .entry(crate::skipped::kind(&file.reason).to_owned())
+            .or_default()
+            .push(file);
+    }
+    let mut err = std::io::stderr().lock();
+    let mut reasons: Vec<_> = reasons.into_iter().collect();
+    reasons.sort_by_key(|(_, files)| files.iter().all(|file| file.by_design));
+    for (reason, files) in reasons {
+        let first = files.first().map_or("", |file| file.path.as_str());
+        writeln!(
+            err,
+            "::warning title=rasp::{}",
+            escaped(&format!(
+                "{} not checked: {reason} (for example {first})",
+                count_were(files.len())
+            ))
+        )?;
+    }
+    Ok(())
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_annotation_stays_on_one_line() {
+        assert_eq!(escaped("50%\n::error::x"), "50%25%0A::error::x");
+    }
+
+    #[test]
+    fn files_left_out_by_design_do_not_fail_a_strict_run() {
+        let design = [
+            Skipped::new("Cargo.lock", "lock file"),
+            Skipped::by_design("a.js", "is listed in an ignore file"),
+        ];
+        assert!(!conclude(&design, true, true).unwrap_or(true));
+        let other = [Skipped::new("a.sql", "is not SQL that sqruff can parse")];
+        assert!(conclude(&other, true, true).unwrap_or(false));
+        assert!(!conclude(&other, false, true).unwrap_or(true));
+    }
+}

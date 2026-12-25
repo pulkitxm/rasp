@@ -119,4 +119,4 @@ rasp init --ci github
 
 ## License
 
-rasp is available under the [MIT License](LICENSE). The Java formatter and linter hold ports of google-java-format, PMD and commonmark-java, which keep their own licenses: see [Licenses and acknowledgements](https://rasp.pulkit.page/docs/licenses/). This product includes software developed in part by support from the Defense Advanced Research Project Agency (DARPA).
+rasp is available under the [MIT License](LICENSE). The licenses of the software inside it are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), and `rasp licenses` prints them. This product includes software developed in part by support from the Defense Advanced Research Project Agency (DARPA).

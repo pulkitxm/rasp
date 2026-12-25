@@ -22,14 +22,46 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn fmt(root: &Path, path: &str) -> String {
+fn rasp(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", path])
+        .arg("fmt")
+        .args(args)
         .current_dir(root)
+        .env("RASP_CACHE_DIR", root.join(".git/cache"))
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
-    String::from_utf8_lossy(&output.stderr).into_owned()
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn assert_left_alone(root: &Path, file: &str, tool: &str, build: &str) {
+    let folder = file.split('/').next().unwrap();
+    let by = format!("belongs to {tool}");
+    for _ in 0..2 {
+        let (code, stdout, stderr) = rasp(root, &[folder]);
+        assert_eq!(code, Some(0), "{stdout}{stderr}");
+        assert_eq!(stderr.matches(&by).count(), 1, "{stderr}");
+        assert!(
+            stderr.contains(&format!(", which {build} sets up (")),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains(&format!("warning: {file} {by}")),
+            "{stderr}"
+        );
+        assert!(stdout.contains("1 file skipped"), "{stdout}");
+    }
+    let (code, stdout, stderr) = rasp(root, &["--check", "--output-format", "json", folder]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 1, "{stdout}");
+    assert_eq!(report["skipped"][0]["path"], file, "{stdout}");
+    let (code, stdout, stderr) = rasp(root, &["--check", "--strict", folder]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
 }
 
 fn read(root: &Path, rel: &str) -> String {
@@ -113,20 +145,8 @@ fn java_is_left_alone_when_the_build_names_another_formatter() {
         let mut files = build.to_vec();
         files.push(("core/src/main/java/demo/App.java", JAVA));
         let (_dir, root) = project(&files);
-        for _ in 0..2 {
-            let stderr = fmt(&root, ".");
-            assert_eq!(
-                read(&root, "core/src/main/java/demo/App.java"),
-                JAVA,
-                "{build:?}\n{stderr}"
-            );
-            assert_eq!(
-                stderr.matches("left the Java files").count(),
-                1,
-                "{build:?}\n{stderr}"
-            );
-            assert!(stderr.contains(named), "{build:?}\n{stderr}");
-        }
+        assert_left_alone(&root, "core/src/main/java/demo/App.java", "", named);
+        assert_eq!(read(&root, "core/src/main/java/demo/App.java"), JAVA);
     }
 }
 
@@ -148,7 +168,7 @@ fn kotlin_is_left_alone_when_the_build_names_ktfmt() {
     ];
     for (rel, build) in builds {
         let (_dir, root) = project(&[(rel, build), ("src/main/kotlin/App.kt", KOTLIN)]);
-        let stderr = fmt(&root, "src");
-        assert_eq!(read(&root, "src/main/kotlin/App.kt"), KOTLIN, "{stderr}");
+        assert_left_alone(&root, "src/main/kotlin/App.kt", "ktfmt", rel);
+        assert_eq!(read(&root, "src/main/kotlin/App.kt"), KOTLIN);
     }
 }

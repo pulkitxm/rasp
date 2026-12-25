@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use log::{debug, error};
 #[cfg(not(target_family = "wasm"))]
 use rayon::prelude::*;
@@ -67,6 +68,7 @@ pub(crate) fn add_noqa(
     );
 
     let start = Instant::now();
+    let failed = AtomicUsize::new(0);
     let modifications: usize = paths
         .par_iter()
         .flatten()
@@ -93,7 +95,9 @@ pub(crate) fn add_noqa(
                 Ok(Some(source_kind)) => source_kind,
                 Ok(None) => return Ok(0),
                 Err(e) => {
-                    error!("Failed to extract source from {}: {e}", path.display());
+                    if !crate::undone::is_closed(path, &e) {
+                        error!("Failed to extract source from {}: {e}", path.display());
+                    }
                     return Ok(0);
                 }
             };
@@ -125,6 +129,7 @@ pub(crate) fn add_noqa(
                 Ok(count) => Ok(count),
                 Err(e) => {
                     error!("Failed to add suppression to {}: {e}", path.display());
+                    failed.fetch_add(1, Ordering::Relaxed);
                     Ok(0)
                 }
             }
@@ -133,6 +138,10 @@ pub(crate) fn add_noqa(
 
     let duration = start.elapsed();
     debug!("Added suppressions to files in: {duration:?}");
+    let failed = failed.into_inner();
+    if failed > 0 {
+        bail!("could not add suppressions to {failed} files");
+    }
 
     Ok(modifications)
 }
@@ -221,7 +230,7 @@ fn add_suppressions_to_path(
     }
     output.push_str(&contents[TextRange::new(last_append, TextSize::of(contents))]);
 
-    rasp_write::replace(path, output)?;
+    crate::undone::save(path, contents, output)?;
     Ok(by_line.len())
 }
 

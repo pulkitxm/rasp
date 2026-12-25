@@ -15,6 +15,7 @@ export const docsNav: NavGroup[] = [
       { href: "/docs/maintaining-config/", label: "Keeping config healthy" },
       { href: "/docs/raspignore/", label: ".raspignore" },
       { href: "/docs/languages/", label: "Languages" },
+      { href: "/docs/licenses/", label: "Licenses" },
     ],
   },
   {
@@ -34,7 +35,6 @@ export const docsNav: NavGroup[] = [
       { href: "/docs/performance/", label: "Performance" },
       { href: "/research/", label: "Research" },
       { href: "/docs/roadmap/", label: "Roadmap" },
-      { href: "/docs/licenses/", label: "Licenses" },
     ],
   },
   {
