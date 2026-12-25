@@ -4,13 +4,14 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::eval::Evaluated;
 use super::lines::Range;
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind, Target};
 use super::names::scope_of;
-use super::path::clean;
+use super::path::{clean, parent};
 use super::unit::{Unit, integer_of};
 use super::verify::{Numbers, declared_twice, fields, is_set, verify};
 use crate::limit;
@@ -49,6 +50,30 @@ pub(super) struct Compiler<'p, 'a> {
     pub(super) broken: &'p [Option<(Range, String)>],
     pub(super) externals: &'p [&'p str],
     pub(super) issues: HashMap<usize, Vec<Error>>,
+    pub(super) is_guessed: bool,
+}
+
+struct Together<'c, 'p, 'a> {
+    compiler: &'c Compiler<'p, 'a>,
+    local: &'c [usize],
+    reached: OnceCell<Vec<BTreeSet<usize>>>,
+}
+
+impl Together<'_, '_, '_> {
+    fn compile(&self, one: usize, other: usize) -> bool {
+        let compiler = self.compiler;
+        let folder = |at: usize| compiler.externals.get(at).map(|path| parent(path));
+        !compiler.is_guessed
+            || folder(one) == folder(other)
+            || self
+                .reached
+                .get_or_init(|| {
+                    let local = self.local.iter();
+                    local.map(|at| compiler.reachable(&[*at])).collect()
+                })
+                .iter()
+                .any(|files| files.contains(&one) && files.contains(&other))
+    }
 }
 
 pub(super) fn import_key(path: &str) -> String {
@@ -143,8 +168,13 @@ impl Compiler<'_, '_> {
             output.extend(self.issues.get(&at).into_iter().flatten().cloned());
         }
         self.cycles(local, &mut output);
-        self.duplicates(local, &mut output);
-        self.extensions(local, &mut output);
+        let together = Together {
+            compiler: self,
+            local,
+            reached: OnceCell::new(),
+        };
+        self.duplicates(local, &together, &mut output);
+        self.extensions(local, &together, &mut output);
         output
     }
 
@@ -199,7 +229,12 @@ impl Compiler<'_, '_> {
         )
     }
 
-    fn extensions(&self, local: &[usize], output: &mut BTreeSet<Error>) {
+    fn extensions(
+        &self,
+        local: &[usize],
+        together: &Together<'_, '_, '_>,
+        output: &mut BTreeSet<Error>,
+    ) {
         let units = &self.program.units;
         let mut order = local.to_vec();
         let mut seen: BTreeSet<usize> = local.iter().copied().collect();
@@ -212,7 +247,7 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        let mut taken: HashMap<(Found, i128), usize> = HashMap::new();
+        let mut taken: HashMap<(Found, i128), Vec<usize>> = HashMap::new();
         for at in order {
             let (Some(unit), Some(Some(linked))) = (units.get(at), self.links.get(at)) else {
                 continue;
@@ -239,9 +274,10 @@ impl Compiler<'_, '_> {
                     {
                         continue;
                     }
-                    let count = taken.entry((*found, number)).or_insert(0);
-                    *count += 1;
-                    if *count > 1 {
+                    let users = taken.entry((*found, number)).or_default();
+                    let is_taken = users.iter().any(|user| together.compile(*user, at));
+                    users.push(at);
+                    if is_taken {
                         let range = unit.lines.byte_range(value.span(tokens));
                         let text = format!("field number `{number}` used more than once");
                         output.insert((at, range, text));
@@ -251,7 +287,12 @@ impl Compiler<'_, '_> {
         }
     }
 
-    fn duplicates(&self, local: &[usize], output: &mut BTreeSet<Error>) {
+    fn duplicates(
+        &self,
+        local: &[usize],
+        together: &Together<'_, '_, '_>,
+        output: &mut BTreeSet<Error>,
+    ) {
         let local: BTreeSet<usize> = local.iter().copied().collect();
         let own = |name: &str| -> Vec<Symbol> {
             let mut found: BTreeMap<usize, Symbol> = BTreeMap::new();
@@ -265,6 +306,11 @@ impl Compiler<'_, '_> {
             }
             let mut found: Vec<Symbol> = found.into_values().collect();
             found.sort_by_key(|symbol| self.program.units.get(symbol.unit).map(|unit| unit.path));
+            let units: Vec<usize> = found.iter().map(|symbol| symbol.unit).collect();
+            found.retain(|symbol| {
+                let mut others = units.iter().filter(|unit| **unit != symbol.unit);
+                others.any(|unit| together.compile(symbol.unit, *unit))
+            });
             found
         };
         for name in &self.program.repeated {

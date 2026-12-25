@@ -20,7 +20,7 @@ if [ -n "$greedy" ]; then
 fi
 for target; do
   case "$target" in
-  *analysis_options.yaml) echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target|2|1|0|Expected a key." ;;
+  *analysis_options.yaml) grep -q '\[$' "$target" && echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target|2|1|0|Expected a key." ;;
   esac
   for options in $(cd "$target" && find . -name analysis_options.yaml); do
     if grep -q broken "$target/$options"; then
@@ -106,7 +106,10 @@ fn a_dart_run_that_needs_too_much_memory_is_split() {
         "{runs}"
     );
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(runs, "big app small\nbig app/lib\nbig app/test\nsmall\n");
+    assert_eq!(
+        runs,
+        "big app small\nbig app/lib\nbig app/pubspec.yaml big app/test\nsmall\n"
+    );
 }
 
 #[test]
@@ -122,7 +125,7 @@ fn a_dart_file_that_still_needs_too_much_memory_is_named() {
         failed,
         ["dart could not lint app/lib/hungry.dart: dart used more than 100 MiB of memory"]
     );
-    assert!(runs.lines().count() <= 5, "{runs}");
+    assert!(runs.lines().count() <= 6, "{runs}");
 }
 
 #[test]
@@ -137,7 +140,10 @@ fn a_package_that_an_included_config_leaves_out_of_its_parent_is_still_analyzed(
     ]);
     assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(runs, "app/lib app/packages/one\n");
+    assert_eq!(
+        runs,
+        "app/analysis_options.yaml app/lib app/packages/one app/pubspec.yaml\n"
+    );
 }
 
 #[test]
@@ -186,7 +192,10 @@ fn an_exclude_from_a_config_of_a_package_does_not_hide_a_nested_package() {
         ]);
         assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
         assert!(failed.is_empty(), "{failed:?}");
-        assert_eq!(runs, "app/lib app/packages/one\n");
+        assert_eq!(
+            runs,
+            "app/analysis_options.yaml app/lib app/packages/one app/pubspec.yaml\n"
+        );
     }
 }
 
@@ -204,7 +213,7 @@ fn dart_code_below_a_dot_folder_is_a_target_of_its_own() {
         ["app/.tool/b.dart", "app/.tool/in/c.dart", "app/lib/a.dart"]
     );
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(runs, "app/.tool app/lib\n");
+    assert_eq!(runs, "app/.tool app/lib app/pubspec.yaml\n");
 }
 
 #[test]

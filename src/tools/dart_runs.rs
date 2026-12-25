@@ -272,7 +272,7 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
 
-    use super::{Target, analyze, size};
+    use super::{BYTES_PER_RUN, Target, analyze, size};
     use crate::child::Limits;
 
     fn target(path: &str, files: &[&str], whole: bool) -> Target {
@@ -402,13 +402,20 @@ mod tests {
     #[test]
     fn a_command_line_stays_short_enough_for_every_system() {
         let run: Vec<Target> = (0..2000)
-            .map(|at| target(&format!("a/long/folder/name/{at}"), &["1"], false))
+            .map(|at| {
+                target(
+                    &format!("{}/{at}", "a/long/folder/name/".repeat(6)),
+                    &["1"],
+                    false,
+                )
+            })
             .collect();
         let (done, stopped) = limited(vec![run], usize::MAX);
         assert_eq!(done.iter().map(Vec::len).sum::<usize>(), 2000);
         assert!(stopped.is_empty(), "{stopped:?}");
+        assert!(done.len() > 1);
         for run in done {
-            assert!(run.iter().map(|path| path.len() + 3).sum::<usize>() <= 24_000);
+            assert!(run.iter().map(|path| path.len() + 3).sum::<usize>() <= BYTES_PER_RUN);
         }
     }
 

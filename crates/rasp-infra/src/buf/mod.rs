@@ -31,11 +31,11 @@ mod wkt;
 mod workspace;
 mod yaml;
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
 use check::Scope;
-use compile::{Compiled, Compiler};
+use compile::{Compiled, Compiler, import_key};
 use eval::{Evaluated, evaluate};
 pub use files::{Disk, Entry, Files, Memory};
 pub use lines::Range;
@@ -80,6 +80,7 @@ pub struct Report {
     pub checked: BTreeSet<String>,
     pub unchecked: Vec<Unchecked>,
     pub plugins: Vec<String>,
+    pub borrowing: BTreeMap<String, usize>,
 }
 
 fn names(list: &[&str]) -> String {
@@ -139,7 +140,12 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     let (slots, extra) = (slots(&workspace), Extra::default());
     let mut loader = Loader::new(files, &workspace, &slots, &extra);
     loader.all(&slots)?;
-    let Loader { known, parsed, .. } = loader;
+    let Loader {
+        known,
+        parsed,
+        borrowed,
+        ..
+    } = loader;
     let mut broken: Vec<Option<(Range, String)>> =
         parsed.iter().map(|parsed| parsed.broken.clone()).collect();
     let externals: Vec<&str> = parsed
@@ -167,6 +173,16 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         broken: &broken,
         unknown,
     };
+    let borrowing = units
+        .iter()
+        .zip(&parsed)
+        .filter_map(|(unit, parsed)| {
+            let mut imports = unit.imports.iter();
+            let import = imports.find(|import| borrowed.contains(&import_key(&import.path)))?;
+            let range = unit.lines.byte_range(import.decl.span(unit.tokens()));
+            Some((parsed.slot.external.clone(), range.start_line))
+        })
+        .collect();
     let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
     let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
     let program = Program::new(units, targets, bytes);
@@ -194,6 +210,7 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         report: Report {
             notices,
             plugins,
+            borrowing,
             ..Report::default()
         },
     };
@@ -241,6 +258,7 @@ impl Run<'_, '_> {
             broken,
             externals: self.externals,
             issues: HashMap::new(),
+            is_guessed: self.workspace.is_guessed,
         };
         let mut errors = BTreeSet::new();
         let mut empty = Vec::new();

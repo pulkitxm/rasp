@@ -33,6 +33,7 @@ pub(super) struct Workspace {
     pub(super) files: BTreeMap<String, Found>,
     pub(super) notices: Vec<Notice>,
     partial: BTreeSet<usize>,
+    pub(super) is_guessed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -53,6 +54,7 @@ pub(super) struct Hidden {
     pub(super) external: String,
     pub(super) real: String,
     pub(super) bytes: io::Result<Vec<u8>>,
+    pub(super) is_borrowed: bool,
 }
 
 fn failed(path: &str, error: &io::Error) -> String {
@@ -154,6 +156,11 @@ impl Workspace {
         } else {
             let config = default()?;
             place(&mut modules, input, &config);
+            let workspace = Self::new(files, input, modules, configs)?;
+            return Ok(Self {
+                is_guessed: true,
+                ..workspace
+            });
         }
         Self::new(files, input, modules, configs)
     }
@@ -234,6 +241,7 @@ impl Workspace {
             files: kept,
             notices,
             partial,
+            is_guessed: false,
         })
     }
 
@@ -271,9 +279,18 @@ impl Workspace {
                 external,
                 real,
                 bytes,
+                is_borrowed: false,
             });
         }
-        None
+        let external = files.elsewhere(path)?;
+        let bytes = files.read(&external).transpose()?;
+        let real = files.real(&external).unwrap_or_else(|_| external.clone());
+        Some(Hidden {
+            external,
+            real,
+            bytes,
+            is_borrowed: true,
+        })
     }
 }
 

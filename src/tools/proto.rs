@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use anyhow::{Result, anyhow, bail};
 use etcetera::BaseStrategy as _;
@@ -44,6 +44,7 @@ pub(crate) fn format(text: &str) -> Result<String> {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Module {
     dir: PathBuf,
+    is_guessed: bool,
     build_adds_imports: bool,
 }
 
@@ -65,6 +66,7 @@ fn configured(inputs: &mut Inputs<'_, Disk>, root: &Path, dir: &Path) -> Option<
 fn module(root: &Path, file: &Path, configured: Option<&PathBuf>) -> Module {
     Module {
         dir: configured.map_or_else(|| source_folder(root, file), PathBuf::clone),
+        is_guessed: configured.is_none(),
         build_adds_imports: configured.is_none() && has_build_file(root, file),
     }
 }
@@ -111,6 +113,45 @@ fn source_folder(root: &Path, file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+struct Sources {
+    root: PathBuf,
+    named: OnceLock<HashMap<String, Vec<String>>>,
+}
+
+impl Sources {
+    fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            named: OnceLock::new(),
+        }
+    }
+
+    fn find(&self, import: &str) -> Option<String> {
+        let named = self.named.get_or_init(|| {
+            let mut named: HashMap<String, Vec<String>> = HashMap::new();
+            for path in super::walk(std::slice::from_ref(&self.root)) {
+                let name = path.file_name().and_then(|name| name.to_str());
+                if let Some(name) = name.filter(|name| is_proto(name)) {
+                    let path = crate::engine::relative(&self.root, &path);
+                    named.entry(name.to_owned()).or_default().push(path);
+                }
+            }
+            named
+        });
+        let end = format!("/{import}");
+        let mut found = named
+            .get(import.rsplit('/').next()?)?
+            .iter()
+            .filter(|path| path.ends_with(&end));
+        let first = found.next()?;
+        let read = |path: &String| std::fs::read(self.root.join(path)).ok();
+        let text = read(first)?;
+        found
+            .all(|other| read(other).as_ref() == Some(&text))
+            .then(|| first.clone())
+    }
+}
+
 fn compile(pattern: &str) -> Regex {
     #[expect(clippy::expect_used, reason = "every pattern is a literal")]
     Regex::new(pattern).expect("the pattern is valid")
@@ -145,11 +186,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         }
     };
     let shown = Arc::new(shown(root, &modules));
+    let sources = Arc::new(Sources::new(root));
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut linted = Linted::default();
     let mut plugins = false;
     for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
-        lint_module(root, &module, &wanted, &shown, options)
+        lint_module(root, &module, &wanted, &shown, &sources, options)
     }) {
         let run = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))?;
         linted.found.extend(run.linted.found);
@@ -225,6 +267,7 @@ fn lint_module(
     module: &Module,
     wanted: &BTreeSet<String>,
     shown: &Arc<HashSet<String>>,
+    sources: &Arc<Sources>,
     options: &ProtobufLint,
 ) -> Run {
     let folder = crate::engine::relative(root, &module.dir);
@@ -235,7 +278,11 @@ fn lint_module(
     };
     let mut run = Run::default();
     let shown = Arc::clone(shown);
-    let disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
+    let mut disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
+    if module.is_guessed {
+        let sources = Arc::clone(sources);
+        disk = disk.borrowing(move |import| sources.find(import));
+    }
     let limits = Limits::per_file(wanted.len());
     let report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
         Ok(Ok(report)) => report,
@@ -255,12 +302,15 @@ fn lint_module(
     }
     note_outside(wanted, &report.checked, folder);
     let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
-    for finding in &report.findings {
-        if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
-            _ = unresolved
-                .entry(finding.path.clone())
-                .or_insert(finding.range.start_line);
-        }
+    for finding in report.findings.iter().filter(|it| it.rule == buf::COMPILE) {
+        let line = if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
+            finding.range.start_line
+        } else if let Some(line) = report.borrowing.get(&finding.path) {
+            *line
+        } else {
+            continue;
+        };
+        _ = unresolved.entry(finding.path.clone()).or_insert(line);
     }
     for finding in report.findings {
         if wanted.contains(&finding.path) && !unresolved.contains_key(&finding.path) {

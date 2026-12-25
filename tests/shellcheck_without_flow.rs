@@ -72,7 +72,7 @@ fn a_script_whose_data_flow_is_too_large_is_linted_without_it() {
             ],
             "run {run}"
         );
-        assert_eq!(output.status.code(), Some(1), "run {run}");
+        assert_eq!(output.status.code(), Some(2), "run {run}");
     }
 }
 
@@ -121,7 +121,7 @@ fn a_shellcheck_that_breaks_on_found_files_fails_the_run() {
         .unwrap();
     let text = String::from_utf8_lossy(&output.stderr);
     assert!(text.contains("shellcheck could not run"), "{text}");
-    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 fn managed_shellcheck() -> PathBuf {

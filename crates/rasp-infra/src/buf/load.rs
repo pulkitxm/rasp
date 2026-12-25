@@ -91,6 +91,7 @@ pub(super) struct Loader<'s, F> {
     reals: HashMap<&'s str, &'s Slot>,
     extra: &'s Extra,
     missing: HashSet<String>,
+    pub(super) borrowed: HashSet<String>,
     pub(super) known: HashMap<String, usize>,
     pub(super) parsed: Vec<Parsed<'s>>,
 }
@@ -161,6 +162,7 @@ impl<'s, F: Files> Loader<'s, F> {
                 .collect(),
             extra,
             missing: HashSet::new(),
+            borrowed: HashSet::new(),
             known: HashMap::new(),
             parsed: Vec::new(),
         }
@@ -177,6 +179,9 @@ impl<'s, F: Files> Loader<'s, F> {
             self.missing.insert(path.to_owned());
             return None;
         };
+        if hidden.is_borrowed {
+            self.borrowed.insert(path.to_owned());
+        }
         let slot = match self.reals.get(hidden.real.as_str()) {
             Some(slot) => *slot,
             None => self.add(path, hidden),
@@ -190,6 +195,7 @@ impl<'s, F: Files> Loader<'s, F> {
             external,
             real,
             bytes,
+            ..
         } = hidden;
         let text = OnceLock::new();
         if let Ok(decoded) = decoded(bytes.map(Some)) {

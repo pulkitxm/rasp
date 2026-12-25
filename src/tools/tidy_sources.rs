@@ -162,25 +162,58 @@ impl Utf8Views {
     }
 }
 
-pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) {
+pub(super) enum Language {
+    Cpp,
+    ObjectiveC,
+    Unsure,
+}
+
+pub(super) fn language_of(header: &Path) -> Option<Language> {
     static OBJECTIVE_C: LazyLock<Regex> = LazyLock::new(|| {
         compile(r"(?m)^[ \t]*(?:@(?:interface|protocol|class|import)\b|#[ \t]*import\b)")
     });
-    static CPP: LazyLock<Regex> = LazyLock::new(|| {
-        compile(
-            r"(?m)^[ \t]*(?:(?:class|namespace|template|using|public|private|protected)\b|#[ \t]*include[ \t]*<[a-z_]+>)|\bstd::",
-        )
-    });
     if header.extension().is_none_or(|ext| ext != "h") {
-        return (&[], false);
+        return None;
     }
     let bytes = std::fs::read(header).unwrap_or_default();
     let text = utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
-    if OBJECTIVE_C.is_match(&text) {
-        (&["objective-c-header", "objective-c++-header"], true)
+    let has_twin = |extensions: &[&str]| {
+        extensions
+            .iter()
+            .any(|extension| header.with_extension(extension).is_file())
+    };
+    Some(if OBJECTIVE_C.is_match(&text) {
+        Language::ObjectiveC
+    } else if !has_twin(&["c"]) && (has_twin(&["cc", "cpp", "cxx", "c++"]) || reads_as_cpp(&text)) {
+        Language::Cpp
     } else {
-        (&["c++-header"], CPP.is_match(&text))
+        Language::Unsure
+    })
+}
+
+fn reads_as_cpp(text: &str) -> bool {
+    static COMMENT: LazyLock<Regex> = LazyLock::new(|| compile(r"(?s)/\*.*?\*/|//[^\n]*"));
+    static CPP_ONLY: LazyLock<Regex> = LazyLock::new(|| {
+        compile(
+            r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
+        )
+    });
+    let code = COMMENT.replace_all(text, " ");
+    let mut conditions = Vec::new();
+    for line in code.lines() {
+        let directive = line
+            .trim_start()
+            .strip_prefix('#')
+            .map_or("", str::trim_start);
+        if directive.starts_with("if") {
+            conditions.push(directive.contains("__cplusplus"));
+        } else if directive.starts_with("endif") {
+            _ = conditions.pop();
+        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
+            return true;
+        }
     }
+    false
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -499,4 +532,30 @@ fn graph(root: &Path) -> Graph {
         }
     }
     graph
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reads_as_cpp;
+
+    #[test]
+    fn headers_are_read_as_cpp_only_when_c_cannot_be() {
+        for text in [
+            "namespace demo {\n}\n",
+            "#include <vector>\nint size(void);\n",
+            "template <typename T> T twice(T v);\n",
+            "struct Point {\npublic:\n  int x;\n};\n",
+            "int size(const std::string &s);\n",
+        ] {
+            assert!(reads_as_cpp(text), "{text}");
+        }
+        for text in [
+            "#include <stdint.h>\nint size(void);\n",
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "/*\nclass of service, see std::string\n*/\nint size(void);\n",
+            "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
+        ] {
+            assert!(!reads_as_cpp(text), "{text}");
+        }
+    }
 }

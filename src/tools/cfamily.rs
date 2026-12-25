@@ -16,8 +16,8 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Cpp, Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
-    unescaped, unknown_to_clang, utf16_sources,
+    Cpp, Includers, Language, Reach, Utf8Views, cleaned, is_a_system_header, is_header,
+    language_of, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
@@ -883,12 +883,17 @@ impl Tidy<'_> {
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
         let alone = flags == Flags::Alone;
+        let written = Some(self.root.join(rel))
+            .filter(|_| alone && !part)
+            .and_then(|header| language_of(&header));
         let request = Request {
             rel,
             flags,
-            language: (alone && part)
-                .then(|| self.includers.language(self.root, rel))
-                .flatten(),
+            language: if alone && part {
+                self.includers.language(self.root, rel)
+            } else {
+                matches!(written, Some(Language::Cpp)).then_some("c++-header")
+            },
             config_of: None,
             headers: false,
             reach: None,
@@ -901,38 +906,52 @@ impl Tidy<'_> {
         if own.compile_error().is_none() || own.refusal.is_some() {
             return Ok(own.or_first());
         }
-        if alone && !part {
-            let (mut languages, likely) = other_languages(&self.root.join(rel));
-            if !likely && !languages.is_empty() {
-                let cpp = self.includers.cpp(self.root, rel);
-                own.cpp = Some(cpp);
-                if cpp == Cpp::Never {
-                    languages = &[];
-                }
-            }
-            let cpp = own.cpp;
-            for language in languages {
-                let mut run = self.reaching(Request {
-                    language: Some(language),
-                    ..request
-                })?;
-                if run.reads().is_ok() {
-                    run.cpp = cpp;
-                    return Ok(run.after(own.consulted()));
-                }
-                if run.compile_error().is_some()
-                    && cpp != Some(Cpp::WhenClean)
-                    && !run.is_worse(&own, likely)
-                {
-                    own = run.after(own.consulted());
-                    own.cpp = cpp;
-                } else {
-                    let consulted = run.consulted();
-                    own = own.after(consulted);
-                }
-            }
+        if let Some(written) = written {
+            own = match self.read_in_another_language(own, request, written)? {
+                Ok(run) => return Ok(run),
+                Err(own) => own,
+            };
         }
         self.read_in_a_source(own, rel, flags).map(Run::or_first)
+    }
+
+    fn read_in_another_language(
+        &self,
+        mut own: Run,
+        request: Request<'_>,
+        written: Language,
+    ) -> Result<Result<Run, Run>> {
+        let languages: &[Option<&'static str>] = match written {
+            Language::Cpp => &[None],
+            Language::ObjectiveC => &[Some("objective-c-header"), Some("objective-c++-header")],
+            Language::Unsure => &[Some("c++-header")],
+        };
+        if matches!(written, Language::Unsure) {
+            own.cpp = Some(self.includers.cpp(self.root, request.rel));
+        }
+        let cpp = own.cpp;
+        for language in languages.iter().filter(|_| cpp != Some(Cpp::Never)) {
+            let mut run = self.reaching(Request {
+                language: *language,
+                ..request
+            })?;
+            if run.reads().is_ok() {
+                run.cpp = cpp;
+                return Ok(Ok(run.after(own.consulted())));
+            }
+            if run.compile_error().is_some()
+                && !matches!(written, Language::Cpp)
+                && cpp != Some(Cpp::WhenClean)
+                && !run.is_worse(&own, matches!(written, Language::ObjectiveC))
+            {
+                own = run.after(own.consulted());
+                own.cpp = cpp;
+            } else {
+                let consulted = run.consulted();
+                own = own.after(consulted);
+            }
+        }
+        Ok(Err(own))
     }
 
     fn reaching(&self, request: Request<'_>) -> Result<Run> {
@@ -1023,7 +1042,9 @@ impl Tidy<'_> {
         if !part {
             return Ok(own);
         }
-        own.found.clear();
+        if !own.needs_cuda {
+            own.found.clear();
+        }
         own.settled = true;
         own.failure = Some(match tried {
             Some((source, reason)) => {

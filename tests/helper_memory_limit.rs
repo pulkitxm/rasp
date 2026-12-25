@@ -71,7 +71,7 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
         output
     };
     let clean = lint("1");
-    assert_eq!(clean.status.code(), Some(1));
+    assert_eq!(clean.status.code(), Some(2));
     let output = lint("");
     let report: serde_json::Value =
         serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));

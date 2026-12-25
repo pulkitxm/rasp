@@ -36,15 +36,21 @@ pub trait Files: Sync {
     fn is_visible(&self, _path: &str, _is_dir: bool) -> bool {
         true
     }
+
+    fn elsewhere(&self, _import: &str) -> Option<String> {
+        None
+    }
 }
 
 type Visible = Arc<dyn Fn(&str, bool) -> bool + Send + Sync>;
+type Elsewhere = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Disk {
     root: PathBuf,
     real: PathBuf,
     visible: Option<Visible>,
+    elsewhere: Option<Elsewhere>,
 }
 
 impl fmt::Debug for Disk {
@@ -67,6 +73,7 @@ impl Disk {
             real: fs::canonicalize(&root).unwrap_or_else(|_| root.clone()),
             root,
             visible: None,
+            elsewhere: None,
         }
     }
 
@@ -74,6 +81,17 @@ impl Disk {
     pub fn showing(self, visible: impl Fn(&str, bool) -> bool + Send + Sync + 'static) -> Self {
         Self {
             visible: Some(Arc::new(visible)),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn borrowing(
+        self,
+        elsewhere: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            elsewhere: Some(Arc::new(elsewhere)),
             ..self
         }
     }
@@ -170,6 +188,10 @@ impl Files for Disk {
                 .visible
                 .as_ref()
                 .is_none_or(|visible| visible(path, is_dir))
+    }
+
+    fn elsewhere(&self, import: &str) -> Option<String> {
+        self.elsewhere.as_ref()?(import)
     }
 }
 
