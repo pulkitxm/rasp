@@ -28,3 +28,9 @@
 - The numbers were taken with the build of the speed job in `ci.yml`: no link-time optimization, one codegen unit for `rasp-cli`, and aligned literals. That is the build the limit of 3% is applied to.
 - The folders that ruff linted are resolved only when a line about left out folders or an excluded target asks for them. Most runs never ask.
 - `rasp fmt` no longer parses a kept output line as a summary when it cannot be one, because a summary starts with a number. Main did that work too, so the warm Python format is now below main.
+
+# Choices made while the last failures of land-52 were fixed
+
+- A run that waits for the lock of a tool install takes over the failure of the run before it only when that failure was written during the wait. The lock can be busy for a moment for another reason, such as a child process that has just been started, and an old failure in the file then stopped a new install.
+- `rasp cache clean` waits on Windows for a folder that another clean is removing at that moment, up to the second that a removal already waits. Until then Windows refuses to show such a folder.
+- clippy names a package by a path that can be spelled in another way than in `cargo metadata`, on Windows with and without `\\?\`. Both are resolved before they are compared, because an error in one crate otherwise hid the build script that failed in another.

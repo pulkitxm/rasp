@@ -2021,12 +2021,14 @@ fn cause<'a>(
     let is_own = |other: &Package| package.is_some_and(|package| package.id == other.id);
     let comes_first = |target: &Target| target.is_library() || target.is(&["custom-build"]);
     let from_outside = || -> Vec<&'a CrateError> {
-        let is_member = |error: &&CrateError| {
-            let mut members = workspace.packages.iter();
-            members.any(|package| package.manifest_path == error.manifest)
-        };
+        let packages = workspace.packages.iter();
+        let members: BTreeSet<PathBuf> = packages
+            .map(|package| canonical(&package.manifest_path))
+            .collect();
         let errors = run.errors.iter();
-        errors.filter(|error| !is_member(error)).collect()
+        errors
+            .filter(|error| !members.contains(&canonical(&error.manifest)))
+            .collect()
     };
     let known: [&dyn Fn() -> Vec<&'a CrateError>; 4] = [
         &|| errors_of(run, targets),

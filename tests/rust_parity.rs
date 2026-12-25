@@ -1093,6 +1093,49 @@ fn lint_names_every_crate_that_another_crate_kept_from_being_checked() {
     assert!(!stderr.contains("could not lint"), "{stderr}");
 }
 
+#[cfg(unix)]
+#[test]
+fn lint_knows_a_member_whose_folder_cargo_spells_in_another_way() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(cargo) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("spelled", DEPENDENT_FILES);
+    let other = tempfile::tempdir().unwrap();
+    let link = other.path().canonicalize().unwrap().join("link");
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+    let wrapper = other.path().join("cargo");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = clippy ] || exec '{cargo}' \"$@\"\nout=$('{cargo}' \"$@\")\ncode=$?\nprintf '%s\\n' \"$out\" | sed 's#\"manifest_path\":\"{}/#\"manifest_path\":\"{}/#'\nexit $code\n",
+            root.display(),
+            link.display(),
+            cargo = cargo.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .current_dir(&root)
+        .env("RASP_CARGO", &wrapper)
+        .env("CARGO_BUILD_JOBS", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains(
+            "clippy could not lint gamma/Cargo.toml: failed to run custom build command for `gamma"
+        ),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn lint_reads_the_cargo_config_of_a_nested_workspace() {
     let Some(cargo) = cargo() else {
