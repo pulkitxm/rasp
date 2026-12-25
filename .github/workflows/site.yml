@@ -3,6 +3,23 @@ name: Site
 on:
   push:
     branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "site/**"
+      - ".github/workflows/site.yml"
+      - "data/doctor/**"
+      - "schema/audit-urls-v1.json"
+      - "schema/doctor-pack-v1.json"
+      - "packaging/keys/**"
+      - "packaging/nfpm.yaml"
+      - "packaging/rasp.repo"
+      - "rasp.toml"
+      - "scripts/build-repos.sh"
+      - "scripts/sign-arch.sh"
+      - "scripts/sign-packages.sh"
+      - "scripts/sticky-comment.sh"
+      - "scripts/test-repos.sh"
   workflow_run:
     workflows: [Release]
     types: [completed]
