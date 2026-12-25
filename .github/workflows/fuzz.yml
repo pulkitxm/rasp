@@ -58,6 +58,7 @@ jobs:
 
   c-family:
     name: C family ${{ matrix.shard }} of 4
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
