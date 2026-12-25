@@ -2162,6 +2162,26 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
+## Python: a file that ruff could not read again stays as written
+
+Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file as it is and names the star. A code block in Markdown still gets the layout of ruff.
+
+With the source:
+
+```text
+def describe():
+    return *"a text that is much too long to fit on a line of eighty-eight characters, whatever comes"
+```
+
+ruff prints the following, which `ruff format --no-cache` does not read any more, and rasp keeps the source:
+
+```text
+def describe():
+    return (
+        *"a text that is much too long to fit on a line of eighty-eight characters, whatever comes"
+    )
+```
+
 ## Python: no dependency findings when the dependencies are dynamic
 
 `dynamic = ["dependencies"]` leaves the list to the build backend, for example
@@ -2664,7 +2684,7 @@ uniform vec4 u_params[2]
 #define u_time u_params[0].x
 ```
 
-rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any here-document.
+rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any line with `<<` or a quote at its end. A file of the second kind is still checked as a script when it has a here-document or a `# shellcheck` comment, when it has more lines that only a shell script has, such as `fi`, `echo hello`, `name=value`, a `$variable` or a `# comment`, than statements that end in `;`, or when none of its lines looks like C code.
 
 ## HTML: expressions of a Fluid template stay as written
 
@@ -3164,15 +3184,15 @@ if (
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
 
-## JavaScript and TypeScript: an ignored expression that starts with `{`, `function` or `class` keeps its parentheses
+## JavaScript and TypeScript: an ignored expression that starts with an object, a function or a class keeps its parentheses
 
 ```js
 const ratio = () =>
   // prettier-ignore
-  ({}  /  total);
+  ({}  / total);
 ```
 
-Prettier 3.10.3 removes the parentheses at the start of a statement or of the body of an arrow function. The `{` then opens a block, and the file no longer parses. rasp keeps them around the ignored expression.
+Prettier 3.10.3 leaves out the parentheses and prints `{}  / total` behind the arrow. The `{` then opens the body of the function, and the file no longer parses. rasp prints `({}  / total)`. The same holds for an expression that starts a statement, such as `(function () {}  ())` or `(let  [a] = 1)`, and for a called function behind `export default`.
 
 ## TypeScript: an ignored union of one member keeps its `|`
 

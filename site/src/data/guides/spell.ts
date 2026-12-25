@@ -130,6 +130,7 @@ const guide: CommandGuide = {
           code: spellCompact,
         },
         "`--format json` prints a summary and a `diagnostics` array with `rule`, `severity`, `path`, `line`, `column`, `end_line`, `end_column`, `message`, `source` and `fixable` for each finding. `sarif`, `junit` and `gitlab` write the reports CI systems read.",
+        "Files that were left out are counted by reason, for example `Skipped 3 files: 2 binary, 1 lock file`, and `--format json` lists each in `skipped` with its `path` and `reason`. They do not change the exit code unless the run is strict: with `--strict`, `strict = true` under `[spell]` in `rasp.toml` or `RASP_STRICT=1`, a file that should have been checked and was not makes the run exit 2.",
         {
           table: {
             head: ["Exit code", "Meaning"],
@@ -144,7 +145,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run, for example because `rasp.toml` is invalid.",
+                "rasp could not run, for example because `rasp.toml` is invalid, or could not read a file or folder. It names each one and still checks the rest.",
               ],
             ],
           },

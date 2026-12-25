@@ -196,17 +196,20 @@ def check(system):
         problems.append(f"second lint: other findings: {sorted(first ^ second)[:5]}")
     done, _ = system.rasp("fmt", "--check")
     listed = (done.stdout + done.stderr).replace("\\", "/")
+    bare = re.search(r"failed src/a\.swift +swift-format is not installed", listed)
     for path in system.files.keys() & FORMATTED:
         if not re.search(rf"(would reformat|-->) {re.escape(path)}\b", listed):
             problems.append(f"fmt --check: {path} is not listed")
     for line in listed.splitlines():
-        if line.startswith("failed "):
+        if line.startswith("failed ") and not (bare and "src/a.swift" in line):
             problems.append(f"fmt --check: {line[:300]}")
-    expect("fmt --check", done, (1,))
+    expect("fmt --check", done, (2,) if bare else (1,))
     done, _ = system.rasp("fmt")
-    expect("fmt", done, (0,))
+    expect("fmt", done, (2,) if bare else (0,))
     done, _ = system.rasp("fmt", "--check")
-    expect("fmt --check after fmt", done, (0,))
+    expect("fmt --check after fmt", done, (2,) if bare else (0,))
+    if "would reformat" in done.stdout + done.stderr:
+        problems.append(f"fmt --check after fmt: not settled: {done.stdout[-600:]}")
     known = {*system.files, "rasp.toml"}
     for path in system.project.rglob("*"):
         rel = path.relative_to(system.project).as_posix()

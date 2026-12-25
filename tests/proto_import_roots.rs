@@ -13,6 +13,8 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
+const NOT_REACHED: &str = "not reached, because it imports a file with an error";
+
 fn lint(root: &Path, args: &[&str]) -> (Option<i32>, Vec<String>, Vec<String>) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json"])
@@ -44,6 +46,14 @@ fn lint(root: &Path, args: &[&str]) -> (Option<i32>, Vec<String>, Vec<String>) {
         .iter()
         .map(|failed| failed["message"].as_str().unwrap().to_owned())
         .collect();
+    let skipped = report["skipped"].as_array().map_or(&[][..], Vec::as_slice);
+    failed.extend(
+        skipped
+            .iter()
+            .map(|file| [&file["path"], &file["reason"]].map(|text| text.as_str().unwrap()))
+            .filter(|[_, reason]| !reason.starts_with(NOT_REACHED))
+            .map(|[path, reason]| format!("skipped {path}: {reason}")),
+    );
     failed.sort();
     (output.status.code(), found, failed)
 }
@@ -161,14 +171,12 @@ fn an_import_that_is_nowhere_or_in_several_places_is_named() {
         ("java/src/main/proto/t/user.proto", user),
     ]);
     let (code, found, failed) = lint(&root, &["java"]);
-    assert_eq!(code, Some(1));
-    let (code, ..) = lint(&root, &["--exit-zero", "java"]);
     assert_eq!(code, Some(0));
     assert!(found.is_empty(), "{found:?}");
     assert_eq!(
         failed,
         [
-            "buf could not lint java/src/main/proto/t/user.proto: line 4 imports lib/base.proto, which is not in the project"
+            "skipped java/src/main/proto/t/user.proto: waiting for an import that its build adds (line 4 imports lib/base.proto, which is not in the project)"
         ]
     );
     for (folder, name) in [("one", "x"), ("two", "y")] {
@@ -180,7 +188,7 @@ fn an_import_that_is_nowhere_or_in_several_places_is_named() {
     assert_eq!(
         failed,
         [
-            "buf could not lint java/src/main/proto/t/user.proto: line 4 imports lib/base.proto, which could be any of one/lib/base.proto, two/lib/base.proto; a buf.yaml says which"
+            "skipped java/src/main/proto/t/user.proto: line 4 imports lib/base.proto, which could be any of one/lib/base.proto, two/lib/base.proto; a buf.yaml says which"
         ]
     );
     std::fs::write(root.join("two/lib/base.proto"), base("x")).unwrap();
@@ -423,8 +431,8 @@ fn the_import_that_is_missing_is_the_one_that_is_named() {
     ]);
     let (_, _, failed) = lint(&root, &["."]);
     for expected in [
-        "svc/src/main/proto/one.proto: line 7 imports gone/y.proto, which is not in the project",
-        "svc/src/main/proto/two.proto: it needs lib/src/main/proto/lib/x.proto, where line 3 imports far/away.proto, which is not in the project",
+        "svc/src/main/proto/one.proto: waiting for an import that its build adds (line 7 imports gone/y.proto, which is not in the project",
+        "svc/src/main/proto/two.proto: waiting for an import that its build adds (it needs lib/src/main/proto/lib/x.proto, where line 3 imports far/away.proto, which is not in the project",
     ] {
         assert!(
             failed.iter().any(|reason| reason.contains(expected)),
@@ -859,7 +867,7 @@ fn an_import_with_several_candidates_is_named_without_a_build_file() {
     assert_eq!(
         failed,
         [
-            "buf could not lint c/u.proto: line 3 imports zed/z.proto, which could be any of d/src/zed/z.proto, e/src/zed/z.proto; a buf.yaml says which"
+            "skipped c/u.proto: line 3 imports zed/z.proto, which could be any of d/src/zed/z.proto, e/src/zed/z.proto; a buf.yaml says which"
         ]
     );
 }
@@ -1489,7 +1497,8 @@ fn a_folder_that_a_buf_file_only_leaves_out_is_no_import_folder() {
             ("legacy/types.proto", &proto("old", "message {\n")),
         ]);
         for args in [&["."][..], &["use.proto"]] {
-            let (_, found, failed) = lint(&root, args);
+            let (_, found, mut failed) = lint(&root, args);
+            failed.retain(|left| left != "skipped legacy/types.proto: in no module of buf.yaml");
             assert_eq!(failed, Vec::<String>::new(), "{config} {args:?}");
             assert!(
                 named(&found, "MESSAGE_PASCAL_CASE").contains(&"use.proto:4"),
@@ -1789,7 +1798,7 @@ fn a_file_that_clashes_with_its_import_is_named_with_the_clash() {
         failed[0].contains("q/b/v1/b.proto: it needs p/a/v1/a.proto, which has an error in line 4: field number `50001` used more than once"),
         "{failed:?}"
     );
-    assert_eq!(code, Some(1));
+    assert_eq!(code, Some(2));
 }
 
 #[test]
