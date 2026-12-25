@@ -456,6 +456,8 @@ fn a_bash_script_that_asks_for_sh_fails_and_says_what_to_change() {
     for (first, statement) in [
         ("#!/bin/sh", "[[ -s $HOME/env.sh ]] && . $HOME/env.sh"),
         ("#!/bin/sh -e", "here=\"${BASH_SOURCE[0]}\""),
+        ("#! /usr/bin/env sh", "cat < <(date)"),
+        ("#!/bin/sh\r", "files+=(a)\r"),
     ] {
         let text = format!("{first}\n\n{statement}\necho   done\n");
         std::fs::write(root.join("bundle.sh"), &text).unwrap();
@@ -472,7 +474,12 @@ fn a_bash_script_that_asks_for_sh_fails_and_says_what_to_change() {
         );
     }
     std::fs::create_dir_all(root.join("my bash")).unwrap();
-    for text in ["#!/bin/sh\nif true; then\n", "#!/bin/sh\necho ${%foo}\n"] {
+    for text in [
+        "#!/bin/sh\nif true; then\n",
+        "#!/bin/sh\necho ${%foo}\n",
+        "#!/bin/mksh\ncat < <(date\n",
+        "echo a |\n",
+    ] {
         std::fs::write(root.join("my bash/bundle.sh"), text).unwrap();
         let output = rasp(root, &["fmt", "my bash/bundle.sh"]);
         assert_eq!(output.status.code(), Some(2), "{output:?}");

@@ -221,14 +221,29 @@ fn is_syntax_error(path: &Path, error: &anyhow::Error) -> bool {
 
 const BASH_ADVICE: &str = "the first line asks for a POSIX shell, so start the script with #!/usr/bin/env bash if it needs bash";
 
-fn needs_bash_but_asks_for_posix(reason: &str) -> bool {
-    reason
-        .split_once(" feature; tried parsing as posix (parsed as posix via -ln=auto)")
-        .and_then(|(syntax, _)| syntax.rsplit_once(' '))
-        .is_some_and(|(_, shells)| shells.split('/').any(|shell| shell == "bash"))
+fn with_a_first_line_for_bash(text: &str) -> Option<String> {
+    let (first, rest) = text.split_once('\n')?;
+    let mut words = first.strip_prefix("#!")?.split_whitespace();
+    let shell = words
+        .next()
+        .filter(|word| !word.ends_with("/env"))
+        .or_else(|| words.next())?;
+    (shell.rsplit('/').next() == Some("sh")).then(|| format!("#!/usr/bin/env bash\n{rest}"))
 }
 
 fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
+    let result = shfmt(path, text, options, apply_ignore);
+    if let Err(error) = &result
+        && is_syntax_error(path, error)
+        && let Some(bash) = with_a_first_line_for_bash(text)
+        && shfmt(path, &bash, options, apply_ignore).is_ok()
+    {
+        bail!("{error}; {BASH_ADVICE}");
+    }
+    result
+}
+
+fn shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
     let mut args = shfmt_args(options);
     if apply_ignore {
         args.push("--apply-ignore".to_owned());
@@ -242,11 +257,7 @@ fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool)
         crate::child::Limits::per_file(1),
     )?;
     if !output.status.success() {
-        let reason = super::reason(&output);
-        if needs_bash_but_asks_for_posix(&reason) {
-            bail!("{reason}; {BASH_ADVICE}");
-        }
-        bail!("{reason}");
+        bail!("{}", super::reason(&output));
     }
     Ok(String::from_utf8(output.stdout)?)
 }
