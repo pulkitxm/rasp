@@ -419,6 +419,8 @@ struct Target {
     name: String,
     kind: Vec<String>,
     src_path: PathBuf,
+    #[serde(skip)]
+    written: PathBuf,
     #[serde(default)]
     test: bool,
     #[serde(default, rename = "required-features")]
@@ -430,12 +432,12 @@ impl Dependency {
         self.rename.as_ref().unwrap_or(&self.name)
     }
 
-    fn is_used(&self, platform: Option<&Platform>) -> bool {
+    fn is_used(&self, platform: Option<&Platform>, builds: bool) -> bool {
         let here = match (&self.target, platform) {
             (Some(target), Some(platform)) => platform.meets(target),
             _ => true,
         };
-        here && self.kind.as_deref() != Some("build")
+        here && (builds || self.kind.as_deref() != Some("build"))
     }
 }
 
@@ -533,6 +535,22 @@ impl Target {
         } else {
             named
         }
+    }
+
+    fn is_benched(&self, manifest: &toml::Table) -> bool {
+        let is_here = |entry: &&toml::Value| {
+            entry.get("name").and_then(toml::Value::as_str) == Some(&*self.name)
+        };
+        let kind = ["bin", "example", "test", "bench"]
+            .into_iter()
+            .find(|kind| self.is(&[*kind]));
+        let entry = kind.map_or_else(
+            || manifest.get("lib"),
+            |kind| manifest.get(kind)?.as_array()?.iter().find(is_here),
+        );
+        entry
+            .and_then(|entry| entry.get("bench")?.as_bool())
+            .unwrap_or_else(|| !self.is(&["example", "test", "custom-build"]))
     }
 
     fn is_built_first(&self) -> bool {
@@ -633,7 +651,8 @@ fn metadata_from(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspac
     let mut found: Workspace =
         serde_json::from_slice(&output.stdout).context("cargo metadata printed invalid JSON")?;
     for target in found.packages.iter_mut().flat_map(|p| &mut p.targets) {
-        target.src_path = canonical(&target.src_path);
+        let resolved = canonical(&target.src_path);
+        target.written = std::mem::replace(&mut target.src_path, resolved);
     }
     let conditions = found
         .packages
@@ -648,11 +667,41 @@ fn metadata_from(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspac
     let platform = (conditions && gated)
         .then(|| Platform::here(&found.root, online))
         .flatten();
-    enable_features(&mut found.packages, platform.as_ref());
+    let builds = gated && joins_build_features(&found.root);
+    let enabled = asked_features(&found.packages, platform.as_ref(), builds);
+    enable_features(&mut found.packages, &enabled);
     Ok(found)
 }
 
-fn enable_features(packages: &mut [Package], platform: Option<&Platform>) {
+fn read_manifest(path: &Path) -> toml::Table {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    toml::from_str(&text).unwrap_or_default()
+}
+
+fn joins_build_features(root: &Path) -> bool {
+    let manifest = read_manifest(&root.join("Cargo.toml"));
+    let package = manifest.get("package");
+    let workspace = manifest.get("workspace");
+    let resolver = [workspace, package]
+        .into_iter()
+        .find_map(|table| table?.get("resolver")?.as_str());
+    let edition = package
+        .and_then(|package| package.get("edition"))
+        .and_then(|edition| match edition.as_str() {
+            Some(edition) => Some(edition),
+            None => workspace?.get("package")?.get("edition")?.as_str(),
+        });
+    resolver.map_or_else(
+        || matches!(edition, None | Some("2015" | "2018")),
+        |resolver| resolver == "1",
+    )
+}
+
+fn asked_features(
+    packages: &[Package],
+    platform: Option<&Platform>,
+    builds: bool,
+) -> BTreeSet<(String, String)> {
     let mut enabled = BTreeSet::new();
     let wanted = |dep: &Dependency| {
         let features = dep.features.iter();
@@ -667,7 +716,7 @@ fn enable_features(packages: &mut [Package], platform: Option<&Platform>) {
             package
                 .dependencies
                 .iter()
-                .filter(|dep| dep.is_used(platform) && !dep.optional)
+                .filter(|dep| dep.is_used(platform, builds) && !dep.optional)
                 .flat_map(wanted),
         );
     }
@@ -688,7 +737,7 @@ fn enable_features(packages: &mut [Package], platform: Option<&Platform>) {
             let used = package
                 .dependencies
                 .iter()
-                .find(|dep| dep.known_as() == known && dep.is_used(platform));
+                .find(|dep| dep.known_as() == known && dep.is_used(platform, builds));
             if feature.is_none() || !dep.ends_with('?') {
                 open.push((name.clone(), dep.to_owned()));
                 if feature.is_some() || dep.starts_with("dep:") {
@@ -700,6 +749,10 @@ fn enable_features(packages: &mut [Package], platform: Option<&Platform>) {
             }
         }
     }
+    enabled
+}
+
+fn enable_features(packages: &mut [Package], enabled: &BTreeSet<(String, String)>) {
     for package in packages {
         package.enabled = enabled
             .iter()
@@ -846,6 +899,8 @@ struct Event {
     profile: Option<Profile>,
     message: Option<Message>,
     #[serde(default)]
+    features: BTreeSet<String>,
+    #[serde(default)]
     filenames: Vec<PathBuf>,
 }
 
@@ -880,6 +935,9 @@ struct Run {
     broken: BTreeSet<(String, String)>,
     errors: Vec<CrateError>,
     built: BTreeSet<(Compiled, bool)>,
+    features: BTreeMap<Compiled, BTreeSet<BTreeSet<String>>>,
+    asked: BTreeSet<(String, String)>,
+    benched: BTreeSet<Compiled>,
     refused: BTreeSet<(String, String)>,
     failed: Vec<((String, String), usize)>,
     artifacts: Vec<(Compiled, PathBuf)>,
@@ -932,8 +990,32 @@ impl Run {
         if target.is(&["test", "bench", "example"]) {
             is_done(true) || is_done(false)
         } else {
-            is_done(false) && (!target.test || is_done(true))
+            is_done(false)
+                && (!self.has_a_test_build(package, target) || is_done(true))
+                && !self.waits_with_other_features(package, target)
         }
+    }
+
+    fn has_a_test_build(&self, package: &Package, target: &Target) -> bool {
+        let of = (package.id.clone(), target.src_path.clone());
+        target.test || self.benched.contains(&of)
+    }
+
+    fn waits_with_other_features(&self, package: &Package, target: &Target) -> bool {
+        if self.failure.is_none() || !target.is_built_first() {
+            return false;
+        }
+        let of = (package.id.clone(), target.src_path.clone());
+        let built = self.features.get(&of);
+        let builds = built.map_or(0, BTreeSet::len) + self.failures(package, target, false).len();
+        let is_built = |feature: &String| {
+            let mut built = built.into_iter().flatten();
+            built.any(|features| features.contains(feature))
+        };
+        let mut asked = self.asked.iter().filter(|(name, feature)| {
+            *name == package.name && package.features.contains_key(feature)
+        });
+        builds < 2 && asked.any(|(_, feature)| !is_built(feature))
     }
 
     fn is_blocked_by(&self, package: &Package, target: &Target, wanted: &BTreeSet<String>) -> bool {
@@ -967,7 +1049,7 @@ impl Run {
         target: &Target,
         all: &[Package],
     ) -> Vec<&CrateError> {
-        if !target.test
+        if !self.has_a_test_build(package, target)
             || self.is_built(package, target, true)
             || !self.failures(package, target, true).is_empty()
         {
@@ -990,7 +1072,8 @@ impl Run {
     }
 
     fn expected(&self, package: &Package, target: &Target) -> bool {
-        package.builds(target) || self.is_refused(package, target)
+        let is_chosen = !target.is(&["bench"]) || self.has_a_test_build(package, target);
+        (is_chosen && package.builds(target)) || self.is_refused(package, target)
     }
 
     fn unfinished<'a>(&self, package: &'a Package) -> Vec<&'a Target> {
@@ -1081,6 +1164,15 @@ impl Run {
                 |error| error.text.clone(),
             )
     }
+}
+
+fn benched(package: &Package) -> Vec<Compiled> {
+    let manifest = read_manifest(&package.manifest_path);
+    let targets = package.targets.iter();
+    targets
+        .filter(|target| target.is_benched(&manifest))
+        .map(|target| (package.id.clone(), target.src_path.clone()))
+        .collect()
 }
 
 fn needed<'a>(package: &'a Package, all: &'a [Package]) -> Vec<&'a str> {
@@ -1374,6 +1466,10 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
                 let of = (event.package_id, canonical(&target.src_path));
                 run.artifacts
                     .extend(artifact.map(|artifact| (of.clone(), artifact)));
+                if !profile.test {
+                    let built = run.features.entry(of.clone()).or_default();
+                    _ = built.insert(event.features);
+                }
                 _ = run.built.insert((of, profile.test));
             }
         } else if event.reason == "compiler-message"
@@ -1410,6 +1506,14 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         run.refused = refused(&told);
         run.failed = told.lines().filter_map(failed_unit).collect();
         run.failure = Some(output);
+        let packages = &workspace.packages;
+        run.benched = packages.iter().flat_map(benched).collect();
+        let mut dependencies = packages.iter().flat_map(|package| &package.dependencies);
+        let platform = dependencies
+            .any(|dep| dep.target.is_some())
+            .then(|| Platform::here(&workspace.root, online))
+            .flatten();
+        run.asked = asked_features(packages, platform.as_ref(), true);
     }
     Ok(run)
 }
@@ -1540,7 +1644,7 @@ fn held_by_several(checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)]) -> BT
             .packages
             .iter()
             .flat_map(|package| &package.targets)
-            .flat_map(|target| super::rust_modules::may_hold(&target.src_path))
+            .flat_map(|target| super::rust_modules::may_hold(&target.written))
             .collect();
         for (_, artifact) in offered.iter().flat_map(|(_, run)| &run.artifacts) {
             let listed = super::rust_modules::listed_by_rustc(artifact, &workspace.root);
@@ -1902,7 +2006,7 @@ impl<'a> Holders<'a> {
         let mut own = BTreeSet::new();
         for package in &workspace.packages {
             for target in &package.targets {
-                let files = || super::rust_modules::may_hold(&target.src_path);
+                let files = || super::rust_modules::may_hold(&target.written);
                 if run.finished(package, target) {
                     let of = (package.id.clone(), target.src_path.clone());
                     let built = listed.remove(&of);

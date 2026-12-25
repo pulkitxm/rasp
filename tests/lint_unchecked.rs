@@ -2899,3 +2899,118 @@ fn a_rust_fix_is_taken_back_when_only_the_build_script_was_checked_with_the_file
     let kept = std::fs::read_to_string(project.root().join("b/src/x.rs")).unwrap();
     assert_eq!(kept, code, "{}", report.stderr);
 }
+
+const BROKEN: &str = "pub fn f() -> u8 {\n    \"\"\n}\n";
+
+fn repair_and_lint(project: &Project, broken: &str, paths: &[&str]) -> Vec<String> {
+    std::fs::write(project.root().join(broken), "pub fn f() {}\n").unwrap();
+    project.lint_paths(paths, &[]).rules
+}
+
+#[test]
+fn the_tests_of_a_library_that_only_a_benchmark_run_builds_are_not_called_clean() {
+    let library = "pub fn one() -> u8 {\n    1\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        let _: u8 = \"\";\n    }\n}\n";
+    for (bench, is_built) in [("", true), ("bench = false\n", false)] {
+        let settings =
+            format!("[lib]\ntest = false\n{bench}[dev-dependencies]\nd = {{ path = \"../d\" }}\n");
+        let project = Project::new(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"d\"]\n",
+            ),
+            ("a/Cargo.toml", &package("a", &settings)),
+            ("a/src/lib.rs", library),
+            ("d/Cargo.toml", &package("d", "")),
+            ("d/src/lib.rs", BROKEN),
+        ]);
+        assert_eq!(
+            says_the_package_was_not_linted(&project, &["a"], "a/Cargo.toml"),
+            is_built
+        );
+        let found = repair_and_lint(&project, "d/src/lib.rs", &["a"]);
+        assert_eq!(!found.is_empty(), is_built, "{found:?}");
+    }
+}
+
+#[test]
+fn a_library_that_never_built_with_other_features_is_not_called_clean() {
+    let project = |asks: &str| {
+        Project::new(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"l\", \"broken\"]\n",
+            ),
+            (
+                "a/Cargo.toml",
+                &package(
+                    "a",
+                    &format!("[build-dependencies]\nl = {{ path = \"../l\"{asks} }}\n"),
+                ),
+            ),
+            ("a/build.rs", "fn main() {\n    l::one();\n}\n"),
+            ("a/src/lib.rs", ""),
+            (
+                "l/Cargo.toml",
+                &package(
+                    "l",
+                    "[features]\nx = [\"dep:broken\"]\n[dependencies]\nbroken = { path = \"../broken\", optional = true }\n",
+                ),
+            ),
+            (
+                "l/src/lib.rs",
+                "use std::collections::HashMap;\n\n#[cfg(feature = \"x\")]\npub fn m() -> HashMap<u8, u8> {\n    HashMap::new()\n}\npub fn one() {}\n",
+            ),
+            ("broken/Cargo.toml", &package("broken", "")),
+            ("broken/src/lib.rs", BROKEN),
+        ])
+    };
+    let asked = project(", features = [\"x\"]");
+    assert!(says_the_package_was_not_linted(
+        &asked,
+        &["l"],
+        "l/Cargo.toml"
+    ));
+    let library = asked.root().join("l/src/lib.rs");
+    let before = std::fs::read_to_string(&library).unwrap();
+    drop(asked.lint_paths(&["--fix", "."], &[]));
+    assert_eq!(std::fs::read_to_string(&library).unwrap(), before);
+    assert!(!says_the_package_was_not_linted(
+        &project(""),
+        &["l"],
+        "l/Cargo.toml"
+    ));
+}
+
+#[test]
+fn a_program_that_needs_a_feature_of_a_build_dependency_is_expected_with_the_first_resolver() {
+    for (resolver, is_built) in [("1", true), ("2", false)] {
+        let project = Project::new(&[
+            (
+                "Cargo.toml",
+                &format!("[workspace]\nresolver = \"{resolver}\"\nmembers = [\"a\", \"l\"]\n"),
+            ),
+            (
+                "a/Cargo.toml",
+                &package(
+                    "a",
+                    "[build-dependencies]\nl = { path = \"../l\", features = [\"x\"] }\n",
+                ),
+            ),
+            ("a/build.rs", "fn main() {}\n"),
+            ("a/src/lib.rs", ""),
+            (
+                "l/Cargo.toml",
+                &package(
+                    "l",
+                    "[features]\nx = []\n[[bin]]\nname = \"tool\"\npath = \"tool/main.rs\"\nrequired-features = [\"x\"]\n",
+                ),
+            ),
+            ("l/src/lib.rs", EQUAL),
+            ("l/tool/main.rs", "fn main() {}\n"),
+        ]);
+        assert_eq!(
+            says_the_package_was_not_linted(&project, &["l"], "l/Cargo.toml"),
+            is_built
+        );
+    }
+}
