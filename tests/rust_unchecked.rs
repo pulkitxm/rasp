@@ -1460,7 +1460,7 @@ fn a_rust_fix_keeps_what_another_workspace_compiles_with_a_feature() {
         ),
         (
             "fuzz/src/main.rs",
-            "fn main() {\n    println!(\"{:?}\", app::seeds());\n}\n",
+            "fn main() {\n    drop(app::seeds());\n}\n",
         ),
     ]);
     let report = project.lint_paths(&["--fix", "."], &[]);
