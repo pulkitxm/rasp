@@ -786,7 +786,10 @@ impl<'a> Comments<'a> {
 
     /// Checks if there are any comments between the given positions.
     pub fn has_comment_in_range(&self, start: u32, end: u32) -> bool {
-        self.comments_before_iter(end).any(|comment| comment.span.end > start)
+        let comments = self.unprinted_comments();
+        comments
+            .get(comments.partition_point(|comment| comment.span.end <= start))
+            .is_some_and(|comment| comment.span.end <= end)
     }
 
     /// Checks if there are any comments within the given span.
