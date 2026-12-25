@@ -112,6 +112,12 @@ fn only_reads(target: &Target) -> bool {
         && !words.iter().any(|word| CHANGES.contains(&word.as_str()))
 }
 
+fn builds(target: &Target) -> bool {
+    let words = words(&target.name);
+    let first = words.first().map(String::as_str);
+    matches!(first, Some("build" | "compile"))
+}
+
 fn chosen(targets: &[Target]) -> Vec<Chosen<'_>> {
     let targets: Vec<&Target> = targets
         .iter()
@@ -157,12 +163,19 @@ fn chosen(targets: &[Target]) -> Vec<Chosen<'_>> {
         }
     }
     found.retain(|(target, _)| !covered.contains(&target.name));
-    let after = |at: usize, within: Option<&str>| {
+    let after = |at: usize, target: &Target, within: Option<&str>| {
+        let is_before = |(place, (other, list)): &(usize, &(&Target, Option<&str>))| {
+            if within.is_some() && *list == within {
+                *place < at && !only_reads(other)
+            } else {
+                list.is_none() && builds(other) && !builds(target) && !only_reads(target)
+            }
+        };
         found
             .iter()
-            .take(at)
-            .filter(|(other, list)| within.is_some() && *list == within && !only_reads(other))
-            .map(|(other, _)| other.name.as_str())
+            .enumerate()
+            .filter(is_before)
+            .map(|(_, (other, _))| other.name.as_str())
             .collect()
     };
     found
@@ -170,7 +183,7 @@ fn chosen(targets: &[Target]) -> Vec<Chosen<'_>> {
         .enumerate()
         .map(|(at, (target, within))| Chosen {
             target,
-            after: after(at, *within),
+            after: after(at, target, *within),
         })
         .collect()
 }
@@ -311,6 +324,15 @@ const TASKFILES: &[&str] = &[
     "taskfile.dist.yaml",
 ];
 
+const CONFIGURED: [&str; 6] = [
+    "configure",
+    "../configure",
+    "configure.ac",
+    "configure.in",
+    "Makefile.in",
+    "Makefile.am",
+];
+
 pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> Option<String> {
     const FOLDER: &[&str] = &["-C", "--directory", "-d", "--dir", "--working-directory"];
     const FILE: &[&str] = &[
@@ -358,17 +380,21 @@ pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> O
         return Some("runs what installs into the system".to_owned());
     }
     let Some(text) = text else {
-        let is_made = [
-            "configure",
-            "CMakeLists.txt",
-            "../CMakeLists.txt",
-            "../configure",
-        ]
-        .iter()
-        .any(|name| project.has(name));
+        let is_made = ["CMakeLists.txt", "../CMakeLists.txt"]
+            .into_iter()
+            .chain(CONFIGURED)
+            .any(|name| project.has(name));
         let is_check = wanted
             .iter()
             .all(|name| is_check(name) || matches!(*name, "all" | "clean" | "distcheck"));
+        let configure = ["configure", "../configure"]
+            .into_iter()
+            .find(|name| tool == "make" && project.has(name));
+        if let Some(why) = configure.and_then(|file| risk::risk_of_configure(file, &project)) {
+            return Some(format!(
+                "needs the Makefile of a configure script that {why}"
+            ));
+        }
         return (project.is_real() && !(tool == "make" && is_made && is_check))
             .then(|| "runs targets of a file rasp cannot follow".to_owned());
     };
@@ -1143,5 +1169,23 @@ mod tests {
             .map(|t| t.target.name.as_str())
             .collect();
         assert_eq!(names, ["test", "fmt-check"], "just");
+    }
+
+    #[test]
+    fn tests_wait_for_the_build_wherever_it_stands() {
+        for text in [
+            "test:\n\tpytest\nlint:\n\truff check .\nbuild:\n\tcc a.c\n",
+            "build:\n\tcc a.c\ntest:\n\tpytest\nlint:\n\truff check .\n",
+        ] {
+            let targets = make_targets(text);
+            for found in chosen(&targets) {
+                let expected: &[&str] = if found.target.name == "test" {
+                    &["build"]
+                } else {
+                    &[]
+                };
+                assert_eq!(found.after, expected, "{}: {text}", found.target.name);
+            }
+        }
     }
 }

@@ -29,7 +29,11 @@ fn names_a_release(word: &str) -> bool {
 }
 
 pub(super) fn flag_publishes(words: &[String]) -> bool {
+    let only_checks = words.iter().any(|word| word == "check");
     words.iter().any(|word| {
+        if only_checks && word == "--deploy" {
+            return false;
+        }
         let (flag, value) = word.split_once('=').unwrap_or((word, ""));
         let tokens = tokens(flag);
         let has = |wanted: &[&str]| tokens.iter().any(|token| wanted.contains(&token.as_str()));
@@ -210,6 +214,7 @@ mod tests {
             "nx affected --target=test",
             "goreleaser release --skip-publish",
             "x --push=false",
+            "manage.py check --deploy",
             "cargo build --release",
         ] {
             assert!(!releases(command), "{command}");
