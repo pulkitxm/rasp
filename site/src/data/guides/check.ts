@@ -263,7 +263,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`trailing-whitespace`",
-                '`` `c··`` in a template literal of several lines, also next to a lone backtick in JSX text or in `{{ }}` of a Vue template, `title="a··` in an attribute of several lines, `a··` after `__halt_compiler();` in PHP, `\'b··` in an Elixir charlist',
+                "`` `c··`` in a template literal of several lines, also next to a lone backtick in JSX text or in `{{ }}` of a Vue template, `title=\"a··` in an attribute of several lines, `a··` after `__halt_compiler();` in PHP, `'b··` in an Elixir charlist",
                 "The blanks at the end were removed, which changed the value.",
                 "Reported with `(not fixed: part of a value)`. In `class`, `style` and other attributes where blanks mean nothing they are still removed.",
               ],
