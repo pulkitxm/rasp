@@ -16,7 +16,31 @@ const GUESS: &str = "rasp_chose_the_dialect";
 const MORE: &str = "rasp_reads_more";
 const COVERS: &str = "rasp_covers_what_it_cannot_read";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
-const MISFIRES_IN_ORACLE: &str = "RF01";
+const CLICKHOUSE: &str = "rasp_may_read_clickhouse";
+
+struct Misfire {
+    dialect: DialectKind,
+    names: [&'static str; 3],
+}
+
+const MISFIRES: &[Misfire] = &[
+    Misfire {
+        dialect: DialectKind::Oracle,
+        names: ["RF01", "references.from", "references"],
+    },
+    Misfire {
+        dialect: DialectKind::Clickhouse,
+        names: ["CP03", "capitalisation.functions", "capitalisation"],
+    },
+    Misfire {
+        dialect: DialectKind::Clickhouse,
+        names: ["CP05", "capitalisation.types", "capitalisation"],
+    },
+    Misfire {
+        dialect: DialectKind::Sqlite,
+        names: ["AM02", "ambiguous.union", "ambiguous"],
+    },
+];
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
     let mut settings = ConfigLoader
@@ -24,7 +48,7 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
         .map_err(|error| anyhow!("{}", error.value))?;
     check(&settings)?;
     if !sets_dialect(&settings) {
-        let configured = super::dialect::configured();
+        let configured = super::dialect::configured(path)?;
         let found =
             configured.map_or_else(|| super::dialect::of_sqlfluff(path), |set| Ok(Some(set)));
         if let Some(dialect) = found? {
@@ -108,20 +132,33 @@ pub(super) fn guess_dialect(
     only_the_parser_chose: bool,
 ) -> Settings {
     set_dialect(&mut settings, dialect);
-    if let Some(Value::Map(core)) = settings.get_mut("core") {
-        drop(core.insert(GUESS.to_owned(), Value::Bool(only_the_parser_chose)));
-    }
-    settings
+    marked(settings, GUESS, only_the_parser_chose)
 }
 
-pub(super) fn read_more(mut settings: Settings) -> Settings {
+pub(super) fn as_a_guess(settings: Settings) -> Settings {
+    marked(settings, GUESS, false)
+}
+
+pub(super) fn as_perhaps_clickhouse(settings: Settings) -> Settings {
+    marked(settings, CLICKHOUSE, true)
+}
+
+fn marked(mut settings: Settings, mark: &str, value: bool) -> Settings {
     let core = settings
         .entry("core".to_owned())
         .or_insert_with(|| Value::Map(Settings::new()));
     if let Value::Map(core) = core {
-        drop(core.insert(MORE.to_owned(), Value::Bool(true)));
+        drop(core.insert(mark.to_owned(), Value::Bool(value)));
     }
     settings
+}
+
+pub(super) fn may_be_clickhouse(config: &FluffConfig) -> bool {
+    config.dialect_kind() == DialectKind::Clickhouse || core(&config.raw, CLICKHOUSE).is_some()
+}
+
+pub(super) fn read_more(settings: Settings) -> Settings {
+    marked(settings, MORE, true)
 }
 
 pub(super) fn reads_more(config: &FluffConfig) -> bool {
@@ -129,11 +166,7 @@ pub(super) fn reads_more(config: &FluffConfig) -> bool {
 }
 
 pub(super) fn with_covers(settings: Settings) -> Settings {
-    let mut settings = read_more(settings);
-    if let Some(Value::Map(core)) = settings.get_mut("core") {
-        drop(core.insert(COVERS.to_owned(), Value::Bool(true)));
-    }
-    settings
+    marked(read_more(settings), COVERS, true)
 }
 
 pub(super) fn covers(config: &FluffConfig) -> bool {
@@ -149,10 +182,15 @@ pub(super) fn only_the_parser_chose(config: &FluffConfig) -> bool {
 }
 
 pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, text: &str) -> bool {
-    if dialect != DialectKind::Oracle || rule != MISFIRES_IN_ORACLE {
+    let is_of = |misfire: &&Misfire| misfire.dialect == dialect && misfire.names[0] == rule;
+    let Some(misfire) = MISFIRES.iter().find(is_of) else {
         return false;
-    }
-    let names = |rules: &str| rules.split(',').any(|name| name.trim() == rule);
+    };
+    let names = |rules: &str| {
+        rules
+            .split(',')
+            .any(|name| misfire.names.contains(&name.trim()))
+    };
     let is_named = core(settings, "rules").is_some_and(|rules| match rules {
         Value::Array(rules) => rules.iter().filter_map(Value::as_string).any(names),
         rules => rules.as_string().is_some_and(names),

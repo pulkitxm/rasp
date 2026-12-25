@@ -104,7 +104,7 @@ pub(crate) struct DeadcodeArgs {
     )]
     config: Option<PathBuf>,
     #[arg(long, help = "Exit 0 even when issues are found")]
-    no_exit_code: bool,
+    pub(crate) no_exit_code: bool,
     #[arg(
         long,
         value_name = "N",
@@ -172,6 +172,22 @@ struct Target {
     root: PathBuf,
     discovered: bool,
     python_paths: Option<Vec<PathBuf>>,
+}
+
+pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
+    let path = path.as_ref();
+    crate::engine::read_text(path).inspect_err(|error| _ = crate::skipped::is_closed(path, error))
+}
+
+fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
+    let all = crate::skipped::unread_so_far().is_empty();
+    if !all {
+        writeln!(
+            err,
+            "rasp deadcode: removed nothing from {label}, because code that rasp cannot read may use it"
+        )?;
+    }
+    Ok(all)
 }
 
 fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
@@ -308,6 +324,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         only_dependencies: args.dependencies,
                         only_exports: args.exports,
                         only_files: args.files,
+                        remove_files: args.fix && args.allow_remove_files,
                     };
                     let analysis = js::analyze(&root, &options)?;
                     refuse_too_deep()?;
@@ -317,7 +334,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             issue.file = rel.to_string_lossy().replace('\\', "/");
                         }
                     }
-                    if args.fix {
+                    if args.fix && read_everything(&mut err, &label)? {
                         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
                         let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
                         writeln!(
@@ -325,6 +342,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             "rasp deadcode: removed {} exports, {} dependencies and {} files",
                             applied.exports, applied.dependencies, applied.files
                         )?;
+                        if !applied.left.is_empty() {
+                            anyhow::bail!("cannot remove {}", applied.left.join(", "));
+                        }
                         if applied.kept > 0 {
                             writeln!(
                                 err,
@@ -392,7 +412,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         crate::style::duration(lang_started.elapsed())
                     )?;
                 }
-                if args.fix {
+                if args.fix && read_everything(&mut err, &label)? {
                     let removed = rust::fix(&findings, &cwd)?;
                     writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
                 }
@@ -420,6 +440,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let failed = !args.no_exit_code && errors > args.max_issues.unwrap_or(0) && !args.fix;
     if reporter == Reporter::Symbols
         && report.total() == 0
+        && crate::skipped::unread_so_far().is_empty()
         && std::io::IsTerminal::is_terminal(&std::io::stdout())
     {
         writeln!(

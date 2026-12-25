@@ -247,7 +247,7 @@ impl Journey {
             self.read(".gitignore")
         );
         let run = self.rasp(&["run", "ci"], 0);
-        assert!(run.contains("✓ pipeline ci: 3 passed"), "{run}");
+        assert!(run.contains("pipeline ci: 3 passed"), "{run}");
     }
 
     fn ci_runs_every_tool_the_hook_runs(&self) {

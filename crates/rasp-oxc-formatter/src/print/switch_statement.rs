@@ -4,11 +4,10 @@ use oxc_ast::ast::*;
 use crate::{
     Format,
     ast_nodes::AstNode,
-    format_args,
     formatter::{
         JsFormatter,
         prelude::*,
-        trivia::{DanglingIndentMode, FormatDanglingComments},
+        trivia::{DanglingIndentMode, FormatDanglingComments, FormatTrailingComments},
     },
     utils::{
         is_dropped_statement,
@@ -149,6 +148,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchCase<'a>> {
             }
         }
         // No line break needed after because it is added by the indent in the switch statement
-        write!(f, indent(&format_args!(hard_line_break(), consequent)));
+        let content = format_with(|f| {
+            write!(f, [hard_line_break(), consequent]);
+            // The last statement leaves the comments in front of a `;` on its own line to what follows it
+            let comments = f.context().comments().comments_before(self.span.end);
+            write!(f, FormatTrailingComments::Comments(comments));
+        });
+        write!(f, indent(&content));
     }
 }

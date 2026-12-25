@@ -156,6 +156,10 @@ impl LineIndex {
         counted + rest.map_or(0, char_starts)
     }
 
+    pub(crate) fn start_of(&self, line: usize) -> Option<usize> {
+        self.starts.get(line.saturating_sub(1)).copied()
+    }
+
     pub(crate) fn line_of(&self, offset: usize) -> usize {
         match self.starts.binary_search(&offset) {
             Ok(index) => index,

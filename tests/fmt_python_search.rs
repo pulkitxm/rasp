@@ -127,7 +127,7 @@ fn markdown_that_is_read_as_python_still_reports_its_errors() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_folder_named_like_markdown_that_cannot_be_read_is_no_error() {
+fn a_folder_named_like_markdown_that_cannot_be_read_is_named() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let locked = dir.path().join("notes.md");
@@ -135,9 +135,18 @@ fn a_folder_named_like_markdown_that_cannot_be_read_is_no_error() {
     std::fs::create_dir_all(&locked).unwrap();
     std::fs::write(dir.path().join("a.py"), "x = 1\n").unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = std::fs::read_dir(&locked).is_ok();
     let (code, stdout, stderr) = fmt(dir.path(), &["--check"]);
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    if readable {
+        assert_eq!(code, Some(0), "{stdout}{stderr}");
+    } else {
+        assert_eq!(code, Some(2), "{stdout}{stderr}");
+        assert!(
+            stdout.contains("notes.md") || stderr.contains("notes.md"),
+            "{stdout}{stderr}"
+        );
+    }
 }
 
 fn cached(root: &Path, cache: &Path, args: &[&str]) -> (Option<i32>, String) {
@@ -177,6 +186,7 @@ fn a_whole_run_and_a_named_file_share_ruffs_cache() {
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::write(dir.path().join("a.py"), "x = 1\n").unwrap();
     std::fs::write(dir.path().join("b.py"), "x = 1\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2300));
     assert_eq!(cached(dir.path(), cache.path(), &["--check"]).0, Some(0));
     let whole = cache_files(cache.path());
     assert_eq!(whole.len(), 1);
@@ -188,7 +198,7 @@ fn a_whole_run_and_a_named_file_share_ruffs_cache() {
 }
 
 #[test]
-fn a_folder_named_like_markdown_changes_nothing() {
+fn files_in_a_folder_named_like_markdown_are_formatted_with_its_settings() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::create_dir_all(dir.path().join("notes.md")).unwrap();
@@ -199,7 +209,8 @@ fn a_folder_named_like_markdown_changes_nothing() {
     let (code, stdout, stderr) = fmt(dir.path(), &["--check"]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("a.py"), "{stdout}{stderr}");
-    assert!(!stdout.contains("b.py"), "{stdout}{stderr}");
+    assert!(stdout.contains("notes.md/b.py"), "{stdout}{stderr}");
+    assert!(stdout.contains("\n3 +   y = \"a\""), "{stdout}{stderr}");
 }
 
 #[test]

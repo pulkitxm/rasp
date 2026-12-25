@@ -5,10 +5,11 @@ use anyhow::{Context as _, Result, anyhow};
 use rayon::prelude::*;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
+use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{asked_the_project, configure, take_note};
-use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
+use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, mixes};
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
@@ -79,7 +80,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     }
 }
 
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> Result<bool> {
     let mut settings = settings(path)?;
     if !config::sets_dialect(&settings)
         && let Some(dialect) = dialect::remembered(path)
@@ -89,7 +90,7 @@ pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool>
     settings = with_parameters(path, before, &settings).unwrap_or(settings);
     for settings in [settings.clone(), config::read_more(settings)] {
         let setup = Setup::of(settings, before, Use::Format)?;
-        if same_code(&setup, before, after).is_ok() {
+        if mixes(&setup, before, formatted, after) {
             return Ok(true);
         }
     }
@@ -146,6 +147,7 @@ fn within_limits(
         }
         check_ignore_files(root, &file, &mut readable)?;
         if ignored(root, &ignore, &file) {
+            crate::skipped::leave_out(&file, "is listed in .sqruffignore");
             continue;
         }
         let parent = file.parent().map(Path::to_path_buf);
@@ -265,9 +267,22 @@ fn rewrite(file: &Path) -> Result<Outcome> {
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
-    let settings = settings(file)?;
+    let mut settings = settings(file)?;
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok((Rewritten::Text(text.to_owned()), None));
+    }
+    let is_set = config::sets_dialect(&settings) || config::names_dialect(text);
+    if !is_set {
+        let signs = dialect::choices(file, text).choices;
+        if !signs.is_empty() {
+            settings = config::as_a_guess(settings);
+        }
+        if signs
+            .iter()
+            .any(|sign| sign.dialect == DialectKind::Clickhouse)
+        {
+            settings = config::as_perhaps_clickhouse(settings);
+        }
     }
     let reader = Reader {
         path: file,

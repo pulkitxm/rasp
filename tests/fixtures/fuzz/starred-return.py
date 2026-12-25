@@ -1,0 +1,1 @@
+def describe():return*"item'name']} costs {item['price']} and ships from {item['warehouse']} today"

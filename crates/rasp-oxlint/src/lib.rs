@@ -21,7 +21,11 @@ mod tester;
 /// Re-exported CLI-related items for use in `tasks/website`.
 pub mod cli {
     pub use super::{
-        command::*, init::*, lint::CliRunner, result::CliRunResult, walk::skip_files_with,
+        command::*,
+        init::*,
+        lint::{CliRunner, LeftOut},
+        result::CliRunResult,
+        walk::skip_files_with,
         walk::skip_folders_with,
     };
 }

@@ -15,10 +15,9 @@ use rustc_hash::FxHashMap;
 
 use ruff_db::panic::catch_unwind;
 use ruff_linter::package::PackageRoot;
-use ruff_linter::registry::Rule;
 use ruff_linter::settings::flags;
 use ruff_linter::settings::types::UnsafeFixes;
-use ruff_linter::{IOError, Violation, fs, warn_user_once};
+use ruff_linter::{IOError, Violation, warn_user_once};
 use ruff_source_file::SourceFileBuilder;
 use ruff_text_size::TextRange;
 use ruff_workspace::resolver::{
@@ -26,8 +25,9 @@ use ruff_workspace::resolver::{
 };
 
 use crate::args::ConfigArguments;
-use crate::cache::{Cache, PackageCacheMap, PackageCaches, cache_key};
+use crate::cache::{self, Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
+use crate::reach::Reach;
 
 /// Run the linter over a collection of files.
 pub(crate) fn check(
@@ -38,6 +38,7 @@ pub(crate) fn check(
     noqa: flags::Noqa,
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
+    recalls: bool,
 ) -> Result<Diagnostics> {
     // Collect all the Python files to check.
     let start = Instant::now();
@@ -73,7 +74,12 @@ pub(crate) fn check(
 
     // Load the caches.
     let caches = if cache.is_enabled() {
-        Some(PackageCacheMap::init(&package_roots, &resolver, cache_key))
+        Some(PackageCacheMap::init(
+            &package_roots,
+            &resolver,
+            root_project.project.settings.linter.preview,
+            cache::lint_settings,
+        ))
     } else {
         None
     };
@@ -116,6 +122,7 @@ pub(crate) fn check(
                     noqa,
                     fix_mode,
                     unsafe_fixes,
+                    recalls,
                 )
                 .map_err(|e| {
                     (Some(path.to_path_buf()), {
@@ -140,24 +147,12 @@ pub(crate) fn check(
 
         Some(result.unwrap_or_else(|(path, message)| {
             if let Some(path) = &path {
-                let settings = resolver.resolve(path);
-                if settings.linter.rules.enabled(Rule::IOError) {
-                    let dummy =
-                        SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();
+                let dummy = SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();
 
-                    Diagnostics::new(
-                        vec![IOError { message }.into_diagnostic(TextRange::default(), &dummy)],
-                        FxHashMap::default(),
-                    )
-                } else {
-                    warn!(
-                        "{}{}{} {message}",
-                        "Failed to lint ".bold(),
-                        fs::relativize_path(path).bold(),
-                        ":".bold()
-                    );
-                    Diagnostics::default()
-                }
+                Diagnostics::new(
+                    vec![IOError { message }.into_diagnostic(TextRange::default(), &dummy)],
+                    FxHashMap::default(),
+                )
             } else {
                 warn!("{} {message}", "Encountered error:".bold());
                 Diagnostics::default()
@@ -185,6 +180,16 @@ pub(crate) fn check(
             .cmp(&b.rendering_sort_key(&context))
     });
 
+    if recalls && noqa.is_enabled() && fix_mode.is_generate() {
+        all_diagnostics.reach = caches.as_ref().and_then(|caches| {
+            Some(Reach {
+                modules: caches.modules()?,
+                links: caches.links(),
+                ..Reach::of(&paths, &resolver)
+            })
+        });
+    }
+
     // Store the caches.
     caches.persist()?;
 
@@ -207,6 +212,7 @@ fn lint_path(
     noqa: flags::Noqa,
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
+    recalls: bool,
 ) -> Result<Diagnostics> {
     let result = catch_unwind(|| {
         crate::diagnostics::lint_path(
@@ -219,6 +225,7 @@ fn lint_path(
             noqa,
             fix_mode,
             unsafe_fixes,
+            recalls,
         )
     });
 

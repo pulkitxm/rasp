@@ -1,8 +1,26 @@
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
+
+use super::markdown_lines::{FenceTracker, in_code_span};
+use super::shortcodes;
+
+pub(super) const CODE_TAGS: &[&str] = &["highlight", "codeblock", "code", "mermaid"];
+
+struct Block {
+    range: Range<usize>,
+    moves: bool,
+}
+
+struct Kept<'a> {
+    code: &'a str,
+    line: &'a str,
+    placeholder: String,
+    moves: bool,
+}
 
 static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?:\{%-?\s*|\{\{[<%]\s*)(highlight|codeblock|code|mermaid)\b").ok()
@@ -26,20 +44,49 @@ pub(super) fn format_markdown<E>(
     let mut hidden = String::with_capacity(text.len());
     let mut kept = Vec::with_capacity(blocks.len());
     let mut at = 0;
-    for block in blocks {
-        let code = text.get(block.clone()).unwrap_or_default();
+    for Block { range, moves } in blocks {
+        let code = text.get(range.clone()).unwrap_or_default();
+        let before = text.get(at..range.start).unwrap_or_default();
         let placeholder = placeholder(code, mark);
-        hidden.push_str(text.get(at..block.start).unwrap_or_default());
+        hidden.push_str(before);
         hidden.push_str(&placeholder);
-        kept.push((code, placeholder));
-        at = block.end;
+        kept.push(Kept {
+            code,
+            line: if moves {
+                last_line(text.get(..range.start).unwrap_or_default())
+            } else {
+                ""
+            },
+            placeholder,
+            moves,
+        });
+        at = range.end;
     }
     hidden.push_str(text.get(at..).unwrap_or_default());
     let formatted = format(&hidden)?;
     Ok(restore(&formatted, &kept, mark).unwrap_or_else(|| text.to_owned()))
 }
 
-fn blocks(text: &str) -> Vec<Range<usize>> {
+fn blocks(text: &str) -> Vec<Block> {
+    let code = code_blocks(text);
+    let shortcodes = shortcodes::blocks(text);
+    let mut blocks: Vec<Block> = [(code, false), (shortcodes, true)]
+        .into_iter()
+        .flat_map(|(ranges, moves)| ranges.into_iter().map(move |range| Block { range, moves }))
+        .collect();
+    blocks.sort_by_key(|block| (block.range.start, Reverse(block.range.end)));
+    let mut end = 0;
+    blocks.retain(|block| {
+        let apart = block.range.start >= end;
+        if apart {
+            end = block.range.end;
+        }
+        apart
+    });
+    blocks
+}
+
+fn code_blocks(text: &str) -> Vec<Range<usize>> {
     let mut blocks = Vec::new();
     if !["{%", "{{<", "{{%"].iter().any(|tag| text.contains(tag)) {
         return blocks;
@@ -48,7 +95,7 @@ fn blocks(text: &str) -> Vec<Range<usize>> {
         return blocks;
     };
     let ends = ends(text);
-    let mut fence: Option<&str> = None;
+    let mut fences = FenceTracker::default();
     let mut start = 0;
     let mut end = 0;
     while start < text.len() {
@@ -57,20 +104,14 @@ fn blocks(text: &str) -> Vec<Range<usize>> {
                 .map_or(text.len(), |at| start + at + 1);
         }
         let line = text.get(start..end).unwrap_or_default();
-        let code = line.trim_start_matches([' ', '\t', '>']).trim_end();
-        if let Some(marker) = fence {
-            if code.starts_with(marker) && code.trim_matches(|c| marker.starts_with(c)).is_empty() {
-                fence = None;
-            }
+        if fences.covers(line) {
             start = end;
             continue;
         }
-        fence = fence_marker(code);
         let block = open
             .captures(line)
-            .filter(|_| fence.is_none())
             .and_then(|tag| Some((tag.get(0)?.start(), tag.get(1)?)))
-            .filter(|(at, _)| line.get(..*at).unwrap_or_default().matches('`').count() % 2 == 0)
+            .filter(|(at, _)| !in_code_span(line, *at))
             .and_then(|(at, name)| {
                 let after = start + name.end();
                 let ends = ends.get(name.as_str())?;
@@ -96,15 +137,6 @@ fn ends(text: &str) -> HashMap<&str, Vec<Range<usize>>> {
     ends
 }
 
-fn fence_marker(line: &str) -> Option<&str> {
-    let first = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let length = line.len() - line.trim_start_matches(first).len();
-    let info = line.get(length..)?;
-    (length > 2 && !(first == '`' && info.contains('`')))
-        .then(|| line.get(..length))
-        .flatten()
-}
-
 fn placeholder(code: &str, mark: char) -> String {
     let (open, close) = if code.starts_with("{%") {
         ("{% ", " %}")
@@ -120,13 +152,21 @@ fn placeholder(code: &str, mark: char) -> String {
     [open, &String::from(mark).repeat(width), close].concat()
 }
 
-fn restore(formatted: &str, kept: &[(&str, String)], mark: char) -> Option<String> {
+fn last_line(text: &str) -> &str {
+    text.rsplit('\n').next().unwrap_or_default()
+}
+
+fn restore(formatted: &str, kept: &[Kept<'_>], mark: char) -> Option<String> {
     let mut out = String::with_capacity(formatted.len());
     let mut rest = formatted;
-    for (code, placeholder) in kept {
-        let (before, after) = rest.split_once(placeholder.as_str())?;
+    for block in kept {
+        let (before, after) = rest.split_once(block.placeholder.as_str())?;
         out.push_str(before);
-        out.push_str(code);
+        let moved = block
+            .moves
+            .then(|| shortcodes::moved(block.code, block.line, last_line(&out)))
+            .flatten();
+        out.push_str(moved.as_deref().unwrap_or(block.code));
         rest = after;
     }
     out.push_str(rest);

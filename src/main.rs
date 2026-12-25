@@ -22,12 +22,16 @@ mod child;
 mod cli;
 mod comments;
 mod config;
+mod confined;
+#[cfg(windows)]
+mod cradle;
 mod deadcode;
 mod diagnostic;
 mod doctor;
 mod engine;
 mod env;
 mod files;
+mod first_look;
 mod fmt;
 mod footer;
 #[cfg(test)]
@@ -38,6 +42,7 @@ mod i18n;
 mod jvm_package;
 mod lang;
 mod loc;
+mod memory;
 mod migrate;
 mod nesting;
 mod output;
@@ -57,13 +62,17 @@ mod python;
 mod ruff_capture;
 #[cfg(feature = "python")]
 mod ruff_excludes;
+mod ruff_reports;
 mod rules;
 mod schema;
 mod selection;
 mod skipped;
 mod slash;
 mod spell;
+mod strict;
 mod style;
+mod survey;
+mod timings;
 mod tools;
 mod workspaces;
 mod write;
@@ -82,6 +91,9 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn main() -> ExitCode {
     rasp_write::stack::prepare_for_a_memory_limit();
     child::end_with_parent();
+    if std::process::id() == 1 {
+        child::watch_signals();
+    }
     footer::start();
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|command| command == "grep") {
@@ -90,24 +102,53 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
-    match cli::run() {
-        Ok(code) => {
+    let ran = cli::run();
+    write::name_left_texts();
+    match ran {
+        Ok(finished) => {
             footer::finish();
-            if nesting::refused_under_a_memory_limit() {
+            let refused = nesting::refused_under_a_memory_limit();
+            if refused {
                 drop(writeln!(
                     std::io::stderr().lock(),
                     "rasp: not every file could be checked under this memory limit"
                 ));
-                return ExitCode::from(2);
             }
-            code
+            let code = if refused {
+                ExitCode::from(2)
+            } else {
+                finished.code
+            };
+            with_unread(code, finished.gate)
         }
-        Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
+        Err(error) if closed_stdout(&error) => write::name_unsaved(),
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));
-            ExitCode::from(2)
+            drop(err);
+            with_unread(ExitCode::from(2), true)
         }
+    }
+}
+
+fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
+    let unread = skipped::failures("rasp");
+    if unread.is_empty() {
+        return code;
+    }
+    let mut err = std::io::stderr().lock();
+    for failure in &unread {
+        drop(writeln!(
+            err,
+            "{}: {}",
+            if gate { "rasp" } else { "warning" },
+            failure.message
+        ));
+    }
+    if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {
+        ExitCode::from(2)
+    } else {
+        code
     }
 }
 

@@ -6,8 +6,8 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::config::{self, Settings};
 use super::dialect::{self, Choice, Sign, Signs};
-use super::fixed::{Setup, Unparsed, Use};
-use super::{pieces, template};
+use super::fixed::{BYTE_ORDER_MARK, Setup, Unparsed, Use};
+use super::{lexer, pieces, template};
 use crate::fmt::Left;
 
 const MOST_OTHERS: usize = 4;
@@ -46,6 +46,13 @@ pub(super) fn with_parameters(path: &Path, text: &str, settings: &Settings) -> O
         .then(|| config::with_at_parameters(settings.clone()))
 }
 
+fn ends_strings_elsewhere(dialect: DialectKind) -> Unparsed {
+    Unparsed::of(format!(
+        "could not be read with certainty: a string with `\\'` or `\\\"` in it ends elsewhere as {} SQL than in other dialects",
+        dialect.as_ref()
+    ))
+}
+
 type Attempt<T> = std::result::Result<T, Unparsed>;
 
 type Found<T> = Option<(T, Option<Choice>)>;
@@ -57,6 +64,11 @@ impl<T> Attempts<'_, T> {
             Ok((_, Some(reason))) => Err(reason),
             Err(error) => Err(error.downcast::<Left>()?.0.into()),
         })
+    }
+
+    fn is_certain(&self, dialect: DialectKind) -> bool {
+        let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
+        !lexer::has_strings_of_another_dialect(text, dialect)
     }
 
     fn read_more(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
@@ -81,7 +93,10 @@ impl<T> Attempts<'_, T> {
             used_for,
             ..
         } = *self.reader;
-        if self.reader.is_too_large_as_a_whole() {
+        let as_ansi = self.is_a_guess.then_some(DialectKind::Ansi);
+        let dialect = choice.map(|choice| choice.dialect).or(as_ansi);
+        let is_uncertain = dialect.is_some_and(|dialect| !self.is_certain(dialect));
+        if is_uncertain || self.reader.is_too_large_as_a_whole() {
             return Ok(None);
         }
         let settings = with_parameters(path, text, &settings).unwrap_or(settings);
@@ -127,6 +142,11 @@ impl<T> Attempts<'_, T> {
 
     fn search_whole(&mut self, signs: &Signs, failed: &Unparsed) -> Result<Found<T>> {
         for choice in &signs.choices {
+            if !self.is_certain(choice.dialect) {
+                let reason = ends_strings_elsewhere(choice.dialect);
+                drop(self.reasons.insert(choice.dialect, reason));
+                continue;
+            }
             match self.read(&self.reader.settings_for(Some(choice)))? {
                 Ok(result) => return Ok(Some((result, Some(choice.clone())))),
                 Err(reason) => drop(self.reasons.insert(choice.dialect, reason)),
@@ -175,6 +195,9 @@ impl<T> Attempts<'_, T> {
 
     fn read_as_another(&self, signs: &Signs, line: usize) -> Result<Found<T>> {
         for choice in self.reader.others(signs, line) {
+            if !self.is_certain(choice.dialect) {
+                continue;
+            }
             if let Ok(result) = self.read(&self.reader.settings_for(Some(&choice)))? {
                 return Ok(Some((result, Some(choice))));
             }
@@ -244,7 +267,8 @@ impl Reader<'_> {
             }
             return Ok((result, None));
         }
-        let tried = attempts.tried(first);
+        let uncertain = first.filter(|first| !attempts.is_certain(first.dialect));
+        let tried = uncertain.map_or_else(|| attempts.tried(first), |first| Some(first.dialect));
         if !is_set {
             dialect::remember_failure(path, tried, first);
         }

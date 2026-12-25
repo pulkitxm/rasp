@@ -11,12 +11,12 @@ use ruff_workspace::resolver::{
 
 use crate::config::{self, Config};
 use crate::engine::{self, WalkEntry};
+use crate::survey::{Entry, Surveys};
 
 #[derive(Debug, Default)]
 pub(crate) struct Excluded {
     pub(crate) globs: Vec<String>,
     pub(crate) unreadable: Vec<Unreadable>,
-    pub(crate) walked: Vec<WalkEntry>,
 }
 
 pub(crate) fn excluded(
@@ -24,17 +24,85 @@ pub(crate) fn excluded(
     config: &Config,
     targets: &[PathBuf],
     nested_configs: bool,
+    surveys: &Surveys,
 ) -> Result<Excluded> {
+    if let Some(excluded) = surveyed(root, config, targets, nested_configs, surveys) {
+        return Ok(excluded);
+    }
     let (mut excluded, kept) = listed(root, config, targets, nested_configs)?;
     if !config.files.vendored
         && (targets.is_empty() || targets.iter().any(|target| !target.is_file()))
     {
         excluded.globs.extend(vendored(root, targets, &kept));
     }
-    if targets.is_empty() || targets.iter().any(|target| target == root) {
-        excluded.walked = kept;
-    }
     Ok(excluded)
+}
+
+fn is_raspignore(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == ".raspignore")
+}
+
+fn surveyed(
+    root: &Path,
+    config: &Config,
+    targets: &[PathBuf],
+    nested_configs: bool,
+    surveys: &Surveys,
+) -> Option<Excluded> {
+    let above = || {
+        root.ancestors()
+            .any(|dir| dir.join(".raspignore").is_file())
+    };
+    if targets != [root] || !config.files.exclude.is_empty() || above() {
+        return None;
+    }
+    let survey = surveys.of(targets, config.files.vendored);
+    if survey.files().iter().any(|file| is_raspignore(file.path())) {
+        return None;
+    }
+    let mut pruned: HashMap<&Path, bool> = HashMap::new();
+    let mut entered = |path| {
+        let mut above = Path::ancestors(path).skip(1).take_while(|dir| *dir != root);
+        !above.any(|dir| {
+            *pruned
+                .entry(dir)
+                .or_insert_with(|| engine::is_pruned_name(root, dir, config.files.vendored))
+        })
+    };
+    let holds_package = survey
+        .named_dirs()
+        .iter()
+        .map(Entry::path)
+        .any(|dir| engine::has_vendored_name(dir) && dir != root && entered(dir));
+    if !config.files.vendored && holds_package {
+        return None;
+    }
+    let files = || survey.files().iter().map(Entry::path);
+    let unreadable = if nested_configs && files().any(|file| nests_config(root, file)) {
+        let files: Vec<&Path> = files().filter(|file| entered(file)).collect();
+        unreadable_configs(&files, root, targets)
+    } else {
+        Vec::new()
+    };
+    let vendored = if config.files.vendored {
+        &[]
+    } else {
+        engine::VENDORED
+    };
+    Some(Excluded {
+        globs: unreadable
+            .iter()
+            .map(|config| literal(&config.dir))
+            .chain(vendored.iter().map(|name| (*name).to_owned()))
+            .collect(),
+        unreadable,
+    })
+}
+
+fn nests_config(root: &Path, path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name == "pyproject.toml" || name == "ruff.toml" || name == ".ruff.toml")
+        && path.parent() != Some(root)
 }
 
 fn vendored(root: &Path, targets: &[PathBuf], kept: &[WalkEntry]) -> Vec<String> {
@@ -80,14 +148,14 @@ fn listed(
             } else {
                 Vec::new()
             },
-            walked: Vec::new(),
         };
         return Ok((excluded, Vec::new()));
     }
     let start = [root.to_path_buf()];
     let kept = engine::walk_with(&start, targets, true, true, config.files.vendored);
     let unreadable = if nested_configs {
-        unreadable_configs(&kept, root, targets)
+        let paths: Vec<&Path> = kept.iter().map(|entry| entry.path.as_path()).collect();
+        unreadable_configs(&paths, root, targets)
     } else {
         Vec::new()
     };
@@ -95,18 +163,11 @@ fn listed(
         .iter()
         .map(|config| literal(&config.dir))
         .collect();
-    let raspignore = above
-        || kept.iter().any(|entry| {
-            entry
-                .path
-                .file_name()
-                .is_some_and(|name| name == ".raspignore")
-        });
+    let raspignore = above || kept.iter().any(|entry| is_raspignore(&entry.path));
     if config.files.exclude.is_empty() && !raspignore {
         let excluded = Excluded {
             globs: out,
             unreadable,
-            walked: Vec::new(),
         };
         return Ok((excluded, kept));
     }
@@ -138,7 +199,6 @@ fn listed(
     let excluded = Excluded {
         globs: out,
         unreadable,
-        walked: Vec::new(),
     };
     Ok((excluded, kept))
 }
@@ -185,16 +245,11 @@ fn configured_dir<'a>(root: &Path, target: &'a Path) -> Option<&'a Path> {
         .find(|dir| !matches!(settings_toml(dir), Ok(None)))
 }
 
-fn unreadable_configs(entries: &[WalkEntry], root: &Path, targets: &[PathBuf]) -> Vec<Unreadable> {
-    let configs: HashSet<&Path> = entries
+fn unreadable_configs(paths: &[&Path], root: &Path, targets: &[PathBuf]) -> Vec<Unreadable> {
+    let configs: HashSet<&Path> = paths
         .iter()
-        .filter(|entry| {
-            entry.path.file_name().is_some_and(|name| {
-                name == "pyproject.toml" || name == "ruff.toml" || name == ".ruff.toml"
-            })
-        })
-        .filter_map(|entry| entry.path.parent())
-        .filter(|dir| *dir != root)
+        .filter(|path| nests_config(root, path))
+        .filter_map(|path| path.parent())
         .chain(
             targets
                 .iter()
@@ -213,10 +268,10 @@ fn unreadable_configs(entries: &[WalkEntry], root: &Path, targets: &[PathBuf]) -
                 Err(error) => error,
             };
             Some(Unreadable {
-                holds_python: entries
+                holds_python: paths
                     .iter()
-                    .map(|entry| &entry.path)
-                    .chain(targets)
+                    .copied()
+                    .chain(targets.iter().map(PathBuf::as_path))
                     .any(|path| path.starts_with(dir) && crate::python::is_python(path)),
                 dir: dir.to_path_buf(),
                 config: ["ruff.toml", ".ruff.toml"]
@@ -303,44 +358,4 @@ fn dropped(root: &Path, all: &[WalkEntry], kept: &HashSet<&Path>) -> Vec<PathBuf
     out.sort_unstable();
     out.dedup();
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::excluded;
-    use crate::config::Config;
-    use crate::engine::{Request, select_files};
-
-    #[test]
-    fn a_walk_of_the_whole_project_is_used_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        std::fs::create_dir_all(root.join("sub")).unwrap();
-        for name in ["a.py", "b.py", "sub/c.py"] {
-            std::fs::write(root.join(name), "x = 1\n").unwrap();
-        }
-        let mut config = Config::default();
-        config.files.exclude = vec!["b.py".to_owned()];
-        let whole = excluded(&root, &config, std::slice::from_ref(&root), true).unwrap();
-        let part = excluded(&root, &config, &[root.join("sub")], true).unwrap();
-        assert!(part.walked.is_empty());
-        std::fs::write(root.join("later.py"), "x = 1\n").unwrap();
-        let files = |paths: &[&str]| {
-            let request = Request {
-                root: &root,
-                config: &config,
-                paths: paths.iter().map(|path| root.join(path)).collect(),
-                only: None,
-                fix: false,
-                rule_filter: Vec::new(),
-                walked: &whole.walked,
-            };
-            select_files(&request).unwrap()
-        };
-        let all = [root.join("a.py"), root.join("sub/c.py")];
-        assert_eq!(files(&[]), all);
-        assert_eq!(files(&[""]), all);
-        assert_eq!(files(&["sub"]), [root.join("sub/c.py")]);
-        assert_eq!(files(&["later.py"]), [root.join("later.py")]);
-    }
 }

@@ -15,9 +15,11 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scri
 
 [workspace]
 members = [
+  "crates/rasp-cfamily",
   "crates/rasp-diff",
   "crates/rasp-go",
   "crates/rasp-grep",
+  "crates/rasp-infra",
   "crates/rasp-svelte-fmt",
   "crates/rasp-oxc-config",
   "crates/rasp-oxc-formatter",
@@ -62,18 +64,22 @@ globset = "0.4"
 quick-xml = "0.42"
 dialoguer = { version = "0.12", default-features = false }
 grep-searcher = "0.1.18"
+rasp-cfamily = { version = "=0.1.6", path = "crates/rasp-cfamily" }
 rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
 rasp-diff = { version = "=0.1.6", path = "crates/rasp-diff" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
+rasp-infra = { version = "=0.1.6", path = "crates/rasp-infra" }
 rasp-write = { version = "=0.1.6", path = "crates/rasp-write" }
 ignore = "0.4"
 indicatif = "0.18"
 memchr = "2.8"
 mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }
+postcard = { version = "1.1", default-features = false, features = ["use-std"] }
 rayon = "1.12"
 regex = "1.13"
 strsim = "0.11"
 regex-syntax = "0.8"
+rustc-hash = "2.1"
 nu-ansi-term = "0.50"
 argmax = "0.4"
 ctrlc = "3.5"
@@ -81,7 +87,6 @@ sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 normpath = "1.5"
 crossbeam-channel = "0.5"
 faccess = "0.2"
-filedescriptor = "0.8"
 jiff = "0.2"
 lscolors = { version = "0.21", default-features = false, features = ["nu-ansi-term"] }
 etcetera = "0.11"
@@ -164,6 +169,7 @@ scraper = { version = "0.29.0", default-features = false }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 base64 = "0.23.1"
 percent-encoding = "2.3"
+petgraph = { version = "0.8", default-features = false }
 tar = { version = "0.4", default-features = false }
 flate2 = "1.1"
 twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_64", "xxhash3_128"] }
@@ -181,6 +187,9 @@ sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
 nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs"] }
 signal-hook = "0.4"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+
 [target.'cfg(windows)'.dependencies]
 process-wrap = { version = "11.1", default-features = false, features = ["std", "job-object"] }
 win32job = "2.1"
@@ -191,6 +200,7 @@ rustls-native-certs = "0.8.5"
 webpki-root-certs = "1.0.12"
 
 [build-dependencies]
+flate2 = "1.1"
 serde_json = "1.0"
 typos-dict = { version = "0.14.6", optional = true }
 

@@ -392,6 +392,60 @@ fn every_word_of_the_dictionary_gets_the_corrections_typos_gives() {
     assert_eq!(found.len(), expected.len());
 }
 
+#[test]
+fn the_default_locale_holds_for_every_type_the_config_does_not_name() {
+    let Some(binary) = official() else {
+        return;
+    };
+    let american = ["fav", "orite col", "or cen", "ter\n"].concat();
+    let british = ["fav", "ourite col", "our c", "entre\n"].concat();
+    let extensions = [
+        "bash", "c", "cc", "cpp", "cs", "css", "dart", "go", "h", "html", "java", "js", "json",
+        "kt", "lua", "md", "php", "pl", "po", "py", "rb", "rs", "sh", "sql", "swift", "tex", "tf",
+        "toml", "ts", "tsx", "txt", "vim", "vue", "xml", "yaml", "zig",
+    ];
+    for (config, fixed) in [
+        ("[default]\nlocale = \"en-gb\"\n", &british),
+        ("[default]\nlocale = \"en-us\"\n", &american),
+        (
+            "[default]\nlocale = \"en-gb\"\n\n[type.py]\nlocale = \"en-us\"\n\n[type.rust]\ncheck-filename = false\n",
+            &british,
+        ),
+        ("[default]\ncheck-filename = true\n", &american),
+    ] {
+        let mut files: Vec<(String, String)> = extensions
+            .iter()
+            .flat_map(|extension| {
+                [
+                    (format!("us/a.{extension}"), american.clone()),
+                    (format!("gb/a.{extension}"), british.clone()),
+                ]
+            })
+            .collect();
+        files.push(("_typos.toml".to_owned(), config.to_owned()));
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.clone()))
+            .collect();
+        let dir = project(&files);
+        assert_eq!(
+            rasp_findings(dir.path(), &[]),
+            typos_findings(&binary, dir.path(), &[]),
+            "{config}"
+        );
+        let misspelt = ["favo", "rit\n"].concat();
+        std::fs::write(dir.path().join("us/a.go"), misspelt).unwrap();
+        for _ in 0..2 {
+            drop(rasp_findings(dir.path(), &["--fix"]));
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join("us/a.go")).unwrap(),
+                format!("{}\n", fixed.split(' ').next().unwrap()),
+                "{config}"
+            );
+        }
+    }
+}
+
 fn walked(config: &str) -> tempfile::TempDir {
     let the = misspelled(&["t", "eh"]);
     let dir = project(&[

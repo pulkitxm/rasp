@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use serde_yaml_ng::Value as Yaml;
 use twox_hash::XxHash3_128;
 
 use super::SettingsKeys;
@@ -26,8 +27,12 @@ fn policy(linter: Linter) -> Option<Policy> {
         Linter::Shellcheck => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
             java: false,
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
+            configs: &[".shellcheckrc", "shellcheckrc", ".editorconfig"],
+            home_configs: &[
+                ".shellcheckrc",
+                ".config/shellcheckrc",
+                ".config/editorconfig.ini",
+            ],
             env_prefixes: &["SHELLCHECK_"],
             whole_run: true,
         }),
@@ -126,6 +131,11 @@ pub(crate) struct Linted {
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) settings: BTreeMap<String, u128>,
+    pub(crate) skipped: Vec<crate::skipped::Skipped>,
+    pub(crate) unlinted: Vec<String>,
+    pub(crate) absent: Vec<super::missing::Absent>,
+    pub(crate) unusable: Vec<super::Unusable>,
+    pub(crate) lasting: BTreeSet<String>,
 }
 
 impl From<Vec<Found>> for Linted {
@@ -141,16 +151,21 @@ impl From<Vec<Found>> for Linted {
 struct Cached {
     found: Vec<Found>,
     deps: Vec<Dependency>,
+    #[serde(default)]
+    failed: Option<String>,
 }
 
 #[derive(Serialize)]
 struct CachedRef<'a> {
     found: Vec<&'a Found>,
     deps: &'a [Dependency],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failed: Option<&'a str>,
 }
 
 pub(crate) struct Prepared {
     pub(crate) hits: Vec<Found>,
+    pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) misses: Vec<PathBuf>,
     pending: Vec<(String, PathBuf, Pending)>,
     known: BTreeSet<String>,
@@ -162,6 +177,7 @@ impl Prepared {
     pub(crate) fn uncached(files: Vec<PathBuf>) -> Self {
         Self {
             hits: Vec::new(),
+            failed: Vec::new(),
             misses: files,
             pending: Vec::new(),
             known: BTreeSet::new(),
@@ -192,14 +208,23 @@ impl Prepared {
             }
         }
         for (rel, file, pending) in self.pending {
-            if fresh.failed.iter().any(|failure| failure.path == rel) {
+            let failure = fresh.failed.iter().find(|failure| failure.path == rel);
+            if failure.is_some() && !fresh.lasting.contains(&rel)
+                || fresh.skipped.iter().any(|file| file.path == rel)
+            {
                 continue;
             }
+            let failed = failure.map(|failure| failure.reason.as_str());
             let found = by_path.remove(&rel).unwrap_or_default();
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
             let used = fresh.settings.get(&rel).copied().unwrap_or(0);
             if self.settings.of(&file) == Some(used) {
-                results.store_unchanged(&file, pending, &CachedRef { found, deps });
+                let cached = CachedRef {
+                    found,
+                    deps,
+                    failed,
+                };
+                results.store_unchanged(&file, pending, &cached);
             }
         }
         drop(results.save());
@@ -225,11 +250,18 @@ pub(crate) fn prepare(
     if !results.enabled() {
         return Prepared::uncached(files);
     }
-    look_up(root, files, results, policy.whole_run)
+    look_up(root, linter, files, results, policy.whole_run)
 }
 
-fn look_up(root: &Path, files: Vec<PathBuf>, results: ResultCache, whole_run: bool) -> Prepared {
+fn look_up(
+    root: &Path,
+    linter: Linter,
+    files: Vec<PathBuf>,
+    results: ResultCache,
+    whole_run: bool,
+) -> Prepared {
     let mut hits = Vec::new();
+    let mut failed = Vec::new();
     let mut misses = Vec::new();
     let mut pending = Vec::new();
     let mut known = BTreeSet::new();
@@ -247,7 +279,14 @@ fn look_up(root: &Path, files: Vec<PathBuf>, results: ResultCache, whole_run: bo
         match results.lookup(file, (&rel, settings), |cached: &Cached| {
             cached.deps.iter().all(Dependency::holds)
         }) {
-            Lookup::Hit(cached) => hits.extend(cached.found),
+            Lookup::Hit(cached) => {
+                hits.extend(cached.found);
+                failed.extend(cached.failed.map(|reason| super::FileFailure {
+                    tool: linter.tool(),
+                    path: rel,
+                    reason,
+                }));
+            }
             Lookup::Miss(Some(mut miss)) => {
                 miss.release_bytes();
                 pending.push((rel, file.clone(), miss));
@@ -258,10 +297,12 @@ fn look_up(root: &Path, files: Vec<PathBuf>, results: ResultCache, whole_run: bo
     }
     if whole_run && !misses.is_empty() {
         hits.clear();
+        failed.clear();
         misses = files;
     }
     Prepared {
         hits,
+        failed,
         misses,
         pending,
         known,
@@ -304,7 +345,7 @@ fn namespace(
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with("shellcheckrc"))
+        .is_some_and(|name| name.ends_with("shellcheckrc") || name.contains("editorconfig"))
         && String::from_utf8_lossy(bytes).contains("external-sources")
 }
 
@@ -316,6 +357,27 @@ fn uses_pattern() -> Regex {
     Regex::new(r##"uses:\s*['"]?(\./[^\s'"#]+)"##).expect("uses pattern compiles")
 }
 
+fn add_uses(value: &Yaml, targets: &mut BTreeSet<String>) {
+    match value {
+        Yaml::Mapping(entries) => {
+            for (key, value) in entries {
+                match value.as_str().filter(|_| key.as_str() == Some("uses")) {
+                    Some(target) if target.starts_with("./") => {
+                        _ = targets.insert(target.trim_end().to_owned());
+                    }
+                    _ => add_uses(value, targets),
+                }
+            }
+        }
+        Yaml::Sequence(values) => {
+            for value in values {
+                add_uses(value, targets);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     static USES: LazyLock<Regex> = LazyLock::new(uses_pattern);
     let mut found = Vec::new();
@@ -323,11 +385,18 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
-        for capture in USES.captures_iter(&text) {
-            let Some(target) = capture.get(1) else {
-                continue;
+        let mut targets: BTreeSet<String> = USES
+            .captures_iter(&text)
+            .filter_map(|capture| Some(capture.get(1)?.as_str().to_owned()))
+            .collect();
+        for document in serde_yaml_ng::Deserializer::from_str(&text) {
+            let Ok(document) = Yaml::deserialize(document) else {
+                break;
             };
-            let target = root.join(target.as_str());
+            add_uses(&document, &mut targets);
+        }
+        for target in targets {
+            let target = root.join(target);
             found.extend(
                 ["action.yml", "action.yaml"]
                     .iter()
@@ -339,17 +408,57 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     found
 }
 
-#[cfg(all(test, feature = "sql"))]
+#[cfg(test)]
 mod tests {
-    use super::{Prepared, ResultCache, look_up};
+    use super::local_references;
+    #[cfg(feature = "sql")]
+    use super::{Linter, Prepared, ResultCache, look_up};
+    #[cfg(feature = "sql")]
     use std::path::Path;
 
+    #[test]
+    fn a_local_action_is_found_in_every_way_yaml_can_name_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("w.yml");
+        for (text, name) in [
+            ("- uses: ./act", "act"),
+            ("- uses : ./act # note", "act"),
+            ("- \"uses\": './act'", "act"),
+            ("- {name: a, uses: ./act}", "act"),
+            ("- {\"uses\":\"./act\"}", "act"),
+            ("- uses: >-\n    ./act", "act"),
+            ("- uses: |\n    ./act\n", "act"),
+            ("- uses: \"./my act\"", "my act"),
+            ("- uses: ./my act", "my act"),
+            ("- uses: \"./\\u0061ct\"", "act"),
+            ("- uses: ./act\n- broken: [", "act"),
+        ] {
+            std::fs::write(&file, text).unwrap();
+            let found = local_references(dir.path(), std::slice::from_ref(&file));
+            let action = dir.path().join(name).join("action.yml");
+            assert!(found.contains(&action), "{text}: {found:?}");
+        }
+        std::fs::write(&file, "- uses: actions/checkout@v5\n- run: ./act\n").unwrap();
+        assert_eq!(
+            local_references(dir.path(), &[file]),
+            [""; 0].map(std::path::PathBuf::from)
+        );
+    }
+
+    #[cfg(feature = "sql")]
     fn prepared(root: &Path) -> Prepared {
         let results = ResultCache::at(root.join("cache"), 1);
-        look_up(root, vec![root.join("a.sql")], results, false)
+        look_up(
+            root,
+            Linter::Sqruff,
+            vec![root.join("a.sql")],
+            results,
+            false,
+        )
     }
 
     #[test]
+    #[cfg(feature = "sql")]
     fn findings_under_settings_that_were_there_for_a_moment_are_not_kept() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
