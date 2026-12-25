@@ -2709,18 +2709,17 @@ fn blocks_by_home(prepared: &Prepared, blocks: &mut python::Blocks) -> Result<()
 }
 
 fn stdin_blocks(prepared: &Prepared, path: &Path) -> Result<python::Blocks> {
+    let path = engine::without_parents(&std::env::current_dir()?.join(path));
     let at_root = prepared.tree.home(&prepared.root)?;
-    let home = match folder_of(&std::env::current_dir()?.join(path)) {
-        Some(dir) => prepared.tree.home(&dir)?,
-        None => Arc::clone(&at_root),
-    };
+    let home = folder_of(&path).and_then(|dir| prepared.tree.home(&dir).ok());
     let args = &prepared.ruff_args;
-    let blocks = python::blocks_of(path, args, &prepared.overrides);
-    if Arc::ptr_eq(&home, &at_root) || blocks.files().is_empty() {
-        return Ok(blocks);
-    }
-    let overrides = home_overrides(&home, &prepared.root);
-    Ok(python::blocks_of(path, args, &overrides))
+    let blocks = python::blocks_of(&path, args, &prepared.overrides);
+    Ok(match home {
+        Some(home) if !Arc::ptr_eq(&home, &at_root) && !blocks.files().is_empty() => {
+            python::blocks_of(&path, args, &home_overrides(&home, &prepared.root))
+        }
+        _ => blocks,
+    })
 }
 
 fn splits(setup: &Setup, found: &Scan, ruff: Option<&python::Invocation>) -> Result<bool> {

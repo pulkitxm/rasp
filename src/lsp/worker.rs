@@ -309,7 +309,10 @@ fn is_outside(kind: Kind, job: &Job) -> bool {
 }
 
 fn real(path: &Path) -> PathBuf {
-    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| match (path.parent(), path.file_name()) {
+        (Some(above), Some(name)) => real(above).join(name),
+        _ => path.to_path_buf(),
+    })
 }
 
 struct Place {
@@ -321,19 +324,24 @@ struct Place {
 
 struct Project {
     root: PathBuf,
+    tree: Tree,
     at_root: Arc<Home>,
-    home: Arc<Home>,
 }
 
 impl Project {
-    fn of(folder: &Path, file: &Path) -> Result<Self> {
+    fn of(folder: &Path) -> Result<Self> {
         let root = crate::config::load(folder, None)?.root;
         let tree = Tree::new(&root, None)?;
         Ok(Self {
             at_root: tree.home(&root)?,
-            home: tree.home(file.parent().unwrap_or(&root))?,
             root,
+            tree,
         })
+    }
+
+    fn home(&self, file: &Path) -> Arc<Home> {
+        let home = self.tree.home(file.parent().unwrap_or(&self.root));
+        home.unwrap_or_else(|_| Arc::clone(&self.at_root))
     }
 
     fn vendored(&self) -> bool {
@@ -341,7 +349,7 @@ impl Project {
     }
 
     fn excludes(&self, file: &Path) -> bool {
-        crate::engine::is_excluded(&self.root, file, &self.home)
+        crate::engine::is_excluded(&self.root, file, &self.home(file))
     }
 }
 
@@ -359,7 +367,7 @@ impl Place {
         if inside && !is_inside {
             folder = file.parent().unwrap_or(&folder).to_path_buf();
         }
-        let project = Project::of(&folder, &file).ok();
+        let project = Project::of(&folder).ok();
         let base = match &project {
             Some(project) if !is_inside => project.root.clone(),
             _ => folder.clone(),
@@ -433,8 +441,11 @@ impl Place {
     }
 
     fn is_python_skipped(&self, project: &Project, mode: Mode, by_git: bool) -> bool {
+        let target = real(&self.file);
+        let home = project.home(&target);
         is_vendored(&self.base, &self.file, project.vendored())
-            || project.excludes(&self.file)
+            || project.at_root.excludes(&self.file)
+            || project.excludes(&target)
             || crate::engine::is_left_out(&self.base, &self.file, |builder| {
                 _ = builder
                     .standard_filters(false)
@@ -442,13 +453,15 @@ impl Place {
                     .add_custom_ignore_filename(RASPIGNORE);
             })
             || self.is_excluded_by_ruff(mode, &project.at_root, || self.is_ignored(by_git))
-            || !Arc::ptr_eq(&project.at_root, &project.home)
-                && self.is_excluded_by_ruff(mode, &project.home, || false)
+            || !Arc::ptr_eq(&project.at_root, &home)
+                && crate::python::sets_excludes(&home.config)
+                && self.is_excluded_by_ruff(mode, &home, || false)
     }
 
     fn has_blocks_excluded_by_ruff(&self) -> bool {
         self.project.as_ref().is_some_and(|project| {
-            self.is_excluded_by_ruff(Mode::Format, &project.at_root, || false)
+            project.at_root.excludes(&self.file)
+                || self.is_excluded_by_ruff(Mode::Format, &project.at_root, || false)
         })
     }
 
