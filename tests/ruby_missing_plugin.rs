@@ -633,12 +633,7 @@ fn a_file_of_a_plugin_is_not_taken_for_a_gem() {
             "{}",
             shown.text
         );
-        assert_eq!(
-            shown.code,
-            Some(if args[0] == "fmt" { 2 } else { 1 }),
-            "{}",
-            shown.text
-        );
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
     }
 }
 

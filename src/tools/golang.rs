@@ -204,6 +204,7 @@ fn module_of(folder: &Path) -> Option<PathBuf> {
 }
 
 const COMPILE: &str = "govet/compile";
+const COMMENTS: [&str; 2] = ["govet/buildtag", "govet/directive"];
 const SYNTAX: &str = "syntax error: ";
 
 fn place(item: &Found) -> (String, usize, usize) {
@@ -390,7 +391,8 @@ fn lint_module(
         .map(|file| skip(root, file, "").path)
         .collect();
     linted.found.extend(vetted.found.into_iter().filter(|item| {
-        item.rule == COMPILE || !left_out.contains(&item.path) && root.join(&item.path).exists()
+        !COMMENTS.contains(&&*item.rule)
+            || !left_out.contains(&item.path) && root.join(&item.path).exists()
     }));
     let with_cgo = built
         .as_ref()

@@ -1734,10 +1734,10 @@ fn told(report: &Report, wanted: &str) {
 }
 
 #[test]
-fn a_batch_that_rubocop_never_finished_is_told_next_to_the_others() {
+fn a_rubocop_run_that_never_finished_names_how_many_files_it_left() {
     let stop = "exit!(3) if ARGV.any? { |file| file.end_with?('z.rb') }\n";
     let names: Vec<String> = (0..256).map(|index| format!("a{index:03}.rb")).collect();
-    for (plugin, all) in [("", 1), ("plugins: rubocop-graphql\n", 2)] {
+    for plugin in ["", "plugins: rubocop-graphql\n"] {
         let config = format!("{plugin}require: ./stop.rb\n{QUIET}");
         let ruby = names.iter().map(|name| (name.as_str(), "puts 1  \n"));
         let mut files: Vec<(&str, &str)> = ruby.collect();
@@ -1748,8 +1748,9 @@ fn a_batch_that_rubocop_never_finished_is_told_next_to_the_others() {
         };
         let project = Project::new(&files);
         let report = project.lint(&[("RASP_RUBOCOP", &rubocop)]);
-        assert_eq!(report.failed.len(), all, "{:?}", report.failed);
+        assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
         told(&report, "exited with code 3 and printed no error; ");
+        told(&report, "; 258 files not checked");
     }
 }
 
