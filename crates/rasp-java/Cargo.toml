@@ -1,0 +1,19 @@
+[package]
+name = "rasp-java"
+version.workspace = true
+edition = "2024"
+description = "Java formatter and linter for rasp that match google-java-format, Checkstyle and PMD"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT AND Apache-2.0 AND BSD-2-Clause AND Unicode-3.0 AND LicenseRef-PMD"
+rust-version = "1.98"
+keywords = ["java", "formatter", "linter", "checkstyle", "pmd"]
+categories = ["development-tools"]
+
+[dependencies]
+fancy-regex = "0.21"
+flate2 = "1.1"
+quick-xml = "0.42"
+unicode-ident = "1.0.27"
+
+[lints.rust]
+unsafe_code = "forbid"

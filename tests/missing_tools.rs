@@ -35,7 +35,7 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 28] = [
+const OVERRIDES: [&str; 26] = [
     "CI",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -45,8 +45,6 @@ const OVERRIDES: [&str; 28] = [
     "RASP_CLANG_TIDY",
     "RASP_DART",
     "RASP_GO",
-    "RASP_GOOGLE_JAVA_FORMAT",
-    "RASP_GOOGLE_JAVA_FORMAT_JAR",
     "RASP_HADOLINT",
     "RASP_JAVA",
     "RASP_KTLINT",
@@ -146,6 +144,10 @@ struct Lints {
 const DOWNLOADED: &str = "notInstalled";
 const FROM_THE_HOST: &str = "missing";
 
+const OWN_CHECK: &str = "<module name=\"Checker\"><module name=\"TreeWalker\"><module name=\"org.example.OwnCheck\"/></module></module>\n";
+
+const OWN_PMD_RULE: &str = "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>Own</description><rule name=\"Own\" language=\"java\" message=\"Own\" class=\"net.sourceforge.pmd.lang.rule.xpath.XPathRule\"><properties><property name=\"xpath\"><value>//ForStatement</value></property></properties></rule></ruleset>\n";
+
 const LINTERS: &[Lints] = &[
     Lints {
         files: &[
@@ -203,7 +205,7 @@ const LINTERS: &[Lints] = &[
         off: "ktlint",
     },
     Lints {
-        files: &[("A.java", "class A {}\n")],
+        files: &[("A.java", "class A {}\n"), ("checkstyle.xml", OWN_CHECK)],
         unchecked: &["A.java"],
         config: "",
         program: "Java",
@@ -211,7 +213,7 @@ const LINTERS: &[Lints] = &[
         off: "checkstyle",
     },
     Lints {
-        files: &[("A.java", "class A {}\n")],
+        files: &[("A.java", "class A {}\n"), ("pmd.xml", OWN_PMD_RULE)],
         unchecked: &["A.java"],
         config: "[lint.java]\nengine = \"pmd\"\n",
         program: "Java",
@@ -544,12 +546,6 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
 const FORMATTERS: &[(&str, &str, &str, &str)] = &[
     ("a.sh", "#!/bin/sh\necho  1\n", "shfmt", "shfmt"),
     ("a.php", "<?php\n$a=1;\n", "mago", "mago"),
-    (
-        "A.java",
-        "class  A{}\n",
-        "google-java-format",
-        "google-java-format",
-    ),
     ("a.rb", "x=1\n", "RuboCop", "rubocop"),
     ("a b/a.kt", "val a=1\r\n", "Java", "ktlint"),
     ("a.dart", "var a=1;", "the Dart SDK", "dart"),
@@ -940,26 +936,26 @@ fn the_way_out_names_everything_that_keeps_the_tool_on() {
 }
 
 #[test]
-fn google_java_format_on_the_jvm_names_java() {
-    let project = Bare::new(&[
-        ("A.java", "class A {}\n"),
-        (
-            "rasp.toml",
-            "[rules]\ncheckstyle = \"off\"\n\n[fmt.java]\nruntime = \"jvm\"\n",
-        ),
-    ]);
-    let ran = project.rasp(&["fmt", "--check"]);
+fn only_java_rules_that_rasp_lacks_name_java() {
+    let project = Bare::new(&[("A.java", "class A {}\n")]);
+    for args in [&["fmt", "--check"][..], &["lint"], &["init"]] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.both());
+        assert!(!ran.both().contains("not installed"), "{}", ran.both());
+    }
+    project.write("checkstyle.xml", OWN_CHECK);
+    let ran = project.rasp(&["lint"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     for part in [
-        "google-java-format needs Java, which is not installed",
-        "set `off = [\"google-java-format\"]` under [fmt]",
-        "because Java is not installed",
+        "Java is not installed, so checkstyle did not lint 1 file",
+        "✗ incomplete: Java is not installed",
     ] {
         assert!(ran.both().contains(part), "{part}: {}", ran.both());
     }
     let ran = project.rasp(&["init"]);
     assert!(
-        ran.both().contains("java: needs your Java"),
+        ran.both()
+            .contains("java: needs your Java to run Checkstyle or PMD; Java is not installed"),
         "{}",
         ran.both()
     );

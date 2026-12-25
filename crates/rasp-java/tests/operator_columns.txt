@@ -1,0 +1,323 @@
+# none
+class T {
+  boolean m() {
+    return a instanceof B
+@@.C d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B
+@@.C;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B.
+@@C d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof
+@@B.C d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a
+@@instanceof B.C d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof final B
+@@.C d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B(C
+@@.D e);
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B<C
+@@.D> e;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B
+@@c;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a == b
+@@.c;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B.C
+@@d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B
+@@d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B.C
+@@.D d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B.C<A>
+@@d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B.C<A
+@@>d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof final B.C
+@@d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof final
+@@B d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof @A
+@@B d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof @A B
+@@d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B(
+@@D e);
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B
+@@(D e);
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B.C
+@@(D e);
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B
+@@.C(D e);
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B[]
+@@d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B
+@@[] d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B.C[]
+@@d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B<C>
+@@d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B<C>[]
+@@d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof int
+@@d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B
+@@.C.D d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B.
+@@C.D d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B.C.
+@@D d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B
+@@.C<D> d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B
+@@.C[] d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B<A>
+@@.C d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B
+@@.C && d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B
+@@.C.D;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B<A,
+@@C>.D d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B<A
+@@.C>.D d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B<A
+@@.C> d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B<A.D<X>>
+@@.C d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B<A[]>
+@@.C[]
+ d;
+  }
+}
+# none
+class T {
+  boolean m() {
+    return a instanceof B<?>
+@@.C(D e);
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B
+@@.C || d;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B<C>
+@@.D;
+  }
+}
+# 0 1
+class T {
+  boolean m() {
+    return a instanceof B<C>
+@@.D[];
+  }
+}

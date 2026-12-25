@@ -114,8 +114,8 @@ Measured the cache in 3ms`;
   </p>
   <p>
     Files are handed to the official tools many at a time, split over the CPU
-    cores: ktlint, mago, <code>dart format</code> and google-java-format start
-    once for a batch of files, not once for each. When a batch runs past a{" "}
+    cores: ktlint, mago and <code>dart format</code> start once for a batch of
+    files, not once for each. When a batch runs past a{" "}
     <a href="/docs/configuration/#limits">limit</a>, its files are tried again
     alone or in smaller batches, so the others keep their result.
     <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts

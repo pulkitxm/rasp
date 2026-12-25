@@ -1,0 +1,3 @@
+8 21 8 27 CloseResource 3 Ensure that resources like this PrintWriter object are closed after use
+12 21 12 27 CloseResource 3 Ensure that resources like this PrintWriter object are closed after use
+20 21 20 27 CloseResource 3 Ensure that resources like this PrintWriter object are closed after use

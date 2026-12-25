@@ -4542,6 +4542,7 @@ dependencies = [
  "rasp-go",
  "rasp-grep",
  "rasp-infra",
+ "rasp-java",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",
  "rasp-oxc-formatter-css",
@@ -4644,6 +4645,16 @@ dependencies = [
  "unicode-ident",
  "unicode-segmentation",
  "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "rasp-java"
+version = "0.1.6"
+dependencies = [
+ "fancy-regex 0.21.0",
+ "flate2",
+ "quick-xml",
+ "unicode-ident",
 ]
 
 [[package]]

@@ -1,0 +1,41 @@
+4 21 4 37 UnusedPrivateField 3 Avoid unused private fields such as 'd'.
+4 21 4 37 FinalFieldCouldBeStatic 3 The final field d could be made static
+5 15 5 39 UnusedPrivateField 3 Avoid unused private fields such as 'e'.
+6 15 6 31 UnusedPrivateField 3 Avoid unused private fields such as 'f'.
+6 15 6 16 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+6 33 6 55 UnusedPrivateField 3 Avoid unused private fields such as 'g'.
+6 44 6 51 UselessParentheses 4 Useless parentheses around `1 + 2`.
+7 18 7 19 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+8 27 8 28 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+9 32 9 33 UnusedPrivateField 3 Avoid unused private fields such as 'm'.
+9 32 9 33 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+9 35 9 38 UnusedPrivateField 3 Avoid unused private fields such as 'n'.
+11 44 11 46 UncommentedEmptyMethodBody 3 Document empty method body
+14 43 14 52 FormalParameterNamingConventions 1 The method parameter name 'Bad' doesn't match '[a-z][a-zA-Z0-9]*'
+14 65 14 70 FormalParameterNamingConventions 1 The method parameter name 'Worse' doesn't match '[a-z][a-zA-Z0-9]*'
+14 72 14 74 UncommentedEmptyMethodBody 3 Document empty method body
+16 5 16 10 UnnecessaryConstructor 3 Avoid unnecessary constructors - the compiler will generate these for you
+16 5 16 10 UncommentedEmptyConstructor 3 Document empty constructor
+20 9 20 10 UnusedLocalVariable 3 Avoid unused local variables such as 'V'.
+20 9 20 10 LocalVariableNamingConventions 1 The local variable name 'V' doesn't match '[a-z][a-zA-Z0-9]*'
+22 7 22 8 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+22 12 22 13 FormalParameterNamingConventions 1 The lambda parameter name 'A' doesn't match '[a-z][a-zA-Z0-9]*'
+22 15 22 16 FormalParameterNamingConventions 1 The lambda parameter name 'B' doesn't match '[a-z][a-zA-Z0-9]*'
+23 7 23 8 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+23 16 23 17 FormalParameterNamingConventions 1 The lambda parameter name 'A' doesn't match '[a-z][a-zA-Z0-9]*'
+23 32 23 33 FormalParameterNamingConventions 1 The lambda parameter name 'B' doesn't match '[a-z][a-zA-Z0-9]*'
+24 7 24 8 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+24 11 24 12 FormalParameterNamingConventions 1 The lambda parameter name 'A' doesn't match '[a-z][a-zA-Z0-9]*'
+25 9 25 16 UnusedLocalVariable 3 Avoid unused local variables such as 'Q'.
+25 9 25 16 LocalVariableNamingConventions 1 The local variable name 'Q' doesn't match '[a-z][a-zA-Z0-9]*'
+25 9 25 10 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+25 24 25 25 UnusedLocalVariable 3 Avoid unused local variables such as 'R'.
+25 24 25 25 LocalVariableNamingConventions 1 The local variable name 'R' doesn't match '[a-z][a-zA-Z0-9]*'
+26 5 26 29 EmptyControlStatement 3 Empty foreach statement
+26 20 26 21 UnusedLocalVariable 3 Avoid unused local variables such as 'S'.
+27 31 27 56 EmptyCatchBlock 3 Avoid empty catch blocks
+27 50 27 52 LocalVariableNamingConventions 1 The exception block parameter name 'Ee' doesn't match '[a-z][a-zA-Z0-9]*'
+28 5 28 66 EmptyControlStatement 3 Empty if statement
+28 29 28 30 UnusedLocalVariable 3 Avoid unused local variables such as 'P'.
+28 53 28 54 UnusedLocalVariable 3 Avoid unused local variables such as 'Y'.
+28 60 28 61 UnusedLocalVariable 3 Avoid unused local variables such as 'Z'.

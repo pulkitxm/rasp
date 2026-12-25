@@ -120,6 +120,42 @@ paths = ["crates/rasp-infra"]
 files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE"]
 
 [[component]]
+name = "google-java-format"
+url = "https://github.com/google/google-java-format"
+version = "2.0.0"
+license = "Apache-2.0"
+paths = ["crates/rasp-java"]
+files = [
+  "crates/rasp-java/LICENSE-google-java-format",
+  "crates/rasp-java/NOTICE",
+]
+
+[[component]]
+name = "PMD"
+url = "https://github.com/pmd/pmd"
+version = "7.30.0"
+license = "LicenseRef-PMD"
+paths = ["crates/rasp-java"]
+files = ["crates/rasp-java/LICENSE-pmd", "crates/rasp-java/NOTICE"]
+acknowledgement = "This product includes software developed in part by support from the Defense Advanced Research Project Agency (DARPA)"
+
+[[component]]
+name = "commonmark-java"
+url = "https://github.com/commonmark/commonmark-java"
+version = "0.29.0"
+license = "BSD-2-Clause"
+paths = ["crates/rasp-java"]
+files = ["crates/rasp-java/LICENSE-commonmark-java", "crates/rasp-java/NOTICE"]
+
+[[component]]
+name = "Unicode character data"
+url = "https://www.unicode.org/ucd/"
+version = "16.0.0"
+license = "Unicode-3.0"
+paths = ["crates/rasp-java"]
+files = ["crates/rasp-java/LICENSE-UNICODE", "crates/rasp-java/NOTICE"]
+
+[[component]]
 name = "ripgrep"
 url = "https://github.com/BurntSushi/ripgrep"
 version = "16.0.0"

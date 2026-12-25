@@ -1,4 +1,13 @@
 tests/fixtures/** -text
+crates/rasp-java/src/javadoc/markdown/entities.txt -text
+crates/rasp-java/tests/fixtures/** -text
+crates/rasp-java/tests/checkstyle/** -text
+crates/rasp-java/tests/doc_references.tsv -text
+crates/rasp-java/tests/golden/** -text
+crates/rasp-java/tests/javadoc_cases.txt -text
+crates/rasp-java/tests/pmd/** -text
+crates/rasp-java/tests/projects/** -text
+crates/rasp-java/tests/*_columns.txt -text
 plugin/** text eol=lf
 schema/audit-urls-v1.json text eol=lf
 schema/rasp.schema.json text eol=lf

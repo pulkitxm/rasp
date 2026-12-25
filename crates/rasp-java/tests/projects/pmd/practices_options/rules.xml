@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<ruleset name="p" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+<description>x</description>
+<rule ref="category/java/bestpractices.xml/AbstractClassWithoutAbstractMethod"></rule>
+<rule ref="category/java/bestpractices.xml/ArrayIsStoredDirectly"><properties><property name="allowPrivate" value="false"/></properties></rule>
+<rule ref="category/java/bestpractices.xml/AvoidPrintStackTrace"></rule>
+<rule ref="category/java/bestpractices.xml/AvoidReassigningCatchVariables"></rule>
+<rule ref="category/java/bestpractices.xml/AvoidReassigningLoopVariables"><properties><property name="foreachReassign" value="firstOnly"/><property name="forReassign" value="skip"/></properties></rule>
+<rule ref="category/java/bestpractices.xml/AvoidReassigningParameters"></rule>
+<rule ref="category/java/bestpractices.xml/EnumComparison"></rule>
+<rule ref="category/java/bestpractices.xml/ExhaustiveSwitchHasDefault"></rule>
+<rule ref="category/java/bestpractices.xml/ForLoopVariableCount"><properties><property name="maximumVariables" value="2"/></properties></rule>
+<rule ref="category/java/bestpractices.xml/ImplicitFunctionalInterface"></rule>
+<rule ref="category/java/bestpractices.xml/LabeledStatement"><properties><property name="allowLoops" value="false"/></properties></rule>
+<rule ref="category/java/bestpractices.xml/OnDemandImport"><properties><property name="allowStaticImportsFrom" value="java.util"/><property name="allowTypeImportsFrom" value="java.io,java"/></properties></rule>
+<rule ref="category/java/bestpractices.xml/RelianceOnDefaultCharset"></rule>
+<rule ref="category/java/bestpractices.xml/ReplaceEnumerationWithIterator"></rule>
+<rule ref="category/java/bestpractices.xml/ReplaceHashtableWithMap"></rule>
+<rule ref="category/java/bestpractices.xml/ReplaceJavaUtilVector"></rule>
+<rule ref="category/java/bestpractices.xml/SystemPrintln"></rule>
+<rule ref="category/java/bestpractices.xml/TypeNameMismatch"></rule>
+<rule ref="category/java/bestpractices.xml/UnnecessaryVarargsArrayCreation"></rule>
+<rule ref="category/java/bestpractices.xml/UseEnumCollections"></rule>
+<rule ref="category/java/bestpractices.xml/UseTryWithResources"><properties><property name="closeMethods" value="close,shut"/></properties></rule>
+<rule ref="category/java/bestpractices.xml/UseVarargs"></rule>
+<rule ref="category/java/bestpractices.xml/WhileLoopWithLiteralBoolean"></rule>
+<rule ref="category/java/bestpractices.xml/AccessorClassGeneration"></rule>
+<rule ref="category/java/bestpractices.xml/AccessorMethodGeneration"></rule>
+</ruleset>

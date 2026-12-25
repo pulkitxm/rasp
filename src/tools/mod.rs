@@ -14,6 +14,7 @@ pub(crate) mod golang;
 mod infra;
 mod install;
 pub(crate) mod java;
+mod java_rules;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
 mod links;
@@ -573,11 +574,10 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 6] = [
+pub(crate) const BATCHED: [Formatter; 5] = [
     Formatter::Shfmt,
     Formatter::Mago,
     Formatter::Ktlint,
-    Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Dart,
 ];
@@ -597,7 +597,6 @@ pub(crate) fn format_all(
         Formatter::Shfmt => shell::format_all(files, &config.shell),
         Formatter::Mago => unsettled(php::format_all(files)?),
         Formatter::Ktlint => unsettled(kotlin::format_all(files)?),
-        Formatter::GoogleJavaFormat => unsettled(java::format_all(files, &config.java)?),
         Formatter::Rubocop => ruby::format_all(files),
         Formatter::Dart => unsettled(dart::format_all(files)),
         _ => files
@@ -1405,7 +1404,7 @@ fn linter_tools(
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
-        Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
+        Linter::Java => java::linter_tool(root, &config.lint.java)
             .into_iter()
             .collect(),
         _ => Vec::new(),
@@ -1734,6 +1733,7 @@ pub(crate) fn lint(
         crate::skipped::tell_that_it_waits();
     }
     warnings.extend(unchecked);
+    warnings.extend(java_rules::take_notes());
     warnings.extend(cfamily::missing_headers(
         root,
         |path| levels.home(path).ok().map(|(_, home)| home),
@@ -1768,10 +1768,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_TIDY],
-    },
-    Ecosystem {
-        name: "java",
-        tools: &[&java::GOOGLE_JAVA_FORMAT, &java::CHECKSTYLE],
     },
     Ecosystem {
         name: "php",
@@ -1819,7 +1815,10 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
-    ("java", "your Java to run Checkstyle or PMD"),
+    (
+        "java",
+        "rules compiled into rasp, and your Java only for a Checkstyle or PMD file of the project",
+    ),
     ("sql", "sqruff, compiled into rasp"),
     (
         "terraform",
@@ -1937,7 +1936,7 @@ fn is_off(
         && linter.is_none_or(|linter| plan.is_off_everywhere(linter.families(config)))
 }
 
-fn uses(ecosystem: &str, config: &Config) -> (Option<Formatter>, Option<Linter>) {
+fn uses(ecosystem: &str) -> (Option<Formatter>, Option<Linter>) {
     match ecosystem {
         "swift" => (Some(Formatter::SwiftFormat), Some(Linter::Swiftlint)),
         "kotlin" => (Some(Formatter::Ktlint), Some(Linter::Ktlint)),
@@ -1945,10 +1944,7 @@ fn uses(ecosystem: &str, config: &Config) -> (Option<Formatter>, Option<Linter>)
         "rust" => (None, Some(Linter::Clippy)),
         "ruby" => (Some(Formatter::Rubocop), Some(Linter::Rubocop)),
         "go" => (Some(Formatter::Gofmt), Some(Linter::Govet)),
-        "java" => (
-            java::formats_on_jvm(&config.fmt.java).then_some(Formatter::GoogleJavaFormat),
-            Some(Linter::Java),
-        ),
+        "java" => (None, Some(Linter::Java)),
         _ => (None, None),
     }
 }
@@ -1987,17 +1983,27 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
         crate::style::plural(found.len(), "ecosystem")
     ));
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
-        let (formatter, linter) = self::uses(name, config);
+        let (formatter, linter) = self::uses(name);
         if is_off(config, &plan, formatter, linter) {
             writeln!(out, "{name}: turned off in your config")?;
             continue;
         }
-        let is_program_off = *name == "go" && is_off(config, &plan, None, linter);
-        match missing::for_ecosystem(name).filter(|_| !is_program_off) {
+        let needs_program = match *name {
+            "go" => !is_off(config, &plan, None, linter),
+            "java" => java::needs_java(root, &config.lint.java),
+            _ => true,
+        };
+        match missing::for_ecosystem(name).filter(|_| needs_program) {
             Some(needed) => writeln!(
                 out,
-                "{name}: needs {uses}; {} is not installed: {}",
-                needed.name, needed.install
+                "{name}: needs {}; {} is not installed: {}",
+                if *name == "java" {
+                    "your Java to run Checkstyle or PMD"
+                } else {
+                    uses
+                },
+                needed.name,
+                needed.install
             )?,
             None => writeln!(out, "{name}: uses {uses}")?,
         }
@@ -2010,23 +2016,28 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
             .copied()
             .filter(move |tool| tool.native() && !is_tool_off(config, plan, eco.name, tool.name))
     };
-    managed::prefetch(tools.clone().flat_map(wanted));
+    let is_java = found.contains(&"java") && !is_off(config, &plan, None, Some(Linter::Java));
+    let official = is_java
+        .then(|| java::linter_tool(root, &config.lint.java))
+        .flatten();
+    let wanted: Vec<(&str, &'static managed::Tool)> = tools
+        .flat_map(|eco| wanted(eco).map(move |tool| (eco.name, tool)))
+        .chain(official.map(|tool| ("java", tool)))
+        .collect();
+    managed::prefetch(wanted.iter().map(|(_, tool)| *tool));
     let mut missing = BTreeSet::new();
-    for eco in tools {
-        for tool in wanted(eco) {
-            match tool.binary() {
-                Ok(path) => writeln!(
-                    out,
-                    "{}: {} {} at {}",
-                    eco.name,
-                    tool.name,
-                    tool.version,
-                    path.display()
-                )?,
-                Err(error) => {
-                    _ = missing.insert(tool.env);
-                    writeln!(out, "{}: {}", eco.name, tool.why_missing(&error))?;
-                }
+    for (ecosystem, tool) in wanted {
+        match tool.binary() {
+            Ok(path) => writeln!(
+                out,
+                "{ecosystem}: {} {} at {}",
+                tool.name,
+                tool.version,
+                path.display()
+            )?,
+            Err(error) => {
+                _ = missing.insert(tool.env);
+                writeln!(out, "{ecosystem}: {}", tool.why_missing(&error))?;
             }
         }
     }

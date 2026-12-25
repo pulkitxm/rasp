@@ -1,0 +1,23 @@
+1 1 1 19 UnnecessaryImport 4 Unused import 'java.awt.*'
+2 1 2 20 UnnecessaryImport 4 Unused import 'java.util.*'
+4 1 4 47 UnnecessaryImport 4 Unused static import 'java.util.concurrent.TimeUnit.*'
+5 1 5 50 UnnecessaryImport 4 Unused static import 'java.util.concurrent.TimeUnit.DAYS'
+6 1 6 35 UnnecessaryImport 4 Unused static import 'java.util.Map.Entry'
+7 1 7 39 UnnecessaryImport 4 Unused static import 'java.util.Arrays.asList'
+8 1 8 33 UnnecessaryImport 4 Unused static import 'java.util.List.of'
+10 7 10 20 NoPackage 3 All classes, interfaces, enums and annotations must belong to a named package
+11 5 11 27 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'List' is already in scope because it is imported in this file
+13 5 13 40 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util.Map': 'Entry' is already in scope because it is imported in this file
+14 5 14 26 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'Set' is already in scope because it is imported in this file
+15 5 15 19 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.awt': 'Color' is already in scope because it is imported in this file
+15 24 15 38 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.awt': 'Color' is already in scope because it is imported in this file
+16 16 16 45 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util.concurrent.TimeUnit': 'DAYS' is already in scope because it is imported in this file
+17 16 17 45 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util.concurrent.TimeUnit': 'HOURS' is already in scope because it is imported in this file
+18 16 18 32 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util.Arrays': 'asList' is already in scope
+19 16 19 32 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util.Arrays': 'asList' is already in scope
+20 16 20 32 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'Arrays' is already in scope because it is imported in this file
+21 16 21 30 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util.List': 'of' is already in scope
+22 16 22 20 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'List': 'of' is already in scope
+26 5 26 31 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Iterable' is already in scope because it is declared in java.lang
+28 5 28 21 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Thread' is already in scope because it is declared in java.lang
+28 32 28 48 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Thread' is already in scope because it is declared in java.lang

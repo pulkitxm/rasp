@@ -43,7 +43,7 @@ const CARGO: Program = Program {
 
 pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
     let needed = match linter {
-        Linter::Ktlint | Linter::Java => &JAVA,
+        Linter::Ktlint => &JAVA,
         Linter::Dart => &DART,
         Linter::Rubocop => &RUBOCOP,
         Linter::Clippy => &CARGO,
@@ -66,7 +66,7 @@ impl std::fmt::Display for MissingFormatter {
             program,
             install,
         } = self;
-        if matches!(formatter, Formatter::Ktlint | Formatter::GoogleJavaFormat) {
+        if matches!(formatter, Formatter::Ktlint) {
             let tool = name(*formatter);
             write!(f, "{tool} needs {program}, which is not installed")?;
         } else {
@@ -77,14 +77,6 @@ impl std::fmt::Display for MissingFormatter {
 }
 
 impl std::error::Error for MissingFormatter {}
-
-pub(super) const fn java_for_google_java_format() -> MissingFormatter {
-    MissingFormatter {
-        formatter: Formatter::GoogleJavaFormat,
-        program: JAVA.name,
-        install: JAVA.install,
-    }
-}
 
 pub(crate) enum Unavailable {
     Missing(MissingFormatter),
@@ -165,6 +157,10 @@ impl Absent {
             skipped_as: skipped_as(program.name),
             files,
         }
+    }
+
+    pub(super) fn java(files: Vec<PathBuf>) -> Self {
+        Self::new(&JAVA, files)
     }
 
     pub(super) fn go(files: Vec<PathBuf>) -> Self {

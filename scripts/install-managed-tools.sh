@@ -17,13 +17,34 @@ echo '<?php' >one.php
 echo '# One' >one.md
 echo 'on: push' >.github/workflows/one.yml
 
+cat >checkstyle.xml <<'XML'
+<module name="Checker">
+  <module name="TreeWalker">
+    <module name="JavadocMethod">
+      <property name="violateExecutionOnNonTightHtml" value="true"/>
+    </module>
+  </module>
+</module>
+XML
+
 mkdir -p java/.git
 echo 'class One {}' >java/One.java
-printf '[fmt.java]\nruntime = "jvm"\n\n[lint.java]\nengine = "pmd"\n' >java/rasp.toml
+printf '[lint.java]\nengine = "pmd"\n' >java/rasp.toml
+cat >java/pmd.xml <<'XML'
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Own rules</description>
+  <rule name="OwnRule" language="java" message="A loop"
+    class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+    <properties>
+      <property name="xpath"><value>//ForStatement</value></property>
+    </properties>
+  </rule>
+</ruleset>
+XML
 
 install_all() {
   "$rasp" init &&
-    (cd java && "$rasp" fmt --no-cache . && "$rasp" lint --no-cache .)
+    (cd java && "$rasp" init && "$rasp" lint --no-cache .)
 }
 
 for pause in 0 5 15 45 90; do

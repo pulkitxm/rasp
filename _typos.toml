@@ -1,5 +1,5 @@
 [files]
-extend-exclude = ["Cargo.lock", "target/", "data/languages.json", "scripts/infra-corpus.json", "schema/rasp.schema.json", "tests/fixtures/", "tests/encrypted_files.rs", "eval/results/", "REPORT.md", "PARITY.md", "data/vulture-whitelists/", "data/knip-plugins.json", "data/knip-global-binaries.json", "data/LICENSE-knip", "data/LICENSE-vulture", "crates/rasp-ci/src/actions/data/", "crates/rasp-ci/src/docker/licenses.rs", "crates/rasp-oxc-*/", "crates/rasp-oxlint/", "crates/rasp-rustfmt/src/", "crates/rasp-ruff/", "crates/rasp-swift/tests/", "crates/rasp-infra/tests/", "crates/rasp-cfamily/parity/", "src/i18n/plural.rs", "packaging/keys/", "site/public/research/", "THIRD-PARTY-LICENSES.txt", "packaging/licenses/", "site/src/data/licenses.json"]
+extend-exclude = ["Cargo.lock", "target/", "data/languages.json", "scripts/infra-corpus.json", "schema/rasp.schema.json", "tests/fixtures/", "tests/encrypted_files.rs", "eval/results/", "REPORT.md", "PARITY.md", "data/vulture-whitelists/", "data/knip-plugins.json", "data/knip-global-binaries.json", "data/LICENSE-knip", "data/LICENSE-vulture", "crates/rasp-ci/src/actions/data/", "crates/rasp-ci/src/docker/licenses.rs", "crates/rasp-oxc-*/", "crates/rasp-oxlint/", "crates/rasp-rustfmt/src/", "crates/rasp-ruff/", "crates/rasp-swift/tests/", "crates/rasp-infra/tests/", "crates/rasp-cfamily/parity/", "src/i18n/plural.rs", "packaging/keys/", "site/public/research/", "THIRD-PARTY-LICENSES.txt", "packaging/licenses/", "site/src/data/licenses.json", "crates/rasp-java/tests/", "crates/rasp-java/src/javadoc/markdown/entities.txt"]
 
 [default]
 locale = "en"
@@ -9,10 +9,13 @@ abd = "abd"
 fpr = "fpr"
 seh = "seh"
 styl = "styl"
+testng = "testng"
+thr = "thr"
 writeable = "writeable"
 
 [default.extend-identifiers]
 CPY001 = "CPY001"
+Nd = "Nd"
 Pn = "Pn"
 nd = "nd"
 Vertica = "Vertica"

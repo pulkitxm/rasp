@@ -1,6 +1,10 @@
 {
-  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 WITH Swift-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
+  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 WITH Swift-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-PMD AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
   "acknowledgements": [
+    {
+      "name": "PMD 7.30.0",
+      "text": "This product includes software developed in part by support from the Defense Advanced Research Project Agency (DARPA)"
+    },
     {
       "name": "VarCon",
       "text": "rasp includes spelling variant data from VarCon, by Kevin Atkinson, Benjamin Titze and contributors, with word lists from the Ispell distribution by Geoff Kuenning. It is a modified version: typos merges and edits the lists, and rasp converts the result into its own lookup table."
@@ -95,6 +99,30 @@
       "url": "https://github.com/golang/go",
       "version": "1.27",
       "license": "BSD-3-Clause"
+    },
+    {
+      "name": "google-java-format",
+      "url": "https://github.com/google/google-java-format",
+      "version": "2.0.0",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "PMD",
+      "url": "https://github.com/pmd/pmd",
+      "version": "7.30.0",
+      "license": "LicenseRef-PMD"
+    },
+    {
+      "name": "commonmark-java",
+      "url": "https://github.com/commonmark/commonmark-java",
+      "version": "0.29.0",
+      "license": "BSD-2-Clause"
+    },
+    {
+      "name": "Unicode character data",
+      "url": "https://www.unicode.org/ucd/",
+      "version": "16.0.0",
+      "license": "Unicode-3.0"
     },
     {
       "name": "ripgrep",

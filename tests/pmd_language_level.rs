@@ -128,6 +128,8 @@ fi
 printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files" "$errors"
 "#;
 
+    const OWN_RULES: &str = "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>Own</description><rule name=\"Own\" language=\"java\" message=\"Own\" class=\"net.sourceforge.pmd.lang.rule.xpath.XPathRule\"><properties><property name=\"xpath\"><value>//ForStatement</value></property></properties></rule></ruleset>\n";
+
     fn scripted(names: &[&str]) -> (Run, Vec<String>) {
         scripted_in(&tempfile::tempdir().unwrap(), names, &[])
     }
@@ -139,6 +141,7 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
     ) -> (Run, Vec<String>) {
         let mut files: Vec<(&str, &str)> =
             names.iter().map(|name| (*name, "class A {}\n")).collect();
+        files.push(("pmd.xml", OWN_RULES));
         files.extend(extra);
         write(dir.path(), &files);
         let tools = tempfile::tempdir().unwrap();
@@ -370,6 +373,7 @@ fn pmd_checks_valid_java_of_every_level() {
     let older = "class Older {\n    void f(java.util.Enumeration enum) {\n        String spare = \"x\";\n        while (enum.hasMoreElements()) {\n            Object next = enum.nextElement();\n        }\n    }\n}\n";
     let statement = "class Statement {\n    void f(java.util.Enumeration enum) {\n        String wide = \"😀\"; enum\n            .nextElement();\n        String spare = \"x\";\n    }\n}\n";
     let array = "class Array {\n    static class var {}\n    var[] held;\n    void f(java.util.List<var[]> all) {\n        for (var[] each : all) {}\n        String spare = \"x\";\n    }\n}\n";
+    let local = "class Local {\n    void f() {\n        java.util.Enumeration enum = null;\n        while (enum.hasMoreElements()) {\n            String spare = \"x\";\n        }\n    }\n}\n";
     let record = "class Record {\n    static class record {}\n    void f() {\n        record spare = null;\n    }\n}\n";
     write(
         dir.path(),
@@ -381,6 +385,11 @@ fn pmd_checks_valid_java_of_every_level() {
             ),
             ("Statement.java", statement),
             ("Array.java", array),
+            ("Local.java", local),
+            (
+                "Escape.java",
+                "class Escape {\n    void f() {\n        \\u0069nt spare = 1;\n    }\n}\n",
+            ),
             ("lf/Old.java", FIELD),
             ("cr lf/Old.java", &windows),
             ("bom/Old.java", &marked),
@@ -396,51 +405,63 @@ fn pmd_checks_valid_java_of_every_level() {
             ),
         ],
     );
-    let run = lint(dir.path(), &["."], &[("RASP_JAVA", &java)]);
-    for (path, line) in [
-        ("lf/Old.java", 5),
-        ("cr lf/Old.java", 5),
-        ("bom/Old.java", 5),
-        ("open/Old.java", 5),
-        ("New.java", 10),
-        ("Shape.java", 5),
-        ("Older.java", 3),
-        ("Statement.java", 5),
-        ("Array.java", 6),
-        ("Record.java", 4),
-    ] {
-        let found = run.found(path);
+    let own = "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>Own</description><rule ref=\"rulesets/java/quickstart.xml\"/><rule name=\"Own\" language=\"java\" message=\"Own\" class=\"net.sourceforge.pmd.lang.rule.xpath.XPathRule\"><properties><property name=\"xpath\"><value>//DoStatement</value></property></properties></rule></ruleset>\n";
+    for is_built_in in [true, false] {
+        if !is_built_in {
+            write(dir.path(), &[("pmd.xml", own)]);
+        }
+        let run = lint(dir.path(), &["."], &[("RASP_JAVA", &java)]);
+        for (path, line) in [
+            ("lf/Old.java", 5),
+            ("cr lf/Old.java", 5),
+            ("bom/Old.java", 5),
+            ("open/Old.java", 5),
+            ("New.java", 10),
+            ("Shape.java", 5),
+            ("Older.java", 3),
+            ("Statement.java", 5),
+            ("Array.java", 6),
+            ("Local.java", 5),
+            ("Escape.java", 3),
+            ("Record.java", 4),
+        ] {
+            let found = run.found(path);
+            assert!(
+                found
+                    .iter()
+                    .any(|(rule, at, ..)| rule == "pmd/UnusedLocalVariable" && *at == line),
+                "{path}: {found:?}\n{}",
+                run.report
+            );
+        }
+        let unchecked = run.unchecked();
+        assert_eq!(unchecked.len(), 3, "{}", run.report);
+        assert!(unchecked[0].starts_with("pmd could not lint Bad.java: 2:13: "));
+        assert!(unchecked[1].starts_with("pmd could not lint Quote.java: "));
         assert!(
-            found
-                .iter()
-                .any(|(rule, at, ..)| rule == "pmd/UnusedLocalVariable" && *at == line),
-            "{path}: {found:?}\n{}",
-            run.report
+            unchecked[2].starts_with("pmd could not lint Slip.java: 4:20: "),
+            "{unchecked:?}"
+        );
+        assert_eq!(run.report["summary"]["complete"], false);
+        assert_eq!(run.code, Some(2), "{}", run.stderr);
+        if is_built_in {
+            continue;
+        }
+        assert_eq!(
+            unchecked[0],
+            "pmd could not lint Bad.java: 2:13: Encountered \";\"."
+        );
+        let bad = run.found("Bad.java");
+        assert_eq!(
+            bad,
+            [(
+                "pmd/processing-error".to_owned(),
+                2,
+                13,
+                "PMD could not finish this file: Encountered \";\".".to_owned()
+            )]
         );
     }
-    let unchecked = run.unchecked();
-    assert_eq!(unchecked.len(), 3, "{}", run.report);
-    assert_eq!(
-        unchecked[0],
-        "pmd could not lint Bad.java: 2:13: Encountered \";\"."
-    );
-    assert!(unchecked[1].starts_with("pmd could not lint Quote.java: "));
-    assert!(
-        unchecked[2].starts_with("pmd could not lint Slip.java: 4:20: "),
-        "{unchecked:?}"
-    );
-    let bad = run.found("Bad.java");
-    assert_eq!(
-        bad,
-        [(
-            "pmd/processing-error".to_owned(),
-            2,
-            13,
-            "PMD could not finish this file: Encountered \";\".".to_owned()
-        )]
-    );
-    assert_eq!(run.report["summary"]["complete"], false);
-    assert_ne!(run.code, Some(0), "{}", run.stderr);
 }
 
 #[test]

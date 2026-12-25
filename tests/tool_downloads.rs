@@ -121,7 +121,7 @@ impl Project {
             "RASP_SHELLCHECK",
             "RASP_BUF",
             "RASP_CLANG_TIDY",
-            "RASP_GOOGLE_JAVA_FORMAT",
+            "RASP_KTLINT",
             "RASP_MAGO",
             "RASP_OFFLINE",
             "GITHUB_ACTIONS",
@@ -276,10 +276,12 @@ fn a_home_that_holds_tools_leaves_the_temporary_folder_empty() {
 
 #[test]
 fn a_killed_download_goes_on_where_it_stopped() {
-    let Some(formatter) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT") else {
+    let (Some(formatter), Some(java)) =
+        (official("RASP_PARITY_KTLINT"), official("RASP_PARITY_JAVA"))
+    else {
         return;
     };
-    let project = Project::new(&[("A.java", "class A {int a;}\n")]);
+    let project = Project::new(&[("a.kt", "val a=1\n")]);
     let bytes = std::fs::read(&formatter).unwrap();
     let blocks = bytes.len().div_ceil(4 << 20);
     let slow = Mirror::start(move |stream, _, from, to| {
@@ -290,6 +292,7 @@ fn a_killed_download_goes_on_where_it_stopped() {
     });
     let mut run = project
         .command(&slow, &["fmt", "--check", "."])
+        .env("RASP_JAVA", &java)
         .spawn()
         .unwrap();
     let saved = || {
@@ -309,11 +312,12 @@ fn a_killed_download_goes_on_where_it_stopped() {
     run.kill().unwrap();
     assert!(!run.wait().unwrap().success());
     assert_eq!(saved(), 6, "one line for the file and one for every block");
-    let mirror = Mirror::of(vec![("google-java-format", formatter)]);
-    let output = project.run(&mirror, &["fmt", "--check", "."]);
+    let mirror = Mirror::of(vec![("ktlint", formatter)]);
+    let mut again = project.command(&mirror, &["fmt", "--check", "."]);
+    let output = again.env("RASP_JAVA", &java).output().unwrap();
     let text = all(&output);
     assert_eq!(output.status.code(), Some(1), "{text}");
-    assert!(text.contains("A.java"), "{text}");
+    assert!(text.contains("a.kt"), "{text}");
     assert_eq!(mirror.asked().len(), blocks - 5, "{:?}", mirror.asked());
 }
 

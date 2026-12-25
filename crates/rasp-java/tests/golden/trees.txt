@@ -1,0 +1,7708 @@
+#### unit_empty
+
+==>
+Unit _ _
+ -
+ [0
+ [0
+ -
+#### unit_ws
+  
+==>
+Unit _ _
+ -
+ [0
+ [0
+ -
+#### unit_comment
+/* a */ // b
+==>
+Unit _ _
+ -
+ [0
+ [0
+ -
+#### unit_basic
+package a.b;
+
+import x.Y;
+import static x.Y.*;
+import module java.base;
+
+/** doc */
+class A {}
+==>
+Unit _ _
+ Package 0 12
+  [0
+  Select 8 11 'b'
+   Ident 8 9 'a'
+ [3
+  Import 14 25
+   Select 21 24 'Y'
+    Ident 21 22 'x'
+  Import 26 46 static
+   Select 40 45 '*'
+    Select 40 43 'Y'
+     Ident 40 41 'x'
+  Import 47 71 module
+   Select 61 70 'base'
+    Ident 61 65 'java'
+ [1
+  Class 84 94 class 'A' doc=73
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### unit_package_doc
+/** pkg */
+@Deprecated
+package a.b;
+==>
+Unit _ _
+ Package 11 35 doc=0
+  [1
+   Annotation 11 22
+    Ident 12 22 'Deprecated'
+    [0
+  Select 31 34 'b'
+   Ident 31 32 'a'
+ [0
+ [0
+ -
+#### module_basic
+/** m */ @Deprecated open module a.b { requires transitive static java.base; exports a.b; exports c to d, e.f; opens g to h; uses x.Y; provides p.Q with r.S, t.U; }
+==>
+Unit _ _
+ -
+ [0
+ [0
+ Module 9 165 open doc=0
+  [1
+   Annotation 9 20
+    Ident 10 20 'Deprecated'
+    [0
+  Select 33 36 'b'
+   Ident 33 34 'a'
+  [6
+   Requires 39 76
+    Select 66 75 'base'
+     Ident 66 70 'java'
+   Exports 77 89
+    Select 85 88 'b'
+     Ident 85 86 'a'
+    -
+   Exports 90 110
+    Ident 98 99 'c'
+    [2
+     Ident 103 104 'd'
+     Select 106 109 'f'
+      Ident 106 107 'e'
+   Opens 111 124
+    Ident 117 118 'g'
+    [1
+     Ident 122 123 'h'
+   Uses 125 134
+    Select 130 133 'Y'
+     Ident 130 131 'x'
+   Provides 135 162
+    Select 144 147 'Q'
+     Ident 144 145 'p'
+    [2
+     Select 153 156 'S'
+      Ident 153 154 'r'
+     Select 158 161 'U'
+      Ident 158 159 't'
+#### module_plain
+import a.B;
+module m { }
+==>
+Unit _ _
+ -
+ [1
+  Import 0 11
+   Select 7 10 'B'
+    Ident 7 8 'a'
+ [0
+ Module 12 25
+  [0
+  Ident 19 20 'm'
+  [0
+#### module_requires_transitive2
+module m { requires transitive transitive; }
+==>
+Unit _ _
+ -
+ [0
+ [0
+ Module 0 45
+  [0
+  Ident 7 8 'm'
+  [1
+   Requires 11 42
+    Ident 31 41 'transitive'
+#### implicit_method
+void main() { System.out.println(); }
+int x = 3, y;
+class B {}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 _ implicit
+   [4
+    Method 0 37 'main'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 0 4 void
+     -
+     [0
+     [0
+     Block 12 37
+      [1
+       ExprStmt 14 35
+        Call 14 34
+         [0
+         Select 14 32 'println'
+          Select 14 24 'out'
+           Ident 14 20 'System'
+         [0
+     -
+    Variable 38 48 'x'
+     Modifiers _ _
+      [0
+     Primitive 38 41 int
+     -
+     Literal 46 47 int
+    Variable 38 51 'y'
+     Modifiers _ _
+      [0
+     Primitive 38 41 int
+     -
+     -
+    Class 52 62 class 'B'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [0
+     [0
+ -
+#### implicit_field_only
+int x;
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 _ implicit
+   [1
+    Variable 0 6 'x'
+     Modifiers _ _
+      [0
+     Primitive 0 3 int
+     -
+     -
+ -
+#### implicit_semis
+;int x;;class B{};void f(){};
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 1 _ implicit
+   [3
+    Variable 1 7 'x'
+     Modifiers _ _
+      [0
+     Primitive 1 4 int
+     -
+     -
+    Class 8 17 class 'B'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [0
+     [0
+    Method 18 28 'f'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 18 22 void
+     -
+     [0
+     [0
+     Block 26 28
+      [0
+     -
+ -
+#### implicit_import
+import a.B;
+/** d */ void main() {}
+record R(int a) {}
+==>
+Unit _ _
+ -
+ [1
+  Import 0 11
+   Select 7 10 'B'
+    Ident 7 8 'a'
+ [1
+  Class 21 _ implicit
+   [2
+    Method 21 35 'main' doc=12
+     Modifiers _ _
+      [0
+     [0
+     Primitive 21 25 void
+     -
+     [0
+     [0
+     Block 33 35
+      [0
+     -
+    Class 36 54 record 'R'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [1
+      Variable 45 50 'a'
+       Modifiers _ _
+        [0
+       Primitive 45 48 int
+       -
+       -
+     [0
+ -
+#### class_named_when
+class when {}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 13 class 'when'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### class_named_module
+class module {} class open {} class with {} class to {}
+==>
+Unit _ _
+ -
+ [0
+ [4
+  Class 0 15 class 'module'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+  Class 16 29 class 'open'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+  Class 30 43 class 'with'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+  Class 44 55 class 'to'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### class_header
+public abstract class A<T extends B & C, @X U> extends D<T> implements E, F<U> {}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 81 class 'A'
+   Modifiers 0 15 public,abstract
+    [0
+   [2
+    TypeParameter 24 39 'T'
+     [0
+     [2
+      Ident 34 35 'B'
+      Ident 38 39 'C'
+    TypeParameter 41 45 'U'
+     [1
+      Annotation 41 43 type
+       Ident 42 43 'X'
+       [0
+     [0
+   Parameterized 55 59
+    Ident 55 56 'D'
+    [1
+     Ident 57 58 'T'
+   [2
+    Ident 71 72 'E'
+    Parameterized 74 78
+     Ident 74 75 'F'
+     [1
+      Ident 76 77 'U'
+   [0
+   [0
+   [0
+ -
+#### class_sealed
+sealed class A permits B, C.D {} non-sealed class B extends A {} final class C {} sealed interface I permits J {} non-sealed interface J extends I {}
+==>
+Unit _ _
+ -
+ [0
+ [5
+  Class 0 32 class 'A'
+   Modifiers 0 6 sealed
+    [0
+   [0
+   -
+   [0
+   [2
+    Ident 23 24 'B'
+    Select 26 29 'D'
+     Ident 26 27 'C'
+   [0
+   [0
+  Class 33 64 class 'B'
+   Modifiers 33 43 non-sealed
+    [0
+   [0
+   Ident 60 61 'A'
+   [0
+   [0
+   [0
+   [0
+  Class 65 81 class 'C'
+   Modifiers 65 70 final
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+  Class 82 113 interface 'I'
+   Modifiers 82 88 sealed
+    [0
+   [0
+   -
+   [0
+   [1
+    Ident 109 110 'J'
+   [0
+   [0
+  Class 114 149 interface 'J'
+   Modifiers 114 124 non-sealed
+    [0
+   [0
+   -
+   [1
+    Ident 145 146 'I'
+   [0
+   [0
+   [0
+ -
+#### class_nonsealed_split
+class A { void f() { int x = non-sealed; } } 
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 44 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 10 42 'f'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 10 14 void
+     -
+     [0
+     [0
+     Block 19 42
+      [1
+       Variable 21 40 'x'
+        Modifiers _ _
+         [0
+        Primitive 21 24 int
+        -
+        Binary 29 39 -
+         Ident 29 32 'non'
+         Ident 33 39 'sealed'
+     -
+ -
+#### interface_extends
+interface A<T> extends B<T>, C { int x = 1; void f(); default void g() {} static void h() {} private void i() {} class D {} }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 125 interface 'A'
+   Modifiers _ _
+    [0
+   [1
+    TypeParameter 12 13 'T'
+     [0
+     [0
+   -
+   [2
+    Parameterized 23 27
+     Ident 23 24 'B'
+     [1
+      Ident 25 26 'T'
+    Ident 29 30 'C'
+   [0
+   [0
+   [6
+    Variable 33 43 'x'
+     Modifiers _ _
+      [0
+     Primitive 33 36 int
+     -
+     Literal 41 42 int
+    Method 44 53 'f'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 44 48 void
+     -
+     [0
+     [0
+     -
+     -
+    Method 54 73 'g'
+     Modifiers 54 61 default
+      [0
+     [0
+     Primitive 62 66 void
+     -
+     [0
+     [0
+     Block 71 73
+      [0
+     -
+    Method 74 92 'h'
+     Modifiers 74 80 static
+      [0
+     [0
+     Primitive 81 85 void
+     -
+     [0
+     [0
+     Block 90 92
+      [0
+     -
+    Method 93 112 'i'
+     Modifiers 93 100 private
+      [0
+     [0
+     Primitive 101 105 void
+     -
+     [0
+     [0
+     Block 110 112
+      [0
+     -
+    Class 113 123 class 'D'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [0
+     [0
+ -
+#### annotation_type
+@interface A { int value() default 1; String[] b() default {"a", "b"}; B c() default @B; int X = 3; class C {} enum E { F } }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 125 annotation_type 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [6
+    Method 15 37 'value'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 15 18 int
+     -
+     [0
+     [0
+     -
+     Literal 35 36 int
+    Method 38 70 'b'
+     Modifiers _ _
+      [0
+     [0
+     ArrayType 38 46
+      Ident 38 44 'String'
+     -
+     [0
+     [0
+     -
+     NewArray 59 69
+      -
+      [0
+      [0
+      [0
+      [2
+       Literal 60 63 string
+       Literal 65 68 string
+    Method 71 88 'c'
+     Modifiers _ _
+      [0
+     [0
+     Ident 71 72 'B'
+     -
+     [0
+     [0
+     -
+     Annotation 85 87
+      Ident 86 87 'B'
+      [0
+    Variable 89 99 'X'
+     Modifiers _ _
+      [0
+     Primitive 89 92 int
+     -
+     Literal 97 98 int
+    Class 100 110 class 'C'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [0
+     [0
+    Class 111 123 enum 'E'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [0
+     [1
+      Variable 120 121 'F' enum
+       Modifiers _ _
+        [0
+       NewClass 120 _
+        -
+        [0
+        Ident 120 _ 'E'
+        [0
+        -
+ -
+#### annotation_type_ws
+public @ interface A {}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 23 annotation_type 'A'
+   Modifiers 0 8 public
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### annotation_type_params
+@interface A<T> {}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 18 annotation_type 'A'
+   Modifiers _ _
+    [0
+   [1
+    TypeParameter 13 14 'T'
+     [0
+     [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### enum_basic
+enum A { B, C(1), D { void f() {} }, E(2) { }, @X F; int x; A() {} }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 68 enum 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [7
+    Variable 9 10 'B' enum
+     Modifiers _ _
+      [0
+     NewClass 9 _
+      -
+      [0
+      Ident 9 _ 'A'
+      [0
+      -
+    Variable 12 16 'C' enum
+     Modifiers _ _
+      [0
+     NewClass 13 16
+      -
+      [0
+      Ident 12 _ 'A'
+      [1
+       Literal 14 15 int
+      -
+    Variable 18 35 'D' enum
+     Modifiers _ _
+      [0
+     NewClass 20 35
+      -
+      [0
+      Ident 18 _ 'A'
+      [0
+      Class 18 35 enum ''
+       Modifiers _ _
+        [0
+       [0
+       -
+       [0
+       [0
+       [0
+       [1
+        Method 22 33 'f'
+         Modifiers _ _
+          [0
+         [0
+         Primitive 22 26 void
+         -
+         [0
+         [0
+         Block 31 33
+          [0
+         -
+    Variable 37 45 'E' enum
+     Modifiers _ _
+      [0
+     NewClass 38 45
+      -
+      [0
+      Ident 37 _ 'A'
+      [1
+       Literal 39 40 int
+      Class 37 45 enum ''
+       Modifiers _ _
+        [0
+       [0
+       -
+       [0
+       [0
+       [0
+       [0
+    Variable 47 51 'F' enum
+     Modifiers 47 49
+      [1
+       Annotation 47 49
+        Ident 48 49 'X'
+        [0
+     NewClass 50 _
+      -
+      [0
+      Ident 50 _ 'A'
+      [0
+      -
+    Variable 53 59 'x'
+     Modifiers _ _
+      [0
+     Primitive 53 56 int
+     -
+     -
+    Method 60 66 '<init>' ctor
+     Modifiers _ _
+      [0
+     [0
+     -
+     -
+     [0
+     [0
+     Block 64 66
+      [0
+     -
+ -
+#### enum_docs
+enum A { /** b */ B, /** c */ @Deprecated C, /** d */ D }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 57 enum 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [3
+    Variable 18 19 'B' enum doc=9
+     Modifiers _ _
+      [0
+     NewClass 18 _
+      -
+      [0
+      Ident 18 _ 'A'
+      [0
+      -
+    Variable 30 43 'C' enum doc=21
+     Modifiers 30 41
+      [1
+       Annotation 30 41
+        Ident 31 41 'Deprecated'
+        [0
+     NewClass 42 _
+      -
+      [0
+      Ident 42 _ 'A'
+      [0
+      -
+    Variable 54 55 'D' enum doc=45
+     Modifiers _ _
+      [0
+     NewClass 54 _
+      -
+      [0
+      Ident 54 _ 'A'
+      [0
+      -
+ -
+#### enum_trailing
+enum A { B, }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 13 enum 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Variable 9 10 'B' enum
+     Modifiers _ _
+      [0
+     NewClass 9 _
+      -
+      [0
+      Ident 9 _ 'A'
+      [0
+      -
+ -
+#### enum_trailing_semi
+enum A { B,; int x; }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 21 enum 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [2
+    Variable 9 10 'B' enum
+     Modifiers _ _
+      [0
+     NewClass 9 _
+      -
+      [0
+      Ident 9 _ 'A'
+      [0
+      -
+    Variable 13 19 'x'
+     Modifiers _ _
+      [0
+     Primitive 13 16 int
+     -
+     -
+ -
+#### enum_empty
+enum A {}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 9 enum 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### enum_semi
+enum A { ; }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 12 enum 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### record_basic
+record A(int x, String... y) {}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 31 record 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [2
+    Variable 9 14 'x'
+     Modifiers _ _
+      [0
+     Primitive 9 12 int
+     -
+     -
+    Variable 16 27 'y'
+     Modifiers _ _
+      [0
+     ArrayType 16 25
+      Ident 16 22 'String'
+     -
+     -
+   [0
+ -
+#### record_static_init
+record A() { static { } }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 25 record 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Block 13 23 static
+     [0
+ -
+#### record_compact_mods
+record A(int a) { @X public A { } /** d */ public A(int a) {} }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 63 record 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [1
+    Variable 9 14 'a'
+     Modifiers _ _
+      [0
+     Primitive 9 12 int
+     -
+     -
+   [2
+    Method 18 33 '<init>' ctor compact
+     Modifiers 18 27 public
+      [1
+       Annotation 18 20
+        Ident 19 20 'X'
+        [0
+     [0
+     -
+     -
+     [0
+     [0
+     Block 30 33
+      [0
+     -
+    Method 43 61 '<init>' ctor doc=34
+     Modifiers 43 49 public
+      [0
+     [0
+     -
+     -
+     [1
+      Variable 52 57 'a'
+       Modifiers _ _
+        [0
+       Primitive 52 55 int
+       -
+       -
+     [0
+     Block 59 61
+      [0
+     -
+ -
+#### record_compact_wrong_name
+record A(int a) { B { } }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 25 record 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [1
+    Variable 9 14 'a'
+     Modifiers _ _
+      [0
+     Primitive 9 12 int
+     -
+     -
+   [1
+    Method 18 23 '<init>' ctor compact
+     Modifiers _ _
+      [0
+     [0
+     -
+     -
+     [0
+     [0
+     Block 20 23
+      [0
+     -
+ -
+#### record_comp_annot_varargs
+record A(@X String @Y ... a) { }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 32 record 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [1
+    Variable 9 27 'a'
+     Modifiers 9 11
+      [1
+       Annotation 9 11
+        Ident 10 11 'X'
+        [0
+     AnnotatedType 12 25
+      [1
+       Annotation 19 21 type
+        Ident 20 21 'Y'
+        [0
+      ArrayType 12 25
+       Ident 12 21 'String'
+     -
+     -
+   [0
+ -
+#### field_multi
+class A {
+  int a, b[] = {1, -2}, c = 3, d[][];
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 49 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [4
+    Variable 12 18 'a'
+     Modifiers _ _
+      [0
+     Primitive 12 15 int
+     -
+     -
+    Variable 12 33 'b'
+     Modifiers _ _
+      [0
+     ArrayType 12 22
+      Primitive 12 15 int
+     -
+     NewArray 25 32
+      -
+      [0
+      [0
+      [0
+      [2
+       Literal 26 27 int
+       Literal 29 31 int
+    Variable 12 40 'c'
+     Modifiers _ _
+      [0
+     Primitive 12 15 int
+     -
+     Literal 38 39 int
+    Variable 12 47 'd'
+     Modifiers _ _
+      [0
+     ArrayType 12 46
+      ArrayType 12 46
+       Primitive 12 15 int
+     -
+     -
+ -
+#### field_multi_annot
+class A {
+  @X public List<String> a, b;
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 42 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [2
+    Variable 12 37 'a'
+     Modifiers 12 21 public
+      [1
+       Annotation 12 14
+        Ident 13 14 'X'
+        [0
+     Parameterized 22 34
+      Ident 22 26 'List'
+      [1
+       Ident 27 33 'String'
+     -
+     -
+    Variable 12 40 'b'
+     Modifiers 12 21 public
+      [1
+       Annotation 12 14
+        Ident 13 14 'X'
+        [0
+     Parameterized 22 34
+      Ident 22 26 'List'
+      [1
+       Ident 27 33 'String'
+     -
+     -
+ -
+#### field_nomod
+class A {
+  List<String>[] a, b;
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 34 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [2
+    Variable 12 29 'a'
+     Modifiers _ _
+      [0
+     ArrayType 12 26
+      Parameterized 12 24
+       Ident 12 16 'List'
+       [1
+        Ident 17 23 'String'
+     -
+     -
+    Variable 12 32 'b'
+     Modifiers _ _
+      [0
+     ArrayType 12 26
+      Parameterized 12 24
+       Ident 12 16 'List'
+       [1
+        Ident 17 23 'String'
+     -
+     -
+ -
+#### field_docs
+class A {
+  /** a */ int a, b; /** c */ /* x */ int c; /** d */ // y
+ int d; int e; /** f */
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 94 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [5
+    Variable 21 27 'a' doc=12
+     Modifiers _ _
+      [0
+     Primitive 21 24 int
+     -
+     -
+    Variable 21 30 'b' doc=12
+     Modifiers _ _
+      [0
+     Primitive 21 24 int
+     -
+     -
+    Variable 48 54 'c' doc=31
+     Modifiers _ _
+      [0
+     Primitive 48 51 int
+     -
+     -
+    Variable 70 76 'd' doc=55
+     Modifiers _ _
+      [0
+     Primitive 70 73 int
+     -
+     -
+    Variable 77 83 'e'
+     Modifiers _ _
+      [0
+     Primitive 77 80 int
+     -
+     -
+ -
+#### field_docs2
+class A {
+  /** a */ @X /** b */ int a; public /** c */ int c; /** d */; int d; int /** e */ e;
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 97 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [4
+    Variable 21 39 'a' doc=12
+     Modifiers 21 23
+      [1
+       Annotation 21 23
+        Ident 22 23 'X'
+        [0
+     Primitive 33 36 int
+     -
+     -
+    Variable 40 62 'c'
+     Modifiers 40 46 public
+      [0
+     Primitive 56 59 int
+     -
+     -
+    Variable 73 79 'd'
+     Modifiers _ _
+      [0
+     Primitive 73 76 int
+     -
+     -
+    Variable 80 95 'e'
+     Modifiers _ _
+      [0
+     Primitive 80 83 int
+     -
+     -
+ -
+#### method_basic
+class A {
+  int f(final int x, String... y)[] throws Q, R.S { return -5 + 3; }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 80 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 78 'f'
+     Modifiers _ _
+      [0
+     [0
+     ArrayType 12 45
+      Primitive 12 15 int
+     -
+     [2
+      Variable 18 29 'x'
+       Modifiers 18 23 final
+        [0
+       Primitive 24 27 int
+       -
+       -
+      Variable 31 42 'y'
+       Modifiers _ _
+        [0
+       ArrayType 31 40
+        Ident 31 37 'String'
+       -
+       -
+     [2
+      Ident 53 54 'Q'
+      Select 56 59 'S'
+       Ident 56 57 'R'
+     Block 60 78
+      [1
+       Return 62 76
+        Binary 69 75 +
+         Literal 69 71 int
+         Literal 74 75 int
+     -
+ -
+#### method_dims_annot
+class A {
+  int @A [] f() @B [] @C [] {}
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 42 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 40 'f'
+     Modifiers _ _
+      [0
+     [0
+     AnnotatedType 12 37
+      [1
+       Annotation 26 28 type
+        Ident 27 28 'B'
+        [0
+      ArrayType 12 37
+       AnnotatedType 12 37
+        [1
+         Annotation 32 34 type
+          Ident 33 34 'C'
+          [0
+        ArrayType 12 37
+         AnnotatedType 12 21
+          [1
+           Annotation 16 18 type
+            Ident 17 18 'A'
+            [0
+          ArrayType 12 21
+           Primitive 12 15 int
+     -
+     [0
+     [0
+     Block 38 40
+      [0
+     -
+ -
+#### method_generic
+class A {
+  <T, @X U extends V & W<T>> @Y List<T> f(T t);
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 59 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 57 'f'
+     Modifiers 12 12
+      [1
+       Annotation 39 41
+        Ident 40 41 'Y'
+        [0
+     [2
+      TypeParameter 13 14 'T'
+       [0
+       [0
+      TypeParameter 16 37 'U'
+       [1
+        Annotation 16 18 type
+         Ident 17 18 'X'
+         [0
+       [2
+        Ident 29 30 'V'
+        Parameterized 33 37
+         Ident 33 34 'W'
+         [1
+          Ident 35 36 'T'
+     Parameterized 42 49
+      Ident 42 46 'List'
+      [1
+       Ident 47 48 'T'
+     -
+     [1
+      Variable 52 55 't'
+       Modifiers _ _
+        [0
+       Ident 52 53 'T'
+       -
+       -
+     [0
+     -
+     -
+ -
+#### method_generic_mods
+class A {
+  @A <T> @B T f() {} public <T> void g() {} public @C <T> A(T t) {}
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 79 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [3
+    Method 12 30 'f'
+     Modifiers 12 14
+      [2
+       Annotation 12 14
+        Ident 13 14 'A'
+        [0
+       Annotation 19 21
+        Ident 20 21 'B'
+        [0
+     [1
+      TypeParameter 16 17 'T'
+       [0
+       [0
+     Ident 22 23 'T'
+     -
+     [0
+     [0
+     Block 28 30
+      [0
+     -
+    Method 31 53 'g'
+     Modifiers 31 37 public
+      [0
+     [1
+      TypeParameter 39 40 'T'
+       [0
+       [0
+     Primitive 42 46 void
+     -
+     [0
+     [0
+     Block 51 53
+      [0
+     -
+    Method 54 77 '<init>' ctor
+     Modifiers 54 63 public
+      [1
+       Annotation 61 63
+        Ident 62 63 'C'
+        [0
+     [1
+      TypeParameter 65 66 'T'
+       [0
+       [0
+     -
+     -
+     [1
+      Variable 70 73 't'
+       Modifiers _ _
+        [0
+       Ident 70 71 'T'
+       -
+       -
+     [0
+     Block 75 77
+      [0
+     -
+ -
+#### method_receiver
+class A {
+  void f(A this, int x) {} A(@X B B.this) {} void g(@Y A.C this) {} void h(A<T> A.B.this);
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 102 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [4
+    Method 12 36 'f'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     Variable 19 25 'this'
+      Modifiers _ _
+       [0
+      Ident 19 20 'A'
+      Ident 21 25 'this'
+      -
+     [1
+      Variable 27 32 'x'
+       Modifiers _ _
+        [0
+       Primitive 27 30 int
+       -
+       -
+     [0
+     Block 34 36
+      [0
+     -
+    Method 37 54 '<init>' ctor
+     Modifiers _ _
+      [0
+     [0
+     -
+     Variable 39 50 'this'
+      Modifiers 39 41
+       [1
+        Annotation 39 41
+         Ident 40 41 'X'
+         [0
+      Ident 42 43 'B'
+      Select 44 50 'this'
+       Ident 44 45 'B'
+      -
+     [0
+     [0
+     Block 52 54
+      [0
+     -
+    Method 55 77 'g'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 55 59 void
+     Variable 62 73 'this'
+      Modifiers 62 64
+       [1
+        Annotation 62 64
+         Ident 63 64 'Y'
+         [0
+      Select 65 68 'C'
+       Ident 65 66 'A'
+      Ident 69 73 'this'
+      -
+     [0
+     [0
+     Block 75 77
+      [0
+     -
+    Method 78 100 'h'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 78 82 void
+     Variable 85 98 'this'
+      Modifiers _ _
+       [0
+      Parameterized 85 89
+       Ident 85 86 'A'
+       [1
+        Ident 87 88 'T'
+      Select 90 98 'this'
+       Select 90 93 'B'
+        Ident 90 91 'A'
+      -
+     [0
+     [0
+     -
+     -
+ -
+#### method_params
+class A {
+  void f(int a[], int @A [] @B ... b) {}
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 52 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 50 'f'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [2
+      Variable 19 26 'a'
+       Modifiers _ _
+        [0
+       ArrayType 19 26
+        Primitive 19 22 int
+       -
+       -
+      Variable 28 46 'b'
+       Modifiers _ _
+        [0
+       AnnotatedType 28 44
+        [1
+         Annotation 32 34 type
+          Ident 33 34 'A'
+          [0
+        ArrayType 28 40
+         AnnotatedType 28 44
+          [1
+           Annotation 38 40 type
+            Ident 39 40 'B'
+            [0
+          ArrayType 28 44
+           Primitive 28 31 int
+       -
+       -
+     [0
+     Block 48 50
+      [0
+     -
+ -
+#### method_ctor
+class A {
+  A() { this(1); } A(int a) { super(); } A(long a) { int b = 1; super(b); }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 87 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [3
+    Method 12 28 '<init>' ctor
+     Modifiers _ _
+      [0
+     [0
+     -
+     -
+     [0
+     [0
+     Block 16 28
+      [1
+       ExprStmt 18 26
+        Call 18 25
+         [0
+         Ident 18 22 'this'
+         [1
+          Literal 23 24 int
+     -
+    Method 29 50 '<init>' ctor
+     Modifiers _ _
+      [0
+     [0
+     -
+     -
+     [1
+      Variable 31 36 'a'
+       Modifiers _ _
+        [0
+       Primitive 31 34 int
+       -
+       -
+     [0
+     Block 38 50
+      [1
+       ExprStmt 40 48
+        Call 40 47
+         [0
+         Ident 40 45 'super'
+         [0
+     -
+    Method 51 85 '<init>' ctor
+     Modifiers _ _
+      [0
+     [0
+     -
+     -
+     [1
+      Variable 53 59 'a'
+       Modifiers _ _
+        [0
+       Primitive 53 57 long
+       -
+       -
+     [0
+     Block 61 85
+      [2
+       Variable 63 73 'b'
+        Modifiers _ _
+         [0
+        Primitive 63 66 int
+        -
+        Literal 71 72 int
+       ExprStmt 74 83
+        Call 74 82
+         [0
+         Ident 74 79 'super'
+         [1
+          Ident 80 81 'b'
+     -
+ -
+#### init_blocks
+class A {
+  { int x; } static { y(); } { }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 44 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [3
+    Block 12 22
+     [1
+      Variable 14 20 'x'
+       Modifiers _ _
+        [0
+       Primitive 14 17 int
+       -
+       -
+    Block 23 38 static
+     [1
+      ExprStmt 32 36
+       Call 32 35
+        [0
+        Ident 32 33 'y'
+        [0
+    Block 39 42
+     [0
+ -
+#### nested
+class A {
+  static class B {} interface C {} enum D { E } record F(int x) {} @interface G {} private static final class H<T> {}
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 129 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [6
+    Class 12 29 class 'B'
+     Modifiers 12 18 static
+      [0
+     [0
+     -
+     [0
+     [0
+     [0
+     [0
+    Class 30 44 interface 'C'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [0
+     [0
+    Class 45 57 enum 'D'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [0
+     [1
+      Variable 54 55 'E' enum
+       Modifiers _ _
+        [0
+       NewClass 54 _
+        -
+        [0
+        Ident 54 _ 'D'
+        [0
+        -
+    Class 58 76 record 'F'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [1
+      Variable 67 72 'x'
+       Modifiers _ _
+        [0
+       Primitive 67 70 int
+       -
+       -
+     [0
+    Class 77 92 annotation_type 'G'
+     Modifiers _ _
+      [0
+     [0
+     -
+     [0
+     [0
+     [0
+     [0
+    Class 93 127 class 'H'
+     Modifiers 93 113 private,static,final
+      [0
+     [1
+      TypeParameter 122 123 'T'
+       [0
+       [0
+     -
+     [0
+     [0
+     [0
+     [0
+ -
+#### locals
+class A {
+  void m() {
+    int a; int b, c[] = {1}, d; final int e = 1; @A int f; String g; a.b.C h; List<String> i; int[] j; C[] k; C[][] l[]; a.b.C<D>.E<F> m;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 166 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 164 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 164
+      [13
+       Variable 27 33 'a'
+        Modifiers _ _
+         [0
+        Primitive 27 30 int
+        -
+        -
+       Variable 34 40 'b'
+        Modifiers _ _
+         [0
+        Primitive 34 37 int
+        -
+        -
+       Variable 34 51 'c'
+        Modifiers _ _
+         [0
+        ArrayType 34 44
+         Primitive 34 37 int
+        -
+        NewArray 47 50
+         -
+         [0
+         [0
+         [0
+         [1
+          Literal 48 49 int
+       Variable 34 54 'd'
+        Modifiers _ _
+         [0
+        Primitive 34 37 int
+        -
+        -
+       Variable 55 71 'e'
+        Modifiers 55 60 final
+         [0
+        Primitive 61 64 int
+        -
+        Literal 69 70 int
+       Variable 72 81 'f'
+        Modifiers 72 74
+         [1
+          Annotation 72 74
+           Ident 73 74 'A'
+           [0
+        Primitive 75 78 int
+        -
+        -
+       Variable 82 91 'g'
+        Modifiers _ _
+         [0
+        Ident 82 88 'String'
+        -
+        -
+       Variable 92 100 'h'
+        Modifiers _ _
+         [0
+        Select 92 97 'C'
+         Select 92 95 'b'
+          Ident 92 93 'a'
+        -
+        -
+       Variable 101 116 'i'
+        Modifiers _ _
+         [0
+        Parameterized 101 113
+         Ident 101 105 'List'
+         [1
+          Ident 106 112 'String'
+        -
+        -
+       Variable 117 125 'j'
+        Modifiers _ _
+         [0
+        ArrayType 117 122
+         Primitive 117 120 int
+        -
+        -
+       Variable 126 132 'k'
+        Modifiers _ _
+         [0
+        ArrayType 126 129
+         Ident 126 127 'C'
+        -
+        -
+       Variable 133 143 'l'
+        Modifiers _ _
+         [0
+        ArrayType 133 142
+         ArrayType 133 138
+          ArrayType 133 138
+           Ident 133 134 'C'
+        -
+        -
+       Variable 144 160 'm'
+        Modifiers _ _
+         [0
+        Parameterized 144 157
+         Select 144 154 'E'
+          Parameterized 144 152
+           Select 144 149 'C'
+            Select 144 147 'b'
+             Ident 144 145 'a'
+           [1
+            Ident 150 151 'D'
+         [1
+          Ident 155 156 'F'
+        -
+        -
+     -
+ -
+#### locals_annot
+class A {
+  void m() {
+    @A final @B int x = 1; final @A List<B> y;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 75 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 73 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 73
+      [2
+       Variable 27 49 'x'
+        Modifiers 27 38 final
+         [2
+          Annotation 27 29
+           Ident 28 29 'A'
+           [0
+          Annotation 36 38
+           Ident 37 38 'B'
+           [0
+        Primitive 39 42 int
+        -
+        Literal 47 48 int
+       Variable 50 69 'y'
+        Modifiers 50 58 final
+         [1
+          Annotation 56 58
+           Ident 57 58 'A'
+           [0
+        Parameterized 59 66
+         Ident 59 63 'List'
+         [1
+          Ident 64 65 'B'
+        -
+        -
+     -
+ -
+#### locals_annot_types
+class A {
+  void m() {
+    int @A [] x; String @A [] @B [] y; a.@A B z; a.b.@A C<D> w;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 92 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 90 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 90
+      [4
+       Variable 27 39 'x'
+        Modifiers _ _
+         [0
+        AnnotatedType 27 36
+         [1
+          Annotation 31 33 type
+           Ident 32 33 'A'
+           [0
+         ArrayType 27 36
+          Primitive 27 30 int
+        -
+        -
+       Variable 40 61 'y'
+        Modifiers _ _
+         [0
+        AnnotatedType 40 58
+         [1
+          Annotation 47 49 type
+           Ident 48 49 'A'
+           [0
+         ArrayType 40 58
+          AnnotatedType 40 58
+           [1
+            Annotation 53 55 type
+             Ident 54 55 'B'
+             [0
+           ArrayType 40 58
+            Ident 40 46 'String'
+        -
+        -
+       Variable 62 71 'z'
+        Modifiers _ _
+         [0
+        AnnotatedType 62 68
+         [1
+          Annotation 64 66 type
+           Ident 65 66 'A'
+           [0
+         Select 62 68 'B'
+          Ident 62 63 'a'
+        -
+        -
+       Variable 72 86 'w'
+        Modifiers _ _
+         [0
+        Parameterized 72 83
+         AnnotatedType 72 80
+          [1
+           Annotation 76 78 type
+            Ident 77 78 'A'
+            [0
+          Select 72 80 'C'
+           Select 72 75 'b'
+            Ident 72 73 'a'
+         [1
+          Ident 81 82 'D'
+        -
+        -
+     -
+ -
+#### locals_var
+class A {
+  void m() {
+    var a = 1; final var b = 2; var c = new int[0]; @X var d = 1;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 94 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 92 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 92
+      [4
+       Variable 27 37 'a' var
+        Modifiers _ _
+         [0
+        -
+        -
+        Literal 35 36 int
+       Variable 38 54 'b' var
+        Modifiers 38 43 final
+         [0
+        -
+        -
+        Literal 52 53 int
+       Variable 55 74 'c' var
+        Modifiers _ _
+         [0
+        -
+        -
+        NewArray 63 73
+         Primitive 67 70 int
+         [1
+          Literal 71 72 int
+         [0
+         [1
+          [0
+         -
+       Variable 75 88 'd' var
+        Modifiers 75 77
+         [1
+          Annotation 75 77
+           Ident 76 77 'X'
+           [0
+        -
+        -
+        Literal 86 87 int
+     -
+ -
+#### local_classes_ok
+class A {
+  void m() {
+    class A {} final class B {} abstract class C {} @X class D {} interface E {} enum F { G } record H(int x) {} strictfp class J {} abstract interface K {} final record L() {}
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 205 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 203 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 203
+      [10
+       Class 27 37 class 'A'
+        Modifiers _ _
+         [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [0
+       Class 38 54 class 'B'
+        Modifiers 38 43 final
+         [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [0
+       Class 55 74 class 'C'
+        Modifiers 55 63 abstract
+         [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [0
+       Class 75 88 class 'D'
+        Modifiers 75 77
+         [1
+          Annotation 75 77
+           Ident 76 77 'X'
+           [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [0
+       Class 89 103 interface 'E'
+        Modifiers _ _
+         [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [0
+       Class 104 116 enum 'F'
+        Modifiers _ _
+         [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [1
+         Variable 113 114 'G' enum
+          Modifiers _ _
+           [0
+          NewClass 113 _
+           -
+           [0
+           Ident 113 _ 'F'
+           [0
+           -
+       Class 117 135 record 'H'
+        Modifiers _ _
+         [0
+        [0
+        -
+        [0
+        [0
+        [1
+         Variable 126 131 'x'
+          Modifiers _ _
+           [0
+          Primitive 126 129 int
+          -
+          -
+        [0
+       Class 136 155 class 'J'
+        Modifiers 136 144 strictfp
+         [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [0
+       Class 156 179 interface 'K'
+        Modifiers 156 164 abstract
+         [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [0
+       Class 180 199 record 'L'
+        Modifiers 180 185 final
+         [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [0
+     -
+ -
+#### local_nonsealed2
+class A {
+  void m() {
+    final non-sealed class A extends B {}
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 70 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 68 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 68
+      [1
+       Class 27 64 class 'A'
+        Modifiers 27 43 non-sealed,final
+         [0
+        [0
+        Ident 60 61 'B'
+        [0
+        [0
+        [0
+        [0
+     -
+ -
+#### local_annotation_type
+class A {
+  void m() {
+    @interface A {}
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 48 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 46 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 46
+      [1
+       Class 27 42 annotation_type 'A'
+        Modifiers _ _
+         [0
+        [0
+        -
+        [0
+        [0
+        [0
+        [0
+     -
+ -
+#### yield_outside
+class A {
+  void m() {
+    yield 1;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 41 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 39 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 39
+      [1
+       Yield 27 35
+        Literal 33 34 int
+     -
+ -
+#### yield_call
+class A {
+  void m() {
+    yield(1);
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 42 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 40 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 40
+      [1
+       Yield 27 36
+        Parens 32 35
+         Literal 33 34 int
+     -
+ -
+#### yield_call2
+class A {
+  void m() {
+    this.yield(1); yield.foo(); yield = 1; yield++; yield--; yield[0] = 1;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 103 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 101 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 101
+      [6
+       ExprStmt 27 41
+        Call 27 40
+         [0
+         Select 27 37 'yield'
+          Ident 27 31 'this'
+         [1
+          Literal 38 39 int
+       ExprStmt 42 54
+        Call 42 53
+         [0
+         Select 42 51 'foo'
+          Ident 42 47 'yield'
+         [0
+       ExprStmt 55 65
+        Assign 55 64
+         Ident 55 60 'yield'
+         Literal 63 64 int
+       ExprStmt 66 74
+        Unary 66 73 ++ post
+         Ident 66 71 'yield'
+       ExprStmt 75 83
+        Unary 75 82 -- post
+         Ident 75 80 'yield'
+       ExprStmt 84 97
+        Assign 84 96
+         Index 84 92
+          Ident 84 89 'yield'
+          Literal 90 91 int
+         Literal 95 96 int
+     -
+ -
+#### yield_forms
+class A {
+  void m() {
+    x = switch (a) { case 1: yield 1; case 2: yield -1; case 3: yield (1); case 4: yield ++x; case 5: yield x; case 6: yield new A(); case 7: yield "a"; case 8: yield (a) + 1; case 9: yield (a) -> 1; case 10: yield !x; case 11: yield ~x; case 12: yield --x; case 13: yield x -> 1; case 14: yield switch (b) { default -> 1; }; case 15: yield this; case 16: yield null; case 17: yield true; case 18: yield int.class; case 19: yield +1; default: yield super.x(); };
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 491 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 489 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 489
+      [1
+       ExprStmt 27 485
+        Assign 27 484
+         Ident 27 28 'x'
+         SwitchExpr 31 484
+          Parens 38 41
+           Ident 39 40 'a'
+          [20
+           Case 44 60
+            [1
+             ConstantLabel 49 50
+              Literal 49 50 int
+            -
+            [1
+             Yield 52 60
+              Literal 58 59 int
+            -
+           Case 61 78
+            [1
+             ConstantLabel 66 67
+              Literal 66 67 int
+            -
+            [1
+             Yield 69 78
+              Literal 75 77 int
+            -
+           Case 79 97
+            [1
+             ConstantLabel 84 85
+              Literal 84 85 int
+            -
+            [1
+             Yield 87 97
+              Parens 93 96
+               Literal 94 95 int
+            -
+           Case 98 116
+            [1
+             ConstantLabel 103 104
+              Literal 103 104 int
+            -
+            [1
+             Yield 106 116
+              Unary 112 115 ++
+               Ident 114 115 'x'
+            -
+           Case 117 133
+            [1
+             ConstantLabel 122 123
+              Literal 122 123 int
+            -
+            [1
+             Yield 125 133
+              Ident 131 132 'x'
+            -
+           Case 134 156
+            [1
+             ConstantLabel 139 140
+              Literal 139 140 int
+            -
+            [1
+             Yield 142 156
+              NewClass 148 155
+               -
+               [0
+               Ident 152 153 'A'
+               [0
+               -
+            -
+           Case 157 175
+            [1
+             ConstantLabel 162 163
+              Literal 162 163 int
+            -
+            [1
+             Yield 165 175
+              Literal 171 174 string
+            -
+           Case 176 198
+            [1
+             ConstantLabel 181 182
+              Literal 181 182 int
+            -
+            [1
+             Yield 184 198
+              Binary 190 197 +
+               Parens 190 193
+                Ident 191 192 'a'
+               Literal 196 197 int
+            -
+           Case 199 222
+            [1
+             ConstantLabel 204 205
+              Literal 204 205 int
+            -
+            [1
+             Yield 207 222
+              Lambda 213 221
+               [1
+                Variable 214 215 'a'
+                 Modifiers _ _
+                  [0
+                 -
+                 -
+                 -
+               Literal 220 221 int
+            -
+           Case 223 241
+            [1
+             ConstantLabel 228 230
+              Literal 228 230 int
+            -
+            [1
+             Yield 232 241
+              Unary 238 240 !
+               Ident 239 240 'x'
+            -
+           Case 242 260
+            [1
+             ConstantLabel 247 249
+              Literal 247 249 int
+            -
+            [1
+             Yield 251 260
+              Unary 257 259 ~
+               Ident 258 259 'x'
+            -
+           Case 261 280
+            [1
+             ConstantLabel 266 268
+              Literal 266 268 int
+            -
+            [1
+             Yield 270 280
+              Unary 276 279 --
+               Ident 278 279 'x'
+            -
+           Case 281 303
+            [1
+             ConstantLabel 286 288
+              Literal 286 288 int
+            -
+            [1
+             Yield 290 303
+              Lambda 296 302
+               [1
+                Variable 296 297 'x'
+                 Modifiers _ _
+                  [0
+                 -
+                 -
+                 -
+               Literal 301 302 int
+            -
+           Case 304 348
+            [1
+             ConstantLabel 309 311
+              Literal 309 311 int
+            -
+            [1
+             Yield 313 348
+              SwitchExpr 319 347
+               Parens 326 329
+                Ident 327 328 'b'
+               [1
+                Case 332 345 rule
+                 [1
+                  DefaultLabel 332 339
+                 -
+                 [0
+                 Literal 343 344 int
+            -
+           Case 349 369
+            [1
+             ConstantLabel 354 356
+              Literal 354 356 int
+            -
+            [1
+             Yield 358 369
+              Ident 364 368 'this'
+            -
+           Case 370 390
+            [1
+             ConstantLabel 375 377
+              Literal 375 377 int
+            -
+            [1
+             Yield 379 390
+              Literal 385 389 null
+            -
+           Case 391 411
+            [1
+             ConstantLabel 396 398
+              Literal 396 398 int
+            -
+            [1
+             Yield 400 411
+              Literal 406 410 boolean
+            -
+           Case 412 437
+            [1
+             ConstantLabel 417 419
+              Literal 417 419 int
+            -
+            [1
+             Yield 421 437
+              Select 427 436 'class'
+               Primitive 427 430 int
+            -
+           Case 438 456
+            [1
+             ConstantLabel 443 445
+              Literal 443 445 int
+            -
+            [1
+             Yield 447 456
+              Unary 453 455 +
+               Literal 454 455 int
+            -
+           Case 457 482
+            [1
+             DefaultLabel 457 464
+            -
+            [1
+             Yield 466 482
+              Call 472 481
+               [0
+               Select 472 479 'x'
+                Ident 472 477 'super'
+               [0
+            -
+     -
+ -
+#### loops
+class A {
+  void m() {
+    while (a) b(); do c(); while (d); do { } while (e); for (;;) { } for (int i = 0, j[] = {1}; i < 1; i++, j--) ; for (i = 0, j = 1; ; ) break; for (f(), g(); ; h()) continue;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 205 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 203 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 203
+      [7
+       While 27 41
+        Parens 33 36
+         Ident 34 35 'a'
+        ExprStmt 37 41
+         Call 37 40
+          [0
+          Ident 37 38 'b'
+          [0
+       DoWhile 42 60
+        ExprStmt 45 49
+         Call 45 48
+          [0
+          Ident 45 46 'c'
+          [0
+        Parens 56 59
+         Ident 57 58 'd'
+       DoWhile 61 78
+        Block 64 67
+         [0
+        Parens 74 77
+         Ident 75 76 'e'
+       For 79 91
+        [0
+        -
+        [0
+        Block 88 91
+         [0
+       For 92 137
+        [2
+         Variable 97 107 'i'
+          Modifiers _ _
+           [0
+          Primitive 97 100 int
+          -
+          Literal 105 106 int
+         Variable 97 117 'j'
+          Modifiers _ _
+           [0
+          ArrayType 97 111
+           Primitive 97 100 int
+          -
+          NewArray 114 117
+           -
+           [0
+           [0
+           [0
+           [1
+            Literal 115 116 int
+        Binary 119 124 <
+         Ident 119 120 'i'
+         Literal 123 124 int
+        [2
+         ExprStmt 126 129
+          Unary 126 129 ++ post
+           Ident 126 127 'i'
+         ExprStmt 131 134
+          Unary 131 134 -- post
+           Ident 131 132 'j'
+        Empty 136 137
+       For 138 167
+        [2
+         ExprStmt 143 148
+          Assign 143 148
+           Ident 143 144 'i'
+           Literal 147 148 int
+         ExprStmt 150 155
+          Assign 150 155
+           Ident 150 151 'j'
+           Literal 154 155 int
+        -
+        [0
+        Break 161 167
+       For 168 199
+        [2
+         ExprStmt 173 176
+          Call 173 176
+           [0
+           Ident 173 174 'f'
+           [0
+         ExprStmt 178 181
+          Call 178 181
+           [0
+           Ident 178 179 'g'
+           [0
+        -
+        [1
+         ExprStmt 185 188
+          Call 185 188
+           [0
+           Ident 185 186 'h'
+           [0
+        Continue 190 199
+     -
+ -
+#### loops_foreach
+class A {
+  void m() {
+    for (int x : y) ; for (final @A String s : t) { } for (var x : y) ; for (int[] x : y) ; for (List<String> z : y) ; for (int _ : y) ; for (var _ : y); for (a.b.C c : y);
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 201 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 199 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 199
+      [8
+       ForEach 27 44
+        Variable 32 37 'x'
+         Modifiers _ _
+          [0
+         Primitive 32 35 int
+         -
+         -
+        Ident 40 41 'y'
+        Empty 43 44
+       ForEach 45 76
+        Variable 50 67 's'
+         Modifiers 50 58 final
+          [1
+           Annotation 56 58
+            Ident 57 58 'A'
+            [0
+         Ident 59 65 'String'
+         -
+         -
+        Ident 70 71 't'
+        Block 73 76
+         [0
+       ForEach 77 94
+        Variable 82 87 'x' var
+         Modifiers _ _
+          [0
+         -
+         -
+         -
+        Ident 90 91 'y'
+        Empty 93 94
+       ForEach 95 114
+        Variable 100 107 'x'
+         Modifiers _ _
+          [0
+         ArrayType 100 105
+          Primitive 100 103 int
+         -
+         -
+        Ident 110 111 'y'
+        Empty 113 114
+       ForEach 115 141
+        Variable 120 134 'z'
+         Modifiers _ _
+          [0
+         Parameterized 120 132
+          Ident 120 124 'List'
+          [1
+           Ident 125 131 'String'
+         -
+         -
+        Ident 137 138 'y'
+        Empty 140 141
+       ForEach 142 159
+        Variable 147 152 '_'
+         Modifiers _ _
+          [0
+         Primitive 147 150 int
+         -
+         -
+        Ident 155 156 'y'
+        Empty 158 159
+       ForEach 160 176
+        Variable 165 170 '_' var
+         Modifiers _ _
+          [0
+         -
+         -
+         -
+        Ident 173 174 'y'
+        Empty 175 176
+       ForEach 177 195
+        Variable 182 189 'c'
+         Modifiers _ _
+          [0
+         Select 182 187 'C'
+          Select 182 185 'b'
+           Ident 182 183 'a'
+         -
+         -
+        Ident 192 193 'y'
+        Empty 194 195
+     -
+ -
+#### loops_foreach_dims
+class A {
+  void m() {
+    for (int x[] : y) ;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 52 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 50 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 50
+      [1
+       ForEach 27 46
+        Variable 32 39 'x'
+         Modifiers _ _
+          [0
+         ArrayType 32 39
+          Primitive 32 35 int
+         -
+         -
+        Ident 42 43 'y'
+        Empty 45 46
+     -
+ -
+#### labels_ok
+class A {
+  void m() {
+    a: while (true) { break a; } c: d: e(); record: x(); sealed: y(); when: z();
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 109 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 107 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 107
+      [5
+       Labeled 27 55 'a'
+        While 30 55
+         Parens 36 42
+          Literal 37 41 boolean
+         Block 43 55
+          [1
+           Break 45 53 'a'
+       Labeled 56 66 'c'
+        Labeled 59 66 'd'
+         ExprStmt 62 66
+          Call 62 65
+           [0
+           Ident 62 63 'e'
+           [0
+       Labeled 67 79 'record'
+        ExprStmt 75 79
+         Call 75 78
+          [0
+          Ident 75 76 'x'
+          [0
+       Labeled 80 92 'sealed'
+        ExprStmt 88 92
+         Call 88 91
+          [0
+          Ident 88 89 'y'
+          [0
+       Labeled 93 103 'when'
+        ExprStmt 99 103
+         Call 99 102
+          [0
+          Ident 99 100 'z'
+          [0
+     -
+ -
+#### sync
+class A {
+  void m() {
+    synchronized (a) { b(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 58 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 56 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 56
+      [1
+       Synchronized 27 52
+        Parens 40 43
+         Ident 41 42 'a'
+        Block 44 52
+         [1
+          ExprStmt 46 50
+           Call 46 49
+            [0
+            Ident 46 47 'b'
+            [0
+     -
+ -
+#### try_forms
+class A {
+  void m() {
+    try { } finally { } try { } catch (A e) { } try { } catch (final A | b.C e) { } catch (@X D f) { } finally { }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 143 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 141 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 141
+      [3
+       Try 27 46
+        [0
+        Block 31 34
+         [0
+        [0
+        Block 43 46
+         [0
+       Try 47 70
+        [0
+        Block 51 54
+         [0
+        [1
+         Catch 55 70
+          Variable 62 65 'e'
+           Modifiers _ _
+            [0
+           Ident 62 63 'A'
+           -
+           -
+          Block 67 70
+           [0
+        -
+       Try 71 137
+        [0
+        Block 75 78
+         [0
+        [2
+         Catch 79 106
+          Variable 86 101 'e'
+           Modifiers 86 91 final
+            [0
+           Union 92 99
+            [2
+             Ident 92 93 'A'
+             Select 96 99 'C'
+              Ident 96 97 'b'
+           -
+           -
+          Block 103 106
+           [0
+         Catch 107 125
+          Variable 114 120 'f'
+           Modifiers 114 116
+            [1
+             Annotation 114 116
+              Ident 115 116 'X'
+              [0
+           Ident 117 118 'D'
+           -
+           -
+          Block 122 125
+           [0
+        Block 134 137
+         [0
+     -
+ -
+#### try_res
+class A {
+  void m() {
+    try (A a = b; final var c = d; e; this.f; g.h) { } try (A a = b;) { } catch (Exception _) { } try (a;) {} try (var _ = x) {} try (@A B<C> d = e) {}
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 180 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 178 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 178
+      [5
+       Try 27 77
+        [5
+         Variable 32 40 'a'
+          Modifiers _ _
+           [0
+          Ident 32 33 'A'
+          -
+          Ident 38 39 'b'
+         Variable 41 57 'c' var
+          Modifiers 41 46 final
+           [0
+          -
+          -
+          Ident 55 56 'd'
+         Ident 58 60 'e'
+         Select 61 68 'f'
+          Ident 61 65 'this'
+         Select 69 72 'h'
+          Ident 69 70 'g'
+        Block 74 77
+         [0
+        [0
+        -
+       Try 78 120
+        [1
+         Variable 83 91 'a'
+          Modifiers _ _
+           [0
+          Ident 83 84 'A'
+          -
+          Ident 89 90 'b'
+        Block 93 96
+         [0
+        [1
+         Catch 97 120
+          Variable 104 115 '_'
+           Modifiers _ _
+            [0
+           Ident 104 113 'Exception'
+           -
+           -
+          Block 117 120
+           [0
+        -
+       Try 121 132
+        [1
+         Ident 126 128 'a'
+        Block 130 132
+         [0
+        [0
+        -
+       Try 133 151
+        [1
+         Variable 138 147 '_' var
+          Modifiers _ _
+           [0
+          -
+          -
+          Ident 146 147 'x'
+        Block 149 151
+         [0
+        [0
+        -
+       Try 152 174
+        [1
+         Variable 157 170 'd'
+          Modifiers 157 159
+           [1
+            Annotation 157 159
+             Ident 158 159 'A'
+             [0
+          Parameterized 160 164
+           Ident 160 161 'B'
+           [1
+            Ident 162 163 'C'
+          -
+          Ident 169 170 'e'
+        Block 172 174
+         [0
+        [0
+        -
+     -
+ -
+#### try_catch_union_annot
+class A {
+  void m() {
+    try { } catch (@A B | @C D e) { }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 66 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 64 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 64
+      [1
+       Try 27 60
+        [0
+        Block 31 34
+         [0
+        [1
+         Catch 35 60
+          Variable 42 55 'e'
+           Modifiers 42 44
+            [1
+             Annotation 42 44
+              Ident 43 44 'A'
+              [0
+           Union 45 53
+            [2
+             Ident 45 46 'B'
+             AnnotatedType 49 53
+              [1
+               Annotation 49 51 type
+                Ident 50 51 'C'
+                [0
+              Ident 52 53 'D'
+           -
+           -
+          Block 57 60
+           [0
+        -
+     -
+ -
+#### try_catch_annot2
+class A {
+  void m() {
+    try { } catch (final @A b.@C D e) { }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 70 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 68 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 68
+      [1
+       Try 27 64
+        [0
+        Block 31 34
+         [0
+        [1
+         Catch 35 64
+          Variable 42 59 'e'
+           Modifiers 42 50 final
+            [1
+             Annotation 48 50
+              Ident 49 50 'A'
+              [0
+           AnnotatedType 51 57
+            [1
+             Annotation 53 55 type
+              Ident 54 55 'C'
+              [0
+            Select 51 57 'D'
+             Ident 51 52 'b'
+           -
+           -
+          Block 61 64
+           [0
+        -
+     -
+ -
+#### try_catch_dims
+class A {
+  void m() {
+    try { } catch (A e[]) { }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 58 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 56 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 56
+      [1
+       Try 27 52
+        [0
+        Block 31 34
+         [0
+        [1
+         Catch 35 52
+          Variable 42 47 'e'
+           Modifiers _ _
+            [0
+           ArrayType 42 47
+            Ident 42 43 'A'
+           -
+           -
+          Block 49 52
+           [0
+        -
+     -
+ -
+#### switch_old
+class A {
+  void m() {
+    switch (a) { case 1: case 2: b(); break; case A: ; case B.C: { } default: }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 108 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 106 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 106
+      [1
+       Switch 27 102
+        Parens 34 37
+         Ident 35 36 'a'
+        [5
+         Case 40 47
+          [1
+           ConstantLabel 45 46
+            Literal 45 46 int
+          -
+          [0
+          -
+         Case 48 67
+          [1
+           ConstantLabel 53 54
+            Literal 53 54 int
+          -
+          [2
+           ExprStmt 56 60
+            Call 56 59
+             [0
+             Ident 56 57 'b'
+             [0
+           Break 61 67
+          -
+         Case 68 77
+          [1
+           ConstantLabel 73 74
+            Ident 73 74 'A'
+          -
+          [1
+           Empty 76 77
+          -
+         Case 78 91
+          [1
+           ConstantLabel 83 86
+            Select 83 86 'C'
+             Ident 83 84 'B'
+          -
+          [1
+           Block 88 91
+            [0
+          -
+         Case 92 100
+          [1
+           DefaultLabel 92 99
+          -
+          [0
+          -
+     -
+ -
+#### switch_old_multi
+class A {
+  void m() {
+    switch (a) { case 1, 2: b(); case 3, 4, 5: }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 77 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 75 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 75
+      [1
+       Switch 27 71
+        Parens 34 37
+         Ident 35 36 'a'
+        [2
+         Case 40 55
+          [2
+           ConstantLabel 45 46
+            Literal 45 46 int
+           ConstantLabel 48 49
+            Literal 48 49 int
+          -
+          [1
+           ExprStmt 51 55
+            Call 51 54
+             [0
+             Ident 51 52 'b'
+             [0
+          -
+         Case 56 69
+          [3
+           ConstantLabel 61 62
+            Literal 61 62 int
+           ConstantLabel 64 65
+            Literal 64 65 int
+           ConstantLabel 67 68
+            Literal 67 68 int
+          -
+          [0
+          -
+     -
+ -
+#### switch_empty
+class A {
+  void m() {
+    switch (a) { }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 47 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 45 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 45
+      [1
+       Switch 27 41
+        Parens 34 37
+         Ident 35 36 'a'
+        [0
+     -
+ -
+#### switch_rules
+class A {
+  void m() {
+    switch (a) { case 1 -> b(); case 2, 3 -> { c(); } case 4 -> throw d; default -> e(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 119 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 117 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 117
+      [1
+       Switch 27 113
+        Parens 34 37
+         Ident 35 36 'a'
+        [4
+         Case 40 54 rule
+          [1
+           ConstantLabel 45 46
+            Literal 45 46 int
+          -
+          [0
+          ExprStmt 50 54
+           Call 50 53
+            [0
+            Ident 50 51 'b'
+            [0
+         Case 55 76 rule
+          [2
+           ConstantLabel 60 61
+            Literal 60 61 int
+           ConstantLabel 63 64
+            Literal 63 64 int
+          -
+          [0
+          Block 68 76
+           [1
+            ExprStmt 70 74
+             Call 70 73
+              [0
+              Ident 70 71 'c'
+              [0
+         Case 77 95 rule
+          [1
+           ConstantLabel 82 83
+            Literal 82 83 int
+          -
+          [0
+          Throw 87 95
+           Ident 93 94 'd'
+         Case 96 111 rule
+          [1
+           DefaultLabel 96 103
+          -
+          [0
+          ExprStmt 107 111
+           Call 107 110
+            [0
+            Ident 107 108 'e'
+            [0
+     -
+ -
+#### switch_mixed
+class A {
+  void m() {
+    switch (a) { case 1 -> b(); case 2: c(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 75 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 73 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 73
+      [1
+       Switch 27 69
+        Parens 34 37
+         Ident 35 36 'a'
+        [2
+         Case 40 54 rule
+          [1
+           ConstantLabel 45 46
+            Literal 45 46 int
+          -
+          [0
+          ExprStmt 50 54
+           Call 50 53
+            [0
+            Ident 50 51 'b'
+            [0
+         Case 55 67
+          [1
+           ConstantLabel 60 61
+            Literal 60 61 int
+          -
+          [1
+           ExprStmt 63 67
+            Call 63 66
+             [0
+             Ident 63 64 'c'
+             [0
+          -
+     -
+ -
+#### switch_patterns
+class A {
+  void m() {
+    switch (a) { case String s -> b(); case Integer i when i > 1 -> c(); case A(int x, var y, B(_, C _)) when x == 1 && y -> d(); case null -> e(); case null, default -> f(); case D<E> g -> h(); case final F j -> k(); case @X L m -> n(); case int o -> p(); case a.b.C q -> r(); case A<B>(var s) -> t(); case A[] u -> v(); case int[] w -> x(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 373 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 371 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 371
+      [1
+       Switch 27 367
+        Parens 34 37
+         Ident 35 36 'a'
+        [13
+         Case 40 61 rule
+          [1
+           PatternLabel 45 53
+            BindingPattern 45 53
+             Variable 45 53 's'
+              Modifiers _ _
+               [0
+              Ident 45 51 'String'
+              -
+              -
+          -
+          [0
+          ExprStmt 57 61
+           Call 57 60
+            [0
+            Ident 57 58 'b'
+            [0
+         Case 62 95 rule
+          [1
+           PatternLabel 67 76
+            BindingPattern 67 76
+             Variable 67 76 'i'
+              Modifiers _ _
+               [0
+              Ident 67 74 'Integer'
+              -
+              -
+          Binary 82 87 >
+           Ident 82 83 'i'
+           Literal 86 87 int
+          [0
+          ExprStmt 91 95
+           Call 91 94
+            [0
+            Ident 91 92 'c'
+            [0
+         Case 96 152 rule
+          [1
+           PatternLabel 101 127
+            RecordPattern 101 127
+             Ident 101 102 'A'
+             [3
+              BindingPattern 103 108
+               Variable 103 108 'x'
+                Modifiers _ _
+                 [0
+                Primitive 103 106 int
+                -
+                -
+              BindingPattern 110 115
+               Variable 110 115 'y' var
+                Modifiers _ _
+                 [0
+                -
+                -
+                -
+              RecordPattern 117 126
+               Ident 117 118 'B'
+               [2
+                AnyPattern _ _
+                BindingPattern 122 125
+                 Variable 122 125 '_'
+                  Modifiers _ _
+                   [0
+                  Ident 122 123 'C'
+                  -
+                  -
+          Binary 133 144 &&
+           Binary 133 139 ==
+            Ident 133 134 'x'
+            Literal 138 139 int
+           Ident 143 144 'y'
+          [0
+          ExprStmt 148 152
+           Call 148 151
+            [0
+            Ident 148 149 'd'
+            [0
+         Case 153 170 rule
+          [1
+           ConstantLabel 158 162
+            Literal 158 162 null
+          -
+          [0
+          ExprStmt 166 170
+           Call 166 169
+            [0
+            Ident 166 167 'e'
+            [0
+         Case 171 197 rule
+          [2
+           ConstantLabel 176 180
+            Literal 176 180 null
+           DefaultLabel 182 189
+          -
+          [0
+          ExprStmt 193 197
+           Call 193 196
+            [0
+            Ident 193 194 'f'
+            [0
+         Case 198 217 rule
+          [1
+           PatternLabel 203 209
+            BindingPattern 203 209
+             Variable 203 209 'g'
+              Modifiers _ _
+               [0
+              Parameterized 203 207
+               Ident 203 204 'D'
+               [1
+                Ident 205 206 'E'
+              -
+              -
+          -
+          [0
+          ExprStmt 213 217
+           Call 213 216
+            [0
+            Ident 213 214 'h'
+            [0
+         Case 218 240 rule
+          [1
+           PatternLabel 223 232
+            BindingPattern 223 232
+             Variable 223 232 'j'
+              Modifiers 223 228 final
+               [0
+              Ident 229 230 'F'
+              -
+              -
+          -
+          [0
+          ExprStmt 236 240
+           Call 236 239
+            [0
+            Ident 236 237 'k'
+            [0
+         Case 241 260 rule
+          [1
+           PatternLabel 246 252
+            BindingPattern 246 252
+             Variable 246 252 'm'
+              Modifiers 246 248
+               [1
+                Annotation 246 248
+                 Ident 247 248 'X'
+                 [0
+              Ident 249 250 'L'
+              -
+              -
+          -
+          [0
+          ExprStmt 256 260
+           Call 256 259
+            [0
+            Ident 256 257 'n'
+            [0
+         Case 261 279 rule
+          [1
+           PatternLabel 266 271
+            BindingPattern 266 271
+             Variable 266 271 'o'
+              Modifiers _ _
+               [0
+              Primitive 266 269 int
+              -
+              -
+          -
+          [0
+          ExprStmt 275 279
+           Call 275 278
+            [0
+            Ident 275 276 'p'
+            [0
+         Case 280 300 rule
+          [1
+           PatternLabel 285 292
+            BindingPattern 285 292
+             Variable 285 292 'q'
+              Modifiers _ _
+               [0
+              Select 285 290 'C'
+               Select 285 288 'b'
+                Ident 285 286 'a'
+              -
+              -
+          -
+          [0
+          ExprStmt 296 300
+           Call 296 299
+            [0
+            Ident 296 297 'r'
+            [0
+         Case 301 325 rule
+          [1
+           PatternLabel 306 317
+            RecordPattern 306 317
+             Parameterized 306 310
+              Ident 306 307 'A'
+              [1
+               Ident 308 309 'B'
+             [1
+              BindingPattern 311 316
+               Variable 311 316 's' var
+                Modifiers _ _
+                 [0
+                -
+                -
+                -
+          -
+          [0
+          ExprStmt 321 325
+           Call 321 324
+            [0
+            Ident 321 322 't'
+            [0
+         Case 326 344 rule
+          [1
+           PatternLabel 331 336
+            BindingPattern 331 336
+             Variable 331 336 'u'
+              Modifiers _ _
+               [0
+              ArrayType 331 334
+               Ident 331 332 'A'
+              -
+              -
+          -
+          [0
+          ExprStmt 340 344
+           Call 340 343
+            [0
+            Ident 340 341 'v'
+            [0
+         Case 345 365 rule
+          [1
+           PatternLabel 350 357
+            BindingPattern 350 357
+             Variable 350 357 'w'
+              Modifiers _ _
+               [0
+              ArrayType 350 355
+               Primitive 350 353 int
+              -
+              -
+          -
+          [0
+          ExprStmt 361 365
+           Call 361 364
+            [0
+            Ident 361 362 'x'
+            [0
+     -
+ -
+#### switch_patterns_colon
+class A {
+  void m() {
+    switch (a) { case String s: b(); case A(int x): c(); case null: d(); case null, default: e(); case Integer i when i > 1: f(); case B _, C _: g(); case B _, C _ when z: h(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 207 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 205 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 205
+      [1
+       Switch 27 201
+        Parens 34 37
+         Ident 35 36 'a'
+        [7
+         Case 40 59
+          [1
+           PatternLabel 45 53
+            BindingPattern 45 53
+             Variable 45 53 's'
+              Modifiers _ _
+               [0
+              Ident 45 51 'String'
+              -
+              -
+          -
+          [1
+           ExprStmt 55 59
+            Call 55 58
+             [0
+             Ident 55 56 'b'
+             [0
+          -
+         Case 60 79
+          [1
+           PatternLabel 65 73
+            RecordPattern 65 73
+             Ident 65 66 'A'
+             [1
+              BindingPattern 67 72
+               Variable 67 72 'x'
+                Modifiers _ _
+                 [0
+                Primitive 67 70 int
+                -
+                -
+          -
+          [1
+           ExprStmt 75 79
+            Call 75 78
+             [0
+             Ident 75 76 'c'
+             [0
+          -
+         Case 80 95
+          [1
+           ConstantLabel 85 89
+            Literal 85 89 null
+          -
+          [1
+           ExprStmt 91 95
+            Call 91 94
+             [0
+             Ident 91 92 'd'
+             [0
+          -
+         Case 96 120
+          [2
+           ConstantLabel 101 105
+            Literal 101 105 null
+           DefaultLabel 107 114
+          -
+          [1
+           ExprStmt 116 120
+            Call 116 119
+             [0
+             Ident 116 117 'e'
+             [0
+          -
+         Case 121 152
+          [1
+           PatternLabel 126 135
+            BindingPattern 126 135
+             Variable 126 135 'i'
+              Modifiers _ _
+               [0
+              Ident 126 133 'Integer'
+              -
+              -
+          Binary 141 146 >
+           Ident 141 142 'i'
+           Literal 145 146 int
+          [1
+           ExprStmt 148 152
+            Call 148 151
+             [0
+             Ident 148 149 'f'
+             [0
+          -
+         Case 153 172
+          [2
+           PatternLabel 158 161
+            BindingPattern 158 161
+             Variable 158 161 '_'
+              Modifiers _ _
+               [0
+              Ident 158 159 'B'
+              -
+              -
+           PatternLabel 163 166
+            BindingPattern 163 166
+             Variable 163 166 '_'
+              Modifiers _ _
+               [0
+              Ident 163 164 'C'
+              -
+              -
+          -
+          [1
+           ExprStmt 168 172
+            Call 168 171
+             [0
+             Ident 168 169 'g'
+             [0
+          -
+         Case 173 199
+          [2
+           PatternLabel 178 181
+            BindingPattern 178 181
+             Variable 178 181 '_'
+              Modifiers _ _
+               [0
+              Ident 178 179 'B'
+              -
+              -
+           PatternLabel 183 186
+            BindingPattern 183 186
+             Variable 183 186 '_'
+              Modifiers _ _
+               [0
+              Ident 183 184 'C'
+              -
+              -
+          Ident 192 193 'z'
+          [1
+           ExprStmt 195 199
+            Call 195 198
+             [0
+             Ident 195 196 'h'
+             [0
+          -
+     -
+ -
+#### switch_null_x
+class A {
+  void m() {
+    switch (a) { case null, 1 -> b(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 68 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 66 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 66
+      [1
+       Switch 27 62
+        Parens 34 37
+         Ident 35 36 'a'
+        [1
+         Case 40 60 rule
+          [2
+           ConstantLabel 45 49
+            Literal 45 49 null
+           ConstantLabel 51 52
+            Literal 51 52 int
+          -
+          [0
+          ExprStmt 56 60
+           Call 56 59
+            [0
+            Ident 56 57 'b'
+            [0
+     -
+ -
+#### switch_null_pat
+class A {
+  void m() {
+    switch (a) { case null, String s -> b(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 75 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 73 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 73
+      [1
+       Switch 27 69
+        Parens 34 37
+         Ident 35 36 'a'
+        [1
+         Case 40 67 rule
+          [2
+           ConstantLabel 45 49
+            Literal 45 49 null
+           PatternLabel 51 59
+            BindingPattern 51 59
+             Variable 51 59 's'
+              Modifiers _ _
+               [0
+              Ident 51 57 'String'
+              -
+              -
+          -
+          [0
+          ExprStmt 63 67
+           Call 63 66
+            [0
+            Ident 63 64 'b'
+            [0
+     -
+ -
+#### switch_const_pat
+class A {
+  void m() {
+    switch (a) { case 1, String s -> b(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 72 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 70 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 70
+      [1
+       Switch 27 66
+        Parens 34 37
+         Ident 35 36 'a'
+        [1
+         Case 40 64 rule
+          [2
+           ConstantLabel 45 46
+            Literal 45 46 int
+           PatternLabel 48 56
+            BindingPattern 48 56
+             Variable 48 56 's'
+              Modifiers _ _
+               [0
+              Ident 48 54 'String'
+              -
+              -
+          -
+          [0
+          ExprStmt 60 64
+           Call 60 63
+            [0
+            Ident 60 61 'b'
+            [0
+     -
+ -
+#### ops_all
+class A {
+  void m() {
+    x = a || b && c | d ^ e & f == g != h < i > j <= k >= l << m >> n >>> o + p - q * r / s % t;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 125 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 123 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 123
+      [1
+       ExprStmt 27 119
+        Assign 27 118
+         Ident 27 28 'x'
+         Binary 31 118 ||
+          Ident 31 32 'a'
+          Binary 36 118 &&
+           Ident 36 37 'b'
+           Binary 41 118 |
+            Ident 41 42 'c'
+            Binary 45 118 ^
+             Ident 45 46 'd'
+             Binary 49 118 &
+              Ident 49 50 'e'
+              Binary 53 118 !=
+               Binary 53 59 ==
+                Ident 53 54 'f'
+                Ident 58 59 'g'
+               Binary 63 118 >=
+                Binary 63 77 <=
+                 Binary 63 72 >
+                  Binary 63 68 <
+                   Ident 63 64 'h'
+                   Ident 67 68 'i'
+                  Ident 71 72 'j'
+                 Ident 76 77 'k'
+                Binary 81 118 >>>
+                 Binary 81 92 >>
+                  Binary 81 87 <<
+                   Ident 81 82 'l'
+                   Ident 86 87 'm'
+                  Ident 91 92 'n'
+                 Binary 97 118 -
+                  Binary 97 102 +
+                   Ident 97 98 'o'
+                   Ident 101 102 'p'
+                  Binary 105 118 %
+                   Binary 105 114 /
+                    Binary 105 110 *
+                     Ident 105 106 'q'
+                     Ident 109 110 'r'
+                    Ident 113 114 's'
+                   Ident 117 118 't'
+     -
+ -
+#### ops_all_rev
+class A {
+  void m() {
+    x = a % b * c / d - e + f >>> g >> h << i >= j <= k > l < m != n == o & p ^ q | r && s || t;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 125 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 123 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 123
+      [1
+       ExprStmt 27 119
+        Assign 27 118
+         Ident 27 28 'x'
+         Binary 31 118 ||
+          Binary 31 113 &&
+           Binary 31 108 |
+            Binary 31 104 ^
+             Binary 31 100 &
+              Binary 31 96 ==
+               Binary 31 91 !=
+                Binary 31 86 <
+                 Binary 31 82 >
+                  Binary 31 78 <=
+                   Binary 31 73 >=
+                    Binary 31 68 <<
+                     Binary 31 63 >>
+                      Binary 31 58 >>>
+                       Binary 31 52 +
+                        Binary 31 48 -
+                         Binary 31 44 /
+                          Binary 31 40 *
+                           Binary 31 36 %
+                            Ident 31 32 'a'
+                            Ident 35 36 'b'
+                           Ident 39 40 'c'
+                          Ident 43 44 'd'
+                         Ident 47 48 'e'
+                        Ident 51 52 'f'
+                       Ident 57 58 'g'
+                      Ident 62 63 'h'
+                     Ident 67 68 'i'
+                    Ident 72 73 'j'
+                   Ident 77 78 'k'
+                  Ident 81 82 'l'
+                 Ident 85 86 'm'
+                Ident 90 91 'n'
+               Ident 95 96 'o'
+              Ident 99 100 'p'
+             Ident 103 104 'q'
+            Ident 107 108 'r'
+           Ident 112 113 's'
+          Ident 117 118 't'
+     -
+ -
+#### ops_assoc
+class A {
+  void m() {
+    x = a - b - c + d * e * f - (g - h);
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 69 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 67 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 67
+      [1
+       ExprStmt 27 63
+        Assign 27 62
+         Ident 27 28 'x'
+         Binary 31 62 -
+          Binary 31 52 +
+           Binary 31 40 -
+            Binary 31 36 -
+             Ident 31 32 'a'
+             Ident 35 36 'b'
+            Ident 39 40 'c'
+           Binary 43 52 *
+            Binary 43 48 *
+             Ident 43 44 'd'
+             Ident 47 48 'e'
+            Ident 51 52 'f'
+          Parens 55 62
+           Binary 56 61 -
+            Ident 56 57 'g'
+            Ident 60 61 'h'
+     -
+ -
+#### ops_assign
+class A {
+  void m() {
+    x = a = b += c -= d *= e /= f %= g &= h |= i ^= j <<= k >>= l >>>= m;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 102 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 100 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 100
+      [1
+       ExprStmt 27 96
+        Assign 27 95
+         Ident 27 28 'x'
+         Assign 31 95
+          Ident 31 32 'a'
+          AssignOp 35 95 +=
+           Ident 35 36 'b'
+           AssignOp 40 95 -=
+            Ident 40 41 'c'
+            AssignOp 45 95 *=
+             Ident 45 46 'd'
+             AssignOp 50 95 /=
+              Ident 50 51 'e'
+              AssignOp 55 95 %=
+               Ident 55 56 'f'
+               AssignOp 60 95 &=
+                Ident 60 61 'g'
+                AssignOp 65 95 |=
+                 Ident 65 66 'h'
+                 AssignOp 70 95 ^=
+                  Ident 70 71 'i'
+                  AssignOp 75 95 <<=
+                   Ident 75 76 'j'
+                   AssignOp 81 95 >>=
+                    Ident 81 82 'k'
+                    AssignOp 87 95 >>>=
+                     Ident 87 88 'l'
+                     Ident 94 95 'm'
+     -
+ -
+#### ops_unary
+class A {
+  void m() {
+    x = +a - -b + ~c * !d + ++e - --f + g++ - h-- + - - i;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 87 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 85 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 85
+      [1
+       ExprStmt 27 81
+        Assign 27 80
+         Ident 27 28 'x'
+         Binary 31 80 +
+          Binary 31 72 -
+           Binary 31 66 +
+            Binary 31 60 -
+             Binary 31 54 +
+              Binary 31 48 +
+               Binary 31 38 -
+                Unary 31 33 +
+                 Ident 32 33 'a'
+                Unary 36 38 -
+                 Ident 37 38 'b'
+               Binary 41 48 *
+                Unary 41 43 ~
+                 Ident 42 43 'c'
+                Unary 46 48 !
+                 Ident 47 48 'd'
+              Unary 51 54 ++
+               Ident 53 54 'e'
+             Unary 57 60 --
+              Ident 59 60 'f'
+            Unary 63 66 ++ post
+             Ident 63 64 'g'
+           Unary 69 72 -- post
+            Ident 69 70 'h'
+          Unary 75 80 -
+           Unary 77 80 -
+            Ident 79 80 'i'
+     -
+ -
+#### comment_nested
+class A {} /* /* a */
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 10 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### comment_cr
+// aclass A {} // b
+//c
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 5 15 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### comment_eof
+class A {} // b
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 10 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### cast_forms
+class A {
+  void m() {
+    x = (int) a + (int) -1 + (T) b + (T) (c) + (T) !d + (T) ~e + (T) "s" + (T) 'c' + (T) this + (T) new X() + (T) null + (int[]) f + (T[]) g + (List<T>) h + (a.b.C) i + (T) 1;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 204 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 202 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 202
+      [1
+       ExprStmt 27 198
+        Assign 27 197
+         Ident 27 28 'x'
+         Binary 31 197 +
+          Binary 31 189 +
+           Binary 31 177 +
+            Binary 31 163 +
+             Binary 31 153 +
+              Binary 31 141 +
+               Binary 31 130 +
+                Binary 31 116 +
+                 Binary 31 105 +
+                  Binary 31 95 +
+                   Binary 31 85 +
+                    Binary 31 76 +
+                     Binary 31 67 +
+                      Binary 31 57 +
+                       Binary 31 49 +
+                        Cast 31 38
+                         Primitive 32 35 int
+                         Ident 37 38 'a'
+                        Cast 41 49
+                         Primitive 42 45 int
+                         Literal 47 49 int
+                       Cast 52 57
+                        Ident 53 54 'T'
+                        Ident 56 57 'b'
+                      Cast 60 67
+                       Ident 61 62 'T'
+                       Parens 64 67
+                        Ident 65 66 'c'
+                     Cast 70 76
+                      Ident 71 72 'T'
+                      Unary 74 76 !
+                       Ident 75 76 'd'
+                    Cast 79 85
+                     Ident 80 81 'T'
+                     Unary 83 85 ~
+                      Ident 84 85 'e'
+                   Cast 88 95
+                    Ident 89 90 'T'
+                    Literal 92 95 string
+                  Cast 98 105
+                   Ident 99 100 'T'
+                   Literal 102 105 char
+                 Cast 108 116
+                  Ident 109 110 'T'
+                  Ident 112 116 'this'
+                Cast 119 130
+                 Ident 120 121 'T'
+                 NewClass 123 130
+                  -
+                  [0
+                  Ident 127 128 'X'
+                  [0
+                  -
+               Cast 133 141
+                Ident 134 135 'T'
+                Literal 137 141 null
+              Cast 144 153
+               ArrayType 145 150
+                Primitive 145 148 int
+               Ident 152 153 'f'
+             Cast 156 163
+              ArrayType 157 160
+               Ident 157 158 'T'
+              Ident 162 163 'g'
+            Cast 166 177
+             Parameterized 167 174
+              Ident 167 171 'List'
+              [1
+               Ident 172 173 'T'
+             Ident 176 177 'h'
+           Cast 180 189
+            Select 181 186 'C'
+             Select 181 184 'b'
+              Ident 181 182 'a'
+            Ident 188 189 'i'
+          Cast 192 197
+           Ident 193 194 'T'
+           Literal 196 197 int
+     -
+ -
+#### cast_minus
+class A {
+  void m() {
+    x = (T) -1 + (T) + 1 + (a) - b;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 64 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 62 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 62
+      [1
+       ExprStmt 27 58
+        Assign 27 57
+         Ident 27 28 'x'
+         Binary 31 57 -
+          Binary 31 53 +
+           Binary 31 47 +
+            Binary 31 43 +
+             Binary 31 37 -
+              Parens 31 34
+               Ident 32 33 'T'
+              Literal 36 37 int
+             Parens 40 43
+              Ident 41 42 'T'
+            Literal 46 47 int
+           Parens 50 53
+            Ident 51 52 'a'
+          Ident 56 57 'b'
+     -
+ -
+#### cast_incr
+class A {
+  void m() {
+    x = (a) ++;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 44 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 42 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 42
+      [1
+       ExprStmt 27 38
+        Assign 27 37
+         Ident 27 28 'x'
+         Unary 31 37 ++ post
+          Parens 31 34
+           Ident 32 33 'a'
+     -
+ -
+#### cast_int_incr
+class A {
+  void m() {
+    x = (int) ++b;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 47 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 45 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 45
+      [1
+       ExprStmt 27 41
+        Assign 27 40
+         Ident 27 28 'x'
+         Cast 31 40
+          Primitive 32 35 int
+          Unary 37 40 ++
+           Ident 39 40 'b'
+     -
+ -
+#### cast_intersection
+class A {
+  void m() {
+    x = (A & B) c + (A & B<C> & d.E) (x) -> y;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 75 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 73 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 73
+      [1
+       ExprStmt 27 69
+        Assign 27 68
+         Ident 27 28 'x'
+         Binary 31 68 +
+          Cast 31 40
+           Intersection 31 37
+            [2
+             Ident 32 33 'A'
+             Ident 36 37 'B'
+           Ident 39 40 'c'
+          Cast 43 68
+           Intersection 43 58
+            [3
+             Ident 44 45 'A'
+             Parameterized 48 52
+              Ident 48 49 'B'
+              [1
+               Ident 50 51 'C'
+             Select 55 58 'E'
+              Ident 55 56 'd'
+           Lambda 60 68
+            [1
+             Variable 61 62 'x'
+              Modifiers _ _
+               [0
+              -
+              -
+              -
+            Ident 67 68 'y'
+     -
+ -
+#### cast_intersection2
+class A {
+  void m() {
+    x = (a & b) + c;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 49 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 47 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 47
+      [1
+       ExprStmt 27 43
+        Assign 27 42
+         Ident 27 28 'x'
+         Binary 31 42 +
+          Parens 31 38
+           Binary 32 37 &
+            Ident 32 33 'a'
+            Ident 36 37 'b'
+          Ident 41 42 'c'
+     -
+ -
+#### cast_lambda
+class A {
+  void m() {
+    x = (Runnable) () -> {};
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 57 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 55 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 55
+      [1
+       ExprStmt 27 51
+        Assign 27 50
+         Ident 27 28 'x'
+         Cast 31 50
+          Ident 32 40 'Runnable'
+          Lambda 42 50
+           [0
+           Block 48 50
+            [0
+     -
+ -
+#### cast_lambda2
+class A {
+  void m() {
+    x = (Foo) a -> b;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 50 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 48 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 48
+      [1
+       ExprStmt 27 44
+        Assign 27 43
+         Ident 27 28 'x'
+         Cast 31 43
+          Ident 32 35 'Foo'
+          Lambda 37 43
+           [1
+            Variable 37 38 'a'
+             Modifiers _ _
+              [0
+             -
+             -
+             -
+           Ident 42 43 'b'
+     -
+ -
+#### lambda_forms
+class A {
+  void m() {
+    x = a -> b;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 44 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 42 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 42
+      [1
+       ExprStmt 27 38
+        Assign 27 37
+         Ident 27 28 'x'
+         Lambda 31 37
+          [1
+           Variable 31 32 'a'
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+          Ident 36 37 'b'
+     -
+ -
+#### lambda_forms2
+class A {
+  void m() {
+    x = () -> 1;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 45 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 43 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 43
+      [1
+       ExprStmt 27 39
+        Assign 27 38
+         Ident 27 28 'x'
+         Lambda 31 38
+          [0
+          Literal 37 38 int
+     -
+ -
+#### lambda_forms3
+class A {
+  void m() {
+    x = (a) -> { };
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 48 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 46 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 46
+      [1
+       ExprStmt 27 42
+        Assign 27 41
+         Ident 27 28 'x'
+         Lambda 31 41
+          [1
+           Variable 32 33 'a'
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+          Block 38 41
+           [0
+     -
+ -
+#### lambda_forms4
+class A {
+  void m() {
+    x = (a, b) -> a + b;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 53 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 51 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 51
+      [1
+       ExprStmt 27 47
+        Assign 27 46
+         Ident 27 28 'x'
+         Lambda 31 46
+          [2
+           Variable 32 33 'a'
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+           Variable 35 36 'b'
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+          Binary 41 46 +
+           Ident 41 42 'a'
+           Ident 45 46 'b'
+     -
+ -
+#### lambda_forms5
+class A {
+  void m() {
+    x = (int a, final @X String b, List<C> c, int... d) -> { return 1; };
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 102 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 100 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 100
+      [1
+       ExprStmt 27 96
+        Assign 27 95
+         Ident 27 28 'x'
+         Lambda 31 95
+          [4
+           Variable 32 37 'a'
+            Modifiers _ _
+             [0
+            Primitive 32 35 int
+            -
+            -
+           Variable 39 56 'b'
+            Modifiers 39 47 final
+             [1
+              Annotation 45 47
+               Ident 46 47 'X'
+               [0
+            Ident 48 54 'String'
+            -
+            -
+           Variable 58 67 'c'
+            Modifiers _ _
+             [0
+            Parameterized 58 65
+             Ident 58 62 'List'
+             [1
+              Ident 63 64 'C'
+            -
+            -
+           Variable 69 77 'd'
+            Modifiers _ _
+             [0
+            ArrayType 69 75
+             Primitive 69 72 int
+            -
+            -
+          Block 82 95
+           [1
+            Return 84 93
+             Literal 91 92 int
+     -
+ -
+#### lambda_forms6
+class A {
+  void m() {
+    x = (var a, var b) -> a;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 57 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 55 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 55
+      [1
+       ExprStmt 27 51
+        Assign 27 50
+         Ident 27 28 'x'
+         Lambda 31 50
+          [2
+           Variable 32 37 'a' var
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+           Variable 39 44 'b' var
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+          Ident 49 50 'a'
+     -
+ -
+#### lambda_forms7
+class A {
+  void m() {
+    x = _ -> 1;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 44 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 42 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 42
+      [1
+       ExprStmt 27 38
+        Assign 27 37
+         Ident 27 28 'x'
+         Lambda 31 37
+          [1
+           Variable 31 32 '_'
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+          Literal 36 37 int
+     -
+ -
+#### lambda_forms8
+class A {
+  void m() {
+    x = (_, _) -> 1;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 49 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 47 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 47
+      [1
+       ExprStmt 27 43
+        Assign 27 42
+         Ident 27 28 'x'
+         Lambda 31 42
+          [2
+           Variable 32 33 '_'
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+           Variable 35 36 '_'
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+          Literal 41 42 int
+     -
+ -
+#### mref_forms
+class A {
+  void m() {
+    x = A::b;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 42 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 40 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 40
+      [1
+       ExprStmt 27 36
+        Assign 27 35
+         Ident 27 28 'x'
+         MemberRef 31 35 'b'
+          Ident 31 32 'A'
+          [0
+     -
+ -
+#### mref_forms2
+class A {
+  void m() {
+    x = a.b.C::new;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 48 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 46 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 46
+      [1
+       ExprStmt 27 42
+        Assign 27 41
+         Ident 27 28 'x'
+         MemberRef 31 41 new
+          Select 31 36 'C'
+           Select 31 34 'b'
+            Ident 31 32 'a'
+          [0
+     -
+ -
+#### mref_forms3
+class A {
+  void m() {
+    x = int[]::new;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 48 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 46 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 46
+      [1
+       ExprStmt 27 42
+        Assign 27 41
+         Ident 27 28 'x'
+         MemberRef 31 41 new
+          ArrayType 31 36
+           Primitive 31 34 int
+          [0
+     -
+ -
+#### mref_forms4
+class A {
+  void m() {
+    x = List<String>::new;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 55 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 53 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 53
+      [1
+       ExprStmt 27 49
+        Assign 27 48
+         Ident 27 28 'x'
+         MemberRef 31 48 new
+          Parameterized 31 43
+           Ident 31 35 'List'
+           [1
+            Ident 36 42 'String'
+          [0
+     -
+ -
+#### mref_forms5
+class A {
+  void m() {
+    x = List<String>[]::new;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 57 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 55 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 55
+      [1
+       ExprStmt 27 51
+        Assign 27 50
+         Ident 27 28 'x'
+         MemberRef 31 50 new
+          ArrayType 31 45
+           Parameterized 31 43
+            Ident 31 35 'List'
+            [1
+             Ident 36 42 'String'
+          [0
+     -
+ -
+#### mref_forms6
+class A {
+  void m() {
+    x = A[][]::clone;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 50 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 48 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 48
+      [1
+       ExprStmt 27 44
+        Assign 27 43
+         Ident 27 28 'x'
+         MemberRef 31 43 'clone'
+          ArrayType 31 36
+           ArrayType 31 36
+            Ident 31 32 'A'
+          [0
+     -
+ -
+#### mref_forms7
+class A {
+  void m() {
+    x = foo::<T>bar;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 49 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 47 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 47
+      [1
+       ExprStmt 27 43
+        Assign 27 42
+         Ident 27 28 'x'
+         MemberRef 31 42 'bar'
+          Ident 31 34 'foo'
+          [1
+           Ident 37 38 'T'
+     -
+ -
+#### mref_forms8
+class A {
+  void m() {
+    x = foo::<T, U>new;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 52 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 50 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 50
+      [1
+       ExprStmt 27 46
+        Assign 27 45
+         Ident 27 28 'x'
+         MemberRef 31 45 new
+          Ident 31 34 'foo'
+          [2
+           Ident 37 38 'T'
+           Ident 40 41 'U'
+     -
+ -
+#### generic_cmp
+class A {
+  void m() {
+    x = a < b;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 43 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 41 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 41
+      [1
+       ExprStmt 27 37
+        Assign 27 36
+         Ident 27 28 'x'
+         Binary 31 36 <
+          Ident 31 32 'a'
+          Ident 35 36 'b'
+     -
+ -
+#### generic_cmp2
+class A {
+  void m() {
+    x = a < b > c;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 47 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 45 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 45
+      [1
+       ExprStmt 27 41
+        Assign 27 40
+         Ident 27 28 'x'
+         Binary 31 40 >
+          Binary 31 36 <
+           Ident 31 32 'a'
+           Ident 35 36 'b'
+          Ident 39 40 'c'
+     -
+ -
+#### generic_cmp3
+class A {
+  void m() {
+    x = a < b >> c;
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 48 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 46 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 46
+      [1
+       ExprStmt 27 42
+        Assign 27 41
+         Ident 27 28 'x'
+         Binary 31 41 <
+          Ident 31 32 'a'
+          Binary 35 41 >>
+           Ident 35 36 'b'
+           Ident 40 41 'c'
+     -
+ -
+#### new_forms
+class A {
+  void m() {
+    x = new A() + new a.b.C(1) + new A<B>(c) + new A<>() + new A() { } + new A(1) { int x; void f() {} } + new <T>A() + new A.B<C>();
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 162 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 160 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 160
+      [1
+       ExprStmt 27 156
+        Assign 27 155
+         Ident 27 28 'x'
+         Binary 31 155 +
+          Binary 31 140 +
+           Binary 31 127 +
+            Binary 31 93 +
+             Binary 31 79 +
+              Binary 31 67 +
+               Binary 31 53 +
+                NewClass 31 38
+                 -
+                 [0
+                 Ident 35 36 'A'
+                 [0
+                 -
+                NewClass 41 53
+                 -
+                 [0
+                 Select 45 50 'C'
+                  Select 45 48 'b'
+                   Ident 45 46 'a'
+                 [1
+                  Literal 51 52 int
+                 -
+               NewClass 56 67
+                -
+                [0
+                Parameterized 60 64
+                 Ident 60 61 'A'
+                 [1
+                  Ident 62 63 'B'
+                [1
+                 Ident 65 66 'c'
+                -
+              NewClass 70 79
+               -
+               [0
+               Parameterized 74 77
+                Ident 74 75 'A'
+                [0
+               [0
+               -
+             NewClass 82 93
+              -
+              [0
+              Ident 86 87 'A'
+              [0
+              Class 90 93 class ''
+               Modifiers _ _
+                [0
+               [0
+               -
+               [0
+               [0
+               [0
+               [0
+            NewClass 96 127
+             -
+             [0
+             Ident 100 101 'A'
+             [1
+              Literal 102 103 int
+             Class 105 127 class ''
+              Modifiers _ _
+               [0
+              [0
+              -
+              [0
+              [0
+              [0
+              [2
+               Variable 107 113 'x'
+                Modifiers _ _
+                 [0
+                Primitive 107 110 int
+                -
+                -
+               Method 114 125 'f'
+                Modifiers _ _
+                 [0
+                [0
+                Primitive 114 118 void
+                -
+                [0
+                [0
+                Block 123 125
+                 [0
+                -
+           NewClass 130 140
+            -
+            [1
+             Ident 135 136 'T'
+            Ident 137 138 'A'
+            [0
+            -
+          NewClass 143 155
+           -
+           [0
+           Parameterized 147 153
+            Select 147 150 'B'
+             Ident 147 148 'A'
+            [1
+             Ident 151 152 'C'
+           [0
+           -
+     -
+ -
+#### new_inner
+class A {
+  void m() {
+    x = a.new B() + a.b().new C<D>(1) { } + this.new E<>() + a.new <T>F() + a.new @X G();
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 118 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 116 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 116
+      [1
+       ExprStmt 27 112
+        Assign 27 111
+         Ident 27 28 'x'
+         Binary 31 111 +
+          Binary 31 96 +
+           Binary 31 81 +
+            Binary 31 64 +
+             NewClass 31 40
+              Ident 31 32 'a'
+              [0
+              Ident 37 38 'B'
+              [0
+              -
+             NewClass 43 64
+              Call 43 48
+               [0
+               Select 43 46 'b'
+                Ident 43 44 'a'
+               [0
+              [0
+              Parameterized 53 57
+               Ident 53 54 'C'
+               [1
+                Ident 55 56 'D'
+              [1
+               Literal 58 59 int
+              Class 61 64 class ''
+               Modifiers _ _
+                [0
+               [0
+               -
+               [0
+               [0
+               [0
+               [0
+            NewClass 67 81
+             Ident 67 71 'this'
+             [0
+             Parameterized 76 79
+              Ident 76 77 'E'
+              [0
+             [0
+             -
+           NewClass 84 96
+            Ident 84 85 'a'
+            [1
+             Ident 91 92 'T'
+            Ident 93 94 'F'
+            [0
+            -
+          NewClass 99 111
+           Ident 99 100 'a'
+           [0
+           AnnotatedType 105 109
+            [1
+             Annotation 105 107 type
+              Ident 106 107 'X'
+              [0
+            Ident 108 109 'G'
+           [0
+           -
+     -
+ -
+#### new_annot
+class A {
+  void m() {
+    x = new @A B() + new a.@C D() + new @A int[1] + new @A B[1];
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 93 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 91 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 91
+      [1
+       ExprStmt 27 87
+        Assign 27 86
+         Ident 27 28 'x'
+         Binary 31 86 +
+          Binary 31 72 +
+           Binary 31 56 +
+            NewClass 31 41
+             -
+             [0
+             AnnotatedType 35 39
+              [1
+               Annotation 35 37 type
+                Ident 36 37 'A'
+                [0
+              Ident 38 39 'B'
+             [0
+             -
+            NewClass 44 56
+             -
+             [0
+             AnnotatedType 48 54
+              [1
+               Annotation 50 52 type
+                Ident 51 52 'C'
+                [0
+              Select 48 54 'D'
+               Ident 48 49 'a'
+             [0
+             -
+           NewArray 59 72
+            AnnotatedType 63 69
+             [1
+              Annotation 63 65 type
+               Ident 64 65 'A'
+               [0
+             Primitive 66 69 int
+            [1
+             Literal 70 71 int
+            [0
+            [1
+             [0
+            -
+          NewArray 75 86
+           AnnotatedType 79 83
+            [1
+             Annotation 79 81 type
+              Ident 80 81 'A'
+              [0
+            Ident 82 83 'B'
+           [1
+            Literal 84 85 int
+           [0
+           [1
+            [0
+           -
+     -
+ -
+#### new_generic_inner
+class A {
+  void m() {
+    x = new A<B>.C<D>() + new a.B<C>.D();
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 70 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 68 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 68
+      [1
+       ExprStmt 27 64
+        Assign 27 63
+         Ident 27 28 'x'
+         Binary 31 63 +
+          NewClass 31 46
+           -
+           [0
+           Parameterized 35 44
+            Select 35 41 'C'
+             Parameterized 35 39
+              Ident 35 36 'A'
+              [1
+               Ident 37 38 'B'
+            [1
+             Ident 42 43 'D'
+           [0
+           -
+          NewClass 49 63
+           -
+           [0
+           Select 53 61 'D'
+            Parameterized 53 59
+             Select 53 56 'B'
+              Ident 53 54 'a'
+             [1
+              Ident 57 58 'C'
+           [0
+           -
+     -
+ -
+#### new_arrays
+class A {
+  void m() {
+    x = new int[1] + new int[1][] + new int[1][2][][] + new A[3] + new A<B>[4] + new a.b.C[5][];
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 125 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 123 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 123
+      [1
+       ExprStmt 27 119
+        Assign 27 118
+         Ident 27 28 'x'
+         Binary 31 118 +
+          Binary 31 101 +
+           Binary 31 87 +
+            Binary 31 76 +
+             Binary 31 56 +
+              NewArray 31 41
+               Primitive 35 38 int
+               [1
+                Literal 39 40 int
+               [0
+               [1
+                [0
+               -
+              NewArray 44 56
+               ArrayType 48 56
+                Primitive 48 51 int
+               [1
+                Literal 52 53 int
+               [0
+               [1
+                [0
+               -
+             NewArray 59 76
+              ArrayType 63 76
+               ArrayType 63 76
+                Primitive 63 66 int
+              [2
+               Literal 67 68 int
+               Literal 70 71 int
+              [0
+              [2
+               [0
+               [0
+              -
+            NewArray 79 87
+             Ident 83 84 'A'
+             [1
+              Literal 85 86 int
+             [0
+             [1
+              [0
+             -
+           NewArray 90 101
+            Parameterized 94 98
+             Ident 94 95 'A'
+             [1
+              Ident 96 97 'B'
+            [1
+             Literal 99 100 int
+            [0
+            [1
+             [0
+            -
+          NewArray 104 118
+           ArrayType 108 118
+            Select 108 113 'C'
+             Select 108 111 'b'
+              Ident 108 109 'a'
+           [1
+            Literal 114 115 int
+           [0
+           [1
+            [0
+           -
+     -
+ -
+#### new_arrays_init
+class A {
+  void m() {
+    x = new int[] {1, 2} [0] + new int[][] {{1}, {2}} + new A[] {} + new A[] {a,} + new A[] {,};
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 125 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 123 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 123
+      [1
+       ExprStmt 27 119
+        Assign 27 118
+         Ident 27 28 'x'
+         Binary 31 118 +
+          Binary 31 104 +
+           Binary 31 89 +
+            Binary 31 76 +
+             Index 31 51
+              NewArray 31 47
+               Primitive 35 38 int
+               [0
+               [0
+               [0
+               [2
+                Literal 42 43 int
+                Literal 45 46 int
+              Literal 49 50 int
+             NewArray 54 76
+              ArrayType 58 65
+               Primitive 58 61 int
+              [0
+              [0
+              [0
+              [2
+               NewArray 67 70
+                -
+                [0
+                [0
+                [0
+                [1
+                 Literal 68 69 int
+               NewArray 72 75
+                -
+                [0
+                [0
+                [0
+                [1
+                 Literal 73 74 int
+            NewArray 79 89
+             Ident 83 84 'A'
+             [0
+             [0
+             [0
+             [0
+           NewArray 92 104
+            Ident 96 97 'A'
+            [0
+            [0
+            [0
+            [1
+             Ident 101 102 'a'
+          NewArray 107 118
+           Ident 111 112 'A'
+           [0
+           [0
+           [0
+           [0
+     -
+ -
+#### new_arrays_annot
+class A {
+  void m() {
+    x = new int @A [1] @B [2] @C [] + new int @A [] @B [] {} + new @A int @B [1] + new @X @Y a.b.@Z C @W []{};
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 139 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 137 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 137
+      [1
+       ExprStmt 27 133
+        Assign 27 132
+         Ident 27 28 'x'
+         Binary 31 132 +
+          Binary 31 103 +
+           Binary 31 83 +
+            NewArray 31 58
+             AnnotatedType 35 58
+              [1
+               Annotation 53 55 type
+                Ident 54 55 'C'
+                [0
+              ArrayType 35 58
+               Primitive 35 38 int
+             [2
+              Literal 43 44 int
+              Literal 50 51 int
+             [0
+             [2
+              [1
+               Annotation 39 41 type
+                Ident 40 41 'A'
+                [0
+              [1
+               Annotation 46 48 type
+                Ident 47 48 'B'
+                [0
+             -
+            NewArray 61 83
+             AnnotatedType 65 80
+              [1
+               Annotation 75 77 type
+                Ident 76 77 'B'
+                [0
+              ArrayType 65 80
+               Primitive 65 68 int
+             [0
+             [1
+              Annotation 69 71 type
+               Ident 70 71 'A'
+               [0
+             [0
+             [0
+           NewArray 86 103
+            AnnotatedType 90 96
+             [1
+              Annotation 90 92 type
+               Ident 91 92 'A'
+               [0
+             Primitive 93 96 int
+            [1
+             Literal 101 102 int
+            [0
+            [1
+             [1
+              Annotation 97 99 type
+               Ident 98 99 'B'
+               [0
+            -
+          NewArray 106 132
+           AnnotatedType 110 124
+            [1
+             Annotation 120 122 type
+              Ident 121 122 'Z'
+              [0
+            Select 110 124 'C'
+             Select 110 119 'b'
+              AnnotatedType 110 117
+               [2
+                Annotation 110 112 type
+                 Ident 111 112 'X'
+                 [0
+                Annotation 113 115 type
+                 Ident 114 115 'Y'
+                 [0
+               Ident 116 117 'a'
+           [0
+           [1
+            Annotation 125 127 type
+             Ident 126 127 'W'
+             [0
+           [0
+           [0
+     -
+ -
+#### annot_mixed_args
+class A {
+  @A(1, 2) int x;
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 29 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Variable 12 27 'x'
+     Modifiers 12 20
+      [1
+       Annotation 12 20
+        Ident 13 14 'A'
+        [2
+         Literal 15 16 int
+         Literal 18 19 int
+     Primitive 21 24 int
+     -
+     -
+ -
+#### annot_mixed_args2
+class A {
+  @A(1, b = 2) int x;
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 33 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Variable 12 31 'x'
+     Modifiers 12 24
+      [1
+       Annotation 12 24
+        Ident 13 14 'A'
+        [2
+         Literal 15 16 int
+         Assign 18 23
+          Ident 18 19 'b'
+          Literal 22 23 int
+     Primitive 25 28 int
+     -
+     -
+ -
+#### annot_ws
+class A {
+  @ A int x; @ /* c */ a . b ( ) int y;
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 51 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [2
+    Variable 12 22 'x'
+     Modifiers 12 15
+      [1
+       Annotation 12 15
+        Ident 14 15 'A'
+        [0
+     Primitive 16 19 int
+     -
+     -
+    Variable 23 49 'y'
+     Modifiers 23 42
+      [1
+       Annotation 23 42
+        Select 33 38 'b'
+         Ident 33 34 'a'
+        [0
+     Primitive 43 46 int
+     -
+     -
+ -
+#### annot_lambda
+class A {
+  @A(a -> b) int x;
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 31 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Variable 12 29 'x'
+     Modifiers 12 22
+      [1
+       Annotation 12 22
+        Ident 13 14 'A'
+        [1
+         Lambda 15 21
+          [1
+           Variable 15 16 'a'
+            Modifiers _ _
+             [0
+            -
+            -
+            -
+          Ident 20 21 'b'
+     Primitive 23 26 int
+     -
+     -
+ -
+#### type_inner_generic
+class A {
+  A<B>.C<D>.E f; A.B<C>.D[] g;
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 42 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [2
+    Variable 12 26 'f'
+     Modifiers _ _
+      [0
+     Select 12 23 'E'
+      Parameterized 12 21
+       Select 12 18 'C'
+        Parameterized 12 16
+         Ident 12 13 'A'
+         [1
+          Ident 14 15 'B'
+       [1
+        Ident 19 20 'D'
+     -
+     -
+    Variable 27 40 'g'
+     Modifiers _ _
+      [0
+     ArrayType 27 37
+      Select 27 35 'D'
+       Parameterized 27 33
+        Select 27 30 'B'
+         Ident 27 28 'A'
+        [1
+         Ident 31 32 'C'
+     -
+     -
+ -
+#### type_annot_inner
+class A {
+  A.@X B<C>.@Y D f; @X A.B g; a.@X @Y B h;
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 54 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [3
+    Variable 12 29 'f'
+     Modifiers _ _
+      [0
+     AnnotatedType 12 26
+      [1
+       Annotation 22 24 type
+        Ident 23 24 'Y'
+        [0
+      Select 12 26 'D'
+       Parameterized 12 21
+        AnnotatedType 12 18
+         [1
+          Annotation 14 16 type
+           Ident 15 16 'X'
+           [0
+         Select 12 18 'B'
+          Ident 12 13 'A'
+        [1
+         Ident 19 20 'C'
+     -
+     -
+    Variable 30 39 'g'
+     Modifiers 30 32
+      [1
+       Annotation 30 32
+        Ident 31 32 'X'
+        [0
+     Select 33 36 'B'
+      Ident 33 34 'A'
+     -
+     -
+    Variable 40 52 'h'
+     Modifiers _ _
+      [0
+     AnnotatedType 40 49
+      [2
+       Annotation 42 44 type
+        Ident 43 44 'X'
+        [0
+       Annotation 45 47 type
+        Ident 46 47 'Y'
+        [0
+      Select 40 49 'B'
+       Ident 40 41 'a'
+     -
+     -
+ -
+#### doc_class_multi
+/** a */ @X /** b */ public class A {} /** c */ ; class B {}
+==>
+Unit _ _
+ -
+ [0
+ [3
+  Class 9 38 class 'A' doc=0
+   Modifiers 9 27 public
+    [1
+     Annotation 9 11
+      Ident 10 11 'X'
+      [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+  Empty 48 49
+  Class 50 60 class 'B'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### doc_pkg_no_annot
+/** a */ package b; class A {}
+==>
+Unit _ _
+ Package 9 19 doc=0
+  [0
+  Ident 17 18 'b'
+ [0
+ [1
+  Class 20 30 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### doc_import_first
+/** a */ import b.C; class A {}
+==>
+Unit _ _
+ -
+ [1
+  Import 9 20
+   Select 16 19 'C'
+    Ident 16 17 'b'
+ [1
+  Class 21 31 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### interface_empty
+interface A { ; ; }
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 19 interface 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [0
+ -
+#### case_type_ambig
+class A {
+  void m() {
+    switch (a) { case B.C -> x(); case B.C d -> y(); case B.C(var e) -> z(); case b.c() -> w(); case b(c) -> v(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 144 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 142 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 142
+      [1
+       Switch 27 138
+        Parens 34 37
+         Ident 35 36 'a'
+        [5
+         Case 40 56 rule
+          [1
+           ConstantLabel 45 48
+            Select 45 48 'C'
+             Ident 45 46 'B'
+          -
+          [0
+          ExprStmt 52 56
+           Call 52 55
+            [0
+            Ident 52 53 'x'
+            [0
+         Case 57 75 rule
+          [1
+           PatternLabel 62 67
+            BindingPattern 62 67
+             Variable 62 67 'd'
+              Modifiers _ _
+               [0
+              Select 62 65 'C'
+               Ident 62 63 'B'
+              -
+              -
+          -
+          [0
+          ExprStmt 71 75
+           Call 71 74
+            [0
+            Ident 71 72 'y'
+            [0
+         Case 76 99 rule
+          [1
+           PatternLabel 81 91
+            RecordPattern 81 91
+             Select 81 84 'C'
+              Ident 81 82 'B'
+             [1
+              BindingPattern 85 90
+               Variable 85 90 'e' var
+                Modifiers _ _
+                 [0
+                -
+                -
+                -
+          -
+          [0
+          ExprStmt 95 99
+           Call 95 98
+            [0
+            Ident 95 96 'z'
+            [0
+         Case 100 118 rule
+          [1
+           PatternLabel 105 110
+            RecordPattern 105 110
+             Select 105 108 'c'
+              Ident 105 106 'b'
+             [0
+          -
+          [0
+          ExprStmt 114 118
+           Call 114 117
+            [0
+            Ident 114 115 'w'
+            [0
+         Case 119 136 rule
+          [1
+           ConstantLabel 124 128
+            Call 124 128
+             [0
+             Ident 124 125 'b'
+             [1
+              Ident 126 127 'c'
+          -
+          [0
+          ExprStmt 132 136
+           Call 132 135
+            [0
+            Ident 132 133 'v'
+            [0
+     -
+ -
+#### case_call_const
+class A {
+  void m() {
+    switch (a) { case b(c, d) -> x(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 68 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 66 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 66
+      [1
+       Switch 27 62
+        Parens 34 37
+         Ident 35 36 'a'
+        [1
+         Case 40 60 rule
+          [1
+           ConstantLabel 45 52
+            Call 45 52
+             [0
+             Ident 45 46 'b'
+             [2
+              Ident 47 48 'c'
+              Ident 50 51 'd'
+          -
+          [0
+          ExprStmt 56 60
+           Call 56 59
+            [0
+            Ident 56 57 'x'
+            [0
+     -
+ -
+#### case_enum_paren
+class A {
+  void m() {
+    switch (a) { case A: b(); case C(D e): f(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 78 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 76 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 76
+      [1
+       Switch 27 72
+        Parens 34 37
+         Ident 35 36 'a'
+        [2
+         Case 40 52
+          [1
+           ConstantLabel 45 46
+            Ident 45 46 'A'
+          -
+          [1
+           ExprStmt 48 52
+            Call 48 51
+             [0
+             Ident 48 49 'b'
+             [0
+          -
+         Case 53 70
+          [1
+           PatternLabel 58 64
+            RecordPattern 58 64
+             Ident 58 59 'C'
+             [1
+              BindingPattern 60 63
+               Variable 60 63 'e'
+                Modifiers _ _
+                 [0
+                Ident 60 61 'D'
+                -
+                -
+          -
+          [1
+           ExprStmt 66 70
+            Call 66 69
+             [0
+             Ident 66 67 'f'
+             [0
+          -
+     -
+ -
+#### case_prim
+class A {
+  void m() {
+    switch (a) { case int b -> c(); case byte _ -> c(); case int.class -> d(); }
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 109 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 107 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 107
+      [1
+       Switch 27 103
+        Parens 34 37
+         Ident 35 36 'a'
+        [3
+         Case 40 58 rule
+          [1
+           PatternLabel 45 50
+            BindingPattern 45 50
+             Variable 45 50 'b'
+              Modifiers _ _
+               [0
+              Primitive 45 48 int
+              -
+              -
+          -
+          [0
+          ExprStmt 54 58
+           Call 54 57
+            [0
+            Ident 54 55 'c'
+            [0
+         Case 59 78 rule
+          [1
+           PatternLabel 64 70
+            BindingPattern 64 70
+             Variable 64 70 '_'
+              Modifiers _ _
+               [0
+              Primitive 64 68 byte
+              -
+              -
+          -
+          [0
+          ExprStmt 74 78
+           Call 74 77
+            [0
+            Ident 74 75 'c'
+            [0
+         Case 79 101 rule
+          [1
+           ConstantLabel 84 93
+            Select 84 93 'class'
+             Primitive 84 87 int
+          -
+          [0
+          ExprStmt 97 101
+           Call 97 100
+            [0
+            Ident 97 98 'd'
+            [0
+     -
+ -
+#### instanceof_rec_var
+class A {
+  void m() {
+    x = a instanceof A(var _, _, int[] c, List<?> d);
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 82 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 80 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 80
+      [1
+       ExprStmt 27 76
+        Assign 27 75
+         Ident 27 28 'x'
+         InstanceOf 31 75
+          Ident 31 32 'a'
+          RecordPattern 44 75
+           Ident 44 45 'A'
+           [4
+            BindingPattern 46 51
+             Variable 46 51 '_' var
+              Modifiers _ _
+               [0
+              -
+              -
+              -
+            AnyPattern _ _
+            BindingPattern 56 63
+             Variable 56 63 'c'
+              Modifiers _ _
+               [0
+              ArrayType 56 61
+               Primitive 56 59 int
+              -
+              -
+            BindingPattern 65 74
+             Variable 65 74 'd'
+              Modifiers _ _
+               [0
+              Parameterized 65 72
+               Ident 65 69 'List'
+               [1
+                Wildcard 70 71 unbounded
+                 -
+              -
+              -
+     -
+ -
+#### instanceof_rec_generic
+class A {
+  void m() {
+    x = a instanceof A<B>(var c); y = a instanceof a.b.C<D, E<F>>(G(var h) , var i);
+  }
+}
+==>
+Unit _ _
+ -
+ [0
+ [1
+  Class 0 113 class 'A'
+   Modifiers _ _
+    [0
+   [0
+   -
+   [0
+   [0
+   [0
+   [1
+    Method 12 111 'm'
+     Modifiers _ _
+      [0
+     [0
+     Primitive 12 16 void
+     -
+     [0
+     [0
+     Block 21 111
+      [2
+       ExprStmt 27 56
+        Assign 27 55
+         Ident 27 28 'x'
+         InstanceOf 31 55
+          Ident 31 32 'a'
+          RecordPattern 44 55
+           Parameterized 44 48
+            Ident 44 45 'A'
+            [1
+             Ident 46 47 'B'
+           [1
+            BindingPattern 49 54
+             Variable 49 54 'c' var
+              Modifiers _ _
+               [0
+              -
+              -
+              -
+       ExprStmt 57 107
+        Assign 57 106
+         Ident 57 58 'y'
+         InstanceOf 61 106
+          Ident 61 62 'a'
+          RecordPattern 74 106
+           Parameterized 74 88
+            Select 74 79 'C'
+             Select 74 77 'b'
+              Ident 74 75 'a'
+            [2
+             Ident 80 81 'D'
+             Parameterized 83 87
+              Ident 83 84 'E'
+              [1
+               Ident 85 86 'F'
+           [2
+            RecordPattern 89 97
+             Ident 89 90 'G'
+             [1
+              BindingPattern 91 96
+               Variable 91 96 'h' var
+                Modifiers _ _
+                 [0
+                -
+                -
+                -
+            BindingPattern 100 105
+             Variable 100 105 'i' var
+              Modifiers _ _
+               [0
+              -
+              -
+              -
+     -
+ -
