@@ -474,9 +474,9 @@ const faq = [
   </table>
   <p>
     A write in place is not one step. Another program that reads the file
-    meanwhile can see half of the new content. A rasp that is killed, or a machine that
-    stops, in the middle of it can leave a file with half of each text. The copy
-    of the old content is then still there, under a name like{" "}
+    meanwhile can see half of the new content. A rasp that is killed, or a
+    machine that stops, in the middle of it can leave a file with half of each
+    text. The copy of the old content is then still there, under a name like{" "}
     <code>.rasp-a1b2c3-copy_of_app.js.old</code>, and the next{" "}
     <code>rasp fmt</code>, <code>lint</code> or <code>check</code> of that
     folder names it. When another program saves the file at the same moment,
