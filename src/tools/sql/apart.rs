@@ -116,6 +116,7 @@ pub(super) struct Request {
     pub(super) work: Work,
     path: Name,
     pub(super) text: String,
+    #[serde(default)]
     unsaved: bool,
     told: Told,
 }
