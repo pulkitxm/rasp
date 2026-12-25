@@ -103,7 +103,7 @@ const SHORT_KEY_STARTS: [&str; 3] = [SHORT_KEY_START, "MDQCAQAw", "MFQCAQAw"];
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
 const KEY_FORMATS: [&str; 2] = ["DEK-Info", "b3BlbnNzaC1rZXktdjE"];
-pub(super) const START_PARTS: [&str; 7] = [
+const START_PARTS: [&str; 7] = [
     "IBA",
     "AgE",
     "CAQ",
@@ -265,8 +265,14 @@ fn key_chars_by_its_start(start: &str) -> Option<usize> {
     (length < 128).then(|| ((usize::from(length) + 2) * 8).div_ceil(6))
 }
 
+pub(super) fn may_start_in(text: &str) -> bool {
+    text.as_bytes()
+        .windows(2)
+        .any(|pair| matches!(pair, [b'M', b'C'..=b'I'] | [b'b', b'3']))
+}
+
 fn detached(text: &str) -> impl Iterator<Item = Detached<'_>> {
-    let may_hold_a_start = START_PARTS.iter().any(|part| text.contains(part));
+    let may_hold_a_start = may_start_in(text) && START_PARTS.iter().any(|part| text.contains(part));
     let mut from = 0;
     std::iter::from_fn(move || {
         if !may_hold_a_start {
@@ -482,4 +488,36 @@ fn joined(pieces: &[(usize, &str)], belongs: impl Fn(&str) -> bool) -> String {
     }
     near.retain(|piece| times.get(piece) == Some(&1));
     near.concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KEY_START, START_PARTS, may_start_in};
+
+    #[test]
+    fn the_quick_look_for_a_key_passes_every_start_of_one() {
+        for start in [
+            "MIIEpAIBAAKCAQEA",
+            "MIIBOgIBADAN",
+            "MIIEvQIBADAN",
+            "MIGkAgEBBDCk",
+            "MIGHAgEAMBMG",
+            "MHcCAQEEIBkg",
+            "MC4CAQAwBQYDK2V",
+            "MDkCAQEwBQYDK2V",
+            "MFgwGwYJKoZIhvcNAQUDMA4",
+            "MIIFHDBOBgkqhkiG9w0BBQ0w",
+            "MIHsMFcGCSqGSIb3DQEFDTBK",
+            "b3BlbnNzaC1rZXktdjEA",
+        ] {
+            let is_start = KEY_START.as_ref().is_some_and(|key| key.is_match(start));
+            assert!(is_start, "{start}");
+            assert!(may_start_in(start), "{start}");
+            assert!(
+                START_PARTS.iter().any(|part| start.contains(part)),
+                "{start}"
+            );
+        }
+        assert!(!may_start_in("a line of code, Main and b"));
+    }
 }
