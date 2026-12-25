@@ -1095,3 +1095,28 @@ fn comments_that_leave_the_parentheses_of_an_operand_are_printed_once() {
         assert_eq!(String::from_utf8_lossy(&again.stdout), expected);
     }
 }
+
+#[test]
+fn comments_in_an_ignored_type_of_one_member_are_printed_once() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for (source, expected) in [
+        (
+            include_str!("fixtures/fuzz/comment-before-ignored-one-member-intersection.ts"),
+            "type T =\n  | A\n  | &/*k1000k*///\n B; //prettier-ignore\n",
+        ),
+        (
+            "type T = A | &(&\n//k\n B//prettier-ignore\n) | C;\n",
+            "type T =\n  | A\n  | &\n//k\n B //prettier-ignore\n  | C;\n",
+        ),
+        (
+            "type T = X & (& //k\n (A|B)//prettier-ignore\n);\n",
+            "type T = X &\n  (& //k\n (A|B) //prettier-ignore\n  );\n",
+        ),
+    ] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "ignored.ts", source);
+        assert_eq!(output.status.code(), Some(0), "{source}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+        let again = prettier::format_stdin(rasp, &["fmt"], "ignored.ts", expected);
+        assert_eq!(String::from_utf8_lossy(&again.stdout), expected);
+    }
+}

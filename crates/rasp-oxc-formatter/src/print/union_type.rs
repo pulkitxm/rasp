@@ -15,7 +15,7 @@ use crate::{
         },
     },
     parentheses::{NeedsParentheses, effective_parent, suppressed_type_needs_parentheses},
-    print::{FormatWrite, sole_member, union_operand},
+    print::{FormatWrite, printed_member, union_operand},
     utils::{
         suppressed::write_suppressed_expression,
         typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
@@ -764,18 +764,16 @@ fn should_indent_alias_union<'a>(
 /// so the ones behind that operator (`X | (| // c⏎ A)`) lead it like any other.
 fn comments_end_before_member(member: &TSType<'_>, f: &JsFormatter<'_, '_>) -> u32 {
     let start = member.span().start;
-    // The text of an ignored member holds the ones behind its operator
-    if union_operand(member).is_some()
-        || f.comments().has_trailing_suppression_comment(member.span().end)
-    {
+    let printed = printed_member(member, f);
+    if union_operand(printed).is_some() {
         return start;
     }
-    let sole_start = sole_member(member).span().start;
-    let comments = f.context().comments().comments_before(sole_start);
+    let printed_start = printed.span().start;
+    let comments = f.context().comments().comments_before(printed_start);
     if comments.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
         return start;
     }
-    sole_start
+    printed_start
 }
 
 fn has_comment_before_member<'a>(
