@@ -86,6 +86,8 @@ pub(super) const NOT_COMPILED: &str = "in a package that does not compile";
 pub(super) const NOT_REACHED: &str = "not reached, because clippy stopped at an error before";
 pub(super) const NO_TESTS: &str =
     "without its test code, because clippy stopped at an error before";
+pub(super) const NO_FEATURES: &str =
+    "without every feature its workspace asks for, because clippy stopped at an error before";
 pub(super) const NOT_STARTED: &str = "not linted, because cargo clippy could not start";
 pub(super) const AS_TEXT: &str = "only read as text by an include_str! or include_bytes!";
 pub(super) const NO_HARNESS: &str =

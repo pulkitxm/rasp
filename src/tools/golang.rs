@@ -335,6 +335,24 @@ fn note_missing(manifest: &str, missing: Missing, line: &str) {
     });
 }
 
+fn waiting_for_go(
+    root: &Path,
+    sources: &[&PathBuf],
+    selected: Option<PathBuf>,
+    linted: &mut Linted,
+) -> Vec<PathBuf> {
+    let mut waiting: Vec<PathBuf> = linted
+        .skipped
+        .extract_if(.., |file| file.reason == Missing::Toolchain.reason())
+        .map(|file| root.join(file.path))
+        .chain(selected)
+        .collect();
+    if waiting.is_empty() {
+        waiting.extend(sources.iter().map(|file| (*file).clone()));
+    }
+    waiting
+}
+
 fn lint_module(
     module: &Module<'_>,
     root: &Path,
@@ -427,15 +445,7 @@ fn lint_module(
         && !vetted.missing.contains_key(&Missing::Toolchain);
     let is_left = vetted.all_left.is_some() && vetted.missing.is_empty();
     if let Some(line) = vetted.missing.remove(&Missing::Toolchain) {
-        let mut unvetted: Vec<PathBuf> = linted
-            .skipped
-            .extract_if(.., |file| file.reason == Missing::Toolchain.reason())
-            .map(|file| root.join(file.path))
-            .chain(selected)
-            .collect();
-        if unvetted.is_empty() {
-            unvetted.extend(sources.iter().map(|file| (*file).clone()));
-        }
+        let unvetted = waiting_for_go(root, sources, selected, linted);
         linted
             .absent
             .push(Absent::newer_go(&manifest, &line, unvetted));
