@@ -198,3 +198,46 @@ fn a_notebook_with_many_wide_integers_formats_in_time() {
         .collect();
     assert_eq!(kept, wide);
 }
+
+fn told(root: &Path, args: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn only_the_files_that_failed_are_counted_as_failed() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    for n in 0..3 {
+        let broken = NOTEBOOK.replace("x  =  1", "x  = (");
+        write(root, &format!("broken/{n}.ipynb"), &broken);
+    }
+    for n in 0..5 {
+        let other = NOTEBOOK.replace(
+            "\n \"metadata\": {},",
+            "\n \"metadata\": {\"language_info\": {\"name\": \"R\"}},",
+        );
+        write(root, &format!("other/{n}.ipynb"), &other);
+    }
+    write(root, "kept/a.py", "y  =  2\n");
+    write(root, "ruff.toml", "[format]\nexclude = [\"kept/*\"]\n");
+    write(root, "a.py", "y  =  2\n");
+    let check = told(root, &["fmt", "--check"]);
+    assert!(check.contains("1 file needs formatting"), "{check}");
+    assert!(check.contains("3 files could not be formatted"), "{check}");
+    let format = told(root, &["fmt"]);
+    assert!(format.contains("formatted 1 file"), "{format}");
+    assert!(
+        format.contains("3 files could not be formatted"),
+        "{format}"
+    );
+}

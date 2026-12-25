@@ -28,8 +28,12 @@ fn policy(linter: Linter) -> Option<Policy> {
         Linter::Shellcheck => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
             java: false,
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
+            configs: &[".shellcheckrc", "shellcheckrc", ".editorconfig"],
+            home_configs: &[
+                ".shellcheckrc",
+                ".config/shellcheckrc",
+                ".config/editorconfig.ini",
+            ],
             env_prefixes: &["SHELLCHECK_"],
             whole_run: true,
         }),
@@ -161,9 +165,11 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
+    pub(crate) skipped: Vec<crate::skipped::Skipped>,
+    pub(crate) unlinted: Vec<String>,
+    pub(crate) absent: Vec<super::missing::Absent>,
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
-    pub(crate) lost: Vec<super::FileFailure>,
 }
 
 impl From<Vec<Found>> for Linted {
@@ -269,7 +275,10 @@ impl Prepared {
         }
         for (rel, path, pending) in self.pending {
             let failure = fresh.failed.iter().find(|failure| failure.path == rel);
-            if failure.is_some() && !fresh.lasting.contains(&rel) || !pending.still_holds(&path) {
+            if failure.is_some() && !fresh.lasting.contains(&rel)
+                || fresh.skipped.iter().any(|file| file.path == rel)
+                || !pending.still_holds(&path)
+            {
                 continue;
             }
             let failed = failure.map(|failure| failure.reason.as_str());
@@ -335,7 +344,6 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key:
                     tool: linter.tool(),
                     path: rel,
                     reason,
-                    stopped: true,
                 }));
             }
             Lookup::Miss(Some(miss)) => {
@@ -415,7 +423,7 @@ fn add_inputs(
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with("shellcheckrc"))
+        .is_some_and(|name| name.ends_with("shellcheckrc") || name.contains("editorconfig"))
         && String::from_utf8_lossy(bytes).contains("external-sources")
 }
 

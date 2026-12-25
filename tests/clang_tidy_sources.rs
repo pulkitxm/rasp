@@ -80,8 +80,8 @@ fn a_part_of_a_file_is_linted_through_the_file_that_includes_it() {
     )
     .unwrap();
     let linted = lint(&root, &["parts/part.h++"], Some(&cache));
-    assert_eq!(linted.code, Some(2), "{:?}", linted.failed);
-    assert_eq!(linted.failed.len(), 1, "a changed includer was not seen");
+    assert_eq!(linted.code, Some(0), "{:?}", linted.failed);
+    assert_eq!(linted.skipped.len(), 1, "a changed includer was not seen");
 }
 
 #[test]
@@ -158,15 +158,18 @@ fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
             std::fs::create_dir_all(root.join("src")).unwrap();
             std::fs::write(root.join("src/whole.c"), whole).unwrap();
         }
-        assert_eq!(lint(&root, &["."], None).code, Some(1));
         let linted = lint(&root, &["parts/part.h++"], None);
-        assert_eq!(linted.code, Some(2), "{:?}", linted.failed);
+        assert_eq!(linted.code, Some(0), "{:?}", linted.failed);
         assert!(linted.found.is_empty(), "{:?}", linted.found);
-        let [message] = &linted.failed[..] else {
-            panic!("{:?}", linted.failed)
+        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+        let [(path, message)] = &linted.skipped[..] else {
+            panic!("{:?}", linted.skipped)
         };
+        assert_eq!(path, "parts/part.h++");
         assert!(
-            message.starts_with("clang-tidy could not lint parts/part.h++: it does not compile on its own (parts/part.h++:1: unknown type name 'HIDDEN')"),
+            message.starts_with(
+                "does not compile on its own (parts/part.h++:1: unknown type name 'HIDDEN')"
+            ),
             "{message}"
         );
         assert!(message.ends_with(reason), "{message}");
@@ -443,5 +446,5 @@ fn a_part_behind_a_linked_folder_is_not_taken_for_its_namesake() {
     std::os::unix::fs::symlink("deep/real", root.join("link")).unwrap();
     let linted = lint(&root, &["part.h++"], None);
     assert_eq!(linted.found, [], "{:?}", linted.failed);
-    assert_eq!(linted.failed.len(), 1, "{:?}", linted.failed);
+    assert_eq!(linted.skipped.len(), 1, "{:?}", linted.skipped);
 }

@@ -16,8 +16,11 @@ pub(crate) mod removal;
 mod stamp;
 mod table;
 
-pub(crate) use stamp::{FileState, Mark, changed_since, mark, states};
-use stamp::{Stamp, nanos};
+use stamp::nanos;
+pub(crate) use stamp::{
+    FileState, Mark, Seen, Stamp, changed_since, keeps_folder_times, look_into, mark, names,
+    states, unchanged,
+};
 use table::{Entry, Fresh, OnDisk, Peek, Table};
 
 const STORE_FILE: &str = "results.bin";
@@ -190,6 +193,10 @@ pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
     )))
 }
 
+pub(crate) fn ruff_folder(root: &Path) -> Option<PathBuf> {
+    Some(ruff_base(root)?.join(repo_key(root)))
+}
+
 pub(crate) fn ruff_cache(root: &Path) -> Option<PathBuf> {
     project_dir(&ruff_base(root)?, root)
 }
@@ -257,6 +264,40 @@ fn build_id() -> u128 {
     *ID
 }
 
+pub(crate) struct Hasher(XxHash3_128);
+
+impl Hasher {
+    pub(crate) fn of_this_build() -> Self {
+        let mut hasher = XxHash3_128::new();
+        hasher.write(&build_id().to_le_bytes());
+        Self(hasher)
+    }
+
+    pub(crate) fn part(&mut self, bytes: &[u8]) {
+        self.0.write(&(bytes.len() as u64).to_le_bytes());
+        self.0.write(bytes);
+    }
+
+    pub(crate) fn finish(&self) -> u128 {
+        self.0.finish_128()
+    }
+}
+
+const CHECKSUM: usize = 16;
+
+pub(crate) fn read_checked(file: &Path) -> Option<Vec<u8>> {
+    let mut bytes = std::fs::read(file).ok()?;
+    let (whole, sum) = bytes.split_last_chunk::<CHECKSUM>()?;
+    let length = (content(whole).to_le_bytes() == *sum).then_some(whole.len())?;
+    bytes.truncate(length);
+    Some(bytes)
+}
+
+pub(crate) fn write_checked(dir: &Path, file: &Path, mut bytes: Vec<u8>) -> Result<bool> {
+    bytes.extend(content(&bytes).to_le_bytes());
+    write_atomic(dir, file, &bytes)
+}
+
 pub(crate) fn fingerprint(path: &Path) -> Option<u64> {
     let stamp = FileState::of(path, &std::fs::metadata(path).ok()?).stamp;
     if !stamp.known() {
@@ -306,10 +347,10 @@ struct Stored {
     whole: OnceLock<Table>,
     peeks: AtomicUsize,
     recent: Table,
-    seen: [Seen; 2],
+    seen: [LastSeen; 2],
 }
 
-type Seen = Option<(u64, SystemTime)>;
+type LastSeen = Option<(u64, SystemTime)>;
 
 #[expect(
     clippy::verbose_file_reads,
@@ -324,7 +365,7 @@ fn read(path: &Path) -> std::io::Result<(Stamp, Vec<u8>)> {
     Ok((state.stamp, bytes))
 }
 
-fn seen(dir: &Path) -> [Seen; 2] {
+fn seen(dir: &Path) -> [LastSeen; 2] {
     [STORE_FILE, RECENT_FILE].map(|name| {
         let meta = std::fs::metadata(dir.join(name)).ok()?;
         Some((meta.len(), meta.modified().ok()?))
@@ -456,6 +497,7 @@ impl<T> Computed<T> {
         }
     }
 
+    #[cfg(test)]
     pub(crate) const fn skip(value: T) -> Self {
         Self {
             value,

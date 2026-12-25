@@ -326,18 +326,28 @@ pub(crate) enum Engine {
     Pmd,
 }
 
+impl JavaLint {
+    pub(super) const fn families(&self) -> &'static [&'static str] {
+        match self.engine {
+            Engine::Checkstyle => &["checkstyle"],
+            Engine::Pmd => &["pmd"],
+        }
+    }
+}
+
 fn run_java(
+    tool: &str,
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let java = super::kotlin::java()
-        .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
-    let mut command = super::kotlin::jvm(java);
+        .context("Java is not installed; install a JDK or set JAVA_HOME or RASP_JAVA")?;
+    let mut command = super::kotlin::jvm(java, super::kotlin::Compiler::Quick);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
+        .map_err(|error| crate::child::blame(error, tool, java))
 }
 
 fn format_on_jvm(
@@ -346,6 +356,9 @@ fn format_on_jvm(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    if !super::kotlin::available() {
+        return Err(super::missing::java_for_google_java_format().into());
+    }
     let mut command: Vec<String> = JAVAC_EXPORTS
         .iter()
         .map(|package| {
@@ -360,7 +373,7 @@ fn format_on_jvm(
             .into_owned(),
     );
     command.extend(args.iter().cloned());
-    run_java(&command, stdin, dir, limits)
+    run_java("google-java-format", &command, stdin, dir, limits)
 }
 
 pub(crate) fn is_java(name: &str) -> bool {
@@ -388,7 +401,7 @@ fn format_flags(options: &JavaFormat) -> Vec<String> {
         .collect()
 }
 
-fn format_on_jvm_runtime(options: &JavaFormat) -> bool {
+pub(super) fn formats_on_jvm(options: &JavaFormat) -> bool {
     options.runtime.map_or_else(
         || !GOOGLE_JAVA_FORMAT.native(),
         |runtime| matches!(runtime, Runtime::Jvm),
@@ -404,10 +417,10 @@ pub(crate) fn format_identity(
         let style = super::project_formatter::java_style(path, options.style);
         format!("{style:?}")
     })))?;
-    if format_on_jvm_runtime(options) {
+    if formats_on_jvm(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
         key.java()?;
-        key.env(&["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"]);
+        key.env(&super::kotlin::JVM_OPTIONS);
         Some(())
     } else {
         key.tool(&GOOGLE_JAVA_FORMAT)
@@ -421,26 +434,23 @@ fn run_format(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    if format_on_jvm_runtime(options) {
+    if formats_on_jvm(options) {
         format_on_jvm(args, stdin, dir, limits)
     } else {
         run_tool(&GOOGLE_JAVA_FORMAT, args, stdin, Some(dir), limits)
     }
 }
 
-fn styled(path: &Path, options: &JavaFormat) -> Option<JavaFormat> {
+fn styled(path: &Path, options: &JavaFormat) -> Result<JavaFormat> {
     let style = super::project_formatter::java_style(path, options.style)?;
-    Some(JavaFormat {
+    Ok(JavaFormat {
         style: Some(style),
         ..options.clone()
     })
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    styled(path, options).map_or_else(
-        || Ok(text.to_owned()),
-        |options| format_styled(path, text, &options),
-    )
+    format_styled(path, text, &styled(path, options)?)
 }
 
 fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
@@ -469,6 +479,16 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
     Ok(String::from_utf8(output.stdout)?)
 }
 
+const NATIVE_FILES_PER_RUN: usize = 64;
+
+fn files_per_run(options: &JavaFormat) -> usize {
+    if formats_on_jvm(options) {
+        usize::MAX
+    } else {
+        NATIVE_FILES_PER_RUN
+    }
+}
+
 fn named(told: &str, path: &str) -> String {
     placed(&super::message::message(told), path)
 }
@@ -489,7 +509,8 @@ pub(crate) fn format_all(
 ) -> Result<Vec<Result<String>>> {
     super::format_groups(
         files,
-        |path| styled(path, options).and_then(|options| options.style),
+        files_per_run(options),
+        |path| Ok(super::project_formatter::java_style(path, options.style)?),
         |files, style| {
             let options = JavaFormat {
                 style: Some(style),
@@ -671,9 +692,6 @@ pub(super) fn lint(
     options: &JavaLint,
     known: Option<&Prepared>,
 ) -> Result<Linted> {
-    if super::kotlin::java().is_none() {
-        return Ok(Linted::default());
-    }
     let found;
     let rules = if let Some(rules) = known {
         rules
@@ -741,12 +759,7 @@ fn without_closed(
                 Err(error) => format!("the file cannot be opened: {error}"),
             }
         };
-        Either::Left(FileFailure {
-            tool,
-            path,
-            reason,
-            stopped: false,
-        })
+        Either::Left(FileFailure { tool, path, reason })
     })
 }
 
@@ -772,8 +785,7 @@ fn run_chunks(
     chunks: &[Vec<String>],
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
 ) -> Result<Linted> {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
+    let runs = super::run_bounded(chunks.iter().collect(), super::cores(), |sources| {
         run_halves(tool, sources, &run)
     });
     let mut linted = Linted::default();
@@ -790,11 +802,11 @@ fn run_halves(
     sources: &[String],
     run: &impl Fn(&[String]) -> Result<Linted>,
 ) -> Result<Linted> {
-    let (reason, stopped) = match run(sources) {
+    let reason = match run(sources) {
         Ok(linted) => return Ok(linted),
         Err(error) => match error.downcast::<Crashed>() {
-            Ok(crashed) => (crashed.to_string(), false),
-            Err(other) => (other.downcast::<crate::child::Stopped>()?.to_string(), true),
+            Ok(crashed) => crashed.to_string(),
+            Err(other) => other.downcast::<crate::child::Stopped>()?.to_string(),
         },
     };
     let mut linted = Linted::default();
@@ -803,7 +815,6 @@ fn run_halves(
             tool,
             path: path.clone(),
             reason,
-            stopped,
         });
         return Ok(linted);
     }
@@ -921,7 +932,6 @@ fn checkstyle(root: &Path, sources: &[String], config: &Path, rules: &Prepared) 
             tool: "checkstyle",
             path: path.clone(),
             reason,
-            stopped: false,
         }));
         if after.is_empty() {
             return Ok(linted);
@@ -985,6 +995,7 @@ fn run_checkstyle(
     ]);
     args.extend(sources.iter().map(|path| argument(path)));
     run_java(
+        "checkstyle",
         &args,
         None,
         root,
@@ -1048,7 +1059,6 @@ fn checkstyle_until_stopped(
                 tool: CHECKSTYLE.name,
                 path,
                 reason: violation.message,
-                stopped: false,
             });
         }
     }
@@ -1114,7 +1124,6 @@ fn never_opened(
             tool: CHECKSTYLE.name,
             path,
             reason: "checkstyle did not open it".to_owned(),
-            stopped: false,
         })
         .collect())
 }
@@ -1160,13 +1169,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, tool: &Tool) -> Result<Li
             let ([path], Some(reason)) = (sources, gave_up(&error)) else {
                 return Err(error);
             };
-            let is_limit = error.is::<crate::child::Stopped>();
-            leave_unfinished(
-                &mut linted,
-                path.clone(),
-                &Problem::stopped(reason),
-                is_limit,
-            );
+            leave_unfinished(&mut linted, path.clone(), &Problem::stopped(reason));
         }
     }
     while let Some((level, files)) = waiting.pop_last() {
@@ -1219,7 +1222,7 @@ fn run_again(
     }
     for (path, problem) in files {
         let problem = gave_up(&error).map_or_else(|| problem.followed_by(&error), Problem::stopped);
-        leave_unfinished(linted, path, &problem, error.is::<crate::child::Stopped>());
+        leave_unfinished(linted, path, &problem);
     }
 }
 
@@ -1259,11 +1262,11 @@ fn take(
             .find(|(known, _)| *known == path)
             .filter(|(_, first)| first.may_be_an_old_name() || problem.only_needs_newer_java())
             .map_or(&problem, |(_, first)| first);
-        leave_unfinished(linted, path.clone(), first, false);
+        leave_unfinished(linted, path.clone(), first);
     }
 }
 
-fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem, stopped: bool) {
+fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem) {
     let reason = problem.to_string();
     if linted
         .failed
@@ -1276,7 +1279,6 @@ fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem, stoppe
         tool: PMD.name,
         path: path.clone(),
         reason,
-        stopped,
     });
     let (line, column) = problem.place.unwrap_or((1, 1));
     linted.found.push(Found {
@@ -1377,6 +1379,7 @@ fn run_pmd(
     args.push("--".to_owned());
     args.extend(sources.iter().map(|path| argument(path)));
     let output = run_java(
+        "pmd",
         &args,
         None,
         root,
@@ -1384,16 +1387,16 @@ fn run_pmd(
     )?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     let crash = crashed(&stderr);
-    let Ok(mut report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        let died = output.status.code().is_none();
-        let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
-        if let Some(crash) = crash
-            .or_else(thrown)
-            .or_else(|| died.then_some(ENDED_EARLY))
-        {
-            return Err(crash.into());
+    let mut report: PmdReport = match super::report("pmd", &output) {
+        Ok(report) => report,
+        Err(error) => {
+            let died = output.status.code().is_none();
+            let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
+            let crash = crash
+                .or_else(thrown)
+                .or_else(|| died.then_some(ENDED_EARLY));
+            return Err(crash.map_or(error, Into::into));
         }
-        bail!("pmd failed: {}", super::reason(&output));
     };
     if (sources.len() > 1 || report.processing_errors.is_empty())
         && let Some(crash) = crash.or_else(|| uncaught(&stderr))
