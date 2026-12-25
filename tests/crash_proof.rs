@@ -1337,6 +1337,7 @@ fn a_crash_in_a_linter_inside_rasp_leaves_the_other_files_checked() {
     let workflow = "on: push\njobs:\n  a:\n    runs-on: nowhere\n    steps:\n      - run: |\n          import os\n        shell: python\n";
     for (engine, bad, good, contents) in [
         ("swiftlint", "bad.swift", "good.swift", "let a = b as! C\n"),
+        ("rubocop", "bad.rb", "good.rb", "puts \"a\"\n"),
         (
             "hadolint",
             "bad/Dockerfile",
@@ -1368,24 +1369,98 @@ fn a_crash_in_a_linter_inside_rasp_leaves_the_other_files_checked() {
 }
 
 #[test]
-fn a_crash_in_swiftlint_keeps_the_fixes_of_the_other_files() {
-    let before = "let a = 1;\n";
-    let names: Vec<String> = (0..20).map(|n| format!("f{n:02}.swift")).collect();
-    let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), before)).collect();
-    files.push(("z.swift", before));
-    let project = Project::new(&files);
-    let output = project.rasp(&["lint", "--fix", "."], "swiftlint=z.swift");
-    assert_left_out(&output, "swiftlint", "z.swift");
-    for name in &names {
-        assert_eq!(project.read(name), "let a = 1\n", "{name}");
+fn a_crash_in_a_linter_inside_rasp_keeps_the_fixes_of_the_other_files() {
+    for (engine, extension, before, after) in [
+        ("swiftlint", "swift", "let a = 1;\n", "let a = 1\n"),
+        (
+            "rubocop",
+            "rb",
+            "# frozen_string_literal: true\n\nputs \"a\"\n",
+            "# frozen_string_literal: true\n\nputs 'a'\n",
+        ),
+    ] {
+        let names: Vec<String> = (0..20).map(|n| format!("f{n:02}.{extension}")).collect();
+        let last = format!("z.{extension}");
+        let mut files: Vec<(&str, &str)> =
+            names.iter().map(|name| (name.as_str(), before)).collect();
+        files.push((&last, before));
+        let project = Project::new(&files);
+        let output = project.rasp(&["lint", "--fix", "."], &format!("{engine}={last}"));
+        assert_left_out(&output, engine, &last);
+        for name in &names {
+            assert_eq!(project.read(name), after, "{name}");
+        }
+        assert_eq!(project.read(&last), before);
     }
-    assert_eq!(project.read("z.swift"), before);
+}
+
+#[test]
+fn a_crash_in_a_file_that_cannot_be_left_out_names_it_and_changes_nothing() {
+    for (engine, file, contents, source, before) in [
+        (
+            "swiftlint",
+            ".swiftlint.yml",
+            "disabled_rules: []\n",
+            "a.swift",
+            "let a = 1;\n",
+        ),
+        (
+            "hadolint",
+            ".hadolint.yaml",
+            "ignored: []\n",
+            "Dockerfile",
+            "FROM  debian\n",
+        ),
+    ] {
+        let project = Project::new(&[(file, contents), (source, before)]);
+        let output = project.rasp(&["lint", "."], &format!("{engine}={file}"));
+        assert_left_out(&output, engine, file);
+        assert_eq!(project.read(source), before);
+    }
+}
+
+#[test]
+fn no_rust_file_is_formatted_when_the_modules_to_leave_alone_are_unknown() {
+    let sources = [
+        ("src/lib.rs", "mod  odd;\n"),
+        ("src/odd.rs", "#[rustfmt::skip]\nmod  c;\n"),
+        ("src/c.rs", "fn  c( ) {}\n"),
+    ];
+    let mut files = vec![
+        (
+            "Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("a.js", "debugger\n"),
+    ];
+    files.extend(sources);
+    let project = Project::new(&files);
+    for arguments in [&["fmt", "--check", "."][..], &["fmt", "."]] {
+        let output = project.rasp(arguments, "rustfmt modules=src/odd.rs");
+        assert_left_out(&output, "rustfmt modules", "src/odd.rs");
+        for (path, contents) in sources {
+            assert!(times(&output, path) > 0, "{path}: {}", text(&output));
+            assert_eq!(project.read(path), contents);
+        }
+    }
+    assert_eq!(project.read("a.js"), "debugger;\n");
+    let output = project.rasp(&["fmt", "."], "rustfmt=src/odd.rs");
+    assert_left_out(&output, "rustfmt", "src/odd.rs");
+    assert_eq!(project.read("src/lib.rs"), "mod odd;\n");
+    assert_eq!(project.read("src/c.rs"), "fn  c( ) {}\n");
 }
 
 #[test]
 fn a_crash_in_a_formatter_inside_rasp_leaves_the_other_files_formatted() {
     for (engine, bad, good, before, after) in [
         ("rustfmt", "bad.rs", "good.rs", "fn a( ){}\n", "fn a() {}\n"),
+        (
+            "rubocop",
+            "bad.rb",
+            "good.rb",
+            "def a( b )\n    b\nend\n",
+            "def a(b)\n  b\nend\n",
+        ),
         (
             "swift-format",
             "bad.swift",
@@ -1587,4 +1662,12 @@ fn a_name_behind_a_file_that_was_left_out_is_not_called_missing() {
     let wrong = vec![("wrong.js".to_owned(), "oxlint/import/named".to_owned())];
     assert_eq!(found(""), wrong);
     assert_eq!(found("oxlint=more.js"), wrong);
+}
+
+#[test]
+fn a_silent_run_names_the_file_that_crashed() {
+    let project = Project::new(&[("a.rs", "fn  a() {}\n"), ("b.rs", "fn  b() {}\n")]);
+    let output = project.rasp(&["fmt", "-s", "."], "rustfmt=a.rs");
+    assert_left_out(&output, "rustfmt", "a.rs");
+    assert_eq!(project.read("b.rs"), "fn b() {}\n");
 }

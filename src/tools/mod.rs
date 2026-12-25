@@ -1973,6 +1973,13 @@ fn lenient_ruby(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<BTreeSet<
     Ok(lenient)
 }
 
+fn add_written_fixes(files: &[PathBuf], outcome: &mut Outcome) {
+    for count in files.iter().filter_map(|file| written_fixes(file)) {
+        outcome.files_fixed += 1;
+        outcome.fixes_applied += count;
+    }
+}
+
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -2005,10 +2012,7 @@ pub(crate) fn lint(
             &lenient_ruby,
             &mut unfixed,
         );
-        for count in files.iter().filter_map(|file| written_fixes(file)) {
-            outcome.files_fixed += 1;
-            outcome.fixes_applied += count;
-        }
+        add_written_fixes(files, &mut outcome);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),

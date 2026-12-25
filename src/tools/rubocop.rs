@@ -779,6 +779,7 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
         .ok()
         .and_then(|found| texts.remove(&found))
         .with_context(|| format!("RuboCop corrected another file: {}", path.display()))?;
+    let _working = rasp_crash::working("rubocop", &path);
     let after = like_before(&before, text.get(1..).unwrap_or_default());
     Ok(Corrected {
         path,

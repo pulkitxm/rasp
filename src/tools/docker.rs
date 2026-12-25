@@ -57,7 +57,11 @@ pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
 }
 
 fn config(root: &Path) -> Result<Config> {
-    let config = match config_file(root) {
+    let file = config_file(root);
+    let _reading = file
+        .as_deref()
+        .map(|file| rasp_crash::reading(Linter::Hadolint.tool(), file));
+    let config = match file {
         Some(path) => std::fs::read_to_string(&path)
             .map_err(|error| error.to_string())
             .and_then(|text| Config::parse(&text))

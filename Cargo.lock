@@ -4976,6 +4976,7 @@ dependencies = [
  "encoding_rs",
  "fancy-regex 0.21.0",
  "indexmap",
+ "rasp-crash",
  "rasp-ruby-parser",
  "regex",
  "rustix",

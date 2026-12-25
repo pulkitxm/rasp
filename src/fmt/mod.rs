@@ -348,7 +348,7 @@ pub(crate) fn no_large_stacks(error: &str) -> anyhow::Error {
 }
 
 pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
-    rasp_write::stack::run(work).with_context(|| {
+    rasp_write::stack::run(rasp_crash::carried(work)).with_context(|| {
         format!(
             "cannot start a formatter thread with a {} MiB stack",
             rasp_write::stack::TIGHT >> 20
@@ -826,19 +826,23 @@ pub(crate) fn format_file(
         return Ok(None);
     }
     if let Kind::External(formatter) = kind {
-        if formatter == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::leaves_out(path)?
-        {
-            return Ok(None);
+        if kind == RUST {
+            if let Some(reason) = crate::tools::rustfmt::unknown_modules(Path::new(".")) {
+                bail!("{reason}");
+            }
+            if crate::tools::rustfmt::leaves_out(path)? {
+                return Ok(None);
+            }
         }
         let _working = rasp_crash::reading(kind.engine(), path);
         let home = resolver.home(path)?;
-        return on_large_stack(rasp_crash::carried(|| {
+        return on_large_stack(|| {
             let settled = settle_external(root, formatter, path, rel, text, &home)?;
             let printer = external_printer(formatter, path, &home.config.fmt);
             settled_text(resolver, rel, text, settled, |formatted| {
                 chosen_lines(path, text, formatted, range, &printer)
             })
-        }))?
+        })?
         .map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
@@ -1084,6 +1088,17 @@ pub(crate) fn run(
         let count = done.fetch_add(1, Ordering::Relaxed) + 1;
         if count.is_multiple_of(64) {
             progress(count);
+        }
+        if *kind == RUST
+            && let Some(message) = crate::tools::rustfmt::unknown_modules(request.root)
+        {
+            let failed = Failed {
+                path: rel.clone(),
+                message,
+                missing: None,
+                unread: false,
+            };
+            return Some((FileOutcome::Failed(failed), None));
         }
         let Some(_working) = rasp_crash::working(kind.engine(), path) else {
             return Some((left_out(kind.engine(), path, rel, view), None));

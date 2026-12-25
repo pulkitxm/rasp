@@ -2332,7 +2332,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     }
     if files.is_empty() {
         for warning in tools::ruby::take_notes() {
-            writeln!(std::io::stderr().lock(), "warning: {warning}")?;
+            crash::say_once(&format!("warning: {warning}"));
         }
         return Ok(None);
     }
@@ -3480,6 +3480,9 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     unreadable.retain(|config| stdin || python::is_reached(config, ruff_args, overrides));
     let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
+    if flags.level() < LogLevel::Error {
+        crash::name_every_file();
+    }
     let mut codes = Vec::new();
     let unreadable = prepared.unreadable.clone();
     prepared.unreadable.retain(|config| config.holds_python);

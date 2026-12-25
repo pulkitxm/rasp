@@ -5,8 +5,9 @@ use anyhow::{Context as _, Result};
 use rasp_rustfmt::{Module, Modules, declared_modules, may_skip_modules};
 use rayon::iter::{IntoParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
 
-use super::Formatter;
 use super::rust::is_rust;
+
+pub(super) const MODULES: &str = "rustfmt modules";
 
 const TARGET_FOLDERS: &[(&str, &str)] = &[
     ("bin", "src/bin"),
@@ -263,7 +264,9 @@ fn read(file: &Path) -> Option<String> {
 }
 
 fn modules_of(file: &Path, text: &str) -> Result<Modules> {
-    let _reading = rasp_crash::reading(Formatter::Rustfmt.name(), file);
+    let Some(_working) = rasp_crash::working(MODULES, file) else {
+        return Ok(Modules::default());
+    };
     declared_modules(text)
         .map_err(anyhow::Error::msg)
         .with_context(|| format!("cannot find the modules of {}", file.display()))
