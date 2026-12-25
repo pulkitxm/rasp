@@ -86,6 +86,11 @@ fn original(entry: &'static Entry) -> Option<&'static Entry> {
     Some(entry)
 }
 
+fn is_renamed(entry: &'static Entry) -> bool {
+    entry.target.is_some()
+        && original(entry).is_some_and(|original| original.category == entry.category)
+}
+
 fn category(path: &str) -> Option<&str> {
     path.strip_prefix("category/java/")?.strip_suffix(".xml")
 }
@@ -147,7 +152,7 @@ impl Config {
         if let Some(entries) = all.filter(|entries| !entries.is_empty()) {
             for entry in entries {
                 let is_excluded = reference.excludes.iter().any(|name| name == entry.name);
-                let is_wanted = reference.is_direct || !entry.is_deprecated;
+                let is_wanted = !entry.is_deprecated || reference.is_direct && !is_renamed(entry);
                 if !is_excluded && is_wanted && !self.rules.contains_key(entry.name) {
                     self.insert(entry, reference, path == LISTED, missing);
                 }

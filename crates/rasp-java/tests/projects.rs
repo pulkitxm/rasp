@@ -79,14 +79,14 @@ fn a_pmd_ruleset_finds_what_pmd_finds() {
 
 #[test]
 fn categories_that_a_build_names_keep_their_deprecated_rules() {
-    const SOURCE: &str = "class A {\n  int f(String s) {\n    s.trim();\n    int b = s.length();\n    return b;\n  }\n\n  @SuppressWarnings(\"fallthrough\")\n  void g(int c) {\n    switch (c) {\n      case 0:\n        c = 1;\n      default:\n    }\n  }\n}\n";
+    const SOURCE: &str = "class A {\n  int f(String s) {\n    s.trim();\n    int b = s.length();\n    return b;\n  }\n\n  @SuppressWarnings(\"fallthrough\")\n  void g(int c) {\n    switch (c) {\n      default:\n        c = 2;\n      case 0:\n        c = 1;\n    }\n  }\n}\n";
     let rules = |ruleset: Option<pmd::project::Ruleset>| -> Vec<&'static str> {
         let config = pmd::project::Config::new(&ruleset.expect("a ruleset")).expect("its rules");
         let found = config.check("A.java", SOURCE).expect("Java");
         found.into_iter().map(|violation| violation.rule).collect()
     };
     let direct = rules(pmd::project::Ruleset::of_categories(
-        "category/java/codestyle.xml,category/java/errorprone.xml",
+        "category/java/bestpractices.xml,category/java/codestyle.xml,category/java/errorprone.xml",
     ));
     let referenced = rules(pmd::project::Ruleset::parse(
         "<ruleset><rule ref=\"category/java/codestyle.xml\"/><rule ref=\"category/java/errorprone.xml\"/></ruleset>",
@@ -95,6 +95,14 @@ fn categories_that_a_build_names_keep_their_deprecated_rules() {
         assert!(direct.contains(&rule), "{direct:?}");
         assert!(!referenced.contains(&rule), "{referenced:?}");
     }
+    assert!(
+        !direct.contains(&"DefaultLabelNotLastInSwitchStmt"),
+        "{direct:?}"
+    );
+    assert!(
+        direct.contains(&"DefaultLabelNotLastInSwitch"),
+        "{direct:?}"
+    );
     assert!(!direct.contains(&"ImplicitSwitchFallThrough"), "{direct:?}");
     assert!(
         referenced.contains(&"ImplicitSwitchFallThrough"),
