@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
@@ -203,13 +204,9 @@ impl Key {
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
         let mut env: Vec<String> = std::env::vars_os()
-            .filter_map(|(key, value)| {
-                let key = key.to_str()?;
-                prefixes
-                    .iter()
-                    .any(|prefix| key.starts_with(prefix))
-                    .then(|| format!("{key}={}", value.as_encoded_bytes().escape_ascii()))
-            })
+            .filter_map(|(key, value)| Some((key.into_string().ok()?, value)))
+            .filter(|(key, _)| prefixes.iter().any(|prefix| key.starts_with(prefix)))
+            .map(|(key, value)| format!("{key}={}", value.as_encoded_bytes().escape_ascii()))
             .collect();
         env.sort();
         self.parts.extend(env);
@@ -218,16 +215,19 @@ impl Key {
     pub(crate) fn finish(&self, name: &str, reject: impl Fn(&Path, &[u8]) -> bool) -> Option<u128> {
         let mut parts = self.parts.clone();
         for candidate in &self.candidates {
-            if let Ok(bytes) = std::fs::read(candidate) {
-                if reject(candidate, &bytes) {
-                    return None;
-                }
-                parts.push(format!(
-                    "{}={:x}",
-                    candidate.display(),
-                    XxHash3_128::oneshot(&bytes)
-                ));
+            let bytes = match std::fs::read(candidate) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if reject(candidate, &bytes) {
+                return None;
             }
+            parts.push(format!(
+                "{}={:x}",
+                candidate.display(),
+                XxHash3_128::oneshot(&bytes)
+            ));
         }
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))

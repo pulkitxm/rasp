@@ -1,0 +1,21 @@
+[
+{"config": "only_rules:\n  - vertical_parameter_alignment_on_call\n", "examples": [
+{"path": "2.swift", "source": "foo(param1: 1, param2: bar)", "findings": []},
+{"path": "4.swift", "source": "foo(\n   param1: 1\n) { _ in }", "findings": []},
+{"path": "5.swift", "source": "UIView.animate(withDuration: 0.4, animations: {\n    blurredImageView.alpha = 1\n}, completion: { _ in\n    self.hideLoading()\n})", "findings": []},
+{"path": "6.swift", "source": "UIView.animate(withDuration: 0.4, animations: {\n    blurredImageView.alpha = 1\n},\ncompletion: { _ in\n    self.hideLoading()\n})", "findings": []},
+{"path": "8.swift", "source": "foo(param1: 1, param2: { _ in },\n    param3: false, param4: true)", "findings": []},
+{"path": "9.swift", "source": "foo({ _ in\n       bar()\n   },\n   completion: { _ in\n       baz()\n   }\n)", "findings": []},
+{"path": "10.swift", "source": "foo(param1: 1, param2: [\n   0,\n   1\n], param3: 0)", "findings": []},
+{"path": "11.swift", "source": "myFunc(foo: 0,\n       bar: baz == 0)", "findings": []},
+{"path": "12.swift", "source": "UIViewPropertyAnimator.runningPropertyAnimator(\n    withDuration: 2.0,\n    delay: 0.0,\n    options: [.curveEaseIn]\n) {\n    // animations\n} completion: { _ in\n    // completion\n}", "findings": []},
+{"path": "13.swift", "source": "foo(param1: 1, param2: bar,\n                param3: false, param4: true)", "findings": ["2:17 warning: Function parameters should be aligned vertically if they're in multiple lines in a method call"]},
+{"path": "14.swift", "source": "foo(param1: 1, param2: bar,\n param3: false, param4: true)", "findings": ["2:2 warning: Function parameters should be aligned vertically if they're in multiple lines in a method call"]},
+{"path": "15.swift", "source": "foo(param1: 1, param2: bar,\n       param3: false,\n       param4: true)", "findings": ["2:8 warning: Function parameters should be aligned vertically if they're in multiple lines in a method call", "3:8 warning: Function parameters should be aligned vertically if they're in multiple lines in a method call"]},
+{"path": "16.swift", "source": "foo(param1: 1,\n       param2: { _ in })", "findings": ["2:8 warning: Function parameters should be aligned vertically if they're in multiple lines in a method call"]},
+{"path": "17.swift", "source": "foo(param1: 1,\n    param2: { _ in\n}, param3: 2,\n param4: 0)", "findings": ["4:2 warning: Function parameters should be aligned vertically if they're in multiple lines in a method call"]},
+{"path": "18.swift", "source": "foo(param1: 1, param2: { _ in },\n       param3: false, param4: true)", "findings": ["2:8 warning: Function parameters should be aligned vertically if they're in multiple lines in a method call"]},
+{"path": "19.swift", "source": "myFunc(foo: 0,\n        bar: baz == 0)", "findings": ["2:9 warning: Function parameters should be aligned vertically if they're in multiple lines in a method call"]},
+{"path": "20.swift", "source": "myFunc(foo: 0, bar:\n        baz == 0, baz: true)", "findings": ["2:19 warning: Function parameters should be aligned vertically if they're in multiple lines in a method call"]}
+]}
+]

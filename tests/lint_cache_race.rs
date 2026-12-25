@@ -5,28 +5,28 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
 
-const HADOLINT: &str = r#"#!/bin/sh
+const SHELLCHECK: &str = r##"#!/bin/sh
 if [ -n "$EDITS" ]; then
   text=$(cat "$EDITS")
-  echo "ignored: [DL0001]" > "$EDITS"
+  echo "# disable=SC2250" > "$EDITS"
 fi
 separator=
-printf '['
+printf '{"comments":['
 for file; do
   case "$file" in
-    */Dockerfile|Dockerfile)
-      if ! grep -q DL0001 "$file" .hadolint.yaml; then
-        printf '%s{"code":"DL0001","column":1,"file":"%s","level":"error","line":1,"message":"seen"}' "$separator" "$file"
+    */a.sh|a.sh)
+      if ! grep -q SC2250 "$file" .shellcheckrc; then
+        printf '%s{"file":"%s","line":1,"endLine":1,"column":1,"endColumn":1,"level":"error","code":2250,"message":"seen","fix":null}' "$separator" "$file"
         separator=,
       fi
       ;;
   esac
 done
-printf ']'
+printf ']}'
 if [ -n "$EDITS" ]; then
   printf '%s\n' "$text" > "$EDITS"
 fi
-"#;
+"##;
 
 const LYCHEE: &str = r#"#!/bin/sh
 for arg; do case "$arg" in --output=*) out=${arg#--output=} ;; esac; done
@@ -83,7 +83,7 @@ fn findings(root: &Path, edits: &str) -> usize {
         .env_remove("GITHUB_ACTIONS")
         .env_remove("RASP_NO_CACHE")
         .env("RASP_CACHE_DIR", root.join("cache"))
-        .env("RASP_HADOLINT", root.join("hadolint"))
+        .env("RASP_SHELLCHECK", root.join("shellcheck"))
         .env("RASP_LYCHEE", root.join("lychee"))
         .env("EDITS", edits)
         .env("ODD", std::ffi::OsStr::from_bytes(b"\xff"))
@@ -95,15 +95,15 @@ fn findings(root: &Path, edits: &str) -> usize {
 
 #[test]
 fn a_file_or_config_edited_while_a_linter_runs_is_linted_again() {
-    for edited in ["Dockerfile", ".hadolint.yaml"] {
+    for edited in ["a.sh", ".shellcheckrc"] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join("project")).unwrap();
-        std::fs::write(root.join("project/Dockerfile"), "FROM a\n").unwrap();
-        std::fs::write(root.join("project/.hadolint.yaml"), "ignored: []\n").unwrap();
-        std::fs::write(root.join("hadolint"), HADOLINT).unwrap();
+        std::fs::write(root.join("project/a.sh"), "echo a\n").unwrap();
+        std::fs::write(root.join("project/.shellcheckrc"), "# none\n").unwrap();
+        std::fs::write(root.join("shellcheck"), SHELLCHECK).unwrap();
         let runs = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(root.join("hadolint"), runs).unwrap();
+        std::fs::set_permissions(root.join("shellcheck"), runs).unwrap();
         assert_eq!(findings(root, edited), 0, "{edited}");
         assert_eq!(findings(root, ""), 1, "{edited}");
         assert_eq!(findings(root, ""), 1, "{edited}");

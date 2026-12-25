@@ -394,9 +394,9 @@ fn findings(project: &Project, env: &[(&OsStr, &OsStr)]) -> usize {
     report["diagnostics"].as_array().unwrap().len()
 }
 
-const HADOLINT: &str = r#"#!/bin/sh
+const SHELLCHECK: &str = r#"#!/bin/sh
 if [ -n "$NEW" ]; then cp "$NEW" "$OLD"; touch "$OLD.done"; fi
-printf '[]'
+printf '{"comments":[]}'
 "#;
 
 const SLOW_JAVA: &str = r#"#!/bin/sh
@@ -433,15 +433,15 @@ fn a_config_chosen_while_the_run_was_going_on_is_not_mixed_up_with_the_first() {
         ("checkstyle.xml", None, quiet.clone()),
     ] {
         let project = Project::new(&[
-            ("Dockerfile", "FROM a\n"),
+            ("a.sh", "echo a\n"),
             ("loud.xml", &loud),
             ("quiet.xml", &quiet),
             ("config/checkstyle/checkstyle.xml", &loud),
         ]);
         project.write("java", SLOW_JAVA);
-        project.write("hadolint", HADOLINT);
+        project.write("shellcheck", SHELLCHECK);
         std::fs::set_permissions(
-            project.dir.path().join("hadolint"),
+            project.dir.path().join("shellcheck"),
             std::fs::Permissions::from_mode(0o755),
         )
         .unwrap();
@@ -450,13 +450,13 @@ fn a_config_chosen_while_the_run_was_going_on_is_not_mixed_up_with_the_first() {
         if let Some(first) = &first {
             project.write(&format!("project/{old}"), first);
         }
-        let hadolint = project.dir.path().join("hadolint");
+        let shellcheck = project.dir.path().join("shellcheck");
         let new = project.dir.path().join("new");
-        let hadolint = ("RASP_HADOLINT".as_ref(), hadolint.as_os_str());
+        let shellcheck = ("RASP_SHELLCHECK".as_ref(), shellcheck.as_os_str());
         _ = findings(
             &project,
             &[
-                hadolint,
+                shellcheck,
                 ("NEW".as_ref(), new.as_os_str()),
                 ("OLD".as_ref(), path.as_os_str()),
             ],
@@ -465,8 +465,8 @@ fn a_config_chosen_while_the_run_was_going_on_is_not_mixed_up_with_the_first() {
             Some(first) => project.write(&format!("project/{old}"), first),
             None => std::fs::remove_file(&path).unwrap(),
         }
-        assert_eq!(findings(&project, &[hadolint]), 2, "{old}");
-        assert_eq!(findings(&project, &[hadolint]), 2, "{old}");
+        assert_eq!(findings(&project, &[shellcheck]), 2, "{old}");
+        assert_eq!(findings(&project, &[shellcheck]), 2, "{old}");
     }
 }
 
