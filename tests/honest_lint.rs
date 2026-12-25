@@ -336,12 +336,22 @@ const LINTERS: [(&str, &str, Files); 16] = [
     (
         "BUF",
         "buf",
-        &[("a.proto", "syntax = \"proto3\";\npackage a;\n")],
+        &[
+            ("buf.yaml", "version: v2\nplugins:\n  - plugin: a\n"),
+            ("a.proto", "syntax = \"proto3\";\npackage a;\n"),
+        ],
     ),
     ("MAGO", "mago", &[("a.php", "<?php\necho 1;\n")]),
     ("RUBOCOP", "rubocop", &[("a.rb", "puts 1\n")]),
     ("LYCHEE", "lychee", &[("a.md", "# a\n\n[b](b.md)\n")]),
-    ("TFLINT", "tflint", &[("a.tf", "locals {\n  a = 1\n}\n")]),
+    (
+        "TFLINT",
+        "tflint",
+        &[
+            (".tflint.hcl", "plugin \"aws\" {\n  enabled = true\n}\n"),
+            ("a.tf", "locals {\n  a = 1\n}\n"),
+        ],
+    ),
     (
         "CLANG_TIDY",
         "clang-tidy",

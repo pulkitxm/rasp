@@ -230,6 +230,76 @@ fn note_waiting((cause, count): (String, usize)) {
     ));
 }
 
+fn extends(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("extend")
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace) || rest.is_empty())
+            || line.contains("{ extend ")
+            || line.contains("; extend ")
+            || line.contains("*/ extend ")
+    })
+}
+
+fn stands_without_imports(message: &str, text: &str) -> bool {
+    const STARTS: [&str; 6] = [
+        "unexpected ",
+        "encountered unmatched ",
+        "syntax error",
+        "enum type must define at least one value",
+        "first value of open enum must be zero",
+        "use of reserved ",
+    ];
+    STARTS.iter().any(|start| message.starts_with(start))
+        || (message.starts_with("expected ") && !message.contains(" type"))
+        || message.ends_with(" declared multiple times")
+        || message == "field number out of range"
+        || (message.ends_with(" used more than once") && !extends(text))
+}
+
+#[derive(Default)]
+struct Unresolved {
+    lines: BTreeMap<String, usize>,
+    wrong: BTreeSet<String>,
+}
+
+impl Unresolved {
+    fn new(root: &Path, module: &Module, findings: &mut Vec<buf::Finding>) -> Self {
+        let mut unresolved = Self::default();
+        for finding in findings.iter() {
+            if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
+                _ = unresolved
+                    .lines
+                    .entry(finding.path.clone())
+                    .or_insert(finding.range.start_line);
+            }
+        }
+        let texts: BTreeMap<&String, String> = unresolved
+            .lines
+            .keys()
+            .map(|path| {
+                let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+                (path, text)
+            })
+            .collect();
+        findings.retain(|finding| {
+            texts
+                .get(&finding.path)
+                .is_none_or(|text| stands_without_imports(&finding.message, text))
+        });
+        unresolved.wrong = findings
+            .iter()
+            .filter(|finding| unresolved.lines.contains_key(&finding.path))
+            .map(|finding| finding.path.clone())
+            .collect();
+        unresolved
+    }
+
+    fn only_waits(&self, path: &str) -> bool {
+        self.lines.contains_key(path) && !self.wrong.contains(path)
+    }
+}
+
 fn lint_module(
     root: &Path,
     module: &Module,
@@ -246,7 +316,7 @@ fn lint_module(
     let mut run = Run::default();
     let shown = Arc::clone(shown);
     let disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
-    let report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
+    let mut report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
         Ok(Ok(report)) => report,
         Ok(Err(reason)) => {
             run.linted.unlinted.extend(wanted.iter().cloned());
@@ -270,16 +340,9 @@ fn lint_module(
             .difference(&report.checked)
             .map(|path| Skipped::new(path, "in no module of buf.yaml")),
     );
-    let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
-    for finding in &report.findings {
-        if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
-            _ = unresolved
-                .entry(finding.path.clone())
-                .or_insert(finding.range.start_line);
-        }
-    }
+    let unresolved = Unresolved::new(root, module, &mut report.findings);
     for finding in report.findings {
-        if wanted.contains(&finding.path) && !unresolved.contains_key(&finding.path) {
+        if wanted.contains(&finding.path) {
             run.linted.found.push(Found {
                 rule: format!("buf/{}", finding.rule),
                 severity: Severity::Error,
@@ -305,7 +368,7 @@ fn lint_module(
             continue;
         }
         let cause = &unchecked.cause;
-        if unresolved.contains_key(cause) {
+        if unresolved.only_waits(cause) {
             run.linted.skipped.push(Skipped::new(
                 &unchecked.path,
                 format!("waiting for an import that the build adds to {cause}"),
@@ -326,11 +389,12 @@ fn lint_module(
     waiting.into_iter().for_each(note_waiting);
     run.linted.skipped.extend(
         unresolved
-            .into_iter()
-            .filter(|(path, _)| wanted.contains(path))
+            .lines
+            .iter()
+            .filter(|(path, _)| wanted.contains(*path) && unresolved.only_waits(path))
             .map(|(path, line)| {
                 Skipped::new(
-                    &path,
+                    path,
                     format!(
                         "waiting for an import that its build adds (line {line} names a file that is not in {folder})"
                     ),
