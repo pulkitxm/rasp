@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -352,14 +353,54 @@ fn oxlint_config(dir: &Path) -> Option<PathBuf> {
     names.find(|path| path.is_file())
 }
 
+const MOST_LISTED: usize = 64;
+
+fn may_set_up_scripts(dir: &Path) -> bool {
+    let is_a_config = |name: &str| {
+        [
+            OXLINT,
+            crate::hooks::ESLINT_CONFIGS,
+            crate::fmt::BIOME_FILES,
+            &["package.json"],
+        ]
+        .into_iter()
+        .flatten()
+        .any(|config| config.eq_ignore_ascii_case(name))
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    entries.enumerate().any(|(at, entry)| {
+        at >= MOST_LISTED
+            || entry.map_or(true, |entry| {
+                entry.file_name().to_str().is_some_and(is_a_config)
+            })
+    })
+}
+
+#[derive(Default)]
+struct ScriptFolders(RefCell<HashMap<PathBuf, bool>>);
+
+impl ScriptFolders {
+    fn config(&self, dir: &Path, find: fn(&Path) -> Option<PathBuf>) -> Option<PathBuf> {
+        let known = self.0.borrow().get(dir).copied();
+        let may_hold = known.unwrap_or_else(|| {
+            let may_hold = may_set_up_scripts(dir);
+            _ = self.0.borrow_mut().insert(dir.to_path_buf(), may_hold);
+            may_hold
+        });
+        may_hold.then(|| find(dir)).flatten()
+    }
+}
+
 struct Nearest<'a> {
     root: &'a Path,
-    config: fn(&Path) -> Option<PathBuf>,
+    config: &'a dyn Fn(&Path) -> Option<PathBuf>,
     known: HashMap<PathBuf, Option<PathBuf>>,
 }
 
 impl<'a> Nearest<'a> {
-    fn new(root: &'a Path, config: fn(&Path) -> Option<PathBuf>) -> Self {
+    fn new(root: &'a Path, config: &'a dyn Fn(&Path) -> Option<PathBuf>) -> Self {
         Self {
             root,
             config,
@@ -434,7 +475,7 @@ pub(crate) fn stylelint_left_unread(root: &Path, targets: &[PathBuf]) -> Option<
         let extension = target.extension().and_then(|ext| ext.to_str());
         target.is_dir() || extension.is_some_and(|ext| STYLES.contains(&ext))
     };
-    let mut stylelint = Nearest::new(root, |dir| config_in(dir, STYLELINT, "stylelint"));
+    let mut stylelint = Nearest::new(root, &|dir| config_in(dir, STYLELINT, "stylelint"));
     let config = folders(targets.iter().filter(|target| holds_styles(target)))
         .iter()
         .find_map(|(folder, _)| stylelint.above(folder))?;
@@ -457,9 +498,13 @@ fn script_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf> {
     {
         return BTreeSet::new();
     }
-    let mut oxlint = Nearest::new(root, oxlint_config);
-    let mut eslint = Nearest::new(root, eslint_config);
-    let mut biome = Nearest::new(root, biome_config);
+    let scripts = ScriptFolders::default();
+    let oxlint_config = |dir: &Path| scripts.config(dir, oxlint_config);
+    let eslint_config = |dir: &Path| scripts.config(dir, eslint_config);
+    let biome_config = |dir: &Path| scripts.config(dir, biome_config);
+    let mut oxlint = Nearest::new(root, &oxlint_config);
+    let mut eslint = Nearest::new(root, &eslint_config);
+    let mut biome = Nearest::new(root, &biome_config);
     let mut found = BTreeSet::new();
     for (folder, is_target) in folders {
         if oxlint.above(&folder).is_some() {
@@ -523,4 +568,28 @@ pub(crate) fn script_setups_left_unread(root: &Path, targets: &[PathBuf]) -> Vec
         )
     });
     eslint.into_iter().chain(biome).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MOST_LISTED, may_set_up_scripts};
+
+    #[test]
+    fn a_folder_is_searched_when_a_config_may_be_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str| std::fs::write(dir.path().join(name), "").unwrap();
+        write("a.ts");
+        assert!(!may_set_up_scripts(dir.path()));
+        assert!(may_set_up_scripts(&dir.path().join("missing")));
+        for name in ["package.json", "Biome.json", ".oxlintrc.json", ".eslintrc"] {
+            write(name);
+            assert!(may_set_up_scripts(dir.path()), "{name}");
+            std::fs::remove_file(dir.path().join(name)).unwrap();
+            assert!(!may_set_up_scripts(dir.path()), "{name}");
+        }
+        for at in 0..MOST_LISTED {
+            write(&format!("{at}.ts"));
+        }
+        assert!(may_set_up_scripts(dir.path()));
+    }
 }
