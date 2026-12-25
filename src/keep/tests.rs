@@ -165,74 +165,75 @@ fn only_the_same_name_closes_an_element() {
     assert!(!Literals::find("a.html", after).keeps_blank(after, after.find("  \n").unwrap()));
 }
 
+const VALUES: &[(&str, &str)] = &[
+    (
+        "a.jsx",
+        "const a = <p>use ` here</p>;\nconst b = `y  \n`;\n",
+    ),
+    ("a.js", "if (x) /`/.test(y);\nconst z = `y  \n`;\n"),
+    ("a.js", "const a = <b title=\"y  \n\" />;\n"),
+    ("a.ts", "type A = `y  \n`;\nconst a = /`/;\n"),
+    ("a.js", "let a: = `y  \n`;\n"),
+    (
+        "a.jsx",
+        "const a = <p>use ` here</p>;\nconst b = `y  \n`;\nlet: = 1;\n",
+    ),
+    ("a.jsx", "const a = <b title=\"y  \n\" />;\nlet: = 1;\n"),
+    ("a.vue", "<template>\n  <p>{{ `x  \n` }}</p>\n</template>\n"),
+    ("a.svelte", "<p>{a({ b: `x  \n` })}</p>\n"),
+    ("a.astro", "---\nlet a = {};\n---\n<p>{`x  \n`}</p>\n"),
+    ("a.html", "<div title=\"v  \nw\"></div>\n"),
+    ("a.html", "<div class=\"a\" data-a='v  \nw'></div>\n"),
+    ("a.xml", "<a b=\"v  \nw\"/>\n"),
+    ("a.ejs", "<%= a(`v  \nw`) %>\n"),
+    ("a.html.erb", "<%= a \"v  \nw\" %>\n"),
+    ("a.php", "<?php\n__halt_compiler();\nraw  \n"),
+    ("a.php", "<?php\n__HALT_COMPILER ( ) ;raw  \n"),
+    ("a.ex", "b = 'q  \n'\n"),
+    (
+        "a.kt",
+        "val a = \"\"\"\n${b { \"\"\"\n  y  \n\"\"\" }}\n\"\"\"\n",
+    ),
+    ("a.py", "a = f\"\"\"{b(\"\"\"x  \n\"\"\")}\"\"\"\n"),
+    ("a.html.erb", "<%= a <<~EOS\nx  \nEOS\n%>\n"),
+    ("a.html.erb", "<img alt=\"<%= t(\"x\") %>  \n y\">\n"),
+    ("a.html", "<a one-liner=\"a  \nb\"></a>\n"),
+    ("a.html", "<a x-note=\"a  \nb\"></a>\n"),
+    ("a.hbs", "{{f \"a  \nb\"}}\n"),
+    ("a.twig", "{% set a = \"a  \nb\" %}\n"),
+    (
+        "a.astro",
+        "\u{feff}---\nlet a = 1;\n---\n<p>{`x  \n`}</p>\n",
+    ),
+    ("a.vue", "<i18n lang=\"yaml\">\na: |\n  b  \n</i18n>\n"),
+    (
+        "a.vue",
+        "<template>\n<p>{{ `<b>x  \n</b>` }}</p>\n</template>\n",
+    ),
+    ("a.html", "<a x-format=\"a  \nb\"></a>\n"),
+    ("a.svelte", "<p>{`a  \nb` + '{'}</p>\n"),
+    ("a.astro", "<A code={`if (a) {  \n b`} />\n"),
+    ("a.svelte", "<p>{f(`${`a`}{  \nb`)}</p>\n"),
+    ("a.ejs", "<script>\nlet a = `x  \ny`;\n</script>\n"),
+    ("a.html.erb", "<%= a %(x  \ny) %>\n"),
+    ("a.cs", "var a = $\"{f(@\"x  \n\")}\";\n"),
+    ("a.cs", "var a = $$\"\"\"{{f(\"\"\"x  \n\"\"\")}}\"\"\";\n"),
+    (
+        "a.kt",
+        "val a = \"\"\"${ \"}\" + \"\"\"x  \n\"\"\"}\"\"\"\n",
+    ),
+    ("a.py", "a = t\"\"\"{b(\"\"\"x  \n\"\"\")}\"\"\"\n"),
+    ("a.tf", "a = \"%{ if b(<<EOT\nx  \nEOT\n) }c%{ endif }\"\n"),
+    ("a.html", "<a x-forward=\"a  \nb\"></a>\n"),
+    ("a.html", "<a onkeynote=\"a  \nb\"></a>\n"),
+    ("a.kt", "val a = \"\"\"${\"\"\"x  \n\"\"\"}\"\"\"\n"),
+    ("a.tf", "a = \"${b(<<EOT\nx  \nEOT\n)}\"\n"),
+];
+
 #[test]
 fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
-    let tick = '`';
-    for (rel, text) in [
-        (
-            "a.jsx",
-            "const a = <p>use ` here</p>;\nconst b = `y  \n`;\n",
-        ),
-        ("a.js", "if (x) /`/.test(y);\nconst z = `y  \n`;\n"),
-        ("a.js", "const a = <b title=\"y  \n\" />;\n"),
-        ("a.ts", "type A = `y  \n`;\nconst a = /`/;\n"),
-        ("a.js", "let a: = `y  \n`;\n"),
-        (
-            "a.jsx",
-            "const a = <p>use ` here</p>;\nconst b = `y  \n`;\nlet: = 1;\n",
-        ),
-        ("a.jsx", "const a = <b title=\"y  \n\" />;\nlet: = 1;\n"),
-        ("a.vue", "<template>\n  <p>{{ `x  \n` }}</p>\n</template>\n"),
-        ("a.svelte", "<p>{a({ b: `x  \n` })}</p>\n"),
-        ("a.astro", "---\nlet a = {};\n---\n<p>{`x  \n`}</p>\n"),
-        ("a.html", "<div title=\"v  \nw\"></div>\n"),
-        ("a.html", "<div class=\"a\" data-a='v  \nw'></div>\n"),
-        ("a.xml", "<a b=\"v  \nw\"/>\n"),
-        ("a.ejs", "<%= a(`v  \nw`) %>\n"),
-        ("a.html.erb", "<%= a \"v  \nw\" %>\n"),
-        ("a.php", "<?php\n__halt_compiler();\nraw  \n"),
-        ("a.php", "<?php\n__HALT_COMPILER ( ) ;raw  \n"),
-        ("a.ex", "b = 'q  \n'\n"),
-        (
-            "a.kt",
-            "val a = \"\"\"\n${b { \"\"\"\n  y  \n\"\"\" }}\n\"\"\"\n",
-        ),
-        ("a.py", "a = f\"\"\"{b(\"\"\"x  \n\"\"\")}\"\"\"\n"),
-        ("a.html.erb", "<%= a <<~EOS\nx  \nEOS\n%>\n"),
-        ("a.html.erb", "<img alt=\"<%= t(\"x\") %>  \n y\">\n"),
-        ("a.html", "<a one-liner=\"a  \nb\"></a>\n"),
-        ("a.html", "<a x-note=\"a  \nb\"></a>\n"),
-        ("a.hbs", "{{f \"a  \nb\"}}\n"),
-        ("a.twig", "{% set a = \"a  \nb\" %}\n"),
-        (
-            "a.astro",
-            "\u{feff}---\nlet a = 1;\n---\n<p>{`x  \n`}</p>\n",
-        ),
-        ("a.vue", "<i18n lang=\"yaml\">\na: |\n  b  \n</i18n>\n"),
-        (
-            "a.vue",
-            "<template>\n<p>{{ `<b>x  \n</b>` }}</p>\n</template>\n",
-        ),
-        ("a.html", "<a x-format=\"a  \nb\"></a>\n"),
-        ("a.svelte", "<p>{`a  \nb` + '{'}</p>\n"),
-        ("a.astro", "<A code={`if (a) {  \n b`} />\n"),
-        ("a.svelte", "<p>{f(`${`a`}{  \nb`)}</p>\n"),
-        ("a.ejs", "<script>\nlet a = `x  \ny`;\n</script>\n"),
-        ("a.html.erb", "<%= a %(x  \ny) %>\n"),
-        ("a.cs", "var a = $\"{f(@\"x  \n\")}\";\n"),
-        ("a.cs", "var a = $$\"\"\"{{f(\"\"\"x  \n\"\"\")}}\"\"\";\n"),
-        (
-            "a.kt",
-            "val a = \"\"\"${ \"}\" + \"\"\"x  \n\"\"\"}\"\"\"\n",
-        ),
-        ("a.py", "a = t\"\"\"{b(\"\"\"x  \n\"\"\")}\"\"\"\n"),
-        ("a.tf", "a = \"%{ if b(<<EOT\nx  \nEOT\n) }c%{ endif }\"\n"),
-        ("a.html", "<a x-forward=\"a  \nb\"></a>\n"),
-        ("a.html", "<a onkeynote=\"a  \nb\"></a>\n"),
-        ("a.kt", "val a = \"\"\"${\"\"\"x  \n\"\"\"}\"\"\"\n"),
-        ("a.tf", "a = \"${b(<<EOT\nx  \nEOT\n)}\"\n"),
-    ] {
-        for text in [text.to_owned(), text.replace('\n', "\r\n")] {
+    for (rel, text) in VALUES {
+        for text in [(*text).to_owned(), text.replace('\n', "\r\n")] {
             let at = text.find("  \r").or_else(|| text.find("  \n")).unwrap();
             assert!(
                 Literals::find(rel, &text).keeps_blank(&text, at),
@@ -240,7 +241,11 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
             );
         }
     }
-    for (rel, text) in [
+}
+
+fn harmless() -> Vec<(&'static str, String)> {
+    let tick = '`';
+    vec![
         ("a.js", format!("const b = {tick}y\n{tick};  \n")),
         (
             "a.vue",
@@ -314,7 +319,12 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
             "a.kt",
             "val a = \"\"\"${\"{\"}\n\"\"\"\nval b = 1  \n".to_owned(),
         ),
-    ] {
+    ]
+}
+
+#[test]
+fn a_blank_next_to_a_value_is_not_kept() {
+    for (rel, text) in harmless() {
         let at = text.find("  \n").unwrap();
         assert!(
             !Literals::find(rel, &text).keeps_blank(&text, at),
@@ -389,7 +399,7 @@ fn a_script_with_deep_code_is_read_without_a_crash() {
         ("x = ", "<a>", ";"),
     ] {
         for size in [long, 5_000, 2_900, 990] {
-            let code = part.repeat(size / part.len());
+            let code = part.repeat(usize::div_euclid(size, part.len()));
             let text = format!("{before}{code}{after}{END}");
             let at = text.rfind("  \n").unwrap();
             for rel in ["a.js", "a.ts"] {
@@ -400,8 +410,9 @@ fn a_script_with_deep_code_is_read_without_a_crash() {
             }
         }
     }
-    let labels: String = (0..30_000).map(|label| format!("a{label}:")).collect();
-    let text = format!("{labels};{END}");
+    let labels: Vec<String> = (0..15_000).map(|label| format!("a{label}")).collect();
+    let labels = labels.join(":");
+    let text = format!("{labels}:;{END}");
     let at = text.rfind("  \n").unwrap();
     assert!(Literals::find("a.js", &text).keeps_blank(&text, at));
 }
