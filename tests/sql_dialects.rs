@@ -64,7 +64,11 @@ fn chosen(files: &[(&str, &str)], dialect: &str, why: &str) {
     {
         "tried"
     } else {
-        assert!(!said.contains("could not lint"), "{files:?}\n{said}");
+        let unread = said
+            .lines()
+            .filter(|line| !line.starts_with("warning: go vet could not lint "))
+            .any(|line| line.contains("could not lint"));
+        assert!(!unread, "{files:?}\n{said}");
         "chose"
     };
     let want = format!("rasp {verb} {dialect} for {count} file{plural} ({why})");

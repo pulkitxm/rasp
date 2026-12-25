@@ -1701,7 +1701,11 @@ impl<'a> Holders<'a> {
             .filter(|(_, files)| files.contains(&file))
             .map(|(target, _)| *target)
             .collect();
-        if !holders.is_empty() || self.checked.contains(&file) {
+        let is_a_target = package
+            .into_iter()
+            .flat_map(|package| &package.targets)
+            .any(|target| target.src_path == file);
+        if is_a_target || !holders.is_empty() || self.checked.contains(&file) {
             return holders;
         }
         let missed = |target: &&Target| {
