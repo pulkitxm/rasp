@@ -286,9 +286,18 @@ impl Work {
             writeln!(out, "  {} ({before})", kept.name)?;
         }
         for name in committed.iter().take(MOST_NAMED) {
+            let is_a_submodule = self
+                .folders
+                .iter()
+                .any(|folder| folder.strip_suffix('/') == Some(name));
+            let back = if is_a_submodule {
+                "git submodule update"
+            } else {
+                "git restore --staged --worktree"
+            };
             writeln!(
                 out,
-                "  {name} (it was as committed; `git restore --staged --worktree` brings it back)"
+                "  {name} (it was as committed; `{back}` brings it back)"
             )?;
         }
         let shown = touched.len().min(MOST_NAMED) + committed.len().min(MOST_NAMED);
