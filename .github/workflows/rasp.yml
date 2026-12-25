@@ -31,6 +31,18 @@ on:
         description: Restore and save the task cache, rasp's per-file results and ruff's cache between runs
         type: boolean
         default: true
+      strict:
+        description: Fail when fmt, lint, check or spell did not check a file it was expected to
+        type: boolean
+        default: true
+      app-client-id:
+        description: Client id of a GitHub App that writes the check run with every finding
+        type: string
+        default: ""
+    secrets:
+      app-private-key:
+        description: Private key of that GitHub App
+        required: false
 
 permissions:
   contents: read
@@ -51,3 +63,7 @@ jobs:
           args: ${{ inputs.args }}
           working-directory: ${{ inputs.working-directory }}
           cache: ${{ inputs.cache }}
+          app-client-id: ${{ inputs.app-client-id }}
+          app-private-key: ${{ secrets.app-private-key }}
+        env:
+          RASP_STRICT: ${{ inputs.strict }}

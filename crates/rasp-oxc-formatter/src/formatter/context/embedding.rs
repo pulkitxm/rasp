@@ -199,6 +199,10 @@ impl<'ast> JsFormatContext<'ast> {
         self.embedding.embedded_in.jsx_markup.map(|markup| markup.children)
     }
 
+    pub(crate) fn markup_in_markdown(&self) -> bool {
+        self.embedding.embedded_in.jsx_markup.is_some_and(|markup| markup.in_markdown)
+    }
+
     /// The host reads element `name`'s direct text as written ([`crate::JsxMarkup::reads_raw_text`]).
     pub(crate) fn reads_raw_text(&self, name: &oxc_ast::ast::JSXElementName<'_>) -> bool {
         self.embedding

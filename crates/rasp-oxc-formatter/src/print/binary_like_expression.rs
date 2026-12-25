@@ -264,7 +264,9 @@ impl<'a, 'b> TryFrom<&'b AstNodeKind<'b, 'a>> for BinaryLikeExpression<'a, 'b> {
 impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let parent = self.parent();
-        let is_inside_condition = self.is_inside_condition(parent);
+        // A cast keeps its parentheses, so the expression prints as their content and not as that of the parent.
+        let is_cast_target = is_cast_target(self.span(), f);
+        let is_inside_condition = !is_cast_target && self.is_inside_condition(parent);
 
         // Don't indent inside of conditions because conditions add their own indent and grouping
         if is_inside_condition {
@@ -274,6 +276,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
         // Add a group with a soft block indent in cases where it is necessary to parenthesize the binary expression.
         // For example, `(a+b)(call)`, `!(a + b)`, `(a + b).test`.
         let is_inside_parenthesis = match parent {
+            _ if is_cast_target => false,
             // The unary's own comment parens already provide the group and indent
             AstNodes::UnaryExpression(unary) if unary_argument_takes_comment_parens(unary, f) => {
                 return format_flattened_logical_expression(*self, false, f);
@@ -296,7 +299,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
         }
 
         // Check if we can take another early-exit path before building the Vec
-        let should_not_indent = self.should_not_indent_if_parent_indents(self.parent(), f);
+        let should_not_indent =
+            !is_cast_target && self.should_not_indent_if_parent_indents(self.parent(), f);
 
         // Optimize: if should_not_indent is true, we can skip building the Vec entirely
         if should_not_indent {
@@ -310,7 +314,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
         }
 
         let inline_logical_expression = self.should_inline_logical_expression();
-        let should_indent_if_inlines = should_indent_if_parent_inlines(self.parent());
+        let should_indent_if_inlines =
+            !is_cast_target && should_indent_if_parent_inlines(self.parent());
 
         // is_inside_condition is always false here (we returned early if true)
         let parts = split_into_left_and_right_sides(*self, false, f);
@@ -560,10 +565,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                 // Doesn't match prettier that only distinguishes between logical and binary
                 let same_kind =
                     |other| is_same_binary_expression_kind(binary_like_expression, other, f);
+                // The parentheses of a cast stand between an expression and its operand
                 let should_group =
-                    !(same_kind(host_pipe::parent_as_read(binary_like_expression.parent(), f))
-                        || same_kind(left_ast_nodes)
-                        || same_kind(right_ast_nodes)
+                    !((same_kind(host_pipe::parent_as_read(binary_like_expression.parent(), f))
+                        && !is_cast_target(binary_like_expression.span(), f))
+                        || (same_kind(left_ast_nodes) && !is_cast_target(left_kind.span(), f))
+                        || (same_kind(right_ast_nodes) && !is_cast_target(right_kind.span(), f))
                         || (*inside_parenthesis && logical_operator.is_some()));
 
                 binary_like_expression.format_trailing_comments_of_left(f);

@@ -23,7 +23,7 @@ if [ -n "$JAVA_EDITS" ] && [ -e "$JAVA_EDITS" ]; then
   echo changed > "$JAVA_EDITS"
   printf '%s\n' "$text" > "$JAVA_EDITS"
 fi
-case "$*" in *PmdCli*) ;; *) echo Starting audit... ;; esac
+case "$*" in *PmdCli*) ;; *) echo '<checkstyle version="1">' ;; esac
 separator=
 errors=
 case "$*" in *PmdCli*) printf '{"files":[' ;; esac
@@ -43,13 +43,15 @@ for file; do
       ;;
     *.java)
       echo "$file" >> "$JAVA_LOG"
-      echo "[WARN] $file:1:1: seen [Seen]"
+      echo "<file name=\"$file\">"
+      echo '<error line="1" column="1" severity="warning" message="seen" source="a.SeenCheck"/>'
+      echo '</file>'
       if grep -q kill "$file"; then kill -9 $$; fi
       if grep -q leave "$file"; then exit 0; fi
       ;;
   esac
 done
-case "$*" in *PmdCli*) printf '],"processingErrors":[%s]}' "$errors" ;; *) echo Beendet. ;; esac
+case "$*" in *PmdCli*) printf '],"processingErrors":[%s]}' "$errors" ;; *) echo '</checkstyle>' ;; esac
 "#;
 
 const CONFIG: &str = r#"<?xml version="1.0"?>
@@ -405,10 +407,16 @@ fi
 for arg; do
   case "$arg" in
     *.xml) config=$arg ;;
-    *.java) if [ "$1" != -version ] && grep -q loud "$config"; then echo "[WARN] $arg:1:1: seen [Seen]"; fi ;;
+    *.java)
+      if [ "$1" != -version ]; then
+        echo "<file name=\"$arg\">"
+        if grep -q loud "$config"; then echo '<error line="1" column="1" severity="warning" message="seen" source="a.SeenCheck"/>'; fi
+        echo '</file>'
+      fi
+      ;;
   esac
 done
-if [ "$1" != -version ]; then echo Audit done.; echo; fi
+if [ "$1" != -version ]; then echo '</checkstyle>'; fi
 "#;
 
 #[test]
@@ -516,8 +524,11 @@ fn a_file_pmd_could_not_check_is_named_on_every_run() {
         ("src/D.java", "deep\n"),
     ]);
     let (first, _) = project.lint(&[]);
-    assert_eq!(first["failed"].as_array().unwrap().len(), 1, "{first}");
-    assert!(first.to_string().contains("D.java"), "{first}");
+    let failed = first["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 2, "{first}");
+    for name in ["src/C.java", "src/D.java"] {
+        assert!(first["failed"].to_string().contains(name), "{first}");
+    }
     assert!(
         first.to_string().contains("pmd/processing-error"),
         "{first}"

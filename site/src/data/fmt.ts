@@ -6,7 +6,7 @@ export const engines = [
   { files: "JavaScript, TypeScript, JSX, TSX", engine: "oxc_formatter" },
   { files: "CSS, SCSS, Less", engine: "oxc_formatter_css" },
   { files: "JSON, JSONC, JSON5", engine: "oxc_formatter_json" },
-  { files: "Markdown", engine: "oxc_formatter_markdown" },
+  { files: "Markdown, MDX", engine: "oxc_formatter_markdown" },
   { files: "YAML", engine: "oxc_formatter_yaml" },
   { files: "HTML, Vue, Astro", engine: "oxc_formatter_htmlish" },
   { files: "TOML", engine: "oxc_formatter_toml" },
@@ -17,6 +17,12 @@ export const engines = [
       "JS, TS, JSON, CSS and GraphQL in a project configured by biome.json",
     engine:
       "Biome's own formatter crates (biome_js_formatter and friends), so output matches the Biome CLI",
+  },
+  {
+    files:
+      "C, C++, CUDA and Objective-C++: .c, .h, .cc, .cpp, .cxx, .c++, .hpp, .hh, .hxx, .h++, .ipp, .inl, .mm, .cu, .cuh",
+    engine:
+      "rasp-cfamily, a Rust port of clang-format 23.1.8, with .clang-format discovery",
   },
   {
     files: "Python",
@@ -112,7 +118,7 @@ export const prettierOptions: { option: string; support: string }[] = [
   {
     option: "parser",
     support:
-      "picks the formatter for files of its own language, and in overrides for any file (json-stringify for lerna.json, scss for a .css file); mdx is formatted as Markdown; a file set to lwc or glimmer, or to svelte when it is not a .svelte file, is left as written with a warning",
+      "picks the formatter for files of its own language, and in overrides for any file (json-stringify for lerna.json, scss for a .css file); mdx formats a file as MDX; a file set to lwc or glimmer, or to svelte when it is not a .svelte file, is left as written with a warning",
   },
   { option: "plugins", support: "not supported, reported and ignored" },
 ];

@@ -38,16 +38,22 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrayElementList<'a, '_> {
             ArrayLayout::Fill => {
                 let trailing_separator = FormatTrailingCommas::ES5.trailing_separator(f.options());
 
+                let source_text = f.source_text();
                 let mut filler = f.fill();
 
+                let mut previous_end = None;
                 // Using format_separated is valid in this case as can_print_fill does not allow holes
                 for element in FormatSeparatedIter::new(self.elements.iter(), ",")
                     .with_trailing_separator(trailing_separator)
                     .with_group_id(self.group_id)
                 {
+                    let follows_empty_line =
+                        previous_end.replace(element.span().end).is_some_and(|end| {
+                            source_text.is_next_line_empty(source_text.next_comma(end))
+                        });
                     filler.entry(
                         &format_with(|f| {
-                            if f.lines_before(element.span()) > 1 {
+                            if follows_empty_line {
                                 write!(f, empty_line());
                             } else if f
                                 .comments()

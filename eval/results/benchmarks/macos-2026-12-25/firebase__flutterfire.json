@@ -1,0 +1,396 @@
+{
+ "category": "flutter",
+ "language": "Dart",
+ "stars": 9284,
+ "group": 3,
+ "url": "https://github.com/firebase/flutterfire",
+ "commit": "72fe65b215a78f1a49b7944902c9f67bc04fa191",
+ "name": "firebase/flutterfire",
+ "languages": {
+  "Autoconf": 7,
+  "C Header": 94,
+  "CMake": 34,
+  "C++": 64,
+  "Dart": 961,
+  "GraphQL": 5,
+  "HTML": 20,
+  "Java": 52,
+  "JavaScript": 4,
+  "JSON": 112,
+  "Kotlin": 104,
+  "Markdown": 183,
+  "Objective-C": 26,
+  "Objective-C++": 1,
+  "Ruby": 2,
+  "Shell": 3,
+  "Swift": 146,
+  "Plain Text": 15,
+  "TypeScript": 1,
+  "Xcode Config": 132,
+  "XML": 142,
+  "YAML": 109
+ },
+ "code_lines": 265580,
+ "has_js": true,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.15792845794931054,
+    "rss_mb": 32.140625,
+    "stderr": "",
+    "stdout_tail": "         \u2502   ^\n\ntests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md\n     5:199  warn   missing final newline (fixable)  final-newline\n         \u2502  You can also do it by opening your Flutter project's Xcode project with `open ios/Runner.xcworkspace\n\ntests/ios/firebase_app_id_file.json\n       7:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\ntests/lib/firebase_options.dart\n     43:14  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     55:14  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     65:14  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     78:14  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\ntests/macos/firebase_app_id_file.json\n       7:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\ntests/web/firebase-messaging-sw.js\n      5:12  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n      20:3  warn   debug leftover `console.log(`  debug-leftovers\n         \u2502  console.log(\"onBackgroundMessage\", m);\n         \u2502  ^^^^^^^^^^^^\n\n\u2717 24 errors and 233 warnings in 209 files \u00b7 186 fixable with --fix\nChecked 3,706 files in 128ms",
+    "stderr_tail": "",
+    "median_s": 0.1487416875,
+    "mean_s": 0.14731450010000002,
+    "stddev_s": 0.038101998491324264,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.15069770789705217,
+     "rss_mb": 28.25,
+     "stderr": "",
+     "stdout_tail": "         \u2502   ^\n\ntests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md\n     5:199  warn   missing final newline (fixable)  final-newline\n         \u2502  You can also do it by opening your Flutter project's Xcode project with `open ios/Runner.xcworkspace\n\ntests/ios/firebase_app_id_file.json\n       7:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\ntests/lib/firebase_options.dart\n     43:14  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     55:14  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     65:14  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     78:14  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\ntests/macos/firebase_app_id_file.json\n       7:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\ntests/web/firebase-messaging-sw.js\n      5:12  error  possible Google API key committed  secrets\n         \u2502  apiKey: 'AIza***********************************',\n         \u2502           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n      20:3  warn   debug leftover `console.log(`  debug-leftovers\n         \u2502  console.log(\"onBackgroundMessage\", m);\n         \u2502  ^^^^^^^^^^^^\n\n\u2717 24 errors and 233 warnings in 209 files \u00b7 186 fixable with --fix\nChecked 3,706 files in 137ms",
+     "stderr_tail": "",
+     "median_s": 0.07617183300000001,
+     "mean_s": 0.0908226791,
+     "stddev_s": 0.05364754300518732,
+     "runs": 10,
+     "prime_s": 0.1129539159592241
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 2,
+    "status": "error",
+    "probe_s": 2.645335166947916,
+    "rss_mb": 201.5625,
+    "stderr": "warning: left the Swift files under $RASP_EVAL_CACHE/repos/firebase__flutterfire as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them\n",
+    "stdout_tail": "would reformat packages/firebase_storage/firebase_storage/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +76 -76\nwould reformat packages/firebase_storage/firebase_storage/example/ios/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_storage/firebase_storage/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat packages/firebase_storage/firebase_storage/example/macos/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_storage/firebase_storage/example/web/index.html  +20 -20\nwould reformat packages/firebase_storage/firebase_storage/example/web/manifest.json  +33 -33\nwould reformat packages/firebase_storage/firebase_storage_platform_interface/CHANGELOG.md  +156 -156\nwould reformat packages/firebase_storage/firebase_storage_web/CHANGELOG.md  +160 -160\nwould reformat packages/firebase_storage/firebase_storage_web/README.md  +3 -3\nwould reformat packages/firebase_vertexai/README.md  +2 -1\nwould reformat scripts/bom_analysis.dart  +9 -11\nwould reformat scripts/generate_bom.dart  +21 -20\nwould reformat scripts/generate_dataconnect_version.dart  +16 -20\nwould reformat scripts/generate_firebaseai_version.dart  +16 -20\nwould reformat scripts/generate_versions_gradle.dart  +8 -18\nwould reformat scripts/generate_versions_web.dart  +6 -10\nwould reformat scripts/validate_wasm_imports.dart  +47 -32\nwould reformat scripts/validate_workspace.dart  +9 -6\nwould reformat scripts/versions.json  +1 -1\nwould reformat tests/android/app/google-services.json  +1 -1\nwould reformat tests/android/firebase_app_id_file.json  +1 -1\nwould reformat tests/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +80 -80\nwould reformat tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json  +13 -13\nwould reformat tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md  +1 -1\nwould reformat tests/ios/firebase_app_id_file.json  +1 -1\nwould reformat tests/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat tests/macos/firebase_app_id_file.json  +1 -1\nwould reformat tests/web/firebase-messaging-sw.js  +8 -4\nwould reformat tests/web/index.html  +32 -32\nwould reformat tests/web/manifest.json  +33 -33\nwould reformat tests/web/wasm_index.html  +15 -15\nwould reformat tests/windows/runner/flutter_window.cpp  +1 -3\nwould reformat tests/windows/runner/main.cpp  +2 -3\nwould reformat tests/windows/runner/resource.h  +5 -5\nwould reformat tests/windows/runner/utils.cpp  +5 -6\nwould reformat tests/windows/runner/win32_window.cpp  +15 -23\nwould reformat tests/windows/runner/win32_window.h  +2 -4\nfailed packages/firebase_data_connect/firebase_data_connect/example/dataconnect/connector/movie_insert.gql  Syntax error: Unexpected <EOF>. at 211:1\n\u2717 345 files need formatting, 1 file could not be formatted\nScanned 1,829 files in 2.42s",
+    "stderr_tail": "warning: left the Swift files under $RASP_EVAL_CACHE/repos/firebase__flutterfire as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
+    "median_s": null,
+    "repeat": {
+     "exit": 2,
+     "status": "error",
+     "probe_s": 0.7011470838915557,
+     "rss_mb": 113.109375,
+     "stderr": "",
+     "stdout_tail": "would reformat packages/firebase_storage/firebase_storage/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +76 -76\nwould reformat packages/firebase_storage/firebase_storage/example/ios/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_storage/firebase_storage/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat packages/firebase_storage/firebase_storage/example/macos/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_storage/firebase_storage/example/web/index.html  +20 -20\nwould reformat packages/firebase_storage/firebase_storage/example/web/manifest.json  +33 -33\nwould reformat packages/firebase_storage/firebase_storage_platform_interface/CHANGELOG.md  +156 -156\nwould reformat packages/firebase_storage/firebase_storage_web/CHANGELOG.md  +160 -160\nwould reformat packages/firebase_storage/firebase_storage_web/README.md  +3 -3\nwould reformat packages/firebase_vertexai/README.md  +2 -1\nwould reformat scripts/bom_analysis.dart  +9 -11\nwould reformat scripts/generate_bom.dart  +21 -20\nwould reformat scripts/generate_dataconnect_version.dart  +16 -20\nwould reformat scripts/generate_firebaseai_version.dart  +16 -20\nwould reformat scripts/generate_versions_gradle.dart  +8 -18\nwould reformat scripts/generate_versions_web.dart  +6 -10\nwould reformat scripts/validate_wasm_imports.dart  +47 -32\nwould reformat scripts/validate_workspace.dart  +9 -6\nwould reformat scripts/versions.json  +1 -1\nwould reformat tests/android/app/google-services.json  +1 -1\nwould reformat tests/android/firebase_app_id_file.json  +1 -1\nwould reformat tests/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +80 -80\nwould reformat tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json  +13 -13\nwould reformat tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md  +1 -1\nwould reformat tests/ios/firebase_app_id_file.json  +1 -1\nwould reformat tests/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat tests/macos/firebase_app_id_file.json  +1 -1\nwould reformat tests/web/firebase-messaging-sw.js  +8 -4\nwould reformat tests/web/index.html  +32 -32\nwould reformat tests/web/manifest.json  +33 -33\nwould reformat tests/web/wasm_index.html  +15 -15\nwould reformat tests/windows/runner/flutter_window.cpp  +1 -3\nwould reformat tests/windows/runner/main.cpp  +2 -3\nwould reformat tests/windows/runner/resource.h  +5 -5\nwould reformat tests/windows/runner/utils.cpp  +5 -6\nwould reformat tests/windows/runner/win32_window.cpp  +15 -23\nwould reformat tests/windows/runner/win32_window.h  +2 -4\nfailed packages/firebase_data_connect/firebase_data_connect/example/dataconnect/connector/movie_insert.gql  Syntax error: Unexpected <EOF>. at 211:1\n\u2717 345 files need formatting, 1 file could not be formatted\nScanned 1,829 files in 539ms",
+     "stderr_tail": "",
+     "median_s": null,
+     "prime_s": 2.1583464578725398
+    }
+   },
+   "prettier": {
+    "exit": 2,
+    "status": "error",
+    "probe_s": 11.163330542156473,
+    "rss_mb": 1034.03125,
+    "stderr": "nner/Assets.xcassets/LaunchImage.imageset/Contents.json\n[warn] tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md\n[warn] tests/macos/firebase_app_id_file.json\n[warn] tests/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] tests/web/firebase-messaging-sw.js\n[warn] tests/web/index.html\n[warn] tests/web/manifest.json\n[warn] tests/web/wasm_index.html\n[warn] VERSIONS.md\n",
+    "stdout_tail": "Checking formatting...\nError occurred when checking code style in the above file.",
+    "stderr_tail": "[warn] packages/firebase_performance/firebase_performance/example/web/manifest.json\n[warn] packages/firebase_remote_config/firebase_remote_config_platform_interface/CHANGELOG.md\n[warn] packages/firebase_remote_config/firebase_remote_config_web/CHANGELOG.md\n[warn] packages/firebase_remote_config/firebase_remote_config/CHANGELOG.md\n[warn] packages/firebase_remote_config/firebase_remote_config/example/ios/firebase_app_id_file.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md\n[warn] packages/firebase_remote_config/firebase_remote_config/example/macos/firebase_app_id_file.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/web/index.html\n[warn] packages/firebase_remote_config/firebase_remote_config/example/web/manifest.json\n[warn] packages/firebase_storage/firebase_storage_platform_interface/CHANGELOG.md\n[warn] packages/firebase_storage/firebase_storage_web/CHANGELOG.md\n[warn] packages/firebase_storage/firebase_storage_web/README.md\n[warn] packages/firebase_storage/firebase_storage/CHANGELOG.md\n[warn] packages/firebase_storage/firebase_storage/example/cors.json\n[warn] packages/firebase_storage/firebase_storage/example/ios/firebase_app_id_file.json\n[warn] packages/firebase_storage/firebase_storage/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] packages/firebase_storage/firebase_storage/example/macos/firebase_app_id_file.json\n[warn] packages/firebase_storage/firebase_storage/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] packages/firebase_storage/firebase_storage/example/web/index.html\n[warn] packages/firebase_storage/firebase_storage/example/web/manifest.json\n[warn] packages/firebase_storage/firebase_storage/README.md\n[warn] packages/firebase_vertexai/README.md\n[warn] README.md\n[warn] scripts/versions.json\n[warn] tests/android/app/google-services.json\n[warn] tests/android/firebase_app_id_file.json\n[warn] tests/ios/firebase_app_id_file.json\n[warn] tests/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json\n[warn] tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md\n[warn] tests/macos/firebase_app_id_file.json\n[warn] tests/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] tests/web/firebase-messaging-sw.js\n[warn] tests/web/index.html\n[warn] tests/web/manifest.json\n[warn] tests/web/wasm_index.html\n[warn] VERSIONS.md",
+    "median_s": null
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.5695947909262031,
+    "rss_mb": 70.609375,
+    "stderr": " + \u2192 ]\n    35 35 \u2502   }\n    36 36 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 362.\nChecked 475 files in 153ms. No fixes applied.\nFound 379 errors.\nFound 2 warnings.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "        9 \u2502 + \u2192 \"orientation\":\u00b7\"portrait-primary\",\n       10 \u2502 + \u2192 \"prefer_related_applications\":\u00b7false,\n       11 \u2502 + \u2192 \"icons\":\u00b7[\n       12 \u2502 + \u2192 \u2192 {\n       13 \u2502 + \u2192 \u2192 \u2192 \"src\":\u00b7\"icons/Icon-192.png\",\n       14 \u2502 + \u2192 \u2192 \u2192 \"sizes\":\u00b7\"192x192\",\n       15 \u2502 + \u2192 \u2192 \u2192 \"type\":\u00b7\"image/png\"\n       16 \u2502 + \u2192 \u2192 },\n       17 \u2502 + \u2192 \u2192 {\n       18 \u2502 + \u2192 \u2192 \u2192 \"src\":\u00b7\"icons/Icon-512.png\",\n       19 \u2502 + \u2192 \u2192 \u2192 \"sizes\":\u00b7\"512x512\",\n       20 \u2502 + \u2192 \u2192 \u2192 \"type\":\u00b7\"image/png\"\n       21 \u2502 + \u2192 \u2192 },\n       22 \u2502 + \u2192 \u2192 {\n       23 \u2502 + \u2192 \u2192 \u2192 \"src\":\u00b7\"icons/Icon-maskable-192.png\",\n       24 \u2502 + \u2192 \u2192 \u2192 \"sizes\":\u00b7\"192x192\",\n       25 \u2502 + \u2192 \u2192 \u2192 \"type\":\u00b7\"image/png\",\n       26 \u2502 + \u2192 \u2192 \u2192 \"purpose\":\u00b7\"maskable\"\n       27 \u2502 + \u2192 \u2192 },\n       28 \u2502 + \u2192 \u2192 {\n       29 \u2502 + \u2192 \u2192 \u2192 \"src\":\u00b7\"icons/Icon-maskable-512.png\",\n       30 \u2502 + \u2192 \u2192 \u2192 \"sizes\":\u00b7\"512x512\",\n       31 \u2502 + \u2192 \u2192 \u2192 \"type\":\u00b7\"image/png\",\n       32 \u2502 + \u2192 \u2192 \u2192 \"purpose\":\u00b7\"maskable\"\n       33 \u2502 + \u2192 \u2192 }\n       34 \u2502 + \u2192 ]\n    35 35 \u2502   }\n    36 36 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 362.\nChecked 475 files in 153ms. No fixes applied.\nFound 379 errors.\nFound 2 warnings.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.343327667,
+    "mean_s": 0.3628995082,
+    "stddev_s": 0.028810839006381754,
+    "runs": 5
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 10.791112625040114,
+    "rss_mb": 419.140625,
+    "stderr": "nstalled, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\nwarning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\nwarning: clang-tidy could not find headers included in 97 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\n",
+    "stdout_tail": "     10:10  error  'flutter/dart_project.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <flutter/dart_project.h>\n         \u2502           ^\n\ntests/windows/runner/main.cpp\n      5:10  error  'flutter/dart_project.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <flutter/dart_project.h>\n         \u2502           ^\n\ntests/windows/runner/utils.cpp\n      7:10  error  'flutter_windows.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <flutter_windows.h>\n         \u2502           ^\n\ntests/windows/runner/utils.h\n     10:10  error  'string' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <string>\n         \u2502           ^\n\ntests/windows/runner/win32_window.cpp\n    143:13  warn   narrowing conversion from 'unsigned int' to signed type 'int' is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),\n         \u2502        ^\n    143:44  warn   narrowing conversion from 'unsigned int' to signed type 'int' is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),\n         \u2502                                       ^\n    144:13  warn   narrowing conversion from 'unsigned int' to signed type 'int' is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  Scale(size.width, scale_factor), Scale(size.height, scale_factor),\n         \u2502        ^\n    144:46  warn   narrowing conversion from 'unsigned int' to signed type 'int' is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  Scale(size.width, scale_factor), Scale(size.height, scale_factor),\n         \u2502                                         ^\n\ntests/windows/runner/win32_window.h\n     10:10  error  'windows.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <windows.h>\n         \u2502           ^\n\n\u2717 42,555 errors and 1,108 warnings in 1,001 files\nLinted 1,694 files in 10.75s",
+    "stderr_tail": "warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\nwarning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\nwarning: clang-tidy could not find headers included in 97 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does",
+    "median_s": 10.791112625040114,
+    "mean_s": 10.791112625040114,
+    "stddev_s": null,
+    "runs": 1,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 8.015477875014767,
+     "rss_mb": 384.578125,
+     "stderr": "nstalled, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\nwarning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\nwarning: clang-tidy could not find headers included in 97 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\n",
+     "stdout_tail": "     10:10  error  'flutter/dart_project.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <flutter/dart_project.h>\n         \u2502           ^\n\ntests/windows/runner/main.cpp\n      5:10  error  'flutter/dart_project.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <flutter/dart_project.h>\n         \u2502           ^\n\ntests/windows/runner/utils.cpp\n      7:10  error  'flutter_windows.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <flutter_windows.h>\n         \u2502           ^\n\ntests/windows/runner/utils.h\n     10:10  error  'string' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <string>\n         \u2502           ^\n\ntests/windows/runner/win32_window.cpp\n    143:13  warn   narrowing conversion from 'unsigned int' to signed type 'int' is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),\n         \u2502        ^\n    143:44  warn   narrowing conversion from 'unsigned int' to signed type 'int' is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),\n         \u2502                                       ^\n    144:13  warn   narrowing conversion from 'unsigned int' to signed type 'int' is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  Scale(size.width, scale_factor), Scale(size.height, scale_factor),\n         \u2502        ^\n    144:46  warn   narrowing conversion from 'unsigned int' to signed type 'int' is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  Scale(size.width, scale_factor), Scale(size.height, scale_factor),\n         \u2502                                         ^\n\ntests/windows/runner/win32_window.h\n     10:10  error  'windows.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <windows.h>\n         \u2502           ^\n\n\u2717 42,555 errors and 1,108 warnings in 1,001 files\nLinted 1,694 files in 7.99s",
+     "stderr_tail": "warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\nwarning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\nwarning: clang-tidy could not find headers included in 97 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does",
+     "median_s": 8.917395209,
+     "mean_s": 8.625197861333334,
+     "stddev_s": 0.6366148509015909,
+     "runs": 3,
+     "prime_s": 13.054423624882475
+    }
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.8799735840875655,
+    "rss_mb": 197.6875,
+    "stderr": "",
+    "stdout_tail": "   4:22  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n   4:22  error  'require' is not defined                 no-undef\n  45:7   error  'console' is not defined                 no-undef\n  47:7   error  'console' is not defined                 no-undef\n  51:5   error  'console' is not defined                 no-undef\n\n$RASP_EVAL_CACHE/repos/firebase__flutterfire/packages/firebase_messaging/firebase_messaging/example/web/firebase-messaging-sw.js\n  13:1   error  'importScripts' is not defined  no-undef\n  14:1   error  'importScripts' is not defined  no-undef\n  16:1   error  'firebase' is not defined       no-undef\n  28:19  error  'firebase' is not defined       no-undef\n  32:3   error  'console' is not defined        no-undef\n\n$RASP_EVAL_CACHE/repos/firebase__flutterfire/packages/firebase_performance/firebase_performance/example/web/first-input-delay.js\n   1:1   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  12:9   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  16:9   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  23:54  error  'performance' is not defined                                           no-undef\n  24:13  error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  26:21  error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  34:21  error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  36:17  error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  46:5   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  46:11  error  'self' is not defined                                                  no-undef\n  46:30  error  'self' is not defined                                                  no-undef\n  46:54  error  'self' is not defined                                                  no-undef\n  47:9   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  48:8   error  'addEventListener' is not defined                                      no-undef\n  48:26  error  'removeEventListener' is not defined                                   no-undef\n\n$RASP_EVAL_CACHE/repos/firebase__flutterfire/tests/web/firebase-messaging-sw.js\n   1:1   error  'importScripts' is not defined  no-undef\n   2:1   error  'importScripts' is not defined  no-undef\n   4:1   error  'firebase' is not defined       no-undef\n  16:19  error  'firebase' is not defined       no-undef\n  20:3   error  'console' is not defined        no-undef\n\n\u2716 38 problems (38 errors, 0 warnings)\n  1 error and 0 warnings potentially fixable with the `--fix` option.\n",
+    "stderr_tail": "",
+    "median_s": 0.5621058750000001,
+    "mean_s": 0.6463639252,
+    "stddev_s": 0.20531725192840364,
+    "runs": 5
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.4570507078897208,
+    "rss_mb": 69.453125,
+    "stderr": "",
+    "median_s": 0.16975985400000002,
+    "mean_s": 0.17003787899999998,
+    "stddev_s": 0.028054279604209184,
+    "runs": 10
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.7619122499600053,
+    "rss_mb": 46.859375,
+    "stderr": "",
+    "stdout_tail": "         \u2502                         ^^\n    533:17  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111C2044C6BA0003C045 /* Debug */ = {\n         \u2502                ^^\n    541:17  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111D2044C6BA0003C045 /* Release */ = {\n         \u2502                ^^\n    572:17  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111B2044C6BA0003C045 /* Build configuration list for PBXAggregateTarget \"Flutter Assemble\" */ = \n         \u2502                ^^\n    575:19  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111C2044C6BA0003C045 /* Debug */,\n         \u2502                ^^\n    576:19  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111D2044C6BA0003C045 /* Release */,\n         \u2502                ^^\n\ntests/macos/Runner/Base.lproj/MainMenu.xib\n     2:184  error  `Instantitation` should be `Instantiation` (fixable)  typos\n         \u2502  <document type=\"com.apple.InterfaceBuilder3.Cocoa.XIB\" version=\"3.0\" toolsVersion=\"14490.70\" targetR\n     35:72  error  `SEH` should be `SHE` (fixable)  typos\n         \u2502  <menuItem isSeparatorItem=\"YES\" id=\"VOq-y0-SEH\"/>\n         \u2502                                             ^^^\n     45:78  error  `Pn` should be `On` (fixable)  typos\n         \u2502  <action selector=\"hide:\" target=\"-1\" id=\"PnN-Uc-m68\"/>\n         \u2502                                           ^^\n     63:87  error  `pn` should be `on` (fixable)  typos\n         \u2502  <action selector=\"terminate:\" target=\"-1\" id=\"Te7-pn-YzF\"/>\n         \u2502                                                    ^^\n   159:108  error  `Fo` should be `Of`, `For`, `Do`, `Go`, `To`  typos\n         \u2502  <menuItem title=\"Show Spelling and Grammar\" keyEquivalent=\":\" id=\"HFo-cy-zxI\">\n         \u2502                                                                     ^^\n\ntests/web/firebase-messaging-sw.js\n      6:38  error  `afe` should be `safe` (fixable)  typos\n         \u2502  appId: '1:406099696497:web:87e25e51afe982cd3574d0',\n         \u2502                                     ^^^\n\n\u2717 492 errors and 0 warnings in 112 files \u00b7 188 fixable with --fix\nChecked 3,452 files in 672ms",
+    "stderr_tail": "",
+    "median_s": 0.47845408300000003,
+    "mean_s": 0.5424110000000001,
+    "stddev_s": 0.19098992351579205,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.0837220000103116,
+     "rss_mb": 41.25,
+     "stderr": "",
+     "stdout_tail": "         \u2502                         ^^\n    533:17  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111C2044C6BA0003C045 /* Debug */ = {\n         \u2502                ^^\n    541:17  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111D2044C6BA0003C045 /* Release */ = {\n         \u2502                ^^\n    572:17  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111B2044C6BA0003C045 /* Build configuration list for PBXAggregateTarget \"Flutter Assemble\" */ = \n         \u2502                ^^\n    575:19  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111C2044C6BA0003C045 /* Debug */,\n         \u2502                ^^\n    576:19  error  `BA` should be `BY`, `BE`  typos\n         \u2502  33CC111D2044C6BA0003C045 /* Release */,\n         \u2502                ^^\n\ntests/macos/Runner/Base.lproj/MainMenu.xib\n     2:184  error  `Instantitation` should be `Instantiation` (fixable)  typos\n         \u2502  <document type=\"com.apple.InterfaceBuilder3.Cocoa.XIB\" version=\"3.0\" toolsVersion=\"14490.70\" targetR\n     35:72  error  `SEH` should be `SHE` (fixable)  typos\n         \u2502  <menuItem isSeparatorItem=\"YES\" id=\"VOq-y0-SEH\"/>\n         \u2502                                             ^^^\n     45:78  error  `Pn` should be `On` (fixable)  typos\n         \u2502  <action selector=\"hide:\" target=\"-1\" id=\"PnN-Uc-m68\"/>\n         \u2502                                           ^^\n     63:87  error  `pn` should be `on` (fixable)  typos\n         \u2502  <action selector=\"terminate:\" target=\"-1\" id=\"Te7-pn-YzF\"/>\n         \u2502                                                    ^^\n   159:108  error  `Fo` should be `Of`, `For`, `Do`, `Go`, `To`  typos\n         \u2502  <menuItem title=\"Show Spelling and Grammar\" keyEquivalent=\":\" id=\"HFo-cy-zxI\">\n         \u2502                                                                     ^^\n\ntests/web/firebase-messaging-sw.js\n      6:38  error  `afe` should be `safe` (fixable)  typos\n         \u2502  appId: '1:406099696497:web:87e25e51afe982cd3574d0',\n         \u2502                                     ^^^\n\n\u2717 492 errors and 0 warnings in 112 files \u00b7 188 fixable with --fix\nChecked 3,452 files in 68ms",
+     "stderr_tail": "",
+     "median_s": 0.16293875000000002,
+     "mean_s": 0.19583765010000004,
+     "stddev_s": 0.07387669486746498,
+     "runs": 10,
+     "prime_s": 0.48385629104450345
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.3603973751887679,
+    "rss_mb": 26.84375,
+    "stderr": "",
+    "stdout_tail": "error: `BA` should be `BY`, `BE`\n    \u256d\u25b8 ./packages/firebase_analytics/firebase_analytics/example/macos/Runner.xcodeproj/project.pbxproj:542:17\n    \u2502\n542 \u2502         33CC111D2044C6BA0003C045 /* Release */ = {\n    \u2570\u2574                      \u2501\u2501\nerror: `BA` should be `BY`, `BE`\n    \u256d\u25b8 ./packages/firebase_analytics/firebase_analytics/example/macos/Runner.xcodeproj/project.pbxproj:573:17\n    \u2502\n573 \u2502         33CC111B2044C6BA0003C045 /* Build configuration list for PBXAggregateTarget \"Flutter Assemble\" */ = {\n    \u2570\u2574                      \u2501\u2501\nerror: `BA` should be `BY`, `BE`\n    \u256d\u25b8 ./packages/firebase_analytics/firebase_analytics/example/macos/Runner.xcodeproj/project.pbxproj:576:19\n    \u2502\n576 \u2502                 33CC111C2044C6BA0003C045 /* Debug */,\n    \u2570\u2574                              \u2501\u2501\nerror: `BA` should be `BY`, `BE`\n    \u256d\u25b8 ./packages/firebase_analytics/firebase_analytics/example/macos/Runner.xcodeproj/project.pbxproj:577:19\n    \u2502\n577 \u2502                 33CC111D2044C6BA0003C045 /* Release */,\n    \u2570\u2574                              \u2501\u2501\nerror: `ded` should be `dead`\n    \u256d\u25b8 ./packages/firebase_data_connect/firebase_data_connect/CHANGELOG.md:226:116\n    \u2502\n226 \u2502  - **FEAT**(fdc): Upgrade to v1beta endpoint ([#13373](https://github.com/firebase/flutterfire/issues/13373)). ([77ded00f](https://gi\u2026\n    \u2570\u2574                                                                                                                   \u2501\u2501\u2501\nerror: `ba` should be `by`, `be`\n    \u256d\u25b8 ./packages/firebase_messaging/firebase_messaging/CHANGELOG.md:491:129\n    \u2502\n491 \u2502 \u20269724](https://github.com/firebase/flutterfire/issues/9724)). ([29ba1a08](https://github.com/firebase/flutterfire/commit/29ba1a082e02\u2026\n    \u2570\u2574                                                                  \u2501\u2501\nerror: `ded` should be `dead`\n    \u256d\u25b8 ./packages/firebase_messaging/firebase_messaging/CHANGELOG.md:552:96\n    \u2502\n552 \u2502  - **DOCS**: clarify when `vapidKey` parameter is needed when calling `getToken()` (#8905). ([5ded8652](https://github.com/firebase/f\u2026\n    \u2570\u2574                                                                                               \u2501\u2501\u2501\nerror: `Mesage` should be `Message`\n    \u256d\u25b8 ./packages/firebase_messaging/firebase_messaging/CHANGELOG.md:553:30\n    \u2502\n553 \u2502  - **DOCS**: fix typo \"RemoteMesage\" in `messaging.dart` (#8906). ([fd016cd0](https://github.com/firebase/flutterfire/commit/fd016cd0\u2026\n    \u2570\u2574                             \u2501\u2501\u2501\u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.2883088545,
+    "mean_s": 0.2917992666,
+    "stddev_s": 0.060369085682557555,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.1391682089306414,
+    "rss_mb": 22.15625,
+    "stderr": "",
+    "median_s": 0.1407660835,
+    "mean_s": 0.1421697211,
+    "stddev_s": 0.024958359870187335,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.13418237515725195,
+    "rss_mb": 10.640625,
+    "stderr": "",
+    "median_s": 0.141262729,
+    "mean_s": 0.1363958914,
+    "stddev_s": 0.029562945071485894,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.06399495806545019,
+    "rss_mb": 26.28125,
+    "stderr": "",
+    "median_s": 0.060453021,
+    "mean_s": 0.0673158251,
+    "stddev_s": 0.026315476285655563,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.06729054101742804,
+    "rss_mb": 13.953125,
+    "stderr": "",
+    "median_s": 0.05996839600000001,
+    "mean_s": 0.06320016680000001,
+    "stddev_s": 0.016316642816913682,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.10723491595126688,
+    "rss_mb": 29.984375,
+    "stderr": "",
+    "median_s": 0.131930542,
+    "mean_s": 0.1266814378,
+    "stddev_s": 0.03420005748512387,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.17457420891150832,
+    "rss_mb": 13.703125,
+    "stderr": "",
+    "median_s": 0.20818377100000002,
+    "mean_s": 0.1998952793,
+    "stddev_s": 0.054315818038771266,
+    "runs": 10
+   }
+  },
+  "fmt-prettier": {
+   "rasp": {
+    "exit": 2,
+    "status": "error",
+    "probe_s": 0.3570876671001315,
+    "rss_mb": 81.828125,
+    "stderr": "",
+    "stdout_tail": "would reformat packages/firebase_remote_config/firebase_remote_config/CHANGELOG.md  +260 -258\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +76 -76\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json  +13 -13\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md  +1 -1\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/ios/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/macos/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/web/index.html  +23 -20\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/web/manifest.json  +33 -33\nwould reformat packages/firebase_remote_config/firebase_remote_config_platform_interface/CHANGELOG.md  +152 -152\nwould reformat packages/firebase_remote_config/firebase_remote_config_web/CHANGELOG.md  +137 -137\nwould reformat packages/firebase_storage/firebase_storage/CHANGELOG.md  +325 -325\nwould reformat packages/firebase_storage/firebase_storage/README.md  +1 -0\nwould reformat packages/firebase_storage/firebase_storage/example/cors.json  +0 -1\nwould reformat packages/firebase_storage/firebase_storage/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +76 -76\nwould reformat packages/firebase_storage/firebase_storage/example/ios/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_storage/firebase_storage/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat packages/firebase_storage/firebase_storage/example/macos/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_storage/firebase_storage/example/web/index.html  +20 -20\nwould reformat packages/firebase_storage/firebase_storage/example/web/manifest.json  +33 -33\nwould reformat packages/firebase_storage/firebase_storage_platform_interface/CHANGELOG.md  +156 -156\nwould reformat packages/firebase_storage/firebase_storage_web/CHANGELOG.md  +160 -160\nwould reformat packages/firebase_storage/firebase_storage_web/README.md  +3 -3\nwould reformat packages/firebase_vertexai/README.md  +2 -1\nwould reformat scripts/versions.json  +1 -1\nwould reformat tests/android/app/google-services.json  +1 -1\nwould reformat tests/android/firebase_app_id_file.json  +1 -1\nwould reformat tests/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +80 -80\nwould reformat tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json  +13 -13\nwould reformat tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md  +1 -1\nwould reformat tests/ios/firebase_app_id_file.json  +1 -1\nwould reformat tests/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat tests/macos/firebase_app_id_file.json  +1 -1\nwould reformat tests/web/firebase-messaging-sw.js  +8 -4\nwould reformat tests/web/index.html  +32 -32\nwould reformat tests/web/manifest.json  +33 -33\nwould reformat tests/web/wasm_index.html  +15 -15\nfailed packages/firebase_data_connect/firebase_data_connect/example/dataconnect/connector/movie_insert.gql  Syntax error: Unexpected <EOF>. at 211:1\n\u2717 314 files need formatting, 1 file could not be formatted\nScanned 496 files in 210ms",
+    "stderr_tail": "",
+    "median_s": null
+   },
+   "prettier": {
+    "exit": 2,
+    "status": "error",
+    "probe_s": 11.45264641707763,
+    "rss_mb": 887.90625,
+    "stderr": "nchImage.imageset/Contents.json\n[warn] tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md\n[warn] tests/ios/firebase_app_id_file.json\n[warn] tests/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] tests/macos/firebase_app_id_file.json\n[warn] tests/web/firebase-messaging-sw.js\n[warn] tests/web/index.html\n[warn] tests/web/manifest.json\n[warn] tests/web/wasm_index.html\n",
+    "stdout_tail": "Checking formatting...\nError occurred when checking code style in the above file.",
+    "stderr_tail": "[warn] packages/firebase_performance/firebase_performance_web/CHANGELOG.md\n[warn] packages/firebase_performance/firebase_performance_web/README.md\n[warn] packages/firebase_performance/firebase_performance_web/pubspec.yaml\n[warn] packages/firebase_remote_config/firebase_remote_config/CHANGELOG.md\n[warn] packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md\n[warn] packages/firebase_remote_config/firebase_remote_config/example/ios/firebase_app_id_file.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/macos/firebase_app_id_file.json\n[warn] packages/firebase_remote_config/firebase_remote_config/example/web/index.html\n[warn] packages/firebase_remote_config/firebase_remote_config/example/web/manifest.json\n[warn] packages/firebase_remote_config/firebase_remote_config_platform_interface/CHANGELOG.md\n[warn] packages/firebase_remote_config/firebase_remote_config_web/CHANGELOG.md\n[warn] packages/firebase_storage/firebase_storage/CHANGELOG.md\n[warn] packages/firebase_storage/firebase_storage/README.md\n[warn] packages/firebase_storage/firebase_storage/example/cors.json\n[warn] packages/firebase_storage/firebase_storage/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] packages/firebase_storage/firebase_storage/example/ios/firebase_app_id_file.json\n[warn] packages/firebase_storage/firebase_storage/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] packages/firebase_storage/firebase_storage/example/macos/firebase_app_id_file.json\n[warn] packages/firebase_storage/firebase_storage/example/web/index.html\n[warn] packages/firebase_storage/firebase_storage/example/web/manifest.json\n[warn] packages/firebase_storage/firebase_storage_platform_interface/CHANGELOG.md\n[warn] packages/firebase_storage/firebase_storage_web/CHANGELOG.md\n[warn] packages/firebase_storage/firebase_storage_web/README.md\n[warn] packages/firebase_vertexai/README.md\n[warn] scripts/versions.json\n[warn] tests/android/app/google-services.json\n[warn] tests/android/firebase_app_id_file.json\n[warn] tests/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json\n[warn] tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md\n[warn] tests/ios/firebase_app_id_file.json\n[warn] tests/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] tests/macos/firebase_app_id_file.json\n[warn] tests/web/firebase-messaging-sw.js\n[warn] tests/web/index.html\n[warn] tests/web/manifest.json\n[warn] tests/web/wasm_index.html",
+    "median_s": null
+   }
+  },
+  "fmt-biome": {
+   "rasp": {
+    "exit": 2,
+    "status": "error",
+    "probe_s": 0.3977184579707682,
+    "rss_mb": 82.375,
+    "stderr": "",
+    "stdout_tail": "would reformat packages/firebase_performance/firebase_performance_platform_interface/CHANGELOG.md  +140 -140\nwould reformat packages/firebase_performance/firebase_performance_web/CHANGELOG.md  +134 -135\nwould reformat packages/firebase_performance/firebase_performance_web/README.md  +0 -1\nwould reformat packages/firebase_performance/firebase_performance_web/pubspec.yaml  +0 -1\nwould reformat packages/firebase_remote_config/firebase_remote_config/CHANGELOG.md  +260 -258\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +76 -76\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json  +13 -13\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md  +1 -1\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/ios/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/macos/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_remote_config/firebase_remote_config/example/web/manifest.json  +33 -33\nwould reformat packages/firebase_remote_config/firebase_remote_config_platform_interface/CHANGELOG.md  +152 -152\nwould reformat packages/firebase_remote_config/firebase_remote_config_web/CHANGELOG.md  +137 -137\nwould reformat packages/firebase_storage/firebase_storage/CHANGELOG.md  +325 -325\nwould reformat packages/firebase_storage/firebase_storage/README.md  +1 -0\nwould reformat packages/firebase_storage/firebase_storage/example/cors.json  +0 -1\nwould reformat packages/firebase_storage/firebase_storage/example/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +76 -76\nwould reformat packages/firebase_storage/firebase_storage/example/ios/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_storage/firebase_storage/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat packages/firebase_storage/firebase_storage/example/macos/firebase_app_id_file.json  +1 -1\nwould reformat packages/firebase_storage/firebase_storage/example/web/manifest.json  +33 -33\nwould reformat packages/firebase_storage/firebase_storage_platform_interface/CHANGELOG.md  +156 -156\nwould reformat packages/firebase_storage/firebase_storage_web/CHANGELOG.md  +160 -160\nwould reformat packages/firebase_storage/firebase_storage_web/README.md  +3 -3\nwould reformat packages/firebase_vertexai/README.md  +2 -1\nwould reformat scripts/versions.json  +1 -1\nwould reformat tests/android/app/google-services.json  +1 -1\nwould reformat tests/android/firebase_app_id_file.json  +1 -1\nwould reformat tests/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +80 -80\nwould reformat tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json  +13 -13\nwould reformat tests/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md  +1 -1\nwould reformat tests/ios/firebase_app_id_file.json  +1 -1\nwould reformat tests/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json  +44 -44\nwould reformat tests/macos/firebase_app_id_file.json  +1 -1\nwould reformat tests/web/firebase-messaging-sw.js  +8 -4\nwould reformat tests/web/manifest.json  +33 -33\nfailed packages/firebase_data_connect/firebase_data_connect/example/dataconnect/connector/movie_insert.gql  Syntax error: Unexpected <EOF>. at 211:1\n\u2717 294 files need formatting, 1 file could not be formatted\nScanned 476 files in 194ms",
+    "stderr_tail": "",
+    "median_s": null
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.6585896250326186,
+    "rss_mb": 69.359375,
+    "stderr": "\u2502 + \u2192 }\n    10 10 \u2502   }\n    11 11 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 361.\nChecked 475 files in 209ms. No fixes applied.\nFound 379 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "      4 \u2502 + \u2192 }\n      5 \u2502 + }\n      6 \u2502 + \n  \n\npackages/firebase_messaging/firebase_messaging/example/scripts/package.json format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n     1  1 \u2502   {\n     2    \u2502 - \u00b7\u00b7\"name\":\u00b7\"firebase-messaging-scripts\",\n     3    \u2502 - \u00b7\u00b7\"description\":\u00b7\"Used\u00b7to\u00b7demonstrate\u00b7sending\u00b7a\u00b7RemoteMessage\u00b7to\u00b7a\u00b7client.\",\n     4    \u2502 - \u00b7\u00b7\"scripts\":\u00b7{\n     5    \u2502 - \u00b7\u00b7\u00b7\u00b7\"send-message\":\u00b7\"node\u00b7send-message.js\"\n     6    \u2502 - \u00b7\u00b7},\n     7    \u2502 - \u00b7\u00b7\"dependencies\":\u00b7{\n     8    \u2502 - \u00b7\u00b7\u00b7\u00b7\"firebase-admin\":\u00b7\"^14.5.0\"\n     9    \u2502 - \u00b7\u00b7}\n        2 \u2502 + \u2192 \"name\":\u00b7\"firebase-messaging-scripts\",\n        3 \u2502 + \u2192 \"description\":\u00b7\"Used\u00b7to\u00b7demonstrate\u00b7sending\u00b7a\u00b7RemoteMessage\u00b7to\u00b7a\u00b7client.\",\n        4 \u2502 + \u2192 \"scripts\":\u00b7{\n        5 \u2502 + \u2192 \u2192 \"send-message\":\u00b7\"node\u00b7send-message.js\"\n        6 \u2502 + \u2192 },\n        7 \u2502 + \u2192 \"dependencies\":\u00b7{\n        8 \u2502 + \u2192 \u2192 \"firebase-admin\":\u00b7\"^14.5.0\"\n        9 \u2502 + \u2192 }\n    10 10 \u2502   }\n    11 11 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 361.\nChecked 475 files in 209ms. No fixes applied.\nFound 379 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.434392125,
+    "mean_s": 0.4363488832,
+    "stddev_s": 0.03667136049028535,
+    "runs": 5
+   }
+  },
+  "lint-eslint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.1393047079909593,
+    "rss_mb": 24.265625,
+    "stderr": "",
+    "median_s": 0.0556889585,
+    "mean_s": 0.06348922910000002,
+    "stddev_s": 0.025633428782902607,
+    "runs": 10
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.5973025001585484,
+    "rss_mb": 186.8125,
+    "stderr": "",
+    "stdout_tail": "   4:22  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n   4:22  error  'require' is not defined                 no-undef\n  45:7   error  'console' is not defined                 no-undef\n  47:7   error  'console' is not defined                 no-undef\n  51:5   error  'console' is not defined                 no-undef\n\n$RASP_EVAL_CACHE/repos/firebase__flutterfire/packages/firebase_messaging/firebase_messaging/example/web/firebase-messaging-sw.js\n  13:1   error  'importScripts' is not defined  no-undef\n  14:1   error  'importScripts' is not defined  no-undef\n  16:1   error  'firebase' is not defined       no-undef\n  28:19  error  'firebase' is not defined       no-undef\n  32:3   error  'console' is not defined        no-undef\n\n$RASP_EVAL_CACHE/repos/firebase__flutterfire/packages/firebase_performance/firebase_performance/example/web/first-input-delay.js\n   1:1   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  12:9   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  16:9   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  23:54  error  'performance' is not defined                                           no-undef\n  24:13  error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  26:21  error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  34:21  error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  36:17  error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  46:5   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  46:11  error  'self' is not defined                                                  no-undef\n  46:30  error  'self' is not defined                                                  no-undef\n  46:54  error  'self' is not defined                                                  no-undef\n  47:9   error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions\n  48:8   error  'addEventListener' is not defined                                      no-undef\n  48:26  error  'removeEventListener' is not defined                                   no-undef\n\n$RASP_EVAL_CACHE/repos/firebase__flutterfire/tests/web/firebase-messaging-sw.js\n   1:1   error  'importScripts' is not defined  no-undef\n   2:1   error  'importScripts' is not defined  no-undef\n   4:1   error  'firebase' is not defined       no-undef\n  16:19  error  'firebase' is not defined       no-undef\n  20:3   error  'console' is not defined        no-undef\n\n\u2716 38 problems (38 errors, 0 warnings)\n  1 error and 0 warnings potentially fixable with the `--fix` option.\n",
+    "stderr_tail": "",
+    "median_s": 0.503533459,
+    "mean_s": 0.5055339586,
+    "stddev_s": 0.0334829437577289,
+    "runs": 5
+   }
+  },
+  "lint-oxlint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05165404197759926,
+    "rss_mb": 24.6875,
+    "stderr": "",
+    "median_s": 0.0329023545,
+    "mean_s": 0.0330092751,
+    "stddev_s": 0.0044806672407039375,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.2577598749194294,
+    "rss_mb": 57.78125,
+    "stderr": "",
+    "median_s": 0.1151609165,
+    "mean_s": 0.11707645419999999,
+    "stddev_s": 0.01036105258086781,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {
+  "fmt-prettier": {
+   "files": 496,
+   "source": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`"
+  },
+  "fmt-biome": {
+   "files": 476,
+   "source": "the files `biome format .` processes, from its `--verbose` list"
+  },
+  "lint-eslint": {
+   "files": 6,
+   "source": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`"
+  },
+  "lint-oxlint": {
+   "files": 6,
+   "source": "the files `oxlint .` lints, from `oxlint --debug=files`"
+  }
+ }
+}

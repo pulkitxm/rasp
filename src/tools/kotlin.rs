@@ -6,10 +6,12 @@ use std::sync::OnceLock;
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
+use super::batches;
 use super::kotlin_tokens::{accessor_semicolons, empty_else_branches};
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
-use super::{Corrected, Fixed, Found};
+use super::{Corrected, Crashed, Fixed, Found};
 use crate::diagnostic::Severity;
 
 const KTLINT_URL: &str = "https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint";
@@ -138,16 +140,76 @@ pub(crate) fn available() -> bool {
 
 const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
 
-pub(crate) fn jvm(java: &Path) -> Command {
+const SAME_EVERYWHERE: [&str; 4] = [
+    "-Duser.language=en",
+    "-Dfile.encoding=UTF-8",
+    "-Dstdout.encoding=UTF-8",
+    "-Dstderr.encoding=UTF-8",
+];
+
+const UTF_8_LOCALE: &str = "/usr/lib/locale/C.utf8";
+
+pub(crate) const JVM_OPTIONS: [&str; 3] =
+    ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"];
+
+const FILES_IN_A_SHORT_RUN: usize = 100;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Compiler {
+    Quick,
+    Full,
+}
+
+fn flags_for(
+    compiler: Compiler,
+    options: impl IntoIterator<Item = std::ffi::OsString>,
+) -> Vec<&'static str> {
+    let options: Vec<_> = options
+        .into_iter()
+        .map(|options| options.to_string_lossy().into_owned())
+        .collect();
+    let elsewhere = ["@", "Flags=", "VMOptionsFile"];
+    if options
+        .iter()
+        .any(|options| elsewhere.iter().any(|file| options.contains(file)))
+    {
+        return Vec::new();
+    }
+    let mut flags = vec!["-XX:+UseSerialGC", "-Xss4m"];
+    if compiler == Compiler::Quick {
+        flags.push("-XX:TieredStopAtLevel=1");
+    }
+    for options in options {
+        flags.retain(|flag| match *flag {
+            "-XX:+UseSerialGC" => !options.contains("GC"),
+            "-Xss4m" => !["-Xss", "ThreadStackSize"]
+                .iter()
+                .any(|stack| options.contains(stack)),
+            _ => !options.contains("Tiered"),
+        });
+    }
+    flags
+}
+
+pub(crate) fn jvm(java: &Path, compiler: Compiler) -> Command {
+    let options = JVM_OPTIONS.iter().filter_map(std::env::var_os);
     let mut command = Command::new(java);
-    _ = command.args(JVM_LOGS_TO_STDERR);
-    if cfg!(target_os = "linux") && !utf8_locale() {
+    _ = command
+        .args(JVM_LOGS_TO_STDERR)
+        .args(flags_for(compiler, options))
+        .args(SAME_EVERYWHERE);
+    if let Some(mut options) = std::env::var_os("_JAVA_OPTIONS") {
+        options.push(" ");
+        options.push(SAME_EVERYWHERE.join(" "));
+        _ = command.env("_JAVA_OPTIONS", options);
+    }
+    if cfg!(target_os = "linux") && (Path::new(UTF_8_LOCALE).is_dir() || !names_utf8_locale()) {
         _ = command.env("LC_ALL", "C.UTF-8");
     }
     command
 }
 
-fn utf8_locale() -> bool {
+fn names_utf8_locale() -> bool {
     ["LC_ALL", "LC_CTYPE", "LANG"]
         .iter()
         .filter_map(std::env::var_os)
@@ -166,10 +228,16 @@ fn ktlint(
 ) -> Result<Output> {
     let java = java().context("ktlint needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let jar = KTLINT.binary()?;
-    let mut command = jvm(java);
+    let files = args.iter().filter(|arg| !arg.starts_with('-')).count();
+    let compiler = if files > FILES_IN_A_SHORT_RUN {
+        Compiler::Full
+    } else {
+        Compiler::Quick
+    };
+    let mut command = jvm(java, compiler);
     _ = command.arg("-jar").arg(&jar).args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
+        .map_err(|error| crate::child::blame(error, "ktlint", java))
 }
 
 fn failure(output: &Output) -> String {
@@ -186,9 +254,7 @@ fn failure(output: &Output) -> String {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if !super::project_formatter::formats_kotlin(path) {
-        return Ok(text.to_owned());
-    }
+    super::project_formatter::kotlin_by_ktlint(path)?;
     if COMMENT_BEFORE_HANDLER.is_match(text) {
         return format_alone(path, text);
     }
@@ -250,10 +316,30 @@ fn without_split_semicolons(path: &Path, before: &str, after: &str) -> Result<St
     Ok(kept)
 }
 
+const FILES_PER_RUN: std::ops::RangeInclusive<usize> = 32..=256;
+
+const FILES_IN_THE_ONLY_RUN: usize = 256;
+
+fn files_per_run(files: usize, at_once: usize) -> usize {
+    if at_once < 2 {
+        return FILES_IN_THE_ONLY_RUN;
+    }
+    files
+        .div_ceil(at_once)
+        .clamp(*FILES_PER_RUN.start(), *FILES_PER_RUN.end())
+}
+
+fn runs_at_once() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(crate::child::fitting_at_once("java"))
+}
+
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
     super::format_groups(
         files,
-        |path| super::project_formatter::formats_kotlin(path).then_some(()),
+        files_per_run(files.len(), runs_at_once()),
+        |path| Ok(super::project_formatter::kotlin_by_ktlint(path)?),
         |files, ()| format_all_with_ktlint(files),
     )
 }
@@ -336,18 +422,7 @@ fn format_keeping_bars(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec
 
 fn format_mirrored(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec<Result<String>>> {
     let mirror = Mirror::new(files)?;
-    let mut configs = BTreeSet::new();
-    for (path, _) in files {
-        configs.extend(
-            std::path::absolute(path)?
-                .ancestors()
-                .skip(1)
-                .map(|dir| dir.join(".editorconfig")),
-        );
-    }
-    for config in configs.iter().filter(|config| config.is_file()) {
-        mirror.copy(config)?;
-    }
+    mirror.editorconfigs(files)?;
     if !disabled.is_empty() {
         let rules: String = disabled
             .iter()
@@ -418,14 +493,18 @@ fn lint_reports(
     ];
     args.extend(rest);
     let output = ktlint(&args, None, cwd, limits)?;
+    let out_of_memory = String::from_utf8_lossy(&output.stderr).contains("OutOfMemoryError");
+    if out_of_memory || output.status.code().is_none() {
+        return Err(Crashed(failure(&output)).into());
+    }
     let text = std::fs::read_to_string(&report).unwrap_or_default();
     if text.trim().is_empty() {
         if output.status.success() {
-            return Ok(Vec::new());
+            bail!("ktlint failed: it printed no report");
         }
         bail!("ktlint failed: {}", failure(&output));
     }
-    serde_json::from_str(&text).context("ktlint wrote an invalid JSON report")
+    serde_json::from_str(&text).context("ktlint failed: its report cannot be read")
 }
 
 #[derive(Debug, Deserialize)]
@@ -440,22 +519,6 @@ struct Error {
     column: usize,
     message: String,
     rule: String,
-}
-
-fn run(root: &Path, files: &[PathBuf]) -> Result<Vec<Report>> {
-    let mut reports = Vec::new();
-    for chunk in files.chunks(256) {
-        let args = chunk
-            .iter()
-            .map(|p| crate::engine::relative(root, p))
-            .collect();
-        reports.append(&mut lint_reports(
-            args,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?);
-    }
-    Ok(reports)
 }
 
 pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Fixed {
@@ -499,29 +562,78 @@ fn corrected(files: &[PathBuf]) -> Result<Fixed> {
     Ok(fixed)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
-        return Ok(Vec::new());
-    }
-    let mut found = Vec::new();
-    for report in run(root, files)? {
-        let path = crate::engine::relative(root, &root.join(&report.file));
-        for error in report.errors {
-            let rule = error.rule.replace(':', "/");
-            found.push(Found {
-                rule: format!("ktlint/{rule}"),
-                severity: Severity::Error,
-                path: path.clone(),
-                line: error.line,
-                column: error.column,
-                end_line: error.line,
-                end_column: error.column,
-                message: error.message,
-                fixes: Vec::new(),
-            });
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let names: Vec<String> = files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    let at_once = runs_at_once();
+    let most = files_per_run(names.len(), at_once);
+    let chunks = batches::within_args(names, most);
+    super::lint_chunks(KTLINT.name, at_once, chunks, |rels| {
+        let limits = crate::child::Limits::per_batch(rels.len());
+        let reports = lint_reports(rels.to_vec(), root, limits)?;
+        Ok(reports
+            .into_iter()
+            .flat_map(|report| found(root, report))
+            .collect())
+    })
+}
+
+fn found(root: &Path, report: Report) -> impl Iterator<Item = Found> {
+    let path = crate::engine::relative(root, &root.join(&report.file));
+    report.errors.into_iter().map(move |error| Found {
+        rule: format!("ktlint/{}", error.rule.replace(':', "/")),
+        severity: Severity::Error,
+        path: path.clone(),
+        line: error.line,
+        column: error.column,
+        end_line: error.line,
+        end_column: error.column,
+        message: error.message,
+        fixes: Vec::new(),
+    })
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::{Compiler, files_per_run, flags_for};
+
+    #[test]
+    fn files_are_split_over_the_runs_that_fit_at_once() {
+        for (files, at_once, wanted) in [
+            (1000, 1, 256),
+            (1000, 4, 250),
+            (5000, 4, 256),
+            (200, 4, 50),
+            (20, 4, 32),
+            (0, 4, 32),
+        ] {
+            assert_eq!(files_per_run(files, at_once), wanted, "{files} {at_once}");
         }
     }
-    Ok(found)
+
+    #[test]
+    fn flags_never_contradict_what_the_user_set() {
+        let flags = |options: &[&str]| flags_for(Compiler::Quick, options.iter().map(Into::into));
+        assert_eq!(flags(&[]).len(), 3);
+        assert_eq!(flags(&["-Dfile.encoding=UTF-8"]).len(), 3);
+        for options in ["@file", "-XX:Flags=a", "-XX:VMOptionsFile=a"] {
+            assert_eq!(flags(&["-Da=b", options]), [""; 0], "{options}");
+        }
+        assert_eq!(
+            flags(&["-XX:+UseG1GC", "-Xss1m"]),
+            ["-XX:TieredStopAtLevel=1"]
+        );
+        assert_eq!(
+            flags(&["-XX:-TieredCompilation"]),
+            ["-XX:+UseSerialGC", "-Xss4m"]
+        );
+        assert_eq!(
+            flags_for(Compiler::Full, []),
+            ["-XX:+UseSerialGC", "-Xss4m"]
+        );
+    }
 }
 
 #[cfg(test)]

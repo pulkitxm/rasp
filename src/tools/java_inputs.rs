@@ -8,8 +8,9 @@ use quick_xml::reader::Reader;
 use regex::bytes::Regex;
 
 use super::checkstyle_config::Prepared;
-use super::java::{CHECKSTYLE, Engine, JavaLint, PMD, PMD_RULES};
+use super::java::{CHECKSTYLE, Engine, JavaLint, PMD_RULES, pmd_tool};
 use super::kotlin::java_locale;
+use super::managed::Tool;
 use super::tool_key::{Key, stamp};
 
 const JAVA_VARIABLES: [&str; 4] = [
@@ -110,8 +111,9 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
             }
         }
         Engine::Pmd => {
-            key.tool(&PMD)?;
-            key.part(Some(pmd_libraries()?))?;
+            let tool = pmd_tool(rules);
+            key.tool(tool)?;
+            key.part(Some(pmd_libraries(tool)?))?;
             for name in PMD_FOLDERS {
                 key.watch(root.join(name));
             }
@@ -253,8 +255,8 @@ fn is_unset(value: &str) -> bool {
         })
 }
 
-fn pmd_libraries() -> Option<String> {
-    let folder = PMD.binary().ok()?.parent()?.join("lib");
+fn pmd_libraries(tool: &Tool) -> Option<String> {
+    let folder = tool.binary().ok()?.parent()?.join("lib");
     let mut jars: Vec<PathBuf> = std::fs::read_dir(folder)
         .ok()?
         .map(|entry| entry.map(|entry| entry.path()))

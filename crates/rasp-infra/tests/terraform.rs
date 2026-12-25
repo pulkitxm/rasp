@@ -1,0 +1,153 @@
+use rasp_infra::hcl::format;
+
+fn check(input: &str, expected: &str) {
+    assert_eq!(
+        format(input).as_deref(),
+        Ok(expected),
+        "formatting {input:?}"
+    );
+    assert_eq!(
+        format(expected).as_deref(),
+        Ok(expected),
+        "a second run of {input:?}"
+    );
+}
+
+fn rejected(input: &str) -> Option<(usize, usize)> {
+    format(input).err().map(|error| (error.line, error.column))
+}
+
+#[test]
+fn aligns_arguments_and_comments() {
+    check(
+        "locals {\na=1 # one\n  long_name = [1,2 ,3]# two\n\nb = {\nx=1\n}\nc = 2\n}\n",
+        "locals {\n  a         = 1         # one\n  long_name = [1, 2, 3] # two\n\n  b = {\n    x = 1\n  }\n  c = 2\n}\n",
+    );
+}
+
+#[test]
+fn counts_characters_as_the_reader_sees_them() {
+    check(
+        "a = \"e\u{301}\" # x\nbbb = \"日本\" # y\n",
+        "a   = \"e\u{301}\"  # x\nbbb = \"日本\" # y\n",
+    );
+}
+
+#[test]
+fn spaces_operators_and_brackets() {
+    check(
+        "a = [for k,v in {x=-1}:k=>v]\n".replace("=>v", "").as_str(),
+        "a = [for k, v in { x = -1 } : k]\n",
+    );
+    check(
+        "a = x ?-1:foo( 1,2 ... )\nb = (a+b)*!c\nc = d [ 0 ] . e . *\n",
+        "a = x ? -1 : foo(1, 2...)\nb = (a + b) * !c\nc = d[0].e.*\n",
+    );
+    check(
+        "a = \"x${ {a=1} }${ foo( 1 ) }%{ if x }y%{ endif }\"\n",
+        "a = \"x${ { a = 1 } }${foo(1)}%{if x}y%{endif}\"\n",
+    );
+}
+
+#[test]
+fn indents_by_opened_lines() {
+    check(
+        "a = foo([{\nb = 1\n}, {\nc = 1\n}\n])\n",
+        "a = foo([{\n  b = 1\n  }, {\n  c = 1\n  }\n])\n",
+    );
+}
+
+#[test]
+fn quotes_labels_and_modernizes_types() {
+    check(
+        "variable name {\n  type = \"list\"\n}\nvariable \"b\" { type = map }\n",
+        "variable \"name\" {\n  type = list(string)\n}\nvariable \"b\" { type = map(any) }\n",
+    );
+}
+
+#[test]
+fn unwraps_single_interpolations_to_the_end() {
+    check(
+        "a = \"${var.x}\"\nb = [\"${var.x}\"]\n",
+        "a = var.x\nb = [\"${var.x}\"]\n",
+    );
+    check("a = \"${foo(\n1\n)}\"\n", "a = (foo(\n  1\n))\n");
+    check("a = \"${\"${\"${x}\"}\"}\"\n", "a = x\n");
+}
+
+#[test]
+fn keeps_heredocs() {
+    check(
+        "a = <<-EOT\n    x   ${ y }\n  EOT\nbbb = 1\n",
+        "a   = <<-EOT\n    x   ${y}\n  EOT\nbbb = 1\n",
+    );
+    check(
+        "a = \"${<<EOT\nx\nEOT\n}\" # c\n",
+        "a = \"${<<EOT\nx\nEOT\n}\" # c\n",
+    );
+    check(
+        "a = \"${ b + <<EOT\n${x}\nEOT\n}\"\n",
+        "a = \"${b + <<EOT\n${x}\nEOT\n}\"\n",
+    );
+}
+
+#[test]
+fn keeps_what_terraform_deletes() {
+    check(
+        "resource \"x\" \"%s-$a\" {}\n",
+        "resource \"x\" \"%s-$a\" {}\n",
+    );
+    check(
+        "resource /* why */ \"x\" /* and */ \"y\" {}\n",
+        "resource /* why */ \"x\" /* and */ \"y\" {}\n",
+    );
+    check("a = b[ null ]\nc = d[true]\n", "a = b[null]\nc = d[true]\n");
+}
+
+#[test]
+fn never_changes_the_meaning() {
+    check("a = b.0 .1\n", "a = b.0 .1\n");
+    check("a = \"${ # why\nx}\"\n", "a = ( # why\nx)\n");
+}
+
+#[test]
+fn keeps_line_endings() {
+    check("a=1\r\nbb=2 # c\r\n", "a  = 1\r\nbb = 2 # c\r\n");
+    check("a=1", "a = 1");
+    check("", "");
+}
+
+#[test]
+fn reports_the_place_of_a_syntax_error() {
+    assert_eq!(rejected("a = 1\nb = \n"), Some((2, 5)));
+    assert_eq!(rejected("resource \"x\" \"y\" {\n"), Some((1, 18)));
+    assert_eq!(rejected("a = 1\na = 2\n"), Some((2, 1)));
+    assert_eq!(rejected("a = 'x'\n"), Some((1, 5)));
+    assert_eq!(rejected("a = <<EOT\nx\n"), Some((3, 1)));
+    assert_eq!(rejected("a = \"\\q\"\n"), Some((1, 6)));
+}
+
+#[test]
+fn deep_nesting_is_an_error_and_not_a_crash() {
+    for (open, close) in [
+        ("[", "]"),
+        ("(", ")"),
+        ("{a=", "}"),
+        ("-", ""),
+        ("\"${", "}\""),
+    ] {
+        let text = format!("a = {}1{}\n", open.repeat(50_000), close.repeat(50_000));
+        assert!(format(&text).is_err(), "{open}");
+        let text = format!("a = {}1{}\n", open.repeat(40), close.repeat(40));
+        assert!(format(&text).is_ok(), "{open}");
+    }
+    let blocks = format!("{}{}", "a {\n".repeat(50_000), "}\n".repeat(50_000));
+    assert!(format(&blocks).is_err(), "blocks");
+}
+
+#[test]
+fn a_byte_order_mark_is_not_part_of_the_code() {
+    check("\u{feff}", "");
+    check("\u{feff}\n", "\n");
+    check("\u{feff}a=1\r\n", "a = 1\r\n");
+}

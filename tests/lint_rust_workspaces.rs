@@ -47,7 +47,7 @@ fn cargo_that_logs(root: &Path, first: &str) -> PathBuf {
 }
 
 #[test]
-fn cargo_is_asked_once_for_each_manifest_and_not_for_each_file() {
+fn cargo_is_asked_once_for_each_workspace_and_not_for_each_file() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let project = root.join("a project");
@@ -84,22 +84,20 @@ fn cargo_is_asked_once_for_each_manifest_and_not_for_each_file() {
         }
     }
     let calls = std::fs::read_to_string(root.join("calls.log")).unwrap();
-    let located = |manifest: &str| {
+    let asked = |manifest: &str| {
         let manifest = root.join(manifest).display().to_string();
         calls
             .lines()
-            .filter(|call| call.starts_with("locate-project") && call.ends_with(&manifest))
+            .filter(|call| call.starts_with("metadata") && call.ends_with(&manifest))
             .count()
     };
-    assert_eq!(located("a project/one/Cargo.toml"), 1, "{calls}");
-    assert_eq!(located("a project/two/Cargo.toml"), 1, "{calls}");
-    assert_eq!(located("a project/tools/apart/Cargo.toml"), 1, "{calls}");
-    assert_eq!(located("a project/Cargo.toml"), 1, "{calls}");
-    let asked = calls
+    assert_eq!(asked("a project/Cargo.toml"), 1, "{calls}");
+    assert_eq!(asked("a project/tools/apart/Cargo.toml"), 1, "{calls}");
+    let total = calls
         .lines()
-        .filter(|call| call.starts_with("locate-project"))
+        .filter(|call| call.starts_with("metadata"))
         .count();
-    assert_eq!(asked, 4, "{calls}");
+    assert_eq!(total, 2, "{calls}");
     let clippy = calls
         .lines()
         .filter(|call| call.starts_with("clippy"))
@@ -108,7 +106,7 @@ fn cargo_is_asked_once_for_each_manifest_and_not_for_each_file() {
 }
 
 #[test]
-fn a_workspace_is_linted_when_cargo_fails_the_first_time_it_is_asked() {
+fn a_workspace_that_cargo_cannot_read_is_named_and_the_others_are_linted() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let project = root.join("project");
@@ -116,25 +114,24 @@ fn a_workspace_is_linted_when_cargo_fails_the_first_time_it_is_asked() {
         package(&project, name, name, 1, "\n[workspace]\n");
     }
     write(&project, ".gitignore", "target\nCargo.lock\n");
-    std::fs::create_dir_all(root.join("asked")).unwrap();
-    let fails_first = format!(
-        "case \"$1\" in locate-project)\n  for last; do :; done\n  mkdir \"{}/$(echo \"$last\" | tr / _)\" 2>/dev/null && exit 101 ;;\nesac",
-        root.join("asked").display()
-    );
+    let fails = "case \"$*\" in metadata*/two/Cargo.toml) echo 'no lock' >&2; exit 101 ;; esac";
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--format", "json"])
         .current_dir(&project)
         .env_remove("GITHUB_ACTIONS")
         .env_remove("CARGO_TARGET_DIR")
-        .env("RASP_CARGO", cargo_that_logs(&root, &fails_first))
+        .env("RASP_CARGO", cargo_that_logs(&root, fails))
         .env("RASP_CACHE_DIR", root.join("cache"))
         .output()
         .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(std::fs::read_dir(root.join("asked")).unwrap().count(), 3);
-    for name in ["one", "two", "three"] {
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = report["diagnostics"].to_string();
+    for (name, is_linted) in [("one", true), ("two", false), ("three", true)] {
         let path = format!("\"{name}/src/part0.rs\"");
-        assert!(stdout.contains(&path), "{path} {stdout}{stderr}");
+        assert_eq!(found.contains(&path), is_linted, "{path} {report}");
     }
+    let failed = report["failed"].to_string();
+    assert!(failed.contains("two"), "{report}");
+    assert!(failed.contains("no lock"), "{report}");
+    assert_eq!(report["summary"]["complete"], false, "{report}");
 }

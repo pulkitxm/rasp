@@ -54,7 +54,7 @@ const guide: CommandGuide = {
             "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.hadolint.yaml` and `.hadolint.yml`, `.editorconfig` for ktlint, `lychee.toml` and `.lycheeignore`, plus `.github/actionlint.yaml` for actionlint;",
             "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_` (and `NO_COLOR`), `KTLINT_`, `ACTIONLINT_` and `LYCHEE_`;",
             "for Checkstyle and PMD, the config rasp picked and each file it names, such as suppressions, headers and import control;",
-            "for Checkstyle and PMD, the options in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS` and `OPENJ9_JAVA_OPTIONS`, and the language, from `LANG` and `LC_` variables or on macOS and Windows from what Java says it uses, since Checkstyle translates its messages;",
+            "for Checkstyle and PMD, the options in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS` and `OPENJ9_JAVA_OPTIONS`, and the language, from `LANG` and `LC_` variables or on macOS and Windows from what Java says it uses;",
             "for lychee, each local file and anchor a link points to: editing or deleting a target lints the files that link to it again.",
           ],
         },
@@ -71,10 +71,18 @@ const guide: CommandGuide = {
             "any linter's findings for a file that changed while it ran.",
           ],
         },
-        "The other linters run every time: oxlint and ruff are compiled into rasp and fast enough on their own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
+        "ruff keeps the findings of Python files that did not change in its own cache, and a run where nothing changed at all is repeated from memory, as described below. The other linters run every time: oxlint is compiled into rasp and fast enough on its own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
         {
           code: "$ rasp cache stats\ncache           /home/you/.cache/rasp/results/5a32721a2fe03969\nlint-hadolint   1 file, 829 B\nlint-shellcheck 2 files, 791 B\ntotal           3 files, 1.6 KiB\nlimit           1.0 GiB, all projects use 1.6 KiB; set RASP_CACHE_MAX_SIZE to change it\nMeasured the cache in 1ms",
         },
+      ],
+    },
+    {
+      title: "Repeated runs on Python projects",
+      blocks: [
+        "On macOS and Linux, `rasp lint` and `rasp fmt --check` over a whole project with Python files also remember what the Python part of the run said: the findings, the unformatted and broken files, the warnings and the exit code. When nothing changed since, the next run repeats that without starting ruff or walking the project. The formatters and linters of other languages still run, with their own caches.",
+        "To know that nothing changed, rasp compares the size, the two timestamps and the inode of every folder and file that git does not ignore and that is not in a vendored folder, of the config and ignore files above and inside the project, of git's own exclude files and index, and of the folders that imports, `src` and `namespace-packages` lead to. It also compares the command, the variables that ruff, git or rasp read, the settings of rasp and the rasp binary itself. If anything differs, the whole project is checked as usual, where unchanged files are still quick.",
+        "Some runs are not remembered, because rasp could not know when they are out of date: a run that skipped a file or could not read one, a file changed less than two seconds before, a script with its own `[tool.ruff]` table, a ruff config that extends a file outside the project, one that git ignores or one behind a link, a folder that git ignores but an ignore file of rasp takes back, one with a variable, `~` or a pattern in `extend`, `src`, `namespace-packages` or `cache-dir`, `respect-gitignore = false`, a project that spans several disks or is on a file system other than APFS, HFS+, Btrfs, ext, F2FS, overlayfs, tmpfs or XFS, a run from a subfolder, and any run with paths or with flags other than `--check`, `--list-different`, `--no-fix`, `--exit-zero`, `--deny-warnings`, `--quiet` and `--output-format`. The records live in the `memory` folder of ruff's cache, eight per project, and go away with `rasp cache clean`.",
       ],
     },
     {
@@ -123,7 +131,7 @@ const guide: CommandGuide = {
             },
           ],
         },
-        "rasp finds the project root the same way `rasp run` does, so you can call either command from any subdirectory. Both exit `0`, whether or not there was anything to delete.",
+        "rasp finds the project root the same way `rasp run` does, so you can call either command from any subdirectory. Both exit `0`, whether or not there was anything to delete. When a directory cannot be deleted, `rasp cache clean` names it and exits `2`.",
       ],
     },
     {

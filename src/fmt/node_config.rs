@@ -10,8 +10,6 @@ use crate::child::Outcome;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-const MARK: &str = "\u{1}rasp-prettier-config\u{1}";
-
 const SCRIPT: &str = r#"
 const [, file, spec] = process.argv;
 const { pathToFileURL } = require("node:url");
@@ -34,7 +32,7 @@ const plain = (key, value) =>
     : value === Infinity ? Number.MAX_SAFE_INTEGER
     : typeof value === "bigint" ? String(value) : value;
 load().then(
-  (config) => process.stdout.write(MARK + JSON.stringify(config ?? null, plain), () => process.exit(0)),
+  (config) => process.stdout.write(MARK + JSON.stringify(config ?? null, plain) + MARK, () => process.exit(0)),
   (error) => process.stderr.write(String(error?.message ?? error), () => process.exit(1)),
 );
 "#;
@@ -73,32 +71,31 @@ pub(super) fn evaluate(config: &Path, spec: Option<&str>) -> Result<Value, NodeE
 }
 
 pub(super) fn run(config: &Path, spec: Option<&str>, limit: Duration) -> Result<Value, NodeError> {
-    let script = SCRIPT.replace("MARK", &serde_json::to_string(MARK).unwrap_or_default());
     let config = dunce::simplified(config);
-    let mut command = Command::new("node");
-    _ = command.arg("-e").arg(script).arg(config).args(spec);
-    if let Some(dir) = config.parent() {
-        _ = command.current_dir(dir);
-    }
-    let output = match crate::child::run(&mut command, limit) {
-        Outcome::Finished(output) => output,
-        Outcome::Missing => return Err(NodeError::Missing),
-        Outcome::TimedOut => return Err(NodeError::TimedOut(limit)),
-        Outcome::Failed(error) => return Err(NodeError::Failed(error)),
+    let node = |script: &str| {
+        let mut command = Command::new("node");
+        _ = command.args(["-e", script]).arg(config).args(spec);
+        if let Some(dir) = config.parent() {
+            _ = command.current_dir(dir);
+        }
+        command
     };
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let message = stderr
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or("node exited with an error");
-        return Err(NodeError::Failed(message.to_owned()));
+    match crate::child::ask(SCRIPT, node, limit) {
+        Outcome::Answered(json) => {
+            serde_json::from_slice(&json).map_err(|error| NodeError::Failed(error.to_string()))
+        }
+        Outcome::Ended(output) if output.status.success() => {
+            Err(NodeError::Failed("node printed no config".to_owned()))
+        }
+        Outcome::Ended(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let message = stderr.trim().lines().next();
+            Err(NodeError::Failed(
+                message.unwrap_or("node exited with an error").to_owned(),
+            ))
+        }
+        Outcome::Missing => Err(NodeError::Missing),
+        Outcome::TimedOut => Err(NodeError::TimedOut(limit)),
+        Outcome::Failed(error) => Err(NodeError::Failed(error)),
     }
-    let json = stdout
-        .rsplit_once(MARK)
-        .map(|(_, json)| json)
-        .ok_or_else(|| NodeError::Failed("node printed no config".to_owned()))?;
-    serde_json::from_str(json).map_err(|error| NodeError::Failed(error.to_string()))
 }

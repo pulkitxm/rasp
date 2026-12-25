@@ -1,11 +1,12 @@
 # Notes on linting speed
 
-- One walk of the tree serves every part of `rasp lint`. It also tells which languages the project holds, by the same rules as the walk of `tools::walk_sources`: code in a hidden folder counts, unless rasp always leaves that folder out. A vendored folder that was left out is looked into on its own.
+- One walk of the tree serves every part of `rasp lint`. The survey in `src/survey.rs` does it. An earlier version of this work had its own walk, and only its tests are kept: `tests/lint_locked_folder.rs` holds that a folder that cannot be opened is named and hides no finding of another folder.
 - The JSON that rasp reads back from oxlint is written by rasp's own renderer, because the one in `oxc_diagnostics` counts lines from the start of the file for every finding. `tests/lint_json_positions.rs` compares both.
 - Three oxlint rules build their default patterns on first use. Before, every start built them, also when no rule needed them.
 - `seize` is a direct dependency only to register its memory barrier while the process has one thread. Later the kernel has to wait for every thread, which costs milliseconds.
-- tflint is started only in folders that `tflint --recursive` would lint and in folders with their own `.tflint.hcl`. When there is none, or one of them failed, it is started once more with `--recursive` in an empty folder. That lints nothing, but shows whether tflint runs and can read its config. If it cannot, the folders without a module are named too, unless they are hidden. So a Terraform file in a hidden folder without that config is still not linted when tflint is installed, as before. Naming such a file as unchecked would be better, but changes results.
-- The time limit of tflint counts the files of one folder, not all selected files as before. A folder that hangs is given up sooner, and the others keep their findings. A slow folder can run out of time where it did not before, and is then named.
+- rasp runs the rules of tflint itself and starts tflint only for the rules of plugins, once in each folder with a module. `tests/tflint_folders.rs` holds that a folder where tflint stops or hangs is named and does not hide the findings of the others.
+- cargo is asked once for each workspace, not for each file or manifest. A workspace that cargo cannot read is named as not checked, so it is not asked a second time.
+- Checkstyle and PMD results are kept only for a file that was checked completely. The rules are read once per run, so the key and the linter see the same config, and PMD is keyed by the download it really uses.
 - A link target is seen as changed by comparing its file times with the local clock. On a network share whose clock runs behind, a change made while lychee runs can be missed.
 - `rasp spell` splits text into words with its own port of the tokenizer of `typos`, because the original searches a list of characters for every letter it reads. The tests compare both on random text, so they also show when a new version of `typos` reads something in another way.
 
@@ -13,5 +14,4 @@
 
 - `rasp lint` on one shell or workflow file still walks the project, only to choose between two summary styles.
 - With a long list of files, the state of each file is asked many times, about 18 in a count of system calls.
-- The Python settings walk the tree also in a project without Python files.
 - In a profile of `rasp spell` on the React repository, splitting identifiers into words was the largest part left.
