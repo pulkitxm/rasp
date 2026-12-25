@@ -34,7 +34,7 @@ pub(crate) fn conclude(skipped: &[Skipped], strict: bool, quiet: bool) -> Result
         .collect();
     let fails = strict && !unexpected.is_empty();
     if fails && !quiet {
-        let mut err = std::io::stderr().lock();
+        let mut err = rasp_write::stderr().lock();
         writeln!(
             err,
             "rasp: strict mode: {} not checked: {}",
@@ -70,7 +70,7 @@ fn annotate(skipped: &[Skipped]) -> Result<()> {
             .or_default()
             .push(file);
     }
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     let mut reasons: Vec<_> = reasons.into_iter().collect();
     reasons.sort_by_key(|(_, files)| files.iter().all(|file| file.by_design));
     for (reason, files) in reasons {

@@ -166,7 +166,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend; rasp names the line and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes.",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend; rasp names the line and ends with exit code 2. A Ruby file is left alone, with the same exit code, when a fix would break its syntax, when the fixes undo each other, or when it is not UTF-8 text. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes. A fix does not touch [the files it must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {
@@ -319,15 +319,16 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, or a SQL file could not be checked.",
+                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, or a SQL file could not be checked. The code is also `1` when `--fix`, `--fix-only`, `--diff` or `--add-noqa` would change a file that [rasp must leave alone](/docs/commands/check/#what-a-fix-leaves-alone); the run names it. `--exit-zero` turns all of these into `0`.",
               ],
               [
                 "`2`",
-                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, a Ruby file that could not be checked with all of its [RuboCop setup](/docs/configuration/#ruby), a tool that ran and failed, for example `cargo clippy` when a build script fails, a workflow or Dockerfile with a script that shellcheck could not check, or a file that was left unchecked, or checked without a part of the rules, because a tool passed a [limit](/docs/configuration/#limits). rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. rasp also exits `2` when Java, the Dart SDK, `go` or `cargo` is missing, when the toolchain has no clippy, and when the project needs a Go or Rust version that you do not have. It names the program and how to install it, and counts the files as not checked. A linter that is turned off as a whole under `[rules]` is not run and may be missing. Go modules or crates that are not downloaded yet only skip those files: rasp warns, counts them and leaves the exit code to the other files.",
+                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, a Ruby file that could not be checked with all of its [RuboCop setup](/docs/configuration/#ruby), a tool that ran and failed, for example `cargo clippy` when a build script fails, a workflow or Dockerfile with a script that shellcheck could not check, or a file that was left unchecked, or checked without a part of the rules, because a tool passed a [limit](/docs/configuration/#limits). rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. A Python, JavaScript or TypeScript file that is not UTF-8 text, or a PHP file in UTF-16, was not checked, so rasp names it and exits `2`, also with `--exit-zero`. So does a Python file that does not parse with `--fix-only`, `--diff`, `--add-noqa` or `--exit-zero`, which report nothing else about it. rasp also exits `2` when Java, the Dart SDK, `go` or `cargo` is missing, when the toolchain has no clippy, and when the project needs a Go or Rust version that you do not have. It names the program and how to install it, and counts the files as not checked. A linter that is turned off as a whole under `[rules]` is not run and may be missing. Go modules or crates that are not downloaded yet only skip those files: rasp warns, counts them and leaves the exit code to the other files.",
               ],
             ],
           },
         },
+        "The exit code is the same when a program stops reading the output early, as in `| head` or `2>&1 | head`.",
       ],
     },
     {

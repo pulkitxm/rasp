@@ -890,6 +890,7 @@ fn left_out_finding(path: &str, left_out: &LeftOut) -> Found {
         end_line: left_out.line,
         end_column: 1,
         message: left_out.message.clone(),
+        has_fix: false,
         fixes: Vec::new(),
     }
 }
@@ -1041,6 +1042,7 @@ fn checkstyle_until_stopped(
             end_line: violation.line,
             end_column: violation.column,
             message: violation.message.clone(),
+            has_fix: false,
             fixes: Vec::new(),
         });
         if violation.unfinished {
@@ -1185,6 +1187,7 @@ fn unusable_rules(root: &Path, ruleset: &str, errors: Vec<PmdConfigError>) -> Ve
             end_line: 1,
             end_column: 1,
             message: format!("PMD cannot use the rule {}: {}", error.rule, error.message),
+            has_fix: false,
             fixes: Vec::new(),
         })
         .collect()
@@ -1278,6 +1281,7 @@ fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem) {
         end_line: line,
         end_column: column,
         message: format!("PMD could not finish this file: {}", problem.reason),
+        has_fix: false,
         fixes: Vec::new(),
     });
 }
@@ -1300,6 +1304,7 @@ fn violations(root: &Path, files: Vec<PmdFile>) -> Vec<Found> {
                 end_line: violation.endline,
                 end_column: violation.endcolumn,
                 message: violation.description,
+                has_fix: false,
                 fixes: Vec::new(),
             })
         })

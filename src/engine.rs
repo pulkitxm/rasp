@@ -1,6 +1,6 @@
 mod entered;
 mod path_order;
-mod tracked;
+pub(crate) mod tracked;
 mod walk;
 
 use std::borrow::Cow;
@@ -20,6 +20,7 @@ use crate::cache::{self, Computed, FileState, ResultCache};
 use crate::config::{self, Config, Group, Home, RuleSetting, Tree};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 pub(crate) use crate::jvm_package::is_jvm_package;
+use crate::keep::Change;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use crate::skipped::Skipped;
@@ -82,7 +83,7 @@ pub(crate) const VENDORED: &[&str] = &[
     "3rd-Party",
 ];
 
-const SKIPPED_NAMES: &[&str] = &[
+pub(crate) const SKIPPED_NAMES: &[&str] = &[
     "package-lock.json",
     "pnpm-lock.yaml",
     "yarn.lock",
@@ -127,7 +128,7 @@ impl Request<'_> {
     }
 }
 
-#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Outcome {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) files_checked: usize,
@@ -351,10 +352,12 @@ pub(crate) struct Plan {
     options: Arc<Options>,
     base_options: BTreeMap<String, toml::Table>,
     file_options: Mutex<HashMap<Vec<usize>, Arc<Options>>>,
+    pub(crate) keeps: crate::keep::Scope,
 }
 
 impl Plan {
-    pub(crate) fn new(config: &Config, rule_filter: &[String]) -> Result<Self> {
+    pub(crate) fn new(home: &Home, rule_filter: &[String]) -> Result<Self> {
+        let config = &home.config;
         let mut levels = BTreeMap::new();
         for meta in CATALOG {
             let level = if rule_filter.is_empty() {
@@ -421,6 +424,7 @@ impl Plan {
             options: Arc::new(Options::from_config(config)),
             base_options: option_tables(&config.rules),
             file_options: Mutex::new(HashMap::new()),
+            keeps: crate::keep::Scope::new(&home.base, &config.fix),
         })
     }
 
@@ -746,7 +750,7 @@ pub(crate) fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
             && !(matches!(name.as_ref(), "out" | "target" | "coverage")
                 && holds_tracked_sources(dir))
             && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
-            || (!vendored && is_vendored(dir))
+            || !vendored && VENDORED.contains(&name.as_ref()) && !is_jvm_package(dir)
     })
 }
 
@@ -940,6 +944,8 @@ pub(crate) fn walk_noting(
         let walk = Walk {
             start,
             rules,
+            is_whole: within.is_empty() && !rules.hidden,
+            is_quiet: false,
             raspignore,
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
@@ -954,6 +960,25 @@ pub(crate) fn walk_noting(
         found.append(&mut inside);
     }
     found
+}
+
+pub(crate) fn walk_quietly(start: &Path) {
+    let walk = Walk {
+        start,
+        rules: IgnoreRules {
+            hidden: false,
+            dot_ignore: true,
+            git: true,
+            parents: true,
+        },
+        is_whole: true,
+        is_quiet: true,
+        raspignore: true,
+        wants: &|_| true,
+        enters: &|dir| !is_pruned_name(start, dir, false),
+        configured: &|_| {},
+    };
+    drop(walk.run());
 }
 
 struct Scope<'a> {
@@ -987,6 +1012,38 @@ pub(crate) fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
+fn folder_of(path: &Path) -> &[u8] {
+    let path = path.as_os_str().as_encoded_bytes();
+    let end = path
+        .iter()
+        .rposition(|byte| std::path::is_separator(char::from(*byte)));
+    path.get(..end.unwrap_or(0)).unwrap_or(&[])
+}
+
+pub(crate) fn plain_below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
+    let root = root.as_os_str().as_encoded_bytes();
+    let path = path.as_os_str().as_encoded_bytes();
+    let rest = path.strip_prefix(root)?.strip_prefix(b"/")?;
+    let is_plain = !root.is_empty()
+        && !root.ends_with(b"/")
+        && !matches!(rest, [] | [b'.'] | [b'/', ..] | [b'.', b'/', ..])
+        && !matches!(rest, [.., b'/'] | [.., b'/', b'.']);
+    str::from_utf8(rest).ok().filter(|_| is_plain)
+}
+
+pub(crate) fn absolute(path: &Path) -> std::io::Result<Cow<'_, Path>> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let is_plain = cfg!(unix)
+        && bytes.strip_prefix(b"/").is_some_and(|rest| {
+            rest.split(|byte| *byte == b'/')
+                .all(|part| !matches!(part, b"" | b"."))
+        });
+    if is_plain {
+        return Ok(Cow::Borrowed(path));
+    }
+    std::path::absolute(path).map(Cow::Owned)
+}
+
 pub(crate) fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
     path.strip_prefix(dir)
         .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(dir)))
@@ -999,16 +1056,11 @@ pub(crate) fn is_stream(path: &Path) -> bool {
         || path.starts_with("/proc/self/fd")
 }
 
-fn plainly_below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
-    let below = path.to_str()?.strip_prefix(root.to_str()?)?;
-    let below = below.strip_prefix('/')?;
-    let plain = !below.starts_with('/') && !below.starts_with("./");
-    (std::path::MAIN_SEPARATOR == '/' && plain).then_some(below)
-}
-
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
-    if let Some(below) = plainly_below(root, path) {
-        return below.to_owned();
+    if std::path::MAIN_SEPARATOR == '/'
+        && let Some(rel) = plain_below(root, path)
+    {
+        return rel.to_owned();
     }
     let rel = below(root, path).unwrap_or(path);
     let text = rel.to_string_lossy();
@@ -1051,19 +1103,15 @@ pub(crate) fn name_skip(rel: &str) -> Option<&'static str> {
         return Some("lock file");
     }
     let lower = name.to_ascii_lowercase();
-    let ext = lower
-        .rsplit_once('.')
-        .filter(|(stem, _)| !stem.is_empty())
-        .map(|(_, ext)| ext);
-    if lower.contains(".min.") {
+    let (stem, ext) = lower.rsplit_once('.')?;
+    if stem.contains('.') && lower.contains(".min.") {
         Some("minified")
-    } else if ext.is_some_and(|ext| ext == "map" || ext == "snap") {
+    } else if !stem.is_empty() && matches!(ext, "map" | "snap") {
         Some("generated")
     } else if is_encrypted(&lower) {
         Some("encrypted")
     } else {
-        ext.is_some_and(|ext| BINARY_EXTENSIONS.contains(&ext))
-            .then_some("binary")
+        BINARY_EXTENSIONS.contains(&ext).then_some("binary")
     }
 }
 
@@ -1131,6 +1179,103 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     Ok(text)
 }
 
+const MARK: &str = "\u{feff}";
+
+pub(crate) fn text_of(bytes: &[u8]) -> Result<&str, std::str::Utf8Error> {
+    std::str::from_utf8(bytes).map(|text| text.strip_prefix(MARK).unwrap_or(text))
+}
+
+pub(crate) fn like(read: &str, updated: &str) -> String {
+    let mark = if read.starts_with(MARK) { MARK } else { "" };
+    let feeds = memchr::memchr_iter(b'\n', read.as_bytes()).count();
+    let returns = memchr::memmem::find_iter(read.as_bytes(), "\r\n").count();
+    if returns > 0 && returns < feeds {
+        return format!("{mark}{}", with_mixed_ends(read, updated));
+    }
+    let first = read.split_inclusive('\n').next().unwrap_or("");
+    let newline = if first.ends_with("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let unix = updated.replace("\r\n", "\n");
+    let body = unix
+        .strip_suffix('\n')
+        .unwrap_or(&unix)
+        .replace('\n', newline);
+    let end = if read.ends_with('\n') { newline } else { "" };
+    format!("{mark}{body}{end}")
+}
+
+fn with_mixed_ends(read: &str, updated: &str) -> String {
+    let bare = |line: &str| line.trim_end_matches(['\r', '\n']).to_owned();
+    let read = read.strip_prefix(MARK).unwrap_or(read);
+    let old: Vec<&str> = read.split_inclusive('\n').collect();
+    let before: Vec<String> = old.iter().map(|line| bare(line)).collect();
+    let after: Vec<String> = updated.split_inclusive('\n').map(bare).collect();
+    let end_of = |at: usize| {
+        let line = old.get(at).copied().unwrap_or("\n");
+        if line.ends_with("\r\n") { "\r\n" } else { "\n" }
+    };
+    let mut result = String::with_capacity(read.len());
+    for op in similar::capture_diff_slices(similar::Algorithm::Myers, &before, &after) {
+        let is_same = matches!(op.tag(), similar::DiffTag::Equal);
+        for (nth, line) in op.new_range().enumerate() {
+            let at = if is_same || nth < op.old_range().len() {
+                op.old_range().start + nth
+            } else {
+                op.old_range().end.saturating_sub(1)
+            };
+            result.push_str(after.get(line).map_or("", String::as_str));
+            result.push_str(end_of(at));
+        }
+    }
+    if !read.ends_with('\n') {
+        result.truncate(result.trim_end_matches(['\r', '\n']).len());
+    }
+    result
+}
+
+pub(crate) fn rewrite(path: &Path, read: &[u8], updated: &str) -> std::io::Result<()> {
+    let before = std::str::from_utf8(read).map_err(std::io::Error::other)?;
+    overwrite(path, read, like(before, updated), Change::Content)
+}
+
+pub(crate) fn overwrite(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    updated: impl AsRef<[u8]>,
+    change: Change,
+) -> std::io::Result<()> {
+    let (read, updated) = (read.as_ref(), updated.as_ref());
+    if let Some(refusal) = refusal(path, read, updated, change) {
+        return Err(refusal);
+    }
+    crate::write::update(path, read, updated)
+}
+
+pub(crate) fn refusal(
+    path: &Path,
+    read: &[u8],
+    updated: &[u8],
+    change: Change,
+) -> Option<std::io::Error> {
+    if let Some(keep) = crate::keep::of(path, &String::from_utf8_lossy(read), change) {
+        return Some(std::io::Error::other(format!(
+            "it is {}, so it was left alone",
+            keep.one()
+        )));
+    }
+    if let (Ok(before), Ok(after)) = (std::str::from_utf8(read), std::str::from_utf8(updated))
+        && crate::keep::damaged(before, after).is_some()
+    {
+        return Some(std::io::Error::other(
+            "the fix would change encrypted or signed text in it, so it was left alone",
+        ));
+    }
+    None
+}
+
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
     if skip_by_name(rel) {
         return None;
@@ -1154,6 +1299,101 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
         return None;
     }
     String::from_utf8(bytes).ok()
+}
+
+enum Contents {
+    Text(String),
+    Damaged(String),
+    Binary,
+}
+
+fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
+    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
+    if memchr::memchr(0, probe).is_some() {
+        let wide = utf16(&bytes).filter(|text| !text.contains('\0'));
+        return wide.map_or(Contents::Binary, Contents::Damaged);
+    }
+    if is_pdf(&bytes) && Lang::detect(rel) == Lang::Text {
+        return Contents::Binary;
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Contents::Text(text),
+        Err(error) => {
+            let bytes = error.into_bytes();
+            let is_binary = if Lang::detect(rel) == Lang::Text {
+                looks_like_data(&bytes) && !is_named_as_text(rel)
+            } else {
+                is_video(&bytes)
+            };
+            if is_binary {
+                return Contents::Binary;
+            }
+            let mut text = String::with_capacity(bytes.len());
+            for chunk in bytes.utf8_chunks() {
+                text.push_str(chunk.valid());
+                text.extend(std::iter::repeat_n('?', chunk.invalid().len()));
+            }
+            Contents::Damaged(text)
+        }
+    }
+}
+
+pub(crate) fn utf16(bytes: &[u8]) -> Option<String> {
+    let (order, body): (fn([u8; 2]) -> u16, _) = match bytes {
+        [0xff, 0xfe, body @ ..] => (u16::from_le_bytes, body),
+        [0xfe, 0xff, body @ ..] => (u16::from_be_bytes, body),
+        _ => return None,
+    };
+    let (pairs, []) = body.as_chunks::<2>() else {
+        return None;
+    };
+    char::decode_utf16(pairs.iter().copied().map(order))
+        .collect::<Result<_, _>>()
+        .ok()
+}
+
+fn is_pdf(bytes: &[u8]) -> bool {
+    bytes
+        .strip_prefix(b"%PDF-")
+        .is_some_and(|rest| rest.first().is_some_and(u8::is_ascii_digit))
+}
+
+fn is_named_as_text(rel: &str) -> bool {
+    const TEXT: &[&str] = &[
+        "txt",
+        "text",
+        "csv",
+        "tsv",
+        "ini",
+        "cfg",
+        "conf",
+        "rst",
+        "adoc",
+        "po",
+        "srt",
+        "log",
+        "properties",
+    ];
+    rel.rsplit_once('.')
+        .is_some_and(|(_, ext)| TEXT.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+}
+
+fn looks_like_data(bytes: &[u8]) -> bool {
+    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
+    let high = probe.iter().filter(|byte| !byte.is_ascii()).count();
+    if high * 3 > probe.len() * 2 {
+        return true;
+    }
+    probe
+        .iter()
+        .any(|byte| *byte < b' ' && !matches!(byte, b'\t' | b'\n' | b'\r' | 0x0c | 0x1b))
+}
+
+pub(crate) fn is_video(bytes: &[u8]) -> bool {
+    const PACKET: usize = 188;
+    const SYNC: u8 = b'G';
+    bytes.len() >= 2 * PACKET
+        && (0..5).all(|at| bytes.get(at * PACKET).is_none_or(|byte| *byte == SYNC))
 }
 
 pub(crate) fn result_cache(
@@ -1186,7 +1426,7 @@ pub(crate) fn scopes<'a>(
     shared: &ResultCache,
 ) -> Result<Vec<Planned<'a>>> {
     let home = request.tree.home(request.root)?;
-    drop(Plan::new(&home.config, &request.rule_filter)?);
+    drop(Plan::new(&home, &request.rule_filter)?);
     let custom_ids: Vec<&str> = std::iter::once(&home)
         .chain(groups.iter().map(|group| &group.home))
         .flat_map(|home| home.config.custom.iter().map(|custom| custom.id.as_str()))
@@ -1198,7 +1438,7 @@ pub(crate) fn scopes<'a>(
             Ok(Planned {
                 group,
                 at_root: group.home.base == request.root,
-                plan: Plan::new(&group.home.config, &request.rule_filter)?,
+                plan: Plan::new(&group.home, &request.rule_filter)?,
                 results: result_cache(request, &group.home, tool, shared),
             })
         })
@@ -1218,7 +1458,7 @@ type Selected = (Arc<Home>, Arc<Plan>, PathBuf);
 pub(crate) fn select_planned(request: &Request<'_>) -> Result<Vec<Selected>> {
     let mut files = Vec::new();
     for Group { home, files: paths } in select_groups(request)? {
-        let plan = Arc::new(Plan::new(&home.config, &request.rule_filter)?);
+        let plan = Arc::new(Plan::new(&home, &request.rule_filter)?);
         files.extend(
             paths
                 .into_iter()
@@ -1264,7 +1504,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
             scope
                 .group
                 .files
-                .par_chunk_by(|a, b| a.parent() == b.parent())
+                .par_chunk_by(|a, b| folder_of(a) == folder_of(b))
                 .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
                 .flat_map(|files| files.par_iter().zip(cache::states(files)))
                 .map(move |(path, state)| (scope, path, state))
@@ -1371,49 +1611,60 @@ fn cached_check(
         Err(error) => return unreadable(path, &error),
     };
     let file = plan.for_file(rel);
-    let large = state.len > file.options.max_bytes;
-    if large && file.level("max-file-size") == Severity::Off {
-        return Checked::Skipped("over the size limit");
-    }
-    let found = if large {
-        file.oversized(rel, state.len)
-    } else {
-        let read = results.get_or_compute_known(path, slot, &state, |bytes| {
-            let bytes = bytes?;
-            let utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
-            let binary = !utf16 && is_binary(&bytes);
-            Some(Computed::keep(
-                decode(bytes)
-                    .map(|text| file.check(rel, &text))
-                    .ok_or(binary),
-            ))
+    let is_large = state.len > file.options.max_bytes;
+    let oversized = (is_large && file.level("max-file-size") != Severity::Off)
+        .then(|| file.oversized(rel, state.len));
+    if state.len > crate::skipped::MAX_BYTES && is_large {
+        return oversized.map_or(Checked::Skipped("over the size limit"), |found| {
+            Checked::File(FileResult {
+                diagnostics: vec![found],
+                fixes: 0,
+                unsaved: None,
+            })
         });
-        match read {
-            Some(Ok(found)) => found,
-            Some(Err(true)) if crate::fmt::Kind::detect(rel).is_some() => {
-                return Checked::Skipped("contains a NUL byte");
-            }
-            Some(Err(true)) => return Checked::Skipped("binary"),
-            Some(Err(false)) => return Checked::Skipped("not UTF-8 text"),
-            None => {
-                return match std::fs::read(path) {
-                    Err(error) => unreadable(path, &error),
-                    Ok(_) => Checked::Skipped("changed while rasp was running"),
-                };
-            }
+    }
+    let read = results.get_or_compute_known(path, slot, &state, |bytes| {
+        Some(Computed::keep(match contents(rel, bytes?) {
+            Contents::Text(text) => Ok(file.check(rel, &text)),
+            Contents::Damaged(text) => Ok(file.report(rel, &text)),
+            Contents::Binary => Err(()),
+        }))
+    });
+    let mut found = match read {
+        Some(Ok(found)) => found,
+        Some(Err(())) if oversized.is_some() => Vec::new(),
+        Some(Err(())) if crate::fmt::Kind::detect(rel).is_some() => {
+            return Checked::Skipped("contains a NUL byte");
+        }
+        Some(Err(())) => return Checked::Skipped("binary"),
+        None => {
+            return match std::fs::read(path) {
+                Err(error) => unreadable(path, &error),
+                Ok(_) => Checked::Skipped("changed while rasp was running"),
+            };
         }
     };
-    if fix
-        && found.iter().any(|d| d.fixable)
-        && let Some(fixed) = file.fix(path, rel)
-    {
-        return Checked::File(fixed);
+    if found.iter().any(|d| d.fixable) {
+        if let Some(keep) = crate::keep::beside(path) {
+            keep_all(&mut found, keep);
+        } else if fix && let Some(mut fixed) = file.fix(path, rel) {
+            fixed.diagnostics.extend(oversized);
+            return Checked::File(fixed);
+        }
     }
+    found.extend(oversized);
     Checked::File(FileResult {
         diagnostics: found,
         fixes: 0,
         unsaved: None,
     })
+}
+
+pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) {
+    for diagnostic in diagnostics.iter_mut().filter(|d| d.fixable) {
+        diagnostic.fixable = false;
+        diagnostic.message = format!("{} ({})", diagnostic.message, keep.note());
+    }
 }
 
 fn unreadable(path: &Path, error: &std::io::Error) -> Checked {
@@ -1425,20 +1676,40 @@ fn unreadable(path: &Path, error: &std::io::Error) -> Checked {
 }
 
 impl FilePlan<'_> {
-    fn oversized(&self, rel: &str, len: u64) -> Vec<Diagnostic> {
-        let severity = self.level("max-file-size");
-        vec![Diagnostic {
+    fn oversized(&self, rel: &str, len: u64) -> Diagnostic {
+        Diagnostic {
             rule: "max-file-size".to_owned(),
-            severity,
+            severity: self.level("max-file-size"),
             path: rel.to_owned(),
             line: 1,
             column: 1,
             end_line: 1,
             end_column: 1,
-            message: format!("{len} bytes, budget is {}", self.options.max_bytes),
+            message: format!(
+                "{len} bytes, budget is {}{}",
+                self.options.max_bytes,
+                if len > crate::skipped::MAX_BYTES {
+                    "; it is too large for the other rules, so they did not check it"
+                } else {
+                    ""
+                }
+            ),
             source: None,
             fixable: false,
-        }]
+        }
+    }
+
+    fn report(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
+        let mut found = self.analyze(rel, text, Lang::detect(rel));
+        for (rule, _, finding) in &mut found {
+            finding.lose_fix(crate::keep::Keep::Foreign.note());
+            if matches!(rule.as_str(), "json-syntax" | "toml-syntax") {
+                finding
+                    .message
+                    .push_str(" (the file is in another encoding than UTF-8)");
+            }
+        }
+        to_diagnostics(rel, text, found)
     }
 
     fn check(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
@@ -1454,7 +1725,7 @@ impl FilePlan<'_> {
         if fixes > 0
             && let Some(updated) = apply_fixes(&text, edits)
         {
-            match crate::write::update(path, &text, &updated) {
+            match overwrite(path, &text, &updated, Change::Content) {
                 Ok(()) => {
                     return Some(FileResult {
                         diagnostics: self.check(rel, &updated),
@@ -1474,11 +1745,20 @@ impl FilePlan<'_> {
 }
 
 pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
+    if found.iter().all(|(_, _, finding)| finding.fix.is_none()) {
+        return Vec::new();
+    }
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
     let names = names(&suppressed);
+    let end = found
+        .iter()
+        .find(|(rule, _, _)| rule == "final-newline")
+        .and_then(|(_, _, finding)| finding.fix.as_ref())
+        .map_or(usize::MAX, |fix| fix.start);
     found
         .iter()
+        .filter(|(rule, _, finding)| finding.start < end || rule == "final-newline")
         .filter_map(|(rule, _, finding)| Some((rule, finding, finding.fix.as_ref()?)))
         .filter(|(rule, finding, fix)| {
             !is_suppressed(&suppressed, index.line_of(finding.start) + 1, rule)
@@ -1527,13 +1807,23 @@ pub(crate) fn to_diagnostics(
     diagnostics
 }
 
+fn end_like_the_rest(found: &mut [(String, Severity, Finding)]) {
+    let fixes_carriage_returns = found
+        .iter()
+        .any(|(rule, _, finding)| rule == "no-crlf" && finding.fix.is_some());
+    if fixes_carriage_returns {
+        let ends = found
+            .iter_mut()
+            .filter(|(rule, _, _)| rule == "final-newline");
+        for fix in ends.filter_map(|(_, _, finding)| finding.fix.as_mut()) {
+            "\n".clone_into(&mut fix.replacement);
+        }
+    }
+}
+
 impl FilePlan<'_> {
     fn analyze(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
-        let ctx = FileCtx {
-            path: rel,
-            text,
-            lang,
-        };
+        let ctx = FileCtx::new(rel, text, lang);
         let mut out: Vec<(String, Severity, Finding)> = Vec::new();
         let mut run = |id: &'static str, check: &dyn Fn(&mut Vec<Finding>)| {
             let level = self.level(id);
@@ -1601,6 +1891,9 @@ impl FilePlan<'_> {
                 out.push((format!("custom/{}", custom.id), level, finding));
             }
         }
+        end_like_the_rest(&mut out);
+        let mut findings: Vec<&mut Finding> = out.iter_mut().map(|(_, _, f)| f).collect();
+        crate::keep::guard(&self.plan.keeps, rel, text, &mut findings);
         out
     }
 }
@@ -1609,10 +1902,33 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     if skip_by_name(rel) {
         return None;
     }
-    let text = String::from_utf8(read_bytes(path)?).ok()?;
-    let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
+    let file = plan.for_file(rel);
+    let len = std::fs::metadata(path).map_or(0, |about| about.len());
+    if len > file.options.max_bytes && crate::skipped::too_large(path, len) {
+        return None;
+    }
+    let text = match contents(rel, read_bytes(path)?) {
+        Contents::Text(text) => text,
+        Contents::Damaged(text) => {
+            let found = file.analyze(rel, &text, Lang::detect(rel));
+            if found.iter().any(|(_, _, finding)| finding.fix.is_some()) {
+                crate::keep::note_left(path, crate::keep::Keep::Foreign);
+            }
+            return None;
+        }
+        Contents::Binary => {
+            if crate::fmt::Kind::detect(rel).is_some() {
+                crate::skipped::leave_out(path, "contains a NUL byte");
+            }
+            return None;
+        }
+    };
+    let found = file.analyze(rel, &text, Lang::detect(rel));
     let edits = wanted_fixes(&text, &found);
-    if edits.is_empty() {
+    let messages = || found.iter().map(|(_, _, finding)| &finding.message);
+    let has_a_fix =
+        !edits.is_empty() || messages().any(|text| crate::keep::named_in(text).is_some());
+    if !has_a_fix || crate::keep::leaves_alone(path, &text, Change::Content) {
         return None;
     }
     let updated = apply_fixes(&text, edits)?;
@@ -1621,19 +1937,27 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
 
 pub(crate) fn apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
     edits.sort_by(|a, b| b.start.cmp(&a.start).then(b.end.cmp(&a.end)));
-    let mut result = text.to_owned();
+    let mut wanted = Vec::with_capacity(edits.len());
     let mut floor = usize::MAX;
     for edit in edits {
         if edit.end > floor
             || edit.start > edit.end
-            || !result.is_char_boundary(edit.start)
-            || !result.is_char_boundary(edit.end)
+            || !text.is_char_boundary(edit.start)
+            || !text.is_char_boundary(edit.end)
         {
             continue;
         }
-        result.replace_range(edit.start..edit.end, &edit.replacement);
         floor = edit.start;
+        wanted.push(edit);
     }
+    let mut result = String::with_capacity(text.len());
+    let mut done = 0;
+    for edit in wanted.iter().rev() {
+        result.push_str(text.get(done..edit.start).unwrap_or(""));
+        result.push_str(&edit.replacement);
+        done = edit.end;
+    }
+    result.push_str(text.get(done..).unwrap_or(""));
     (result != text).then_some(result)
 }
 
@@ -1781,7 +2105,98 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::{apply_fixes, collect_files};
+
+    #[test]
+    fn an_absolute_path_is_the_one_of_the_standard_library() {
+        let paths = [
+            "/a", "/a/b.c", "/a/../b", "/..", "/a/.b", "/a/b/", "/a//b", "/a/./b", "/a/.", "//a",
+            "///a", "/", "/.", "/./a", "a", "./a", "a/", "..",
+        ];
+        for path in paths.map(Path::new) {
+            let found = super::absolute(path).unwrap();
+            let wanted = std::path::absolute(path).unwrap();
+            assert_eq!(found.as_os_str(), wanted.as_os_str(), "{path:?}");
+        }
+        assert!(super::absolute(Path::new("")).ok().is_none());
+    }
+
+    #[test]
+    fn files_are_skipped_by_the_end_of_their_name() {
+        let skipped = [
+            "a.map",
+            "a/b.SNAP",
+            "a.min.js",
+            "a.MIN.js.gz",
+            "a.min.",
+            ".min.",
+            "a.b.map",
+            ".snap",
+            "a.png",
+            ".png",
+            "a/b.c/x.PNG",
+        ];
+        for name in skipped {
+            assert!(super::skip_by_name(name), "{name}");
+        }
+        let read = [
+            ".map",
+            "map",
+            "a.min",
+            "min.js",
+            "a.minimal.js",
+            "a.min.d/b.js",
+            "a",
+            "",
+            ".",
+            "a.",
+            "a.js",
+        ];
+        for name in read {
+            assert!(!super::skip_by_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_path_below_a_folder_is_cut_as_the_standard_library_does() {
+        let roots = [
+            "/a", "/a/", "/", "", ".", "/a/b", "/a/.", "a", "./a", "/a//b",
+        ];
+        let paths = [
+            "/a/b",
+            "/a/b/",
+            "/a/b/.",
+            "/a//b",
+            "/a/./b",
+            "/a/b//c",
+            "/a/b/./c",
+            "/a",
+            "/ab",
+            "/a/..",
+            "/a/.hid",
+            "./b",
+            "a/b",
+            "./a/b",
+            "",
+            ".",
+            "/",
+            "/a/b c/\u{e9}.rs",
+            "/a/b/../c",
+            "/a/.",
+        ];
+        for root in roots.map(Path::new) {
+            for path in paths.map(Path::new) {
+                let cut = path.strip_prefix(root).unwrap_or(path);
+                let slashed = cut
+                    .to_str()
+                    .unwrap()
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                assert_eq!(super::relative(root, path), slashed, "{root:?} {path:?}");
+            }
+        }
+    }
 
     #[test]
     fn many_findings_on_one_long_line_take_little_time() {
@@ -1833,8 +2248,8 @@ mod tests {
     fn a_tool_path_without_the_verbatim_prefix_is_relative_to_a_verbatim_root() {
         assert_eq!(
             super::relative(
-                std::path::Path::new(r"\\?\C:\work\repo"),
-                std::path::Path::new("C:/work/repo/src/ok.c")
+                Path::new(r"\\?\C:\work\repo"),
+                Path::new("C:/work/repo/src/ok.c")
             ),
             "src/ok.c"
         );

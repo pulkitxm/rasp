@@ -1,4 +1,4 @@
-use std::io::stdout;
+use std::io::Write;
 use std::path::Path;
 
 use anyhow::Result;
@@ -14,7 +14,7 @@ use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::commands::format::{
     FormatCommandError, FormatMode, FormatResult, FormattedSource, format_source,
-    warn_incompatible_formatter_settings,
+    warn_incompatible_formatter_settings, why_kept,
 };
 use crate::stdin::{parrot_stdin, read_from_stdin};
 
@@ -98,7 +98,7 @@ pub(crate) fn format_stdin(
         Ok(result) => match mode {
             FormatMode::Write => Ok(ExitStatus::Success),
             FormatMode::Check | FormatMode::Diff => {
-                if result.is_formatted() {
+                if result.is_formatted() || result.is_kept() {
                     Ok(ExitStatus::Failure)
                 } else {
                     Ok(ExitStatus::Success)
@@ -121,6 +121,7 @@ fn format_source_code(
     source_code: String,
     mode: FormatMode,
 ) -> Result<FormatResult, FormatCommandError> {
+    let original = source_code.clone();
     let source_kind = match SourceKind::from_source_code(source_code, source_type) {
         Ok(Some(source_kind)) => source_kind,
         Ok(None) => return Ok(FormatResult::Unchanged),
@@ -130,21 +131,30 @@ fn format_source_code(
     };
 
     // Format the source.
-    let formatted = format_source(&source_kind, path, settings, range)?;
+    let mut kept = None;
+    let formatted = match format_source(&source_kind, path, settings, range)? {
+        FormattedSource::Formatted(formatted) => {
+            kept = path.and_then(|path| why_kept(path, &source_kind, &formatted));
+            match kept {
+                Some(_) => FormattedSource::Unchanged,
+                None => FormattedSource::Formatted(formatted),
+            }
+        }
+        FormattedSource::Unchanged => FormattedSource::Unchanged,
+    };
 
     match &formatted {
         FormattedSource::Formatted(formatted) => match mode {
             FormatMode::Write => {
-                let mut writer = stdout().lock();
+                let mut writer = rasp_write::stdout().lock();
                 formatted
                     .write(&mut writer)
                     .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), err))?;
             }
             FormatMode::Check => {}
             FormatMode::Diff => {
-                use std::io::Write;
                 write!(
-                    &mut stdout().lock(),
+                    &mut rasp_write::stdout().lock(),
                     "{}",
                     source_kind.diff(formatted, path).unwrap()
                 )
@@ -156,13 +166,18 @@ fn format_source_code(
         FormattedSource::Unchanged => {
             // Write to stdout regardless of whether the source was formatted
             if mode.is_write() {
-                let mut writer = stdout().lock();
-                source_kind
-                    .write(&mut writer)
-                    .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), err))?;
+                let mut writer = rasp_write::stdout().lock();
+                if kept.is_some() {
+                    writer
+                        .write_all(original.as_bytes())
+                        .map_err(SourceError::Io)
+                } else {
+                    source_kind.write(&mut writer)
+                }
+                .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), err))?;
             }
         }
     }
 
-    Ok(FormatResult::from(formatted))
+    Ok(kept.map_or_else(|| FormatResult::from(formatted), FormatResult::Kept))
 }

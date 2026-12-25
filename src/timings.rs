@@ -32,7 +32,7 @@ fn log() -> Option<&'static Log> {
             .inspect_err(|error| {
                 let path = path.display();
                 drop(writeln!(
-                    std::io::stderr(),
+                    rasp_write::stderr(),
                     "warning: {FILE} cannot write {path}: {error}"
                 ));
             })

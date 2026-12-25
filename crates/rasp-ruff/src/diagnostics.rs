@@ -1,10 +1,12 @@
 #![cfg_attr(target_family = "wasm", allow(dead_code))]
 
 use std::borrow::Cow;
-use std::io;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::ops::{Add, AddAssign};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use colored::Colorize;
@@ -12,7 +14,7 @@ use log::{debug, warn};
 use ruff_db::diagnostic::Diagnostic;
 use ruff_linter::codes::Rule;
 use ruff_linter::linter::{
-    FixTable, FixerResult, LinterResult, ParseSource, lint_fix, lint_only, parse_unchecked_source,
+    FixTable, FixerResult, ParseSource, lint_fix, lint_only, parse_unchecked_source,
 };
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::detect_package_root;
@@ -74,6 +76,8 @@ impl Diagnostics {
             // IO errors.
             SourceError::Io(_)
             | SourceError::Notebook(NotebookError::Io(_) | NotebookError::Json(_)) => {
+                let path_or_stdin = path.unwrap_or_else(|| Path::new("-"));
+                note_unread(path_or_stdin, err);
                 let closed = path.is_some_and(|path| crate::undone::is_closed(path, err));
                 if closed || settings.rules.enabled(Rule::IOError) {
                     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
@@ -112,6 +116,7 @@ impl Diagnostics {
                 | NotebookError::InvalidFormat(_),
             ) => {
                 let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
+                note_unparsed(&name);
                 let dummy = SourceFileBuilder::new(name, "").finish();
                 Self::new(
                     vec![Diagnostic::invalid_syntax(dummy, err, TextRange::default())],
@@ -232,7 +237,7 @@ pub(crate) fn lint_path(
                 .filter(|recalled| {
                     cache
                         .surroundings(&project.settings)
-                        .still_holds(package, recalled)
+                        .still_holds(path, package, recalled)
                 });
             if let Some(recalled) = recalled {
                 return Ok(Diagnostics {
@@ -263,13 +268,19 @@ pub(crate) fn lint_path(
                         return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
                     }
                 };
-                if matches!(fix_mode, flags::FixMode::Apply | flags::FixMode::Diff) {
-                    let TomlFixerResult {
-                        diagnostics,
-                        transformed,
-                        fixed,
-                    } = lint_fix_toml(path, &contents, settings, source_type, unsafe_fixes);
-
+                let mut refused = None;
+                let (mut diagnostics, fixed) = if let Some(TomlFixerResult {
+                    diagnostics,
+                    transformed,
+                    fixed,
+                }) = fixes(fix_mode)
+                    .then(|| lint_fix_toml(path, &contents, settings, source_type, unsafe_fixes))
+                    .filter(|result| {
+                        if !result.fixed.is_empty() {
+                            refused = why_kept(path, &contents, &result.transformed);
+                        }
+                        refused.is_none()
+                    }) {
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
@@ -277,7 +288,7 @@ pub(crate) fn lint_path(
                             }
                             flags::FixMode::Diff => {
                                 write!(
-                                    &mut io::stdout().lock(),
+                                    &mut rasp_write::stdout().lock(),
                                     "{}",
                                     SourceKindDiff::from_text(
                                         &contents,
@@ -296,7 +307,11 @@ pub(crate) fn lint_path(
                         lint_toml(path, &contents, settings, source_type),
                         FixTable::default(),
                     )
+                };
+                if fixed.is_empty() {
+                    _ = say_why_not_fixed(path, &contents, refused, &mut diagnostics);
                 }
+                (diagnostics, fixed)
             } else {
                 (vec![], FixTable::default())
             };
@@ -363,13 +378,14 @@ pub(crate) fn lint_path(
     let mut place = None;
     let warnings = crate::logging::warnings();
     // Lint the file.
-    let (result, transformed, fixed) =
-        if matches!(fix_mode, flags::FixMode::Apply | flags::FixMode::Diff) {
-            if let Ok(FixerResult {
-                result,
-                transformed,
-                fixed,
-            }) = lint_fix(
+    let mut refused = None;
+    let (result, transformed, fixed) = if let Some(FixerResult {
+        result,
+        transformed,
+        fixed,
+    }) = fixes(fix_mode)
+        .then(|| {
+            lint_fix(
                 path,
                 package,
                 noqa,
@@ -377,71 +393,72 @@ pub(crate) fn lint_path(
                 settings,
                 &source_kind,
                 source_type,
-            ) {
-                if !fixed.is_empty() {
-                    match fix_mode {
-                        flags::FixMode::Apply => {
-                            let mut fixed = Vec::new();
-                            transformed.write(&mut fixed)?;
-                            let read = crate::unchanged::text(&source_kind, notebook.as_deref());
-                            if source_kind.as_ipy_notebook().is_some() {
-                                fixed = crate::notebook::in_order(read, fixed);
-                            }
-                            crate::undone::save(path, read, fixed)?;
-                        }
-                        flags::FixMode::Diff => {
-                            write!(
-                                &mut io::stdout().lock(),
-                                "{}",
-                                source_kind.diff(&transformed, Some(path)).unwrap()
-                            )?;
-                        }
-                        flags::FixMode::Generate => {}
-                    }
-                }
-                let transformed = if let Cow::Owned(transformed) = transformed {
-                    transformed
-                } else {
-                    source_kind
-                };
-                (result, transformed, fixed)
-            } else {
-                // If we fail to fix, lint the original source code.
-                let result = lint_only(
-                    path,
-                    package,
-                    settings,
-                    noqa,
-                    &source_kind,
-                    source_type,
-                    ParseSource::None,
-                );
-                let transformed = source_kind;
-                let fixed = FixTable::default();
-                (result, transformed, fixed)
+            )
+            .ok()
+        })
+        .flatten()
+        .filter(|result| {
+            if !result.fixed.is_empty() {
+                let after = result.transformed.source_code();
+                refused = why_kept(path, source_kind.source_code(), after);
             }
+            refused.is_none()
+        }) {
+        if !fixed.is_empty() {
+            match fix_mode {
+                flags::FixMode::Apply => {
+                    let mut fixed = Vec::new();
+                    transformed.write(&mut fixed)?;
+                    let read = crate::unchanged::text(&source_kind, notebook.as_deref());
+                    if source_kind.as_ipy_notebook().is_some() {
+                        fixed = crate::notebook::in_order(read, fixed);
+                    }
+                    crate::undone::save(path, read, fixed)?;
+                }
+                flags::FixMode::Diff => {
+                    write!(
+                        &mut rasp_write::stdout().lock(),
+                        "{}",
+                        source_kind.diff(&transformed, Some(path)).unwrap()
+                    )?;
+                }
+                flags::FixMode::Generate => {}
+            }
+        }
+        let transformed = if let Cow::Owned(transformed) = transformed {
+            transformed
         } else {
-            let parsed = parse(&source_kind);
-            place = caching.as_ref().map(|(cache, ..)| {
-                cache
-                    .surroundings(&project.settings)
-                    .place(outer_package, recall::imported(path, package, &parsed))
-            });
-            let result = lint_only(
-                path,
-                package,
-                settings,
-                noqa,
-                &source_kind,
-                source_type,
-                ParseSource::Precomputed(parsed),
-            );
-            let transformed = source_kind;
-            let fixed = FixTable::default();
-            (result, transformed, fixed)
+            source_kind
         };
+        (result, transformed, fixed)
+    } else {
+        // Without a fix, and when a fix fails, lint the original source code.
+        let parsed = parse(&source_kind);
+        place = caching.as_ref().map(|(cache, ..)| {
+            cache
+                .surroundings(&project.settings)
+                .place(outer_package, recall::imported(path, package, &parsed))
+        });
+        let result = lint_only(
+            path,
+            package,
+            settings,
+            noqa,
+            &source_kind,
+            source_type,
+            ParseSource::Precomputed(parsed),
+        );
+        (result, source_kind, FixTable::default())
+    };
 
-    let diagnostics = result.diagnostics;
+    if result.has_invalid_syntax() {
+        note_unparsed(&path.to_string_lossy());
+    }
+    let mut diagnostics = result.diagnostics;
+    let mut kept = None;
+    if fixed.is_empty() {
+        kept = say_why_not_fixed(path, transformed.source_code(), refused, &mut diagnostics);
+    }
 
     let notebook_indexes = if let SourceKind::IpyNotebook(notebook) = &transformed {
         FxHashMap::from_iter([(path.to_string_lossy().to_string(), notebook.index().clone())])
@@ -470,7 +487,7 @@ pub(crate) fn lint_path(
                 let modules = recall::imported(path, package, &parse(&transformed));
                 surroundings.place(outer_package, modules)
             });
-            surroundings.remember(path, outer_package, place, &diagnostics)
+            surroundings.remember(path, outer_package, place, &diagnostics, kept)
         } else {
             None
         };
@@ -481,6 +498,113 @@ pub(crate) fn lint_path(
         fixed: FixMap::from_iter([(fs::relativize_path(path), fixed)]),
         ..diagnostics
     })
+}
+
+fn fixes(mode: flags::FixMode) -> bool {
+    matches!(mode, flags::FixMode::Apply | flags::FixMode::Diff)
+}
+
+fn why_kept(path: &Path, before: &str, after: &str) -> Option<&'static str> {
+    rasp_write::why_kept(&rasp_write::Attempt {
+        path,
+        before,
+        after: Some(after),
+        change: rasp_write::Change::Content,
+        is_real: true,
+    })
+}
+
+static HAS_REFUSED: AtomicBool = AtomicBool::new(false);
+static HAS_UNREAD: AtomicBool = AtomicBool::new(false);
+
+static UNPARSED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn note_unparsed(name: &str) {
+    if let Ok(mut unparsed) = UNPARSED.lock() {
+        unparsed.insert(name.to_owned());
+    }
+}
+
+pub(crate) fn is_unparsed(name: &str) -> bool {
+    UNPARSED
+        .lock()
+        .is_ok_and(|unparsed| unparsed.contains(name))
+}
+
+pub(crate) fn mark_unread() {
+    HAS_UNREAD.store(true, Ordering::Relaxed);
+}
+
+static UNREAD: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn note_unread(path: &Path, reason: &dyn std::fmt::Display) {
+    if leads_to_no_file(path) {
+        return;
+    }
+    mark_unread();
+    if let Ok(mut unread) = UNREAD.lock() {
+        unread
+            .entry(path.to_path_buf())
+            .or_insert_with(|| reason.to_string());
+    }
+}
+
+fn leads_to_no_file(path: &Path) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match std::fs::metadata(path) {
+        Ok(target) => target.is_dir(),
+        Err(error) => matches!(error.kind(), NotFound | NotADirectory),
+    }
+}
+
+pub fn unread() -> Vec<(PathBuf, String)> {
+    let mut unread = UNREAD
+        .lock()
+        .map(|unread| unread.clone())
+        .unwrap_or_default();
+    if let Ok(unparsed) = UNPARSED.lock() {
+        for name in unparsed.iter() {
+            unread
+                .entry(PathBuf::from(name))
+                .or_insert_with(|| "it does not parse".to_owned());
+        }
+    }
+    unread.into_iter().collect()
+}
+
+pub fn has_unread() -> bool {
+    HAS_UNREAD.load(Ordering::Relaxed)
+}
+
+pub(crate) fn mark_refused() {
+    HAS_REFUSED.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn has_refused() -> bool {
+    HAS_REFUSED.load(Ordering::Relaxed)
+}
+
+fn say_why_not_fixed(
+    path: &Path,
+    text: &str,
+    refused: Option<&'static str>,
+    diagnostics: &mut [Diagnostic],
+) -> Option<&'static str> {
+    if refused.is_some() {
+        mark_refused();
+    }
+    let mut fixable = diagnostics
+        .iter_mut()
+        .filter(|diagnostic| diagnostic.fix().is_some())
+        .peekable();
+    _ = fixable.peek()?;
+    let reason = refused.or_else(|| rasp_write::why_unfixable(path, text))?;
+    for diagnostic in fixable {
+        let message = format!("{} ({reason})", diagnostic.headline_message());
+        diagnostic.set_headline_message(message);
+        diagnostic.remove_fix();
+    }
+    Some(reason)
 }
 
 /// Generate `Diagnostic`s from source code content derived from stdin.
@@ -506,41 +630,52 @@ pub(crate) fn lint_stdin(
 
                 let path = path.context("Expected a filename for TOML input")?;
 
-                let (diagnostics, fixed) =
-                    if matches!(fix_mode, flags::FixMode::Apply | flags::FixMode::Diff) {
-                        let TomlFixerResult {
-                            diagnostics,
-                            transformed,
-                            fixed,
-                        } = lint_fix_toml(path, &contents, settings, source_type, unsafe_fixes);
-
-                        match fix_mode {
-                            flags::FixMode::Apply => {
-                                write!(&mut io::stdout().lock(), "{transformed}")?;
-                            }
-                            flags::FixMode::Diff => {
-                                if !fixed.is_empty() {
-                                    write!(
-                                        &mut io::stdout().lock(),
-                                        "{}",
-                                        SourceKindDiff::from_text(
-                                            &contents,
-                                            transformed.as_ref(),
-                                            Some(path),
-                                        )
-                                    )?;
-                                }
-                            }
-                            flags::FixMode::Generate => {}
+                let mut refused = None;
+                let (mut diagnostics, fixed) = if let Some(TomlFixerResult {
+                    diagnostics,
+                    transformed,
+                    fixed,
+                }) = fixes(fix_mode)
+                    .then(|| lint_fix_toml(path, &contents, settings, source_type, unsafe_fixes))
+                    .filter(|result| {
+                        if !result.fixed.is_empty() {
+                            refused = why_kept(path, &contents, &result.transformed);
                         }
+                        refused.is_none()
+                    }) {
+                    match fix_mode {
+                        flags::FixMode::Apply => {
+                            write!(&mut rasp_write::stdout().lock(), "{transformed}")?;
+                        }
+                        flags::FixMode::Diff => {
+                            if !fixed.is_empty() {
+                                write!(
+                                    &mut rasp_write::stdout().lock(),
+                                    "{}",
+                                    SourceKindDiff::from_text(
+                                        &contents,
+                                        transformed.as_ref(),
+                                        Some(path),
+                                    )
+                                )?;
+                            }
+                        }
+                        flags::FixMode::Generate => {}
+                    }
 
-                        (diagnostics, fixed)
-                    } else {
-                        (
-                            lint_toml(path, &contents, settings, source_type),
-                            FixTable::default(),
-                        )
-                    };
+                    (diagnostics, fixed)
+                } else {
+                    if fix_mode.is_apply() {
+                        write!(&mut rasp_write::stdout().lock(), "{contents}")?;
+                    }
+                    (
+                        lint_toml(path, &contents, settings, source_type),
+                        FixTable::default(),
+                    )
+                };
+                if fixed.is_empty() {
+                    _ = say_why_not_fixed(path, &contents, refused, &mut diagnostics);
+                }
 
                 return Ok(Diagnostics {
                     fixed: FixMap::from_iter([(fs::relativize_path(path), fixed)]),
@@ -554,6 +689,7 @@ pub(crate) fn lint_stdin(
         SourceType::Python(py_source_type) => py_source_type,
     };
 
+    let original = contents.clone();
     // Extract the sources from the file.
     let source_kind = match SourceKind::from_source_code(contents, source_type) {
         Ok(Some(source_kind)) => source_kind,
@@ -567,7 +703,8 @@ pub(crate) fn lint_stdin(
     let package = path.and_then(Path::parent).and_then(|parent| {
         detect_package_root(parent, &settings.namespace_packages).map(PackageRoot::root)
     });
-    let (LinterResult { diagnostics, .. }, transformed, fixed) =
+    let mut refused = None;
+    let (result, transformed, fixed) =
         if matches!(fix_mode, flags::FixMode::Apply | flags::FixMode::Diff) {
             if let Ok(FixerResult {
                 result,
@@ -581,17 +718,25 @@ pub(crate) fn lint_stdin(
                 settings,
                 &source_kind,
                 py_source_type,
-            ) {
+            )
+            .inspect(|result| {
+                if !result.fixed.is_empty() {
+                    let after = result.transformed.source_code();
+                    refused =
+                        path.and_then(|path| why_kept(path, source_kind.source_code(), after));
+                }
+            }) && refused.is_none()
+            {
                 match fix_mode {
                     flags::FixMode::Apply => {
                         // Write the contents to stdout, regardless of whether any errors were fixed.
-                        transformed.write(&mut io::stdout().lock())?;
+                        transformed.write(&mut rasp_write::stdout().lock())?;
                     }
                     flags::FixMode::Diff => {
                         // But only write a diff if it's non-empty.
                         if !fixed.is_empty() {
                             write!(
-                                &mut io::stdout().lock(),
+                                &mut rasp_write::stdout().lock(),
                                 "{}",
                                 source_kind.diff(&transformed, path).unwrap()
                             )?;
@@ -619,7 +764,11 @@ pub(crate) fn lint_stdin(
 
                 // Write the contents to stdout anyway.
                 if fix_mode.is_apply() {
-                    source_kind.write(&mut io::stdout().lock())?;
+                    if refused.is_some() {
+                        rasp_write::stdout().lock().write_all(original.as_bytes())?;
+                    } else {
+                        source_kind.write(&mut rasp_write::stdout().lock())?;
+                    }
                 }
 
                 let transformed = source_kind;
@@ -640,6 +789,14 @@ pub(crate) fn lint_stdin(
             let fixed = FixTable::default();
             (result, transformed, fixed)
         };
+
+    if result.has_invalid_syntax() {
+        note_unparsed(&path.map_or_else(|| "-".into(), Path::to_string_lossy));
+    }
+    let mut diagnostics = result.diagnostics;
+    if let Some(path) = path.filter(|_| fixed.is_empty()) {
+        _ = say_why_not_fixed(path, transformed.source_code(), refused, &mut diagnostics);
+    }
 
     let notebook_indexes = if let SourceKind::IpyNotebook(notebook) = transformed {
         FxHashMap::from_iter([(

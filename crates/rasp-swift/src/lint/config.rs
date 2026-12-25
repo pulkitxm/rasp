@@ -400,7 +400,7 @@ impl Configuration {
     pub fn instead_of_contradiction(reason: &str) -> Self {
         Self {
             warnings: vec![format!(
-                "{reason}, so SwiftLint ignores {CONFIG_FILE_NAME} and uses its default configuration; `rasp lint --fix` changes no Swift file until that is repaired"
+                "{reason}, so SwiftLint ignores {CONFIG_FILE_NAME} and uses its default configuration; `rasp lint --fix` changes no Swift file it applies to until that is repaired"
             )],
             replaces_contradiction: true,
             ..Self::default()

@@ -109,7 +109,7 @@ pub(crate) fn relay(command: &str, args: &[OsString]) -> anyhow::Result<Option<E
     }
     let output = child.output()?;
     let text = String::from_utf8_lossy(&output.stdout);
-    std::io::stdout()
+    rasp_write::stdout()
         .lock()
         .write_all(located(&text).as_bytes())?;
     Ok(Some(ExitCode::from(
