@@ -2647,6 +2647,8 @@ fn a_config_with_a_byte_order_mark_sets_the_dialect() {
         let dir = project(&[(name, &config), ("postgres/a.sql", "CREATE EXTENSION x;\n")]);
         let found = unread(dir.path());
         assert!(found[0].contains("as mysql SQL"), "{name}: {found:?}");
+        write(dir.path(), "rasp.toml", "[sql]\ndialect = \"postgres\"\n");
+        assert_eq!(unread(dir.path()).len(), usize::from(name != "tox.ini"));
     }
 }
 
@@ -3812,6 +3814,32 @@ fn a_kept_result_of_a_pipeline_is_dropped_when_a_config_below_sets_another_diale
     assert!(first.status.success(), "{first:?}");
     assert!(stdout(&run()).contains("cached"));
     write(dir.path(), "old/rasp.toml", &set("postgres"));
+    let after = run();
+    assert!(!after.status.success(), "{after:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_kept_result_of_a_linked_workspace_follows_the_config_above_its_real_folder() {
+    let dir = project(&[
+        ("app/package.json", "{\"workspaces\": [\"packages/db\"]}\n"),
+        (
+            "app/rasp.toml",
+            "[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
+        ),
+        ("app/packages/a.md", "# A\n"),
+        ("shared/db/package.json", "{\"name\": \"db\"}\n"),
+        ("shared/db/m/a.sql", "CREATE EXTENSION a;\n"),
+    ]);
+    std::os::unix::fs::symlink("../../shared/db", dir.path().join("app/packages/db")).unwrap();
+    let run = || rasp(&dir.path().join("app"), &["run", "sql"]);
+    assert!(run().status.success());
+    assert!(stdout(&run()).contains("cached"));
+    write(
+        dir.path(),
+        "shared/rasp.toml",
+        "[sql]\ndialect = \"mysql\"\n",
+    );
     let after = run();
     assert!(!after.status.success(), "{after:?}");
 }
