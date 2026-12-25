@@ -2960,6 +2960,15 @@ This holds for a comment that starts on the line of the last member. Prettier 3.
 
 In two pairs of parentheses, as in `((Row | Cell) /* one`, `two */)[]`, both keep the comment inside, and Prettier leaves `Row | Cell` on one line.
 
+## TypeScript: comments on both sides of the last parenthesis of a union keep their order
+
+```text
+type Rows = (Row | (Cell | Head // the first
+/* the second */) /* the third */)[];
+```
+
+Prettier 3.10.3 prints `/* the third */` before `/* the second */`. rasp prints them in the order of the source.
+
 ## TypeScript: a comment of several lines between a type and its `[` goes into the brackets
 
 ```ts

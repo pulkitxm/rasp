@@ -1,0 +1,16 @@
+# Notes on the comments around unions and in SCSS at-rules
+
+Choices made while fixing what the fuzz run found:
+
+- Where Prettier 3.10.3 needs two runs to settle, rasp prints the result of the second run at once, unless that result loses the order of the comments or changes the type. Those cases are in DIVERGENCES.md.
+- The Formatters job runs on pull requests for the languages that these crates format, ten minutes each. The jobs for C, Python and SQL stay on the schedule.
+- The fuzz test fails when rasp cannot read the JavaScript or TypeScript that it would write. For CSS, Svelte and Astro this is no failure: their parsers accept some broken files once, and leaving such a file as it is is right.
+- Main holds rules for comments between a method name and its parameters. They are not part of this change.
+
+Known limits:
+
+- A comment of several lines on its own lines between a method name and `(` moves behind the method. The comment then stands above the next member. Prettier does the same for methods of objects and abstract methods, but not for other methods of a class.
+- In `T extends // a`, `U // b`, the second comment moves behind the `?`. Prettier joins both into one.
+- A comment between `new` and `()` of a constructor type in a union moves behind that member.
+- An optional tuple element such as `[(X /* two lines */)?]` is refused and stays as written, because the text of Prettier for it is not valid.
+- Of 32,000 random types with many comments each, 27 print like Prettier before this change and no longer do. All of them have several comments around one parenthesis or bracket, or an ignore comment.
