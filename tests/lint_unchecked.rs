@@ -2348,9 +2348,9 @@ fn an_error_that_two_crates_share_is_reported_for_both() {
             "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n",
         ),
         ("a/Cargo.toml", &package("a", "")),
-        ("a/src/lib.rs", ""),
+        ("a/src/lib.rs", "pub fn f() {}\n"),
         ("b/Cargo.toml", &package("b", "")),
-        ("b/src/lib.rs", ""),
+        ("b/src/lib.rs", "pub fn f() {}\n"),
     ]);
     for path in ["a", "b"] {
         let report = project.lint_paths(&[path], &[]);
