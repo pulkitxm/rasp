@@ -11,7 +11,10 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
 use self::syntax::Scores;
+use super::apart::Name;
 use super::config;
+use crate::config::{Config, Tree};
+use crate::tools::SqlConfig;
 
 mod hash;
 mod misread;
@@ -150,10 +153,16 @@ type Lazy<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
 
 type SetDialect = Result<Option<DialectKind>, String>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Place {
+    root: Name,
+    only: Option<SqlConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Told {
     run: u64,
-    configured: Option<Named>,
+    place: Option<Place>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -165,7 +174,8 @@ pub(super) struct Learned {
 #[derive(Default)]
 struct Run {
     number: u64,
-    configured: Option<DialectKind>,
+    place: Option<Place>,
+    tree: Option<Arc<Tree>>,
     sqlfluff: HashMap<PathBuf, SetDialect>,
     folders: HashMap<PathBuf, Arc<Folder>>,
     chosen: BTreeMap<PathBuf, Choice>,
@@ -178,33 +188,68 @@ fn run() -> MutexGuard<'static, Run> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn known(dialect: Option<&str>) -> Option<DialectKind> {
-    dialect.and_then(|name| DialectKind::from_str(name).ok())
+impl Place {
+    fn tree(&self) -> Option<Arc<Tree>> {
+        let root = self.root.path();
+        let tree = self.only.as_ref().map_or_else(
+            || Tree::new(&root, None),
+            |sql| {
+                let mut config = Config::default();
+                config.sql.clone_from(sql);
+                Tree::single(&root, config)
+            },
+        );
+        tree.ok().map(Arc::new)
+    }
 }
 
-pub(crate) fn configure(dialect: Option<&str>) {
+pub(crate) fn configure(root: &Path, only: Option<&SqlConfig>) {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let place = Place {
+        root: Name::of(&root),
+        only: only.cloned(),
+    };
+    let tree = place.tree();
     let mut run = run();
     *run = Run {
         number: run.number + 1,
-        configured: known(dialect),
+        place: Some(place),
+        tree,
         ..Run::default()
     };
+}
+
+pub(crate) fn forget_all() {
+    let mut run = run();
+    *run = Run {
+        number: run.number + 1,
+        ..Run::default()
+    };
+}
+
+pub(crate) fn configure_below(root: &Path) {
+    let known = run().place.as_ref().map(|place| place.root.path());
+    let real = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    if known != Some(real) {
+        configure(root, None);
+    }
 }
 
 pub(super) fn told() -> Told {
     let run = run();
     Told {
         run: run.number,
-        configured: run.configured.map(Named),
+        place: run.place.clone(),
     }
 }
 
-pub(super) fn follow(told: Told) {
+pub(super) fn follow(told: &Told) {
     let mut run = run();
     if run.number != told.run {
         *run = Run {
             number: told.run,
-            configured: told.configured.map(|Named(dialect)| dialect),
+            tree: told.place.as_ref().and_then(Place::tree),
+            place: told.place.clone(),
             ..Run::default()
         };
     }
@@ -229,8 +274,14 @@ pub(super) fn learn(file: &Path, learned: Learned) {
     }
 }
 
-pub(super) fn configured() -> Option<DialectKind> {
-    run().configured
+pub(super) fn configured(file: &Path) -> Result<Option<DialectKind>> {
+    let Some(tree) = run().tree.clone() else {
+        return Ok(None);
+    };
+    let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    let home = tree.home(absolute.parent().unwrap_or(&absolute))?;
+    let dialect = home.config.sql.dialect.as_deref();
+    Ok(dialect.and_then(|name| DialectKind::from_str(name).ok()))
 }
 
 const CONFIGS_OF_SQLFLUFF: [&str; 5] = [".sqruff", ".sqlfluff", "pep8.ini", "tox.ini", "setup.cfg"];
@@ -589,13 +640,12 @@ fn place(file: &Path) -> (PathBuf, Project) {
 
 const IGNORE_FILES: [&str; 2] = [".sqruffignore", ".sqlfluffignore"];
 
-pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -> Option<String> {
+pub(crate) fn signs_of(folder: &Path, files: &[String]) -> Option<String> {
     let files = files.iter().filter(|file| super::is_sql(file));
     let files: Vec<_> = files.map(|name| (name, folder.join(name))).collect();
     if files.is_empty() {
         return None;
     }
-    run().configured = known(dialect);
     let (_, project) = place(&folder.join("a.sql"));
     let top = project.top.to_string_lossy().escape_debug().to_string();
     let folders: BTreeSet<_> = files

@@ -11,7 +11,8 @@ use super::place::{self, Place};
 use super::wire::{self, Ask, Job, Line, Reply, Status};
 use super::world;
 use crate::cache::ResultCache;
-use crate::engine::{self, LOCKFILE_CONFLICT, Outcome, Plan, Request};
+use crate::config::Home;
+use crate::engine::{self, LOCKFILE_CONFLICT, Outcome, Request};
 
 const PATIENCE: Duration = Duration::from_millis(250);
 const WORTH_KEEPING: Duration = Duration::from_millis(60);
@@ -56,12 +57,13 @@ fn off(variable: &str) -> bool {
 
 fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
     if request.fix
-        || !request.config.daemon.enabled
+        || !request.tree.home(request.root).is_ok_and(|home| {
+            home.config.daemon.enabled && !names_an_excluded_project(request, &home)
+        })
         || off("RASP_NO_DAEMON")
         || crate::cache::disabled()
         || request.paths.iter().any(|path| path != request.root)
         || request.only.is_some()
-        || names_an_excluded_project(request)
     {
         return None;
     }
@@ -69,10 +71,8 @@ fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
     Some((top, Place::of(top)?))
 }
 
-fn names_an_excluded_project(request: &Request<'_>) -> bool {
-    !request.paths.is_empty()
-        && crate::config::globset(&request.config.files.exclude)
-            .is_ok_and(|excludes| crate::config::covers_folder(&excludes, ""))
+fn names_an_excluded_project(request: &Request<'_>, home: &Home) -> bool {
+    !request.paths.is_empty() && home.excludes_folder(request.root)
 }
 
 fn ask(request: &Request<'_>, top: &Path, stream: &UnixStream) -> Result<Reply<Outcome>> {
@@ -84,7 +84,7 @@ fn ask(request: &Request<'_>, top: &Path, stream: &UnixStream) -> Result<Reply<O
         bail!("the project folder is gone");
     };
     let ask = Ask::Check {
-        job: Job::of(request),
+        job: Job::of(request)?,
         top: identity,
         patience,
     };
@@ -106,15 +106,9 @@ const INHERITED: [&str; 9] = [
 
 fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome>> {
     let check = |files: &[PathBuf]| -> Result<Outcome> {
-        let plan = Plan::new(request.config, &request.rule_filter)?;
-        let results = ResultCache::off();
-        Ok(engine::check_files(
-            request,
-            &plan,
-            files,
-            &results,
-            &|_| {},
-        ))
+        let groups = request.tree.groups(files.to_vec())?;
+        let scopes = engine::scopes(request, &groups, "check", &ResultCache::off())?;
+        Ok(engine::check_scopes(request, &scopes, &|_| {}))
     };
     Ok(match reply {
         Reply::Known {
@@ -170,7 +164,7 @@ fn start(top: &Path, request: &Request<'_>) -> Result<()> {
         .stderr(Stdio::null())
         .spawn()?;
     if let Some(mut stdin) = child.stdin.take() {
-        serde_json::to_writer(&mut stdin, &Job::of(request))?;
+        serde_json::to_writer(&mut stdin, &Job::of(request)?)?;
         stdin.flush()?;
     }
     drop(std::thread::spawn(move || child.wait()));

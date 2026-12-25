@@ -15,7 +15,7 @@ use super::depends;
 use super::own::Text;
 use super::python_files::PythonFiles;
 use super::writers::Listening;
-use crate::config::Config;
+use crate::config;
 use crate::engine;
 
 const DEBOUNCE: Duration = Duration::from_millis(15);
@@ -189,7 +189,7 @@ impl Delta {
 pub(super) struct Tree {
     pub(super) root: PathBuf,
     pub(super) starts: Vec<PathBuf>,
-    pub(super) config: Config,
+    pub(super) configs: Arc<config::Tree>,
     above: Vec<PathBuf>,
     files: BTreeMap<PathBuf, Known>,
     outside: BTreeMap<PathBuf, Known>,
@@ -324,7 +324,7 @@ impl Tree {
     pub(super) fn open(
         root: PathBuf,
         starts: Vec<PathBuf>,
-        config: Config,
+        configs: Arc<config::Tree>,
         mut send: impl FnMut(DebounceEventResult) + Send + 'static,
     ) -> Result<Self> {
         let above = folders_above(&root, &starts);
@@ -345,7 +345,7 @@ impl Tree {
             above,
             root,
             starts,
-            config,
+            configs,
             files: BTreeMap::new(),
             outside: BTreeMap::new(),
             ignored: BTreeMap::new(),
@@ -422,9 +422,9 @@ impl Tree {
     }
 
     fn list(&mut self, within: &[PathBuf]) -> Result<Vec<PathBuf>> {
+        let vendored = self.configs.home(&self.root)?.config.files.vendored;
         loop {
-            let entries =
-                engine::walk_with(&self.starts, within, true, true, self.config.files.vendored);
+            let entries = engine::walk_with(&self.starts, within, true, true, vendored);
             let new: Vec<PathBuf> = entries
                 .iter()
                 .filter(|entry| entry.is_dir)
@@ -442,7 +442,7 @@ impl Tree {
                 .extend(links.into_iter().map(|link| (link.clone(), route(&link))));
             if new.is_empty() || !EACH_FOLDER {
                 self.folders.extend(new);
-                let mut files = engine::kept_files(&self.root, entries, &self.config)?;
+                let mut files = engine::listed(&self.root, entries, &self.configs);
                 files.retain(|file| !self.output_files.contains(file));
                 return Ok(files);
             }

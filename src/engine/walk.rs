@@ -81,6 +81,7 @@ pub(super) struct Walk<'a> {
     pub(super) chooses_files: bool,
     pub(super) enters: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(super) wants: &'a (dyn Fn(&Path) -> bool + Sync),
+    pub(super) configured: &'a (dyn Fn(&Path) + Sync),
 }
 
 impl Walk<'_> {
@@ -294,6 +295,12 @@ impl Inside<'_> {
             return None;
         }
         let has = |name: &str| names.iter().any(|found| found.name == name);
+        if names
+            .iter()
+            .any(|found| crate::config::names_a_file(&found.name))
+        {
+            (self.walk.configured)(dir);
+        }
         let layer = if [RASPIGNORE, DOT_IGNORE, GITIGNORE, GIT]
             .into_iter()
             .any(has)
@@ -566,17 +573,10 @@ mod tests {
         raspignore: bool,
         vendored: bool,
     ) -> Vec<(PathBuf, bool)> {
-        walk_by(
-            &[start.to_path_buf()],
-            within,
-            rules,
-            raspignore,
-            vendored,
-            false,
-        )
-        .into_iter()
-        .map(|entry| (entry.path, entry.is_dir))
-        .collect()
+        walk_by(&[start.to_path_buf()], within, rules, raspignore, vendored)
+            .into_iter()
+            .map(|entry| (entry.path, entry.is_dir))
+            .collect()
     }
 
     #[test]

@@ -354,7 +354,7 @@ impl Place {
         }
         let vendored = loaded.config.files.vendored;
         crate::engine::is_in_pruned_dir(&loaded.root, &self.file, vendored)
-            || crate::engine::is_excluded(&loaded.root, &self.file, &loaded.config)
+            || crate::engine::is_excluded(&loaded.root, &self.file)
             || crate::engine::is_left_out(&loaded.root, &self.file, |builder| {
                 _ = builder
                     .hidden(false)
@@ -373,7 +373,7 @@ impl Place {
         let by_git = crate::engine::is_in_pruned_dir(base, file, vendored);
         if kind != Kind::Lint {
             return by_git
-                || crate::engine::is_excluded(&loaded.root, file, &loaded.config)
+                || crate::engine::is_excluded(&loaded.root, file)
                 || crate::engine::is_left_out(base, file, |builder| {
                     _ = builder
                         .standard_filters(false)
@@ -407,7 +407,7 @@ impl Place {
 
     fn is_python_skipped(&self, loaded: &Loaded, mode: Mode, by_git: bool) -> bool {
         is_vendored(&self.base, &self.file, loaded.config.files.vendored)
-            || crate::engine::is_excluded(&loaded.root, &self.file, &loaded.config)
+            || crate::engine::is_excluded(&loaded.root, &self.file)
             || crate::engine::is_left_out(&self.base, &self.file, |builder| {
                 _ = builder
                     .standard_filters(false)

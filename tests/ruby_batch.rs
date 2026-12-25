@@ -272,7 +272,10 @@ fn check_names_an_unreadable_file_only_when_rubocop_looks_at_it() {
         std::fs::write(path, latin).unwrap();
     }
     let text = rasp(&root, &rubocop, &["fmt", "--check"]);
-    assert!(text.contains("failed lib/a.rb  "), "{text}");
+    assert!(
+        text.contains("warning: lib/a.rb could not be read as UTF-8 text"),
+        "{text}"
+    );
     assert!(!text.contains("old code"), "{text}");
 }
 

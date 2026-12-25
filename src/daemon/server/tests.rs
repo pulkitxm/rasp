@@ -87,6 +87,7 @@ impl Scene {
             dirs: vec![self.top.clone()],
             left_out: Vec::new(),
             large: false,
+            nested: false,
         }
     }
 }

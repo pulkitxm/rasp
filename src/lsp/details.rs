@@ -101,6 +101,12 @@ pub(crate) fn unchecked(reason: String, failed: bool) {
     }
 }
 
+pub(crate) fn notes(notes: &[String]) {
+    for note in notes {
+        unchecked(note.clone(), false);
+    }
+}
+
 pub(crate) fn record(diagnostic: &Diagnostic, detail: impl FnOnce() -> Detail) {
     if !wanted() {
         return;

@@ -23,25 +23,26 @@ pub(super) struct Job {
 }
 
 impl Job {
-    pub(super) fn of(request: &Request<'_>) -> Self {
-        Self {
-            key: key(request),
+    pub(super) fn of(request: &Request<'_>) -> Result<Self> {
+        Ok(Self {
+            key: key(request)?,
             root: request.root.to_path_buf(),
             rules: request.rule_filter.clone(),
-        }
+        })
     }
 }
 
-fn key(request: &Request<'_>) -> String {
+fn key(request: &Request<'_>) -> Result<String> {
+    let home = request.tree.home(request.root)?;
     let parts = (
         request.root,
         &request.rule_filter,
-        request.config,
+        &home.config,
         crate::cache::dir_inside(request.root),
         crate::cache::base_dir(request.root),
     );
     let text = format!("{parts:?}");
-    format!("{:032x}", crate::cache::content(text.as_bytes()))
+    Ok(format!("{:032x}", crate::cache::content(text.as_bytes())))
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -89,6 +90,7 @@ pub(super) struct Shadow<O> {
     pub(super) dirs: Vec<PathBuf>,
     pub(super) left_out: Vec<PathBuf>,
     pub(super) large: bool,
+    pub(super) nested: bool,
 }
 
 pub(super) fn send(mut stream: &UnixStream, message: &impl Serialize) -> Result<()> {

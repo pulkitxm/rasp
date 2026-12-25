@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 
 use anyhow::Result;
@@ -161,9 +162,13 @@ pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
 }
 
 pub fn set_up(args: &Args) -> Result<()> {
+    static DONE: AtomicBool = AtomicBool::new(false);
     // Set color before so all outputs are properly colored
     let color = TerminalColor::resolve(args.global_options.color);
     colored::control::set_override(color.should_colorize(&io::stdout()));
+    if DONE.swap(true, Ordering::Relaxed) {
+        return Ok(());
+    }
 
     {
         ruff_db::set_program_version(crate::version::version().to_string()).unwrap();

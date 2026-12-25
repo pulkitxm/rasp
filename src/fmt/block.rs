@@ -155,7 +155,7 @@ fn may_follow_a_name(name: &str, after: &str) -> bool {
         || (is_keyword && !after.starts_with(':'))
 }
 
-fn is_expression(code: &str) -> bool {
+pub(super) fn is_expression(code: &str) -> bool {
     let Some(inside) = code.trim_start().strip_prefix('{') else {
         return false;
     };
