@@ -14,3 +14,4 @@ Known limits:
 - A comment between `new` and `()` of a constructor type in a union moves behind that member.
 - An optional tuple element such as `[(X /* two lines */)?]` is refused and stays as written, because the text of Prettier for it is not valid.
 - Of 32,000 random types with many comments each, 27 print like Prettier before this change and no longer do. All of them have several comments around one parenthesis or bracket, or an ignore comment.
+- `for ((/* prettier-ignore */ let  .a) of b)` is refused and stays as written. Only an ignored expression that starts with a variable named `let` in the head of a `for`-`of` or `for`-`in` has this.

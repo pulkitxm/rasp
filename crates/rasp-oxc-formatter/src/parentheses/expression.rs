@@ -1235,6 +1235,87 @@ fn is_first_in_statement(
     }
 }
 
+/// Like [NeedsParentheses::needs_parentheses], for an expression that prints as the source has it.
+/// Its first node can't bring the parentheses it needs where it starts a statement or an arrow body
+/// (`() => ({}) / c`), so the whole expression takes them.
+pub fn suppressed_expression_needs_parentheses<'a, T: GetSpan>(
+    node: &AstNode<'_, 'a, T>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool
+where
+    for<'b> AstNode<'b, 'a, T>: NeedsParentheses<'a>,
+{
+    node.needs_parentheses(f) || suppressed_text_starts_other_syntax(node.span(), node.parent(), f)
+}
+
+fn suppressed_text_starts_other_syntax(
+    span: Span,
+    parent: &AstNodes<'_, '_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let Some(start) = StatementStart::of(f.source_text().text_for(&span)) else {
+        return false;
+    };
+    let Some(LeftmostContainer { node, child_span, is_parenthesized: false }) =
+        leftmost_container(span, parent, f)
+    else {
+        return false;
+    };
+    match node {
+        node if starts_statement(node, f) => true,
+        AstNodes::ArrowFunctionExpression(_) => start == StatementStart::Brace,
+        AstNodes::ExportDefaultDeclaration(export) => {
+            start == StatementStart::Declaration
+                && !export
+                    .declaration
+                    .as_expression()
+                    .is_some_and(crate::print::export_default_needs_wrapping_parens)
+        }
+        AstNodes::ForStatement(statement) => {
+            start == StatementStart::Let
+                && statement.init.as_ref().is_some_and(|init| init.span() == child_span)
+        }
+        _ => false,
+    }
+}
+
+/// What the text of an expression reads as where it starts a statement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StatementStart {
+    Brace,
+    /// Also behind `export default`
+    Declaration,
+    /// Also in the head of a `for`
+    Let,
+    /// `type as X`
+    TypeDeclaration,
+}
+
+impl StatementStart {
+    fn of(text: &str) -> Option<Self> {
+        if text.starts_with('{') {
+            return Some(Self::Brace);
+        }
+        let word_end = text
+            .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '$' | '\\'))
+            .unwrap_or(text.len());
+        let (word, rest) = text.split_at(word_end);
+        let rest = rest.trim_start();
+        let casts = rest.starts_with("as") || rest.starts_with("satisfies");
+        match word {
+            "" if rest.starts_with('@') => Some(Self::Declaration),
+            "function" | "class" => Some(Self::Declaration),
+            "async" if rest.starts_with("function") || rest.starts_with('/') => {
+                Some(Self::Declaration)
+            }
+            "let" if rest.starts_with(['[', '/']) || casts => Some(Self::Let),
+            "interface" if casts => Some(Self::Declaration),
+            "type" | "module" | "namespace" | "using" if casts => Some(Self::TypeDeclaration),
+            _ => None,
+        }
+    }
+}
+
 /// `node` is a statement an expression it holds starts: an expression statement,
 /// or an embedded expression's root the host reads as statements ([`crate::ExpressionRoot::reads_as_statements`]).
 fn starts_statement(node: &AstNodes<'_, '_>, f: &JsFormatter<'_, '_>) -> bool {
