@@ -107,8 +107,8 @@ repo = "rogchap/wombat"
 class = "tool failure"
 command = "lint"
 tools = ["go vet"]
-message = "missing go.sum entry for go.mod file"
-reason = "go.sum has no entry for github.com/wailsapp/wails, which go.mod lists, so go refuses to load the packages"
+message = "missing go.sum entry for"
+reason = "go.sum has no entry for modules that the code or a dependency imports, so go refuses to load the packages"
 
 [[known]]
 repo = "zsh-users/zsh-autosuggestions"
