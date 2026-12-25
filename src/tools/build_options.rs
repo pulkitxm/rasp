@@ -964,6 +964,7 @@ pub(super) fn warnings(root: &Path, dirs: &BTreeSet<&Path>, engine: Engine) -> V
         }
         builds.extend(place.scripts.into_iter().chain(place.poms));
     }
+    builds.extend(plugin_pom::parents(&root.join("pom.xml")));
     for build in builds {
         let names = in_module(root, &build, plugin).unread;
         if !names.is_empty() {
