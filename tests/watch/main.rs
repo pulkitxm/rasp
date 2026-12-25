@@ -713,13 +713,13 @@ fn output_that_comes_back_changed_does_not_keep_a_processor_busy() {
 #[test]
 #[cfg(unix)]
 fn a_folder_that_changes_with_a_file_does_not_make_an_echo_faster() {
-    let project = Project::new(&[("a.js", "let a;\n"), ("sub/b.js", "let b;\n")]);
-    let mut watch = ready(&project, CHECK);
-    let touch = |folder: &str| {
-        let folder = std::fs::File::open(project.path(folder)).unwrap();
-        folder.set_modified(std::time::SystemTime::now()).unwrap();
-    };
     for pause in [0, 60] {
+        let project = Project::new(&[("a.js", "let a;\n"), ("sub/b.js", "let b;\n")]);
+        let mut watch = ready(&project, CHECK);
+        let touch = |folder: &str| {
+            let folder = std::fs::File::open(project.path(folder)).unwrap();
+            folder.set_modified(std::time::SystemTime::now()).unwrap();
+        };
         let runs = runs_of_an_echo(&project, &mut watch, |text| {
             project.write_in_place("out.txt", text);
             std::thread::sleep(Duration::from_millis(pause));
