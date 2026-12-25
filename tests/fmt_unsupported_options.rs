@@ -38,7 +38,7 @@ fn each_unsupported_prettier_option_is_reported_once() {
     for warning in [
         "option `plugins` is not supported",
         "option `parser` has an invalid value \"php\"",
-        "failed c.js  the file is set to prettier's `glimmer` parser, which rasp does not support",
+        "warning: c.js is set to prettier's `glimmer` parser, which rasp does not support",
     ] {
         let warnings = text.lines().filter(|line| line.contains(warning)).count();
         assert_eq!(warnings, 1, "{warning}:\n{text}");
