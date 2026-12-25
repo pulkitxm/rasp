@@ -143,12 +143,16 @@ impl<'a> Resolver<'a> {
                     above.display()
                 );
                 roots.insert(root, Some(PackageRoot::nested(root)));
-            } else if root.parent().is_some() {
+            } else if root.parent().is_some() && !has_brace(root) {
                 outermost.insert(root);
             }
         }
         roots
     }
+}
+
+fn has_brace(path: &Path) -> bool {
+    path.to_string_lossy().contains(['{', '}'])
 }
 
 fn is_left_out(path: &Path, settings: &Settings) -> bool {
@@ -328,7 +332,9 @@ pub(crate) fn project_files_in_path<'a>(
     transformer: &'a (dyn ConfigurationTransformer + Sync),
 ) -> Result<(Listed, Resolver<'a>)> {
     let paths = paths.iter().map(fs::normalize_path).unique().collect();
-    files_below(paths, root, transformer, std::env::current_dir().ok())
+    let threads = walkers(EXPECTED.load(atomic::Ordering::Relaxed));
+    let cwd = std::env::current_dir().ok();
+    files_below(paths, root, transformer, cwd, threads)
 }
 
 fn files_below<'a>(
@@ -336,6 +342,7 @@ fn files_below<'a>(
     root: &'a RootProject,
     transformer: &'a (dyn ConfigurationTransformer + Sync),
     cwd: Option<PathBuf>,
+    threads: usize,
 ) -> Result<(Listed, Resolver<'a>)> {
     let config = root.project.config_path();
     let walk = Walk {
@@ -386,7 +393,7 @@ fn files_below<'a>(
     builder
         .standard_filters(rules.respect_gitignore)
         .hidden(false)
-        .threads(walkers(EXPECTED.load(atomic::Ordering::Relaxed)));
+        .threads(threads);
     builder.build_parallel().visit(&mut &walk);
     let (files, error) = unpoisoned(walk.found.into_inner());
     error?;

@@ -39,18 +39,31 @@ fn project(config: &Path, strategy: PyprojectDiscoveryStrategy) -> RootProject {
 type Seen = BTreeMap<PathBuf, (bool, String, Option<PathBuf>, String)>;
 
 fn compare(folder: &Path, cwd: &str, paths: &[&str], strategy: PyprojectDiscoveryStrategy) -> Seen {
-    let arguments = ConfigArguments::default();
     let root = project(&folder.join("pyproject.toml"), strategy);
+    let seen = compare_below(folder, cwd, paths, &root, 1);
+    assert_eq!(compare_below(folder, cwd, paths, &root, 4), seen);
+    seen
+}
+
+fn compare_below(
+    folder: &Path,
+    cwd: &str,
+    paths: &[&str],
+    root: &RootProject,
+    threads: usize,
+) -> Seen {
+    let arguments = ConfigArguments::default();
     let paths: Vec<PathBuf> = paths
         .iter()
         .map(|path| normalize_path(folder.join(path)))
         .collect();
-    let (theirs, their_resolver) = project_files_in_path(&paths, &root, &arguments).unwrap();
+    let (theirs, their_resolver) = project_files_in_path(&paths, root, &arguments).unwrap();
     let (ours, our_resolver) = files_below(
         paths,
-        &root,
+        root,
         &arguments,
         Some(normalize_path(folder.join(cwd))),
+        threads,
     )
     .unwrap();
     let names = |files: &[Result<ResolvedFile, ignore::Error>]| {
@@ -141,6 +154,13 @@ fn nested() -> TempDir {
         ("spaces/names/one/__init__.py", ""),
         ("spaces/names/one/a.pyx", ""),
         ("spaces/names/one/a.py", ""),
+        ("{{slug}}/__init__.py", ""),
+        ("{{slug}}/plain/deep/__init__.py", ""),
+        ("{{slug}}/plain/deep/d.py", ""),
+        ("pkg/plain/{part}/__init__.py", ""),
+        ("pkg/plain/{part}/e.py", ""),
+        ("{set}/ruff.toml", "line-length = 50\n"),
+        ("{set}/a.py", ""),
     ])
 }
 
@@ -164,6 +184,23 @@ fn files_settings_and_packages_match_the_resolver_of_ruff() {
         ("..", &["sub", "top.py"]),
     ] {
         compare(folder.path(), cwd, paths, hierarchical);
+    }
+}
+
+#[test]
+fn the_config_of_the_user_is_read_again_inside_its_own_folder() {
+    let folder = nested();
+    let config = folder.path().join("sub/ruff.toml");
+    let arguments = ConfigArguments::default();
+    let origin = ConfigurationOrigin::UserSettings {
+        fallback_directory: folder.path(),
+    };
+    let root = RootProject {
+        strategy: PyprojectDiscoveryStrategy::Hierarchical,
+        project: resolve_root_settings(&config, &arguments, origin).unwrap(),
+    };
+    for (cwd, paths) in [("other", &["other", "sub"][..]), ("", &["."])] {
+        compare_below(folder.path(), cwd, paths, &root, 1);
     }
 }
 
@@ -220,7 +257,7 @@ fn a_broken_nested_config_is_an_error_like_in_ruff() {
         let paths = vec![normalize_path(folder.path().join(path))];
         let theirs = project_files_in_path(&paths, &root, &arguments).unwrap_err();
         let cwd = Some(folder.path().to_path_buf());
-        let ours = files_below(paths, &root, &arguments, cwd).unwrap_err();
+        let ours = files_below(paths, &root, &arguments, cwd, 1).unwrap_err();
         assert_eq!(format!("{ours:#}"), format!("{theirs:#}"));
     }
 }
