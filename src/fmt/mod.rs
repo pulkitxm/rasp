@@ -49,6 +49,7 @@ use anyhow::{Context as _, Result, bail};
 #[cfg(feature = "js")]
 use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 use similar::DiffableStr as _;
 
 use self::discover::ConfigError;
@@ -1426,7 +1427,7 @@ fn cached(
 
 fn described(options: &Options) -> Arc<str> {
     thread_local! {
-        static KNOWN: RefCell<HashMap<Options, Arc<str>>> = RefCell::default();
+        static KNOWN: RefCell<FxHashMap<Options, Arc<str>>> = RefCell::default();
     }
     KNOWN.with_borrow_mut(|known| {
         let entry = known.entry(*options);

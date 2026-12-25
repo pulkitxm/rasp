@@ -1374,3 +1374,101 @@ fn a_sealed_literal_that_the_formatter_splits_is_not_damaged() {
     let changed = BASE64.replace("MIqK", "MIqX");
     assert_eq!(damaged(&before, &split(&changed)), Some(Keep::Encrypted));
 }
+
+#[test]
+fn a_plain_source_is_never_kept_for_its_name() {
+    let stems = [
+        "a",
+        "a.b",
+        "license",
+        "LICENSE",
+        "LICENSE-MIT",
+        "COPYING",
+        "third-party-notices",
+        "known_hosts",
+        "id_rsa",
+        "credentials",
+        "manifest",
+        "manifest.sha256",
+        "MANIFEST",
+        "sha256sums",
+        "SHA256SUMS",
+        "md5sum",
+        "hashes",
+        "sha",
+        "tagmanifest-md5",
+        "entry",
+        "a.golden",
+        "a.snap",
+        "tests/a.expected",
+        "spec/a.approved",
+        "a.verified",
+        "a.min",
+        "pylock",
+        "a.lock",
+        "a.env",
+        "env",
+        "a.sig",
+        "a.enc",
+        "RECORD",
+        "a.sigstore",
+        "a.spdx",
+        "conda-lock",
+        "go",
+        "_netrc",
+        "a.patch",
+        "PKGBUILD",
+    ];
+    let texts = [
+        String::new(),
+        format!("{HEX}  a.txt\n"),
+        "-----BEGIN PGP SIGNATURE-----\nsignature a = 1\n".to_owned(),
+        "MIT License\n\nPermission is hereby granted, free of charge, to any person\n".to_owned(),
+        "API_KEY=1\n_auth=2\n".to_owned(),
+    ];
+    let scope = Scope::default();
+    for ext in [
+        "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rs", "go", "java", "kt", "rb", "php", "c",
+        "h", "cc", "cpp", "hpp", "cs", "swift", "css", "vue",
+    ] {
+        for stem in stems {
+            let rel = format!("{stem}.{ext}");
+            assert!(super::is_plain_source(super::rel_name(&rel)), "{rel}");
+            for text in &texts {
+                assert_eq!(
+                    super::named_with_care(&scope, &rel, text),
+                    None,
+                    "{rel} {text}"
+                );
+            }
+        }
+    }
+    for name in [
+        ".pnp.cjs",
+        ".pnp.loader.mjs",
+        ".js",
+        "js",
+        "a.html",
+        "a.json",
+        "a.PY",
+        "a",
+    ] {
+        assert!(!super::is_plain_source(name), "{name}");
+    }
+}
+
+#[test]
+fn a_text_with_a_rare_mark_is_told_from_one_without() {
+    let filler = "let a = 1;\n".repeat(20);
+    assert!(!super::marks::may_be_in(&filler) && !super::marks::may_be_in(""));
+    for mark in super::marks::MARKS {
+        for text in [
+            (*mark).to_owned(),
+            format!("{filler}{mark}"),
+            format!("{mark}{filler}"),
+            format!("{filler}x{mark}{filler}"),
+        ] {
+            assert!(super::marks::may_be_in(&text), "{text}");
+        }
+    }
+}

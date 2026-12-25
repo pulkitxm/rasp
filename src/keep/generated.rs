@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::LazyCell;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -295,7 +296,7 @@ fn is_starlark(rel: &str) -> bool {
 }
 
 fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<'_>)) {
-    let is_page = matches!(lang, Lang::Markdown) || super::is_readme(rel);
+    let is_page = LazyCell::new(|| matches!(lang, Lang::Markdown) || super::is_readme(rel));
     let is_starlark = is_starlark(rel);
     let mut is_new_line = true;
     let mut follows_a_break = false;
@@ -335,7 +336,7 @@ fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<
         }
         if !is_before_a_header(line, lang) {
             let Some(inside) = line_comment(rel, line, lang)
-                .filter(|inside| !is_page && !inside.trim_start().starts_with("#region"))
+                .filter(|inside| !*is_page && !inside.trim_start().starts_with("#region"))
             else {
                 if !is_an_import(line, lang) {
                     break;

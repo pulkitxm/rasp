@@ -14,7 +14,7 @@ use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use super::Keep;
-use crate::engine::absolute;
+use crate::engine::{absolute, split};
 
 const LARGEST_LIST: u64 = 256 << 20;
 const DEPTH_WITHOUT_GIT: usize = 4;
@@ -171,7 +171,12 @@ pub(crate) fn walked(walked: Walked) {
     if walked.is_whole {
         known.whole.extend(new.clone());
     }
-    known.fresh.retain(|folders| start(folders) != new);
+    let is_known_whole = new
+        .as_ref()
+        .is_some_and(|start| known.whole.contains(start));
+    if walked.is_whole || !is_known_whole {
+        known.fresh.retain(|folders| start(folders) != new);
+    }
     known.fresh.push(walked.folders);
 }
 
@@ -456,7 +461,7 @@ fn may_be_a_list(name: &[u8]) -> bool {
     is_named || memchr::memchr2_iter(b'u', b'U', name).any(is_sum)
 }
 
-const fn is_common_code(ext: &[u8]) -> bool {
+pub(super) const fn is_common_code(ext: &[u8]) -> bool {
     matches!(
         ext,
         b"ts"
@@ -1117,15 +1122,15 @@ fn listing_in(top: &Path) -> Vec<(PathBuf, String)> {
     found
 }
 
-pub(super) fn real(file: &Path) -> Option<PathBuf> {
+pub(super) fn elsewhere(file: &Path) -> Option<PathBuf> {
     let has_one_case = cfg!(target_os = "linux");
     if !has_one_case || std::fs::symlink_metadata(file).ok()?.is_symlink() {
         return file.canonicalize().ok();
     }
-    let (dir, name) = (file.parent()?, file.file_name()?);
+    let (dir, name) = split(file)?;
     let seen = known().real.get(dir.as_os_str()).cloned();
     let dir = seen.unwrap_or_else(|| {
-        let real = dir.canonicalize().ok();
+        let real = dir.canonicalize().ok().filter(|real| real != dir);
         drop(known().real.insert(dir.into(), real.clone()));
         real
     });
@@ -1141,8 +1146,8 @@ fn root_above(file: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn beside(path: &Path) -> Option<Keep> {
-    let name = path.file_name()?.to_str()?;
-    let dir = path.parent()?;
+    let (dir, name) = split(path)?;
+    let name = name.to_str()?;
     let is_enough = |node: &&Arc<Node>| node.in_git || node.above >= DEPTH_WITHOUT_GIT;
     let seen = {
         let known = known();

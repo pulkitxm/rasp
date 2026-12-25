@@ -5,6 +5,7 @@ mod walk;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsStr;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -944,7 +945,7 @@ pub(crate) fn walk_noting(
         let walk = Walk {
             start,
             rules,
-            is_whole: within.is_empty() && !rules.hidden,
+            is_whole: scope.holds_all_below(start) && !rules.hidden,
             is_quiet: false,
             raspignore,
             wants: &|path| scope.holds(path),
@@ -997,6 +998,10 @@ impl<'a> Scope<'a> {
         }
     }
 
+    fn holds_all_below(&self, path: &Path) -> bool {
+        self.targets.is_empty() || path.ancestors().any(|above| self.targets.contains(above))
+    }
+
     fn holds(&self, path: &Path) -> bool {
         self.targets.is_empty()
             || self.leading_there.contains(path)
@@ -1014,10 +1019,26 @@ pub(crate) fn is_regular_file(file_type: std::fs::FileType) -> bool {
 
 fn folder_of(path: &Path) -> &[u8] {
     let path = path.as_os_str().as_encoded_bytes();
-    let end = path
-        .iter()
-        .rposition(|byte| std::path::is_separator(char::from(*byte)));
+    let end = if cfg!(windows) {
+        memchr::memrchr2(b'/', b'\\', path)
+    } else {
+        memchr::memrchr(b'/', path)
+    };
     path.get(..end.unwrap_or(0)).unwrap_or(&[])
+}
+
+pub(crate) fn split(path: &Path) -> Option<(&Path, &OsStr)> {
+    let plain = || {
+        let path = path.to_str().filter(|_| cfg!(unix))?;
+        let (dir, name) = path.split_at_checked(memchr::memrchr(b'/', path.as_bytes())?)?;
+        let name = name.get(1..)?;
+        let is_plain = !matches!(name, "" | "." | "..")
+            && !matches!(dir, "" | ".")
+            && !dir.ends_with('/')
+            && !dir.ends_with("/.");
+        is_plain.then(|| (Path::new(dir), OsStr::new(name)))
+    };
+    plain().or_else(|| Some((path.parent()?, path.file_name()?)))
 }
 
 pub(crate) fn plain_below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
@@ -2121,6 +2142,51 @@ mod tests {
             assert_eq!(found.as_os_str(), wanted.as_os_str(), "{path:?}");
         }
         assert!(super::absolute(Path::new("")).ok().is_none());
+    }
+
+    #[test]
+    fn a_path_is_split_as_the_standard_library_does() {
+        let paths = [
+            "/a/b.c",
+            "/a",
+            "/",
+            "a",
+            "a/b",
+            "./a",
+            ".",
+            "..",
+            "",
+            "/a/b/",
+            "/a//b",
+            "/a/./b",
+            "/a/.",
+            "/a/..",
+            "/a/../b",
+            "//a",
+            "/./a",
+            "a/./b",
+            "/a/.b",
+            "/a./b",
+            "/a/b/c d/\u{e9}",
+        ];
+        for path in paths.map(Path::new) {
+            let wanted = path.parent().zip(path.file_name());
+            let found = super::split(path);
+            let text = |(dir, name): (&Path, &std::ffi::OsStr)| {
+                (dir.as_os_str().to_owned(), name.to_owned())
+            };
+            assert_eq!(found.map(text), wanted.map(text), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_target_at_or_above_the_start_makes_a_walk_whole() {
+        let whole = |targets: &[&str]| {
+            let targets: Vec<_> = targets.iter().map(std::path::PathBuf::from).collect();
+            super::Scope::new(&targets).holds_all_below(Path::new("/a/b"))
+        };
+        assert!(whole(&[]) && whole(&["/a/b"]) && whole(&["/a"]) && whole(&["/c", "/a/b"]));
+        assert!(!whole(&["/a/b/c"]) && !whole(&["/a/bc"]) && !whole(&["/c"]));
     }
 
     #[test]

@@ -11,6 +11,7 @@ mod generated;
 mod include;
 mod listed;
 mod literals;
+mod marks;
 mod own_hash;
 mod scanner;
 mod spans;
@@ -31,7 +32,7 @@ use regex::Regex;
 
 use crate::config::Tree;
 use crate::diagnostic::{Finding, Fix};
-use crate::engine::{absolute, relative};
+use crate::engine::{absolute, relative, split};
 use crate::lang::Lang;
 pub(crate) use include::{FixConfig, Included};
 pub(crate) use listed::{Walked, beside, is_notable, looked_into, walked};
@@ -167,7 +168,7 @@ impl Scope {
 
     fn of(path: &Path) -> Self {
         let project = current();
-        let home = || project.tree.as_ref()?.home(path.parent()?).ok();
+        let home = || project.tree.as_ref()?.home(split(path)?.0).ok();
         Self {
             above: project.above.clone(),
             included: home().map_or_default(|home| Included::from(&home.config.fix)),
@@ -296,11 +297,14 @@ pub(crate) fn forget() {
 }
 
 fn shown(path: &Path) -> String {
-    let path = absolute(path).unwrap_or(Cow::Borrowed(path));
-    current().root.as_ref().map_or_else(
-        || crate::skipped::shown(&path),
-        |root| relative(root, &path),
-    )
+    shown_whole(&absolute(path).unwrap_or(Cow::Borrowed(path)))
+}
+
+fn shown_whole(path: &Path) -> String {
+    current()
+        .root
+        .as_ref()
+        .map_or_else(|| crate::skipped::shown(path), |root| relative(root, path))
 }
 
 fn settled(path: &Path) -> Option<Cow<'_, Path>> {
@@ -315,9 +319,9 @@ fn settled(path: &Path) -> Option<Cow<'_, Path>> {
 
 pub(crate) fn of(path: &Path, text: &str, change: Change) -> Option<Keep> {
     let path = settled(path)?;
-    let look = |path: &Path| whole(&Scope::of(path), path, &shown(path), text);
+    let look = |path: &Path| whole(&Scope::of(path), path, &shown_whole(path), text);
     let through_link = || {
-        let target = listed::real(&path)?;
+        let target = listed::elsewhere(&path)?;
         let target = dunce::simplified(&target);
         if target == path { None } else { look(target) }
     };
@@ -532,8 +536,21 @@ fn is_source(rel: &str) -> bool {
     lang.is_code() && lang != Lang::Html
 }
 
+fn is_plain_source(name: &str) -> bool {
+    let dot = memchr::memrchr(b'.', name.as_bytes()).filter(|_| !name.starts_with('.'));
+    let ext = dot.and_then(|dot| name.as_bytes().get(dot + 1..));
+    ext.is_some_and(|ext| listed::is_common_code(ext) && ext != b"html")
+}
+
 fn named(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
-    let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+    if is_plain_source(rel_name(rel)) {
+        return None;
+    }
+    named_with_care(scope, rel, text)
+}
+
+fn named_with_care(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
+    let name = rel_name(rel).to_ascii_lowercase();
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
     let inner = name
         .rsplit_once('.')
@@ -599,10 +616,7 @@ fn named(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     {
         return Some(Keep::Recorded);
     }
-    let loud = rel
-        .rsplit('/')
-        .next()
-        .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
+    let loud = rel_name(rel).starts_with(|c: char| c.is_ascii_uppercase());
     (is_licence(&name, ext, loud, text) && scope.included.refuses(Keep::Licence))
         .then_some(Keep::Licence)
 }
@@ -884,39 +898,55 @@ fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     }
     let lang = Lang::detect(rel);
     let may_be_signed = matches!(lang, Lang::PowerShell | Lang::JavaScript) || !lang.is_code();
+    let has_a_mark = marks::may_be_in(text);
     if start.starts_with("-----BEGIN PGP SIGNED MESSAGE-----")
-        || may_be_signed && holds!(text, "Begin signature block") && ends_with_a_signature(text)
+        || has_a_mark
+            && may_be_signed
+            && holds!(text, "Begin signature block")
+            && ends_with_a_signature(text)
     {
         return Some(Keep::Signed);
     }
-    let prose = lang == Lang::Markdown || has_prose_extension(rel) || is_readme(rel);
+    let prose =
+        LazyCell::new(|| lang == Lang::Markdown || has_prose_extension(rel) || is_readme(rel));
     let is_wrapped = || start.starts_with('{') && start.trim_end().ends_with('}');
-    if holds!(text, "ENC[AES256_GCM,") && (!prose || is_wrapped()) && matches(&SOPS_MAC, text) {
+    if has_a_mark
+        && holds!(text, "ENC[AES256_GCM,")
+        && (!*prose || is_wrapped())
+        && matches(&SOPS_MAC, text)
+    {
         return Some(Keep::Encrypted);
     }
-    if !prose
+    if has_a_mark
         && matches!(lang, Lang::Html | Lang::Text)
+        && !*prose
         && holds!(text, "http://www.w3.org/2000/09/xmldsig#")
         && holds!(text, "SignatureValue>")
-        || lang == Lang::Json && holds!(text, "\"signatures\"") && is_signed_json(start)
+        || has_a_mark
+            && lang == Lang::Json
+            && holds!(text, "\"signatures\"")
+            && is_signed_json(start)
     {
         return Some(Keep::Signed);
     }
-    if own_hash::holds_a_cog_block(text) || !prose && own_hash::holds_own(text) {
+    if has_a_mark && own_hash::holds_a_cog_block(text)
+        || own_hash::holds_own(text, has_a_mark) && !*prose
+    {
         return Some(Keep::Hashed);
     }
-    if lang == Lang::Text && !prose && listed::is_checksum_list(text) {
+    if lang == Lang::Text && !*prose && listed::is_checksum_list(text) {
         return Some(Keep::Checksums);
     }
     let is_change_log = lang == Lang::Sql && matches(&LIQUIBASE, text)
-        || matches!(lang, Lang::Yaml | Lang::Json | Lang::Html)
+        || has_a_mark
+            && matches!(lang, Lang::Yaml | Lang::Json | Lang::Html)
             && holds!(text, "databaseChangeLog")
             && matches(&CHANGE_LOG, text);
     if is_change_log && scope.included.refuses(Keep::Migration) {
         return Some(Keep::Migration);
     }
-    if lang == Lang::Text && !prose {
-        if holds!(text, "\n+++ ") && matches(&PATCH, text) {
+    if lang == Lang::Text && !*prose {
+        if has_a_mark && holds!(text, "\n+++ ") && matches(&PATCH, text) {
             return Some(Keep::Patch);
         }
         let head = head(text);
@@ -934,7 +964,8 @@ fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
 }
 
 fn rel_name(rel: &str) -> &str {
-    rel.rsplit('/').next().unwrap_or(rel)
+    let folder = memchr::memrchr(b'/', rel.as_bytes());
+    folder.and_then(|at| rel.get(at + 1..)).unwrap_or(rel)
 }
 
 fn is_readme(rel: &str) -> bool {

@@ -27,9 +27,9 @@ static COG_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"\[\[\[end\]\]\] *\((?:checksum: ([0-9a-f]{32})|sum: ([A-Za-z0-9+/]{10}))\)").ok()
 });
 
-pub(super) fn holds_own(text: &str) -> bool {
-    holds!(text, SIGNED_SOURCE) && is_signed_source(text)
-        || holds!(text, "end generated code: output=") && holds_a_clinic_block(text)
+pub(super) fn holds_own(text: &str, has_a_mark: bool) -> bool {
+    has_a_mark && holds!(text, SIGNED_SOURCE) && is_signed_source(text)
+        || has_a_mark && holds!(text, "end generated code: output=") && holds_a_clinic_block(text)
         || holds_long_hex(super::start_of(text)) && names_own_hash(text, super::head(text))
 }
 

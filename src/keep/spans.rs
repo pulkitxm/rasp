@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{Keep, search};
+use super::{Keep, marks, search};
 
 #[derive(Debug, Default)]
 pub(crate) struct Spans {
@@ -48,9 +48,6 @@ const TRIGGERS: &[&str] = &[
     "$6$",
     "$apr1$",
 ];
-
-static TRIGGER: LazyLock<Option<aho_corasick::AhoCorasick>> =
-    LazyLock::new(|| aho_corasick::AhoCorasick::new(TRIGGERS).ok());
 
 const ARMOUR: &[(&str, &str, &str)] = &[
     ("-----BEGIN ", "-----END ", "-----"),
@@ -165,20 +162,29 @@ fn uuencoded(text: &str, found: &mut Vec<Range<usize>>) {
 }
 
 fn holds_a_dollar_mark(text: &str) -> bool {
-    memchr::memchr(b'$', text.as_bytes()).is_some()
-        && TRIGGER.as_ref().is_some_and(|re| re.is_match(text))
+    let bytes = text.as_bytes();
+    memchr::memchr_iter(b'$', bytes).any(|at| {
+        let rest = bytes.get(at..).unwrap_or(&[]);
+        matches!(
+            rest.get(1),
+            Some(b'A' | b'a' | b's' | b'p' | b'y' | b'0'..=b'9')
+        ) && TRIGGERS
+            .iter()
+            .any(|mark| rest.starts_with(mark.as_bytes()))
+    })
 }
 
 fn sealed(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let mut found = Vec::new();
     let mut signed = Vec::new();
-    if holds!(text, "BEGIN ") {
+    let has_a_mark = marks::may_be_in(text);
+    if has_a_mark && holds!(text, "BEGIN ") {
         armour(text, &mut found, &mut signed);
     }
-    if holds!(text, "begin") {
+    if has_a_mark && holds!(text, "begin") {
         uuencoded(text, &mut found);
     }
-    if holds!(text, "ENC[") || holds!(text, ".eyJ") || holds_a_dollar_mark(text) {
+    if has_a_mark && (holds!(text, "ENC[") || holds!(text, ".eyJ")) || holds_a_dollar_mark(text) {
         found.extend(
             SEALED
                 .iter()
@@ -400,5 +406,5 @@ pub(super) fn holds_signed(text: &str) -> Option<Keep> {
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {
-    SEALED.is_some() && UUENCODED.is_some() && TRIGGER.is_some()
+    SEALED.is_some() && UUENCODED.is_some()
 }

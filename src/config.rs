@@ -643,7 +643,8 @@ impl Tree {
     }
 
     fn inside(&self, dir: &Path) -> bool {
-        dir != self.root && dir.starts_with(&self.root)
+        crate::engine::plain_below(&self.root, dir).is_some()
+            || dir != self.root && dir.starts_with(&self.root)
     }
 
     fn skips(&self, dir: &Path, above: Option<&Home>) -> bool {
