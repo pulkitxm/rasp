@@ -365,6 +365,34 @@ fn a_bad_pattern_in_the_config_is_reported_and_survived() {
 }
 
 #[test]
+fn a_file_that_strict_mode_could_not_check_is_named_and_hides_nothing() {
+    let project = Project::new(&[
+        ("a.js", "debugger;\n"),
+        ("rasp.toml", "[check]\nstrict = true\n"),
+    ]);
+    std::fs::write(project.path("b.js"), b"let a = \"\xe9\";\n").unwrap();
+    let mut watch = project.watch(CHECK);
+    let first = watch.next();
+    assert!(
+        first
+            .errors
+            .iter()
+            .any(|error| error.contains("b.js was not checked: ")),
+        "{first:?}"
+    );
+    assert!(first.has("1 check not finished"), "{first:?}");
+    project.write(
+        "rasp.toml",
+        "[check]\nstrict = true\n[rules]\ndebug-leftovers = \"off\"\n",
+    );
+    let fixed = watch.next();
+    assert!(fixed.has(" 0 remaining"), "{fixed:?}");
+    assert!(fixed.has("1 check not finished"), "{fixed:?}");
+    std::fs::write(project.path("b.js"), "let a = 1;\n").unwrap();
+    drop(watch.until(|summary| !summary.has("not finished")));
+}
+
+#[test]
 fn an_ignored_lockfile_is_not_checked_with_its_manifest() {
     let project = Project::new(&[
         (".gitignore", "yarn.lock\n"),

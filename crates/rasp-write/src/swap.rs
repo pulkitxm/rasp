@@ -235,8 +235,9 @@ impl Swap<'_> {
                 }
             }
             (self.pause)(Point::Returned);
-            if platform::open_alone(&edit).is_ok_and(|file| holds(&file, &inside)) {
-                if round > 0 || self.ask(&edit).is_err() {
+            let is_ours = || platform::open_alone(&edit).is_ok_and(|file| holds(&file, &inside));
+            if is_ours() {
+                if round > 0 || self.ask(&edit).is_err() || !is_ours() {
                     break;
                 }
                 throw_away(&edit);

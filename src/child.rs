@@ -1017,7 +1017,8 @@ pub(crate) fn watch_signals() {
             thread::Builder::new()
                 .name("rasp-signals".to_owned())
                 .spawn(move || {
-                    if let Some(signal) = signals.forever().next() {
+                    let unanswered = |signal: &i32| !crate::watch::answers(*signal);
+                    if let Some(signal) = signals.forever().find(unanswered) {
                         let take_trials_back = crate::write::trials::no_more();
                         end_the_running();
                         let trials = take_trials_back();

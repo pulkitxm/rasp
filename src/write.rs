@@ -115,11 +115,12 @@ pub(crate) fn name_left_texts() {
     if let Ok(folder) = std::env::current_dir() {
         rasp_write::sweep(&folder);
     }
-    for path in rasp_write::left_texts() {
+    let left = rasp_write::left_texts();
+    for path in left.iter().filter(|path| path.symlink_metadata().is_ok()) {
         drop(writeln!(
             io::stderr().lock(),
             "warning: a run of rasp that was stopped, or is still running, left a text in {}, and it may be yours; when no rasp is running, move it back or delete it",
-            dunce::simplified(&path).display()
+            dunce::simplified(path).display()
         ));
     }
 }

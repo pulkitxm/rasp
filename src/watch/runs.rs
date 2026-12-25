@@ -16,6 +16,7 @@ use crate::child::{self, Finished};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::ToolFailure;
 use crate::python;
+use crate::skipped::Skipped;
 
 const MOST_LINES_OF_AN_ERROR: usize = 3;
 const GO_SCRATCH: &str = "GOTMPDIR";
@@ -72,6 +73,8 @@ struct Report {
     diagnostics: Vec<Diagnostic>,
     #[serde(default)]
     failed: Vec<ToolFailure>,
+    #[serde(default)]
+    skipped: Vec<Skipped>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -297,7 +300,12 @@ impl Runner<'_> {
                 .into_iter()
                 .map(|tool| failure(tool.message, true)),
         );
-        if failed.is_empty() && finished.status.code().is_none_or(|code| code > 1) {
+        let is_broken = finished.status.code().is_none_or(|code| code > 1);
+        if is_broken {
+            let unchecked = unchecked(report.skipped, &failed);
+            failed.extend(unchecked);
+        }
+        if is_broken && !failed.iter().any(|failure| failure.certain) {
             failed.push(failure(
                 broken(engine.name(), &finished, &said.errors),
                 true,
@@ -379,6 +387,23 @@ impl Runner<'_> {
             ),
         })
     }
+}
+
+fn unchecked(skipped: Vec<Skipped>, failed: &[Failure]) -> Vec<Failure> {
+    skipped
+        .into_iter()
+        .filter(|file| !file.by_design)
+        .filter(|file| {
+            !failed
+                .iter()
+                .any(|known| known.message.contains(&file.path))
+        })
+        .map(|file| Failure {
+            message: format!("{} was not checked: {}", file.path, file.reason),
+            certain: true,
+            files: Covered::Files(BTreeSet::from([file.path])),
+        })
+        .collect()
 }
 
 fn diagnostic(unused: Unused) -> Diagnostic {

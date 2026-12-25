@@ -26,6 +26,8 @@ use clap::Args;
 use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
 
 pub(crate) use self::handover::{expand, read};
+#[cfg(unix)]
+pub(crate) use self::stop::answers;
 
 use self::findings::{Difference, Engine, Failure, Findings};
 use self::gate::Gate;
