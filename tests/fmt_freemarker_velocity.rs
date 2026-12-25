@@ -16,6 +16,7 @@ fn fmt_with_notes(name: &str, text: &str) -> (String, String) {
     let path = project.path().join(name);
     std::fs::write(&path, text).unwrap();
     let output = work::output(
+        20,
         Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "--no-cache", name])
             .current_dir(project.path())

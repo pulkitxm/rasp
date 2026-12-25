@@ -10,6 +10,7 @@ fn rasp(dir: &Path, text: &str) -> String {
     let path = dir.join("a.svelte");
     std::fs::write(&path, text).unwrap();
     let output = work::output(
+        20,
         Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "."])
             .current_dir(dir)
