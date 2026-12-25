@@ -1,0 +1,11 @@
+AllCops:
+  DisabledByDefault: true
+  SuggestExtensions: false
+
+Naming/PredicatePrefix:
+  Enabled: true
+  NamePrefix:
+    - is_
+  ForbiddenPrefixes:
+    - is_
+    - has_

@@ -1,0 +1,9 @@
+inherit_from: ./ruby-2.3.yml
+AllCops:
+  TargetRubyVersion: 2.2
+Style/HashFetchChain:
+  Enabled: false
+Layout/HeredocIndentation:
+  Enabled: false
+Style/SafeNavigation:
+  Enabled: false
