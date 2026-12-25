@@ -3843,3 +3843,83 @@ fn a_kept_result_of_a_linked_workspace_follows_the_config_above_its_real_folder(
     let after = run();
     assert!(!after.status.success(), "{after:?}");
 }
+
+#[test]
+fn an_escaped_quote_before_a_sign_of_a_comment_leaves_a_file_readable() {
+    let table = "CREATE TABLE `posts` (`id` int NOT NULL AUTO_INCREMENT, `body` text, PRIMARY KEY (`id`)) ENGINE=InnoDB;\n";
+    let posts = format!(
+        "{table}INSERT INTO `posts` VALUES (1, 'What\\'s new', 'Intro <!-- more --> rest');\n"
+    );
+    let rows = "(1, 'it\\'s 1', 'a -- b'),\n".repeat(3000);
+    let rows = format!("INSERT INTO `t` VALUES {rows}(2, 'b', 'c');\n");
+    let dir = project(&[
+        ("dump.sql", &posts),
+        ("mysql/rows.sql", &rows),
+        (
+            "mysql/a.sql",
+            "INSERT INTO `t` VALUES (1, 'It\\'s issue #5');\n",
+        ),
+        ("mysql/b.sql", "UPDATE `t` SET `a` = 'It\\'s issue #5';\n"),
+        (
+            "mysql/c.sql",
+            "INSERT INTO `t` VALUES ('the user\\'s flag', '--verbose', 'x');\n",
+        ),
+        (
+            "bigquery/a.sql",
+            "SELECT 'It\\'s issue #5' AS b FROM `p.d.t`;\n",
+        ),
+        (
+            "snowflake/a.sql",
+            "SELECT a:b::string, 'It\\'s issue #5' AS b FROM t;\n",
+        ),
+        (
+            "postgres/a.sql",
+            "INSERT INTO t VALUES ('C:\\dir\\', 'issue #5'::text);\n",
+        ),
+        (
+            "mssql/a.sql",
+            "INSERT INTO [dbo].[t] VALUES (N'C:\\dir\\', N'issue #5');\nGO\n",
+        ),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_script_of_psql_keeps_its_strings_whatever_its_folder() {
+    let insert = "INSERT INTO t VALUES ('C:\\', '  ,  a  -- '\n);\n";
+    let glued = "select id from t where a = 'x'and b = 1;\n";
+    for command in [
+        "\\c app",
+        "\\x",
+        "\\q",
+        "\\set ON_ERROR_STOP on",
+        "select 1 \\g",
+    ] {
+        for name in ["a.sql", "mysql/a.sql", "mariadb/a.sql", "bigquery/a.sql"] {
+            for text in [
+                format!("{command}\n{insert}"),
+                format!("{command}\n{glued}{insert}"),
+            ] {
+                let dir = project(&[(name, &text)]);
+                for run in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+                    drop(rasp(dir.path(), run));
+                    let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+                    assert!(after.contains("'  ,  a  -- '"), "{name} {run:?}: {after}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_word_behind_a_string_without_a_blank_puts_no_other_string_at_risk() {
+    let glued = "select 'a'as b;\nSELECT 'C:\\', '  ,  a  -- '\nFROM t;\n";
+    for name in ["a.sql", "postgres/a.sql"] {
+        let dir = project(&[(name, glued)]);
+        for run in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+            drop(rasp(dir.path(), run));
+            let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            assert!(after.contains("'  ,  a  -- '"), "{name} {run:?}: {after}");
+        }
+    }
+}

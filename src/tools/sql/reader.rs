@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::Result;
 use sqruff_lib_core::dialects::init::DialectKind;
@@ -12,6 +13,8 @@ use super::{lexer, pieces, template};
 use crate::fmt::Left;
 
 const MOST_OTHERS: usize = 4;
+const MOST_STRINGS: usize = 8;
+const LARGEST_READ_ANOTHER_WAY: usize = 64 * 1024;
 
 pub(super) struct Reader<'a> {
     pub(super) path: &'a Path,
@@ -72,10 +75,43 @@ impl<T> Attempts<'_, T> {
     }
 
     fn is_certain(&self, dialect: DialectKind) -> bool {
-        let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
-        let is_certain = || !lexer::has_strings_of_another_dialect(text, dialect);
-        let mut certain = self.certain.borrow_mut();
-        *certain.entry(dialect).or_insert_with(is_certain)
+        let known = self.certain.borrow().get(&dialect).copied();
+        known.unwrap_or_else(|| {
+            let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
+            let is_certain = !lexer::with_other_strings(text, dialect).any(|(other, strings)| {
+                !lexer::has_only_whole_strings(text, dialect)
+                    || self.can_be_read_as(other, text, &strings)
+            });
+            _ = self.certain.borrow_mut().insert(dialect, is_certain);
+            is_certain
+        })
+    }
+
+    fn can_be_read_as(&self, dialect: DialectKind, text: &str, strings: &[usize]) -> bool {
+        let syntax = lexer::Syntax::new(dialect, false);
+        if !lexer::closes_its_brackets(text, syntax) {
+            return false;
+        }
+        let text = &lexer::with_plain_strings(text, syntax);
+        let mut statements: Vec<_> = strings
+            .iter()
+            .take(MOST_STRINGS)
+            .map(|start| 1 + text.get(..*start).unwrap_or_default().matches('\n').count())
+            .map(|line| pieces::statement_at(text, syntax, line))
+            .filter(|statement| statement.len() <= LARGEST_READ_ANOTHER_WAY)
+            .collect();
+        statements.dedup();
+        let reads = |setup: Arc<Setup>| {
+            let mut statements = statements.iter();
+            statements.all(|statement| setup.parses(self.reader.path, statement))
+        };
+        let more = || {
+            let settings = config::guess_dialect(Settings::new(), dialect, false);
+            Setup::of(config::read_more(settings), "", Use::Lint).ok()
+        };
+        statements.is_empty()
+            || Setup::plain(dialect, false, None).is_some_and(reads)
+            || more().is_some_and(reads)
     }
 
     fn read_more(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {

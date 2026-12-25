@@ -271,14 +271,25 @@ pub(super) fn keeps_line_ends(
 
 fn reads_clearly(text: &str, syntax: Syntax) -> bool {
     Lexer::new(text, syntax).all(|token| {
-        let next = text
-            .get(token.start + token.text.len()..)
-            .and_then(|rest| rest.chars().next());
-        let glued = token.kind == Kind::Quoted
+        let rest = text.get(token.start + token.text.len()..);
+        let rest = rest.unwrap_or_default();
+        let is_glued = token.kind == Kind::Quoted
             && token.text.ends_with('\'')
-            && next.is_some_and(char::is_alphanumeric);
-        token.complete && !glued
+            && rest.starts_with(char::is_alphanumeric);
+        token.complete && !(is_glued && !starts_with_a_word_behind_a_string(rest))
     })
+}
+
+const BEHIND_A_STRING: [&str; 22] = [
+    "and", "as", "asc", "between", "collate", "desc", "else", "end", "escape", "from", "group",
+    "having", "in", "is", "like", "limit", "not", "on", "or", "order", "then", "where",
+];
+
+fn starts_with_a_word_behind_a_string(text: &str) -> bool {
+    let end = text.find(|letter: char| !(letter.is_alphanumeric() || letter == '_'));
+    let word = text.get(..end.unwrap_or(text.len())).unwrap_or_default();
+    let is_word = |other: &&str| word.eq_ignore_ascii_case(other);
+    BEHIND_A_STRING.iter().any(|other| is_word(&other))
 }
 
 const KEYWORD_SETS: &[&str] = &[
