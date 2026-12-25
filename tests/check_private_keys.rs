@@ -429,9 +429,9 @@ const KEY_STARTS: [(&str, &str); 35] = [
     ("pgp_rsa", "lQOYBGsuP5gB"),
     ("pgp_rsa_4096", "lQcYBGsuP5wBEACq"),
     ("pgp_dsa", "lQNTBGsuP54RCACI"),
-    ("pgp_ed25519", "lFgEay4/oRYJKwYBBAHa"),
+    ("pgp_ed25519", "lFgEay4/oRYJKw"),
     ("pgp_p256", "lHcEay4/ohMIKoZIzj0D"),
-    ("pgp_new_format", "xVgEay4/oRYJKwYBBAHa"),
+    ("pgp_new_format", "xVgEay4/oRYJKwYB"),
     ("pgp_new_format_rsa", "xcLYBGsuP5gBCACh"),
     ("brainpool_p160_pkcs8", "MHwCAQAwFAYHKoZIzj0C"),
     ("brainpool_p160", "MFQCAQEEF"),
@@ -698,7 +698,8 @@ fn an_encrypted_key_apart_from_its_header_is_found_and_hidden() {
         2,
         "{report}"
     );
-    assert!(!report.contains(&secret[..8]), "{report}");
+    let start: String = secret.chars().take(8).collect();
+    assert!(!report.contains(&start), "{report}");
 }
 
 #[test]
@@ -707,6 +708,7 @@ fn an_encryption_field_without_a_key_is_no_secret() {
     let start = header("RSA ");
     let end = "-----END RSA PRIVATE KEY-----";
     let field = format!("DEK-Info: AES-256-CBC,{}", "0123456789ABCDEF".repeat(2));
+    let sum: String = short_key().chars().take(43).collect();
     let public = format!(
         "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----",
         short_key()
@@ -735,10 +737,7 @@ fn an_encryption_field_without_a_key_is_no_secret() {
         ),
         (
             "sum.py",
-            format!(
-                "# {start}\n# {end}\n# {field}\nself.sum = \"{}=\"\n",
-                &short_key()[..43]
-            ),
+            format!("# {start}\n# {end}\n# {field}\nself.sum = \"{sum}=\"\n"),
         ),
         (
             "digest.txt",
@@ -746,7 +745,7 @@ fn an_encryption_field_without_a_key_is_no_secret() {
                 "{start}\n{field}\n...\n{end}\nsha1 {}\nsee https://example.com/{}\nsha256 {}\n",
                 "0123456789abcdef".repeat(3),
                 short_key(),
-                &short_key()[..43]
+                sum
             ),
         ),
     ];
@@ -774,6 +773,7 @@ fn text_that_only_resembles_a_key_apart_from_a_header_is_no_secret() {
             "cut.js",
             "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj".to_owned(),
         ),
+        ("pgp_start.js", "lFgEay4/oRYJKwYBBAHa".to_owned()),
         (
             "inside.js",
             format!("{}MIIEowIBAAKCAQEA{secret}", short_key()),

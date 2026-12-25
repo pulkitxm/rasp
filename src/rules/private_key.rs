@@ -305,7 +305,7 @@ fn may_start_a_key(before: &str) -> bool {
 }
 
 fn key_chars_by_its_start(start: &str) -> Option<usize> {
-    let mut bits = start.bytes().skip(1).map(|char| match char {
+    let mut bits = start.strip_prefix('M')?.bytes().map(|char| match char {
         b'A'..=b'Z' => char - b'A',
         b'a'..=b'z' => char - b'a' + 26,
         b'0'..=b'9' => char - b'0' + 52,
