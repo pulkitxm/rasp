@@ -536,10 +536,19 @@ fn is_source(rel: &str) -> bool {
     lang.is_code() && lang != Lang::Html
 }
 
+fn plain_stem(name: &str) -> Option<&[u8]> {
+    let name = name.as_bytes();
+    let (stem, ext) = name.split_at_checked(memchr::memrchr(b'.', name)?)?;
+    let is_plain = listed::is_common_code(ext.get(1..)?) && ext != b".html" && !stem.is_empty();
+    (is_plain && !stem.starts_with(b".")).then_some(stem)
+}
+
 fn is_plain_source(name: &str) -> bool {
-    let dot = memchr::memrchr(b'.', name.as_bytes()).filter(|_| !name.starts_with('.'));
-    let ext = dot.and_then(|dot| name.as_bytes().get(dot + 1..));
-    ext.is_some_and(|ext| listed::is_common_code(ext) && ext != b"html")
+    plain_stem(name).is_some()
+}
+
+pub(crate) fn is_one_plain_source(name: &str) -> bool {
+    plain_stem(name).is_some_and(|stem| !stem.contains(&b'.'))
 }
 
 fn named(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
@@ -662,12 +671,14 @@ fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
         "thirdpartynotices",
     ];
     let stem = name.strip_suffix(ext).unwrap_or(name).trim_end_matches('.');
+    let (first, last) = (name.as_bytes().first(), stem.as_bytes().last());
     let known = NAMES.iter().any(|known| {
-        name.strip_prefix(known)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-', '_']))
-            || stem
-                .strip_suffix(known)
-                .is_some_and(|rest| rest.ends_with(['.', '-', '_']))
+        let begins = || name.strip_prefix(known);
+        let ends = || stem.strip_suffix(known);
+        first == known.as_bytes().first()
+            && begins().is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-', '_']))
+            || last == known.as_bytes().last()
+                && ends().is_some_and(|rest| rest.ends_with(['.', '-', '_']))
     });
     let is_exact = loud && (NAMES.contains(&stem) || !name.contains('.'));
     known
@@ -721,10 +732,7 @@ fn inside_project(rel: &str) -> &str {
         .find(|dir| dir.join(".git").exists())
         .and_then(Path::to_str)
         .and_then(|dir| rel.strip_prefix(dir))
-        .map_or_else(
-            || rel.rsplit('/').next().unwrap_or(rel),
-            |rel| rel.trim_start_matches('/'),
-        )
+        .map_or_else(|| rel_name(rel), |rel| rel.trim_start_matches('/'))
 }
 
 fn placed(scope: &Scope, rel: &str) -> Option<Keep> {
@@ -742,13 +750,14 @@ fn placed(scope: &Scope, rel: &str) -> Option<Keep> {
     };
     let data = within(DATA_FOLDERS);
     let is_recorded = || {
-        let tested = || data || within(TEST_FOLDERS);
+        let is_tested = || data || within(TEST_FOLDERS);
+        if !within(RECORDED_FOLDERS) && !(within(GOLDEN_FOLDERS) && is_tested()) {
+            return false;
+        }
         let is_page = is_readme(name)
             || within(&["docs", "doc"])
                 && matches!(Lang::detect(name), Lang::Text | Lang::Markdown);
-        !is_source(name)
-            && !is_page
-            && (within(RECORDED_FOLDERS) || tested() && within(GOLDEN_FOLDERS))
+        !is_page && !is_source(name)
     };
     let is_text = || matches!(Lang::detect(name), Lang::Text | Lang::Markdown | Lang::Html);
     let is = |keep: Keep, holds: bool| (holds && scope.included.refuses(keep)).then_some(keep);
@@ -964,8 +973,7 @@ fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
 }
 
 fn rel_name(rel: &str) -> &str {
-    let folder = memchr::memrchr(b'/', rel.as_bytes());
-    folder.and_then(|at| rel.get(at + 1..)).unwrap_or(rel)
+    crate::lang::name_of(rel)
 }
 
 fn is_readme(rel: &str) -> bool {

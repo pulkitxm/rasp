@@ -50,9 +50,7 @@ pub(crate) enum CommentStyle {
 
 impl Lang {
     pub(crate) fn detect(path: &str) -> Self {
-        let name = memchr::memrchr(b'/', path.as_bytes())
-            .and_then(|at| path.get(at + 1..))
-            .unwrap_or(path);
+        let name = name_of(path);
         if let Some(lang) = Self::from_plain_name(name) {
             return lang;
         }
@@ -188,6 +186,12 @@ impl Lang {
     }
 }
 
+pub(crate) fn name_of(path: &str) -> &str {
+    memchr::memrchr(b'/', path.as_bytes())
+        .and_then(|at| path.get(at + 1..))
+        .unwrap_or(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::Lang;
@@ -229,6 +233,17 @@ mod tests {
             "typescript"
         );
     }
+    #[test]
+    fn a_name_is_what_follows_the_last_slash() {
+        for path in ["a/b.rs", "b.rs", "a/", "", "/", "a//b", "\u{e9}/\u{e9}.rs"] {
+            assert_eq!(
+                Some(super::name_of(path)),
+                path.rsplit('/').next(),
+                "{path}"
+            );
+        }
+    }
+
     #[test]
     fn the_quick_look_at_a_name_agrees_with_the_careful_one() {
         let stems = [

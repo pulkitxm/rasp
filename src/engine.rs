@@ -1119,7 +1119,14 @@ pub(crate) fn skip_by_name(rel: &str) -> bool {
 }
 
 pub(crate) fn name_skip(rel: &str) -> Option<&'static str> {
-    let name = rel.rsplit('/').next().unwrap_or(rel);
+    let name = crate::lang::name_of(rel);
+    if crate::keep::is_one_plain_source(name) {
+        return None;
+    }
+    name_skip_with_care(name)
+}
+
+fn name_skip_with_care(name: &str) -> Option<&'static str> {
     if SKIPPED_NAMES.contains(&name) {
         return Some("lock file");
     }
@@ -1888,7 +1895,7 @@ impl FilePlan<'_> {
         for custom in &self.plan.custom {
             let skipped = custom.files.as_ref().map_or_else(
                 || {
-                    let name = rel.rsplit('/').next().unwrap_or(rel);
+                    let name = crate::lang::name_of(rel);
                     config::is_config_name(name, cfg!(any(target_os = "macos", windows)))
                 },
                 |set| !set.is_match(rel),
@@ -2142,6 +2149,42 @@ mod tests {
             assert_eq!(found.as_os_str(), wanted.as_os_str(), "{path:?}");
         }
         assert!(super::absolute(Path::new("")).ok().is_none());
+    }
+
+    #[test]
+    fn the_quick_look_leaves_out_the_same_names() {
+        let stems = [
+            "a",
+            "",
+            ".",
+            "a.b",
+            "a.min",
+            "A.MIN",
+            "min",
+            ".min",
+            "a.min.b",
+            "package-lock",
+            "yarn",
+            "a.enc",
+            ".a",
+            "a.",
+            "a.lock",
+        ];
+        let exts = [
+            "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rs", "go", "java", "kt", "rb", "php",
+            "c", "h", "cc", "cpp", "hpp", "cs", "swift", "css", "html", "vue", "json", "md", "png",
+            "a", "o", "map", "snap", "enc", "lock", "sum", "JS", "",
+        ];
+        for stem in stems {
+            for ext in exts {
+                let name = format!("{stem}.{ext}");
+                let wanted = super::name_skip_with_care(&name);
+                assert_eq!(super::name_skip(&name), wanted, "{name}");
+                assert_eq!(super::name_skip(&format!("a.min/{name}")), wanted, "{name}");
+            }
+        }
+        assert_eq!(super::name_skip("a.min.js"), Some("minified"));
+        assert_eq!(super::name_skip("src/a.js"), None);
     }
 
     #[test]

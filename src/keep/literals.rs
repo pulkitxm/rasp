@@ -624,7 +624,7 @@ fn shebang(text: &str) -> Option<(Lang, &'static str)> {
 }
 
 fn language(rel: &str, text: &str) -> (Lang, String) {
-    let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+    let name = super::rel_name(rel).to_ascii_lowercase();
     let ext = name
         .rsplit_once('.')
         .map_or_default(|(_, ext)| ext.to_owned());
@@ -666,7 +666,7 @@ fn language(rel: &str, text: &str) -> (Lang, String) {
 }
 
 fn rule(lang: Lang, rel: &str, ext: &str, text: &str) -> Rule {
-    let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+    let name = super::rel_name(rel).to_ascii_lowercase();
     if name.starts_with(".env") || matches!(ext, "properties" | "env" | "envrc") {
         return Rule::AfterAssignment;
     }
