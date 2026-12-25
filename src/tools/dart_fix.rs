@@ -6,30 +6,74 @@ use std::process::{ChildStdin, ChildStdout, Command};
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
-use super::dart::{dart, fix_syntax, in_scope, is_dart, package, runs};
+use super::dart::{Included, dart, fix_syntax, in_scope, is_dart, package, runs};
+use super::dart_packages::{Members, first_of, missing};
 use super::{Corrected, Fixed};
 
 const MOST_PASSES: usize = 4;
 
+const COMPILE_ERRORS: [&str; 3] = [
+    "COMPILE_TIME_ERROR",
+    "SYNTACTIC_ERROR",
+    "CHECKED_MODE_COMPILE_TIME_ERROR",
+];
+
+const CRASH: &str = "getting bulk fixes";
+
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Deserialize)]
-struct Answer {
+struct Message {
     id: Option<String>,
+    event: Option<String>,
+    #[serde(default)]
+    params: Params,
     error: Option<Refusal>,
-    result: Option<BulkFixes>,
-}
-
-#[derive(Deserialize)]
-struct Refusal {
-    message: String,
+    result: Option<Answer>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct BulkFixes {
+struct Params {
+    file: PathBuf,
+    errors: Vec<Problem>,
+    analysis: Option<Analysis>,
+    message: String,
+}
+
+#[derive(Deserialize)]
+struct Analysis {
+    #[serde(rename = "isAnalyzing")]
+    is_running: bool,
+}
+
+#[derive(Deserialize)]
+struct Problem {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    code: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Refusal {
+    message: String,
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Answer {
     message: String,
     edits: Vec<FileEdit>,
+    errors: Vec<Problem>,
 }
 
 #[derive(Deserialize)]
@@ -57,14 +101,61 @@ fn edited(text: &str, edits: &[Edit]) -> Result<String> {
     String::from_utf16(&units).context("the Dart analysis server sent an edit inside a character")
 }
 
+type CompileErrors = BTreeMap<PathBuf, BTreeMap<String, usize>>;
+
+fn compile_errors(problems: Vec<Problem>) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for problem in problems {
+        if COMPILE_ERRORS.contains(&problem.kind.as_str()) {
+            *counts.entry(problem.code).or_default() += 1;
+        }
+    }
+    counts
+}
+
 struct Server {
     requests: ChildStdin,
     answers: BufReader<ChildStdout>,
     asked: usize,
+    is_analyzing: bool,
+    errors: CompileErrors,
 }
 
 impl Server {
-    fn ask(&mut self, method: &str, params: &serde_json::Value) -> Result<BulkFixes> {
+    fn hear(&mut self, method: &str) -> Result<Message> {
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            if self.answers.read_until(b'\n', &mut line)? == 0 {
+                bail!("the Dart analysis server ended before it answered {method}");
+            }
+            let Ok(mut message) = serde_json::from_slice::<Message>(&line) else {
+                continue;
+            };
+            let params = std::mem::take(&mut message.params);
+            match message.event.as_deref() {
+                Some("server.status") => {
+                    self.is_analyzing = params
+                        .analysis
+                        .map_or(self.is_analyzing, |analysis| analysis.is_running);
+                }
+                Some("analysis.errors") => {
+                    let errors = compile_errors(params.errors);
+                    drop(self.errors.insert(params.file, errors));
+                }
+                Some("server.error") if params.message.contains(CRASH) => {
+                    message.error = Some(Refusal {
+                        message: "the Dart analysis server crashed while it looked for fixes"
+                            .to_owned(),
+                    });
+                }
+                _ => {}
+            }
+            return Ok(message);
+        }
+    }
+
+    fn ask(&mut self, method: &str, params: &serde_json::Value) -> Result<Answer> {
         self.asked += 1;
         let id = self.asked.to_string();
         let request = serde_json::json!({ "id": id, "method": method, "params": params });
@@ -73,26 +164,56 @@ impl Server {
             .write_all(format!("{request}\n").as_bytes())
             .with_context(ended)?;
         self.requests.flush().with_context(ended)?;
-        let mut line = Vec::new();
         loop {
-            line.clear();
-            if self.answers.read_until(b'\n', &mut line)? == 0 {
-                bail!(ended());
-            }
-            let Ok(answer) = serde_json::from_slice::<Answer>(&line) else {
-                continue;
-            };
-            if answer.id.as_ref() != Some(&id) {
+            let message = self.hear(method)?;
+            let is_crash = message.event.is_some() && message.error.is_some();
+            if !is_crash && message.id.as_ref() != Some(&id) {
                 continue;
             }
-            if let Some(refusal) = answer.error {
-                bail!("{}", refusal.message);
+            if let Some(refusal) = message.error {
+                return Err(refusal.into());
             }
-            let fixes = answer.result.unwrap_or_default();
-            if !fixes.message.is_empty() {
-                bail!("{}", fixes.message);
+            let answer = message.result.unwrap_or_default();
+            if !answer.message.is_empty() {
+                return Err(Refusal {
+                    message: answer.message,
+                }
+                .into());
             }
-            return Ok(fixes);
+            return Ok(answer);
+        }
+    }
+
+    fn fixes<'a>(&mut self, included: impl Iterator<Item = &'a PathBuf>) -> Result<Vec<FileEdit>> {
+        let included = serde_json::json!({ "included": included.collect::<Vec<_>>() });
+        Ok(self.ask("edit.bulkFixes", &included)?.edits)
+    }
+
+    fn analyze<'a>(&mut self, roots: impl Iterator<Item = &'a PathBuf>) -> Result<()> {
+        let roots = serde_json::json!({ "included": roots.collect::<Vec<_>>(), "excluded": [] });
+        self.ask("analysis.setAnalysisRoots", &roots).map(drop)
+    }
+
+    fn settle<'a>(&mut self, shown: impl Iterator<Item = &'a PathBuf>) -> Result<()> {
+        for file in shown {
+            let asked = self.ask("analysis.getErrors", &serde_json::json!({ "file": file }));
+            match asked {
+                Ok(answer) => {
+                    let errors = compile_errors(answer.errors);
+                    drop(self.errors.insert(file.clone(), errors));
+                }
+                Err(error) if error.is::<Refusal>() => {}
+                Err(error) => return Err(error),
+            }
+        }
+        loop {
+            while self.is_analyzing {
+                drop(self.hear("analysis.getErrors")?);
+            }
+            drop(self.ask("server.getVersion", &serde_json::json!({}))?);
+            if !self.is_analyzing {
+                return Ok(());
+            }
         }
     }
 
@@ -170,163 +291,332 @@ fn whole(edits: Vec<FileEdit>, texts: &Texts, split: &mut BTreeSet<PathBuf>) -> 
     kept
 }
 
-fn corrected(
-    server: &mut Server,
-    packages: &[PathBuf],
-    mut texts: Texts,
-) -> Result<(Texts, BTreeSet<PathBuf>)> {
-    let mut split = BTreeSet::new();
-    let roots = serde_json::json!({ "included": packages, "excluded": [] });
-    server.show(texts.iter())?;
-    drop(server.ask("analysis.setAnalysisRoots", &roots)?);
-    let included = if texts.values().any(Text::has_parts) {
-        packages.iter().collect()
-    } else {
-        texts.keys().collect::<Vec<_>>()
+type Group = Vec<PathBuf>;
+
+fn grouped(texts: &Texts) -> Vec<Group> {
+    let mut groups: BTreeMap<PathBuf, Group> = BTreeMap::new();
+    for (file, text) in texts {
+        let library = library_of(file, &text.now, texts).unwrap_or_else(|| file.clone());
+        groups.entry(library).or_default().push(file.clone());
+    }
+    let whole = |(library, mut files): (PathBuf, Group)| {
+        if !files.contains(&library) {
+            files.push(library);
+        }
+        files
     };
-    let request = serde_json::json!({ "included": included });
-    for _ in 0..MOST_PASSES {
-        let edits = whole(
-            server.ask("edit.bulkFixes", &request)?.edits,
-            &texts,
-            &mut split,
-        );
-        if edits.is_empty() {
-            break;
-        }
-        let mut changed = BTreeSet::new();
-        for FileEdit { file, edits } in edits {
-            if let Some(text) = texts.get_mut(&file) {
-                text.now = edited(&text.now, &edits)
-                    .with_context(|| format!("cannot fix {}", file.display()))?;
-                _ = changed.insert(file);
-            }
-        }
-        server.show(texts.iter().filter(|(file, _)| changed.contains(*file)))?;
-    }
-    drop(server.ask("server.shutdown", &serde_json::json!({}))?);
-    Ok((texts, split))
+    groups.into_iter().map(whole).collect()
 }
 
-fn converse(dart: &Path, packages: &[PathBuf], texts: Texts) -> Result<(Texts, BTreeSet<PathBuf>)> {
-    let mut command = Command::new(dart);
-    _ = command.args([
-        "language-server",
-        "--protocol=analyzer",
-        "--suppress-analytics",
-    ]);
-    if let Some(package) = packages.first() {
-        _ = command.current_dir(package);
+fn library_of(part: &Path, text: &str, texts: &Texts) -> Option<PathBuf> {
+    let is_owned = |line: &&str| {
+        let mut words = line.split_whitespace().skip(1);
+        words.next().is_some_and(|word| word.starts_with("of"))
+    };
+    let line = part_lines(text).find(is_owned)?;
+    if let Some(uri) = line.split(['\'', '"']).nth(1) {
+        let library = super::rust_scope::normal(&part.parent()?.join(uri));
+        return library.is_file().then_some(library);
     }
-    let limits = crate::child::Limits::per_file(texts.len());
-    crate::child::converse(&mut command, limits, |requests, answers| {
-        let mut server = Server {
-            requests,
-            answers,
-            asked: 0,
-        };
-        corrected(&mut server, packages, texts)
-    })
-}
-
-fn fix_packages(
-    root: &Path,
-    dart: &Path,
-    packages: &[PathBuf],
-    files: &BTreeMap<PathBuf, Vec<PathBuf>>,
-    fixed: &mut Fixed,
-) {
-    let texts: Texts = packages
+    texts
         .iter()
-        .filter_map(|package| files.get(package))
-        .flatten()
-        .filter_map(|file| Some((file.clone(), Text::new(std::fs::read_to_string(file).ok()?))))
-        .collect();
-    if texts.is_empty() {
-        return;
-    }
-    match converse(dart, packages, texts) {
-        Ok((texts, split)) => {
-            for file in split {
-                fixed.note(format!(
-                    "{} was not fixed, because dart would also change its library or part, which rasp was not asked to fix; run rasp on both",
-                    crate::engine::relative(root, &file)
-                ));
+        .find(|(file, text)| *file != part && has_part(&text.now, part))
+        .map(|(library, _)| library.clone())
+}
+
+#[derive(Default)]
+struct Proposals {
+    whole: Vec<PathBuf>,
+    groups: Option<Vec<Group>>,
+    refused: BTreeMap<String, Vec<PathBuf>>,
+}
+
+impl Proposals {
+    fn next(&mut self, server: &mut Server, texts: &Texts) -> Result<Vec<FileEdit>> {
+        let groups = if let Some(groups) = self.groups.take() {
+            groups
+        } else {
+            match server.fixes(self.whole.iter()) {
+                Err(error) if error.is::<Refusal>() => grouped(texts),
+                edits => return edits,
             }
-            fixed.save(texts.into_iter().map(|(path, text)| Corrected {
-                path,
-                after: text.after().into_bytes(),
-                before: text.before.into_bytes(),
-            }));
+        };
+        self.groups = Some(Vec::new());
+        let mut edits = self.of(server, &groups)?;
+        let mut seen = BTreeSet::new();
+        edits.retain(|edit| seen.insert(edit.file.clone()));
+        Ok(edits)
+    }
+
+    fn of(&mut self, server: &mut Server, groups: &[Group]) -> Result<Vec<FileEdit>> {
+        if groups.is_empty() {
+            return Ok(Vec::new());
         }
-        Err(error) => {
-            let stopped = error.downcast_ref::<crate::child::Stopped>();
-            let hangs = stopped.is_some_and(crate::child::Stopped::ran_out_of_time);
-            if hangs || packages.len() == 1 {
-                let named: Vec<String> = packages
-                    .iter()
-                    .map(|package| crate::engine::relative(root, package))
-                    .collect();
-                fixed.fail(error.context(format!("dart fix failed in {}", first_of(&named))));
-                return;
+        match server.fixes(groups.iter().flatten()) {
+            Err(error) if error.is::<Refusal>() && groups.len() > 1 => {
+                let (first, second) = groups.split_at(groups.len().div_ceil(2));
+                let mut edits = self.of(server, first)?;
+                edits.extend(self.of(server, second)?);
+                Ok(edits)
             }
-            let (first, second) = packages.split_at(packages.len().div_ceil(2));
-            fix_packages(root, dart, first, files, fixed);
-            fix_packages(root, dart, second, files, fixed);
+            Err(error) if error.is::<Refusal>() => {
+                let refused = self.refused.entry(error.to_string()).or_default();
+                refused.extend(groups.iter().flatten().cloned());
+                Ok(Vec::new())
+            }
+            Err(error) => Err(error),
+            Ok(edits) => {
+                let answered = self.groups.get_or_insert_default();
+                answered.extend_from_slice(groups);
+                Ok(edits)
+            }
         }
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Pubspec {
-    name: String,
-    dependencies: Option<serde_yaml_ng::Mapping>,
-    dev_dependencies: Option<serde_yaml_ng::Mapping>,
+struct Breaking {
+    file: PathBuf,
+    broken: PathBuf,
 }
 
-#[derive(Deserialize)]
-struct Resolved {
-    packages: Vec<ResolvedPackage>,
+struct Corrections {
+    texts: Texts,
+    split: BTreeSet<PathBuf>,
+    refused: BTreeMap<String, Vec<PathBuf>>,
+    breaking: Vec<Breaking>,
+    changed: BTreeSet<PathBuf>,
 }
 
-#[derive(Deserialize)]
-struct ResolvedPackage {
-    name: String,
+struct Job<'a> {
+    root: &'a Path,
+    dart: &'a Path,
+    members: &'a Members,
+    files: &'a BTreeMap<PathBuf, Vec<PathBuf>>,
 }
 
-fn knows(dir: &Path, package: &str) -> bool {
-    std::fs::read(dir.join(".dart_tool/package_config.json"))
-        .ok()
-        .and_then(|config| serde_json::from_slice::<Resolved>(&config).ok())
-        .is_some_and(|config| config.packages.iter().any(|found| found.name == package))
-}
-
-fn missing(package: &Path) -> Option<&'static str> {
-    let text = crate::engine::read_text(package.join("pubspec.yaml")).ok()?;
-    let pubspec: Pubspec = serde_yaml_ng::from_str(&text).unwrap_or_default();
-    if package.ancestors().any(|dir| knows(dir, &pubspec.name)) {
-        return None;
+impl Job<'_> {
+    fn corrected(
+        &self,
+        server: &mut Server,
+        packages: &[PathBuf],
+        users: &BTreeSet<PathBuf>,
+        mut texts: Texts,
+    ) -> Result<Corrections> {
+        let status = serde_json::json!({ "subscriptions": ["STATUS"] });
+        drop(server.ask("server.setSubscriptions", &status)?);
+        server.show(texts.iter())?;
+        server.analyze(packages.iter())?;
+        let mut split = BTreeSet::new();
+        let mut changed = BTreeSet::new();
+        let mut known = None;
+        let mut proposals = Proposals {
+            whole: if texts.values().any(Text::has_parts) {
+                packages.to_vec()
+            } else {
+                texts.keys().cloned().collect()
+            },
+            ..Proposals::default()
+        };
+        for _ in 0..MOST_PASSES {
+            let edits = whole(proposals.next(server, &texts)?, &texts, &mut split);
+            if edits.is_empty() {
+                break;
+            }
+            if known.is_none() {
+                if !users.is_empty() {
+                    server.is_analyzing = true;
+                    server.analyze(packages.iter().chain(users))?;
+                }
+                server.settle(std::iter::empty())?;
+                known = Some(server.errors.clone());
+            }
+            let mut shown = BTreeSet::new();
+            for FileEdit { file, edits } in edits {
+                if let Some(text) = texts.get_mut(&file) {
+                    text.now = edited(&text.now, &edits)
+                        .with_context(|| format!("cannot fix {}", file.display()))?;
+                    _ = shown.insert(file);
+                }
+            }
+            server.show(texts.iter().filter(|(file, _)| shown.contains(*file)))?;
+            changed.extend(shown);
+        }
+        let breaking = self.take_back(server, &mut texts, &mut changed, &known.unwrap_or_default());
+        let breaking = breaking?;
+        drop(server.ask("server.shutdown", &serde_json::json!({}))?);
+        Ok(Corrections {
+            texts,
+            split,
+            refused: proposals.refused,
+            breaking,
+            changed,
+        })
     }
-    let dependencies: serde_yaml_ng::Mapping = pubspec
-        .dependencies
-        .into_iter()
-        .chain(pubspec.dev_dependencies)
-        .flatten()
-        .collect();
-    if dependencies.contains_key("flutter") {
-        return Some("flutter pub get");
+
+    fn take_back(
+        &self,
+        server: &mut Server,
+        texts: &mut Texts,
+        changed: &mut BTreeSet<PathBuf>,
+        known: &CompileErrors,
+    ) -> Result<Vec<Breaking>> {
+        let mut breaking = Vec::new();
+        let mut shown = changed.clone();
+        while !changed.is_empty() {
+            server.settle(shown.iter())?;
+            let broken = newly_broken(&server.errors, known);
+            let Some(first) = broken.first() else {
+                break;
+            };
+            shown = self.guilty(changed, &broken);
+            for file in &shown {
+                _ = changed.remove(file);
+                if let Some(text) = texts.get_mut(file) {
+                    *text = Text::new(std::mem::take(&mut text.before));
+                }
+                breaking.push(Breaking {
+                    file: file.clone(),
+                    broken: broken.get(file).unwrap_or(first).clone(),
+                });
+            }
+            server.show(texts.iter().filter(|(file, _)| shown.contains(*file)))?;
+        }
+        Ok(breaking)
     }
-    (!dependencies.is_empty()).then_some("dart pub get")
+
+    fn guilty(&self, changed: &BTreeSet<PathBuf>, broken: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let by_file: BTreeSet<PathBuf> = changed.intersection(broken).cloned().collect();
+        if !by_file.is_empty() {
+            return by_file;
+        }
+        let broken: BTreeSet<PathBuf> = broken.iter().filter_map(|file| package(file)).collect();
+        let mut is_used: BTreeMap<PathBuf, bool> = BTreeMap::new();
+        let mut touches = |package: PathBuf| {
+            *is_used.entry(package).or_insert_with_key(|package| {
+                broken.contains(package) || !self.members.that_use([package]).is_disjoint(&broken)
+            })
+        };
+        let by_package: BTreeSet<PathBuf> = changed
+            .iter()
+            .filter(|file| package(file).is_some_and(&mut touches))
+            .cloned()
+            .collect();
+        if by_package.is_empty() {
+            return changed.clone();
+        }
+        by_package
+    }
+
+    fn converse(&self, packages: &[PathBuf], texts: Texts) -> Result<Corrections> {
+        let mut command = Command::new(self.dart);
+        _ = command.args([
+            "language-server",
+            "--protocol=analyzer",
+            "--suppress-analytics",
+        ]);
+        if let Some(package) = packages.first() {
+            _ = command.current_dir(package);
+        }
+        let mut users = self.members.that_use(packages);
+        users.retain(|user| {
+            !packages.iter().any(|package| user.starts_with(package)) && missing(user).is_none()
+        });
+        let limits = crate::child::Limits::per_file(texts.len() + users.len());
+        crate::child::converse(&mut command, limits, |requests, answers| {
+            let mut server = Server {
+                requests,
+                answers,
+                asked: 0,
+                is_analyzing: false,
+                errors: CompileErrors::new(),
+            };
+            self.corrected(&mut server, packages, &users, texts)
+        })
+    }
+
+    fn fix(&self, packages: &[PathBuf], fixed: &mut Fixed) {
+        let texts: Texts = packages
+            .iter()
+            .filter_map(|package| self.files.get(package))
+            .flatten()
+            .filter_map(|file| Some((file.clone(), Text::new(std::fs::read_to_string(file).ok()?))))
+            .collect();
+        if texts.is_empty() {
+            return;
+        }
+        match self.converse(packages, texts) {
+            Ok(corrections) => self.save(corrections, fixed),
+            Err(error) => {
+                let stopped = error.downcast_ref::<crate::child::Stopped>();
+                let hangs = stopped.is_some_and(crate::child::Stopped::ran_out_of_time);
+                if hangs || packages.len() == 1 {
+                    let named = first_of(self.root, packages, "package");
+                    fixed.fail(error.context(format!("dart fix failed in {named}")));
+                    return;
+                }
+                let (first, second) = packages.split_at(packages.len().div_ceil(2));
+                self.fix(first, fixed);
+                self.fix(second, fixed);
+            }
+        }
+    }
+
+    fn save(&self, corrections: Corrections, fixed: &mut Fixed) {
+        let shown = |file: &Path| crate::engine::relative(self.root, file);
+        for file in &corrections.split {
+            fixed.note(format!(
+                "{} was not fixed, because dart would also change its library or part, which rasp was not asked to fix; run rasp on both",
+                shown(file)
+            ));
+        }
+        for Breaking { file, broken } in &corrections.breaking {
+            fixed.note(format!(
+                "{} was not fixed, because that would add a compile error to {}; none of the fixes in that file were applied",
+                shown(file),
+                shown(broken)
+            ));
+        }
+        for (reason, mut files) in corrections.refused {
+            files.retain(|file| corrections.texts.contains_key(file));
+            let named = first_of(self.root, &files, "file");
+            fixed.fail(anyhow::anyhow!("dart fix failed in {named}: {reason}"));
+        }
+        let packages: BTreeSet<PathBuf> = corrections
+            .changed
+            .iter()
+            .filter_map(|file| package(file))
+            .collect();
+        let mut unchecked: BTreeMap<&str, Vec<PathBuf>> = BTreeMap::new();
+        for user in self.members.that_use(&packages) {
+            if let Some(command) = missing(&user) {
+                unchecked.entry(command).or_default().push(user);
+            }
+        }
+        for (command, users) in unchecked {
+            fixed.note(format!(
+                "the fixes were not checked against {}: run `{command}` there first",
+                first_of(self.root, &users, "package")
+            ));
+        }
+        fixed.save(corrections.texts.into_iter().map(|(path, text)| Corrected {
+            path,
+            after: text.after().into_bytes(),
+            before: text.before.into_bytes(),
+        }));
+    }
 }
 
-fn first_of(packages: &[String]) -> String {
-    let first = packages.first().map_or("", String::as_str);
-    let first = if first.is_empty() { "." } else { first };
-    match packages.len().saturating_sub(1) {
-        0 => first.to_owned(),
-        more => format!("{first} and {more} more packages"),
-    }
+fn newly_broken(now: &CompileErrors, known: &CompileErrors) -> BTreeSet<PathBuf> {
+    now.iter()
+        .filter(|(file, counts)| {
+            let known = known.get(*file);
+            counts.iter().any(|(code, count)| {
+                let known = known.and_then(|known| known.get(code));
+                *count > known.copied().unwrap_or(0)
+            })
+        })
+        .map(|(file, _)| file.clone())
+        .collect()
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
@@ -334,37 +624,46 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
         return fix_syntax(root, files);
     };
     let mut fixed = Fixed::default();
+    let mut included = Included::default();
     let mut packages: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     for file in in_scope(root, files) {
         let file = dunce::simplified(&file).to_path_buf();
         let is_code = file.to_str().is_some_and(is_dart);
-        if let Some(package) = package(&file).filter(|_| is_code) {
+        if let Some(package) = package(&file).filter(|_| is_code)
+            && !included.leaves_out(&package, &file)
+        {
             packages.entry(package).or_default().push(file);
         }
     }
-    let mut unresolved: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut unresolved: BTreeMap<&str, Vec<PathBuf>> = BTreeMap::new();
     packages.retain(|package, _| {
         let command = missing(package);
         if let Some(command) = command {
-            unresolved
-                .entry(command)
-                .or_default()
-                .push(crate::engine::relative(root, package));
+            unresolved.entry(command).or_default().push(package.clone());
         }
         command.is_none()
     });
     for (command, packages) in unresolved {
         fixed.fail(anyhow::anyhow!(
             "run `{command}` first in {}: without its packages dart does not know the types that a fix depends on",
-            first_of(&packages)
+            first_of(root, &packages, "package")
         ));
+    }
+    if packages.is_empty() {
+        return fixed;
     }
     let sizes = packages
         .iter()
         .map(|(package, files)| (package.clone(), files.len()))
         .collect();
+    let job = Job {
+        root,
+        dart,
+        members: &Members::under(root),
+        files: &packages,
+    };
     for run in runs(sizes) {
-        fix_packages(root, dart, &run, &packages, &mut fixed);
+        job.fix(&run, &mut fixed);
     }
     fixed
 }

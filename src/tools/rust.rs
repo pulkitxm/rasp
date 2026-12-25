@@ -1464,7 +1464,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     }
     fixed.retain(|path| !left.contains_key(path));
     result.files = fixed.len();
-    notes.into_iter().for_each(|note| result.note(note));
+    for note in notes {
+        result.note(note);
+    }
     for (path, error) in left {
         result.fail(Unsaved::new(&root.join(path), error));
     }

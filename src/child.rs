@@ -911,7 +911,8 @@ fn leftovers() -> MutexGuard<'static, BTreeSet<PathBuf>> {
 }
 
 fn remove_leftovers() {
-    for path in std::mem::take(&mut *leftovers()) {
+    let left = std::mem::take(&mut *leftovers());
+    for path in left {
         drop(std::fs::remove_file(path));
     }
 }

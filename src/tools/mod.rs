@@ -7,6 +7,7 @@ mod checkstyle_config;
 mod checkstyle_report;
 pub(crate) mod dart;
 mod dart_fix;
+mod dart_packages;
 mod dart_runs;
 mod docker;
 pub(crate) mod golang;
