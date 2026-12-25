@@ -25,6 +25,10 @@ mod mirror;
 pub(crate) mod missing;
 mod needed;
 pub(crate) mod php;
+#[cfg(feature = "php")]
+pub(crate) mod php_format;
+#[cfg(feature = "php")]
+mod php_meaning;
 mod pmd_level;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
@@ -101,6 +105,7 @@ pub(crate) enum Formatter {
     ClangFormat,
     GoogleJavaFormat,
     Buf,
+    #[cfg(feature = "php")]
     Mago,
     Rubocop,
     #[cfg(feature = "sql")]
@@ -381,6 +386,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if proto::is_proto(name) {
         return Some(Formatter::Buf);
     }
+    #[cfg(feature = "php")]
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
@@ -436,9 +442,6 @@ pub(crate) fn format(
     text: &str,
     config: &FmtConfig,
 ) -> Result<String> {
-    if formatter == Formatter::Mago && text.is_empty() {
-        return Ok(String::new());
-    }
     if docker::is_image(path, text) {
         return Ok(text.to_owned());
     }
@@ -453,7 +456,8 @@ pub(crate) fn format(
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(text),
-        Formatter::Mago => php::format(path, text),
+        #[cfg(feature = "php")]
+        Formatter::Mago => php_format::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
@@ -528,8 +532,9 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 8] = [
+pub(crate) const BATCHED: &[Formatter] = &[
     Formatter::Shfmt,
+    #[cfg(feature = "php")]
     Formatter::Mago,
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
@@ -552,7 +557,8 @@ pub(crate) fn format_all(
     };
     let output = match formatter {
         Formatter::Shfmt => shell::format_all(files, &config.shell),
-        Formatter::Mago => unsettled(php::format_all(files)?),
+        #[cfg(feature = "php")]
+        Formatter::Mago => unsettled(php_format::format_all(files)),
         Formatter::Ktlint => unsettled(kotlin::format_all(files)?),
         Formatter::GoogleJavaFormat => unsettled(java::format_all(files, &config.java)?),
         Formatter::Rubocop => ruby::format_all(files),
@@ -1348,7 +1354,6 @@ fn linter_tools(
 pub(crate) const fn formatter_tool(formatter: Formatter) -> Option<&'static managed::Tool> {
     match formatter {
         Formatter::Shfmt => Some(&shell::SHFMT),
-        Formatter::Mago => Some(&php::MAGO),
         _ => None,
     }
 }

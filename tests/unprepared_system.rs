@@ -51,11 +51,19 @@ fn a_tool_that_cannot_start_does_not_stop_the_others() {
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert_eq!(said.matches(reason).count(), 1, "{said}");
 
+    fs::write(project.join("a.sh"), "echo  1\n").unwrap();
+    script(&root.join("shfmt"), "#!/nonexistent/loader\n");
+    let env = [
+        ("RASP_MAGO", root.join("mago")),
+        ("RASP_SHFMT", root.join("shfmt")),
+    ];
     let (output, said) = rasp(root, &["fmt"], &env);
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(said.contains(reason), "{said}");
     let formatted = fs::read_to_string(project.join("a.js")).unwrap();
     assert_eq!(formatted, "debugger;\nconst a = 1;\n", "{said}");
+    let formatted = fs::read_to_string(project.join("a.php")).unwrap();
+    assert_eq!(formatted, "<?php\n\necho 1;\n", "{said}");
 }
 
 #[test]

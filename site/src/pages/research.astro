@@ -166,12 +166,13 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     ))}
     <p>
       Three things cost time in the second group. rasp starts terraform, buf,
-      shfmt, clang-format and mago once for each file, several at once, where
-      the tool alone takes all files in one start. It gives RuboCop's layout
-      rules one file at a time. And rasp formats a file it changed again until
-      nothing changes, or leaves it alone if that never happens, so such a file
-      takes at least two passes where the tool alone makes one. The second run
-      of <code>rasp fmt</code> does not pay this again, because its results are
+      shfmt and clang-format once for each file, several at once, where the tool
+      alone takes all files in one start; so did the measured version for mago,
+      which is part of rasp now. It gives RuboCop's layout rules one file at a
+      time. And rasp formats a file it changed again until nothing changes, or
+      leaves it alone if that never happens, so such a file takes at least two
+      passes where the tool alone makes one. The second run of{" "}
+      <code>rasp fmt</code> does not pay this again, because its results are
       stored. None of this explains the gap to mago lint, whose cause is not
       measured here.
     </p>

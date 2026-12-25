@@ -406,6 +406,24 @@ stands_for = ["lazy-regex-proc_macros"]
 files = ["packaging/licenses/lazy-regex.txt"]
 
 [[component]]
+name = "mago"
+url = "https://github.com/carthage-software/mago"
+license = "MIT"
+stands_for = [
+  "mago-allocator",
+  "mago-database",
+  "mago-formatter",
+  "mago-formatter-core",
+  "mago-php-version",
+  "mago-reporting",
+  "mago-span",
+  "mago-syntax",
+  "mago-syntax-core",
+  "mago-text-edit",
+]
+files = ["packaging/licenses/mago.txt"]
+
+[[component]]
 name = "nodejs-built-in-modules"
 url = "https://github.com/oxc-project/nodejs-built-in-modules"
 license = "MIT"

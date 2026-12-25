@@ -152,14 +152,9 @@ fn namespace(
             key.ancestors(files, &[".clang-format-ignore"])?;
             key.follow_folders(&CONFIGS, rasp_cfamily::config::folders_inherited_by)?;
         }
+        #[cfg(feature = "php")]
         Formatter::Mago => {
-            key.tool(&tools::php::MAGO)?;
-            key.ancestors(files, &tools::php::CONFIG_NAMES)?;
-            key.ancestors(files, &["composer.json"])?;
-            key.file(root.join("mago.toml"));
-            key.file(root.join("composer.json"));
-            key.files(tools::php::user_configs());
-            key.env(&["MAGO_"]);
+            tools::php_format::format_identity(&mut key, files)?;
         }
         Formatter::Ktlint => {
             key.tool(&tools::kotlin::KTLINT)?;
@@ -238,7 +233,9 @@ fn namespace(
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
     }
-    key.finish(&name(formatter), |path, text| {
-        formatter == Formatter::Mago && tools::php::has_a_base(path, text)
+    key.finish(&name(formatter), |path, text| match formatter {
+        #[cfg(feature = "php")]
+        Formatter::Mago => tools::php_format::has_a_base(path, text),
+        _ => false,
     })
 }

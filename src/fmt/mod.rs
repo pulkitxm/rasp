@@ -1561,7 +1561,7 @@ type Files = Vec<(PathBuf, String, Kind)>;
 fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
     let mut rest = files;
     let mut groups = Vec::new();
-    for tool in crate::tools::BATCHED {
+    for &tool in crate::tools::BATCHED {
         let batch: Files;
         (batch, rest) = rest
             .into_iter()

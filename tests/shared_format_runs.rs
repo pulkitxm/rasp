@@ -6,28 +6,30 @@ use std::process::{Command, Output};
 
 struct Tool {
     variable: &'static str,
-    official: &'static str,
+    official: Option<&'static str>,
     ending: &'static str,
 }
 
 const SHFMT: Tool = Tool {
     variable: "RASP_SHFMT",
-    official: "RASP_PARITY_SHFMT",
+    official: Some("RASP_PARITY_SHFMT"),
     ending: "sh",
 };
 
 const MAGO: Tool = Tool {
     variable: "RASP_MAGO",
-    official: "RASP_PARITY_MAGO",
+    official: None,
     ending: "php",
 };
 
 fn official(tool: &Tool) -> Option<PathBuf> {
-    let found = std::env::var_os(tool.official).map(PathBuf::from);
+    let Some(official) = tool.official else {
+        return Some(PathBuf::from("/never/started"));
+    };
+    let found = std::env::var_os(official).map(PathBuf::from);
     assert!(
         found.is_some() || std::env::var_os("CI").is_none(),
-        "{} must point at the official tool in CI",
-        tool.official
+        "{official} must point at the official tool in CI"
     );
     found
 }
@@ -60,7 +62,7 @@ fn counted(folder: &Path, tool: &Path) -> (PathBuf, PathBuf) {
 }
 
 fn starts(log: &Path) -> usize {
-    std::fs::read_to_string(log).unwrap().lines().count()
+    std::fs::read_to_string(log).map_or(0, |log| log.lines().count())
 }
 
 fn rasp(root: &Path, tool: &Tool, program: &Path, home: &Path) -> Output {
@@ -350,44 +352,43 @@ fn many_files_share_the_runs_of_a_formatter() {
     let shell = starts_for(&SHFMT, "foo( }\n", "if  a\nthen echo a\nfi\n");
     assert!(shell <= 60, "shfmt was started {shell} times");
     let php = starts_for(&MAGO, "<?php function ( {{{", "<?php\necho   1;\n");
-    assert!(php <= 3, "mago was started {php} times");
+    assert_eq!(php, 0, "mago was started");
 }
 
 #[test]
 fn a_file_that_ends_its_formatter_costs_only_itself() {
-    for (tool, source) in [(&SHFMT, "echo   a\n"), (&MAGO, "<?php\necho   1;\n")] {
-        let Some(program) = official(tool) else {
-            return;
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("starts");
-        let script = wrapper(
-            dir.path(),
-            &format!(
-                "echo start >> '{}'\ncase \"$*\" in *deadly*) kill -9 $$ ;; esac\nexec '{}' \"$@\"",
-                log.display(),
-                program.display()
-            ),
-        );
-        let root = dir.path().join("project");
-        std::fs::create_dir_all(root.join(".git")).unwrap();
-        for n in 0..200 {
-            write(&root, &format!("{n}.{}", tool.ending), source);
-        }
-        write(&root, &format!("deadly.{}", tool.ending), source);
-        let output = rasp(&root, tool, &script, dir.path());
-        let text = shown(&output);
-        assert_eq!(output.status.code(), Some(2), "{text}");
-        assert_eq!(failures(&text).len(), 1, "{text}");
-        assert!(text.contains("killed by signal 9"), "{text}");
-        assert_eq!(read(&root, &format!("deadly.{}", tool.ending)), source);
-        for n in 0..200 {
-            let name = format!("{n}.{}", tool.ending);
-            assert_ne!(read(&root, &name), source, "{name}");
-        }
-        let starts = starts(&log);
-        assert!(starts <= 80, "started {starts} times");
+    let Some(program) = official(&SHFMT) else {
+        return;
+    };
+    let source = "echo   a\n";
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("starts");
+    let script = wrapper(
+        dir.path(),
+        &format!(
+            "echo start >> '{}'\ncase \"$*\" in *deadly*) kill -9 $$ ;; esac\nexec '{}' \"$@\"",
+            log.display(),
+            program.display()
+        ),
+    );
+    let root = dir.path().join("project");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for n in 0..200 {
+        write(&root, &format!("{n}.sh"), source);
     }
+    write(&root, "deadly.sh", source);
+    let output = rasp(&root, &SHFMT, &script, dir.path());
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_eq!(failures(&text).len(), 1, "{text}");
+    assert!(text.contains("killed by signal 9"), "{text}");
+    assert_eq!(read(&root, "deadly.sh"), source);
+    for n in 0..200 {
+        let name = format!("{n}.sh");
+        assert_ne!(read(&root, &name), source, "{name}");
+    }
+    let starts = starts(&log);
+    assert!(starts <= 80, "started {starts} times");
 }
 
 #[test]
@@ -413,6 +414,5 @@ fn a_php_config_that_cannot_be_read_fails_once() {
     assert!(failed[0].contains("no-such-key"), "{text}");
     assert_eq!(read(&root, "bad/7.php"), "<?php\necho   1;\n");
     assert_eq!(read(&root, "good/7.php"), "<?php\n\necho 1;\n");
-    let starts = starts(&log);
-    assert!(starts <= 4, "mago was started {starts} times");
+    assert_eq!(starts(&log), 0, "mago was started");
 }
