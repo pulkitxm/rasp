@@ -69,6 +69,10 @@ pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {
     None
 }
 
+pub(crate) const fn is_name(_: &str) -> bool {
+    false
+}
+
 pub(crate) fn is_lintable(_: &Path) -> bool {
     false
 }

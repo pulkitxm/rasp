@@ -32,7 +32,7 @@ use twox_hash::XxHash3_64;
 use crate::args::ConfigArguments;
 use crate::recall::{Recalled, Surroundings};
 
-const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"), "-2");
+const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"), "-3");
 
 /// [`Path`] that is relative to the package root in [`PackageCache`].
 pub(crate) type RelativePath = Path;

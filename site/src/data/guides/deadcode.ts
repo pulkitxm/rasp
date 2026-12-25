@@ -159,7 +159,7 @@ const guide: CommandGuide = {
           ],
         },
         { h3: "Rust" },
-        "rasp reads `Cargo.toml`, including every member of a Cargo workspace, and searches each crate's `.rs` files for uses of each dependency, the way cargo-machete does. It needs no build and no nightly toolchain. Dependencies listed under `ignored` in `[package.metadata.cargo-machete]`, `[workspace.metadata.cargo-machete]`, or the same tables for cargo-udeps and cargo-shear, are skipped.",
+        "rasp reads `Cargo.toml`, including every member of a Cargo workspace, and searches each crate's `.rs` files for uses of each dependency, the way cargo-machete does. A dependency that `[features]` names counts as used, because cargo cannot read the manifest without it. It needs no build and no nightly toolchain. Dependencies listed under `ignored` in `[package.metadata.cargo-machete]`, `[workspace.metadata.cargo-machete]`, or the same tables for cargo-udeps and cargo-shear, are skipped.",
       ],
     },
     {
@@ -221,7 +221,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Remove unused exports and unused dependencies in place. For JS and TS this drops the `export` keyword and removes entries from `package.json`. For Rust it removes entries from `Cargo.toml`. Python findings are never fixed.",
+              text: "Remove unused exports and unused dependencies in place. For JS and TS this drops the `export` keyword and removes entries from `package.json`. For Rust it removes entries from `Cargo.toml`. Python findings are never fixed. It does not touch [the files a fix leaves alone](/docs/commands/check/#what-a-fix-leaves-alone).",
             },
             {
               flag: "--fix-type <TYPE>",
@@ -461,17 +461,21 @@ const guide: CommandGuide = {
             rows: [
               [
                 "`0`",
-                "No issues, or only warnings, or no more than `--max-issues`, or `--no-exit-code` was given, or `--fix` ran.",
+                "No issues, or only warnings, or no more than `--max-issues`, or `--no-exit-code` was given, or `--fix` ran and left no file alone.",
               ],
-              ["`1`", "Issues were found."],
+              [
+                "`1`",
+                "Issues were found. With `--fix`, a file with an issue is one that [rasp must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
+              ],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, a config it cannot parse, or a file or folder it cannot read.",
+                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file or folder, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. JavaScript and TypeScript that nothing imports is listed as unused and not read. `--fix` then removes nothing, because the file may use what looks unused. `--no-exit-code` does not change this exit code.",
               ],
             ],
           },
         },
-        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0`. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`.",
+        "The exit code is the same when a program stops reading the output early, as in `| head` or `2>&1 | head`.",
+        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0` unless rasp left a file alone. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`.",
       ],
     },
     {

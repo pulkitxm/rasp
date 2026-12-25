@@ -808,6 +808,7 @@ fn stale_lockfile(root: &Path, lock: &Path) -> Found {
         end_line: 1,
         end_column: 1,
         message: "Cargo.lock is out of date with Cargo.toml, so rasp did not lint this workspace; run `cargo update --workspace` here and commit the lockfile".to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     }
 }
@@ -906,7 +907,9 @@ impl Reader<'_> {
             _ = self.run.broken.insert((package.clone(), path.clone()));
         }
         let code = message.code();
-        if let Some(suggestion) = suggestion(line) {
+        let suggestion = suggestion(line);
+        let has_fix = suggestion.is_some();
+        if let Some(suggestion) = suggestion {
             self.offered.push(Offer {
                 package,
                 suggestion,
@@ -930,6 +933,7 @@ impl Reader<'_> {
             end_line: span.line_end,
             end_column: span.column_end,
             message: message.text.clone(),
+            has_fix,
             fixes: Vec::new(),
         });
     }
@@ -1317,6 +1321,15 @@ fn apply(
             }
             let after = code.finish().map_err(std::io::Error::other)?;
             if after != before {
+                let content = crate::keep::Change::Content;
+                if let Some(keep) = crate::keep::refused(&file, &before, &after, content) {
+                    crate::keep::note_left(&file, keep);
+                    return Ok(Edit {
+                        package,
+                        after: before.clone(),
+                        before,
+                    });
+                }
                 crate::write::update(&file, &before, &after)?;
             }
             Ok(Edit {

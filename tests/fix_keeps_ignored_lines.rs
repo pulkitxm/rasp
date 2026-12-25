@@ -61,11 +61,14 @@ fn check_fix_keeps_a_custom_match_with_an_ignore_comment() {
 fn spell_fix_keeps_lines_with_an_ignore_comment() {
     let dir = fix(
         "spell",
-        &[("a.txt", "t\u{65}h cat # rasp-ignore typos\nt\u{65}h dog\n")],
+        &[(
+            "a.md",
+            "This is t\u{65}h cat that sat on the mat. <!-- rasp-ignore typos -->\n\nThis is t\u{65}h dog that sat on the mat.\n",
+        )],
     );
     assert_eq!(
-        read(dir.path(), "a.txt"),
-        "t\u{65}h cat # rasp-ignore typos\nthe dog\n"
+        read(dir.path(), "a.md"),
+        "This is t\u{65}h cat that sat on the mat. <!-- rasp-ignore typos -->\n\nThis is the dog that sat on the mat.\n"
     );
 }
 
@@ -102,9 +105,12 @@ fn a_fix_keeps_the_rule_names_in_an_ignore_comment() {
     assert!(left.contains("a.txt:1:"), "{left}");
     assert!(!left.contains("fixable"), "{left}");
     assert_eq!(read(dir.path(), "a.txt"), checked);
-    let dir = fix("spell", &[("a.txt", text)]);
-    let spelled = "# rasp-ignore-next-line custom/no-old, custom/t\u{65}h -- old the\nold\n";
-    assert_eq!(read(dir.path(), "a.txt"), spelled);
+    let text = "This is t\u{65}h old name of it. rasp-ignore custom/no-old, custom/t\u{65}h\n";
+    let dir = fix("spell", &[("a.md", text)]);
+    assert_eq!(
+        read(dir.path(), "a.md"),
+        text.replace("is t\u{65}h", "is the")
+    );
 }
 
 #[test]

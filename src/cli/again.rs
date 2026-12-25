@@ -87,7 +87,7 @@ pub(super) fn remember_lint(reports: &mut Reports, scan: &Scan, scripts: bool) {
 }
 
 pub(super) fn say(said: &[String]) -> Result<()> {
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     for line in said {
         writeln!(err, "{line}")?;
     }

@@ -12,6 +12,6 @@ pub(crate) fn read_from_stdin() -> Result<String, io::Error> {
 pub(crate) fn parrot_stdin() -> Result<(), io::Error> {
     let mut buffer = String::new();
     io::stdin().lock().read_to_string(&mut buffer)?;
-    io::stdout().write_all(buffer.as_bytes())?;
+    rasp_write::stdout().write_all(buffer.as_bytes())?;
     Ok(())
 }

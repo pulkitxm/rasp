@@ -12,6 +12,49 @@ pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static ANY: AtomicBool = AtomicBool::new(false);
 
+pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
+    _ = enter(&UNCHECKED, path, reason);
+}
+
+pub(crate) fn text(path: &Path) -> Option<String> {
+    or_named(path, crate::engine::read_text(path))
+}
+
+pub(crate) fn text_in_any_encoding(path: &Path) -> Option<String> {
+    let bytes = or_named(path, std::fs::read(path))?;
+    let text = crate::engine::utf16(&bytes);
+    Some(text.unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+fn or_named<T>(path: &Path, read: std::io::Result<T>) -> Option<T> {
+    named(path, read).ok()
+}
+
+pub(crate) fn named<T>(path: &Path, read: std::io::Result<T>) -> std::io::Result<T> {
+    use std::io::ErrorKind::{InvalidData, IsADirectory, NotADirectory, NotFound};
+
+    read.inspect_err(|error| match error.kind() {
+        InvalidData => unchecked(path, &"it is not UTF-8 text"),
+        IsADirectory | NotADirectory | NotFound => {}
+        _ if path.is_dir() => {}
+        _ => unread(path, error),
+    })
+}
+
+pub(crate) fn parsed<T, E: std::fmt::Display>(
+    path: &Path,
+    text: &str,
+    value: Result<T, E>,
+) -> Option<T> {
+    value
+        .map_err(|error| {
+            if !text.trim().is_empty() {
+                unchecked(path, &format!("it does not parse: {error}"));
+            }
+        })
+        .ok()
+}
+
 pub(crate) fn any() -> bool {
     ANY.load(Ordering::Relaxed)
 }
@@ -22,6 +65,7 @@ static REPORTED: Ledger = Mutex::new(BTreeMap::new());
 static LEFT_OUT: Ledger = Mutex::new(BTreeMap::new());
 static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
+static UNCHECKED: Ledger = Mutex::new(BTreeMap::new());
 static UNSAVED: Ledger = Mutex::new(BTreeMap::new());
 static EXCLUDED: Mutex<BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>> =
     Mutex::new(BTreeMap::new());
@@ -48,7 +92,19 @@ pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
 pub(crate) const TURNED_OFF: &str = "turned off in the config";
 pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
 
-const BY_DESIGN: [&str; 8] = [
+pub(crate) const NAME: &str = "its name is not UTF-8";
+pub(crate) const LEADS_NOWHERE: &str = "it is a link that leads nowhere";
+pub(crate) const IGNORED: &str = "is listed in an ignore file";
+pub(crate) const IGNORED_BY_RUSTFMT: &str = "is left out by `ignore` in the rustfmt config";
+pub(crate) const LEFT_OUT_BY_SWIFTLINT: &str = "left out by .swiftlint.yml";
+
+pub(crate) const IGNORED_BY_SWIFT_FORMAT: &str = "is listed in .swift-format-ignore";
+
+pub(crate) fn is_left_out_by_project(file: &Skipped) -> bool {
+    [IGNORED_BY_RUSTFMT, IGNORED_BY_SWIFT_FORMAT].contains(&file.reason.as_str())
+}
+
+const BY_DESIGN: [&str; 12] = [
     "lock file",
     "minified",
     "generated",
@@ -57,6 +113,10 @@ const BY_DESIGN: [&str; 8] = [
     REMOVED,
     LEFT_OUT_BY_TYPOS,
     TURNED_OFF,
+    IGNORED,
+    IGNORED_BY_RUSTFMT,
+    IGNORED_BY_SWIFT_FORMAT,
+    LEFT_OUT_BY_SWIFTLINT,
 ];
 
 impl Skipped {
@@ -119,7 +179,7 @@ pub(crate) fn leave_out(path: &Path, reason: &str) {
 }
 
 pub(crate) fn start_afresh() {
-    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNSAVED] {
+    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNCHECKED, &UNSAVED] {
         ledger
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -156,12 +216,27 @@ pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
 }
 
 pub(crate) fn unread_so_far() -> Vec<String> {
-    UNREAD
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
+    let unread = entries(&UNREAD).into_iter();
+    let mut found: Vec<String> = unread
         .filter(|(path, _)| is_wanted(path))
-        .map(|(path, reason)| unread_message(path, reason))
+        .map(|(path, reason)| unread_message(&path, &reason))
+        .collect();
+    found.extend(unchecked_so_far());
+    found
+}
+
+pub(crate) fn all_unread() -> Vec<(PathBuf, String)> {
+    let mut found = entries(&UNREAD);
+    found.extend(entries(&UNCHECKED));
+    found.retain(|(path, _)| is_wanted(path));
+    found
+}
+
+fn unchecked_so_far() -> Vec<String> {
+    entries(&UNCHECKED)
+        .into_iter()
+        .filter(|(path, _)| is_wanted(path) && !is_in(&UNREAD, path))
+        .map(|(path, reason)| format!("cannot check {}: {reason}", shown(&path)))
         .collect()
 }
 
@@ -300,10 +375,25 @@ pub(crate) fn unread_files() -> usize {
         .count()
 }
 
+fn is_in(ledger: &Ledger, path: &Path) -> bool {
+    ledger
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains_key(path)
+}
+
 pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
+    let unchecked = unchecked_so_far();
     let unread = take_unread()
         .into_iter()
-        .map(|(path, reason)| (Problem::Unread, unread_message(&path, &reason)));
+        .map(|(path, reason)| unread_message(&path, &reason));
+    UNCHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    let unread = unread
+        .chain(unchecked)
+        .map(|message| (Problem::Unread, message));
     let unsaved = std::mem::take(&mut *UNSAVED.lock().unwrap_or_else(PoisonError::into_inner))
         .into_iter()
         .map(|(path, reason)| {
@@ -323,11 +413,15 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     if enter(&REPORTED, path, reason) {
         drop(writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "warning: skipped {}: {reason}",
             shown(path)
         ));
     }
+}
+
+pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
+    entry.map_err(|error| walk_error(&error)).ok()
 }
 
 pub(crate) fn walk_error(error: &ignore::Error) {
@@ -342,14 +436,14 @@ pub(crate) fn walk_error(error: &ignore::Error) {
         }
         ignore::Error::Partial(errors) => errors.iter().for_each(walk_error),
         ignore::Error::Loop { child, .. } => walk_warning(child, &"it is a symlink loop"),
-        other => drop(writeln!(std::io::stderr().lock(), "warning: {other}")),
+        other => drop(writeln!(rasp_write::stderr().lock(), "warning: {other}")),
     }
 }
 
 fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
     if enter(&WALK, path, reason) {
         drop(writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "warning: {}: {reason}",
             shown(path)
         ));
