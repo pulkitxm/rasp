@@ -91,21 +91,32 @@ fn find(word: &str) -> Option<Vec<String>> {
     let (slots, _) = SLOTS.as_chunks::<4>();
     let hash::Place { slot, tag } = hash::place(word);
     let (before, from) = slots.split_at_checked(usize::try_from(slot).ok()?)?;
-    from.iter()
-        .chain(before)
-        .map(|slot| u32::from_le_bytes(*slot))
-        .take_while(|entry| *entry != 0)
-        .filter(|entry| entry >> hash::OFFSET_BITS == tag)
-        .find_map(|entry| {
-            let offset = usize::try_from(entry & ((1 << hash::OFFSET_BITS) - 1)).ok()?;
-            let line = ENTRIES.get(offset..)?.split('\n').next()?;
-            let mut words = line.split(' ');
-            let typo = words.next()?;
-            if !typo.eq_ignore_ascii_case(word) {
+    for part in [from, before] {
+        for slot in part {
+            let entry = u32::from_le_bytes(*slot);
+            if entry == 0 {
                 return None;
             }
-            words.map(|edit| edited(typo, edit)).collect()
-        })
+            if entry >> hash::OFFSET_BITS == tag
+                && let Some(corrections) = corrections_at(entry, word)
+            {
+                return Some(corrections);
+            }
+        }
+    }
+    None
+}
+
+#[inline(never)]
+fn corrections_at(entry: u32, word: &str) -> Option<Vec<String>> {
+    let offset = usize::try_from(entry & ((1 << hash::OFFSET_BITS) - 1)).ok()?;
+    let line = ENTRIES.get(offset..)?.split('\n').next()?;
+    let mut words = line.split(' ');
+    let typo = words.next()?;
+    if !typo.eq_ignore_ascii_case(word) {
+        return None;
+    }
+    words.map(|edit| edited(typo, edit)).collect()
 }
 
 fn edited(typo: &str, edit: &str) -> Option<String> {
