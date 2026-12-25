@@ -1093,6 +1093,41 @@ fn lint_names_every_crate_that_another_crate_kept_from_being_checked() {
     assert!(!stderr.contains("could not lint"), "{stderr}");
 }
 
+#[test]
+fn lint_names_a_build_script_beside_an_error_outside_the_workspace() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let package = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let user = package("user") + "\n[dependencies]\nouter = { path = \"../../outer\" }\n";
+    let (_dir, root) = project_with(
+        "outer",
+        &[
+            ("outer/Cargo.toml", &package("outer")),
+            ("outer/src/lib.rs", MISTYPED),
+            (
+                "ws/Cargo.toml",
+                "[workspace]\nmembers = [\"script\", \"user\"]\nresolver = \"3\"\n",
+            ),
+            ("ws/script/Cargo.toml", &package("script")),
+            ("ws/script/build.rs", "fn main() { panic!(\"no\") }\n"),
+            ("ws/script/src/lib.rs", "pub fn one() {}\n"),
+            ("ws/user/Cargo.toml", &user),
+            ("ws/user/src/lib.rs", "pub fn one() {}\n"),
+        ],
+    );
+    let (code, stdout, stderr) = linted(&root.join("ws"), &["."]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    for expected in [
+        "script/Cargo.toml: failed to run custom build command for `script",
+        "outer/src/lib.rs:2:5 has an error that stops it: mismatched types",
+    ] {
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn lint_knows_a_member_whose_folder_cargo_spells_in_another_way() {

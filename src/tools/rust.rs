@@ -2027,11 +2027,10 @@ fn cause<'a>(
         let errors = run.errors.iter();
         errors.filter(|error| !is_member(error)).collect()
     };
-    let known: [&dyn Fn() -> Vec<&'a CrateError>; 4] = [
+    let known: [&dyn Fn() -> Vec<&'a CrateError>; 3] = [
         &|| errors_of(run, targets),
         &|| of(&|other, target| is_own(other) && comes_first(target)),
         &|| of(&|other, target| names.contains(&&*other.name) && comes_first(target)),
-        &from_outside,
     ];
     if let Some(errors) = known
         .iter()
@@ -2043,6 +2042,10 @@ fn cause<'a>(
     let about = trouble::first_about(sections, names.iter().copied());
     if let Some(section) = about.filter(|section| trouble::is_no_lint(section)) {
         return Cause::Said(trouble::told(section));
+    }
+    let outside = from_outside();
+    if !outside.is_empty() {
+        return Cause::Errors(outside);
     }
     let of_package = of(&|other, _| is_own(other));
     if !of_package.is_empty() {
