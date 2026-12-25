@@ -3459,23 +3459,27 @@ fn a_string_behind_a_hash_keeps_its_blanks() {
 
 #[test]
 fn a_hash_in_a_project_of_postgres_is_a_comment_in_no_dialect() {
-    let dir = project(&[(
-        "postgres/a.sql",
-        "ALTER TABLE `t` DROP FOREIGN KEY `b`;\nSELECT a # b, c\nFROM t;\n",
-    )]);
-    assert_eq!(unread(dir.path()).len(), 1);
+    let hash = "SELECT a # b, c\nFROM t;\n";
+    let backtick = "SELECT `a` FROM t;\nSELECT a # b, c\nFROM t;\n";
+    let dir = project(&[("postgres/a.sql", hash), ("postgres/b.sql", backtick)]);
+    assert_eq!(unread(dir.path()).len(), 2);
 }
 
-fn contents(root: &Path) -> Vec<String> {
-    let files = [
-        "prisma/migrations/1_a/migration.sql",
-        "db/a.sql",
-        "postgres/a.sql",
-    ];
-    let files = files.iter();
-    files
-        .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
-        .collect()
+#[test]
+fn signs_of_mysql_let_a_hash_start_a_comment_in_a_folder_named_otherwise() {
+    let dump = "-- MySQL dump 10.13\nCREATE TABLE t (\n    id INT NOT NULL, # key\n    PRIMARY KEY (id)\n);\n";
+    let engine = "CREATE TABLE t (a int AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB;\nSELECT a # b, c\nFROM t;\n";
+    let plain = "SELECT id # the key\nFROM t;\n";
+    for files in [
+        &[("db/sqlite/legacy.sql", dump)][..],
+        &[("db/postgres/a.sql", engine)],
+        &[("db/oracle/a.sql", plain), ("package.json", MYSQL2)],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
+    }
+    let dir = project(&[("db/oracle/a.sql", plain)]);
+    assert_eq!(unread(dir.path()).len(), 1);
 }
 
 #[test]
@@ -3557,6 +3561,33 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
     }
 }
 
+fn contents(root: &Path) -> Vec<String> {
+    let files = [
+        "prisma/migrations/1_a/migration.sql",
+        "db/a.sql",
+        "postgres/a.sql",
+    ];
+    let files = files.iter();
+    files
+        .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
+        .collect()
+}
+
+#[test]
+fn clear_signs_of_mysql_let_an_unclear_hash_start_a_comment() {
+    let duplicate = "INSERT INTO t (a) VALUES (1) #- note\nON DUPLICATE KEY UPDATE a = 2;\n";
+    let mariadb = "SELECT a #- note\nFROM t;\nALTER TABLE t DROP COLUMN IF EXISTS b;\n";
+    for files in [
+        &[("package.json", PG), ("db/a.sql", duplicate)][..],
+        &[("postgres/a.sql", duplicate)],
+        &[("package.json", MYSQL2), ("db/a.sql", mariadb)],
+        &[("mysql/a.sql", mariadb)],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
+    }
+}
+
 #[test]
 fn clear_forms_of_another_database_are_read_beside_a_driver() {
     let delimiter =
@@ -3580,38 +3611,6 @@ fn clear_forms_of_another_database_are_read_beside_a_driver() {
         let dir = project(&[("package.json", manifest), ("db/a.sql", text)]);
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
     }
-}
-
-#[test]
-fn clear_signs_of_mysql_let_an_unclear_hash_start_a_comment() {
-    let duplicate = "INSERT INTO t (a) VALUES (1) #- note\nON DUPLICATE KEY UPDATE a = 2;\n";
-    let mariadb = "SELECT a #- note\nFROM t;\nALTER TABLE t DROP COLUMN IF EXISTS b;\n";
-    for files in [
-        &[("package.json", PG), ("db/a.sql", duplicate)][..],
-        &[("postgres/a.sql", duplicate)],
-        &[("package.json", MYSQL2), ("db/a.sql", mariadb)],
-        &[("mysql/a.sql", mariadb)],
-    ] {
-        let dir = project(files);
-        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
-    }
-}
-
-#[test]
-fn signs_of_mysql_let_a_hash_start_a_comment_in_a_folder_named_otherwise() {
-    let dump = "-- MySQL dump 10.13\nCREATE TABLE t (\n    id INT NOT NULL, # key\n    PRIMARY KEY (id)\n);\n";
-    let engine = "CREATE TABLE t (a int AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB;\nSELECT a # b, c\nFROM t;\n";
-    let plain = "SELECT id # the key\nFROM t;\n";
-    for files in [
-        &[("db/sqlite/legacy.sql", dump)][..],
-        &[("db/postgres/a.sql", engine)],
-        &[("db/oracle/a.sql", plain), ("package.json", MYSQL2)],
-    ] {
-        let dir = project(files);
-        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
-    }
-    let dir = project(&[("db/oracle/a.sql", plain)]);
-    assert_eq!(unread(dir.path()).len(), 1);
 }
 
 #[test]
@@ -3656,4 +3655,65 @@ fn a_kept_result_of_a_pipeline_is_dropped_when_a_vote_of_a_neighbour_changes() {
     assert!(stdout(&run()).contains("cached"));
     write(dir.path(), "b/p.sql", "PRAGMA foreign_keys = ON;\n");
     assert!(!run().status.success());
+}
+
+#[test]
+fn a_kept_result_of_a_pipeline_follows_evidence_that_the_files_around_hide() {
+    let postgres = "SELECT a::text, '{}'::jsonb FROM t;\n";
+    let around: Vec<_> = (0..7)
+        .map(|at| (format!("packages/db/m/p{at}.sql"), postgres))
+        .collect();
+    let mut files: Vec<_> = around
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    files.extend([
+        (
+            "rasp.toml",
+            "[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
+        ),
+        ("package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
+        ("packages/db/package.json", "{\"name\": \"db\"}\n"),
+        ("config/database.yml", "default:\n  adapter: mysql2\n"),
+        ("packages/db/m/x.sql", "SET GLOBAL max_connections = 100;\n"),
+    ]);
+    let dir = project(&files);
+    let run = || rasp(dir.path(), &["run", "sql"]);
+    assert!(run().status.success());
+    assert!(stdout(&run()).contains("sql#db cached"));
+    write(
+        dir.path(),
+        "drizzle.config.ts",
+        "export default { dialect: \"postgresql\", out: \"./elsewhere\" };\n",
+    );
+    let after = run();
+    assert!(!after.status.success(), "{after:?}");
+}
+
+#[test]
+fn a_check_that_reads_no_sql_stays_kept_when_the_sql_beside_it_changes() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.c]\nstep = \"check\"\ninputs = [\"a/**\"]\n",
+        ),
+        ("a/a.sql", "CREATE EXTENSION a;\n"),
+        ("b/p.sql", "SELECT a::text FROM t;\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "c"]);
+    assert!(run().status.success());
+    write(dir.path(), "b/p.sql", "PRAGMA foreign_keys = ON;\n");
+    let second = run();
+    assert!(stdout(&second).contains("cached"), "{second:?}");
+}
+
+#[test]
+fn a_section_of_sqruff_counts_in_no_file_of_other_tools() {
+    for name in ["setup.cfg", "tox.ini", "pep8.ini"] {
+        let dir = project(&[
+            (name, "[sqruff]\ndialect = mysql\n"),
+            ("postgres/a.sql", "CREATE EXTENSION x;\n"),
+        ]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{name}");
+    }
 }

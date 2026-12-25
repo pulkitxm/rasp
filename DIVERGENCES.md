@@ -864,9 +864,8 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   where a setting or a name shows a database without such comments, which is any but
   MySQL, MariaDB, Doris, StarRocks, BigQuery, Snowflake and ClickHouse, and where its
   grammar cannot read the `#`. sqruff cannot read the operator `#` of Postgres, so
-  `SELECT a # b` is such a case. A `#` starts a comment in every folder when the SQL
-  has clear signs of MySQL, such as `AUTO_INCREMENT` or the header of its dump, or
-  when MySQL is the only database with a driver in the project.
+  `SELECT a # b` is such a case. Clear signs of MySQL in the file, or drivers of MySQL
+  alone, let `#` start a comment whatever the name of the folder is.
 - Where the SQL or the project points to Postgres, no fix changes the order of the
   text in a file with a `#` outside its strings and its other comments.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`

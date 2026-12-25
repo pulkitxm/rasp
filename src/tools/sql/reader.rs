@@ -264,8 +264,8 @@ impl Reader<'_> {
         let (result, mut failed) = reader.once(&unchosen, &read, &failure)?;
         let shown = signs.as_ref().filter(|_| nests);
         let shown = shown.and_then(|signs| {
-            let first = signs.choices.first().map(|choice| choice.dialect);
-            signs.shown.or(first)
+            let first = signs.choices.first();
+            signs.shown.or_else(|| first.map(|choice| choice.dialect))
         });
         let is_open = shown.is_some_and(|dialect| lexer::leaves_a_comment_open(text, dialect));
         if is_open {

@@ -238,11 +238,14 @@ fn yaml(text: &str) -> Option<serde_yaml_ng::Value> {
 
 pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     let text = config(path)?;
+    let name = path.file_name().and_then(|name| name.to_str());
+    let is_of_sqruff = matches!(name, Some(".sqruff" | ".sqlfluff"));
     let mut inside = false;
     let mut found = None;
     for line in text.lines() {
         if line.starts_with('[') {
-            inside = matches!(line.trim_end(), "[sqlfluff]" | "[sqruff]");
+            let section = line.trim_end();
+            inside = section == "[sqlfluff]" || is_of_sqruff && section == "[sqruff]";
         } else if inside
             && !line.starts_with(char::is_whitespace)
             && let Some((key, value)) = line.split_once(['=', ':'])
@@ -748,20 +751,24 @@ fn depends_on(text: &str, name: &str) -> bool {
 }
 
 fn has_a_version(before: &str, after: &str) -> bool {
-    let line = before.rsplit('\n').next().unwrap_or_default();
-    let is_first = line.trim().is_empty();
-    if !is_first && !line.ends_with(['"', '\'']) {
+    let blanks = [' ', '\t', '\r'];
+    let line = before.trim_end_matches(blanks);
+    let is_first = line.is_empty() || line.ends_with('\n');
+    if !is_first && !before.ends_with(['"', '\'']) {
         return false;
     }
-    let extras = after
-        .strip_prefix('[')
-        .and_then(|rest| rest.split_once(']'));
-    let after = extras.map_or(after, |(_, rest)| rest);
-    let rest = after.lines().next().unwrap_or_default().trim_start();
-    if is_first && (rest.is_empty() || rest.starts_with(['#', ';'])) {
+    let is_of_an_extra = |letter: char| letter.is_alphanumeric() || "-_,. ".contains(letter);
+    let extras = after.strip_prefix('[').and_then(|rest| {
+        let end = rest.trim_start_matches(is_of_an_extra);
+        end.strip_prefix(']')
+    });
+    let rest = extras.unwrap_or(after).trim_start_matches(blanks);
+    if is_first && (rest.is_empty() || rest.starts_with(['#', ';', '\n'])) {
         return true;
     }
-    let rest = rest.trim_start_matches(['"', '\'']).trim_start();
+    let rest = rest
+        .trim_start_matches(['"', '\''])
+        .trim_start_matches(blanks);
     let is_sign = |letter: char| "=<>~!:^ \"'".contains(letter);
     let version = rest.trim_start_matches(is_sign);
     let is_given = version.starts_with(|first: char| first.is_ascii_digit() || first == '*')

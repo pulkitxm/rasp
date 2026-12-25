@@ -73,7 +73,7 @@ pub(super) struct Choice {
 pub(super) struct Signs {
     names_a_database: bool,
     is_of_a_project: bool,
-    shows_mysql: bool,
+    pub(super) shows_mysql: bool,
     drivers: Vec<DialectKind>,
     pub(super) shown: Option<DialectKind>,
     pub(super) choices: Vec<Choice>,
@@ -144,7 +144,7 @@ fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {
     let known = DialectKind::from_str(&name).map(Some);
     known.map_err(|_| {
         let path = crate::skipped::shown(&path);
-        format!("{path} names the unknown dialect {name:?} under [sqlfluff]")
+        format!("{path} names the unknown dialect {name:?}")
     })
 }
 
@@ -489,6 +489,7 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
     }
     run().configured = known(dialect);
     let (_, project) = place(&folder.join("a.sql"));
+    let top = project.top.to_string_lossy().escape_debug().to_string();
     let folders: BTreeSet<_> = files
         .iter()
         .flat_map(|(_, file)| dunce::simplified(file).ancestors().skip(1))
@@ -513,20 +514,27 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
         let is_set = settings.as_ref().is_none_or(config::sets_dialect);
         let signs = (!is_set).then(|| choices_in(project, &file, ""));
         let near = signs.as_ref().map(|signs| near_in(project, "", signs));
-        let near_votes = project.folders.iter().take(FOLDERS_AROUND);
-        let votes: Vec<_> = near_votes
-            .filter(|_| !is_set)
-            .map(|folder| &*folder.votes)
-            .collect();
+        let around = project.folders.iter().take(FOLDERS_AROUND);
+        let votes = around.filter(|_| !is_set).map(|folder| &*folder.votes);
+        let votes: Vec<_> = votes.collect();
         let is_of_sqlc = is_postgres_of_sqlc_in(project, &file);
         format!("{name} {is_of_sqlc} {signs:?} {near:?} {votes:?}\n")
     });
     let signs: String = signs.collect();
+    let mut seen = BTreeSet::new();
+    let evidence: Vec<_> = parents
+        .values()
+        .filter(|(settings, _)| !settings.as_ref().is_none_or(config::sets_dialect))
+        .flat_map(|(_, project)| &project.folders)
+        .filter(|folder| seen.insert(Arc::as_ptr(folder)))
+        .map(|folder| (&folder.evidence, &*folder.beside))
+        .collect();
+    let evidence = format!("{evidence:?}").replace(&top, "");
     let settings: Vec<_> = parents
         .values()
         .map(|(settings, _)| settings.as_ref().map(config::sorted))
         .collect();
-    Some(format!("{ignored:?}\n{settings:?}\n{signs}"))
+    Some(format!("{ignored:?}\n{settings:?}\n{evidence}\n{signs}"))
 }
 
 pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
@@ -534,10 +542,6 @@ pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
         .shown
         .filter(|_| signs.names_a_database && !signs.shows_mysql);
     shown.is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
-}
-
-pub(super) const fn shows_mysql(signs: &Signs) -> bool {
-    signs.shows_mysql
 }
 
 pub(super) fn may_be_postgres(signs: &Signs) -> bool {
@@ -678,18 +682,11 @@ fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
     let Scores { clear, all } = syntax::dialects(text);
     let mut near = project.folders.iter().take(FOLDERS_AROUND);
     let around = near.find_map(|folder| neighbours(&folder.votes, clear));
-    let (around, around_a_name) = match (around, named) {
-        (Some((around, files)), Some(named)) if !are_kin(named, around) => {
-            let sign = if files < FILES_AGAINST_A_NAME {
-                Sign::Parser
-            } else {
-                Sign::Syntax
-            };
-            let speaks = (!is_covered).then(|| of(around, sign, AROUND));
-            (None, speaks)
-        }
-        _ => (around.map(|(around, _)| around), None),
-    };
+    let speaks_against_the_name = |dialect| named.is_some_and(|named| !are_kin(named, dialect));
+    let (against, around): (Vec<_>, Vec<_>) = around
+        .into_iter()
+        .partition(|(dialect, _)| speaks_against_the_name(*dialect));
+    let around = around.first().map(|(dialect, _)| *dialect);
     let of_the_project = nearest.first().map(|choice| choice.dialect);
     let known = named.or(of_the_project);
     let shown = named.or(around).or(of_the_project);
@@ -712,7 +709,19 @@ fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
     };
     choices.extend(clear.map(syntax));
     choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
-    choices.extend(around_a_name);
+    choices.extend(
+        against
+            .iter()
+            .filter(|_| !is_covered)
+            .map(|(dialect, files)| {
+                let sign = if *files < FILES_AGAINST_A_NAME {
+                    Sign::Parser
+                } else {
+                    Sign::Syntax
+                };
+                of(*dialect, sign, AROUND)
+            }),
+    );
     choices.extend(nearest);
     let of_known = all
         .iter()

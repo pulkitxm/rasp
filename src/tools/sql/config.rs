@@ -131,21 +131,14 @@ pub(super) fn without_a_dialect(settings: Settings, may_be_wrong: bool) -> Setti
     }
 }
 
-pub(super) fn with_shown(settings: Settings, shown: Option<DialectKind>) -> Settings {
-    match shown {
-        Some(shown) => noted(settings, SHOWN, Value::String(shown.as_ref().into())),
-        None => settings,
-    }
-}
-
-pub(super) fn with_signs(settings: Settings, signs: &Signs, used_for: Use) -> Settings {
-    let mut settings = with_shown(settings, signs.shown);
+pub(super) fn with_signs(mut settings: Settings, signs: &Signs, used_for: Use) -> Settings {
+    settings = with_shown(settings, signs.shown);
     let found = [
         (
             NO_HASH_COMMENTS,
             dialect::has_no_comments_with_a_hash(signs),
         ),
-        (SHOWS_MYSQL, dialect::shows_mysql(signs)),
+        (SHOWS_MYSQL, signs.shows_mysql),
         (POSTGRES_IS_POSSIBLE, dialect::may_be_postgres(signs)),
         (
             CLICKHOUSE,
@@ -158,6 +151,13 @@ pub(super) fn with_signs(settings: Settings, signs: &Signs, used_for: Use) -> Se
         }
     }
     settings
+}
+
+pub(super) fn with_shown(settings: Settings, shown: Option<DialectKind>) -> Settings {
+    match shown {
+        Some(shown) => noted(settings, SHOWN, Value::String(shown.as_ref().into())),
+        None => settings,
+    }
 }
 
 fn marked(settings: Settings, mark: &str, value: bool) -> Settings {
@@ -230,7 +230,8 @@ pub(super) fn only_the_parser_chose(config: &FluffConfig) -> bool {
 }
 
 pub(super) fn misfires(rule: &str, choice: &Choice, settings: &Settings, text: &str) -> bool {
-    if choice.dialect == DialectKind::Clickhouse && choice.sign == Sign::Parser {
+    let is_shown = choice.sign != Sign::Parser;
+    if choice.dialect == DialectKind::Clickhouse && !is_shown {
         return false;
     }
     let is_of = |misfire: &&Misfire| misfire.dialect == choice.dialect && misfire.names[0] == rule;
