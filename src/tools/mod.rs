@@ -1,5 +1,6 @@
 mod actions;
 mod batch;
+pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
@@ -7,6 +8,8 @@ pub(crate) mod dart;
 mod dart_fix;
 mod docker;
 pub(crate) mod golang;
+mod infra;
+mod install;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
@@ -29,11 +32,13 @@ mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
+mod unchecked;
 
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
@@ -42,17 +47,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
 use twox_hash::XxHash3_128;
 
-use crate::config::{Config, FmtConfig};
+use crate::config::{Config, FmtConfig, Home, Tree};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Formatter {
     Shfmt,
     Gofmt,
@@ -117,11 +123,12 @@ impl Linter {
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
+    pub(crate) stopped: bool,
 }
 
 impl FileFailure {
@@ -143,9 +150,21 @@ impl std::fmt::Display for FileFailure {
 impl std::error::Error for FileFailure {}
 
 #[derive(Debug)]
+pub(crate) struct LostCheck(pub(crate) FileFailure);
+
+impl std::fmt::Display for LostCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for LostCheck {}
+
+#[derive(Debug)]
 pub(crate) struct FixFailure {
     tool: &'static str,
     reason: String,
+    stopped: bool,
 }
 
 impl std::fmt::Display for FixFailure {
@@ -155,6 +174,16 @@ impl std::fmt::Display for FixFailure {
 }
 
 impl std::error::Error for FixFailure {}
+
+pub(crate) fn hit_a_limit(error: &anyhow::Error) -> bool {
+    error.is::<crate::child::Stopped>()
+        || error
+            .downcast_ref::<FileFailure>()
+            .is_some_and(|failure| failure.stopped)
+        || error
+            .downcast_ref::<FixFailure>()
+            .is_some_and(|failure| failure.stopped)
+}
 
 #[derive(Debug)]
 struct Crashed(String);
@@ -200,17 +229,13 @@ fn run_tool_with(
 ) -> Result<Output> {
     let binary = tool.binary()?;
     let mut command = Command::new(&binary);
-    _ = command
-        .args(args)
-        .env("CHECKPOINT_DISABLE", "1")
-        .env_remove("TF_CLI_ARGS")
-        .env_remove("TF_CLI_ARGS_fmt")
-        .envs(settings.iter().copied());
+    _ = command.args(args).envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
     }
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", binary.display()))
+        .map_err(|error| tool.without_loader(&binary, error))
 }
 
 pub(crate) struct Corrected {
@@ -228,14 +253,14 @@ pub(crate) struct Fixed {
 
 impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
-        for file in files {
-            if file.before == file.after {
-                continue;
-            }
-            match engine::overwrite(&file.path, &file.before, &file.after) {
-                Ok(()) => self.files += 1,
-                Err(error) => self.fail(engine::Unsaved::new(&file.path, error)),
-            }
+        let writers = crate::write::writers();
+        for file in files.into_iter().filter(|file| file.before != file.after) {
+            self.files += 1;
+            writers.update(&file.path, file.before, file.after);
+        }
+        for unsaved in writers.finish() {
+            self.files -= 1;
+            self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
     }
 
@@ -322,12 +347,13 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> bool {
+    !sql::is_sql(&path.to_string_lossy())
+        || sql::keeps_code(path, before, formatted, after).unwrap_or(false)
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> bool {
+pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str, _: &str) -> bool {
     true
 }
 
@@ -349,11 +375,11 @@ pub(crate) fn format(
         Formatter::SwiftFormat => swift::format(path, text),
         Formatter::Ktlint => kotlin::format(path, text),
         Formatter::Dart => dart::format(path, text),
-        Formatter::Terraform => terraform::format(path, text),
+        Formatter::Terraform => terraform::format(text),
         Formatter::Rustfmt => rust::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
-        Formatter::Buf => proto::format(path, text),
+        Formatter::Buf => proto::format(text),
         Formatter::Mago => php::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
@@ -428,12 +454,10 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 8] = [
+pub(crate) const BATCHED: [Formatter; 6] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
-    Formatter::Terraform,
-    Formatter::Buf,
     Formatter::Dart,
     Formatter::Rustfmt,
     Formatter::SwiftFormat,
@@ -447,10 +471,7 @@ pub(crate) fn format_all(
     let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
-        Formatter::ClangFormat => Ok(cfamily::format_all(files)),
         Formatter::Rubocop => Ok(ruby::format_all(files)),
-        Formatter::Terraform => Ok(terraform::format_all(files)),
-        Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
         Formatter::Rustfmt => Ok(rust_format::format_all(files)),
         Formatter::SwiftFormat => swift::format_all(files),
@@ -493,7 +514,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if kotlin::is_kotlin(name) {
         return Some(Linter::Ktlint);
     }
-    if dart::is_dart(name) {
+    if dart::is_dart(name) || dart::is_dart_config(name) {
         return Some(Linter::Dart);
     }
     if rust::is_rust(name) {
@@ -517,7 +538,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if java::is_java(name) {
         return Some(Linter::Java);
     }
-    if terraform::is_terraform(name) {
+    if terraform::is_linted(name) {
         return Some(Linter::Tflint);
     }
     #[cfg(feature = "sql")]
@@ -592,45 +613,87 @@ pub(crate) fn in_scope(
     Ok(files)
 }
 
+type Shares = BTreeMap<(Linter, String), (Arc<Home>, Vec<PathBuf>)>;
+
+fn shares(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<Shares> {
+    let mut homes: Vec<Arc<Home>> = Vec::new();
+    let mut known = HashMap::new();
+    let mut parts: BTreeMap<(usize, Linter), Vec<PathBuf>> = BTreeMap::new();
+    let mut last: Option<(&Path, usize)> = None;
+    for file in files {
+        let Some(linter) = linter(file) else {
+            continue;
+        };
+        let dir = file.parent().unwrap_or(root);
+        let place = match last {
+            Some((seen, place)) if seen.as_os_str() == dir.as_os_str() => place,
+            _ => {
+                let home = tree.home(dir)?;
+                *known.entry(Arc::as_ptr(&home)).or_insert_with(|| {
+                    homes.push(home);
+                    homes.len() - 1
+                })
+            }
+        };
+        last = Some((dir, place));
+        parts.entry((place, linter)).or_default().push(file.clone());
+    }
+    let mut shares = Shares::new();
+    for ((place, linter), files) in parts {
+        let Some(home) = homes.get(place) else {
+            continue;
+        };
+        let (_, all) = shares
+            .entry((linter, lint_settings(linter, &home.config)))
+            .or_insert_with(|| (Arc::clone(home), Vec::new()));
+        let joins = !all.is_empty();
+        all.extend(files);
+        if joins {
+            all.sort();
+        }
+    }
+    Ok(shares)
+}
+
 fn collect(
     root: &Path,
-    config: &Config,
-    files: &[PathBuf],
+    shares: &Shares,
     options: LintOptions,
     jobs: usize,
     failures: &mut Vec<(Linter, anyhow::Error)>,
 ) -> Vec<Found> {
-    let mut by_linter: BTreeMap<Linter, Vec<PathBuf>> = BTreeMap::new();
-    for file in files {
-        if let Some(linter) = linter(file) {
-            by_linter.entry(linter).or_default().push(file.clone());
-        }
-    }
     let mut found = Vec::new();
     let mut prepared = BTreeMap::new();
     let mut work = Vec::new();
-    for (linter, files) in by_linter {
-        let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
+    for (share, (home, files)) in shares {
+        let (linter, settings) = share;
+        let files = files.clone();
+        let online =
+            *linter == Linter::Lychee && (options.online || home.config.lint.links.online());
         let mut ready = if options.fix || online {
             lint_cache::Prepared::uncached(files)
         } else {
-            lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
+            lint_cache::prepare(root, *linter, files, settings)
         };
         found.append(&mut ready.hits);
         let misses = std::mem::take(&mut ready.misses);
         if !misses.is_empty() {
-            work.push((linter, misses, ready.caching()));
+            work.push((share, home, misses, ready.caching()));
         }
-        drop(prepared.insert(linter, ready));
+        drop(prepared.insert(share, ready));
     }
-    let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
-    let results = run_bounded(work, jobs, |(linter, files, track)| {
-        run_linter(linter, root, config, &files, options, track)
+    managed::prefetch(work.iter().flat_map(|((linter, _), home, files, _)| {
+        linter_tools(*linter, root, &home.config, files)
+    }));
+    let engines: Vec<_> = work.iter().map(|(share, ..)| *share).collect();
+    let results = run_bounded(work, jobs, |((linter, _), home, files, track)| {
+        run_linter(*linter, root, &home.config, &files, options, track)
     });
-    for (linter, result) in engines.into_iter().zip(results) {
+    for (share, result) in engines.into_iter().zip(results) {
+        let linter = share.0;
         match result {
             Ok(Ok(linted)) => {
-                if let Some(ready) = prepared.remove(&linter) {
+                if let Some(ready) = prepared.remove(share) {
                     ready.finish(&linted);
                 }
                 found.extend(linted.found);
@@ -639,6 +702,12 @@ fn collect(
                         .failed
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
+                );
+                failures.extend(
+                    linted
+                        .lost
+                        .into_iter()
+                        .map(|failure| (linter, anyhow::Error::new(LostCheck(failure)))),
                 );
             }
             Ok(Err(error)) => failures.push((linter, error)),
@@ -660,6 +729,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+        .chain(infra::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -678,16 +748,8 @@ fn reason(output: &Output) -> String {
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let lines: Vec<&str> = stderr
-        .lines()
-        .skip_while(|line| !line.contains(marker))
-        .collect();
-    if lines.is_empty() {
-        reason(output)
-    } else {
-        message::message(&lines.join("\n"))
-    }
+    message::message_from(&String::from_utf8_lossy(&output.stderr), marker)
+        .unwrap_or_else(|| reason(output))
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
@@ -757,14 +819,15 @@ fn lint_batches(
     check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
 ) -> Result<lint_cache::Linted> {
     let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let reason = match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.0,
-            Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
+        let (reason, stopped) = match error.downcast::<Crashed>() {
+            Ok(crashed) => (crashed.0, false),
+            Err(error) => (error.downcast::<crate::child::Stopped>()?.to_string(), true),
         };
         Ok(FileFailure {
             tool,
             path: rel.clone(),
             reason,
+            stopped,
         })
     };
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
@@ -804,6 +867,10 @@ fn lint_batches(
 fn lint_settings(linter: Linter, config: &Config) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
+        Linter::ClangTidy => format!("{:?}", config.lint.cpp),
+        Linter::Java => format!("{:?}", config.lint.java),
+        Linter::Tflint => format!("{:?}", config.lint.terraform),
+        Linter::Buf => format!("{:?}", config.lint.protobuf),
         _ => String::new(),
     }
 }
@@ -829,7 +896,7 @@ fn run_linter(
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
-        Linter::Buf => return proto::lint(root, files),
+        Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
@@ -841,6 +908,40 @@ fn run_linter(
         Linter::Sqruff => return sql::lint(root, files),
     }?;
     Ok(found.into())
+}
+
+fn linter_tools(
+    linter: Linter,
+    root: &Path,
+    config: &Config,
+    files: &[PathBuf],
+) -> Vec<&'static managed::Tool> {
+    match linter {
+        Linter::Shellcheck
+            if !shell::SHELLCHECK.is_installed() && !shell::scripts(files).is_empty() =>
+        {
+            vec![&shell::SHELLCHECK]
+        }
+        Linter::Hadolint => vec![&docker::HADOLINT],
+        Linter::Actionlint => vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
+        Linter::Swiftlint if !swift::in_scope(root, files).is_empty() => vec![&swift::SWIFTLINT],
+        Linter::Ktlint if kotlin::available() => vec![&kotlin::KTLINT],
+        Linter::Mago => vec![&php::MAGO],
+        Linter::Lychee => vec![&links::LYCHEE],
+        Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
+        Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub(crate) const fn formatter_tool(formatter: Formatter) -> Option<&'static managed::Tool> {
+    match formatter {
+        Formatter::Shfmt => Some(&shell::SHFMT),
+        Formatter::Mago => Some(&php::MAGO),
+        _ => None,
+    }
 }
 
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
@@ -958,31 +1059,42 @@ fn write_fixes(
             .or_default()
             .append(&mut item.fixes);
     }
+    let writers = crate::write::writers();
+    let mut unsaved = Vec::new();
+    let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let Ok(text) = std::fs::read_to_string(&absolute) else {
-            continue;
+        let text = match std::fs::read_to_string(&absolute) {
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::InvalidData {
+                    unsaved.push((absolute, error));
+                }
+                continue;
+            }
+            Ok(text) => text,
         };
         let now = XxHash3_128::oneshot(text.as_bytes());
         if before.get(&absolute).is_some_and(|digest| *digest != now) {
+            unsaved.push((absolute, crate::write::changed()));
             continue;
         }
         let count = fixes.len();
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            match engine::overwrite(&absolute, &text, updated) {
-                Ok(()) => {
-                    outcome.files_fixed += 1;
-                    outcome.fixes_applied += count;
-                }
-                Err(error) => unfixed.extend(
-                    linter(&absolute)
-                        .map(|tool| (tool, engine::Unsaved::new(&absolute, error).into())),
-                ),
-            }
+            writers.update(&absolute, text, updated);
+            _ = counts.insert(absolute, count);
         }
     }
+    let failed = writers.finish().into_iter();
+    unsaved.extend(failed.map(|failed| (failed.path, failed.error)));
+    for (path, error) in unsaved {
+        _ = counts.remove(&path);
+        let unsaved = engine::Unsaved::new(&path, error);
+        unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
+    }
+    outcome.files_fixed += counts.len();
+    outcome.fixes_applied += counts.values().sum::<usize>();
 }
 
 fn run_fixers(
@@ -1002,13 +1114,17 @@ fn run_fixers(
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online).into()
+            rust::fix(root, files, online)
         }),
         (Linter::Swiftlint, &|root, files| {
             swift::fix(root, files).into()
         }),
         (Linter::Ktlint, &kotlin::fix),
-        (Linter::Dart, &dart_fix::fix),
+        (Linter::Dart, &|root, files| {
+            let is_code = |file: &&PathBuf| file.extension().is_some_and(|ext| ext == "dart");
+            let code: Vec<PathBuf> = files.iter().filter(is_code).cloned().collect();
+            dart_fix::fix(root, &code)
+        }),
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &ruby::fix),
     ];
@@ -1027,16 +1143,57 @@ fn run_fixers(
     (fixed, notes)
 }
 
+struct Levels<'a> {
+    root: &'a Path,
+    tree: &'a Tree,
+    plans: HashMap<PathBuf, Arc<Plan>>,
+}
+
+impl Levels<'_> {
+    fn home(&self, path: &str) -> Result<(PathBuf, Arc<Home>)> {
+        let path = self.root.join(path);
+        let home = self.tree.home(path.parent().unwrap_or(self.root))?;
+        Ok((path, home))
+    }
+
+    fn settle(&mut self, rule: String, path: &str, own: Severity) -> Result<(String, Severity)> {
+        let (path, home) = self.home(path)?;
+        let rule = reported_rule(&home.config, rule);
+        if !configured(&home.config, &rule) {
+            return Ok((rule, own));
+        }
+        let severity = self.level(&rule, &path, &home)?;
+        Ok((rule, severity))
+    }
+
+    fn level(&mut self, rule: &str, path: &Path, home: &Home) -> Result<Severity> {
+        let plan = if let Some(plan) = self.plans.get(home.key()) {
+            Arc::clone(plan)
+        } else {
+            let plan = Arc::new(Plan::new(&home.config, &[])?);
+            let key = home.key().to_path_buf();
+            drop(self.plans.insert(key, Arc::clone(&plan)));
+            plan
+        };
+        Ok(plan.engine_level(rule, &home.rel(path)))
+    }
+}
+
 pub(crate) fn lint(
     root: &Path,
-    config: &Config,
+    tree: &Tree,
     files: &[PathBuf],
     options: LintOptions,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
     let files = &in_scope(root, files.to_vec(), false, None)?;
-    let plan = Plan::new(config, &[])?;
+    let shares = shares(root, tree, files)?;
+    let mut levels = Levels {
+        root,
+        tree,
+        plans: HashMap::new(),
+    };
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
@@ -1049,12 +1206,12 @@ pub(crate) fn lint(
     );
     let mut failures = Vec::new();
     let before = if fix { digests(files) } else { HashMap::new() };
-    let mut found = collect(root, config, files, options, jobs, &mut failures);
+    let mut found = collect(root, &shares, options, jobs, &mut failures);
     if fix {
         write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
         if outcome.files_fixed > 0 {
             failures.clear();
-            found = collect(root, config, files, options, jobs, &mut failures);
+            found = collect(root, &shares, options, jobs, &mut failures);
         }
     }
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
@@ -1063,7 +1220,7 @@ pub(crate) fn lint(
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) {
+        if broken.contains(&linter) && !hit_a_limit(&error) {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {
@@ -1072,28 +1229,34 @@ pub(crate) fn lint(
             anyhow::Error::new(FixFailure {
                 tool: linter.tool(),
                 reason: format!("{error:#}"),
+                stopped: hit_a_limit(&error),
             })
         };
         failures.push((linter, error));
     }
-    let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
+    let unchecked = unchecked::take(&mut found, |tool, path| {
+        levels
+            .home(path)
+            .and_then(|(path, home)| levels.level(tool, &path, &home))
+            .map_or(true, |level| level != Severity::Off)
+    });
+    let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();
     for mut item in found {
-        item.rule = reported_rule(config, item.rule);
-        let severity = if configured(config, &item.rule) {
-            plan.engine_level(&item.rule, &item.path)
-        } else {
-            item.severity
-        };
+        let (rule, severity) = levels.settle(item.rule, &item.path, item.severity)?;
+        item.rule = rule;
         if severity == Severity::Off {
             continue;
         }
-        let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
+        let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
             let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
-            (text, index)
+            (text, index, BTreeMap::new())
         });
+        let source = lines
+            .entry(item.line)
+            .or_insert_with(|| crate::rules::shown_line(index.line_text(text, item.line)));
         outcome.diagnostics.push(Diagnostic {
-            source: Some(crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()),
+            source: Some(source.clone()),
             rule: item.rule,
             severity,
             path: item.path,
@@ -1117,8 +1280,14 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
-    warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
+    warnings.extend(unchecked);
+    warnings.extend(cfamily::missing_headers(
+        root,
+        |path| levels.home(path).ok().map(|(_, home)| home),
+        &outcome.diagnostics,
+    ));
     warnings.extend(jobs_warning);
+    warnings.extend(infra::take_notes());
     Ok((outcome, failures, warnings))
 }
 
@@ -1146,20 +1315,12 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&kotlin::KTLINT],
     },
     Ecosystem {
-        name: "terraform",
-        tools: &[&terraform::TERRAFORM, &terraform::TFLINT],
-    },
-    Ecosystem {
         name: "c-family",
-        tools: &[&cfamily::CLANG_FORMAT, &cfamily::CLANG_TIDY],
+        tools: &[&cfamily::CLANG_TIDY],
     },
     Ecosystem {
         name: "java",
         tools: &[&java::GOOGLE_JAVA_FORMAT, &java::CHECKSTYLE],
-    },
-    Ecosystem {
-        name: "protobuf",
-        tools: &[&proto::BUF],
     },
     Ecosystem {
         name: "php",
@@ -1209,6 +1370,14 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
+    (
+        "terraform",
+        "a Terraform formatter and linter, compiled into rasp",
+    ),
+    (
+        "protobuf",
+        "a Protocol Buffers formatter and linter, compiled into rasp",
+    ),
 ];
 
 pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
@@ -1315,6 +1484,7 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
             out,
             "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow"
         )?;
+        crate::first_look::print(root, false, &mut out)?;
         suggest_audit(root, &mut out)?;
         crate::footer::say("Looked for ecosystems");
         return Ok(ExitCode::SUCCESS);
@@ -1326,21 +1496,38 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
         writeln!(out, "{name}: uses {uses}")?;
     }
-    for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
+    let tools = ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name));
+    managed::prefetch(tools.clone().flat_map(|eco| eco.tools.iter().copied()));
+    let mut missing = BTreeSet::new();
+    for eco in tools {
         for tool in eco.tools.iter().filter(|tool| tool.native()) {
-            let path = tool.binary()?;
-            writeln!(
-                out,
-                "{}: {} {} at {}",
-                eco.name,
-                tool.name,
-                tool.version,
-                path.display()
-            )?;
+            match tool.binary() {
+                Ok(path) => writeln!(
+                    out,
+                    "{}: {} {} at {}",
+                    eco.name,
+                    tool.name,
+                    tool.version,
+                    path.display()
+                )?,
+                Err(error) => {
+                    _ = missing.insert(tool.env);
+                    writeln!(out, "{}: {}", eco.name, tool.why_missing(&error))?;
+                }
+            }
         }
     }
+    if let Some(variable) = missing.first() {
+        let count = crate::style::plural(missing.len(), "tool");
+        let verb = if missing.len() == 1 { "is" } else { "are" };
+        writeln!(
+            out,
+            "{count} {verb} missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as {variable} to your own copy"
+        )?;
+    }
+    crate::first_look::print(root, true, &mut out)?;
     suggest_audit(root, &mut out)?;
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(if missing.is_empty() { 0 } else { 2 }))
 }
 
 #[cfg(test)]

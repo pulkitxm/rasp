@@ -39,7 +39,7 @@ fn a_comment_of_several_lines_in_a_type_of_one_member_never_ends_the_type() {
         ),
         (
             "type X = (A // c\n /* d\n e */)['a'];\n",
-            "type X = A[/* d\n e */ \"a\"]; // c\n",
+            "type X = A[ // c\n  /* d\n e */\n  \"a\"\n];\n",
         ),
         (
             "type X = ((A // c\n) /* d */ /* e\n f */)[];\n",

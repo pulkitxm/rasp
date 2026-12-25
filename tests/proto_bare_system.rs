@@ -39,6 +39,10 @@ fn rasp(root: &Path, path: &str, tools: &str, files: usize, args: &[&str]) -> Ou
             "syntax  =  \"proto3\";\n",
         );
     }
+    write(
+        &root.join("project/buf.yaml"),
+        "version: v2\nlint:\n  except:\n    - PACKAGE_DEFINED\nplugins:\n  - plugin: buf-plugin-own\n",
+    );
     write(&root.join("home"), "not a folder");
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)

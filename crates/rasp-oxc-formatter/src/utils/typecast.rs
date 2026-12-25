@@ -87,6 +87,9 @@ pub enum TypeCast<'a> {
 /// Both [`format_type_cast_comment_node`] and [`format_leading_comments_and_open_paren`] consume it.
 pub fn classify_type_cast<'a>(span: Span, f: &JsFormatter<'_, 'a>) -> TypeCast<'a> {
     let comments = f.context().comments();
+    if !comments.has_type_casts() {
+        return TypeCast::None;
+    }
 
     // The cast comment may already be printed:
     // by the re-entry from `format_type_cast_comment_node`,
@@ -130,11 +133,16 @@ pub fn classify_type_cast<'a>(span: Span, f: &JsFormatter<'_, 'a>) -> TypeCast<'
 /// Position-based (source only, no printed state), so every frame agrees, the target mid-format included.
 /// Every cast target closes with `)`: the byte peek rejects the common case before any comment lookup.
 pub fn is_cast_target(span: Span, f: &JsFormatter<'_, '_>) -> bool {
+    if !f.comments().has_type_casts() {
+        return false;
+    }
     let source = f.source_text();
-    // A target is preceded by its `(` or by the `/` closing a comment:
+    // A target is preceded by its `(`, by the `/` closing a comment or by the end of a line comment:
     // one byte peek rejects most nodes before the `)` peek (true for every last argument and parenthesized test)
     // and the comment lookup.
-    if !matches!(source.previous_non_whitespace_byte(span.start), Some(b'(' | b'/')) {
+    if !matches!(source.previous_non_whitespace_byte(span.start), Some(b'(' | b'/'))
+        && !source.has_line_terminator_before(span.start)
+    {
         return false;
     }
     let comments = f.context().comments();
@@ -247,7 +255,10 @@ where
     } else {
         write!(f, group(&format_args!("(", soft_block_indent(&format_node), ")")));
     }
-    format_trailing_comments(node.parent().span(), span, node.following_span_start()).fmt(f);
+    // From the cast `)` on: a comment printed inside the parens is no part of the gap to the next one
+    let printed_span = parens_end.map_or(span, |end| Span::new(span.start, end));
+    format_trailing_comments(node.parent().span(), printed_span, node.following_span_start())
+        .fmt(f);
 
     true
 }
@@ -387,14 +398,18 @@ pub fn format_leading_comments_and_open_paren(
 ///     (A | B);
 ///   ```
 ///
+/// Any other union keeps the own-line ones inside, as in Prettier:
+/// ```ts
+/// type T = (
+///   // c
+///   A | B
+/// )[];
+/// ```
+///
 /// The source `(` is precedence-required wherever such a node needs formatter parentheses,
 /// so the split at the last `(`-bearing gap between pending comments reproduces each inline comment's source side.
 /// When no gap contains a `(`, the paren precedes every pending comment.
 /// Comment bodies are never scanned (a `(` inside a comment cannot false-positive: gaps run between comment bounds).
-///
-/// NOTE: Prettier normalizes `keyof /* c */ (A | B)` to `keyof (/* c */ A | B)`
-/// while keeping the same comment outside in array/indexed-access positions;
-/// one source-side rule instead of emulating that inconsistency (Known divergence, layout-only).
 ///
 /// NOTE: The own-line hoist can detach a next-line directive (`@ts-expect-error`, ...) written inside the parens:
 /// when the node expands, the added `(` takes the directive's former target line.

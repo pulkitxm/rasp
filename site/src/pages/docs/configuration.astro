@@ -111,14 +111,16 @@ autofix = true`}</code></pre>
       file and makes its directory the root.
     </li>
   </ul>
-  <Alert warning>
+  <Alert>
     <p>
-      Config is chosen by the directory you run rasp in, not file by file.
-      Running <code>rasp</code> at the repository root reads only the root
-      config, even for files inside a package that has its own{" "}
-      <code>rasp.toml</code>. Run rasp inside the package to use its config, or
-      express per-folder differences with <code>[[overrides]]</code> in the root
-      config.
+      Rules, formatting and lint settings are resolved for each file from its
+      own folder, so a package with its own <code>rasp.toml</code> gets the same
+      answer from the repository root. Settings for the run as a whole come from
+      the config nearest the folder you run in.{" "}
+      <a href="/docs/maintaining-config/#package-configs">
+        A rasp.toml per package
+      </a>{" "}
+      lists which is which.
     </p>
   </Alert>
 
@@ -138,17 +140,21 @@ todo-comments = "error"`}</code></pre>
     Running <code>rasp</code> inside <code>packages/api</code> reports TODO
     markers as errors there and keeps every other root setting. Add{" "}
     <code>root = true</code> to the package config to ignore the root config
-    completely.
+    completely. A config in a folder whose files the configs above exclude, as
+    with <code>packages/api/**</code>, is not read.
   </p>
   <p>
     Most arrays are replaced by the nearer config. These are combined instead,
     parent entries first: <code>overrides</code>, <code>custom</code>,{" "}
     <code>files.exclude</code>, <code>fmt.overrides</code>,{" "}
     <code>schema.mappings</code>, <code>schema.rules</code> and{" "}
-    <code>i18n.exclude</code>. Inherited globs are still matched against the
-    nearest config's directory, so a root pattern like{" "}
-    <code>packages/api/gen/**</code> does not match inside{" "}
-    <code>packages/api</code>; write such patterns in the package config.
+    <code>i18n.exclude</code>. The globs of <code>files.exclude</code>,{" "}
+    <code>overrides</code>, <code>custom</code> and <code>fmt.overrides</code>{" "}
+    match from the directory of the config that holds them, so{" "}
+    <code>packages/api/gen/**</code> in the root config keeps matching when you
+    run rasp inside <code>packages/api</code>. The globs of{" "}
+    <code>schema.mappings</code>, <code>schema.rules</code> and{" "}
+    <code>i18n.exclude</code> still match from the nearest config's directory.
   </p>
 
   <h3>Invalid config</h3>
@@ -345,9 +351,9 @@ todo-comments = "error"`}</code></pre>
       <code>exclude</code>
     </dt>
     <dd>
-      A list of globs, relative to the project root, for files to skip. ruff
-      skips them too when <code>rasp fmt</code> and <code>rasp lint</code> run
-      it on Python.
+      A list of globs, relative to the folder of this config, for files to skip.
+      ruff skips them too when <code>rasp fmt</code> and <code>rasp lint</code>{" "}
+      run it on Python.
     </dd>
     <dt>
       <code>vendored</code>
@@ -426,23 +432,28 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     , <code>.next</code>, <code>coverage</code>, <code>__pycache__</code>,{" "}
     <code>site-packages</code> and Python virtualenvs of any name (a folder with{" "}
     <code>pyvenv.cfg</code> beside an interpreter, an activate script or a{" "}
-    <code>site-packages</code> folder under <code>lib</code>). Vendored folders
-    are skipped too unless <code>vendored = true</code>.
+    <code>site-packages</code> folder under <code>lib</code>). A build folder
+    that holds source, such as a Rust crate or a Python package, is checked.
+    Vendored folders are skipped too unless <code>vendored = true</code>.
   </p>
 
   <h2 id="limits">limits</h2>
   <p>
-    rasp runs official tools such as clang-format, shfmt, ktlint and clang-tidy
-    as child processes. A pathological input can make one of them run for hours
-    or grow without bound, so each one is watched and stopped when it passes a
-    limit. The file is then reported as{" "}
-    <code>skipped: path (clang-format timed out after 120s)</code> and the run
-    goes on; a skip does not fail <code>--check</code>. In{" "}
+    rasp runs official tools such as shfmt, ktlint and clang-tidy as child
+    processes. A pathological input can make one of them run for hours or grow
+    without bound, so each one is watched and stopped when it passes a limit.
+    The tools that build your project, <code>cargo</code> and <code>go</code>,
+    run without one. The file is then reported as{" "}
+    <code>failed path ktlint timed out after 120s</code>, the other files are
+    still done, and the run exits with <code>2</code>, because a file that was
+    not checked must not pass. The built-in C formatter keeps to{" "}
+    <code>timeout</code> and <code>memory</code> for each file. In{" "}
     <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
     run is incomplete, and a linter that checks a batch runs the batch's other
     files again, the Java linters by halving the batch until the file is found.
-    A Dockerfile that crashes hadolint is listed the same way. When rasp itself
-    is interrupted or terminated, it stops these processes and their children
+    A Dockerfile that crashes hadolint is listed there too, but is only a
+    warning unless you named it on the command line. When rasp itself is
+    interrupted or terminated, it stops these processes and their children
     first.
   </p>
   <dl>
@@ -451,10 +462,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     </dt>
     <dd>
       Seconds a tool may run per file. A tool that checks a batch of files gets
-      that many seconds for each file in the batch. The Java and Kotlin tools,
-      buf and terraform share the time of a batch instead: one{" "}
-      <code>timeout</code> and a 64th of it for each file. Default{" "}
-      <code>120</code>; <code>0</code> turns the limit off.
+      that many seconds for each file in the batch. The Java and Kotlin tools
+      share the time of a batch instead: one <code>timeout</code> and a 64th of
+      it for each file. Default <code>120</code>; <code>0</code> turns the limit
+      off.
     </dd>
     <dt>
       <code>memory</code>
@@ -690,8 +701,8 @@ level = "warn"`}</code></pre>
         <td>
           <code>[lint.python]</code>, written like a <code>ruff.toml</code>,
           plus <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
-          <code>[lint.terraform]</code> and <code>[lint.links]</code> for those
-          engines.
+          <code>[lint.terraform]</code>, <code>[lint.protobuf]</code> and{" "}
+          <code>[lint.links]</code> for those engines.
         </td>
       </tr>
       <tr>
