@@ -12,7 +12,10 @@ use crate::{
         BinaryLikeOperator, host_pipe, object_prints_double_brace, should_flatten,
         unary_argument_takes_comment_parens,
     },
-    utils::{expression::ExpressionLeftSide, typecast::is_cast_target},
+    utils::{
+        expression::ExpressionLeftSide, type_arguments::opens_type_arguments,
+        typecast::is_cast_target,
+    },
 };
 
 use super::NeedsParentheses;
@@ -497,6 +500,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, BinaryExpression<'_>> {
             return host_pipe::needs_parens(self, f);
         }
         binary_like_needs_parens(self.span, self.operator.into(), parent, f)
+            || opens_type_arguments(self, f)
     }
 }
 

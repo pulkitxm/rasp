@@ -38,6 +38,14 @@ fn a_greater_than_sign_that_could_end_type_arguments_ends_no_line() {
         ("new F(a < b, ", ")"),
         ("x = [a < b, ", "]"),
         ("x = (a < b, ", ")"),
+        ("f(a < b, (x) => ", ")"),
+        ("f(() => a < b, ", ")"),
+        ("f(a < b, x | y, ", ")"),
+        ("f(a < b, x, () => {}, ", ")"),
+        ("f(a < b, [", "])"),
+        ("f(a < b, { x, y: ", " })"),
+        ("f(a < b, x & (", "))"),
+        ("function* g() { yield a < b, ", "; }"),
     ] {
         let formatted = format("list.ts", &format!("{before}{long} > {other}{after}"));
         assert!(
@@ -60,8 +68,123 @@ fn a_greater_than_sign_that_ends_no_type_arguments_ends_its_line() {
         format!("f(a < b, {long} > -{other})"),
         format!("f((a < b), g({long} > {other}))"),
         format!("x = {long} > {other}"),
+        format!("f(i < items.length - 1, {long} > {other})"),
+        format!("f(i < size(), {long} > {other})"),
+        format!("f(a < b, size(), {long} > {other})"),
+        format!("x = [a < b, size(), {long} > {other}]"),
+        format!("f(a < b, {long}() > {other})"),
+        format!("f(a < b, x as T, {long} > {other})"),
+        format!("f(a < b, {long} > <T>{other})"),
+        format!("f(a < b, {long} >> {other})"),
+        format!("f(a < b, ...c, {long} > {other})"),
     ] {
         assert_matches_prettier("list.ts", &source);
     }
     assert_matches_prettier("list.js", &format!("f(a < b, {long} > {other})"));
+}
+
+#[test]
+fn a_comparison_in_front_of_a_greater_than_sign_and_a_parenthesis_keeps_its_parentheses() {
+    for (source, expected) in [
+        ("f((a < b), c > (d || e));", "f((a < b), c > (d || e));"),
+        ("new F((a < b), c > (d, e));", "new F((a < b), c > (d, e));"),
+        (
+            "x = [(a < b), c > (d ? 1 : 2)];",
+            "x = [(a < b), c > (d ? 1 : 2)];",
+        ),
+        (
+            "if ((a < b), c > (d || e)) f();",
+            "if (((a < b), c > (d || e))) f();",
+        ),
+        ("f((a < b), c > `d`);", "f((a < b), c > `d`);"),
+        ("f((a < b), c > /d/);", "f((a < b), c > /d/);"),
+        ("f((a < b), c > (d || e).g);", "f((a < b), c > (d || e).g);"),
+        ("f((a < b), c.d > (e || g));", "f((a < b), c.d > (e || g));"),
+        (
+            "f((a < b), { c }, d > (e || g));",
+            "f((a < b), { c }, d > (e || g));",
+        ),
+        (
+            "f((a < b), c > (d || e) && g);",
+            "f((a < b), c > (d || e) && g);",
+        ),
+        (
+            "f(x && (a < b), c > (d || e));",
+            "f(x && (a < b), c > (d || e));",
+        ),
+        (
+            "f((a < b), (x) => c > (d || e));",
+            "f((a < b), (x) => c > (d || e));",
+        ),
+        (
+            "f((a < b), (c < d), e > (g || h));",
+            "f((a < b), (c < d), e > (g || h));",
+        ),
+        (
+            "f((a < b), (c < d), e >> (g || h));",
+            "f((a < b), c < d, e >> (g || h));",
+        ),
+        (
+            "x = (a < b) < c >> (d || e);",
+            "x = (a < b) < c >> (d || e);",
+        ),
+        ("f((a < b), [c > (d || e)]);", "f((a < b), [c > (d || e)]);"),
+        (
+            "f((a < b), [c(), d > (e || g)]);",
+            "f((a < b), [c(), d > (e || g)]);",
+        ),
+        (
+            "f((a < b), { c: d > (e || g) });",
+            "f((a < b), { c: d > (e || g) });",
+        ),
+        (
+            "f((a < b), c | (d > (e || g)));",
+            "f((a < b), c | (d > (e || g)));",
+        ),
+        (
+            "f((a < b), !(c > (d || e)));",
+            "f((a < b), !(c > (d || e)));",
+        ),
+        (
+            "f((a < b), [c < d], e > (g || h));",
+            "f((a < b), [c < d], e > (g || h));",
+        ),
+    ] {
+        for name in ["list.ts", "list.tsx"] {
+            let formatted = format(name, source);
+            assert_eq!(formatted, format!("{expected}\n"));
+            assert_eq!(format(name, &formatted), formatted);
+        }
+    }
+}
+
+#[test]
+fn a_comparison_in_a_list_without_type_arguments_loses_its_parentheses() {
+    for source in [
+        "f((a < b), c > d);",
+        "f((a < b), c >= (d || e));",
+        "f((a < b), c() > (d || e));",
+        "f((a < b.length - 1), c > (d || e));",
+        "f((a < b), c(), d > (e || g));",
+        "f((a < b) && c, d > (e || g));",
+        "f((a < b), c >> (d || e));",
+        "f((a < b), ...c, d > (e || g));",
+        "f((a++ < b), c > (d || e));",
+        "f(c > (d || e), (a < b));",
+        "f((a < b));",
+        "f([a < b], c > (d || e));",
+        "f({ a: a < b, c: c > (d || e) });",
+        "x = [(a < b), c(), d > (e || g)];",
+    ] {
+        assert_matches_prettier("list.ts", source);
+    }
+    assert_matches_prettier("list.js", "f((a < b), c > (d || e));");
+}
+
+#[test]
+fn a_shift_behind_two_less_than_signs_ends_no_line() {
+    let other = "d".repeat(80);
+    let formatted = format("chain.ts", &format!("x = a < b < c >> {other};"));
+    assert!(formatted.contains(&format!("c >> {other};")), "{formatted}");
+    assert_eq!(format("chain.ts", &formatted), formatted);
 }
