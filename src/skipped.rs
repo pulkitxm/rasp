@@ -260,7 +260,7 @@ pub(crate) fn line(skipped: &[Skipped]) -> String {
 
 pub(crate) fn kind(reason: &str) -> &str {
     let reason = reason.strip_prefix("is ").unwrap_or(reason);
-    let end = [" (", "; "]
+    let end = [" (", "; ", ": ", " at line "]
         .iter()
         .filter_map(|sign| reason.find(sign))
         .min();
@@ -415,6 +415,24 @@ mod tests {
             ))),
         };
         assert_eq!(reason(&error), "permission denied");
+    }
+
+    #[test]
+    fn reasons_that_differ_in_their_details_are_of_one_kind() {
+        for (reason, kind) in [
+            (
+                "could not be parsed as ansi SQL at line 3: set the dialect",
+                "could not be parsed as ansi SQL",
+            ),
+            (
+                "is not safe to format: formatting it would change what MDX reads",
+                "not safe to format",
+            ),
+            ("is over the limit (11 MiB)", "over the limit"),
+            ("contains a NUL byte", "contains a NUL byte"),
+        ] {
+            assert_eq!(super::kind(reason), kind);
+        }
     }
 
     #[test]
