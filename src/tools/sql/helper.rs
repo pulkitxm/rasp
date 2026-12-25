@@ -8,17 +8,24 @@ use std::time::Duration;
 
 use super::SQRUFF;
 use super::apart::{Answer, Asked, HELPER, READY, Reply, Request, Work, read_answer};
+use super::dialect::Learned;
+use super::project::{self, Current};
 use crate::child::{Limits, Question, Served, Stopped};
 
 pub(super) struct Helper {
     served: Served,
-    next: Mutex<u64>,
+    next: Mutex<Next>,
     open: Arc<Mutex<Open>>,
     warm: Mutex<BTreeSet<PathBuf>>,
 }
 
+struct Next {
+    id: u64,
+    project: u64,
+}
+
 enum Told {
-    Reply(Reply),
+    Reply(Reply, Learned),
     Panicked(String),
     Ended,
 }
@@ -56,7 +63,7 @@ impl Open {
 }
 
 pub(super) enum Outcome {
-    Answered(Reply),
+    Answered(Reply, Learned),
     Panicked(String),
     Stopped(Stopped),
     Ended,
@@ -130,7 +137,10 @@ impl Helper {
                 drop(listens_to.send(replies));
                 return Ok(Self {
                     served,
-                    next: Mutex::new(first_id()),
+                    next: Mutex::new(Next {
+                        id: first_id(),
+                        project: 0,
+                    }),
                     open,
                     warm: Mutex::new(BTreeSet::new()),
                 });
@@ -149,7 +159,7 @@ impl Helper {
         let folder = folder.filter(|folder| warms && !lock(&self.warm).contains(folder));
         if let Some(folder) = folder {
             let outcome = self.ask_once(&request.to_warm(), Limits::to_start());
-            if !matches!(outcome, Outcome::Answered(_)) {
+            if !matches!(outcome, Outcome::Answered(..)) {
                 return outcome;
             }
             _ = lock(&self.warm).insert(folder);
@@ -168,7 +178,7 @@ impl Helper {
             return Outcome::Ended;
         }
         match (answer.recv(), question.finish()) {
-            (Ok(Told::Reply(reply)), _) => Outcome::Answered(reply),
+            (Ok(Told::Reply(reply, learned)), _) => Outcome::Answered(reply, learned),
             (_, Err(stopped)) => Outcome::Stopped(stopped),
             (Ok(Told::Panicked(reason)), _) => Outcome::Panicked(reason),
             (Ok(Told::Ended), _) => Outcome::Ended,
@@ -178,8 +188,15 @@ impl Helper {
 
     fn send(&self, request: &Request, asker: Asker) -> Result<(), std::io::Error> {
         let mut next = lock(&self.next);
-        let id = *next;
-        let line = Asked { id, request }.to_line()?;
+        let id = next.id;
+        let Current { number, project } = project::current();
+        let project = project.as_deref().filter(|_| number != next.project);
+        let line = Asked {
+            id,
+            request,
+            project,
+        }
+        .to_line()?;
         let mut open = lock(&self.open);
         if open.over {
             return Ok(());
@@ -187,7 +204,8 @@ impl Helper {
         drop(open.waiting.insert(id, asker));
         open.start_the_next();
         drop(open);
-        *next += 1;
+        next.id += 1;
+        next.project = number;
         drop(self.served.send(&line));
         drop(next);
         Ok(())
@@ -224,12 +242,12 @@ fn tell_answers(replies: &mut BufReader<impl Read>, open: &Mutex<Open>) -> Optio
         match read_answer(&line)? {
             Answer::Panicked(reason) => return Some(reason),
             Answer::Workers(workers) => lock(open).most_running = workers,
-            Answer::Told { id, reply } => {
+            Answer::Told { id, reply, learned } => {
                 let mut open = lock(open);
                 let asker = open.running.remove(&id)?;
                 open.start_the_next();
                 drop(open);
-                drop(asker.tell.send(Told::Reply(reply)));
+                drop(asker.tell.send(Told::Reply(reply, learned)));
             }
         }
     }
@@ -382,7 +400,7 @@ mod tests {
     }
 
     fn told(id: u64, text: &str) -> String {
-        format!("{{\"Told\":{{\"id\":{id},\"reply\":{{\"Text\":{text:?}}}}}}}\n")
+        format!("{{\"Told\":{{\"id\":{id},\"reply\":{{\"Failed\":{text:?}}}}}}}\n")
     }
 
     fn texts(most_running: usize, lines: &str) -> Vec<String> {
@@ -392,8 +410,8 @@ mod tests {
         answers
             .iter()
             .map(|answer| match answer.recv() {
-                Ok(Told::Reply(Reply::Text(text))) => text,
-                Ok(Told::Reply(other)) => panic!("{other:?}"),
+                Ok(Told::Reply(Reply::Failed(text), _)) => text,
+                Ok(Told::Reply(other, _)) => panic!("{other:?}"),
                 Ok(Told::Panicked(reason)) => format!("panicked: {reason}"),
                 Ok(Told::Ended) => "ended".to_owned(),
                 Err(_) => "never started".to_owned(),

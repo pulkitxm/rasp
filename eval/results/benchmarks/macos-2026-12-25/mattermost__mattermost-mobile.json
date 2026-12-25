@@ -1,0 +1,559 @@
+{
+ "category": "react-native",
+ "language": "TypeScript",
+ "stars": 2753,
+ "group": 3,
+ "url": "https://github.com/mattermost/mattermost-mobile",
+ "commit": "e483d90b80e7ddb892767a4a647d530badcb0067",
+ "name": "mattermost/mattermost-mobile",
+ "languages": {
+  "Batch": 1,
+  "C Header": 9,
+  "INI": 2,
+  "Java": 9,
+  "JavaScript": 87,
+  "JSON": 124,
+  "Kotlin": 104,
+  "Markdown": 22,
+  "Objective-C": 1,
+  "Objective-C++": 6,
+  "Prolog": 1,
+  "Python": 1,
+  "Ruby": 5,
+  "Ruby HTML": 1,
+  "Shell": 41,
+  "SQL": 2,
+  "Swift": 135,
+  "Plain Text": 21,
+  "TSX": 1454,
+  "TypeScript": 2208,
+  "XML": 25,
+  "YAML": 49
+ },
+ "code_lines": 545453,
+ "has_js": true,
+ "has_py": true,
+ "config_files": {
+  "eslint": [
+   "eslint.config.mjs",
+   ".github/actions/e2e-test-dispatch/eslint.config.mjs"
+  ],
+  "prettier": [
+   ".github/actions/e2e-test-dispatch/.prettierignore",
+   ".github/actions/e2e-test-dispatch/.prettierrc.json"
+  ]
+ },
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.11889708391390741,
+    "rss_mb": 27.125,
+    "stderr": "",
+    "stdout_tail": "share_extension/components/content_view/index.tsx\n     17:38  warn   extra blank lines at end of file (fixable)  final-newline\n         \u2502  export default enhanced(ContentView);\n         \u2502                                       ^\n\ntest/mock_helpers.ts\n      25:2  warn   extra blank lines at end of file (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\ntsconfig.test.json\n       7:4  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\ntypes/api/integrations.d.ts\n    165:57  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  /** `integration_format` on the do-post-action API body \u2014 identifies which format originally had the\n         \u2502                                                          ^\n\ntypes/api/mm_blocks.d.ts\n      4:14  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  // mm_blocks \u2014 canonical block schema for the Interactive Messages framework.\n         \u2502               ^\n     82:21  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  * Rich image block \u2014 combines ideas from Block Kit `image` and Adaptive Cards `Image`.\n         \u2502                     ^\n\ntypes/api/properties.d.ts\n     17:74  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  // REST property endpoints). 'card' is a mobile/boards-only domain alias \u2014 boards cards are\n         \u2502                                                                           ^\n\ntypes/screens/edit_profile.ts\n      66:2  warn   extra blank lines at end of file (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\n\u2717 2 errors and 2,770 warnings in 842 files \u00b7 2117 fixable with --fix\nChecked 4,849 files in 98ms",
+    "stderr_tail": "",
+    "median_s": 0.06369029200000001,
+    "mean_s": 0.06470021270000001,
+    "stddev_s": 0.0032669378646882105,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.03956616600044072,
+     "rss_mb": 22.46875,
+     "stderr": "",
+     "stdout_tail": "share_extension/components/content_view/index.tsx\n     17:38  warn   extra blank lines at end of file (fixable)  final-newline\n         \u2502  export default enhanced(ContentView);\n         \u2502                                       ^\n\ntest/mock_helpers.ts\n      25:2  warn   extra blank lines at end of file (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\ntsconfig.test.json\n       7:4  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\ntypes/api/integrations.d.ts\n    165:57  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  /** `integration_format` on the do-post-action API body \u2014 identifies which format originally had the\n         \u2502                                                          ^\n\ntypes/api/mm_blocks.d.ts\n      4:14  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  // mm_blocks \u2014 canonical block schema for the Interactive Messages framework.\n         \u2502               ^\n     82:21  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  * Rich image block \u2014 combines ideas from Block Kit `image` and Adaptive Cards `Image`.\n         \u2502                     ^\n\ntypes/api/properties.d.ts\n     17:74  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  // REST property endpoints). 'card' is a mobile/boards-only domain alias \u2014 boards cards are\n         \u2502                                                                           ^\n\ntypes/screens/edit_profile.ts\n      66:2  warn   extra blank lines at end of file (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\n\u2717 2 errors and 2,770 warnings in 842 files \u00b7 2117 fixable with --fix\nChecked 4,849 files in 26ms",
+     "stderr_tail": "",
+     "median_s": 0.029206896000000003,
+     "mean_s": 0.029413950100000003,
+     "stddev_s": 0.002043866926294396,
+     "runs": 10,
+     "prime_s": 0.09482700005173683
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 2,
+    "status": "error",
+    "probe_s": 12.928661375073716,
+    "rss_mb": 94.59375,
+    "stderr": "",
+    "stdout_tail": "would reformat types/database/models/servers/scheduled_post.ts  +2 -2\nwould reformat types/database/models/servers/system.ts  +1 -1\nwould reformat types/database/models/servers/team.ts  +9 -9\nwould reformat types/database/models/servers/team_channel_history.ts  +2 -2\nwould reformat types/database/models/servers/team_membership.ts  +4 -4\nwould reformat types/database/models/servers/team_search_history.ts  +3 -3\nwould reformat types/database/models/servers/team_threads_sync.ts  +3 -3\nwould reformat types/database/models/servers/thread.ts  +5 -5\nwould reformat types/database/models/servers/thread_in_team.ts  +4 -4\nwould reformat types/database/models/servers/thread_participant.ts  +4 -4\nwould reformat types/database/models/servers/user.ts  +15 -12\nwould reformat types/database/raw_values.d.ts  +44 -44\nwould reformat types/database/subscriptions/index.ts  +1 -1\nwould reformat types/global/data_retention.d.ts  +3 -3\nwould reformat types/global/managed_config.d.ts  +1 -1\nwould reformat types/global/markdown.ts  +7 -7\nwould reformat types/global/styles.ts  +4 -2\nwould reformat types/global/telemetry.d.ts  +15 -3\nwould reformat types/global/timers.d.ts  +4 -1\nwould reformat types/global/utilities.d.ts  +16 -13\nwould reformat types/global/websocket.d.ts  +1 -1\nwould reformat types/launch/index.ts  +14 -4\nwould reformat types/modules/mattermost-react-native-network-client.d.ts  +2 -2\nwould reformat types/modules/moment-locales.d.ts  +1 -1\nwould reformat types/modules/react-native-webrtc.d.ts  +10 -5\nwould reformat types/screens/edit_profile.ts  +23 -14\nwould reformat types/screens/emoji_selector.d.ts  +4 -4\nwould reformat types/screens/gallery.ts  +8 -7\nwould reformat types/screens/navigation.ts  +2 -2\nwould reformat types/utils/file.d.ts  +4 -1\nwould reformat types/utils/markdown.d.ts  +1 -1\nwould reformat types/utils/mixins.d.ts  +1 -1\nwould reformat types/utils/scheduled_post.d.ts  +12 -1\nwould reformat types/utils/utils.ts  +3 -1\nfailed docs/database/app_database/app-database-v1.sql  the file could not be parsed as ansi SQL at line 12, so it was not checked\nfailed docs/database/server/server-v5.sql  the file could not be parsed as ansi SQL at line 161, so it was not checked\nfailed ios/bundleReactNative.sh  $RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/ios/bundleReactNative.sh:3:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as posix (parsed as posix via -ln=auto)\nfailed ios/uploadDebugSymbols.sh  $RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/ios/uploadDebugSymbols.sh:3:4: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as posix (parsed as posix via -ln=auto)\n\u2717 4,082 files need formatting, 4 files could not be formatted\nScanned 4,264 files in 12.80s",
+    "stderr_tail": "",
+    "median_s": null,
+    "repeat": {
+     "exit": 2,
+     "status": "error",
+     "probe_s": 2.030767458025366,
+     "rss_mb": 116.78125,
+     "stderr": "",
+     "stdout_tail": "would reformat types/database/models/servers/scheduled_post.ts  +2 -2\nwould reformat types/database/models/servers/system.ts  +1 -1\nwould reformat types/database/models/servers/team.ts  +9 -9\nwould reformat types/database/models/servers/team_channel_history.ts  +2 -2\nwould reformat types/database/models/servers/team_membership.ts  +4 -4\nwould reformat types/database/models/servers/team_search_history.ts  +3 -3\nwould reformat types/database/models/servers/team_threads_sync.ts  +3 -3\nwould reformat types/database/models/servers/thread.ts  +5 -5\nwould reformat types/database/models/servers/thread_in_team.ts  +4 -4\nwould reformat types/database/models/servers/thread_participant.ts  +4 -4\nwould reformat types/database/models/servers/user.ts  +15 -12\nwould reformat types/database/raw_values.d.ts  +44 -44\nwould reformat types/database/subscriptions/index.ts  +1 -1\nwould reformat types/global/data_retention.d.ts  +3 -3\nwould reformat types/global/managed_config.d.ts  +1 -1\nwould reformat types/global/markdown.ts  +7 -7\nwould reformat types/global/styles.ts  +4 -2\nwould reformat types/global/telemetry.d.ts  +15 -3\nwould reformat types/global/timers.d.ts  +4 -1\nwould reformat types/global/utilities.d.ts  +16 -13\nwould reformat types/global/websocket.d.ts  +1 -1\nwould reformat types/launch/index.ts  +14 -4\nwould reformat types/modules/mattermost-react-native-network-client.d.ts  +2 -2\nwould reformat types/modules/moment-locales.d.ts  +1 -1\nwould reformat types/modules/react-native-webrtc.d.ts  +10 -5\nwould reformat types/screens/edit_profile.ts  +23 -14\nwould reformat types/screens/emoji_selector.d.ts  +4 -4\nwould reformat types/screens/gallery.ts  +8 -7\nwould reformat types/screens/navigation.ts  +2 -2\nwould reformat types/utils/file.d.ts  +4 -1\nwould reformat types/utils/markdown.d.ts  +1 -1\nwould reformat types/utils/mixins.d.ts  +1 -1\nwould reformat types/utils/scheduled_post.d.ts  +12 -1\nwould reformat types/utils/utils.ts  +3 -1\nfailed docs/database/app_database/app-database-v1.sql  the file could not be parsed as ansi SQL at line 12, so it was not checked\nfailed docs/database/server/server-v5.sql  the file could not be parsed as ansi SQL at line 161, so it was not checked\nfailed ios/bundleReactNative.sh  $RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/ios/bundleReactNative.sh:3:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as posix (parsed as posix via -ln=auto)\nfailed ios/uploadDebugSymbols.sh  $RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/ios/uploadDebugSymbols.sh:3:4: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as posix (parsed as posix via -ln=auto)\n\u2717 4,082 files need formatting, 4 files could not be formatted\nScanned 4,264 files in 1.80s",
+     "stderr_tail": "",
+     "median_s": null,
+     "prime_s": 18.080427292035893
+    }
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 45.39555654185824,
+    "rss_mb": 637.8125,
+    "stderr": "/edit_profile.ts\n[warn] types/screens/emoji_selector.d.ts\n[warn] types/screens/gallery.ts\n[warn] types/screens/navigation.ts\n[warn] types/utils/file.d.ts\n[warn] types/utils/markdown.d.ts\n[warn] types/utils/mixins.d.ts\n[warn] types/utils/scheduled_post.d.ts\n[warn] types/utils/utils.ts\n[warn] types/vendor/js-sha256.d.ts\n[warn] Code style issues found in 3895 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] types/database/models/servers/property_field.ts\n[warn] types/database/models/servers/property_value.ts\n[warn] types/database/models/servers/reaction.ts\n[warn] types/database/models/servers/role.ts\n[warn] types/database/models/servers/scheduled_post.ts\n[warn] types/database/models/servers/system.ts\n[warn] types/database/models/servers/team_channel_history.ts\n[warn] types/database/models/servers/team_membership.ts\n[warn] types/database/models/servers/team_search_history.ts\n[warn] types/database/models/servers/team_threads_sync.ts\n[warn] types/database/models/servers/team.ts\n[warn] types/database/models/servers/thread_in_team.ts\n[warn] types/database/models/servers/thread_participant.ts\n[warn] types/database/models/servers/thread.ts\n[warn] types/database/models/servers/user.ts\n[warn] types/database/raw_values.d.ts\n[warn] types/database/subscriptions/index.ts\n[warn] types/global/data_retention.d.ts\n[warn] types/global/managed_config.d.ts\n[warn] types/global/markdown.ts\n[warn] types/global/styles.ts\n[warn] types/global/telemetry.d.ts\n[warn] types/global/timers.d.ts\n[warn] types/global/utilities.d.ts\n[warn] types/global/websocket.d.ts\n[warn] types/launch/index.ts\n[warn] types/modules/mattermost-react-native-network-client.d.ts\n[warn] types/modules/moment-locales.d.ts\n[warn] types/modules/react-native-webrtc.d.ts\n[warn] types/screens/edit_profile.ts\n[warn] types/screens/emoji_selector.d.ts\n[warn] types/screens/gallery.ts\n[warn] types/screens/navigation.ts\n[warn] types/utils/file.d.ts\n[warn] types/utils/markdown.d.ts\n[warn] types/utils/mixins.d.ts\n[warn] types/utils/scheduled_post.d.ts\n[warn] types/utils/utils.ts\n[warn] types/vendor/js-sha256.d.ts\n[warn] Code style issues found in 3895 files. Run Prettier with --write to fix.",
+    "median_s": 45.39555654185824,
+    "mean_s": 45.39555654185824,
+    "stddev_s": null,
+    "runs": 1
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.3620492920745164,
+    "rss_mb": 302.671875,
+    "stderr": "\u2502   }\n    15    \u2502 - \n    16 15 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 3931.\nChecked 4058 files in 999ms. No fixes applied.\nFound 3950 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "  \u00d7 Formatter would have printed the following content:\n  \n     1  1 \u2502   // Copyright (c) 2015-present Mattermost, Inc. All Rights Reserved.\n     2  2 \u2502   // See LICENSE.txt for license information.\n     3    \u2502 - declare\u00b7module\u00b7'js-sha256'\u00b7{\n     4    \u2502 - \u00b7\u00b7\u00b7\u00b7export\u00b7interface\u00b7Sha256Fn\u00b7{\n     5    \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7(message:\u00b7string\u00b7|\u00b7ArrayBuffer\u00b7|\u00b7Uint8Array):\u00b7string;\n     6    \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7array(message:\u00b7string\u00b7|\u00b7ArrayBuffer\u00b7|\u00b7Uint8Array):\u00b7number[];\n     7    \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7arrayBuffer(message:\u00b7string\u00b7|\u00b7ArrayBuffer\u00b7|\u00b7Uint8Array):\u00b7ArrayBuffer;\n     8    \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7hex(message:\u00b7string\u00b7|\u00b7ArrayBuffer\u00b7|\u00b7Uint8Array):\u00b7string;\n     9    \u2502 - \u00b7\u00b7\u00b7\u00b7}\n        3 \u2502 + declare\u00b7module\u00b7\"js-sha256\"\u00b7{\n        4 \u2502 + \u2192 export\u00b7interface\u00b7Sha256Fn\u00b7{\n        5 \u2502 + \u2192 \u2192 (message:\u00b7string\u00b7|\u00b7ArrayBuffer\u00b7|\u00b7Uint8Array):\u00b7string;\n        6 \u2502 + \u2192 \u2192 array(message:\u00b7string\u00b7|\u00b7ArrayBuffer\u00b7|\u00b7Uint8Array):\u00b7number[];\n        7 \u2502 + \u2192 \u2192 arrayBuffer(message:\u00b7string\u00b7|\u00b7ArrayBuffer\u00b7|\u00b7Uint8Array):\u00b7ArrayBuffer;\n        8 \u2502 + \u2192 \u2192 hex(message:\u00b7string\u00b7|\u00b7ArrayBuffer\u00b7|\u00b7Uint8Array):\u00b7string;\n        9 \u2502 + \u2192 }\n    10 10 \u2502   \n    11    \u2502 - \u00b7\u00b7\u00b7\u00b7const\u00b7sha256:\u00b7Sha256Fn;\n    12    \u2502 - \u00b7\u00b7\u00b7\u00b7export\u00b7default\u00b7sha256;\n    13    \u2502 - \u00b7\u00b7\u00b7\u00b7export\u00b7{sha256};\n       11 \u2502 + \u2192 const\u00b7sha256:\u00b7Sha256Fn;\n       12 \u2502 + \u2192 export\u00b7default\u00b7sha256;\n       13 \u2502 + \u2192 export\u00b7{\u00b7sha256\u00b7};\n    14 14 \u2502   }\n    15    \u2502 - \n    16 15 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 3931.\nChecked 4058 files in 999ms. No fixes applied.\nFound 3950 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 1.5870165840000001,
+    "mean_s": 1.6904235168,
+    "stddev_s": 0.6496327472329453,
+    "runs": 5
+   },
+   "ruff format": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.17029333300888538,
+    "rss_mb": 19.46875,
+    "stderr": "",
+    "stdout_tail": "unformatted: File would be reformatted\n  --> scripts/mitmdump-flow-parsing.py:7:10\n   |\n6  | # Use a context manager to handle file operations\n   - f = open('./flow-output.csv', 'w')\n   -   \n7  + f = open(\"./flow-output.csv\", \"w\")\n8  +\n9  +\n10 | def response(flow):\n--------------------------------------------------------------------------------\n22 |     # Convert timestamps to human-readable dates\n   -     req_ts_human = datetime.fromtimestamp(req_ts / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n   -     req_te_human = datetime.fromtimestamp(req_te / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n   -     resp_ts_human = datetime.fromtimestamp(resp_ts / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n   -     resp_te_human = datetime.fromtimestamp(resp_te / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n23 +     req_ts_human = datetime.fromtimestamp(req_ts / 1000).strftime(\n24 +         \"%Y-%m-%d %H:%M:%S.%f\"\n25 +     )\n26 +     req_te_human = datetime.fromtimestamp(req_te / 1000).strftime(\n27 +         \"%Y-%m-%d %H:%M:%S.%f\"\n28 +     )\n29 +     resp_ts_human = datetime.fromtimestamp(resp_ts / 1000).strftime(\n30 +         \"%Y-%m-%d %H:%M:%S.%f\"\n31 +     )\n32 +     resp_te_human = datetime.fromtimestamp(resp_te / 1000).strftime(\n33 +         \"%Y-%m-%d %H:%M:%S.%f\"\n34 +     )\n35 |\n   |\n\n1 file would be reformatted, 26 files already formatted",
+    "stderr_tail": "",
+    "median_s": 0.0535198335,
+    "mean_s": 0.052956366600000006,
+    "stddev_s": 0.009147347148514047,
+    "runs": 10
+   },
+   "black": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 3.661674791947007,
+    "rss_mb": 35.15625,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 2.168257042,
+    "mean_s": 2.495351325,
+    "stddev_s": 0.6056644798862519,
+    "runs": 5
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 6.366731125162914,
+    "rss_mb": 113.875,
+    "stderr": "d in 7 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\nwarning: sqruff could not lint docs/database/app_database/app-database-v1.sql: it could not be parsed as ansi SQL at line 12\nwarning: sqruff could not lint docs/database/server/server-v5.sql: it could not be parsed as ansi SQL at line 161\n",
+    "stdout_tail": "     21:37  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  BRANCHES=$(jq '.total.branches.pct' $COVERAGE_FILE)\n         \u2502                                      ^^^^^^^^^^^^^^\n     22:39  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  FUNCTIONS=$(jq '.total.functions.pct' $COVERAGE_FILE)\n         \u2502                                        ^^^^^^^^^^^^^^\n     23:31  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  LINES=$(jq '.total.lines.pct' $COVERAGE_FILE)\n         \u2502                                ^^^^^^^^^^^^^^\n     24:41  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  STATEMENTS=$(jq '.total.statements.pct' $COVERAGE_FILE)\n         \u2502                                          ^^^^^^^^^^^^^^\n      34:1  warn   Consider using { cmd1; cmd2; } >> file instead of individual redirects.  shellcheck/SC2129\n         \u2502  echo \"BRANCHES=$BRANCHES\" >> $GITHUB_ENV\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     34:30  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  echo \"BRANCHES=$BRANCHES\" >> $GITHUB_ENV\n         \u2502                               ^^^^^^^^^^^\n     35:32  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  echo \"FUNCTIONS=$FUNCTIONS\" >> $GITHUB_ENV\n         \u2502                                 ^^^^^^^^^^^\n     36:24  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  echo \"LINES=$LINES\" >> $GITHUB_ENV\n         \u2502                         ^^^^^^^^^^^\n     37:34  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  echo \"STATEMENTS=$STATEMENTS\" >> $GITHUB_ENV\n         \u2502                                   ^^^^^^^^^^^\n\nshare_extension/queries/index.ts\n     47:14  warn   Catch parameter 'e' is caught but never used.: Consider handling this error.  oxlint/eslint/no-unused-vars\n\ntest/test_helper.ts\n    523:13  warn   Do not add `then` to an object.: If an object is defined as 'thenable', once it's accidentally used in an await expression, it may cause problems  oxlint/unicorn/no-thenable\n\ntypes/launch/index.ts\n     62:19  warn   Do not use wrapper object types.: Replace `Boolean` with `boolean`.  oxlint/typescript/no-wrapper-object-types\n\n\u2717 365 errors and 1,580 warnings in 260 files \u00b7 3 fixable with --fix\n\u2717 incomplete: sqruff could not lint every file\nLinted 4,164 files in 6.32s",
+    "stderr_tail": "warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\nwarning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\nwarning: clang-tidy could not find headers included in 7 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\nwarning: sqruff could not lint docs/database/app_database/app-database-v1.sql: it could not be parsed as ansi SQL at line 12\nwarning: sqruff could not lint docs/database/server/server-v5.sql: it could not be parsed as ansi SQL at line 161",
+    "median_s": 4.985890958,
+    "mean_s": 5.770434333,
+    "stddev_s": 1.6479091438950841,
+    "runs": 3,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 1.7758935000747442,
+     "rss_mb": 151.890625,
+     "stderr": "d in 7 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\nwarning: sqruff could not lint docs/database/app_database/app-database-v1.sql: it could not be parsed as ansi SQL at line 12\nwarning: sqruff could not lint docs/database/server/server-v5.sql: it could not be parsed as ansi SQL at line 161\n",
+     "stdout_tail": "     21:37  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  BRANCHES=$(jq '.total.branches.pct' $COVERAGE_FILE)\n         \u2502                                      ^^^^^^^^^^^^^^\n     22:39  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  FUNCTIONS=$(jq '.total.functions.pct' $COVERAGE_FILE)\n         \u2502                                        ^^^^^^^^^^^^^^\n     23:31  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  LINES=$(jq '.total.lines.pct' $COVERAGE_FILE)\n         \u2502                                ^^^^^^^^^^^^^^\n     24:41  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  STATEMENTS=$(jq '.total.statements.pct' $COVERAGE_FILE)\n         \u2502                                          ^^^^^^^^^^^^^^\n      34:1  warn   Consider using { cmd1; cmd2; } >> file instead of individual redirects.  shellcheck/SC2129\n         \u2502  echo \"BRANCHES=$BRANCHES\" >> $GITHUB_ENV\n         \u2502  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     34:30  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  echo \"BRANCHES=$BRANCHES\" >> $GITHUB_ENV\n         \u2502                               ^^^^^^^^^^^\n     35:32  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  echo \"FUNCTIONS=$FUNCTIONS\" >> $GITHUB_ENV\n         \u2502                                 ^^^^^^^^^^^\n     36:24  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  echo \"LINES=$LINES\" >> $GITHUB_ENV\n         \u2502                         ^^^^^^^^^^^\n     37:34  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  echo \"STATEMENTS=$STATEMENTS\" >> $GITHUB_ENV\n         \u2502                                   ^^^^^^^^^^^\n\nshare_extension/queries/index.ts\n     47:14  warn   Catch parameter 'e' is caught but never used.: Consider handling this error.  oxlint/eslint/no-unused-vars\n\ntest/test_helper.ts\n    523:13  warn   Do not add `then` to an object.: If an object is defined as 'thenable', once it's accidentally used in an await expression, it may cause problems  oxlint/unicorn/no-thenable\n\ntypes/launch/index.ts\n     62:19  warn   Do not use wrapper object types.: Replace `Boolean` with `boolean`.  oxlint/typescript/no-wrapper-object-types\n\n\u2717 365 errors and 1,580 warnings in 260 files \u00b7 3 fixable with --fix\n\u2717 incomplete: sqruff could not lint every file\nLinted 4,164 files in 1.74s",
+     "stderr_tail": "warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\nwarning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\nwarning: clang-tidy could not find headers included in 7 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\nwarning: sqruff could not lint docs/database/app_database/app-database-v1.sql: it could not be parsed as ansi SQL at line 12\nwarning: sqruff could not lint docs/database/server/server-v5.sql: it could not be parsed as ansi SQL at line 161",
+     "median_s": 3.746821291,
+     "mean_s": 2.9498214498,
+     "stddev_s": 1.3456658246265298,
+     "runs": 5,
+     "prime_s": 4.723294707946479
+    }
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 36.94422954088077,
+    "rss_mb": 814.71875,
+    "stderr": "",
+    "stdout_tail": "$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/database/database.ts\n  178:43  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  179:44  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  179:73  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  183:43  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/database/models/app/global.ts\n  15:12  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/database/models/servers/system.ts\n  16:12  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/global/push_notifications.d.ts\n  7:15  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/global/telemetry.d.ts\n  5:33  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  6:53  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  6:96  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  7:53  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  7:84  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  8:53  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  8:96  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/launch/index.ts\n  62:19  error  Prefer using the primitive `boolean` as a type name, rather than the upper-cased `Boolean`  @typescript-eslint/no-wrapper-object-types\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/utils/mixins.d.ts\n  3:20  error  The `{}` (\"empty object\") type allows any non-nullish value, including literals like `0` and `\"\"`.\n- If that's what you want, disable this lint rule with an inline comment or configure the 'allowObjectTypes' rule option.\n- If you want a type meaning \"any object\", you probably want `object` instead.\n- If you want a type meaning \"any value\", you probably want `unknown` instead  @typescript-eslint/no-empty-object-type\n  3:40  error  Unexpected any. Specify a different type                                                                                                                                                                                                                                                     \n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/utils/utils.ts\n  4:64  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n\u2716 4888 problems (4345 errors, 543 warnings)\n  20 errors and 543 warnings potentially fixable with the `--fix` option.\n",
+    "stderr_tail": "",
+    "median_s": 36.94422954088077,
+    "mean_s": 36.94422954088077,
+    "stddev_s": null,
+    "runs": 1
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.6861833329312503,
+    "rss_mb": 116.359375,
+    "stderr": "",
+    "median_s": 0.408531625,
+    "mean_s": 0.37773675800000006,
+    "stddev_s": 0.06063254911434546,
+    "runs": 5
+   },
+   "ruff check": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.13310533296316862,
+    "rss_mb": 18.28125,
+    "stderr": "",
+    "stdout_tail": "  |\n\nF401 [*] `mitmproxy.net.http.http1.assemble.assemble_request` imported but unused\n --> scripts/mitmdump-flow-parsing.py:1:47\n  |\n1 | from mitmproxy.net.http.http1.assemble import assemble_request, assemble_response\n  |                                               ^^^^^^^^^^^^^^^^\n2 | from datetime import datetime\n3 | import math\n  |\nhelp: Remove unused import\n  |\n  - from mitmproxy.net.http.http1.assemble import assemble_request, assemble_response\n1 | from datetime import datetime\n  |\n\nF401 [*] `mitmproxy.net.http.http1.assemble.assemble_response` imported but unused\n --> scripts/mitmdump-flow-parsing.py:1:65\n  |\n1 | from mitmproxy.net.http.http1.assemble import assemble_request, assemble_response\n  |                                                                 ^^^^^^^^^^^^^^^^^\n2 | from datetime import datetime\n3 | import math\n  |\nhelp: Remove unused import\n  |\n  - from mitmproxy.net.http.http1.assemble import assemble_request, assemble_response\n1 | from datetime import datetime\n  |\n\nSIM115 Use a context manager for opening files\n --> scripts/mitmdump-flow-parsing.py:7:5\n  |\n6 | # Use a context manager to handle file operations\n7 | f = open('./flow-output.csv', 'w')\n  |     ^^^^\n8 |   \n9 | def response(flow):\n  |\n",
+    "stderr_tail": "",
+    "median_s": 0.0523043955,
+    "mean_s": 0.0531066834,
+    "stddev_s": 0.00946930824760408,
+    "runs": 10
+   },
+   "flake8": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.6642508748918772,
+    "rss_mb": 28.421875,
+    "stderr": "",
+    "stdout_tail": "./scripts/mitmdump-flow-parsing.py",
+    "stderr_tail": "",
+    "median_s": 0.32317725,
+    "mean_s": 0.42926719980000005,
+    "stddev_s": 0.25331003367234967,
+    "runs": 5
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.3839975411538035,
+    "rss_mb": 51.359375,
+    "stderr": "",
+    "stdout_tail": "         \u2502       ^^^^^^^^\n     46:13  error  `timestap` should be `timestamp` (fixable)  typos\n         \u2502  var timestap: Date?\n         \u2502      ^^^^^^^^\n     52:29  error  `timestap` should be `timestamp` (fixable)  typos\n         \u2502  let ts = info.timestap else {\n         \u2502                ^^^^^^^^\n\npatches/@nozbe+watermelondb+0.28.1-0.patch\n    473:18  error  `ba` should be `by`, `be`  typos\n         \u2502  index f199fdc..01ba3b7 100644\n         \u2502                   ^^\n\nscripts/build.sh\n     90:33  error  `versio` should be `version` (fixable)  typos\n         \u2502  gem install bundler --versio 2.5.11\n         \u2502                        ^^^^^^\n\nscripts/get_latest_build_number.sh\n     10:61  error  `brances` should be `branches`, `braces`  typos\n         \u2502  # Intentionally ignore errors here: we don't want invalid brances, e.g. where the required file is r\n         \u2502                                                            ^^^^^^^\n\nshare_extension/screens/share.tsx\n     29:35  error  `ocurred` should be `occurred` (fixable)  typos\n         \u2502  defaultMessage: 'An error ocurred',\n         \u2502                            ^^^^^^^\n\ntypes/components/post_list.ts\n     12:58  error  `Itms` should be `Items` (fixable)  typos\n         \u2502  export type ViewableItemsChangedListenerEvent = (viewableItms: ViewToken[]) => void;\n         \u2502                                                           ^^^^\n\ntypes/components/syntax_highlight.ts\n      6:19  error  `Higlight` should be `Highlight` (fixable)  typos\n         \u2502  export type SyntaxHiglightProps = {\n         \u2502                    ^^^^^^^^\n\n\u2717 2,863 errors and 0 warnings in 235 files \u00b7 2063 fixable with --fix\nChecked 4,698 files in 1.25s",
+    "stderr_tail": "",
+    "median_s": 1.747973042,
+    "mean_s": 1.7725927750000001,
+    "stddev_s": 0.2652665443932596,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.146193667082116,
+     "rss_mb": 33.5625,
+     "stderr": "",
+     "stdout_tail": "         \u2502       ^^^^^^^^\n     46:13  error  `timestap` should be `timestamp` (fixable)  typos\n         \u2502  var timestap: Date?\n         \u2502      ^^^^^^^^\n     52:29  error  `timestap` should be `timestamp` (fixable)  typos\n         \u2502  let ts = info.timestap else {\n         \u2502                ^^^^^^^^\n\npatches/@nozbe+watermelondb+0.28.1-0.patch\n    473:18  error  `ba` should be `by`, `be`  typos\n         \u2502  index f199fdc..01ba3b7 100644\n         \u2502                   ^^\n\nscripts/build.sh\n     90:33  error  `versio` should be `version` (fixable)  typos\n         \u2502  gem install bundler --versio 2.5.11\n         \u2502                        ^^^^^^\n\nscripts/get_latest_build_number.sh\n     10:61  error  `brances` should be `branches`, `braces`  typos\n         \u2502  # Intentionally ignore errors here: we don't want invalid brances, e.g. where the required file is r\n         \u2502                                                            ^^^^^^^\n\nshare_extension/screens/share.tsx\n     29:35  error  `ocurred` should be `occurred` (fixable)  typos\n         \u2502  defaultMessage: 'An error ocurred',\n         \u2502                            ^^^^^^^\n\ntypes/components/post_list.ts\n     12:58  error  `Itms` should be `Items` (fixable)  typos\n         \u2502  export type ViewableItemsChangedListenerEvent = (viewableItms: ViewToken[]) => void;\n         \u2502                                                           ^^^^\n\ntypes/components/syntax_highlight.ts\n      6:19  error  `Higlight` should be `Highlight` (fixable)  typos\n         \u2502  export type SyntaxHiglightProps = {\n         \u2502                    ^^^^^^^^\n\n\u2717 2,863 errors and 0 warnings in 235 files \u00b7 2063 fixable with --fix\nChecked 4,698 files in 117ms",
+     "stderr_tail": "",
+     "median_s": 0.11395595850000001,
+     "mean_s": 0.1296288457,
+     "stddev_s": 0.06137928385335481,
+     "runs": 10,
+     "prime_s": 1.1420352919958532
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 1.357255290960893,
+    "rss_mb": 33.765625,
+    "stderr": "",
+    "stdout_tail": "error: `claus` should be `clause`\n  \u256d\u25b8 ./app/utils/emoji/emoji.json:1:1047574\n  \u2502\n1 \u2502 \u202684\",\"short_name\":\"mx_claus_medium_skin_tone\",\"short_names\":[\"mx_claus_medium_skin_tone\"],\"name\":\"MX CLAUS: MEDIUM SKIN TONE\",\"category\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\nerror: `CLAUS` should be `CLAUSE`\n  \u256d\u25b8 ./app/utils/emoji/emoji.json:1:1047610\n  \u2502\n1 \u2502 \u2026in_tone\",\"short_names\":[\"mx_claus_medium_skin_tone\"],\"name\":\"MX CLAUS: MEDIUM SKIN TONE\",\"category\":\"people-body\",\"skins\":[\"1F3FD\"],\"s\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\nerror: `claus` should be `clause`\n  \u256d\u25b8 ./app/utils/emoji/emoji.json:1:1047790\n  \u2502\n1 \u2502 \u2026-1f384.png\"},{\"image\":\"1f9d1-1f3fe-200d-1f384\",\"short_name\":\"mx_claus_medium_dark_skin_tone\",\"short_names\":[\"mx_claus_medium_dark_skin\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\nerror: `claus` should be `clause`\n  \u256d\u25b8 ./app/utils/emoji/emoji.json:1:1047838\n  \u2502\n1 \u2502 \u2026short_name\":\"mx_claus_medium_dark_skin_tone\",\"short_names\":[\"mx_claus_medium_dark_skin_tone\"],\"name\":\"MX CLAUS: MEDIUM DARK SKIN TONE\"\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\nerror: `CLAUS` should be `CLAUSE`\n  \u256d\u25b8 ./app/utils/emoji/emoji.json:1:1047879\n  \u2502\n1 \u2502 \u2026ne\",\"short_names\":[\"mx_claus_medium_dark_skin_tone\"],\"name\":\"MX CLAUS: MEDIUM DARK SKIN TONE\",\"category\":\"people-body\",\"skins\":[\"1F3FE\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\nerror: `claus` should be `clause`\n  \u256d\u25b8 ./app/utils/emoji/emoji.json:1:1048064\n  \u2502\n1 \u2502 \u2026-1f384.png\"},{\"image\":\"1f9d1-1f3ff-200d-1f384\",\"short_name\":\"mx_claus_dark_skin_tone\",\"short_names\":[\"mx_claus_dark_skin_tone\"],\"name\"\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\nerror: `claus` should be `clause`\n  \u256d\u25b8 ./app/utils/emoji/emoji.json:1:1048105\n  \u2502\n1 \u2502 \u2026f384\",\"short_name\":\"mx_claus_dark_skin_tone\",\"short_names\":[\"mx_claus_dark_skin_tone\"],\"name\":\"MX CLAUS: DARK SKIN TONE\",\"category\":\"p\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\nerror: `CLAUS` should be `CLAUSE`\n  \u256d\u25b8 ./app/utils/emoji/emoji.json:1:1048139\n  \u2502\n1 \u2502 \u2026skin_tone\",\"short_names\":[\"mx_claus_dark_skin_tone\"],\"name\":\"MX CLAUS: DARK SKIN TONE\",\"category\":\"people-body\",\"skins\":[\"1F3FF\"],\"sou\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 1.2504175,
+    "mean_s": 1.2592720166,
+    "stddev_s": 0.10177512283680781,
+    "runs": 5
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.17389045911841094,
+    "rss_mb": 20.609375,
+    "stderr": "",
+    "median_s": 0.123830354,
+    "mean_s": 0.12153963770000002,
+    "stddev_s": 0.008944022929449933,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.1583371669985354,
+    "rss_mb": 10.296875,
+    "stderr": "",
+    "median_s": 0.12399312500000001,
+    "mean_s": 0.14171002929999998,
+    "stddev_s": 0.029186759929976602,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.06807558285072446,
+    "rss_mb": 21.359375,
+    "stderr": "",
+    "median_s": 0.050860625000000007,
+    "mean_s": 0.0545914794,
+    "stddev_s": 0.018664003066829964,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.13841841695830226,
+    "rss_mb": 12.796875,
+    "stderr": "",
+    "median_s": 0.046305437500000005,
+    "mean_s": 0.043769466599999994,
+    "stddev_s": 0.009384241063190912,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.1405675420537591,
+    "rss_mb": 29.796875,
+    "stderr": "",
+    "median_s": 0.12178622950000001,
+    "mean_s": 0.12304565010000001,
+    "stddev_s": 0.010346843117259185,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.2855105840135366,
+    "rss_mb": 11.625,
+    "stderr": "",
+    "median_s": 0.38885491650000004,
+    "mean_s": 0.3745333917000001,
+    "stddev_s": 0.10535659980161038,
+    "runs": 10
+   }
+  },
+  "fmt-prettier": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.9829287079628557,
+    "rss_mb": 107.234375,
+    "stderr": "",
+    "stdout_tail": "would reformat types/database/models/servers/property_value.ts  +3 -3\nwould reformat types/database/models/servers/reaction.ts  +4 -4\nwould reformat types/database/models/servers/role.ts  +1 -1\nwould reformat types/database/models/servers/scheduled_post.ts  +2 -2\nwould reformat types/database/models/servers/system.ts  +1 -1\nwould reformat types/database/models/servers/team.ts  +9 -9\nwould reformat types/database/models/servers/team_channel_history.ts  +2 -2\nwould reformat types/database/models/servers/team_membership.ts  +4 -4\nwould reformat types/database/models/servers/team_search_history.ts  +3 -3\nwould reformat types/database/models/servers/team_threads_sync.ts  +3 -3\nwould reformat types/database/models/servers/thread.ts  +5 -5\nwould reformat types/database/models/servers/thread_in_team.ts  +4 -4\nwould reformat types/database/models/servers/thread_participant.ts  +4 -4\nwould reformat types/database/models/servers/user.ts  +15 -12\nwould reformat types/database/raw_values.d.ts  +44 -44\nwould reformat types/database/subscriptions/index.ts  +1 -1\nwould reformat types/global/data_retention.d.ts  +3 -3\nwould reformat types/global/managed_config.d.ts  +1 -1\nwould reformat types/global/markdown.ts  +7 -7\nwould reformat types/global/styles.ts  +4 -2\nwould reformat types/global/telemetry.d.ts  +15 -3\nwould reformat types/global/timers.d.ts  +4 -1\nwould reformat types/global/utilities.d.ts  +16 -13\nwould reformat types/global/websocket.d.ts  +1 -1\nwould reformat types/launch/index.ts  +14 -4\nwould reformat types/modules/mattermost-react-native-network-client.d.ts  +2 -2\nwould reformat types/modules/moment-locales.d.ts  +1 -1\nwould reformat types/modules/react-native-webrtc.d.ts  +10 -5\nwould reformat types/screens/edit_profile.ts  +23 -14\nwould reformat types/screens/emoji_selector.d.ts  +4 -4\nwould reformat types/screens/gallery.ts  +8 -7\nwould reformat types/screens/navigation.ts  +2 -2\nwould reformat types/utils/file.d.ts  +4 -1\nwould reformat types/utils/markdown.d.ts  +1 -1\nwould reformat types/utils/mixins.d.ts  +1 -1\nwould reformat types/utils/scheduled_post.d.ts  +12 -1\nwould reformat types/utils/utils.ts  +3 -1\nwould reformat types/vendor/js-sha256.d.ts  +2 -3\n\u2717 3,891 files need formatting\nScanned 4,060 files in 1.46s",
+    "stderr_tail": "",
+    "median_s": 1.333871792,
+    "mean_s": 1.3292481254000001,
+    "stddev_s": 0.35112086752766064,
+    "runs": 5
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 32.54473795904778,
+    "rss_mb": 442.46875,
+    "stderr": "/edit_profile.ts\n[warn] types/screens/emoji_selector.d.ts\n[warn] types/screens/gallery.ts\n[warn] types/screens/navigation.ts\n[warn] types/utils/file.d.ts\n[warn] types/utils/markdown.d.ts\n[warn] types/utils/mixins.d.ts\n[warn] types/utils/scheduled_post.d.ts\n[warn] types/utils/utils.ts\n[warn] types/vendor/js-sha256.d.ts\n[warn] Code style issues found in 3892 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] types/database/models/servers/property_field.ts\n[warn] types/database/models/servers/property_value.ts\n[warn] types/database/models/servers/reaction.ts\n[warn] types/database/models/servers/role.ts\n[warn] types/database/models/servers/scheduled_post.ts\n[warn] types/database/models/servers/system.ts\n[warn] types/database/models/servers/team.ts\n[warn] types/database/models/servers/team_channel_history.ts\n[warn] types/database/models/servers/team_membership.ts\n[warn] types/database/models/servers/team_search_history.ts\n[warn] types/database/models/servers/team_threads_sync.ts\n[warn] types/database/models/servers/thread.ts\n[warn] types/database/models/servers/thread_in_team.ts\n[warn] types/database/models/servers/thread_participant.ts\n[warn] types/database/models/servers/user.ts\n[warn] types/database/raw_values.d.ts\n[warn] types/database/subscriptions/index.ts\n[warn] types/global/data_retention.d.ts\n[warn] types/global/managed_config.d.ts\n[warn] types/global/markdown.ts\n[warn] types/global/styles.ts\n[warn] types/global/telemetry.d.ts\n[warn] types/global/timers.d.ts\n[warn] types/global/utilities.d.ts\n[warn] types/global/websocket.d.ts\n[warn] types/launch/index.ts\n[warn] types/modules/mattermost-react-native-network-client.d.ts\n[warn] types/modules/moment-locales.d.ts\n[warn] types/modules/react-native-webrtc.d.ts\n[warn] types/screens/edit_profile.ts\n[warn] types/screens/emoji_selector.d.ts\n[warn] types/screens/gallery.ts\n[warn] types/screens/navigation.ts\n[warn] types/utils/file.d.ts\n[warn] types/utils/markdown.d.ts\n[warn] types/utils/mixins.d.ts\n[warn] types/utils/scheduled_post.d.ts\n[warn] types/utils/utils.ts\n[warn] types/vendor/js-sha256.d.ts\n[warn] Code style issues found in 3892 files. Run Prettier with --write to fix.",
+    "median_s": 32.54473795904778,
+    "mean_s": 32.54473795904778,
+    "stddev_s": null,
+    "runs": 1
+   }
+  },
+  "fmt-biome": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 3.119280125014484,
+    "rss_mb": 113.734375,
+    "stderr": "",
+    "stdout_tail": "would reformat types/database/models/servers/property_value.ts  +3 -3\nwould reformat types/database/models/servers/reaction.ts  +4 -4\nwould reformat types/database/models/servers/role.ts  +1 -1\nwould reformat types/database/models/servers/scheduled_post.ts  +2 -2\nwould reformat types/database/models/servers/system.ts  +1 -1\nwould reformat types/database/models/servers/team.ts  +9 -9\nwould reformat types/database/models/servers/team_channel_history.ts  +2 -2\nwould reformat types/database/models/servers/team_membership.ts  +4 -4\nwould reformat types/database/models/servers/team_search_history.ts  +3 -3\nwould reformat types/database/models/servers/team_threads_sync.ts  +3 -3\nwould reformat types/database/models/servers/thread.ts  +5 -5\nwould reformat types/database/models/servers/thread_in_team.ts  +4 -4\nwould reformat types/database/models/servers/thread_participant.ts  +4 -4\nwould reformat types/database/models/servers/user.ts  +15 -12\nwould reformat types/database/raw_values.d.ts  +44 -44\nwould reformat types/database/subscriptions/index.ts  +1 -1\nwould reformat types/global/data_retention.d.ts  +3 -3\nwould reformat types/global/managed_config.d.ts  +1 -1\nwould reformat types/global/markdown.ts  +7 -7\nwould reformat types/global/styles.ts  +4 -2\nwould reformat types/global/telemetry.d.ts  +15 -3\nwould reformat types/global/timers.d.ts  +4 -1\nwould reformat types/global/utilities.d.ts  +16 -13\nwould reformat types/global/websocket.d.ts  +1 -1\nwould reformat types/launch/index.ts  +14 -4\nwould reformat types/modules/mattermost-react-native-network-client.d.ts  +2 -2\nwould reformat types/modules/moment-locales.d.ts  +1 -1\nwould reformat types/modules/react-native-webrtc.d.ts  +10 -5\nwould reformat types/screens/edit_profile.ts  +23 -14\nwould reformat types/screens/emoji_selector.d.ts  +4 -4\nwould reformat types/screens/gallery.ts  +8 -7\nwould reformat types/screens/navigation.ts  +2 -2\nwould reformat types/utils/file.d.ts  +4 -1\nwould reformat types/utils/markdown.d.ts  +1 -1\nwould reformat types/utils/mixins.d.ts  +1 -1\nwould reformat types/utils/scheduled_post.d.ts  +12 -1\nwould reformat types/utils/utils.ts  +3 -1\nwould reformat types/vendor/js-sha256.d.ts  +2 -3\n\u2717 3,890 files need formatting\nScanned 4,059 files in 2.40s",
+    "stderr_tail": "",
+    "median_s": 1.773987375,
+    "mean_s": 1.9394414081999998,
+    "stddev_s": 0.7016213454138697,
+    "runs": 5
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 2.7486719579901546,
+    "rss_mb": 304.78125,
+    "stderr": "eyboard/*\"],\n  37 more lines truncated\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 3931.\nChecked 4058 files in 2s. No fixes applied.\nFound 3950 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "       31 \u2502 + \u2192 \u2192 \"noUnusedLocals\":\u00b7false,\n       32 \u2502 + \u2192 \u2192 \"noUnusedParameters\":\u00b7false,\n       33 \u2502 + \u2192 \u2192 \"noImplicitReturns\":\u00b7true,\n       34 \u2502 + \u2192 \u2192 \"noImplicitUseStrict\":\u00b7false,\n       35 \u2502 + \u2192 \u2192 \"noFallthroughCasesInSwitch\":\u00b7true,\n       36 \u2502 + \u2192 \u2192 \"resolveJsonModule\":\u00b7true,\n       37 \u2502 + \u2192 \u2192 \"ignoreDeprecations\":\u00b7\"6.0\",\n       38 \u2502 + \u2192 \u2192 \"baseUrl\":\u00b7\".\",\n       39 \u2502 + \u2192 \u2192 \"paths\":\u00b7{\n       40 \u2502 + \u2192 \u2192 \u2192 \"@actions/*\":\u00b7[\"app/actions/*\"],\n       41 \u2502 + \u2192 \u2192 \u2192 \"@agents/*\":\u00b7[\"app/products/agents/*\"],\n       42 \u2502 + \u2192 \u2192 \u2192 \"@assets/*\":\u00b7[\"dist/assets/*\"],\n       43 \u2502 + \u2192 \u2192 \u2192 \"@boards/*\":\u00b7[\"app/products/boards/*\"],\n       44 \u2502 + \u2192 \u2192 \u2192 \"@calls/*\":\u00b7[\"app/products/calls/*\"],\n       45 \u2502 + \u2192 \u2192 \u2192 \"@client/*\":\u00b7[\"app/client/*\"],\n       46 \u2502 + \u2192 \u2192 \u2192 \"@components/*\":\u00b7[\"app/components/*\"],\n       47 \u2502 + \u2192 \u2192 \u2192 \"@constants\":\u00b7[\"app/constants/index\"],\n       48 \u2502 + \u2192 \u2192 \u2192 \"@constants/*\":\u00b7[\"app/constants/*\"],\n       49 \u2502 + \u2192 \u2192 \u2192 \"@context/*\":\u00b7[\"app/context/*\"],\n       50 \u2502 + \u2192 \u2192 \u2192 \"@database/*\":\u00b7[\"app/database/*\"],\n       51 \u2502 + \u2192 \u2192 \u2192 \"@helpers/*\":\u00b7[\"app/helpers/*\"],\n       52 \u2502 + \u2192 \u2192 \u2192 \"@hooks/*\":\u00b7[\"app/hooks/*\"],\n       53 \u2502 + \u2192 \u2192 \u2192 \"@i18n\":\u00b7[\"app/i18n/index\"],\n       54 \u2502 + \u2192 \u2192 \u2192 \"@i18n/*\":\u00b7[\"app/i18n/*\"],\n       55 \u2502 + \u2192 \u2192 \u2192 \"@init/*\":\u00b7[\"app/init/*\"],\n       56 \u2502 + \u2192 \u2192 \u2192 \"@keyboard\":\u00b7[\"app/keyboard/index\"],\n       57 \u2502 + \u2192 \u2192 \u2192 \"@keyboard/*\":\u00b7[\"app/keyboard/*\"],\n  37 more lines truncated\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 3931.\nChecked 4058 files in 2s. No fixes applied.\nFound 3950 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 3.016973834,
+    "mean_s": 3.2185492666,
+    "stddev_s": 0.6125233884873077,
+    "runs": 5
+   }
+  },
+  "lint-eslint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 1.3304580410476774,
+    "rss_mb": 78.515625,
+    "stderr": "",
+    "median_s": 1.195864334,
+    "mean_s": 1.1515929252,
+    "stddev_s": 0.19953380751229483,
+    "runs": 5
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 52.73627454205416,
+    "rss_mb": 745.5625,
+    "stderr": "",
+    "stdout_tail": "$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/database/database.ts\n  178:43  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  179:44  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  179:73  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  183:43  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/database/models/app/global.ts\n  15:12  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/database/models/servers/system.ts\n  16:12  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/global/push_notifications.d.ts\n  7:15  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/global/telemetry.d.ts\n  5:33  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  6:53  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  6:96  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  7:53  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  7:84  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  8:53  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  8:96  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/launch/index.ts\n  62:19  error  Prefer using the primitive `boolean` as a type name, rather than the upper-cased `Boolean`  @typescript-eslint/no-wrapper-object-types\n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/utils/mixins.d.ts\n  3:20  error  The `{}` (\"empty object\") type allows any non-nullish value, including literals like `0` and `\"\"`.\n- If that's what you want, disable this lint rule with an inline comment or configure the 'allowObjectTypes' rule option.\n- If you want a type meaning \"any object\", you probably want `object` instead.\n- If you want a type meaning \"any value\", you probably want `unknown` instead  @typescript-eslint/no-empty-object-type\n  3:40  error  Unexpected any. Specify a different type                                                                                                                                                                                                                                                     \n\n$RASP_EVAL_CACHE/repos/mattermost__mattermost-mobile/types/utils/utils.ts\n  4:64  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n\u2716 4888 problems (4345 errors, 543 warnings)\n  20 errors and 543 warnings potentially fixable with the `--fix` option.\n",
+    "stderr_tail": "",
+    "median_s": 52.73627454205416,
+    "mean_s": 52.73627454205416,
+    "stddev_s": null,
+    "runs": 1
+   }
+  },
+  "lint-oxlint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.5711500830948353,
+    "rss_mb": 80.359375,
+    "stderr": "",
+    "median_s": 0.5542800830000001,
+    "mean_s": 0.5456308082000001,
+    "stddev_s": 0.11485940747319849,
+    "runs": 5
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.3182515420485288,
+    "rss_mb": 121.53125,
+    "stderr": "",
+    "median_s": 0.349292104,
+    "mean_s": 0.3621593917,
+    "stddev_s": 0.07855156043650799,
+    "runs": 10
+   }
+  },
+  "fmt-python": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.09772141603752971,
+    "rss_mb": 21.515625,
+    "stderr": "",
+    "stdout_tail": "unformatted: File would be reformatted\n  --> scripts/mitmdump-flow-parsing.py:7:10\n   |\n6  | # Use a context manager to handle file operations\n   - f = open('./flow-output.csv', 'w')\n   -   \n7  + f = open(\"./flow-output.csv\", \"w\")\n8  +\n9  +\n10 | def response(flow):\n--------------------------------------------------------------------------------\n22 |     # Convert timestamps to human-readable dates\n   -     req_ts_human = datetime.fromtimestamp(req_ts / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n   -     req_te_human = datetime.fromtimestamp(req_te / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n   -     resp_ts_human = datetime.fromtimestamp(resp_ts / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n   -     resp_te_human = datetime.fromtimestamp(resp_te / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n23 +     req_ts_human = datetime.fromtimestamp(req_ts / 1000).strftime(\n24 +         \"%Y-%m-%d %H:%M:%S.%f\"\n25 +     )\n26 +     req_te_human = datetime.fromtimestamp(req_te / 1000).strftime(\n27 +         \"%Y-%m-%d %H:%M:%S.%f\"\n28 +     )\n29 +     resp_ts_human = datetime.fromtimestamp(resp_ts / 1000).strftime(\n30 +         \"%Y-%m-%d %H:%M:%S.%f\"\n31 +     )\n32 +     resp_te_human = datetime.fromtimestamp(resp_te / 1000).strftime(\n33 +         \"%Y-%m-%d %H:%M:%S.%f\"\n34 +     )\n35 |\n   |\n\n1 file would be reformatted",
+    "stderr_tail": "",
+    "median_s": 0.0371011255,
+    "mean_s": 0.0372714336,
+    "stddev_s": 0.0018126149416358677,
+    "runs": 10
+   },
+   "ruff format": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.08716850006021559,
+    "rss_mb": 15.21875,
+    "stderr": "",
+    "stdout_tail": "unformatted: File would be reformatted\n  --> scripts/mitmdump-flow-parsing.py:7:10\n   |\n6  | # Use a context manager to handle file operations\n   - f = open('./flow-output.csv', 'w')\n   -   \n7  + f = open(\"./flow-output.csv\", \"w\")\n8  +\n9  +\n10 | def response(flow):\n--------------------------------------------------------------------------------\n22 |     # Convert timestamps to human-readable dates\n   -     req_ts_human = datetime.fromtimestamp(req_ts / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n   -     req_te_human = datetime.fromtimestamp(req_te / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n   -     resp_ts_human = datetime.fromtimestamp(resp_ts / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n   -     resp_te_human = datetime.fromtimestamp(resp_te / 1000).strftime('%Y-%m-%d %H:%M:%S.%f')\n23 +     req_ts_human = datetime.fromtimestamp(req_ts / 1000).strftime(\n24 +         \"%Y-%m-%d %H:%M:%S.%f\"\n25 +     )\n26 +     req_te_human = datetime.fromtimestamp(req_te / 1000).strftime(\n27 +         \"%Y-%m-%d %H:%M:%S.%f\"\n28 +     )\n29 +     resp_ts_human = datetime.fromtimestamp(resp_ts / 1000).strftime(\n30 +         \"%Y-%m-%d %H:%M:%S.%f\"\n31 +     )\n32 +     resp_te_human = datetime.fromtimestamp(resp_te / 1000).strftime(\n33 +         \"%Y-%m-%d %H:%M:%S.%f\"\n34 +     )\n35 |\n   |\n\n1 file would be reformatted",
+    "stderr_tail": "",
+    "median_s": 0.021668125000000003,
+    "mean_s": 0.021478799900000005,
+    "stddev_s": 0.0011753531155265123,
+    "runs": 10
+   },
+   "black": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.23372183414176106,
+    "rss_mb": 34.359375,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 0.1542578545,
+    "mean_s": 0.1560507583,
+    "stddev_s": 0.010467440396122364,
+    "runs": 10
+   }
+  },
+  "lint-python": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.055969208013266325,
+    "rss_mb": 22.296875,
+    "stderr": "",
+    "stdout_tail": "scripts/mitmdump-flow-parsing.py\n       1:1  error  Import block is un-sorted or un-formatted (fixable)  ruff/I001\n      1:47  error  `mitmproxy.net.http.http1.assemble.assemble_request` imported but unused (fixable)  ruff/F401\n      1:65  error  `mitmproxy.net.http.http1.assemble.assemble_response` imported but unused (fixable)  ruff/F401\n       7:5  error  Use a context manager for opening files  ruff/SIM115\n\n\u2717 4 errors and 0 warnings in 1 file \u00b7 3 fixable with --fix\nLinted 1 file in 38ms",
+    "stderr_tail": "",
+    "median_s": 0.0233642295,
+    "mean_s": 0.02495854990000001,
+    "stddev_s": 0.0042312717464301295,
+    "runs": 10
+   },
+   "ruff check": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.03649729210883379,
+    "rss_mb": 16.546875,
+    "stderr": "",
+    "stdout_tail": "  |\n\nF401 [*] `mitmproxy.net.http.http1.assemble.assemble_request` imported but unused\n --> scripts/mitmdump-flow-parsing.py:1:47\n  |\n1 | from mitmproxy.net.http.http1.assemble import assemble_request, assemble_response\n  |                                               ^^^^^^^^^^^^^^^^\n2 | from datetime import datetime\n3 | import math\n  |\nhelp: Remove unused import\n  |\n  - from mitmproxy.net.http.http1.assemble import assemble_request, assemble_response\n1 | from datetime import datetime\n  |\n\nF401 [*] `mitmproxy.net.http.http1.assemble.assemble_response` imported but unused\n --> scripts/mitmdump-flow-parsing.py:1:65\n  |\n1 | from mitmproxy.net.http.http1.assemble import assemble_request, assemble_response\n  |                                                                 ^^^^^^^^^^^^^^^^^\n2 | from datetime import datetime\n3 | import math\n  |\nhelp: Remove unused import\n  |\n  - from mitmproxy.net.http.http1.assemble import assemble_request, assemble_response\n1 | from datetime import datetime\n  |\n\nSIM115 Use a context manager for opening files\n --> scripts/mitmdump-flow-parsing.py:7:5\n  |\n6 | # Use a context manager to handle file operations\n7 | f = open('./flow-output.csv', 'w')\n  |     ^^^^\n8 |   \n9 | def response(flow):\n  |\n",
+    "stderr_tail": "",
+    "median_s": 0.019552667000000003,
+    "mean_s": 0.020622504300000004,
+    "stddev_s": 0.00220509560862114,
+    "runs": 10
+   },
+   "flake8": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.11656945804134011,
+    "rss_mb": 28.03125,
+    "stderr": "",
+    "stdout_tail": "scripts/mitmdump-flow-parsing.py",
+    "stderr_tail": "",
+    "median_s": 0.0840643125,
+    "mean_s": 0.0837826376,
+    "stddev_s": 0.0014278119285046841,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {
+  "fmt-prettier": {
+   "files": 4060,
+   "source": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`"
+  },
+  "fmt-biome": {
+   "files": 4059,
+   "source": "the files `biome format .` processes, from its `--verbose` list"
+  },
+  "lint-eslint": {
+   "files": 3779,
+   "source": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`"
+  },
+  "lint-oxlint": {
+   "files": 3779,
+   "source": "the files `oxlint .` lints, from `oxlint --debug=files`"
+  },
+  "fmt-python": {
+   "files": 1,
+   "source": "the `.py` and `.pyi` files `ruff check --show-files` lists"
+  },
+  "lint-python": {
+   "files": 1,
+   "source": "the `.py` and `.pyi` files `ruff check --show-files` lists"
+  }
+ }
+}

@@ -3,9 +3,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
+use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 
+use super::dialect::{self, Learned};
 use super::helper::{self, Outcome};
+use super::project::Project;
 use crate::child::Limits;
 use crate::fmt::stable::Settled;
 use crate::tools::Found;
@@ -56,7 +59,9 @@ pub(super) enum Work {
         shown: String,
     },
     Keeps {
+        formatted: String,
         after: String,
+        dialect: Option<String>,
     },
     Scope {
         files: Files,
@@ -65,21 +70,27 @@ pub(super) enum Work {
     },
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-enum Name {
+impl Work {
+    const fn reads_the_file(&self) -> bool {
+        matches!(self, Self::Settle | Self::Fix | Self::Lint { .. })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) enum Name {
     Text(String),
     Units(Vec<native::Unit>),
 }
 
 impl Name {
-    fn of(path: &Path) -> Self {
+    pub(super) fn of(path: &Path) -> Self {
         path.to_str().map_or_else(
             || Self::Units(native::units(path)),
             |text| Self::Text(text.to_owned()),
         )
     }
 
-    fn path(&self) -> PathBuf {
+    pub(super) fn path(&self) -> PathBuf {
         match self {
             Self::Text(text) => text.into(),
             Self::Units(units) => native::path(units.clone()),
@@ -131,7 +142,6 @@ impl Request {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Reply {
     Warm,
-    Text(String),
     Fixed {
         text: String,
         later: Option<String>,
@@ -146,30 +156,36 @@ pub(super) enum Reply {
     Keeps(bool),
     Scoped(Vec<Verdict>),
     Failed(String),
-    Crashed(String),
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct Asked<T> {
+pub(super) struct Asked<T, P> {
     pub(super) id: u64,
     pub(super) request: T,
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub(super) project: Option<P>,
 }
 
 #[derive(Serialize, Deserialize)]
 pub(super) enum Answer {
-    Told { id: u64, reply: Reply },
+    Told {
+        id: u64,
+        reply: Reply,
+        #[serde(default, skip_serializing_if = "Learned::is_nothing")]
+        learned: Learned,
+    },
     Panicked(String),
     Workers(usize),
 }
 
-fn to_line(message: &impl Serialize) -> Result<Vec<u8>, Error> {
+fn to_line(message: &impl Serialize) -> std::io::Result<Vec<u8>> {
     let mut line = serde_json::to_vec(message)?;
     line.push(b'\n');
     Ok(line)
 }
 
-impl<T: Serialize> Asked<T> {
-    pub(super) fn to_line(&self) -> Result<Vec<u8>, Error> {
+impl<T: Serialize, P: Serialize> Asked<T, P> {
+    pub(super) fn to_line(&self) -> std::io::Result<Vec<u8>> {
         to_line(self)
     }
 }
@@ -178,7 +194,7 @@ pub(super) fn read_answer(line: &str) -> Option<Answer> {
     serde_json::from_str(line.strip_suffix('\n')?).ok()
 }
 
-pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
+pub(super) fn run(work: Work, path: &Path, text: &str) -> Result<Reply> {
     let limits = match &work {
         Work::Scope { files, .. } => Limits::per_batch(files.0.len()).enough_to_start(),
         _ => Limits::per_file(1),
@@ -189,32 +205,44 @@ pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
         text: text.to_owned(),
     };
     if cfg!(test) {
-        return super::answer(&request);
+        return crate::fmt::on_large_stack(|| super::answer(&request));
     }
-    answer_apart(&request, limits)
-        .unwrap_or_else(|reason| Reply::Crashed(format!("sqruff could not start: {reason}")))
+    let answered = answer_apart(&request, limits);
+    let (reply, learned) = match answered {
+        Ok((reply, learned)) => (Ok(reply), learned),
+        Err(error) => (Err(error), Learned::default()),
+    };
+    if request.work.reads_the_file() {
+        dialect::learn(path, learned);
+    }
+    reply
 }
 
-fn answer_apart(request: &Request, limits: Limits) -> Result<Reply, String> {
+fn not_started(reason: &str) -> anyhow::Error {
+    anyhow!("sqruff could not start: {reason}")
+}
+
+fn answer_apart(request: &Request, limits: Limits) -> Result<(Reply, Learned)> {
     loop {
-        let shared = helper::shared()?;
+        let shared = helper::shared().map_err(|reason| not_started(&reason))?;
         let outcome = shared.ask(request, limits);
-        if let Outcome::Answered(reply) = outcome {
-            return Ok(reply);
+        if let Outcome::Answered(reply, learned) = outcome {
+            return Ok((reply, learned));
         }
         helper::replace(&shared);
         match outcome {
             Outcome::NeverStarted => {}
             Outcome::Stopped(stopped) if stopped.ran_out_of_time() => {
-                return Ok(Reply::Crashed(stopped.to_string()));
+                return Err(stopped.into());
             }
             _ => break,
         }
     }
-    let (outcome, ended) = helper::ask_alone(request, limits)?;
+    let (outcome, ended) =
+        helper::ask_alone(request, limits).map_err(|reason| not_started(&reason))?;
     let reason = match outcome {
-        Outcome::Answered(reply) => return Ok(reply),
-        Outcome::Stopped(stopped) => return Ok(Reply::Crashed(stopped.to_string())),
+        Outcome::Answered(reply, learned) => return Ok((reply, learned)),
+        Outcome::Stopped(stopped) => return Err(stopped.into()),
         Outcome::Panicked(panic) => panic,
         Outcome::Ended | Outcome::NeverStarted => match ended {
             Ok(status) if status.success() => "it gave no answer that rasp can read".to_owned(),
@@ -223,10 +251,10 @@ fn answer_apart(request: &Request, limits: Limits) -> Result<Reply, String> {
         },
     };
     let reason = reason.trim_end_matches('.');
-    Ok(Reply::Crashed(format!("sqruff crashed: {reason}")))
+    Err(anyhow!("sqruff crashed: {reason}"))
 }
 
-fn send(answer: &Answer) -> Result<(), Error> {
+fn send(answer: &Answer) -> std::io::Result<()> {
     let line = to_line(answer)?;
     let mut out = std::io::stdout().lock();
     out.write_all(&line)?;
@@ -244,7 +272,7 @@ pub(crate) fn serve() -> ExitCode {
     }
 }
 
-fn answer_all() -> Result<(), Error> {
+fn answer_all() -> std::io::Result<()> {
     let (requests, waiting) = mpsc::channel();
     let waiting = Arc::new(Mutex::new(waiting));
     let start_a_worker = || {
@@ -259,7 +287,10 @@ fn answer_all() -> Result<(), Error> {
     let (mut asked_before, mut workers) = (0, 1);
     let mut most = crate::fmt::worker_threads();
     for line in std::io::stdin().lock().lines() {
-        let asked = serde_json::from_str(&line?)?;
+        let asked: Asked<Request, Project> = serde_json::from_str(&line?)?;
+        if let Some(project) = &asked.project {
+            dialect::read_configs_of(project);
+        }
         if workers < most && asked_before >= workers {
             if start_a_worker().is_ok() {
                 workers += 1;
@@ -274,18 +305,23 @@ fn answer_all() -> Result<(), Error> {
     Ok(())
 }
 
-fn answer_each(waiting: &Mutex<mpsc::Receiver<Asked<Request>>>) -> Result<(), Error> {
+fn answer_each(waiting: &Mutex<mpsc::Receiver<Asked<Request, Project>>>) -> std::io::Result<()> {
     loop {
         let next = waiting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .recv();
-        let Ok(Asked { id, request }) = next else {
+        let Ok(Asked { id, request, .. }) = next else {
             return Ok(());
         };
         let seat = super::seats::Seat::take();
         let reply = super::answer(&request);
         drop(seat);
-        send(&Answer::Told { id, reply })?;
+        let learned = if request.work.reads_the_file() {
+            dialect::learned(&request.path())
+        } else {
+            Learned::default()
+        };
+        send(&Answer::Told { id, reply, learned })?;
     }
 }

@@ -40,7 +40,7 @@ pub(super) fn format_svelte(
     #[cfg(feature = "js")]
     let result = {
         let embedder = embed::Embedder::new(options, text, &allocator);
-        format(
+        let formatted = format(
             &allocator,
             text,
             &svelte,
@@ -52,7 +52,9 @@ pub(super) fn format_svelte(
                 formatted
             },
             &embed::always_plain,
-        )
+        );
+        embedder.into_refusal(text)?;
+        formatted
     };
     #[cfg(not(feature = "js"))]
     let _ = keeps_code;
@@ -65,6 +67,7 @@ pub(super) fn format_svelte(
 mod embed {
     use std::sync::Arc;
 
+    use anyhow::Result;
     use oxc_allocator::Allocator;
     use oxc_ast::ast::{Expression, UnaryOperator};
     use oxc_formatter::{
@@ -77,7 +80,7 @@ mod embed {
     use rasp_svelte_fmt::Code;
 
     use crate::fmt::options::Options;
-    use crate::fmt::oxc::{self, Settings};
+    use crate::fmt::oxc::{self, Refused, Settings};
 
     pub(super) fn always_plain(code: &str) -> bool {
         let allocator = Allocator::default();
@@ -113,6 +116,7 @@ mod embed {
 
     pub(super) struct Embedder<'a> {
         settings: Arc<Settings>,
+        refused: Refused,
         session: FormatSession<'a>,
     }
 
@@ -121,8 +125,17 @@ mod embed {
             let mut settings = Settings::new(options, text);
             settings.js.arrow_type_parameter_comma = true;
             let settings = Arc::new(settings);
-            let session = oxc::session(&settings, allocator);
-            Self { settings, session }
+            let refused = Refused::default();
+            let session = oxc::session(&settings, &refused, allocator);
+            Self {
+                settings,
+                refused,
+                session,
+            }
+        }
+
+        pub(super) fn into_refusal(self, text: &str) -> Result<()> {
+            self.refused.into_result(text)
         }
 
         pub(super) fn format(
@@ -188,7 +201,8 @@ mod embed {
                     root,
                     embedded_in,
                     None,
-                );
+                )
+                .inspect_err(|error| self.refused.note(error, text));
                 Some(ir.ok()?.ir.iter().cloned().collect())
             })
         }
