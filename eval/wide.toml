@@ -1069,7 +1069,7 @@ repo = "grpc/grpc"
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
-reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 4 files that lost an error"
+reason = "0.1.6 compiled example files of separate folders together, did not look for an import in the other source folders of the project, and called an import that the Bazel build adds an error; rasp names the files whose import it cannot find in a warning"
 
 [[known]]
 repo = "moby/moby"
@@ -1161,3 +1161,16 @@ repo = "microsoft/PowerToys"
 class = "error exit"
 command = "lint"
 reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, and a file that passes a limit makes the run exit with 2"
+
+[[known]]
+repo = "grpc/grpc"
+class = "error exit"
+command = "lint"
+reason = "two files need messages.proto, which does not compile: it and simple_messages.proto declare SimpleRequest in one folder and one package, and buf 1.76.0 reports the same duplicate"
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "tool failure"
+command = "lint"
+message = "CUDA is not installed"
+reason = "the sweep has no CUDA toolkit, so clang-tidy 23.1.7 cannot compile the CUDA filters; rasp names them as unchecked and does not report their missing names as errors"
