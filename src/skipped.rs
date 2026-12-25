@@ -321,7 +321,8 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
 }
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
-    if enter(&REPORTED, path, reason) {
+    rasp_crash::wait_if_stopped();
+    if enter(&REPORTED, path, reason) && crate::crash::first_time("skipped", path) {
         drop(writeln!(
             std::io::stderr().lock(),
             "warning: skipped {}: {reason}",

@@ -27,7 +27,7 @@ use oxc_span::{SourceType, Span, VALID_EXTENSIONS};
 use oxc_str::CompactStr;
 
 use crate::{
-    DirectivesStore, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
+    DirectivesStore, ENGINE, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
     context::{ContextSubHost, ContextSubHostOptions},
     loader::{JavaScriptSource, LINT_PARTIAL_LOADER_EXTENSIONS, PartialLoader, source_type},
     module_graph_scc::{ImportGraphGroup, ImportGraphRun, cyclic_components},
@@ -277,8 +277,11 @@ fn link_group(
             let mut loaded_modules = record.write_loaded_modules();
             for request in requests {
                 // TODO: revise how to store multiple sections in loaded_modules
-                let Some(target) = modules.get(&request.resolved_requested_path).unwrap().last()
-                else {
+                let path = &request.resolved_requested_path;
+                let Some(target) = modules.get(path).unwrap().last() else {
+                    if rasp_crash::left_out(ENGINE, Path::new(path)).is_some() {
+                        record.leave_out(request.specifier);
+                    }
                     continue;
                 };
                 if let Some(edges) = &mut edges
@@ -946,6 +949,7 @@ impl Runtime {
                         let mut new_source_text = Cow::from(dep.source_text);
 
                         let path = Path::new(&module_to_lint.path);
+                        let _working = rasp_crash::working(ENGINE, path);
 
                         assert_eq!(
                             module_to_lint.section_module_records.len(),
@@ -1310,6 +1314,7 @@ impl Runtime {
             return None;
         }
 
+        let _working = rasp_crash::working(ENGINE, Path::new(path))?;
         let allocator_guard = self.allocator_pool.get();
 
         if paths.contains(path) {

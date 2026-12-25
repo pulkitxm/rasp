@@ -1,0 +1,1579 @@
+== 2037 a1.kt
+@file : Suppress ( "x" )
+@file: JvmName("y")
+
+package a.b
+
+import java.util.*
+import kotlin . collections . List
+
+class A <T , U>(val x : Int, val y:Int ,val z: Map <String , Int >) :B< T >(x ),C {
+    val a:Int = 1
+    val b :Int = -1+2*3/4%5-6
+    val c : Map< String,Int> = mapOf <String,Int> ( )
+    val <T> List<T>.d: Int get () = 1
+    var e = 1
+        get() = field
+        set (value) { field=value }
+    var f: Int
+        get ()= 2
+        private set
+    constructor(x: Int):this(x, 1, mapOf())
+    constructor (s: String) : super ()
+}
+class B1<T>:Any()
+class B2 <T>: Any ()
+object O:Any()
+class C1<T> (val x: Int)
+class C2<T>  constructor (val x: Int)
+class C3<T>
+    constructor(val x: Int)
+class C4<T>   @Inject  constructor(val x: Int)
+class C5<T>{ }
+class C6<T>  {}
+class C7<T>
+{
+    val a = 1
+}
+class C8< T >
+class C9<
+    T>
+class C10<
+
+    T: Any,
+    U :Any
+
+    >
+class C11<T,
+    U >
+class C12< T,
+    U
+>(x: Int)
+class C13<T>
+(val x: Int)
+typealias TA <T> = List<T>
+typealias TC< T >   =List<T>
+typealias TD<T>
+    = List<T>
+fun<T> f1(x: T) where T:Any, T : Comparable<T> {}
+fun <T>f2(x: T) {}
+fun  <T>   f3 (x: T) {}
+fun
+<T>
+f4(x: T) {}
+fun`foo bar`() {}
+fun <T>List<T>.f5() {}
+fun   List  <T> . f6() {}
+fun String ? . f7() {}
+fun (String).f8() {}
+fun (suspend  () -> Unit) ?  .f9() {}
+val<T> List<T>.g: Int get() = 1
+val <T>List<T>.h: Int get() = 1
+val  <T>  List<T>.i: Int get() = 1
+val fnType: suspend() -> Unit = {}
+val fnType2: suspend  () -> Unit = {}
+val fnType3: @Composable () -> Unit = {}
+val fnType5: (@Composable
+    () -> Unit)? = {}
+fun ret() :Int = 1
+fun ret2()
+    : Int = 1
+fun ret3():
+    Int = 1
+fun ret4() /* c */ :Int=1
+fun ret5():Int  =  1
+fun ret6(): Int
+    = 1
+fun ret7(): Int =
+    1
+fun ret8(): Int{ return 1 }
+fun ret9()   { return }
+fun ret10()
+{
+    return
+}
+fun ret11(): Int // comment
+{
+    return 1
+}
+fun ret12() /* a */
+/* b */ {return}
+fun ret13() // x
+    : Int // y
+    = 1
+fun ret14() // x
+    : Int {
+    return 1
+}
+fun ret15() /* x */ // y
+    // z
+    : Int { return 1 }
+
+== 2440 a2.kt
+fun ops(a: Int, b: Int, l: List<Int>, m: IntArray) {
+    val x = a+b
+    val y = a -b
+    val z = a- b
+    val q = a*b/a%b
+    val r = a<b
+    val s = a>b&&a<=b||a>=b
+    val t = a==b
+    val u = a!=b
+    val v = a===b
+    val w = a!==b
+    var aa = - 1
+    aa+=1
+    aa-=1
+    aa*=1
+    aa/=1
+    aa%=1
+    aa ++
+    aa --
+    ++ aa
+    - /* c */ 1
+    ! true
+    val bb = l ?:a
+    val bb2 = l?:a
+    val cc = !  (a > b)
+    val dd = a !!
+    val ee = a
+        !!
+    foo(*m)
+    foo( * m)
+    val ff = a to(b)
+    val gg = (a)to(b)
+    val hh = "a"to"b"
+    val ii = a in l
+    val r1 = 1 .. 2
+    val r2 = 1.. 2
+    val r3 = 1 ..2
+    val r4 = 1 ..< 2
+    val r5 = 1..<2
+    val r6 = 1..
+        2
+    val r7 = 1 ..<2
+    val r8 = 1..< 2
+    val lam = {x: Int->x}
+    val lam2 = { x: Int ->x }
+    val lam3 = {x: Int-> x}
+    val lam4 = { }
+    val lam5 = {}
+    val lam6 = l.map{it}
+    val lam7 = l.map({it})
+    val lam8 = l.map( {it} )
+    val lam9 = l.map {it} .size
+    val lam10 = l.map {it}  ?.size
+    val lam11 = l.map {it}!!
+    val lam12 = l.map { it }  !!
+    val lam13 = arrayOf({}, {} , {})
+    val lam14 = m[ {}() ]
+    val lam15 = l.map( label@ { it })
+    val lam16 = l.map(label@{ it })
+    val lam17 = l.map ( ) { it }
+    val lam18 = l.map() { it }
+    val lam19 = l.map()() { it }
+    val lam20 = l.map { it }() { it }
+    val lam21 = l.map( /* c */ ) { it }
+    val lam22 = l.map<Int>() { it }
+    val lam23 = l.map <Int> { it }
+    val lam24 = l.map<Int>  { it }
+    val lam25 = l.map<Int>(1)
+    val lam26 = l.map<Int> (1)
+    val lam27 = l.map { it }::class
+    val lam28 = l.map { it } ::class
+    val lam29 = "${l.map{it}}"
+    val lam30 = "${ l.map{ x->x+1 } }"
+    val d1 = String :: length
+    val d2 = String:: length
+    val d3 = String ::length
+    val d4 = :: length
+    val d5 =   ::length
+    val d6 =  ::  length
+    val d7 =
+        ::length
+    val d8 = String
+        ::length
+    val d9 = String :: class
+    val d10 = String
+        ::class
+    val d11 = String?::length
+    foo(  ::length)
+    foo(1,::length)
+    foo(1,  ::length)
+    val i1 = m[ 1 ]
+    val i2 = m [1]
+    val i3 = m[1 ]
+    val i4 = m[
+        1
+    ]
+    val i5 = m[ 1]
+    val (  p, k ) = a to b
+    val s1 = l . size
+    val s2 = l .size
+    val s3 = l. size
+    val s4 = l
+        .size
+    val s5 = l.
+        size
+    val s6 = "$a.$b.${a . b}."
+    val s7 = "$a,$b,${foo(1 ,2)},"
+    val s8 = "$a..$b + ${ a+b }"
+}
+
+== 1711 a3.kt
+fun kw(a: Int, l: List<Int>) {
+    if(a > 1) foo() else(bar())
+    if (a > 1)foo()else bar()
+    if (a > 1) { foo() }else{ bar() }
+    if (a > 1) {
+        foo()
+    }
+    else {
+        bar()
+    }
+    if (a > 1) {
+        foo()
+    } // comment
+    else {
+        bar()
+    }
+    if (a > 1) foo()
+    else bar()
+    if (a > 1) { }
+    else if(a > 2) { }
+    else { }
+    if (a > 1); else foo()
+    if (a > 1) foo(); else foo()
+    if (a > 1)/* c */foo()/* d */else foo()
+    if (a > 1) if (a > 2) { }
+    else { }
+    for(i in l) { }
+    for (i in l){ }
+    while(true) { }
+    do{ } while(true)
+    do { }
+    while (true)
+    when(a) {
+        1->foo()
+        2-> { }
+        else->foo()
+    }
+    when(a) {
+        1 -> { }
+        else -> { }
+    }
+    when{
+        a > 1 -> l.map { }
+        else  -> {
+            foo()
+        }
+    }
+    try{ foo() } catch(e: Exception) { } finally{ }
+    try { foo() }
+    catch (e: Exception) { bar() }
+    finally { }
+    try
+    {
+        foo()
+    }   catch (e: Exception) {
+        // c
+    } finally {
+        // d
+        foo() }
+    try { // eol
+        foo()
+        /* z */ } /* y */ catch (e: Exception) /* q */ {
+    } // x
+    finally { /* w */ }
+    try {
+        foo()
+    } /** k */ catch (e: Exception) {}finally {}
+    try {
+
+        foo()
+
+    } catch (e: Exception) { }
+    val t = try { 1 } catch (e: Exception) { 2 }
+    val u = try { 1 } finally { }
+}
+val x get()=1
+val y get ()=1
+val z: Int
+    get
+    ()=1
+class P {
+    val a = 1//no space
+    val b = 1 //no space
+    val c = 1 // ok
+    //
+    //region x
+    //endregion
+    //noinspection foo
+    //language=SQL
+    ///triple
+    //	tab
+    //é😀
+    val d = foo(1,//x
+        2)
+}
+
+== 1625 a4.kt
+class A {
+    val a = 1
+    @Foo val b = 1
+    @Foo
+    val c = 1
+
+    @Foo val d = 1
+    // comment
+    @Foo val e = 1 // tail
+    @Foo val f = 1
+    /** kdoc */
+    @Foo val g = 1
+
+    // c
+
+    /** kdoc */
+    val h = 1
+    /** kdoc */
+    val i = 1
+    // eol
+    val j = 1 // tail
+    // eol
+    val k = 1
+    /* block */ val l = 1; /* block */ val m = 1
+    val n: Int
+        get() = 1
+        @Foo set(value) { }
+    var o: Int
+        @Foo get() = 1
+        // c
+        @Foo
+        set(value) { }
+    fun a() { }
+    @Foo fun b() { }
+	// tab
+	fun c() { }
+	@Bar
+	fun d() { }
+    init { }
+    // init
+    init { }
+    companion object
+    // cls
+    class X
+    interface Y
+    @Foo interface Z
+    typealias Q = Int
+    @Foo typealias R = Int
+    constructor() : this(1)
+    @Foo constructor(a: Int)
+    // c
+    constructor(b: Int)
+    enum class E {
+        A,
+        // b
+        B,
+        /** c */
+        C, /* d */ D,
+        @Foo E,
+        @Foo
+        F
+        ;
+        // x
+        fun a() { }
+    }
+}
+fun a() { }
+// c
+fun b() { }
+@Foo fun c() { }; @Foo fun d() { }
+  @Foo   private   inline
+  fun e() { }
+
+@Foo
+
+
+fun f() { }
+
+@Foo  @Bar
+private
+fun g() { }
+
+@Foo // x
+private /* y */  fun h() { }
+
+@Foo // x
+
+
+@Bar  /* z */  private fun i() { }
+
+context(Foo)  fun j() { }
+
+context(Foo) private fun k() { }
+
+class M {
+    context(Foo) private fun k() { }
+
+    context(Foo)
+    private fun l() { }
+
+    context(Foo)  fun l() { }
+
+    public  override
+    fun m() { }
+
+    @[A B]  fun n() { }
+
+    @[A B]
+
+
+    fun o() { }
+
+    fun p(@A  a: Int, vararg  b: Int, crossinline
+        c: () -> Unit) { }
+}
+
+== 2483 a5.kt
+class A :
+    B {
+}
+class A1
+    : B()
+class A2
+    // comment
+    : B()
+class A3 /* c */
+    /* d */ : B()
+class A4 // c
+    :B()
+class A5<T
+    : Any>
+class A6<T> where T
+    : Any
+class A7
+{
+    val a
+        : Int = 1
+    val b // c
+        : Int = 1
+    val c // c
+        : Int by lazy { 1 }
+    val d // c
+        : Int
+    val e
+        : Int
+    val f // c
+        : Int =
+        1
+    val g // c
+        // d
+        : Int = // e
+        1
+    val h // c
+        : Int /* x */ =1
+    constructor()
+        : this(1)
+    constructor(a: Int) // c
+        : this(1)
+}
+class A8 // comment
+{
+}
+class A9 /** kdoc */
+{
+    val a = 1
+}
+class A10 // comment
+    // other
+    /** kdoc
+     * more
+     */
+{ val a = 1
+}
+object O1 // c
+{
+
+    val a = 1
+}
+fun a()
+{
+}
+fun b() // c
+{ // d
+}
+fun c() // c
+    // d
+{ foo()
+}
+fun d() {
+    if (true)
+    {
+    }
+    if (true) // c
+    {
+        foo()
+    }
+    else // d
+    {
+        foo()
+    }
+    for (i in 1..2) // c
+    {
+    }
+    while (true)
+    {
+    }
+    foo(1
+        , 2)
+    foo(1 // c
+        , 2)
+    foo(1 // c
+        // d
+        , 2 /* e */
+        ,3)
+    foo(1 /* e */ , 2)
+    foo(bar { } // c
+        , 2)
+    foo(1,)
+    foo(1 ,)
+    foo(1
+        ,)
+    foo(1 // c
+        ,)
+    foo(1,2,/* c */3,
+        4)
+    val a = foo[1 ,2 ,]
+    val b: Map<Int , Int ,> = foo<Int,Int,>()
+    foo { a: Int ,b: Int-> a }
+    foo( // c
+        1)
+    foo( /* c */ 1)
+    foo( /* c */
+        1)
+    foo( /** c */ 1)
+    foo(
+        1
+    )
+    foo(
+        1 )
+    foo(
+        1)
+    foo(1
+    )
+    foo(1, 2
+    )
+    foo(1, // c
+        2
+    )
+    foo( 1
+    )
+    foo(
+        )
+    foo( )
+    foo(
+
+    )
+    foo  (1)
+    foo ()
+    foo (1) { }
+    (  (1 + 2) / 3  )
+    ( (1 + 2) / 3)
+    val x = ( 1 )
+    val y = (
+        1
+    )
+    val z = (1
+    )
+    if ( true ) { }
+    if (true
+    ) { }
+    if (
+        true) { }
+    while ( true ) { }
+    for ( i in 1..2 ) { }
+    when ( val x = 1 ) { }
+    super . foo ()
+    this . foo ( )
+}
+@Deprecated ("a")
+fun e ( ) { }
+@Deprecated( "a" ) fun f ( a: Int ) { }
+class S : T ("a")
+class S2 : T<Int> ("a")
+class S3 : T<Int>
+("a")
+class S4 constructor (a: Int)
+class S5 private constructor  (a: Int)
+class S6 private /* a */ constructor /* b */ (a: Int)
+class S7 constructor
+(a: Int)
+enum class E1 { A (1), B ( 2 ), }
+val g = fun (a: Int) = 1
+val h = fun(a: Int):Int{ return 1 }
+val i = fun  (a: Int)  :  Int  =  1
+val j = object:Foo { }
+val k = object : Foo by bar{ }
+
+== 2081 a6.kt
+val a = listOf< String>()
+val b = listOf<String >()
+val c = listOf < String > ( )
+val d = listOf<
+    String>()
+val e = listOf<String
+    >()
+val f = listOf< String,
+    Int >()
+val g = listOf<
+
+
+    String
+
+
+    >()
+val h: List <Int> = 1
+val i: List< Int > = 1
+val i2: List< /* c */ Int > = 1
+val i3: List<Int /* c */ > = 1
+val i4: List<Int // c
+    > = 1
+val i5: List<// c
+    Int> = 1
+class F : G< Int >, H <Int>(), I<
+    Int >() {
+    fun a() = super < G >.a()
+    fun b() = super<G> .a()
+    fun c() = super<G>@F.a()
+    fun d() = super<
+        G >.a()
+}
+val j: List  <  Int  ? > ? = 1
+val k: (  (Int) -> Unit  ) ? = 1
+val l: Map< Map< Int ,Int >,Int >? = 1
+fun String  ?.  foo( ) { }
+fun List< Int >  ? .foo ( ) { }
+fun  @A String . foo2() { }
+fun (Int  .() -> Unit).foo3() { }
+fun Int.(  ) = 1
+/**
+ * Foo  bar , x
+ *,
+ * @see [Foo]  bar
+ * @see [ Foo ]  bar
+ * @param foo      stuff
+ * @param [foo]      stuff if catch get
+ * @if
+ * . x
+ *  .
+ */
+fun kd()  { }
+/** if  else */
+val   m  =  1  // a  b
+val n   =  /*  a  b  */  1
+val o = "a  b  ${ 1  +  2 }  c"
+val p = """
+    a  b
+     ${1  +  2}
+"""
+val emoji = foo("😀" ,"😀")   ;  val zz=1
+@Anno(a = [ 1, 2 ], b = [1 ,2 ], c = [
+    1,
+    2
+], d = [ ])
+val q = 1
+@get : Foo val s = 1
+@get:Foo val t = 1
+@field :  Foo val u = 1
+val v = a . b ?. c ?.d ?. e()
+val w = a as?Int
+val x = a as Int?
+val y = a is Int  ?
+val z = a
+    . b
+val label = run label@ { return@label 1 }
+val label2 = run label@{ return@label 1 }
+val gen = foo  < Int > ( 1 )
+val gen2 = foo<Int>
+val fnn: (Int)->Unit = { }
+val fn2: suspend(Int)  ->  Unit = { }
+val fn3: (Int)
+    -> Unit = { }
+val infix = 1 shl(2) or(3)
+val neg = -  1
+val neg2 = -
+    1
+val neg3 = a ++ + 1
+val not = ! a . b
+class 日本<T >(val é : Int) { val `😀 x` = "😀😀" ;val b=1 ;val c = "😀"+"😀"+ 1 }
+val ж = `😀 x`+`a  b`
+fun local() {
+    @Foo val (s, t) = 1
+    @Foo val (  u, v  ) = 1
+    // c
+    val x: Int = 1
+    fun a() { }
+    // c
+    fun b() { }
+    val c = 1
+    @Foo class D
+    when (x) {
+        1 -> { }
+        // c
+        2 -> 1
+    }
+}
+
+== 28 adj1.kt
+fun a() {}/* c */fun b() {}
+
+== 28 adj2.kt
+val a = 1;/** c */val b = 1
+
+== 121 adj3.kt
+class A { fun a() {} /* c */ fun b() {} // x
+/* d */ /* e */ fun c() {} /** f */ fun d() {}
+fun e() {} @Foo fun f() {} }
+
+== 68 adj4.kt
+enum class A { A,/* a */B,// c
+@Foo C, @Foo D;/* e */ fun x() { } }
+
+== 55 adj5.kt
+fun a() {} @Foo fun f() {}
+fun b() {}; @Foo fun g() {}
+
+== 46 adj6.kt
+@Foo fun a() {}  /** c */
+/** d */ fun b() {}
+
+== 124 crlf.kt
+fun a( ){
+    val x=1
+    if(x==1){ }
+    else{ }
+    foo(1 // c
+        ,2)
+}
+@Foo fun b()
+{
+}
+@Foo fun c() { }
+
+== 0 empty.kt
+
+== 16 lead.kt
+
+
+@Foo val l = 1
+== 617 long.kt
+fun aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa():
+    String = "aaaaaaaaaaaaaaaa"
+fun aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa():
+    String = "aaaaaaaaaaaaa"
+fun aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa():
+    String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+fun aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa():
+    String = "😀😀😀😀aaaaaaaaaaaaaaa"
+fun aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(): // c
+    String = "😀😀😀😀aaaaaaaaaaaaaaa"
+
+== 9 noeol.kt
+val x=1+2
+== 14 noeol2.kt
+fun a() { }//x
+== 15 noeol3.kt
+val l = foo { }
+== 40 p1.kt
+val fnType4: @Composable() -> Unit = {}
+
+== 41 p2.kt
+/**
+ * @throws foo.  bar
+ */
+fun a() { }
+
+== 16 p3.kt
+@ Foo val r = 1
+
+== 97 s.kts
+if(a) { }
+else { }
+val x =1
+foo ( )
+println("a" ,1)
+// c
+println(1)
+@Foo println(2)
+// d
+val y=1
+
+== 153 tab.kt
+	val x=1
+	class A<T	>(val x	:Int)	: B	{
+		fun	a(	)	{	foo(	1	,	2	)	}
+		/** a */
+		fun b()	:
+			Int	=	1
+		@Foo		fun c() { try { a } catch(e: E) { b } }
+	}
+
+== 2037 unset_a1.kt
+@file : Suppress ( "x" )
+@file: JvmName("y")
+
+package a.b
+
+import java.util.*
+import kotlin . collections . List
+
+class A <T , U>(val x : Int, val y:Int ,val z: Map <String , Int >) :B< T >(x ),C {
+    val a:Int = 1
+    val b :Int = -1+2*3/4%5-6
+    val c : Map< String,Int> = mapOf <String,Int> ( )
+    val <T> List<T>.d: Int get () = 1
+    var e = 1
+        get() = field
+        set (value) { field=value }
+    var f: Int
+        get ()= 2
+        private set
+    constructor(x: Int):this(x, 1, mapOf())
+    constructor (s: String) : super ()
+}
+class B1<T>:Any()
+class B2 <T>: Any ()
+object O:Any()
+class C1<T> (val x: Int)
+class C2<T>  constructor (val x: Int)
+class C3<T>
+    constructor(val x: Int)
+class C4<T>   @Inject  constructor(val x: Int)
+class C5<T>{ }
+class C6<T>  {}
+class C7<T>
+{
+    val a = 1
+}
+class C8< T >
+class C9<
+    T>
+class C10<
+
+    T: Any,
+    U :Any
+
+    >
+class C11<T,
+    U >
+class C12< T,
+    U
+>(x: Int)
+class C13<T>
+(val x: Int)
+typealias TA <T> = List<T>
+typealias TC< T >   =List<T>
+typealias TD<T>
+    = List<T>
+fun<T> f1(x: T) where T:Any, T : Comparable<T> {}
+fun <T>f2(x: T) {}
+fun  <T>   f3 (x: T) {}
+fun
+<T>
+f4(x: T) {}
+fun`foo bar`() {}
+fun <T>List<T>.f5() {}
+fun   List  <T> . f6() {}
+fun String ? . f7() {}
+fun (String).f8() {}
+fun (suspend  () -> Unit) ?  .f9() {}
+val<T> List<T>.g: Int get() = 1
+val <T>List<T>.h: Int get() = 1
+val  <T>  List<T>.i: Int get() = 1
+val fnType: suspend() -> Unit = {}
+val fnType2: suspend  () -> Unit = {}
+val fnType3: @Composable () -> Unit = {}
+val fnType5: (@Composable
+    () -> Unit)? = {}
+fun ret() :Int = 1
+fun ret2()
+    : Int = 1
+fun ret3():
+    Int = 1
+fun ret4() /* c */ :Int=1
+fun ret5():Int  =  1
+fun ret6(): Int
+    = 1
+fun ret7(): Int =
+    1
+fun ret8(): Int{ return 1 }
+fun ret9()   { return }
+fun ret10()
+{
+    return
+}
+fun ret11(): Int // comment
+{
+    return 1
+}
+fun ret12() /* a */
+/* b */ {return}
+fun ret13() // x
+    : Int // y
+    = 1
+fun ret14() // x
+    : Int {
+    return 1
+}
+fun ret15() /* x */ // y
+    // z
+    : Int { return 1 }
+
+== 2440 unset_a2.kt
+fun ops(a: Int, b: Int, l: List<Int>, m: IntArray) {
+    val x = a+b
+    val y = a -b
+    val z = a- b
+    val q = a*b/a%b
+    val r = a<b
+    val s = a>b&&a<=b||a>=b
+    val t = a==b
+    val u = a!=b
+    val v = a===b
+    val w = a!==b
+    var aa = - 1
+    aa+=1
+    aa-=1
+    aa*=1
+    aa/=1
+    aa%=1
+    aa ++
+    aa --
+    ++ aa
+    - /* c */ 1
+    ! true
+    val bb = l ?:a
+    val bb2 = l?:a
+    val cc = !  (a > b)
+    val dd = a !!
+    val ee = a
+        !!
+    foo(*m)
+    foo( * m)
+    val ff = a to(b)
+    val gg = (a)to(b)
+    val hh = "a"to"b"
+    val ii = a in l
+    val r1 = 1 .. 2
+    val r2 = 1.. 2
+    val r3 = 1 ..2
+    val r4 = 1 ..< 2
+    val r5 = 1..<2
+    val r6 = 1..
+        2
+    val r7 = 1 ..<2
+    val r8 = 1..< 2
+    val lam = {x: Int->x}
+    val lam2 = { x: Int ->x }
+    val lam3 = {x: Int-> x}
+    val lam4 = { }
+    val lam5 = {}
+    val lam6 = l.map{it}
+    val lam7 = l.map({it})
+    val lam8 = l.map( {it} )
+    val lam9 = l.map {it} .size
+    val lam10 = l.map {it}  ?.size
+    val lam11 = l.map {it}!!
+    val lam12 = l.map { it }  !!
+    val lam13 = arrayOf({}, {} , {})
+    val lam14 = m[ {}() ]
+    val lam15 = l.map( label@ { it })
+    val lam16 = l.map(label@{ it })
+    val lam17 = l.map ( ) { it }
+    val lam18 = l.map() { it }
+    val lam19 = l.map()() { it }
+    val lam20 = l.map { it }() { it }
+    val lam21 = l.map( /* c */ ) { it }
+    val lam22 = l.map<Int>() { it }
+    val lam23 = l.map <Int> { it }
+    val lam24 = l.map<Int>  { it }
+    val lam25 = l.map<Int>(1)
+    val lam26 = l.map<Int> (1)
+    val lam27 = l.map { it }::class
+    val lam28 = l.map { it } ::class
+    val lam29 = "${l.map{it}}"
+    val lam30 = "${ l.map{ x->x+1 } }"
+    val d1 = String :: length
+    val d2 = String:: length
+    val d3 = String ::length
+    val d4 = :: length
+    val d5 =   ::length
+    val d6 =  ::  length
+    val d7 =
+        ::length
+    val d8 = String
+        ::length
+    val d9 = String :: class
+    val d10 = String
+        ::class
+    val d11 = String?::length
+    foo(  ::length)
+    foo(1,::length)
+    foo(1,  ::length)
+    val i1 = m[ 1 ]
+    val i2 = m [1]
+    val i3 = m[1 ]
+    val i4 = m[
+        1
+    ]
+    val i5 = m[ 1]
+    val (  p, k ) = a to b
+    val s1 = l . size
+    val s2 = l .size
+    val s3 = l. size
+    val s4 = l
+        .size
+    val s5 = l.
+        size
+    val s6 = "$a.$b.${a . b}."
+    val s7 = "$a,$b,${foo(1 ,2)},"
+    val s8 = "$a..$b + ${ a+b }"
+}
+
+== 1711 unset_a3.kt
+fun kw(a: Int, l: List<Int>) {
+    if(a > 1) foo() else(bar())
+    if (a > 1)foo()else bar()
+    if (a > 1) { foo() }else{ bar() }
+    if (a > 1) {
+        foo()
+    }
+    else {
+        bar()
+    }
+    if (a > 1) {
+        foo()
+    } // comment
+    else {
+        bar()
+    }
+    if (a > 1) foo()
+    else bar()
+    if (a > 1) { }
+    else if(a > 2) { }
+    else { }
+    if (a > 1); else foo()
+    if (a > 1) foo(); else foo()
+    if (a > 1)/* c */foo()/* d */else foo()
+    if (a > 1) if (a > 2) { }
+    else { }
+    for(i in l) { }
+    for (i in l){ }
+    while(true) { }
+    do{ } while(true)
+    do { }
+    while (true)
+    when(a) {
+        1->foo()
+        2-> { }
+        else->foo()
+    }
+    when(a) {
+        1 -> { }
+        else -> { }
+    }
+    when{
+        a > 1 -> l.map { }
+        else  -> {
+            foo()
+        }
+    }
+    try{ foo() } catch(e: Exception) { } finally{ }
+    try { foo() }
+    catch (e: Exception) { bar() }
+    finally { }
+    try
+    {
+        foo()
+    }   catch (e: Exception) {
+        // c
+    } finally {
+        // d
+        foo() }
+    try { // eol
+        foo()
+        /* z */ } /* y */ catch (e: Exception) /* q */ {
+    } // x
+    finally { /* w */ }
+    try {
+        foo()
+    } /** k */ catch (e: Exception) {}finally {}
+    try {
+
+        foo()
+
+    } catch (e: Exception) { }
+    val t = try { 1 } catch (e: Exception) { 2 }
+    val u = try { 1 } finally { }
+}
+val x get()=1
+val y get ()=1
+val z: Int
+    get
+    ()=1
+class P {
+    val a = 1//no space
+    val b = 1 //no space
+    val c = 1 // ok
+    //
+    //region x
+    //endregion
+    //noinspection foo
+    //language=SQL
+    ///triple
+    //	tab
+    //é😀
+    val d = foo(1,//x
+        2)
+}
+
+== 1625 unset_a4.kt
+class A {
+    val a = 1
+    @Foo val b = 1
+    @Foo
+    val c = 1
+
+    @Foo val d = 1
+    // comment
+    @Foo val e = 1 // tail
+    @Foo val f = 1
+    /** kdoc */
+    @Foo val g = 1
+
+    // c
+
+    /** kdoc */
+    val h = 1
+    /** kdoc */
+    val i = 1
+    // eol
+    val j = 1 // tail
+    // eol
+    val k = 1
+    /* block */ val l = 1; /* block */ val m = 1
+    val n: Int
+        get() = 1
+        @Foo set(value) { }
+    var o: Int
+        @Foo get() = 1
+        // c
+        @Foo
+        set(value) { }
+    fun a() { }
+    @Foo fun b() { }
+	// tab
+	fun c() { }
+	@Bar
+	fun d() { }
+    init { }
+    // init
+    init { }
+    companion object
+    // cls
+    class X
+    interface Y
+    @Foo interface Z
+    typealias Q = Int
+    @Foo typealias R = Int
+    constructor() : this(1)
+    @Foo constructor(a: Int)
+    // c
+    constructor(b: Int)
+    enum class E {
+        A,
+        // b
+        B,
+        /** c */
+        C, /* d */ D,
+        @Foo E,
+        @Foo
+        F
+        ;
+        // x
+        fun a() { }
+    }
+}
+fun a() { }
+// c
+fun b() { }
+@Foo fun c() { }; @Foo fun d() { }
+  @Foo   private   inline
+  fun e() { }
+
+@Foo
+
+
+fun f() { }
+
+@Foo  @Bar
+private
+fun g() { }
+
+@Foo // x
+private /* y */  fun h() { }
+
+@Foo // x
+
+
+@Bar  /* z */  private fun i() { }
+
+context(Foo)  fun j() { }
+
+context(Foo) private fun k() { }
+
+class M {
+    context(Foo) private fun k() { }
+
+    context(Foo)
+    private fun l() { }
+
+    context(Foo)  fun l() { }
+
+    public  override
+    fun m() { }
+
+    @[A B]  fun n() { }
+
+    @[A B]
+
+
+    fun o() { }
+
+    fun p(@A  a: Int, vararg  b: Int, crossinline
+        c: () -> Unit) { }
+}
+
+== 2483 unset_a5.kt
+class A :
+    B {
+}
+class A1
+    : B()
+class A2
+    // comment
+    : B()
+class A3 /* c */
+    /* d */ : B()
+class A4 // c
+    :B()
+class A5<T
+    : Any>
+class A6<T> where T
+    : Any
+class A7
+{
+    val a
+        : Int = 1
+    val b // c
+        : Int = 1
+    val c // c
+        : Int by lazy { 1 }
+    val d // c
+        : Int
+    val e
+        : Int
+    val f // c
+        : Int =
+        1
+    val g // c
+        // d
+        : Int = // e
+        1
+    val h // c
+        : Int /* x */ =1
+    constructor()
+        : this(1)
+    constructor(a: Int) // c
+        : this(1)
+}
+class A8 // comment
+{
+}
+class A9 /** kdoc */
+{
+    val a = 1
+}
+class A10 // comment
+    // other
+    /** kdoc
+     * more
+     */
+{ val a = 1
+}
+object O1 // c
+{
+
+    val a = 1
+}
+fun a()
+{
+}
+fun b() // c
+{ // d
+}
+fun c() // c
+    // d
+{ foo()
+}
+fun d() {
+    if (true)
+    {
+    }
+    if (true) // c
+    {
+        foo()
+    }
+    else // d
+    {
+        foo()
+    }
+    for (i in 1..2) // c
+    {
+    }
+    while (true)
+    {
+    }
+    foo(1
+        , 2)
+    foo(1 // c
+        , 2)
+    foo(1 // c
+        // d
+        , 2 /* e */
+        ,3)
+    foo(1 /* e */ , 2)
+    foo(bar { } // c
+        , 2)
+    foo(1,)
+    foo(1 ,)
+    foo(1
+        ,)
+    foo(1 // c
+        ,)
+    foo(1,2,/* c */3,
+        4)
+    val a = foo[1 ,2 ,]
+    val b: Map<Int , Int ,> = foo<Int,Int,>()
+    foo { a: Int ,b: Int-> a }
+    foo( // c
+        1)
+    foo( /* c */ 1)
+    foo( /* c */
+        1)
+    foo( /** c */ 1)
+    foo(
+        1
+    )
+    foo(
+        1 )
+    foo(
+        1)
+    foo(1
+    )
+    foo(1, 2
+    )
+    foo(1, // c
+        2
+    )
+    foo( 1
+    )
+    foo(
+        )
+    foo( )
+    foo(
+
+    )
+    foo  (1)
+    foo ()
+    foo (1) { }
+    (  (1 + 2) / 3  )
+    ( (1 + 2) / 3)
+    val x = ( 1 )
+    val y = (
+        1
+    )
+    val z = (1
+    )
+    if ( true ) { }
+    if (true
+    ) { }
+    if (
+        true) { }
+    while ( true ) { }
+    for ( i in 1..2 ) { }
+    when ( val x = 1 ) { }
+    super . foo ()
+    this . foo ( )
+}
+@Deprecated ("a")
+fun e ( ) { }
+@Deprecated( "a" ) fun f ( a: Int ) { }
+class S : T ("a")
+class S2 : T<Int> ("a")
+class S3 : T<Int>
+("a")
+class S4 constructor (a: Int)
+class S5 private constructor  (a: Int)
+class S6 private /* a */ constructor /* b */ (a: Int)
+class S7 constructor
+(a: Int)
+enum class E1 { A (1), B ( 2 ), }
+val g = fun (a: Int) = 1
+val h = fun(a: Int):Int{ return 1 }
+val i = fun  (a: Int)  :  Int  =  1
+val j = object:Foo { }
+val k = object : Foo by bar{ }
+
+== 2081 unset_a6.kt
+val a = listOf< String>()
+val b = listOf<String >()
+val c = listOf < String > ( )
+val d = listOf<
+    String>()
+val e = listOf<String
+    >()
+val f = listOf< String,
+    Int >()
+val g = listOf<
+
+
+    String
+
+
+    >()
+val h: List <Int> = 1
+val i: List< Int > = 1
+val i2: List< /* c */ Int > = 1
+val i3: List<Int /* c */ > = 1
+val i4: List<Int // c
+    > = 1
+val i5: List<// c
+    Int> = 1
+class F : G< Int >, H <Int>(), I<
+    Int >() {
+    fun a() = super < G >.a()
+    fun b() = super<G> .a()
+    fun c() = super<G>@F.a()
+    fun d() = super<
+        G >.a()
+}
+val j: List  <  Int  ? > ? = 1
+val k: (  (Int) -> Unit  ) ? = 1
+val l: Map< Map< Int ,Int >,Int >? = 1
+fun String  ?.  foo( ) { }
+fun List< Int >  ? .foo ( ) { }
+fun  @A String . foo2() { }
+fun (Int  .() -> Unit).foo3() { }
+fun Int.(  ) = 1
+/**
+ * Foo  bar , x
+ *,
+ * @see [Foo]  bar
+ * @see [ Foo ]  bar
+ * @param foo      stuff
+ * @param [foo]      stuff if catch get
+ * @if
+ * . x
+ *  .
+ */
+fun kd()  { }
+/** if  else */
+val   m  =  1  // a  b
+val n   =  /*  a  b  */  1
+val o = "a  b  ${ 1  +  2 }  c"
+val p = """
+    a  b
+     ${1  +  2}
+"""
+val emoji = foo("😀" ,"😀")   ;  val zz=1
+@Anno(a = [ 1, 2 ], b = [1 ,2 ], c = [
+    1,
+    2
+], d = [ ])
+val q = 1
+@get : Foo val s = 1
+@get:Foo val t = 1
+@field :  Foo val u = 1
+val v = a . b ?. c ?.d ?. e()
+val w = a as?Int
+val x = a as Int?
+val y = a is Int  ?
+val z = a
+    . b
+val label = run label@ { return@label 1 }
+val label2 = run label@{ return@label 1 }
+val gen = foo  < Int > ( 1 )
+val gen2 = foo<Int>
+val fnn: (Int)->Unit = { }
+val fn2: suspend(Int)  ->  Unit = { }
+val fn3: (Int)
+    -> Unit = { }
+val infix = 1 shl(2) or(3)
+val neg = -  1
+val neg2 = -
+    1
+val neg3 = a ++ + 1
+val not = ! a . b
+class 日本<T >(val é : Int) { val `😀 x` = "😀😀" ;val b=1 ;val c = "😀"+"😀"+ 1 }
+val ж = `😀 x`+`a  b`
+fun local() {
+    @Foo val (s, t) = 1
+    @Foo val (  u, v  ) = 1
+    // c
+    val x: Int = 1
+    fun a() { }
+    // c
+    fun b() { }
+    val c = 1
+    @Foo class D
+    when (x) {
+        1 -> { }
+        // c
+        2 -> 1
+    }
+}
+
+== 28 unset_adj1.kt
+fun a() {}/* c */fun b() {}
+
+== 28 unset_adj2.kt
+val a = 1;/** c */val b = 1
+
+== 121 unset_adj3.kt
+class A { fun a() {} /* c */ fun b() {} // x
+/* d */ /* e */ fun c() {} /** f */ fun d() {}
+fun e() {} @Foo fun f() {} }
+
+== 68 unset_adj4.kt
+enum class A { A,/* a */B,// c
+@Foo C, @Foo D;/* e */ fun x() { } }
+
+== 55 unset_adj5.kt
+fun a() {} @Foo fun f() {}
+fun b() {}; @Foo fun g() {}
+
+== 46 unset_adj6.kt
+@Foo fun a() {}  /** c */
+/** d */ fun b() {}
+
+== 153 unset_tab.kt
+	val x=1
+	class A<T	>(val x	:Int)	: B	{
+		fun	a(	)	{	foo(	1	,	2	)	}
+		/** a */
+		fun b()	:
+			Int	=	1
+		@Foo		fun c() { try { a } catch(e: E) { b } }
+	}
+

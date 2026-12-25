@@ -905,6 +905,7 @@ fn scan(
     ignore_decorators: &[Regex],
     is_test: bool,
 ) -> Result<FileResult> {
+    let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
     if let Some(reason) = crate::nesting::python_too_deep(source) {
         crate::deadcode::too_deep(path, &reason);
         return Ok(FileResult::default());

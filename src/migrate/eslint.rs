@@ -522,7 +522,7 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
         sources.push(source);
         return Ok(());
     };
-    let scratch = tempfile::tempdir()?;
+    let scratch = crate::crash::folder()?;
     let output = scratch.path().join(TARGET);
     if let Some(text) = files.read(&files.path(TARGET))? {
         std::fs::write(&output, text)?;

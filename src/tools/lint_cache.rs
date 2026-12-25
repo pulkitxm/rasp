@@ -10,12 +10,11 @@ use twox_hash::XxHash3_128;
 use super::SettingsKeys;
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, kotlin, links, shell};
+use super::{Found, Linter, actions, docker, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
     tools: Vec<&'static Tool>,
-    java: bool,
     configs: &'static [&'static str],
     home_configs: &'static [&'static str],
     env_prefixes: &'static [&'static str],
@@ -26,7 +25,6 @@ fn policy(linter: Linter) -> Option<Policy> {
     match linter {
         Linter::Shellcheck => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
-            java: false,
             configs: &[".shellcheckrc", "shellcheckrc", ".editorconfig"],
             home_configs: &[
                 ".shellcheckrc",
@@ -38,7 +36,6 @@ fn policy(linter: Linter) -> Option<Policy> {
         }),
         Linter::Hadolint => Some(Policy {
             tools: vec![&docker::HADOLINT],
-            java: false,
             configs: &[".hadolint.yaml", ".hadolint.yml"],
             home_configs: &[
                 ".config/hadolint.yaml",
@@ -52,16 +49,14 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: false,
         }),
         Linter::Ktlint => Some(Policy {
-            tools: vec![&kotlin::KTLINT],
-            java: true,
+            tools: Vec::new(),
             configs: &[".editorconfig"],
             home_configs: &[],
-            env_prefixes: &["KTLINT_"],
+            env_prefixes: &[],
             whole_run: false,
         }),
         Linter::Actionlint => Some(Policy {
             tools: vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
-            java: false,
             configs: &[".shellcheckrc", "shellcheckrc"],
             home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
             env_prefixes: &["SHELLCHECK_", "ACTIONLINT_"],
@@ -69,7 +64,6 @@ fn policy(linter: Linter) -> Option<Policy> {
         }),
         Linter::Lychee => Some(Policy {
             tools: vec![&links::LYCHEE],
-            java: false,
             configs: &["lychee.toml", ".lycheeignore"],
             home_configs: &[],
             env_prefixes: &["LYCHEE_"],
@@ -78,7 +72,6 @@ fn policy(linter: Linter) -> Option<Policy> {
         #[cfg(feature = "sql")]
         Linter::Sqruff => Some(Policy {
             tools: Vec::new(),
-            java: false,
             configs: &[],
             home_configs: &[],
             env_prefixes: &[],
@@ -138,6 +131,30 @@ pub(crate) struct Linted {
     pub(crate) settings: BTreeMap<String, u128>,
 }
 
+impl Linted {
+    pub(crate) fn append(&mut self, other: Self) {
+        self.found.extend(other.found);
+        self.deps.extend(other.deps);
+        self.failed.extend(other.failed);
+        self.skipped.extend(other.skipped);
+        self.unlinted.extend(other.unlinted);
+        self.absent.extend(other.absent);
+        self.unusable.extend(other.unusable);
+        self.lasting.extend(other.lasting);
+    }
+
+    pub(crate) fn fail(
+        &mut self,
+        tool: &'static str,
+        name: &str,
+        rels: &[String],
+        error: &anyhow::Error,
+    ) {
+        self.failed.push(super::FileFailure::new(tool, name, error));
+        self.unlinted.extend_from_slice(rels);
+    }
+}
+
 impl From<Vec<Found>> for Linted {
     fn from(found: Vec<Found>) -> Self {
         Self {
@@ -194,6 +211,10 @@ impl Prepared {
         let Some(results) = self.results else {
             return;
         };
+        let is_of_one_file = |failure: &super::FileFailure| self.known.contains(&failure.path);
+        if !fresh.failed.iter().all(is_of_one_file) {
+            return;
+        }
         let mut by_path: BTreeMap<String, Vec<&Found>> = self
             .pending
             .iter()
@@ -330,9 +351,6 @@ fn namespace(
     let mut key = Key::new(settings.to_owned());
     for tool in &policy.tools {
         key.tool(tool)?;
-    }
-    if policy.java {
-        key.binary(kotlin::java()?)?;
     }
     key.ancestors(files, policy.configs)?;
     key.home(policy.home_configs);

@@ -3388,15 +3388,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxc-css-parser"
-version = "0.0.29"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31355068b867702f0f8bc5c376fd54fc40daa8ea0cd4b349eb400ba274837e18"
-dependencies = [
- "oxc_allocator",
-]
-
-[[package]]
 name = "oxc-graphql-parser"
 version = "0.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4524,10 +4515,13 @@ dependencies = [
  "proptest",
  "quick-xml",
  "rasp-cfamily",
+ "rasp-crash",
  "rasp-diff",
  "rasp-go",
  "rasp-grep",
  "rasp-infra",
+ "rasp-java",
+ "rasp-kotlin",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",
  "rasp-oxc-formatter-css",
@@ -4596,6 +4590,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-crash"
+version = "0.1.6"
+dependencies = [
+ "rasp-write",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rasp-diff"
 version = "0.1.6"
 dependencies = [
@@ -4641,6 +4644,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-java"
+version = "0.1.6"
+dependencies = [
+ "fancy-regex 0.21.0",
+ "flate2",
+ "quick-xml",
+ "unicode-ident",
+]
+
+[[package]]
+name = "rasp-kotlin"
+version = "0.1.6"
+dependencies = [
+ "rasp-crash",
+ "regex",
+ "sha1",
+ "tempfile",
+]
+
+[[package]]
 name = "rasp-oxc-config"
 version = "0.1.6"
 dependencies = [
@@ -4649,6 +4672,15 @@ dependencies = [
  "ignore",
  "oxc-schemars",
  "oxc_diagnostics",
+ "rustc-hash",
+ "serde",
+]
+
+[[package]]
+name = "rasp-oxc-css-parser"
+version = "0.1.6"
+dependencies = [
+ "oxc_allocator",
  "rustc-hash",
  "serde",
 ]
@@ -4700,11 +4732,11 @@ version = "0.1.6"
 dependencies = [
  "cow-utils",
  "memchr",
- "oxc-css-parser",
  "oxc_allocator",
  "oxc_diagnostics",
  "oxc_span",
  "phf 0.14.0",
+ "rasp-oxc-css-parser",
  "rasp-oxc-formatter-core",
  "smallvec",
 ]
@@ -4845,6 +4877,7 @@ dependencies = [
  "oxc_syntax",
  "papaya",
  "phf 0.14.0",
+ "rasp-crash",
  "rasp-oxc-config",
  "rasp-oxc-macros",
  "rasp-write",
@@ -4924,6 +4957,7 @@ dependencies = [
  "log",
  "notify",
  "path-absolutize 4.0.1",
+ "rasp-crash",
  "rasp-write",
  "rayon",
  "regex",
@@ -6213,6 +6247,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4eceb519ec34d8290aaf6e46f435102f2bfa63f22b05a144fb16ab266d3b198"
 dependencies = [
  "stable_deref_trait",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]

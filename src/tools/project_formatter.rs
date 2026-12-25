@@ -786,7 +786,7 @@ pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<S
             tool,
             &build,
             path,
-            "set `style` in `[fmt.java]` to use google-java-format",
+            "set `style` in `[fmt.java]` to use a google-java-format style",
         )),
     }
 }

@@ -1,10 +1,13 @@
 use rasp_cfamily::budget::Spent;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{
+    Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+    TryLockError,
+};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -13,14 +16,41 @@ mod listen;
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
-use crate::process_tree::{ask_to_end, kill_group};
+use crate::process_tree::{ask_to_end, kill_group, signal};
 
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
 pub(crate) fn rasp() -> std::io::Result<Command> {
     let mut command = Command::new(std::env::current_exe()?);
     _ = command.env(SPAWNED, "1");
+    crate::crash::forget_restarts(&mut command);
     Ok(command)
+}
+
+struct Gate(RwLock<()>);
+
+static STARTING: Gate = Gate(RwLock::new(()));
+
+const LONGEST_START: Duration = Duration::from_secs(5);
+#[cfg(unix)]
+const LONGEST_START_AT_AN_END: Duration = Duration::from_secs(1);
+
+impl Gate {
+    fn pass(&self) -> RwLockReadGuard<'_, ()> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn close(&self, patience: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
+        rasp_write::lock_within(&self.0, patience)
+    }
+
+    fn is_open(&self) -> bool {
+        self.0.try_read().is_ok()
+    }
+}
+
+pub(crate) fn stop_starting() -> Option<RwLockWriteGuard<'static, ()>> {
+    STARTING.close(LONGEST_START)
 }
 
 #[cfg(target_os = "linux")]
@@ -123,8 +153,7 @@ pub(crate) fn private_temp_folder() -> std::io::Result<tempfile::TempDir> {
 }
 
 #[cfg(target_os = "linux")]
-static SCRATCH: Mutex<std::collections::BTreeSet<PathBuf>> =
-    Mutex::new(std::collections::BTreeSet::new());
+static SCRATCH: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 #[cfg(target_os = "linux")]
 pub(crate) struct Scratch(tempfile::TempDir);
@@ -134,6 +163,10 @@ impl Scratch {
     pub(crate) fn new() -> std::io::Result<Self> {
         watch_signals();
         let mut folders = SCRATCH.lock().unwrap_or_else(PoisonError::into_inner);
+        if rasp_ends() {
+            drop(folders);
+            crate::crash::stay_here();
+        }
         let folder = private_temp_folder()?;
         _ = folders.insert(folder.path().to_path_buf());
         drop(folders);
@@ -154,8 +187,7 @@ impl Drop for Scratch {
     }
 }
 
-#[cfg(unix)]
-static ENDING: AtomicBool = AtomicBool::new(false);
+static UNLIMITED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
 static COMPANIONS: Mutex<BTreeMap<u32, PathBuf>> = Mutex::new(BTreeMap::new());
 
@@ -179,12 +211,22 @@ pub(crate) fn run_unless(
     command: &mut Command,
     cancelled: &AtomicBool,
 ) -> std::io::Result<Option<Finished>> {
+    run_with_input(command, Stdio::null(), cancelled)
+}
+
+pub(crate) fn run_with_input(
+    command: &mut Command,
+    input: Stdio,
+    cancelled: &AtomicBool,
+) -> std::io::Result<Option<Finished>> {
+    let starting = STARTING.pass();
     let mut child = ProcessTree::foreground(
         command
-            .stdin(Stdio::null())
+            .stdin(input)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped()),
     )?;
+    drop(starting);
     let stdout = drain(child.take_stdout());
     let stderr = drain(child.take_stderr());
     let status = loop {
@@ -263,6 +305,22 @@ impl Limits {
         self.time.map(|time| time.as_secs())
     }
 
+    pub(crate) fn within(self) -> (Option<Duration>, Option<usize>) {
+        let memory = self.memory.map(|memory| memory.saturating_mul(MIB));
+        (
+            self.time,
+            memory.map(|memory| usize::try_from(memory).unwrap_or(usize::MAX)),
+        )
+    }
+
+    pub(crate) fn out_of_memory(self, tool: &str) -> anyhow::Error {
+        Stopped {
+            tool: tool.to_owned(),
+            reason: Reason::Memory(self.memory.unwrap_or_default()),
+        }
+        .into()
+    }
+
     pub(crate) fn timed_out(self, program: &Path) -> anyhow::Error {
         Stopped {
             tool: tool_name(program),
@@ -288,6 +346,7 @@ pub(crate) struct Stopped {
 enum Reason {
     Time(Duration),
     Memory(u64),
+    Depth,
 }
 
 impl Stopped {
@@ -303,6 +362,14 @@ impl Stopped {
         })
     }
 
+    pub(crate) fn nested_too_deeply(tool: &str) -> anyhow::Error {
+        Self {
+            tool: tool.to_owned(),
+            reason: Reason::Depth,
+        }
+        .into()
+    }
+
     pub(crate) const fn ran_out_of_time(&self) -> bool {
         matches!(self.reason, Reason::Time(_))
     }
@@ -315,6 +382,7 @@ impl std::fmt::Display for Stopped {
             Reason::Memory(limit) => {
                 write!(f, "{} used more than {limit} MiB of memory", self.tool)
             }
+            Reason::Depth => write!(f, "the code is nested too deeply for {}", self.tool),
         }
     }
 }
@@ -378,6 +446,28 @@ fn run_within(
     }
 }
 
+pub(crate) fn unlimited(command: &mut Command) -> std::io::Result<Output> {
+    _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    watch_signals();
+    let starting = STARTING.pass();
+    let mut child = ProcessTree::foreground(command)?;
+    let running = || UNLIMITED.lock().unwrap_or_else(PoisonError::into_inner);
+    _ = running().insert(child.id());
+    drop(starting);
+    let stdout = drain(child.take_stdout());
+    let stderr = drain(child.take_stderr());
+    let status = child.wait();
+    _ = running().remove(&child.id());
+    Ok(Output {
+        status: status?,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
+}
+
 pub(crate) fn converse<T: Send>(
     command: &mut Command,
     limits: Limits,
@@ -397,6 +487,7 @@ pub(crate) fn converse<T: Send>(
     let answered = AtomicBool::new(false);
     let (waited, talked) = thread::scope(|scope| {
         let talking = scope.spawn(|| {
+            hold_broken_pipes();
             let talked = pipes.map(|(input, output)| talk(input, BufReader::new(output)));
             answered.store(true, Ordering::Release);
             talked
@@ -431,6 +522,7 @@ fn start(
     confined: Option<&Confined>,
     slot: u64,
 ) -> std::io::Result<ProcessTree> {
+    let _starting = STARTING.pass();
     let mut spawn = || crate::tools::managed::spawn(command);
     let child = match confined {
         Some(confined) => confined.run(spawn),
@@ -443,8 +535,7 @@ fn start(
         .get_mut(&slot)
     {
         running.pid = Some(child.id());
-        #[cfg(unix)]
-        if ENDING.load(Ordering::Acquire) {
+        if rasp_ends() {
             kill_group(child.id());
         }
     }
@@ -462,7 +553,10 @@ fn attempt(
     let mut child = start(command, confined, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
-        thread::spawn(move || pipe.write_all(text.as_bytes()))
+        thread::spawn(move || {
+            hold_broken_pipes();
+            pipe.write_all(text.as_bytes())
+        })
     });
     let stdout = drain(child.take_stdout());
     let stderr = drain(child.take_stderr());
@@ -628,23 +722,29 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
         .fold(0, u64::saturating_add)
 }
 
-#[cfg(windows)]
-fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
-    let mut family = std::collections::BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
+fn family(system: &sysinfo::System, mut family: Vec<sysinfo::Pid>) -> Vec<sysinfo::Pid> {
     loop {
-        let known = family.len();
-        let children: Vec<sysinfo::Pid> = system
+        let children: Vec<_> = system
             .processes()
             .iter()
-            .filter(|(_, process)| process.parent().is_some_and(|pid| family.contains(&pid)))
+            .filter(|(pid, process)| {
+                process
+                    .parent()
+                    .is_some_and(|parent| family.contains(&parent))
+                    && !family.contains(pid)
+            })
             .map(|(pid, _)| *pid)
             .collect();
-        family.extend(children);
-        if family.len() == known {
-            break;
+        if children.is_empty() {
+            return family;
         }
+        family.extend(children);
     }
-    family
+}
+
+#[cfg(windows)]
+fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+    family(system, vec![sysinfo::Pid::from_u32(leader)])
         .iter()
         .filter_map(|pid| system.process(*pid))
         .map(sysinfo::Process::memory)
@@ -696,8 +796,7 @@ fn admit(tool: &str, filter: bool, needed: u64) -> u64 {
 
 fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
-    #[cfg(unix)]
-    if ENDING.load(Ordering::Acquire) {
+    if rasp_ends() {
         return false;
     }
     let fitting = {
@@ -721,15 +820,6 @@ fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
     }
     drop(running);
     fitting
-}
-
-pub(crate) fn fitting_at_once(tool: &str) -> usize {
-    let least = if tool == "java" { LEAST_JAVA } else { LEAST };
-    budget().map_or(usize::MAX, |budget| {
-        usize::try_from(budget.div_euclid(least))
-            .unwrap_or(usize::MAX)
-            .max(1)
-    })
 }
 
 fn fits(
@@ -782,16 +872,14 @@ fn release(slot: u64) {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&slot),
     );
-    #[cfg(unix)]
-    while ENDING.load(Ordering::Acquire) {
-        thread::park();
+    if rasp_ends() {
+        crate::crash::stay_here();
     }
 }
 
-#[cfg(unix)]
 fn end_the_running() {
     let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
-    ENDING.store(true, Ordering::Release);
+    ENDS.store(true, Ordering::SeqCst);
     running
         .values()
         .filter_map(|running| running.pid)
@@ -803,13 +891,13 @@ fn end_the_running() {
     }
 }
 
-#[cfg(unix)]
 fn is_starting() -> bool {
-    RUNNING
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .values()
-        .any(|running| running.pid.is_none())
+    STARTING.is_open()
+        && RUNNING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .any(|running| running.pid.is_none())
 }
 
 fn random() -> u64 {
@@ -846,14 +934,14 @@ const LONGEST_TEMPORARY: usize = 40;
 
 const TIDY_WITHIN: Duration = Duration::from_secs(5);
 
-fn let_them_tidy(companions: &[(u32, &Path)]) {
+fn let_them_tidy(companions: &[(u32, &Path)], hurry: impl Fn() -> bool) {
     let mut left: Vec<(sysinfo::Pid, &Path, usize)> = companions
         .iter()
         .map(|(id, folder)| (sysinfo::Pid::from_u32(*id), *folder, 0))
         .collect();
     let mut system = sysinfo::System::new();
     let started = Instant::now();
-    while started.elapsed() < TIDY_WITHIN {
+    while started.elapsed() < TIDY_WITHIN && !hurry() {
         let pids: Vec<sysinfo::Pid> = left.iter().map(|(pid, ..)| *pid).collect();
         _ = system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&pids),
@@ -881,6 +969,8 @@ const CLEAR_EVERY: Duration = Duration::from_millis(25);
 const GONE_FOR: usize = 4;
 
 const NAMED_WITHIN: Duration = Duration::from_secs(2);
+
+const LONGEST_END: Duration = Duration::from_secs(20);
 
 fn clear(folders: &[&Path]) {
     static OUTLIVED: AtomicBool = AtomicBool::new(false);
@@ -948,7 +1038,12 @@ impl Companion {
         command: impl FnOnce(&Path) -> std::io::Result<Command>,
     ) -> std::io::Result<Self> {
         watch_signals();
+        let starting = STARTING.pass();
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        if rasp_ends() {
+            drop((companions, starting));
+            crate::crash::stay_here();
+        }
         let scratch = unused_folder();
         let mut command = command(&scratch)?;
         let tree = crate::tools::managed::spawn(
@@ -961,7 +1056,7 @@ impl Companion {
         #[cfg(windows)]
         tree.outlive_rasp();
         drop(companions.insert(tree.id(), scratch.clone()));
-        drop(companions);
+        drop((companions, starting));
         Ok(Self {
             tree,
             scratch,
@@ -976,21 +1071,32 @@ impl Companion {
 
     pub(crate) fn ask(&mut self, request: &[u8]) -> std::io::Result<()> {
         let requests = self.requests.as_mut().ok_or(ErrorKind::BrokenPipe)?;
-        requests.write_all(request)?;
-        requests.flush()
+        let asking = || {
+            hold_broken_pipes();
+            requests.write_all(request)?;
+            requests.flush()
+        };
+        thread::scope(|scope| scope.spawn(asking).join())
+            .unwrap_or_else(|_| Err(ErrorKind::BrokenPipe.into()))
     }
 
     pub(crate) fn end(&mut self) {
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
-        if companions.remove(&self.tree.id()).is_some() {
+        if companions.contains_key(&self.tree.id()) && !rasp_ends() {
             drop(self.requests.take());
             #[cfg(unix)]
             ask_to_end(self.tree.id());
-            let_them_tidy(&[(self.tree.id(), &self.scratch)]);
-            self.tree.kill();
-            clear(&[&self.scratch]);
+            let_them_tidy(&[(self.tree.id(), &self.scratch)], rasp_ends);
+            if !rasp_ends() {
+                self.tree.kill();
+                clear(&[&self.scratch]);
+                drop(companions.remove(&self.tree.id()));
+            }
         }
         drop(companions);
+        if rasp_ends() {
+            crate::crash::stay_here();
+        }
     }
 }
 
@@ -1000,50 +1106,267 @@ impl Drop for Companion {
     }
 }
 
+#[cfg(windows)]
+fn kill_families(leaders: &BTreeSet<u32>) {
+    leaders.iter().copied().for_each(kill_group);
+}
+
+#[cfg(unix)]
+fn kill_families(leaders: &BTreeSet<u32>) {
+    use nix::sys::signal::Signal::{SIGKILL, SIGSTOP};
+
+    let mut found: Vec<_> = leaders
+        .iter()
+        .copied()
+        .map(sysinfo::Pid::from_u32)
+        .collect();
+    let mut stopped = 0;
+    while stopped < found.len() {
+        for member in found.iter().skip(stopped) {
+            signal(member.as_u32(), SIGSTOP);
+        }
+        stopped = found.len();
+        let mut system = sysinfo::System::new();
+        _ = system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
+        );
+        found = family(&system, found);
+    }
+    for member in found {
+        signal(member.as_u32(), SIGKILL);
+    }
+}
+
+#[cfg(windows)]
+fn kill_group(id: u32) {
+    drop(
+        Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &id.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status(),
+    );
+}
+
+static ENDS: AtomicBool = AtomicBool::new(false);
+
+fn rasp_ends() -> bool {
+    ENDS.load(Ordering::SeqCst)
+}
+
+fn companions_within(patience: Duration) -> Option<MutexGuard<'static, BTreeMap<u32, PathBuf>>> {
+    let asked = Instant::now();
+    loop {
+        match COMPANIONS.try_lock() {
+            Ok(companions) => return Some(companions),
+            Err(TryLockError::Poisoned(companions)) => return Some(companions.into_inner()),
+            Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
+            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
+pub(crate) fn end_all() {
+    end_the_running();
+    if let Ok(running) = UNLIMITED.lock() {
+        kill_families(&running);
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(folders) = SCRATCH.try_lock() {
+        clear(&folders.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+    }
+    let Some(mut companions) = companions_within(LONGEST_END) else {
+        return;
+    };
+    #[cfg(unix)]
+    {
+        companions.keys().copied().for_each(ask_to_end);
+        let all: Vec<(u32, &Path)> = companions
+            .iter()
+            .map(|(id, folder)| (*id, folder.as_path()))
+            .collect();
+        let_them_tidy(&all, || false);
+    }
+    companions.keys().copied().for_each(kill_group);
+    let folders: Vec<&Path> = companions.values().map(PathBuf::as_path).collect();
+    clear(&folders);
+    companions.clear();
+}
+
 #[cfg(not(unix))]
 pub(crate) const fn watch_signals() {}
+
+#[cfg(not(unix))]
+pub(crate) const fn note_signals_in(_: &Path) -> bool {
+    true
+}
+
+#[cfg(not(unix))]
+pub(crate) const fn interrupted() -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+pub(crate) const fn end_by_noted_signal(_: &Path) {}
+
+#[cfg(not(unix))]
+pub(crate) const fn hold_signals() {}
+
+#[cfg(not(unix))]
+pub(crate) const fn hold_broken_pipes() {}
+
+#[cfg(not(unix))]
+pub(crate) const fn let_signals_through() {}
+
+#[cfg(unix)]
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+#[cfg(unix)]
+const ENDING: [i32; 4] = [
+    signal_hook::consts::SIGINT,
+    signal_hook::consts::SIGTERM,
+    signal_hook::consts::SIGHUP,
+    signal_hook::consts::SIGQUIT,
+];
+
+#[cfg(unix)]
+fn ending() -> &'static [i32] {
+    static HEEDED: std::sync::LazyLock<Vec<i32>> = std::sync::LazyLock::new(heeded);
+    &HEEDED
+}
+
+#[cfg(target_os = "macos")]
+fn heeded() -> Vec<i32> {
+    heeded_when_raised().unwrap_or_else(|| ENDING.to_vec())
+}
+
+#[cfg(target_os = "macos")]
+fn heeded_when_raised() -> Option<Vec<i32>> {
+    use nix::sys::pthread::{pthread_kill, pthread_self};
+    use nix::sys::signal::{SigmaskHow, Signal};
+    let last = Signal::SIGWINCH;
+    let seen = std::sync::Arc::new(AtomicBool::new(false));
+    _ = signal_hook::flag::register(last as i32, seen).ok()?;
+    let mut raised = signals();
+    raised.add(last);
+    let before = raised.thread_swap_mask(SigmaskHow::SIG_BLOCK).ok()?;
+    let mut heeded = Vec::new();
+    let sent = raised
+        .iter()
+        .all(|signal| pthread_kill(pthread_self(), signal).is_ok());
+    while sent && let Ok(signal) = raised.wait() {
+        if signal == last {
+            break;
+        }
+        heeded.push(signal as i32);
+    }
+    before.thread_set_mask().ok()?;
+    sent.then_some(heeded)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn heeded() -> Vec<i32> {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    ENDING
+        .into_iter()
+        .filter(|signal| !ignores(&status, *signal))
+        .collect()
+}
+
+#[cfg(unix)]
+fn signals() -> nix::sys::signal::SigSet {
+    ENDING
+        .iter()
+        .filter_map(|signal| nix::sys::signal::Signal::try_from(*signal).ok())
+        .collect()
+}
+
+#[cfg(unix)]
+pub(crate) fn hold_signals() {
+    _ = signals().thread_block();
+}
+
+#[cfg(unix)]
+pub(crate) fn hold_broken_pipes() {
+    let broken = nix::sys::signal::SigSet::from(nix::sys::signal::Signal::SIGPIPE);
+    _ = broken.thread_block();
+}
+
+#[cfg(unix)]
+pub(crate) fn let_signals_through() {
+    _ = signals().thread_unblock();
+}
+
+#[cfg(all(unix, any(test, not(target_os = "macos"))))]
+fn ignores(status: &str, signal: i32) -> bool {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigIgn:"))
+        .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        .is_some_and(|mask| mask >> (signal - 1) & 1 == 1)
+}
+
+#[cfg(unix)]
+pub(crate) fn interrupted() -> bool {
+    INTERRUPTED.load(Ordering::SeqCst)
+}
+
+#[cfg(unix)]
+pub(crate) fn note_signals_in(folder: &Path) -> bool {
+    ending().iter().all(|signal| {
+        std::fs::File::create(folder.join(signal.to_string()))
+            .and_then(|note| signal_hook::low_level::pipe::register(*signal, note))
+            .is_ok()
+    })
+}
+
+#[cfg(unix)]
+pub(crate) fn end_by_noted_signal(folder: &Path) {
+    let noted = ENDING.iter().find(|signal| {
+        std::fs::metadata(folder.join(signal.to_string())).is_ok_and(|note| note.len() > 0)
+    });
+    let noted = noted.copied();
+    for signal in ENDING {
+        drop(std::fs::remove_file(folder.join(signal.to_string())));
+    }
+    if let Some(signal) = noted {
+        crate::crash::remove_state(folder);
+        drop(signal_hook::low_level::emulate_default_handler(signal));
+    }
+}
 
 #[cfg(unix)]
 pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
+    static ALONE: AtomicBool = AtomicBool::new(true);
     WATCHING.call_once(|| {
-        use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-        let Ok(mut signals) =
-            signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP, SIGQUIT])
-        else {
+        use signal_hook::flag;
+        let Ok(mut signals) = signal_hook::iterator::Signals::new(ending()) else {
             return;
         };
-        drop(
-            thread::Builder::new()
-                .name("rasp-signals".to_owned())
-                .spawn(move || {
-                    if let Some(signal) = signals.forever().next() {
-                        end_the_running();
-                        let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
-                        companions.keys().copied().for_each(ask_to_end);
-                        let all: Vec<(u32, &Path)> = companions
-                            .iter()
-                            .map(|(id, folder)| (*id, folder.as_path()))
-                            .collect();
-                        let_them_tidy(&all);
-                        companions.keys().copied().for_each(kill_group);
-                        #[cfg(target_os = "linux")]
-                        let scratch = SCRATCH.lock().unwrap_or_else(PoisonError::into_inner);
-                        let folders = all.iter().map(|(_, folder)| *folder);
-                        #[cfg(target_os = "linux")]
-                        let folders = folders.chain(scratch.iter().map(PathBuf::as_path));
-                        clear(&folders.collect::<Vec<_>>());
-                        let _written = rasp_write::wait_and_block();
-                        if std::process::id() == 1 {
-                            signal_hook::low_level::exit(128 + signal);
-                        }
-                        drop(signal_hook::low_level::emulate_default_handler(signal));
-                        #[cfg(target_os = "linux")]
-                        drop(scratch);
-                        drop(companions);
+        for signal in ending().iter().copied() {
+            drop(flag::register(signal, &INTERRUPTED));
+        }
+        let watching = thread::Builder::new()
+            .name("rasp-signals".to_owned())
+            .spawn(move || {
+                if let Some(signal) = signals.forever().next() {
+                    INTERRUPTED.store(true, Ordering::SeqCst);
+                    let _idle = STARTING.close(LONGEST_START_AT_AN_END);
+                    end_all();
+                    let _written = rasp_write::wait_and_block();
+                    if std::process::id() == 1 {
+                        signal_hook::low_level::exit(128 + signal);
                     }
-                }),
-        );
+                    drop(signal_hook::low_level::emulate_default_handler(signal));
+                }
+            });
+        if watching.is_err() {
+            for signal in ending().iter().copied() {
+                drop(flag::register_conditional_default(signal, &ALONE));
+            }
+        }
     });
 }
 
@@ -1052,6 +1375,54 @@ mod ending_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nothing_starts_once_the_gate_is_closed() {
+        let gate = super::Gate(std::sync::RwLock::new(()));
+        let passed = std::sync::atomic::AtomicBool::new(false);
+        let came = std::sync::atomic::AtomicBool::new(false);
+        let starting = gate.pass();
+        assert!(gate.close(Duration::from_millis(5)).is_none());
+        drop(starting);
+        std::thread::scope(|scope| {
+            let closed = gate.close(Duration::from_secs(5));
+            assert!(closed.is_some());
+            let _waiting = scope.spawn(|| {
+                came.store(true, std::sync::atomic::Ordering::SeqCst);
+                let _starting = gate.pass();
+                passed.store(true, std::sync::atomic::Ordering::SeqCst);
+            });
+            while !came.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::yield_now();
+            }
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!passed.load(std::sync::atomic::Ordering::SeqCst));
+            drop(closed);
+        });
+        assert!(passed.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_nested_rasp_forgets_the_restart_of_this_one() {
+        let command = super::rasp().unwrap();
+        for name in ["RASP_CRASH_RESTARTED", "RASP_CRASH_STATE"] {
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(key, value)| key == name && value.is_none())
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_which_signals_are_ignored() {
+        let status = "Name:\trasp\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001003\n";
+        assert!(super::ignores(status, 1));
+        assert!(super::ignores(status, 2));
+        assert!(!super::ignores(status, 15));
+        assert!(!super::ignores("", 1));
+    }
+
     use std::collections::BTreeMap;
     use std::time::Duration;
 

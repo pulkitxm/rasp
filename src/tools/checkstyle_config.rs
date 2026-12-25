@@ -203,7 +203,7 @@ impl Declared {
                 _dir: None,
             });
         };
-        let dir = tempfile::tempdir()?;
+        let dir = crate::crash::folder()?;
         let path = dir.path().join("checkstyle.xml");
         std::fs::write(&path, text)?;
         Ok(Prepared {

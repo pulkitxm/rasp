@@ -25,6 +25,7 @@ mod config;
 mod confined;
 #[cfg(windows)]
 mod cradle;
+mod crash;
 mod deadcode;
 mod diagnostic;
 mod doctor;
@@ -90,6 +91,11 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    crash::watch();
+    crash::settle(run())
+}
+
+fn run() -> ExitCode {
     rasp_write::stack::prepare_for_a_memory_limit();
     child::end_with_parent();
     if std::process::id() == 1 {

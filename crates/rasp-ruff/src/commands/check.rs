@@ -200,8 +200,9 @@ pub(crate) fn check(
     Ok(all_diagnostics)
 }
 
-/// Wraps [`lint_path`](crate::diagnostics::lint_path) in a [`catch_unwind`](std::panic::catch_unwind) and emits
-/// a diagnostic if the linting the file panics.
+/// Lints one file, or leaves it out when ruff crashed on it before. Wraps
+/// [`lint_path`](crate::diagnostics::lint_path) in a [`catch_unwind`](std::panic::catch_unwind)
+/// and emits a diagnostic if linting the file panics, where a panic unwinds.
 #[expect(clippy::too_many_arguments)]
 fn lint_path(
     path: &Path,
@@ -215,7 +216,11 @@ fn lint_path(
     unsafe_fixes: UnsafeFixes,
     recalls: bool,
 ) -> Result<Diagnostics> {
-    let result = catch_unwind(|| {
+    let Some(_working) = rasp_crash::working(crate::diagnostics::ENGINE, path) else {
+        return Ok(Diagnostics::default().with_earlier_fixes(path));
+    };
+    let lint = || {
+        rasp_crash::rehearse("inside ruff", path);
         crate::diagnostics::lint_path(
             path,
             package,
@@ -228,13 +233,17 @@ fn lint_path(
             unsafe_fixes,
             recalls,
         )
-    });
-
-    match result {
-        Ok(inner) => inner,
-        Err(error) => {
-            let diagnostic = create_panic_diagnostic(&error, Some(path));
-            Ok(Diagnostics::new(vec![diagnostic], FxHashMap::default()))
+    };
+    let diagnostics = if rasp_crash::panics_are_final() {
+        lint()?
+    } else {
+        match catch_unwind(lint) {
+            Ok(inner) => inner?,
+            Err(error) => {
+                let diagnostic = create_panic_diagnostic(&error, Some(path));
+                Diagnostics::new(vec![diagnostic], FxHashMap::default())
+            }
         }
-    }
+    };
+    Ok(diagnostics.with_earlier_fixes(path))
 }

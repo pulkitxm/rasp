@@ -215,6 +215,7 @@ pub(super) fn analyze(
     };
     let mut most = usize::MAX;
     let mut failing = 0;
+    let mut is_split = false;
     while let Some(mut run) = queue.pop_front() {
         if let Some((_, reason)) = analyzed.stopped.last().filter(|_| failing >= GIVE_UP) {
             let reason = format!("rasp gave up after {GIVE_UP} runs in a row failed; {reason}");
@@ -232,8 +233,10 @@ pub(super) fn analyze(
                     failing = 0;
                     continue;
                 }
-                Err(error) => stopped = Some(error.downcast::<Stopped>()?),
+                Err(error) if is_split || error.is::<Stopped>() => stopped = Some(error),
+                Err(error) => return Err(error),
             }
+            is_split = true;
             most = files.div_ceil(2);
         }
         match halves(run) {
@@ -255,13 +258,18 @@ pub(super) fn analyze(
                     failing = 0;
                     continue;
                 }
-                Err(error) => error.downcast::<Stopped>()?,
+                Err(error) if is_split || error.is::<Stopped>() => error,
+                Err(error) => return Err(error),
             },
         };
+        is_split = true;
         failing += 1;
+        let reason = stopped
+            .downcast_ref::<Stopped>()
+            .map_or_else(|| format!("{stopped:#}"), ToString::to_string);
         analyzed.stopped.extend(run.into_iter().map(|target| {
             let whole = if target.whole { PLUGINS } else { "" };
-            (target.path, format!("{stopped}{whole}"))
+            (target.path, format!("{reason}{whole}"))
         }));
     }
     Ok(analyzed)

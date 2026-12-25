@@ -24,10 +24,9 @@ impl Module<'_> {
 
     fn run_with(&self, settings: &[(&str, &str)], args: &[&str]) -> Result<Output> {
         let run = || {
-            self.command(args)
-                .envs(settings.iter().copied())
-                .output()
-                .with_context(|| self.lost())
+            let mut command = self.command(args);
+            _ = command.envs(settings.iter().copied());
+            crate::child::unlimited(&mut command).with_context(|| self.lost())
         };
         let output = run()?;
         if vet_output::is_outside_workspace(&String::from_utf8_lossy(&output.stderr)) {

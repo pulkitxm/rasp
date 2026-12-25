@@ -9,7 +9,12 @@ use proptest::test_runner::{Config, RngSeed, TestError, TestRunner};
 
 const BATCH: usize = 48;
 const LONGEST_SEED: usize = 8000;
-const SEED_DIRECTORIES: &[&str] = &["tests/fixtures", "site/src", "docs"];
+const SEED_DIRECTORIES: &[&str] = &[
+    "tests/fixtures",
+    "site/src",
+    "docs",
+    "crates/rasp-java/tests/fixtures",
+];
 const SAVED: &str = "tests/fixtures/fuzz";
 const PIECES: &[&str] = &[
     "\u{e9}",
@@ -60,9 +65,26 @@ static SEEDS: LazyLock<Vec<(PathBuf, String)>> = LazyLock::new(|| {
             &mut seeds,
         );
     }
+    seeds.extend(kotlin_samples());
     seeds.sort();
     seeds
 });
+
+fn kotlin_samples() -> Vec<(PathBuf, String)> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kotlin");
+    let mut samples = Vec::new();
+    for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+        let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        let sources = text
+            .split("\n== ")
+            .filter_map(|sample| sample.split_once('\n'));
+        for (header, source) in sources {
+            let name = header.rsplit(' ').next().unwrap_or_default();
+            samples.push((PathBuf::from(name), source.to_owned()));
+        }
+    }
+    samples
+}
 
 fn collect(directory: &Path, seeds: &mut Vec<(PathBuf, String)>) {
     for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
@@ -345,6 +367,11 @@ fn markers(source: &str) -> impl Iterator<Item = &str> {
         if in_closing_tag.is_some_and(|(_, tag)| !tag.contains('>')) {
             return None;
         }
+        let in_import = source.get(..at)?.rsplit_once("import ");
+        let in_name = |c: char| c.is_alphanumeric() || " ._".contains(c);
+        if in_import.is_some_and(|(_, name)| name.chars().all(in_name)) {
+            return None;
+        }
         let marker = source.get(at..at + 6)?;
         let digits = marker.strip_prefix('k')?.strip_suffix('k')?;
         digits
@@ -469,10 +496,12 @@ languages! {
     json "json" ("" "") ("[" "]");
     python "py" ("  # " "\n") ("(" ")");
     notebook "ipynb" ("" "") ("[" "]");
+    kotlin "kt" ("/* " " */") ("(" ")");
     sql "sql" ("/* " " */") ("(" ")");
     c "c" ("/* " " */") ("{" "}");
     cpp "cpp" ("/* " " */") ("namespace a {" "}");
     header "h" ("/* " " */") ("(" ")");
+    java "java" ("/* " " */") ("{" "}");
 }
 
 #[test]

@@ -65,6 +65,7 @@ mod utils;
 
 /// The stacks of the lint threads: rules, the parser and the semantic analysis recurse into nested code.
 pub use rasp_write::stack;
+pub(crate) const ENGINE: &str = "oxlint";
 
 pub mod loader;
 pub mod rules;

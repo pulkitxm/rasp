@@ -11,6 +11,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::agents::{self, hook};
 use crate::config;
+use crate::crash;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
@@ -369,7 +370,10 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         }
         Some(Command::Schema {
             command: Some(command),
-        }) => crate::schema::command(command),
+        }) => {
+            crash::may_restart(true);
+            crate::schema::command(command)
+        }
         Some(Command::Env { command }) => crate::env::command(command),
         Some(Command::Schema { command: None }) => {
             let mut out = std::io::stdout().lock();
@@ -379,7 +383,10 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         }
         Some(Command::Grep { args }) => Ok(grep(args)),
         Some(Command::Files(args)) => Ok(files::run(*args)),
-        Some(Command::Loc(args)) => loc::run(&args),
+        Some(Command::Loc(args)) => {
+            crash::may_restart(args.reads_no_input());
+            loc::run(&args)
+        }
         Some(Command::Hooks { command }) => hooks::command(command),
         Some(Command::Config { command }) => crate::migrate::command(&command),
         Some(Command::Workspaces(args)) => workspaces::run(&args),
@@ -824,6 +831,7 @@ fn scope(
 type Engine = fn(&Request<'_>, &(dyn Fn(usize) + Sync)) -> Result<engine::Outcome>;
 
 fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<ExitCode> {
+    crash::may_restart(true);
     refuse_special(&args.paths)?;
     let scope = scope(
         gone,
@@ -850,7 +858,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         rule_filter: args.rules.clone(),
         walked: None,
     };
-    let outcome = run(&request, &|done| spinner.files(done))?;
+    let mut outcome = run(&request, &|done| spinner.files(done))?;
     spinner.finish();
     let mut err = std::io::stderr().lock();
     for note in &outcome.notes {
@@ -860,6 +868,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         writeln!(err, "rasp: {}", failure.message)?;
     }
     drop(err);
+    outcome.failed.extend(crash::failures());
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     if args.quiet {
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
@@ -1288,6 +1297,7 @@ fn explain_ruff(raw: &[OsString], at: usize) -> Result<ExitCode> {
 }
 
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    crash::may_restart(true);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
         return explain_ruff(&raw, at);
     }
@@ -1442,6 +1452,7 @@ fn lint_input(
     mut python: python::Invocation,
     to_file: Option<(PathBuf, Format)>,
 ) -> Result<ExitCode> {
+    crash::may_restart(false);
     if let Some(path) = &python.stdin_name
         && !is_python_input(path, python::Mode::Check)
         && !is_plain_name(path)
@@ -1698,7 +1709,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked.len(),
+        checked: crash::without_crashes(&checked),
         python: python_files,
         scripts: script_files,
         nested,
@@ -1953,7 +1964,7 @@ fn engine_reports(
     let external = run_external(setup, &scan.external)?;
     let mut codes = Vec::new();
     if let Some(external) = &external {
-        codes.push(external.settle(setup)?);
+        codes.push(crash::once("external notes", || external.settle(setup))?);
     }
     if let Some(script) = script {
         let args: Vec<OsString> = [OsString::from("--format"), OsString::from("json")]
@@ -2112,6 +2123,7 @@ fn show_lint(
     let unread = crate::skipped::unread_files();
     let files_checked = scan.checked(&found, unread);
     let code = add_unread(&mut found.failed, code)?;
+    found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked,
@@ -2210,6 +2222,7 @@ fn lint_to_file(
     let unread = crate::skipped::unread_files();
     let files_checked = scan.checked(&found, unread);
     let code = add_unread(&mut found.failed, code)?;
+    found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked,
@@ -2252,6 +2265,14 @@ fn lint_format(rest: &[OsString]) -> Format {
         None if std::env::var_os("GITHUB_ACTIONS").is_some() => Format::Github,
         Some(_) | None => Format::Pretty,
     }
+}
+
+fn lint_external(setup: &Setup, files: &[PathBuf]) -> Result<(u8, Option<String>)> {
+    let format = lint_format(&setup.extras.rest);
+    let mut report = Vec::new();
+    let result = external_into(setup, files, format, &mut report);
+    std::io::stdout().lock().write_all(&report)?;
+    result
 }
 
 fn external_into(
@@ -2425,8 +2446,10 @@ fn unreadable_failures(
 
 fn say_unreadable(configs: &[Unreadable], root: &Path, undone: &str) -> Result<()> {
     let mut err = std::io::stderr().lock();
-    for config in configs {
-        writeln!(err, "error: {}", config.message(root, undone))?;
+    for message in configs.iter().map(|config| config.message(root, undone)) {
+        if crash::first_time("unreadable config", Path::new(&message)) {
+            writeln!(err, "error: {message}")?;
+        }
     }
     Ok(())
 }
@@ -2521,12 +2544,7 @@ fn lint_with(
     let (external, incomplete) = if is_piped {
         (0, None)
     } else {
-        external_into(
-            &setup,
-            &found.external,
-            lint_format(&setup.extras.rest),
-            &mut std::io::stdout().lock(),
-        )?
+        crash::once("external", || lint_external(&setup, &found.external))?
     };
     let quiet = setup.extras.rest.iter().any(|arg| is_quiet(arg));
     let linted = (!quiet
@@ -2546,12 +2564,14 @@ fn lint_with(
     {
         codes.push(if std::env::var_os(LINT_JSON).is_some() {
             script.accept_no_files();
-            let mut json = Vec::new();
-            let code = setup.forgiven(script_report(&setup, script, &mut json)?);
-            std::io::stdout().lock().write_all(&json)?;
-            code
+            crash::once("oxlint", || {
+                let mut json = Vec::new();
+                let code = setup.forgiven(script_report(&setup, script, &mut json)?);
+                std::io::stdout().lock().write_all(&json)?;
+                Ok(code)
+            })?
         } else {
-            setup.settle(oxlint::run(script)?)
+            crash::once("oxlint", || Ok(setup.settle(oxlint::run(script)?)))?
         });
     }
     if let Some(first) = ruff {
@@ -2559,6 +2579,7 @@ fn lint_with(
         setup.extras.rest = engine_args(&setup.extras.rest).0;
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
+            crash::may_restart(!invocation.stdin && !invocation.standalone);
             let (runs, _) = check_runs(invocation, &found, &prepared)?;
             codes.push(report_ruff(runs, &prepared.ruff_args)?);
         }
@@ -2573,22 +2594,34 @@ fn lint_with(
     Ok(combine(&codes))
 }
 
+fn ruff_step(at: usize) -> String {
+    format!("ruff check {at}")
+}
+
 fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
     let format = output_format(args).filter(|format| crate::ruff_reports::joins(format));
     let Some(format) = format.filter(|_| runs.len() > 1) else {
         return runs
             .into_iter()
-            .try_fold(0, |worst, run| Ok(worst.max(python::run(run)?)));
+            .enumerate()
+            .try_fold(0, |worst, (at, run)| {
+                let code = crash::once(&ruff_step(at), || python::run(run))?;
+                Ok(worst.max(code))
+            });
     };
-    let folder = tempfile::tempdir()?;
+    let folder = crash::folder()?;
     let file = folder.path().join("report");
     let mut worst = 0;
     let mut reports = Vec::with_capacity(runs.len());
-    for run in runs {
-        let mut args = vec!["--output-file".into(), file.clone().into_os_string()];
-        args.extend(run.user_args.iter().cloned());
-        worst = worst.max(python::run(run.with_args(&args)?)?);
-        reports.push(std::fs::read_to_string(&file)?);
+    for (at, run) in runs.into_iter().enumerate() {
+        let (code, report) = crash::once(&ruff_step(at), || {
+            let mut args = vec!["--output-file".into(), file.clone().into_os_string()];
+            args.extend(run.user_args.iter().cloned());
+            let code = python::run(run.with_args(&args)?)?;
+            Ok((code, std::fs::read_to_string(&file)?))
+        })?;
+        worst = worst.max(code);
+        reports.push(report);
     }
     let texts: Vec<&str> = reports.iter().map(String::as_str).collect();
     let report = crate::ruff_reports::join(format, &texts).unwrap_or_else(|| reports.concat());
@@ -2892,7 +2925,10 @@ fn say_too_deep(paths: &[PathBuf], level: LogLevel) -> Result<()> {
     }
     let cwd = std::env::current_dir()?;
     let mut err = std::io::stderr().lock();
-    for path in paths {
+    for path in paths
+        .iter()
+        .filter(|path| crash::first_time("too deep", path))
+    {
         writeln!(
             err,
             "error: Failed to format {}: {}, too deep to format",
@@ -3254,7 +3290,10 @@ fn python_tally(
             duration: std::time::Duration::ZERO,
         });
     };
-    let tally = captured.tally?;
+    let tally = match captured.tally {
+        None if captured.code >= 2 => ruff_capture::Tally::default(),
+        tally => tally?,
+    };
     let accounted = tally.changed + tally.unchanged;
     let failed = if captured.code >= 2 {
         captured.failed.max(1)
@@ -3307,7 +3346,7 @@ fn ruff_report(
                 })
             } else {
                 if let Some(captured) = captured {
-                    captured.print(false)?;
+                    crash::once("ruff format report", || captured.print(false))?;
                 }
                 None
             }
@@ -3343,6 +3382,7 @@ fn all_blocks(prepared: &Prepared) -> python::Blocks {
 }
 
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    crash::may_restart(true);
     let command = raw.clone();
     let (flags, mut rest) = web_flags(raw)?;
     let has_dash = rest.iter().any(|arg| arg == "-");
@@ -3397,7 +3437,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         .map_or_else(Vec::new, |python| python.user_args.clone());
     let mut run = None;
     match python {
-        Some(python) if python.stdin => codes.push(python::run(python)?),
+        Some(python) if python.stdin => {
+            crash::may_restart(false);
+            codes.push(python::run(python)?);
+        }
         Some(python) => {
             run = Some(ruff_capture::Run::start(python, summarized, terse));
         }
@@ -3442,13 +3485,15 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         _ => HashSet::new(),
     };
     let ruff = if let Some(found) = found {
-        let formatted = found.and_then(|(run, found)| match runs {
-            Some(runs) => format_homes(
-                runs,
-                (summarized, terse),
-                output_format(&prepared.ruff_args),
-            ),
-            None => run.format(found),
+        let formatted = found.and_then(|(run, found)| {
+            crash::once("ruff format", || match runs {
+                Some(runs) => format_homes(
+                    runs,
+                    (summarized, terse),
+                    output_format(&prepared.ruff_args),
+                ),
+                None => run.format(found),
+            })
         });
         ruff_report(formatted, flags.level(), summarized, &mut codes)?
     } else {
@@ -3842,6 +3887,7 @@ fn format_stdin(
     range: Option<fmt::Span>,
     strict: bool,
 ) -> Result<u8> {
+    crash::may_restart(false);
     let level = flags.level();
     let strict = strict::requested(flags.strict, strict);
     let quiet = level < LogLevel::Error;

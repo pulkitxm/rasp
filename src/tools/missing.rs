@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{Formatter, Linter, dart, golang, kotlin, managed, needed, ruby, rust, swift};
+use super::{Formatter, Linter, dart, golang, jvm, managed, needed, ruby, rust, swift};
 use crate::engine::KeptOn;
 use crate::fmt::LeftAlone;
 use crate::style::plural;
@@ -14,7 +14,7 @@ pub(super) struct Program {
 const JAVA: Program = Program {
     name: "Java",
     install: "install a JDK or set JAVA_HOME or RASP_JAVA",
-    available: kotlin::available,
+    available: jvm::available,
 };
 
 const DART: Program = Program {
@@ -55,7 +55,7 @@ const SWIFT_FORMAT: Program = Program {
 
 pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
     let needed = match linter {
-        Linter::Ktlint | Linter::Java => &JAVA,
+        Linter::Java => &JAVA,
         Linter::Dart => &DART,
         Linter::Rubocop => &RUBOCOP,
         Linter::Clippy => &CARGO,
@@ -78,13 +78,11 @@ impl std::fmt::Display for MissingFormatter {
             program,
             install,
         } = self;
-        if matches!(formatter, Formatter::Ktlint | Formatter::GoogleJavaFormat) {
-            let tool = name(*formatter);
-            write!(f, "{tool} needs {program}, which is not installed")?;
-        } else {
-            write!(f, "{program} is not installed")?;
-        }
-        write!(f, "; {install}, or {}", off(*formatter))
+        write!(
+            f,
+            "{program} is not installed; {install}, or {}",
+            off(*formatter)
+        )
     }
 }
 
@@ -95,14 +93,6 @@ pub(super) const fn rustfmt_component() -> MissingFormatter {
         formatter: Formatter::Rustfmt,
         program: RUSTFMT.name,
         install: "run `rustup component add rustfmt`",
-    }
-}
-
-pub(super) const fn java_for_google_java_format() -> MissingFormatter {
-    MissingFormatter {
-        formatter: Formatter::GoogleJavaFormat,
-        program: JAVA.name,
-        install: JAVA.install,
     }
 }
 
@@ -124,8 +114,6 @@ pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> 
         (Formatter::Rustfmt, &RUSTFMT)
     } else if dart::is_dart(name) {
         (Formatter::Dart, &DART)
-    } else if kotlin::is_kotlin(name) {
-        (Formatter::Ktlint, &JAVA)
     } else if swift::is_swift(name) {
         (Formatter::SwiftFormat, &SWIFT_FORMAT)
     } else {
@@ -161,7 +149,6 @@ pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {
     let needed = match name {
         "go" => &GO,
         "swift" => &SWIFT_FORMAT,
-        "kotlin" | "java" => &JAVA,
         "dart" => &DART,
         "rust" if (CARGO.available)() => &RUSTFMT,
         "rust" => &CARGO,

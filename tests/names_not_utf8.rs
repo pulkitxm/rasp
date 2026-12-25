@@ -213,24 +213,26 @@ fn dead_code_is_the_same_whatever_the_bytes_of_the_names() {
 }
 
 #[test]
-fn a_kotlin_file_with_such_a_name_is_reported_by_fmt() {
+fn kotlin_and_java_files_with_such_a_name_are_formatted() {
     let dir = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-    let file = dir.path().join(name(b"n\xff", "kt"));
-    std::fs::write(&file, "fun  a() = 1\n").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--check"])
-        .current_dir(dir.path())
-        .env("HOME", cache.path())
-        .env("RASP_JAVA", "/bin/false")
-        .env("RASP_KTLINT", "/bin/false")
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("ktlint cannot be given a path that is not valid UTF-8"),
-        "{stderr}"
-    );
-    assert_eq!(std::fs::read(&file).unwrap(), b"fun  a() = 1\n");
+    for (ext, before, after) in [
+        ("kt", "fun  a() = 1\n", "fun a() = 1\n"),
+        ("java", "class  A {}\n", "class A {}\n"),
+    ] {
+        let file = dir.path().join(name(b"n\xff", ext));
+        std::fs::write(&file, before).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "."])
+            .current_dir(dir.path())
+            .env("HOME", cache.path())
+            .env("RASP_CACHE_DIR", cache.path())
+            .env("RASP_JAVA", "/bin/false")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), after, "{stderr}");
+    }
 }

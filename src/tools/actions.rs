@@ -9,7 +9,7 @@ use serde_yaml_ng::Value;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::workflow_uses::{Kind, Uses, quotes};
-use super::{FileFailure, Found, run_bounded, shell};
+use super::{FileFailure, Found, Ran, run_bounded, shell};
 use crate::diagnostic::Severity;
 
 pub(crate) static ACTIONLINT: Tool = Tool {
@@ -137,7 +137,19 @@ pub(crate) fn lint(
             |checker| lint_again(root, rel, checker, &stopped),
         ))
     });
-    let mut linted = Linted::from(Vec::new());
+    let runs = rels.iter().zip(runs).map(|(rel, run)| {
+        let linted = super::unpanicked(ACTIONLINT.name, run).map(|(found, stopped)| {
+            let mut linted = Linted::from(found);
+            linted.failed.extend(stopped.map(|reason| FileFailure {
+                tool: ACTIONLINT.name,
+                path: rel.clone(),
+                reason,
+            }));
+            linted
+        });
+        Ran::new(vec![rel.clone()], linted)
+    });
+    let mut linted = super::gather(ACTIONLINT.name, runs)?;
     for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
         linted.failed.push(FileFailure {
             tool: ACTIONLINT.name,
@@ -145,19 +157,6 @@ pub(crate) fn lint(
             reason: "a script of about 64 KiB or more is too long for ShellCheck, so the file was linted without it"
                 .to_owned(),
         });
-    }
-    for (rel, run) in rels.iter().zip(runs) {
-        match run.map_err(|_| anyhow::anyhow!("actionlint panicked"))? {
-            Ok((found, stopped)) => {
-                linted.found.extend(found);
-                linted.failed.extend(stopped.map(|reason| FileFailure {
-                    tool: ACTIONLINT.name,
-                    path: rel.clone(),
-                    reason,
-                }));
-            }
-            Err(error) => return Err(error),
-        }
     }
     Ok(linted)
 }

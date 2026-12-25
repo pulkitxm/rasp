@@ -11,7 +11,7 @@ use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
 use super::rubocop_args;
 use super::tool_key::Key;
-use super::{Corrected, FileFailure, Fixed, Found};
+use super::{Corrected, Fixed, Found, Ran, Split};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 
@@ -603,7 +603,7 @@ fn reason(output: &Output) -> String {
 
 fn together(files: &[Source<'_>]) -> Vec<Answer> {
     let answers = || {
-        let scratch = tempfile::tempdir().ok()?;
+        let scratch = crate::crash::folder().ok()?;
         ask(files, scratch.path())?;
         std::fs::read_to_string(scratch.path().join("answers")).ok()
     };
@@ -919,63 +919,46 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
         .into_par_iter()
         .map(|(dir, chunk)| {
             let mut fixed = Fixed::default();
-            if let Err(error) = fix_chunk(root, dir, &chunk, &mut fixed) {
-                fixed.fail(error);
-            }
+            super::fix_or_split(
+                &chunk,
+                &|file| crate::engine::relative(root, file),
+                &|files, fixed| fix_chunk(root, dir, files, fixed),
+                &mut fixed,
+            );
             fixed
         })
         .reduce(Fixed::default, Fixed::and)
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let mut linted = Linted::from(Vec::new());
-    let checked: Vec<Checked<'_>> = chunks(root, files, MOST_LINTED)
+    let runs: Vec<Ran> = chunks(root, files, MOST_LINTED)
         .into_par_iter()
         .flat_map(|(dir, chunk)| lint_apart(root, dir, &chunk))
         .collect();
-    let mut failed: BTreeMap<String, anyhow::Error> = BTreeMap::new();
-    let mut is_any_read = false;
-    for (dir, files, found) in checked {
-        match found {
-            Ok(found) => {
-                is_any_read = true;
-                linted.found.extend(found);
-            }
-            Err(error) => {
-                let files = files.iter().map(|file| crate::engine::relative(root, file));
-                linted.unlinted.extend(files);
-                let inside = dir.strip_prefix(root).ok();
-                let path = inside
-                    .filter(|inside| !inside.as_os_str().is_empty())
-                    .map_or_else(|| ".".to_owned(), |_| crate::engine::relative(root, dir));
-                _ = failed.entry(path).or_insert(error);
-            }
-        }
-    }
-    let reasons: BTreeSet<String> = failed.values().map(|error| format!("{error:#}")).collect();
-    if !is_any_read
-        && reasons.len() == 1
-        && let Some((_, error)) = failed.pop_first()
-    {
-        return Err(error);
-    }
-    linted.failed = failed
-        .into_iter()
-        .map(|(path, error)| FileFailure {
-            tool: "rubocop",
-            path,
-            reason: format!("{error:#}"),
-        })
-        .collect();
-    Ok(linted)
+    super::gather("rubocop", runs)
 }
 
-type Checked<'a> = (&'a Path, Vec<&'a PathBuf>, Result<Vec<Found>>);
-
-fn lint_apart<'a>(root: &Path, dir: &'a Path, files: &[&'a PathBuf]) -> Vec<Checked<'a>> {
-    let found = lint_chunk(root, dir, files);
-    if found.is_ok() {
-        return vec![(dir, files.to_vec(), found)];
+fn lint_apart(root: &Path, dir: &Path, files: &[&PathBuf]) -> Vec<Ran> {
+    let ran = |folder: &Path, files: &[&PathBuf]| {
+        let rels: Vec<String> = files
+            .iter()
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        let run = |rels: &[String]| lint_chunk(root, dir, rels).map(Linted::from);
+        let linted = Split::new("rubocop", run).lint(&rels);
+        let is_inside = folder
+            .strip_prefix(root)
+            .is_ok_and(|inside| !inside.as_os_str().is_empty());
+        let name = if is_inside {
+            crate::engine::relative(root, folder)
+        } else {
+            ".".to_owned()
+        };
+        Ran { name, rels, linted }
+    };
+    let whole = ran(dir, files);
+    if whole.linted.is_ok() {
+        return vec![whole];
     }
     let mut configs: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
     for file in files {
@@ -987,33 +970,30 @@ fn lint_apart<'a>(root: &Path, dir: &'a Path, files: &[&'a PathBuf]) -> Vec<Chec
         configs.entry(config.unwrap_or(dir)).or_default().push(file);
     }
     if configs.len() == 1 {
-        return vec![(dir, files.to_vec(), found)];
+        return vec![whole];
     }
     configs
         .into_par_iter()
-        .map(|(config, files)| {
-            let found = lint_chunk(root, dir, &files);
-            (config, files, found)
-        })
+        .map(|(config, files)| ran(config, &files))
         .collect()
 }
 
 const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
 
-fn lint_chunk(root: &Path, dir: &Path, files: &[&PathBuf]) -> Result<Vec<Found>> {
+fn lint_chunk(root: &Path, dir: &Path, rels: &[String]) -> Result<Vec<Found>> {
     let report = tempfile::NamedTempFile::new()?.into_temp_path();
     let mut args = vec![
         "--format=json".to_owned(),
         format!("--out={}", report.display()),
         "--force-exclusion".to_owned(),
     ];
-    args.extend(files.iter().map(|path| argument(dir, path)));
+    args.extend(rels.iter().map(|rel| argument(dir, &root.join(rel))));
     let output = run(
         Mode::Lint,
         &args,
         None,
         dir,
-        crate::child::Limits::per_file(files.len()),
+        crate::child::Limits::per_file(rels.len()),
     )?;
     let report = serde_json::from_slice::<Report>(&std::fs::read(&report)?);
     let Some(report) = report.ok().filter(|_| finished(&output)) else {

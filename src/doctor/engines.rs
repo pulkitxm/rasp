@@ -343,7 +343,7 @@ fn oxlint(
     ignored: &[String],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let file = dir.path().join("oxlintrc.json");
     std::fs::write(&file, serde_json::to_vec(config)?)?;
     let mut args: Vec<OsString> = vec![
@@ -401,7 +401,7 @@ fn ruff_config(effective: &Effective) -> Result<String> {
 }
 
 fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Diagnostic>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let config = dir.path().join("ruff.toml");
     std::fs::write(&config, ruff_config(effective)?)?;
     let mut found = Vec::new();
@@ -456,7 +456,7 @@ fn swiftlint(
     if files.is_empty() {
         return Ok(Vec::new());
     }
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let file = dir.path().join("swiftlint.yml");
     std::fs::write(&file, swiftlint_yaml(config)?)?;
     Ok(crate::tools::swift::lint_with(root, &files, &file)?

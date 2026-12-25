@@ -67,8 +67,8 @@ const guide: CommandGuide = {
               [
                 "Java",
                 "`.java`",
-                "google-java-format 2.0.0",
-                "managed native build, or the jar on your JDK",
+                "google-java-format 2.0.0, reimplemented",
+                "compiled in",
               ],
               ["PHP", "`.php`", "mago 1.66.3", "managed"],
               [
@@ -253,7 +253,7 @@ const guide: CommandGuide = {
             ["`[fmt.go]`", "`simplify = true` runs `gofmt -s`."],
             [
               "`[fmt.java]`",
-              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` follow the Spotless setup of the build too and are `true` otherwise; set one to `false` to skip that step. `runtime = "jvm"` runs the jar on your JDK instead of the native build.',
+              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` follow the Spotless setup of the build too and are `true` otherwise; set one to `false` to skip that step.',
             ],
           ],
         },
@@ -316,6 +316,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "A crash does not stop a run. When a tool inside rasp panics on a file, rasp starts again without that one file for that one tool, formats everything else, names the tool and the file, and exits `2`. A tool that crashes on ten files, or on one more file after twenty crashes in the same run, is stopped for the rest of the run, and the files it did not get to are named too. Set `RASP_CRASH_DETAILS=1` to see where it crashed.",
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code unless the run is strict.",
         "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx was left unformatted: formatting it would change what MDX reads`. That does not change the exit code when rasp writes files, unless the run is strict, and `--check` fails for it.",
         "Every file ends as formatted, failed or skipped, and rasp counts each. The skipped ones are files that are not UTF-8 text or hold a NUL byte, files over 10 MiB, lockfiles and minified files, files your Prettier or Biome setup leaves out, Swift, Kotlin and Java files that another formatter of the project owns, SQL that sqruff cannot parse in the dialect of the project, pages with template code that a new layout could break, files set to a Prettier `parser` that rasp does not have, YAML that only ERB completes, a file whose formatter never settles, a language whose formatter is in `off` under `[fmt]`, and a named file that is listed in an ignore file. A Svelte file with code that does not parse is formatted around that code and also counts as skipped. The total ends in `1 file skipped` behind a `⊘` rather than a `✓`, a warning says why unless the name or your own config left the file out, and `--output-format json` lists each in `skipped`. Any other file that does not parse has failed: rasp names it, prints where the parser stopped and exits 2. sqruff does not know every statement of every database, so SQL it cannot parse is left as it is with a warning, and `--check` and `rasp lint` fail for it: set `dialect` under `[sql]` in `rasp.toml` or under `[sqruff]` in `.sqruff`, or list the file in `.sqruffignore`.",
@@ -383,7 +384,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt, and the Terraform and Protocol Buffers formatters are rasp's own and are compared with the official binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt and Java files by a port of google-java-format 2.0.0, both compiled in, and the Terraform and Protocol Buffers formatters are rasp's own and are compared with the official binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
         "C, C++, CUDA and Objective-C++ go through a Rust port of clang-format 23.1.8 compiled into rasp. It reads `.clang-format`, `_clang-format` and `.clang-format-ignore` and supports every predefined style and option. Its output is compared byte for byte with clang-format on files of well-known projects, listed in the [parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-cfamily/PARITY.md).",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {

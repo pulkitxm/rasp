@@ -1,9 +1,13 @@
 {
-  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
+  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-PMD AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
   "acknowledgements": [
     {
       "name": "VarCon",
       "text": "rasp includes spelling variant data from VarCon, by Kevin Atkinson, Benjamin Titze and contributors, with word lists from the Ispell distribution by Geoff Kuenning. It is a modified version: typos merges and edits the lists, and rasp converts the result into its own lookup table."
+    },
+    {
+      "name": "PMD 7.30.0",
+      "text": "This product includes software developed in part by support from the Defense Advanced Research Project Agency (DARPA)"
     }
   ],
   "components": [
@@ -160,6 +164,7 @@
     {
       "name": "oxc-css-parser and raffia",
       "url": "https://github.com/oxc-project/oxc-css-parser",
+      "version": "0.0.29",
       "license": "MIT"
     },
     {
@@ -334,6 +339,51 @@
       "name": "uuid-simd and vsimd",
       "url": "https://github.com/Nugine/simd",
       "license": "MIT"
+    },
+    {
+      "name": "google-java-format",
+      "url": "https://github.com/google/google-java-format",
+      "version": "2.0.0",
+      "commit": "246202f548df50e63159e95912d42ddb5411a93a",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "PMD",
+      "url": "https://github.com/pmd/pmd",
+      "version": "7.30.0",
+      "commit": "c07be4e769c304d9bfc58ab9f24daa92d0c5cf4f",
+      "license": "LicenseRef-PMD"
+    },
+    {
+      "name": "commonmark-java",
+      "url": "https://github.com/commonmark/commonmark-java",
+      "version": "0.29.0",
+      "commit": "57cf9fde68ae40efc3943557caccd3628bccc3cf",
+      "license": "BSD-2-Clause"
+    },
+    {
+      "name": "Unicode character data in the Java formatter",
+      "url": "https://www.unicode.org/ucd/",
+      "version": "16.0.0",
+      "license": "Unicode-3.0"
+    },
+    {
+      "name": "ktlint",
+      "url": "https://github.com/ktlint/ktlint",
+      "version": "2.0.0",
+      "license": "MIT"
+    },
+    {
+      "name": "Kotlin compiler",
+      "url": "https://github.com/JetBrains/kotlin",
+      "version": "2.5.0",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "ec4j",
+      "url": "https://github.com/ec4j/ec4j",
+      "version": "1.2.0",
+      "license": "Apache-2.0"
     }
   ],
   "crates": [
@@ -1851,11 +1901,6 @@
       "name": "oxc-browserslist",
       "license": "MIT",
       "url": "https://github.com/oxc-project/oxc-browserslist"
-    },
-    {
-      "name": "oxc-css-parser",
-      "license": "MIT",
-      "url": "https://github.com/oxc-project/oxc-css-parser"
     },
     {
       "name": "oxc-graphql-parser",

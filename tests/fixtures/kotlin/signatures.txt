@@ -1,0 +1,1348 @@
+== 3575 args.kt
+package a
+
+val a = foo(1, 2,
+   3)
+val a = foo(
+   1, 2)
+val a = foo(1, 2, object : Foo {
+    val x = 1
+})
+val a = foo(1, 2, { foo ->
+    val x = 1
+})
+val a = foo( // foo
+   1, 2, /* x */
+   3 /* y */, 4)
+val a = foo(1, /* x
+  */ 2, // x
+
+  // y
+  3
+  // z
+  )
+val a = foo(1, bar(
+    2), 3)
+val a = foo(1, [
+    2], 3)
+val a = foo(1, a.bar(
+    2), 3)
+val a = foo(1, """
+  foo
+""", 3)
+val a = foo<
+    A,
+    B>(1,
+     2)
+fun x() {
+    foo
+        .bar = Baz(1,
+         2)
+    foo.bar = Baz(1,
+         2)
+    foo.bar += Baz(1,
+         2)
+    bar = Baz(1,
+         2)
+    if (foo(1,
+        2)) {
+    } else foo(1,
+        2)
+    if (true) foo(1,
+        2) else bar(1,
+        2)
+    when (foo(1,
+        2)) {
+        foo(1,
+            2) -> 1
+    }
+    while (foo(1,
+        2)) { }
+    do { } while (foo(1,
+        2))
+    for (i in foo(1,
+        2)) { }
+    try { foo(1,
+        2) } catch (e: Exception) { foo(1,
+        2) } finally { foo(1,
+        2) }
+    val x = object : Foo(1,
+        2) { }
+    if (true)
+        foo(1,
+            2)
+	foo(1,
+		2)
+      foo.bar(1, 2, 3, 4, 5, 6, 7, 8, 9,
+       10)
+    foo.bar(1, 2, 3, 4, 5, 6, 7,
+       10)
+    foo.bar(1, 2, 3, 4, 5,
+       10)
+    foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333)
+    foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, bar(53333333333333333, 4))
+    foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 4444444444444444444444444, bar(5333, 4)) // xxxxxx
+    foo.bar(1111111111111111111111, 211111111111111111111).fooooooooooooooooooooooooooooooooooo(3222222222222222222222222222222222222, 444444444444444444444444)
+    foo.bar(1111111111111111111111, 211111111111111111111) { foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo(1, 2) }
+    foo.bar("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀", "😀😀😀")
+    foo.bar(111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111)
+    foo.barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr()
+    @Suppress("ktlint:standard:max-line-length")
+    foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333)
+    "${foo(1,
+      2)} ${foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333)}"
+    """
+   foo ${foo(1,
+      2)}
+      ${foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333)}
+    """
+    foo(
+    )
+    foo( 1
+    )
+    foo(*a,
+      b = 1,
+      { x -> 1 }
+     , 2, )
+    foo(1)(2,
+      3)
+    a[foo(1,
+      2)] = foo(1, if (true) {
+         foo(1,
+           2)
+      } else {
+        2
+      })
+}
+class A : B
+  (1,
+    2) {
+    constructor() : this
+      (1,
+      2)
+    constructor() : super(1,
+      2)
+}
+@Foo(1,
+  2)
+class B(a: Int = foo(1,
+    2)) : A(1,
+    2), B by foo(1,
+     2)
+@Foo
+  (1,
+  2)
+enum class C {
+    A(1,
+      2),
+    B
+     (1,
+      2) {
+      }
+}
+
+== 3716 args_crlf.kt
+package a
+
+val a = foo(1, 2,
+   3)
+val a = foo(
+   1, 2)
+val a = foo(1, 2, object : Foo {
+    val x = 1
+})
+val a = foo(1, 2, { foo ->
+    val x = 1
+})
+val a = foo( // foo
+   1, 2, /* x */
+   3 /* y */, 4)
+val a = foo(1, /* x
+  */ 2, // x
+
+  // y
+  3
+  // z
+  )
+val a = foo(1, bar(
+    2), 3)
+val a = foo(1, [
+    2], 3)
+val a = foo(1, a.bar(
+    2), 3)
+val a = foo(1, """
+  foo
+""", 3)
+val a = foo<
+    A,
+    B>(1,
+     2)
+fun x() {
+    foo
+        .bar = Baz(1,
+         2)
+    foo.bar = Baz(1,
+         2)
+    foo.bar += Baz(1,
+         2)
+    bar = Baz(1,
+         2)
+    if (foo(1,
+        2)) {
+    } else foo(1,
+        2)
+    if (true) foo(1,
+        2) else bar(1,
+        2)
+    when (foo(1,
+        2)) {
+        foo(1,
+            2) -> 1
+    }
+    while (foo(1,
+        2)) { }
+    do { } while (foo(1,
+        2))
+    for (i in foo(1,
+        2)) { }
+    try { foo(1,
+        2) } catch (e: Exception) { foo(1,
+        2) } finally { foo(1,
+        2) }
+    val x = object : Foo(1,
+        2) { }
+    if (true)
+        foo(1,
+            2)
+	foo(1,
+		2)
+      foo.bar(1, 2, 3, 4, 5, 6, 7, 8, 9,
+       10)
+    foo.bar(1, 2, 3, 4, 5, 6, 7,
+       10)
+    foo.bar(1, 2, 3, 4, 5,
+       10)
+    foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333)
+    foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, bar(53333333333333333, 4))
+    foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 4444444444444444444444444, bar(5333, 4)) // xxxxxx
+    foo.bar(1111111111111111111111, 211111111111111111111).fooooooooooooooooooooooooooooooooooo(3222222222222222222222222222222222222, 444444444444444444444444)
+    foo.bar(1111111111111111111111, 211111111111111111111) { foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo(1, 2) }
+    foo.bar("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀", "😀😀😀")
+    foo.bar(111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111)
+    foo.barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr()
+    @Suppress("ktlint:standard:max-line-length")
+    foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333)
+    "${foo(1,
+      2)} ${foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333)}"
+    """
+   foo ${foo(1,
+      2)}
+      ${foo.bar(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333)}
+    """
+    foo(
+    )
+    foo( 1
+    )
+    foo(*a,
+      b = 1,
+      { x -> 1 }
+     , 2, )
+    foo(1)(2,
+      3)
+    a[foo(1,
+      2)] = foo(1, if (true) {
+         foo(1,
+           2)
+      } else {
+        2
+      })
+}
+class A : B
+  (1,
+    2) {
+    constructor() : this
+      (1,
+      2)
+    constructor() : super(1,
+      2)
+}
+@Foo(1,
+  2)
+class B(a: Int = foo(1,
+    2)) : A(1,
+    2), B by foo(1,
+     2)
+@Foo
+  (1,
+  2)
+enum class C {
+    A(1,
+      2),
+    B
+     (1,
+      2) {
+      }
+}
+
+== 4054 bom.kt
+﻿package a
+
+fun a(a: Int, b: Int) = 1
+fun b( ) = 1
+fun c(
+) {
+}
+fun d(  a: Int  ) {}
+fun e(a: Int){}
+fun e2(a: Int)   {}
+fun f(@A a: Int) = 1
+fun g(
+    a: Int
+) = foo(
+    1
+)
+fun g2(a: Int) = foo(
+    1
+)
+fun g3(a: Int) =
+    foo(
+        1
+    )
+fun g4(a: Int) =
+    foo(1)
+fun g5(a: Int) =
+    """
+    foo
+    """.trimIndent()
+fun g6(a: Int) = """
+    foo
+    """.trimIndent()
+fun h(a: Any = object : Foo() {
+    val x = 1
+}) =1
+fun h2(a: Int,b: Int,c: Int)=a
+fun i(a: Int, // comment
+  b: Int) = 1
+fun i2(a: Int /* comment */, b: Int) = 1
+fun i3(/** kdoc */ a: Int, /** kdoc */ b: Int /** x */) = 1
+fun i4(/** kdoc */) = 1
+fun j(a: Int, b: Int): String =
+    @Foo
+    bar()
+fun j2(a: Int): String =
+    @Foo bar()
+fun k(a: Int) = @Foo bar()
+@Suppress("ktlint:standard:max-line-length")
+fun k2(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k3(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k4(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa() = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(a: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k7(
+    a: Int,
+) =
+    foo
+fun k8(
+    a: Int,
+) =   foo(
+    1,
+)
+fun k9(
+    a: Int
+): Int   =foo
+class X {
+	fun tab(a: Int,
+		b: Int) = 1
+    abstract fun x(a: Int, b: Int)
+    fun <T> y(
+      a: Int,
+        b: Int
+      ): Int { return 1 }
+    /** doc */
+    private suspend inline fun z(a: Int,) : Int =
+      1
+    @Foo private fun z2(a: Int ,) : Int = 2
+    @Foo
+    // comment
+    private fun z3(a: Int, b: Int) = 2
+    /* comment */ private fun z4(a: Int, b: Int) = 2
+    @Foo /* comment */ private fun z5(a: Int, b: Int) = 2
+    context(Foo)
+    fun z6(a: Int, b: Int) = 2
+    context(foo: Foo)
+    private fun z7(a: Int, b: Int) = 2
+    context(foo: Foo) fun z8(a: Int, b: Int) = 2
+    fun <T> z9(a: Int, b: Int) where T : Foo {}
+    val f = fun(a: Int, b: Int) = fun (a: Int): Int = foo(
+      1)
+    val f1 = fun(a: Int, b: Int) {
+    }
+    val `😀` = fun(`😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀`: Int, `😀😀😀😀😀😀😀😀`: Int) = 1
+    fun äöü(ä: String, ö: String) = "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    @Suppress("ktlint:standard:max-line-length", "foo")
+    inner class Y {
+        fun k3(a: Int,
+          b: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa(
+           1)
+        fun k3(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        fun k33(@A aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, @A("ktlint:standard:max-line-length") bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    }
+    fun k34(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, @A("ktlint:standard:max-line-length") bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    fun multi(
+        a: Int,
+    ) = foo {
+        fun nested(a: Int, b: Int) = bar {
+            fun nested2(a: Int, b: Int) = 1
+        }
+    }
+    fun raw(a: Int) =
+        """foo
+        """
+    fun raw2(a: Int) =
+        // comment
+        """foo
+        """
+    fun raw3(a: Int) =
+        // comment
+        """
+        """
+}
+
+== 2855 class.kt
+package a
+
+class A()
+class A1 {}
+class A2(){}
+class A3( ) : B()
+class A4(/* c */)
+class A5 constructor()
+class A6() {
+    constructor(a: Int) : this() {
+    }
+}
+class A7() {
+    constructor(a: Int) : super() {
+    }
+}
+class A8() {
+    constructor(a: Int)
+}
+expect class A9()
+class B1(a: Int, b: Int)
+class B2(a: Int): Foo
+class B3(
+    a: Int
+):
+  Foo()
+class B4(
+    a: Int) :
+    Foo<String> ("x"), Bar,   Baz
+class B5(a: Int) : A, B, C(1), D
+class B6 : A, B, C(1), D {}
+class B7 : A,B {
+}
+class B8 :A by b{
+}
+class B9 : A by b {
+}
+class C1 :
+    Foo {}
+class C2 :  Foo(
+  1) {}
+class C3 :
+    Foo(
+  1)   {}
+class C4( // comment
+   val a: Int, val b: Int // comment
+)
+class C5(a: Int, // comment
+   @Foo val b: Int /* x */
+) : // comment
+   Foo
+class C6(a: Int) : // comment
+   Foo, Bar
+class C7 : // comment
+   Foo
+class C8 : /* comment */ Foo
+class C9 : /* comment */ Foo, Bar /* xx */, Baz() // xx
+{
+}
+private /* x */ data class D1(val a: Int=1,val b: Int, val c: Int, )
+@Foo class D2(val a: Int,val b: Int): Foo
+@Foo /* x */ class D3(a: Any = object : Foo() {
+}, b: Int): Foo
+@Foo
+// x
+class D4(a: Int) : Foo
+sealed interface D5 : A
+interface D6 : A, B
+enum class D7(a: Int) : A { A(1), B(2) }
+enum class D8(val a: Int, b: Int, c: Int, d: Int) : A, B{ A(1, 2), B(2) }
+object D9 : A , B {}
+class E1 @Inject constructor(a: Int, b: Int) : A
+class E2 @Inject constructor(
+  a: Int, b: Int) : A
+class E3<T : Any> private constructor(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int) : Aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+class E4<T : Any> private constructor(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, cccccccccccccccccccccc: Int) : Aaaaaaaaaaaaaaaaaaaaaaaaaaaa(aaaaaaa), B
+class E4aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa : Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa()
+class E5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(a: Int) : Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa()
+@Suppress("ktlint:standard:max-line-length")
+class E6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(a: Int, b: Int) : Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa()
+class F1(/** x */ val a: Int, /** y */
+  val b: Int) : A
+class F2 : A<
+  B>
+class F3 :
+  // comment
+  A
+class F4(a: Int) :
+  // comment
+  A, B() {
+	class F5(a: Int, b: Int) : A,
+		B {}
+	class F6
+	(a: Int, b: Int) : A
+	class F7 @Foo("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀") constructor(a: Int, b: Int, c: Int = 1111) : A
+}
+context(Foo) class G1(a: Int, b: Int)
+context(Foo)
+private class G2(a: Int, b: Int) : A
+annotation class G3(val a: String = "", vararg val b: Int)
+data class G4(val `a b`: Int) : A { val x = 1 }
+fun interface G5 { fun x() }
+
+== 2957 class_crlf.kt
+package a
+
+class A()
+class A1 {}
+class A2(){}
+class A3( ) : B()
+class A4(/* c */)
+class A5 constructor()
+class A6() {
+    constructor(a: Int) : this() {
+    }
+}
+class A7() {
+    constructor(a: Int) : super() {
+    }
+}
+class A8() {
+    constructor(a: Int)
+}
+expect class A9()
+class B1(a: Int, b: Int)
+class B2(a: Int): Foo
+class B3(
+    a: Int
+):
+  Foo()
+class B4(
+    a: Int) :
+    Foo<String> ("x"), Bar,   Baz
+class B5(a: Int) : A, B, C(1), D
+class B6 : A, B, C(1), D {}
+class B7 : A,B {
+}
+class B8 :A by b{
+}
+class B9 : A by b {
+}
+class C1 :
+    Foo {}
+class C2 :  Foo(
+  1) {}
+class C3 :
+    Foo(
+  1)   {}
+class C4( // comment
+   val a: Int, val b: Int // comment
+)
+class C5(a: Int, // comment
+   @Foo val b: Int /* x */
+) : // comment
+   Foo
+class C6(a: Int) : // comment
+   Foo, Bar
+class C7 : // comment
+   Foo
+class C8 : /* comment */ Foo
+class C9 : /* comment */ Foo, Bar /* xx */, Baz() // xx
+{
+}
+private /* x */ data class D1(val a: Int=1,val b: Int, val c: Int, )
+@Foo class D2(val a: Int,val b: Int): Foo
+@Foo /* x */ class D3(a: Any = object : Foo() {
+}, b: Int): Foo
+@Foo
+// x
+class D4(a: Int) : Foo
+sealed interface D5 : A
+interface D6 : A, B
+enum class D7(a: Int) : A { A(1), B(2) }
+enum class D8(val a: Int, b: Int, c: Int, d: Int) : A, B{ A(1, 2), B(2) }
+object D9 : A , B {}
+class E1 @Inject constructor(a: Int, b: Int) : A
+class E2 @Inject constructor(
+  a: Int, b: Int) : A
+class E3<T : Any> private constructor(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int) : Aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+class E4<T : Any> private constructor(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, cccccccccccccccccccccc: Int) : Aaaaaaaaaaaaaaaaaaaaaaaaaaaa(aaaaaaa), B
+class E4aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa : Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa()
+class E5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(a: Int) : Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa()
+@Suppress("ktlint:standard:max-line-length")
+class E6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(a: Int, b: Int) : Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa()
+class F1(/** x */ val a: Int, /** y */
+  val b: Int) : A
+class F2 : A<
+  B>
+class F3 :
+  // comment
+  A
+class F4(a: Int) :
+  // comment
+  A, B() {
+	class F5(a: Int, b: Int) : A,
+		B {}
+	class F6
+	(a: Int, b: Int) : A
+	class F7 @Foo("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀") constructor(a: Int, b: Int, c: Int = 1111) : A
+}
+context(Foo) class G1(a: Int, b: Int)
+context(Foo)
+private class G2(a: Int, b: Int) : A
+annotation class G3(val a: String = "", vararg val b: Int)
+data class G4(val `a b`: Int) : A { val x = 1 }
+fun interface G5 { fun x() }
+
+== 2029 context.kt
+package a
+
+context(Foo) fun a() {}
+context(Foo)
+fun a() {}
+context(Foo) // comment
+fun a() {}
+context(Foo) /* comment */ fun a() {}
+context(foo: Foo) fun a() {}
+context(foo: Foo) /* comment */ private fun a() {}
+context(foo: Foo) // comment
+fun a() {}
+context(foo: Foo) val x = 1
+context(foo: Foo) @Foo fun a() {}
+context(Fooooooooooooooooooooooooooooooooooooooooooooooooooooooo, Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr, Baz)
+fun a() {}
+context(fooo: Fooooooooooooooooooooooooooooooooooooooooooooooooo, bar:Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,baz: Baz)
+fun a() {}
+context(Fooooooooooooooooooooooooooooooooooooooooooo<Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr, Bazzzzzzzzzzzzzzzzzzzzzzzzz>)
+fun a() {}
+context(foo: Fooooooooooooooooooooooooooooooooooooooooooo<Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr, Bazzzzzzzzzzzzzzzzzzzz>)
+fun a() {}
+context(foo: Fooo<Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr<Fooooooooooooooooooooooooooooooooooooooooooo, Barrrrrrrrrrrrrrrrrrrrrrrrr>, Barrrrr>)
+fun a() {}
+@Suppress("ktlint:standard:max-line-length")
+context(foo: Fooooooooooooooooooooooooooooooooooooooooooo<Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr, Bazzzzzzzzzzzzzzzzzzzz>)
+fun a() {}
+class A {
+    context(Foo, Bar) fun a(a: context(Foo) () -> Unit) {}
+    context(foo: Foo, bar: Bar) fun a(a: context(Foo) () -> Unit) {}
+    fun a(a: context(foo: Foo) () -> Unit): context(Foo) () -> Unit {}
+    val x: context(Foo) () -> Unit = 1
+    val x: context(foo: Foo) () -> Unit = 1
+    var x: List<context(Foo) () -> Unit> = 1
+    typealias X = context(Foo) (Int) -> Unit
+    context(Foo) constructor(a: Int)
+    context(Foo) class B(a: context(Foo) () -> Unit)
+    context(foo: Foo) class C(a: context(foo: Foo) () -> Unit)
+    	context(fooo: Fooooooooooooooooooooooooooooooooooooooooooooooooo, bar:Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr) val x get() = 1
+    context(
+        foo: Foo<A,B>
+    ) val y get() = 1
+}
+
+== 2072 context_crlf.kt
+package a
+
+context(Foo) fun a() {}
+context(Foo)
+fun a() {}
+context(Foo) // comment
+fun a() {}
+context(Foo) /* comment */ fun a() {}
+context(foo: Foo) fun a() {}
+context(foo: Foo) /* comment */ private fun a() {}
+context(foo: Foo) // comment
+fun a() {}
+context(foo: Foo) val x = 1
+context(foo: Foo) @Foo fun a() {}
+context(Fooooooooooooooooooooooooooooooooooooooooooooooooooooooo, Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr, Baz)
+fun a() {}
+context(fooo: Fooooooooooooooooooooooooooooooooooooooooooooooooo, bar:Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,baz: Baz)
+fun a() {}
+context(Fooooooooooooooooooooooooooooooooooooooooooo<Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr, Bazzzzzzzzzzzzzzzzzzzzzzzzz>)
+fun a() {}
+context(foo: Fooooooooooooooooooooooooooooooooooooooooooo<Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr, Bazzzzzzzzzzzzzzzzzzzz>)
+fun a() {}
+context(foo: Fooo<Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr<Fooooooooooooooooooooooooooooooooooooooooooo, Barrrrrrrrrrrrrrrrrrrrrrrrr>, Barrrrr>)
+fun a() {}
+@Suppress("ktlint:standard:max-line-length")
+context(foo: Fooooooooooooooooooooooooooooooooooooooooooo<Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr, Bazzzzzzzzzzzzzzzzzzzz>)
+fun a() {}
+class A {
+    context(Foo, Bar) fun a(a: context(Foo) () -> Unit) {}
+    context(foo: Foo, bar: Bar) fun a(a: context(Foo) () -> Unit) {}
+    fun a(a: context(foo: Foo) () -> Unit): context(Foo) () -> Unit {}
+    val x: context(Foo) () -> Unit = 1
+    val x: context(foo: Foo) () -> Unit = 1
+    var x: List<context(Foo) () -> Unit> = 1
+    typealias X = context(Foo) (Int) -> Unit
+    context(Foo) constructor(a: Int)
+    context(Foo) class B(a: context(Foo) () -> Unit)
+    context(foo: Foo) class C(a: context(foo: Foo) () -> Unit)
+    	context(fooo: Fooooooooooooooooooooooooooooooooooooooooooooooooo, bar:Barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr) val x get() = 1
+    context(
+        foo: Foo<A,B>
+    ) val y get() = 1
+}
+
+== 93 ff.kt
+fun a(a: Int,
+  b: Int) = foo(1,
+  2)
+class X {
+ fun a(a: Int,
+ b: Int) = foo(1,
+  2)
+}
+
+== 505 filesup.kt
+@file:Suppress("ktlint:standard:max-line-length")
+fun f(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int = foo(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333333333)) {}
+class f(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int = foo(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333333333)) {}
+== 3929 fun.kt
+package a
+
+fun a(a: Int, b: Int) = 1
+fun b( ) = 1
+fun c(
+) {
+}
+fun d(  a: Int  ) {}
+fun e(a: Int){}
+fun e2(a: Int)   {}
+fun f(@A a: Int) = 1
+fun g(
+    a: Int
+) = foo(
+    1
+)
+fun g2(a: Int) = foo(
+    1
+)
+fun g3(a: Int) =
+    foo(
+        1
+    )
+fun g4(a: Int) =
+    foo(1)
+fun g5(a: Int) =
+    """
+    foo
+    """.trimIndent()
+fun g6(a: Int) = """
+    foo
+    """.trimIndent()
+fun h(a: Any = object : Foo() {
+    val x = 1
+}) =1
+fun h2(a: Int,b: Int,c: Int)=a
+fun i(a: Int, // comment
+  b: Int) = 1
+fun i2(a: Int /* comment */, b: Int) = 1
+fun i3(/** kdoc */ a: Int, /** kdoc */ b: Int /** x */) = 1
+fun i4(/** kdoc */) = 1
+fun j(a: Int, b: Int): String =
+    @Foo
+    bar()
+fun j2(a: Int): String =
+    @Foo bar()
+fun k(a: Int) = @Foo bar()
+@Suppress("ktlint:standard:max-line-length")
+fun k2(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k3(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k4(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa() = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(a: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k7(
+    a: Int,
+) =
+    foo
+fun k8(
+    a: Int,
+) =   foo(
+    1,
+)
+fun k9(
+    a: Int
+): Int   =foo
+class X {
+	fun tab(a: Int,
+		b: Int) = 1
+    abstract fun x(a: Int, b: Int)
+    fun <T> y(
+      a: Int,
+        b: Int
+      ): Int { return 1 }
+    /** doc */
+    private suspend inline fun z(a: Int,) : Int =
+      1
+    @Foo private fun z2(a: Int ,) : Int = 2
+    @Foo
+    // comment
+    private fun z3(a: Int, b: Int) = 2
+    /* comment */ private fun z4(a: Int, b: Int) = 2
+    @Foo /* comment */ private fun z5(a: Int, b: Int) = 2
+    context(Foo)
+    fun z6(a: Int, b: Int) = 2
+    context(foo: Foo)
+    private fun z7(a: Int, b: Int) = 2
+    context(foo: Foo) fun z8(a: Int, b: Int) = 2
+    fun <T> z9(a: Int, b: Int) where T : Foo {}
+    val f = fun(a: Int, b: Int) = fun (a: Int): Int = foo(
+      1)
+    val f1 = fun(a: Int, b: Int) {
+    }
+    val `😀` = fun(`😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀`: Int, `😀😀😀😀😀😀😀😀`: Int) = 1
+    fun äöü(ä: String, ö: String) = "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    @Suppress("ktlint:standard:max-line-length", "foo")
+    inner class Y {
+        fun k3(a: Int,
+          b: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa(
+           1)
+        fun k3(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        fun k33(@A aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, @A("ktlint:standard:max-line-length") bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    }
+    fun k34(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, @A("ktlint:standard:max-line-length") bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    fun multi(
+        a: Int,
+    ) = foo {
+        fun nested(a: Int, b: Int) = bar {
+            fun nested2(a: Int, b: Int) = 1
+        }
+    }
+    fun raw(a: Int) =
+        """foo
+        """
+    fun raw2(a: Int) =
+        // comment
+        """foo
+        """
+    fun raw3(a: Int) =
+        // comment
+        """
+        """
+}
+
+== 4051 fun_crlf.kt
+package a
+
+fun a(a: Int, b: Int) = 1
+fun b( ) = 1
+fun c(
+) {
+}
+fun d(  a: Int  ) {}
+fun e(a: Int){}
+fun e2(a: Int)   {}
+fun f(@A a: Int) = 1
+fun g(
+    a: Int
+) = foo(
+    1
+)
+fun g2(a: Int) = foo(
+    1
+)
+fun g3(a: Int) =
+    foo(
+        1
+    )
+fun g4(a: Int) =
+    foo(1)
+fun g5(a: Int) =
+    """
+    foo
+    """.trimIndent()
+fun g6(a: Int) = """
+    foo
+    """.trimIndent()
+fun h(a: Any = object : Foo() {
+    val x = 1
+}) =1
+fun h2(a: Int,b: Int,c: Int)=a
+fun i(a: Int, // comment
+  b: Int) = 1
+fun i2(a: Int /* comment */, b: Int) = 1
+fun i3(/** kdoc */ a: Int, /** kdoc */ b: Int /** x */) = 1
+fun i4(/** kdoc */) = 1
+fun j(a: Int, b: Int): String =
+    @Foo
+    bar()
+fun j2(a: Int): String =
+    @Foo bar()
+fun k(a: Int) = @Foo bar()
+@Suppress("ktlint:standard:max-line-length")
+fun k2(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k3(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k4(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa() = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(a: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k7(
+    a: Int,
+) =
+    foo
+fun k8(
+    a: Int,
+) =   foo(
+    1,
+)
+fun k9(
+    a: Int
+): Int   =foo
+class X {
+	fun tab(a: Int,
+		b: Int) = 1
+    abstract fun x(a: Int, b: Int)
+    fun <T> y(
+      a: Int,
+        b: Int
+      ): Int { return 1 }
+    /** doc */
+    private suspend inline fun z(a: Int,) : Int =
+      1
+    @Foo private fun z2(a: Int ,) : Int = 2
+    @Foo
+    // comment
+    private fun z3(a: Int, b: Int) = 2
+    /* comment */ private fun z4(a: Int, b: Int) = 2
+    @Foo /* comment */ private fun z5(a: Int, b: Int) = 2
+    context(Foo)
+    fun z6(a: Int, b: Int) = 2
+    context(foo: Foo)
+    private fun z7(a: Int, b: Int) = 2
+    context(foo: Foo) fun z8(a: Int, b: Int) = 2
+    fun <T> z9(a: Int, b: Int) where T : Foo {}
+    val f = fun(a: Int, b: Int) = fun (a: Int): Int = foo(
+      1)
+    val f1 = fun(a: Int, b: Int) {
+    }
+    val `😀` = fun(`😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀`: Int, `😀😀😀😀😀😀😀😀`: Int) = 1
+    fun äöü(ä: String, ö: String) = "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    @Suppress("ktlint:standard:max-line-length", "foo")
+    inner class Y {
+        fun k3(a: Int,
+          b: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa(
+           1)
+        fun k3(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        fun k33(@A aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, @A("ktlint:standard:max-line-length") bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    }
+    fun k34(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, @A("ktlint:standard:max-line-length") bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    fun multi(
+        a: Int,
+    ) = foo {
+        fun nested(a: Int, b: Int) = bar {
+            fun nested2(a: Int, b: Int) = 1
+        }
+    }
+    fun raw(a: Int) =
+        """foo
+        """
+    fun raw2(a: Int) =
+        // comment
+        """foo
+        """
+    fun raw3(a: Int) =
+        // comment
+        """
+        """
+}
+
+== 140 one.kts
+foo(1111111111111111111111, 211111111111111111111, 3222222222222222222222222222222222222, 444444444444444444444444, 53333333333333333333333)
+== 7090 params.kt
+package a
+
+fun a( a : Int,b:Int ,  c   :   Int  ) {}
+fun b(
+  a :
+    Int,
+  b
+  : Int,
+  vararg    c: Int, crossinline
+    d: (Int,Int)->Unit,
+  @Foo
+  e: Int,
+  @Foo   @Bar
+     f: Int,
+  noinline
+  g:
+    @Foo() Int,
+  /* x */ h: Int /* y */
+  , i:Int = 3  ,
+) {}
+fun c( /* x */ ) {}
+fun d(  ) {}
+fun e( /* x */ a: Int /* y */ ) {}
+fun f( a: Int, /* x */  b: Int, // foo
+  c: Int  ) {}
+fun g(a: Int    ,
+   b: Int
+   ,
+   c: Int
+) {}
+fun veryLongggggggggggggggggggggggggggggggg(someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr:
+   SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee,
+   b: Int)
+fun veryLonggggggggggg(
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr: // some comment
+        SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, // foooooooooooooooooooooooooo
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr:
+        SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, // foooooooooooooooooooooooooo
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaaaaaaaaaaaa: SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, // foooooooooooooooooooooooooo
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Some,
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(1),
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaa(1),
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: @Suppress("ktlint:standard:max-line-length") Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaa(1),
+    @Fooooooooooooooooooooooooooo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") private val x: Fooooooooooooooooo,
+    x: (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit,
+    x: ((aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit)?,
+    x: String = """
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa""",
+) {}
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaaaaaaaaaaaa: SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = 1
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Some = 1
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(1)
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.foo.bar(1)
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaa(1)
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = """
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"""
+@Suppress("ktlint:standard:max-line-length") val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = 11111111111111111
+@Fooooooooooooooooooooooooooooooooooooooo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") @Bar
+@Fooooooooooooooooooooooooooooooooooooooo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") private val xxxxx: Fooooooooooooooooo = 1
+fun destr() { val (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) = fooooooooooooooooooooooooooooooooooooooooo(1) }
+val x: ((aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit)? = null
+val x: (
+(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit
+)? = null
+val x: ((aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+  bbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit)? = null
+val x: (() -> Fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo)? = null
+val x: Fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo? = null
+fun foo
+(a: Int,
+ b: Int) {}
+fun foo /* c */ (a: Int,
+ b: Int) {}
+/* c */ fun foo(a: Int,
+ b: Int) {}
+val a = /* c */fun(a: Int, b: Int) {}
+val a = { a: Int, b:Int -> 1 }
+val a = {
+    a: Int,
+    b: Int -> 1
+}
+val a = { a: Int,
+    b: Int -> 1
+}
+val a = foo(1) { a: Int,
+    b: Int -> 1
+}
+val a = foo(1) {
+    a: Int,
+    b: Int -> 1
+}
+val a = foo { a: Int,
+    b: Int -> 1
+}
+val a = foo(1).bar { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -> 1 }
+val a = foo.bar { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -> 1 }
+val a = foo.bar { (a,b), c   ->  1 }
+val a = foo.bar { (a,b) : Foo, c   ->  1 }
+val t: (
+   Int,Int) -> Unit = 1
+fun <
+  T,
+  R> foo(a: Int,
+    b: Int)
+class A {
+	fun foo(a: Int,
+			b: Int) {}
+  fun foo(@Foo a: Int, b: Int) {}
+  fun foo(a: Int, b: Int, cccccccccccccccccccccccccccccccccccccccc: Int, ddddddddddddddddddddddddddddddddddddddddddddddddd: Int, eeeeeeeeeeeee: Int) {}
+  fun foo(a: Int, b: Int, cccccccccccccccccccccccccccccccccccccccc: Int, ddddddddddddddddddddddddddddddddddddddd: Int, eeeee: Int) {} // fooooooooooooooooo
+  fun foo(a: Int, b: Int, cccccccccccccccccccccccccccccccccccccccc: Int, ddddddddddddddddddddddddddddddddddddddddddddddddd: Int, eeeeeeeeeeeee: Int) = 1
+
+  fun `😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀`(`😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀`: Int, b: Int) {}
+  constructor(a: Int,
+     b: Int) : this(a,
+      b)
+  constructor
+  (a: Int, b: Int) : this
+   (a,
+      b)
+  var x: Int
+    set(value  : Int ) { }
+}
+
+== 7213 params_crlf.kt
+package a
+
+fun a( a : Int,b:Int ,  c   :   Int  ) {}
+fun b(
+  a :
+    Int,
+  b
+  : Int,
+  vararg    c: Int, crossinline
+    d: (Int,Int)->Unit,
+  @Foo
+  e: Int,
+  @Foo   @Bar
+     f: Int,
+  noinline
+  g:
+    @Foo() Int,
+  /* x */ h: Int /* y */
+  , i:Int = 3  ,
+) {}
+fun c( /* x */ ) {}
+fun d(  ) {}
+fun e( /* x */ a: Int /* y */ ) {}
+fun f( a: Int, /* x */  b: Int, // foo
+  c: Int  ) {}
+fun g(a: Int    ,
+   b: Int
+   ,
+   c: Int
+) {}
+fun veryLongggggggggggggggggggggggggggggggg(someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr:
+   SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee,
+   b: Int)
+fun veryLonggggggggggg(
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr: // some comment
+        SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, // foooooooooooooooooooooooooo
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr:
+        SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, // foooooooooooooooooooooooooo
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaaaaaaaaaaaa: SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, // foooooooooooooooooooooooooo
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Some,
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(1),
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaa(1),
+    someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: @Suppress("ktlint:standard:max-line-length") Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaa(1),
+    @Fooooooooooooooooooooooooooo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") private val x: Fooooooooooooooooo,
+    x: (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit,
+    x: ((aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit)?,
+    x: String = """
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa""",
+) {}
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaaaaaaaaaaaa: SomeTypeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = 1
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Some = 1
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(1)
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.foo.bar(1)
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = aaaaaaaaaaaaaaaaaaaa(1)
+val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = """
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"""
+@Suppress("ktlint:standard:max-line-length") val someParameterrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrraaaaaa: Someeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee = 11111111111111111
+@Fooooooooooooooooooooooooooooooooooooooo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") @Bar
+@Fooooooooooooooooooooooooooooooooooooooo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") private val xxxxx: Fooooooooooooooooo = 1
+fun destr() { val (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) = fooooooooooooooooooooooooooooooooooooooooo(1) }
+val x: ((aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit)? = null
+val x: (
+(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit
+)? = null
+val x: ((aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+  bbbbbbbbbbbbbbbbbbbbbbbbbbb) -> Unit)? = null
+val x: (() -> Fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo)? = null
+val x: Fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo? = null
+fun foo
+(a: Int,
+ b: Int) {}
+fun foo /* c */ (a: Int,
+ b: Int) {}
+/* c */ fun foo(a: Int,
+ b: Int) {}
+val a = /* c */fun(a: Int, b: Int) {}
+val a = { a: Int, b:Int -> 1 }
+val a = {
+    a: Int,
+    b: Int -> 1
+}
+val a = { a: Int,
+    b: Int -> 1
+}
+val a = foo(1) { a: Int,
+    b: Int -> 1
+}
+val a = foo(1) {
+    a: Int,
+    b: Int -> 1
+}
+val a = foo { a: Int,
+    b: Int -> 1
+}
+val a = foo(1).bar { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -> 1 }
+val a = foo.bar { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -> 1 }
+val a = foo.bar { (a,b), c   ->  1 }
+val a = foo.bar { (a,b) : Foo, c   ->  1 }
+val t: (
+   Int,Int) -> Unit = 1
+fun <
+  T,
+  R> foo(a: Int,
+    b: Int)
+class A {
+	fun foo(a: Int,
+			b: Int) {}
+  fun foo(@Foo a: Int, b: Int) {}
+  fun foo(a: Int, b: Int, cccccccccccccccccccccccccccccccccccccccc: Int, ddddddddddddddddddddddddddddddddddddddddddddddddd: Int, eeeeeeeeeeeee: Int) {}
+  fun foo(a: Int, b: Int, cccccccccccccccccccccccccccccccccccccccc: Int, ddddddddddddddddddddddddddddddddddddddd: Int, eeeee: Int) {} // fooooooooooooooooo
+  fun foo(a: Int, b: Int, cccccccccccccccccccccccccccccccccccccccc: Int, ddddddddddddddddddddddddddddddddddddddddddddddddd: Int, eeeeeeeeeeeee: Int) = 1
+
+  fun `😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀`(`😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀`: Int, b: Int) {}
+  constructor(a: Int,
+     b: Int) : this(a,
+      b)
+  constructor
+  (a: Int, b: Int) : this
+   (a,
+      b)
+  var x: Int
+    set(value  : Int ) { }
+}
+
+== 3929 script.kts
+package a
+
+fun a(a: Int, b: Int) = 1
+fun b( ) = 1
+fun c(
+) {
+}
+fun d(  a: Int  ) {}
+fun e(a: Int){}
+fun e2(a: Int)   {}
+fun f(@A a: Int) = 1
+fun g(
+    a: Int
+) = foo(
+    1
+)
+fun g2(a: Int) = foo(
+    1
+)
+fun g3(a: Int) =
+    foo(
+        1
+    )
+fun g4(a: Int) =
+    foo(1)
+fun g5(a: Int) =
+    """
+    foo
+    """.trimIndent()
+fun g6(a: Int) = """
+    foo
+    """.trimIndent()
+fun h(a: Any = object : Foo() {
+    val x = 1
+}) =1
+fun h2(a: Int,b: Int,c: Int)=a
+fun i(a: Int, // comment
+  b: Int) = 1
+fun i2(a: Int /* comment */, b: Int) = 1
+fun i3(/** kdoc */ a: Int, /** kdoc */ b: Int /** x */) = 1
+fun i4(/** kdoc */) = 1
+fun j(a: Int, b: Int): String =
+    @Foo
+    bar()
+fun j2(a: Int): String =
+    @Foo bar()
+fun k(a: Int) = @Foo bar()
+@Suppress("ktlint:standard:max-line-length")
+fun k2(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k3(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k4(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa() = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(a: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fun k7(
+    a: Int,
+) =
+    foo
+fun k8(
+    a: Int,
+) =   foo(
+    1,
+)
+fun k9(
+    a: Int
+): Int   =foo
+class X {
+	fun tab(a: Int,
+		b: Int) = 1
+    abstract fun x(a: Int, b: Int)
+    fun <T> y(
+      a: Int,
+        b: Int
+      ): Int { return 1 }
+    /** doc */
+    private suspend inline fun z(a: Int,) : Int =
+      1
+    @Foo private fun z2(a: Int ,) : Int = 2
+    @Foo
+    // comment
+    private fun z3(a: Int, b: Int) = 2
+    /* comment */ private fun z4(a: Int, b: Int) = 2
+    @Foo /* comment */ private fun z5(a: Int, b: Int) = 2
+    context(Foo)
+    fun z6(a: Int, b: Int) = 2
+    context(foo: Foo)
+    private fun z7(a: Int, b: Int) = 2
+    context(foo: Foo) fun z8(a: Int, b: Int) = 2
+    fun <T> z9(a: Int, b: Int) where T : Foo {}
+    val f = fun(a: Int, b: Int) = fun (a: Int): Int = foo(
+      1)
+    val f1 = fun(a: Int, b: Int) {
+    }
+    val `😀` = fun(`😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀`: Int, `😀😀😀😀😀😀😀😀`: Int) = 1
+    fun äöü(ä: String, ö: String) = "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    @Suppress("ktlint:standard:max-line-length", "foo")
+    inner class Y {
+        fun k3(a: Int,
+          b: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa(
+           1)
+        fun k3(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        fun k33(@A aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, @A("ktlint:standard:max-line-length") bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    }
+    fun k34(aaaaaaaaaaaaaaaaaaaaaaaaaaaa: Int, @A("ktlint:standard:max-line-length") bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Int, ccccccccccccccccccccccccccccccccc: Int) = aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    fun multi(
+        a: Int,
+    ) = foo {
+        fun nested(a: Int, b: Int) = bar {
+            fun nested2(a: Int, b: Int) = 1
+        }
+    }
+    fun raw(a: Int) =
+        """foo
+        """
+    fun raw2(a: Int) =
+        // comment
+        """foo
+        """
+    fun raw3(a: Int) =
+        // comment
+        """
+        """
+}
+
+== 23 short1.kt
+class A(a: Int, b: Int)

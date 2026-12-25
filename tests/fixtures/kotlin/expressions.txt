@@ -1,0 +1,1487 @@
+== 2170 an1.kt
+@file:Suppress("a") @file:JvmName("X")
+package a.b
+
+import a.b.C
+
+@Foo("x") class A1
+@Foo @Bar class A2
+@Foo @Bar("x") class A3
+@Foo
+@Bar @Baz class A4
+@Foo @Bar
+@Baz class A5
+class A6 @Inject constructor(val a: Int)
+class A7 @Inject @Named("x") constructor(val a: Int)
+class A8
+    @Inject constructor(val a: Int)
+class A9 @Inject private constructor(val a: Int)
+class A10 private @Inject constructor(val a: Int)
+class B1(@Foo("x") val a: Int, @Foo @Bar val b: Int)
+class B2(
+    bar: Bar,
+) : @Suppress("DEPRECATION") FooBar()
+class B3(bar: Bar) : @Suppress("DEPRECATION") FooBar()
+class B4(
+    bar: Bar,
+) : @Suppress("DEPRECATION")
+    FooBar()
+fun @receiver:Foo("x") String.b5() = 1
+fun @Foo("x") String.b6() = 1
+fun b7(@Foo("x") a: Int, b: @Foo("x") Int, c: @Foo @Bar Int) {}
+fun b8() {
+    @Suppress("x") val a = 1
+    @Suppress("x") foo()
+    val b = @Suppress("x") foo()
+    val c = @Suppress("x") { foo() }
+    val d = @Foo @Bar { foo() }
+    val e = @Foo @Bar foo()
+    val f = @Foo @Bar foo() + 1
+    @Suppress("x") a = 3
+    foo(@Suppress("x") bar())
+    foo(@Foo @Bar bar())
+    if (x) @Suppress("x") foo() else @Foo @Bar bar()
+    @Foo("x")
+    @Bar b = 2
+    /* c */ @Foo("x") /* d */ @Bar("y") /* e */ foo() // f
+    val g = @Foo("x")
+    foo()
+}
+val c1: List<@Foo("x") String> = 1
+val c2: Map<@Foo("x") String, @Foo @Bar Int> = 1
+val c3: Map<
+    @Foo("x") String, Int> = 1
+val c4: Map<@Foo String, Int> = 1
+@[Foo Bar] class D1
+@[Foo Bar] @Baz class D2
+@Baz @[Foo Bar] class D3
+    @Baz @[Foo Bar] @Qux class D4
+@Baz
+@[Foo Bar] class D5
+@[Foo
+Bar Baz] class D6
+class D7 {
+    @[Foo Bar] @Baz val a = 1
+
+    @Baz @[Foo Bar] val b = 1
+    @Baz /* c */ @[Foo Bar] val b = 1
+    @get:[Foo Bar] @Baz val c = 1
+    @field:Foo("x") @get:Bar val d = 1
+    @unset("x") val e = 1
+    @a.b.Foo("x") val f = 1
+    @Foo() val g = 1
+    @Foo<Int>("x") private val h = 1
+    private @Foo("x") val i = 1
+    private @Foo @Bar val j = 1
+    @Foo // comment
+    @Bar val k = 1
+    @Foo("""
+        x
+    """) @Bar val l = 1
+    val m @Foo("x") get() = 1
+    enum class E { @Foo("x") A, @Foo @Bar B }
+    fun <@Foo("x") T> n() {}
+    fun o(vararg @Foo("x") a: Int) {}
+}
+
+== 42 an2.kt
+/* c */ @file:Foo
+import a.b
+@Foo class A
+
+== 25 an3.kt
+@file:Foo
+
+
+@Foo class A
+
+== 22 an4.kt
+@file:Foo // c
+class A
+== 41 an5.kt
+@file:Foo("x") @file:[A B]
+
+// c
+class A
+
+== 9 an6.kt
+@file:Foo
+== 67 an7.kts
+@file:Suppress("a")
+
+foo {
+  @Foo("x") bar()
+}
+@Foo @Bar val x = 1
+
+== 16 an8.kts
+@Foo("x") foo()
+
+== 51 an9.kt
+@Foo
+
+class A
+
+@Foo("x") @Bar
+val x = "😀"
+
+== 5532 be1.kt
+val a1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + "ccccccccccccccccccccccccccccccccccccccccccccc"
+val a2 =
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + "ccccccccccccccccccccccccccccccccccccccccccccc"
+fun a3() = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + "ccccccccccccccccccccccccccccccccccccccccccccc"
+fun b1() {
+    foo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + "ccccccccccccccccccccccccccccccccccccccccccccc")
+    foo(1, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + "ccccccccccccccccccccccccccccccccccccccccccccc", 2)
+    foo(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + "ccccccccccccccccccccccccccccccccccccccccccccc"
+    )
+    if (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa && bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb && ccccccccccc) {
+        x
+    }
+    if (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa && bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb && cccccc) {
+        x
+    }
+    if (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ?: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) {
+        x
+    }
+    x = foooooooooooooooooooooooooooooooooooooooooooooooooooooo?.barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ?: throw IllegalStateException("xxxxxxxxxx")
+    x = foooooooooooooooooooooooooooooooooooooooooooooooooooooo?.barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr?: throw IllegalStateException("xxxxxxxxxx")
+    x = foooooooooooooooooooooooooooooooooooooooooooooooooooooo?.barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        ?: throw IllegalStateException("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+    foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo { barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr } + 1
+    foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo(1) { barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr } || y || z
+    foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo(1) {
+        barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr } || y || z
+    foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo(barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr) + 1
+    x = foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo to barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr to c
+    x = foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo /* c */ + /* d */ barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr to c
+    x = foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo+barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+    x = foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo + // barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+    x = foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo + barr // barrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+    x = "fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo ${a + b + "c"} d"
+    x = """fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo ${a + b + "c"} d"""
+    x = "foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo" + """aaaaaaaaaa
+        fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo""" + "b"
+    val y = /* c */ foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo + baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaar
+    val z = foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo(1).bar + baaaaaaaaaaaaaaaar { x }
+    while (foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo < baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaar) foo()
+    when { foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo < baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaar -> x }
+    @Suppress("ktlint:standard:max-line-length")
+    val w = foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo + baaaaaaaaaaaaaaaaaaaaaaaaaaar
+    val u = @Foo foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo + baaaaaaaaaaaaaaaaaaaaaaaaaaar
+	val v = "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀" + "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀" + "b"
+}
+
+== 2754 be2.kt
+fun f() {
+    foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccccccccccccc)
+    foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccc) { a, b -> bar() }
+    foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccc) { a, b -> bar() }
+    foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) { a, b -> cccccccccccccccccc() }
+    foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) { ccccccccccccccccccccc() }
+    foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) {ccccccccccccccccccccc()}
+    foo(/* c */ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb /* d */)
+    foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo()
+    val aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = foo(bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccc, bar(dddddddddddd, eeeeeeeeeeeeeee))
+    val a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ${foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaa)} bbbbbbbbbbbbbbbb"
+    a.foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa).foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa).foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
+    foo<A>(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
+    foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) // aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    foo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@{ x -> aaaaaaaaaaaaaaa }
+	foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) { fun(a) } + bar(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
+    @Suppress("ktlint:standard:max-line-length")
+    foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccccccccccccc)
+    foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, """
+        x""")
+}
+
+== 3113 cm1b.kt
+val a1 = listOf(1).filter { it > 2 }.filter { it > 3 }
+val a2 = listOf(1).filter { it > 2 }.filter {
+    it > 3
+}
+val a3 = listOf(1).filter {
+    it > 2
+}.filter { it > 3 }
+val a4 = listOf(1)
+    .filter { it > 2 }.filter { it > 3 }?.filter { it > 4 }
+val a5 = listOf(1).a().b().c().d()
+val a6 = listOf(1).a().b().c()
+val a7 = """
+    some
+    """.uppercase().trimIndent()
+val a8 = """
+    some
+    """
+    .trimIndent()
+val a9 = """
+    some
+    """.uppercase()
+    .trimIndent()
+val a10 = "some".uppercase().trimIndent().a().b().c()
+val a11 = foo.bar.baz.qux.quux.a.b.c()
+val a12 = foo.bar.baz.qux.quux.a.b.c().d()
+val a13 = Foo::class.java.name.a().b().c().d()
+val a14 = foo.
+    bar()
+val a15 = foo. // c
+    bar().baz()
+val a16 = foo // c
+    .bar().baz()
+val a17 = foo /* c */.bar()
+val a18 = foo. /* c */ bar()
+val a19 = foo(
+    1
+).bar().baz()
+val a20 = foo(
+    1
+)
+    .bar()
+val a21 = foo[1].bar()[2].baz()!!.qux()
+val a22 = foo[
+    1
+].bar()[2]
+    .baz()!!.qux()
+val a23 = -foo.bar().baz()
+    .qux()
+val a24 = !foo
+    .bar().baz()++
+val a25 = foo.bar(a.b.c.d.e()).baz { x.y().z().a().b() }
+val a26 = "${foo.a().b().c().d().e()} ${foo.a}"
+val a27 = foo.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa().bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb().ccccccccccccccccccccccccccccccccccccccc()
+val a28 = 1 + foo.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa().bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb().ccccccccccccccccccccccccccccccccccccccc()
+val a29 = foo.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa().bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb { foo(ccccccccccccccccccccccccccccccccccccccc) }
+@Suppress("ktlint:standard:max-line-length")
+val a30 = foo.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa().bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb().ccccccccccccccccccccccccccccccccccccccc()
+val a31 = foo.a() // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+val a32 = foo
+    ?.a()?.b()
+    // c
+    ?.c()?.d()
+val a33 = foo {
+}?.a()
+
+    ?.b()
+val a34 = (foo
+    .bar()).baz().qux()
+val a35 = a.b().c.d.e().f.g()
+    .h
+val a36 = this.foo.bar.baz()
+    .qux
+val a37 = super.foo().bar.baz()
+    .qux()
+val a38 = Foo.bar<A.B.C>().d()
+    .e<X>().f()
+val a39 = foo.bar()()()[1].x()
+    .y()
+val a40 = a.b[c.d].e().f(g.h)
+    .i()
+val a41 = foo {
+    a
+}
+    .bar()
+val a42 = foo
+    .bar { a }
+    /* c */ .baz()
+val a43 = foo.
+    // c
+    bar()
+val a44 = foo
+    . bar(). baz()
+val a45 = foo.bar().baz {
+    a
+}.qux
+val a46 = foo.bar.baz {
+    a
+}.qux()
+val a47 = foo?.
+bar?.
+baz?.qux()
+val a48 = +foo.bar
+val a49 = a.b.c::class.java
+    .name.x()
+val a50 = 1.0.x.y().z()
+fun f() {
+    if (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.a("b")!! && it.b("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")!!) x
+    val v = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ${a.b()!!} ${-a.b()} ${a.b(){ x }[1]} aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	foo.a()
+		.b().c()
+    x = foo.bar {
+        a
+    }.b { b }.c {}
+    foo.a().b().c().d()
+}
+
+== 155 cm2.kt
+val a = foo.bar()
+	.baz().qux()
+val b = "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀".aaaaaaaaaa().bbbbbbb().c()
+== 45 cm3.kts
+foo.a().b()
+  .c()
+plugins.x.y().z().q().w()
+
+== 151 cm4.kts
+foo.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb).cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc()
+== 1320 cw1.kt
+val a1 = foo.
+    bar()
+val a2 = foo .
+    bar()
+val a3 = foo?.
+    bar()
+val a4 = foo ?.
+    bar()
+val a5 = foo ?:
+    bar
+val a6 = foo?:
+    bar
+val a7 = foo ?: // c
+    bar
+val a8 = foo. // c
+    bar()
+val a9 = foo . // c
+    bar()
+val a10 = foo ?: /* c */
+    bar
+val a11 = foo. /* c */
+    /* d */
+    bar()
+val b1 = foo
+    && bar
+val b2 = foo
+    &&bar
+val b3 = foo
+    &&
+    bar
+val b4 = foo // c
+    && bar
+val b5 = foo /* c */
+    // d
+    || bar || baz
+fun b6() {
+    val b6 = foo
+        + bar
+    val b7 = foo
+        - bar
+}
+val b8 = (foo
+    + bar)
+val b9 = (foo // c
+    - bar)
+val b10 = (1
+    * 2)
+val b11 = (1
+    )
+val b12 = fn(
+    *arr,
+    -42,
+    +1,
+    a
+        + b,
+    a
+        +
+        b)
+val b13 = foo && // c
+    bar
+val b14 = when (x) {
+    1 -> {
+        -1
+    }
+    else ->
+        -2
+}
+val b15 = if (a)
+    -1 else
+    -2
+fun f() {
+    return
+    -1
+}
+/**
+ * [foo.
+ * bar] a
+ * && b
+ */
+val c1: List<
+    *> = 1
+val c2: foo.
+    Bar = 1
+val c3 = foo
+    /* a */ && /* b */ bar
+val c4 = foo
+    && // b
+    bar
+val c5 = foo()
+    ?.bar() ?:
+    baz
+val c6 = foo
+    .bar() ?:
+
+    baz
+val c7 = (foo(a)
+    + /* x */ b)
+val c8 = "${foo.
+    bar}"
+val c9 = arrayOf(1, *
+    x)
+val d1 = foo()/* a */
+    && bar
+val d2 = foo().
+    bar().
+    baz()
+val d3 = foo ?.
+    bar ?.
+    baz
+
+== 54 cw2.kt
+val a = foo.
+	bar()
+val b = foo
+	&& "😀" ?:
+	x
+
+== 25 cw4.kt
+package a
+  .b
+val x = 1
+
+== 862 eo1.kt
+val a1 = foo || bar ||
+    baz
+val a2 = foo + bar +
+    baz
+val a3 = foo ||
+    bar || baz
+val a4 = foo || (bar &&
+    baz)
+val a5 = (foo ||
+    bar) || baz && qux
+val a6 = foo + bar(
+    1
+) + baz
+val a7 = foo || bar // c
+    || baz
+val a8 = foo || // c
+    bar || baz /* c */ || qux
+val a9 = foo - bar * baz /
+    qux
+val a10 = foo ||bar||
+    baz
+val a11 = foo % bar + baz ==
+    qux + x
+val a12 = """
+    foo
+    """ + "bar"
+val a13 = foo {
+    x
+} + bar { y } + z
+val a14 = foo +/* c */ bar +
+    baz
+val a15 = foo + /* c */ bar +
+    baz
+val a16 = foo to bar + baz to
+    x * y
+val a17 = foo + (
+    1 * 2 + 3) + 4
+val a18 = foo + if (x) {
+    1 * 2
+} else {
+    3
+} + 4
+val a19 = a && b || c && d ||
+    e && f
+val a20 = a in b && c is d &&
+    e
+val a21 = "a" + "b" + // c
+    "d" + "e"
+fun f() {
+	val x = a + b +
+		c + d
+    "😀" + "é" +
+        c
+}
+
+== 21 eo2.kt
+val x = a +
+	b + c
+
+== 12 eo3.kts
+a + b +
+  c
+
+== 3222 fl1.kt
+val a1 = { }
+val a2 = { -> }
+val a3 = { -> foo() }
+val a4 = when { x -> { -> "hi" }
+ else -> { { -> "hi" } } }
+val a5 = if (c) { { -> "hi" } } else { { -> "ho" } }
+fun a6() = if (c) { -> "hi" } else { -> "ho" }
+val a7 = when {
+    1 == 2 -> { -> "hi" }
+    else -> { /* c */ -> "ho" }
+}
+fun a8() { if (c) { foo { -> "x" } }
+ if (c) { { /* c */ ->
+  "x" } } }
+val b1 = foo { a, b -> a + b }
+val b2 = foo { a,
+    b -> a + b }
+val b3 = foo {
+    a, b -> a + b }
+val b4 = foo { a, b
+    -> a + b }
+val b5 = foo { a, b ->
+    a + b }
+val b6 = foo { a: Int, b: @Foo("x")
+    Int -> a + b }
+val b7 = foo {
+    bar ->
+    bar()
+}
+val b8 = foo { bar
+    ->
+    bar()
+}
+val b9 = foo {
+        bar:
+            @Baz("baz")
+            Bar
+    ->
+    bar()
+}
+val b10 = foo { /* c */ bar
+    -> bar() }
+val b11 = foo {
+    // c
+    bar -> bar() }
+val b12 = foo { bar -> // c
+    bar() }
+val b13 = foo { (a, b), c -> a }
+val b14 = foo { (a,
+    b), c -> a }
+val b15 = foo { (a,
+    b) -> a }
+val b16 = foo { foo()
+}
+val b17 = foo { foo(); bar()
+    baz() }
+val b18 = foo {foo()
+    baz()}
+val b19 = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -> foo() }
+val b20 = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: String -> foo() }
+val b21 = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo { fooooooooooooooooo() }
+val b22 = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo { a -> fooooooooooooooooo() }
+@Suppress("ktlint:standard:max-line-length")
+val b23 = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo { a -> fooooooooooooooooo() }
+val b24 = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo { a -> foo() } // aaaaaaaaaaaaa
+val b25 = { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -> foo() }
+val b26 = { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -> foo() }
+val b27 = foo {
+    a,
+    /* c */ b, // d
+    c
+    ->
+
+    foo() }
+val b28 = foo { a, -> foo() }
+val b29 = foo { ->
+    foo() }
+val b30 = foo { a -> }
+val b31 = foo { a ->
+}
+val b32 = foo { a
+-> }
+val b33 = foo { a,
+   b -> }
+val b34 = foo { // c
+    a }
+val b35 = foo { /** k */ a
+    b }
+val b36 = foo { a -> { b -> { c ->
+    d } } }
+val b37 = foo { a, b -> """
+    x""" }
+val b38 = foo { """
+    x""" }
+val b39 = foo {   a  ,  b   ->   foo() }
+val b40 = foo { _ -> foo() }
+val b41 = foo { fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo -> /* ccccccccccccccccccccccccccccccccccccc */
+}
+val b42 = foo { fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo /* c */ -> a }
+fun g() {
+	val b = foo { a,
+		b -> c }
+	foo { a }
+}
+
+== 31 fl2.kts
+foo { a,
+ b -> c }
+{ a
+ -> b }
+
+== 34 fl3.kt
+val a = foo { a,
+ b -> "😀" }
+
+== 1626 me1.kt
+val a1 = foo(
+    1
+)
+val a2 = foo
+    .bar()
+val a3 = if (x) {
+    1
+} else 2
+val a4 = """
+    foo
+    """.trimIndent()
+val a5 = """
+    foo
+    """
+val a6 = "a" +
+    "b"
+val a7 = foo as
+    Bar
+val a8 = object : Foo {
+    val x = 1
+}
+val a9 = try {
+    1
+} catch (e: E) {
+    2
+} finally { 3 }
+val a10 = when (x) {
+    1 -> 2
+}
+val a11 = !foo(
+    1)
+val a12 = foo[
+    1]
+val a13 = foo ?: foo(
+    1)
+val a14 = foo ?: foo(
+    1) + bar(
+    2)
+fun b1() = foo(
+    1)
+fun b2(
+    a: Int
+) = foo(
+    1)
+fun b3(
+    a: Int) = foo(
+    1)
+fun b4(): Int = foo(
+    1)
+fun b5(
+    a: Int
+): Int = foo(
+    1)
+fun b6(a: Int = foo(
+    1), b: Int = foo(2)) {
+    foo(bar(
+        1))
+    foo(bar(
+        1), baz(
+        2), c = qux(
+        3))
+    foo(*bar(
+        1))
+    foo(bar(
+        1) /* c */, 2)
+    foo(bar(
+        1) // c
+    )
+    foo(/* c */ bar(
+        1))
+    foo(// c
+        bar(
+        1))
+    foo { bar(
+        1) }
+    foo { x -> bar(
+        1) }
+    foo { x -> /* a */ bar(
+        1); baz() }
+    foo { x(); bar(
+        1) }
+    when (a) {
+        1 -> foo(
+            1)
+        2 -> foo(
+            1) + bar(
+            2)
+        3 -> { foo(
+            1) }
+    }
+    x = foo(
+        1)
+    x += foo(
+        1)
+    x == foo(
+        1) || foo(
+        2) && z
+    x[foo(
+        1)] = 2
+    return foo(
+        1)
+    val (a, b) = foo(
+        1)
+    val c by lazy {
+        1
+    }
+    val d = foo(
+        1) as Foo
+    val e = foo(
+        1) is Foo
+    val f = foo is Foo<
+        A>
+    val g = x to foo(
+        1) to y
+    val h = foo?.bar(
+        1)?.baz
+    val i = foo { 1 }
+}
+
+== 405 me2.kt
+val x = foo(bar(
+	1), b)
+class A(val a: Int = foo(
+	1), val b: Int = foo {
+	"😀"
+}) : B(foo(
+	1)), C by foo(
+	1)
+val y = foo("""
+x""", "\n" +
+ "b", "${foo(
+  1)}")
+val z = arrayOf(foo(
+  1),)
+val f = fun() = foo(
+  1)
+var g get() = foo(
+  1)
+  set(v) { v = foo(
+  1) }
+val h = @Foo("x") foo(
+  1)
+val i = label@ foo(
+  1)
+val j = (foo(
+  1))
+val k = foo(
+  1)/* c */
+val l = foo { a -> if (a) {
+  b
+} }
+
+== 1430 or1.kt
+@file:B
+@file:A
+@file:[Z Y]
+
+package a
+
+@B @A class A1
+@B
+@A
+class A2
+@B
+@A fun a3() {}
+@B @A // c
+fun a4() {}
+@B
+// c
+@A
+fun a5() {}
+@B /* c */
+@A /* d */
+fun a6() {}
+@B // c
+@A // d
+fun a7() {}
+@get:B @field:A @C @[Z Y] @A val a8 = 1
+@get:B
+@field:A
+@C
+@[Z Y]
+@A
+val a9 = 1
+@[Z Y] val a10 = 1
+@[Y Z("x") A("yyyyyyyyyyyyyyyyyy")] val a11 = 1
+@[Z("x")Y] val a12 = 1
+@[Y Z] @[X A] val a13 = 1
+@[Y Z]
+@[A X]
+val a14 = 1
+@get:[Z Y]
+@get:[A B]
+val a15 = 1
+@get:[Z Y]
+@[A B]
+val a16 = 1
+@get:B
+@C
+val a17 = 1
+@get:B
+@field:B
+@set:A
+@A
+val a18 = 1
+private
+@B
+@A
+val a19 = 1
+@B
+private
+@A
+val a20 = 1
+@B private
+@A public
+val a21 = 1
+@B private @A public val a22 = 1
+private @B @A
+val a23 = 1
+@A
+@A
+@A("x")
+val a24 = 1
+@A("y")
+@A("x")
+@A
+val a25 = 1
+@b.A
+@a.B
+val a26 = 1
+@é
+@z
+@Z
+@a
+val a27 = 1
+@`b c`
+@`a b`
+val a28 = 1
+@Unset
+@Beta
+@unset
+@Alpha
+val a29 = 1
+@Beta @Alpha
+@C @A
+val a30 = 1
+@C
+@Beta @Alpha
+val a31 = 1
+fun f(@B @A x: Int, @B
+@A y: Int, z: @B @A Int) {
+    @B @A foo()
+    @B
+    @A
+    foo()
+    val x = @B @A foo()
+    val y = @B @A { foo() }
+    @B @A val z = 1
+}
+@[ Z  Y("😀😀😀😀😀😀😀") ]
+val a32 = 1
+@[Zzzzzzzz("😀😀") Y("😀😀😀😀😀😀😀")]
+val a33 = 1
+@[Zzzzzz("😀😀") Y("😀😀😀😀😀😀😀")]
+val a34 = 1
+
+// before
+@B
+
+@A
+
+val a35 = 1
+/** k */
+@B
+@A
+val a36 = 1
+@B
+/** k */
+@A
+val a37 = 1
+@B @C
+// c
+@A
+val a38 = 1
+@C
+// c
+@B @A
+val a39 = 1
+@B
+@A
+// c
+val a40 = 1
+
+== 107 or2.kt
+@[B]
+@[A]
+val a = 1
+
+@[B C]
+@[A C] val b = 1
+
+context(Foo)
+@B
+@A
+fun c() {}
+
+@B
+@A context(Foo)
+fun d() {}
+
+== 29 or3.kt
+@B
+open @A
+private val e = 1
+
+== 31 or4.kt
+@A @B
+private
+@[B
+A]
+val f = 1
+
+== 37 or5.kt
+@[
+    B // b
+    A // a
+]
+val f = 1
+
+== 21 or6.kt
+@[Z("x")Y] val a = 1
+
+== 43 or7.kt
+@A // z
+@A // b
+@B("""a
+b""")
+@A
+val a = 1
+
+== 204 or8.kt
+@[Z("x")Y("a")X("a")] val a = 1
+@[Z("x")X("a")Y("a") A] val a = 1
+@[Z("x") X("a")Y("a")A]
+@[A Y("x")X("y")X("a")]
+val a = 1
+@C("x")@B("x")@A val x = 1
+@C("x")@B("x")@A
+val x = 1
+@C("x")@[B A]@A
+val x = 1
+
+== 577 sp1.kt
+@Foo
+
+class A
+@Foo
+
+
+class B
+@Foo
+
+@Bar
+
+class C
+@Foo
+/* c */
+class D
+@Foo // c
+class D2
+@Foo
+// c
+class E
+@Foo
+// c
+@Bar
+/** d */
+class F
+@Foo /* x */ @Bar
+
+private class G
+@Foo
+
+private
+
+
+class H
+/** kdoc */
+@Foo
+
+// c
+
+// d
+class I
+class J {
+
+    @Foo("""a
+
+    b""")
+
+    @Foo(
+
+        1)
+
+    // eol
+    val x = 1
+
+    private
+
+    val y = 2
+
+    @Foo
+
+    @Bar
+    // c1
+    // c2
+
+    val z = 2
+}
+fun f(@Foo
+
+a: Int, @Foo
+
+// c
+b: Int) {
+    @Foo
+
+    val x = 1
+    @Foo
+
+    foo()
+}
+class K @Foo
+
+constructor()
+@[A B]
+
+class L
+@Foo
+
+@[A B]
+
+class M
+@foo.
+Bar
+
+class N
+
+== 55 sp2.kt
+@Foo 	 
+ 	
+	class A
+@Foo   
+ 
+ 
+ @Bar   
+ 
+ fun b() {}
+
+== 1418 a.kt
+class A {
+    val x = foo(@Foo("x")bar(), @Foo("x")
+    bar())
+    val z = foo { @Foo("x") bar() }
+    val w = (@Foo("x") bar()) + 1
+    val v = @Foo("x") bar() + @Foo("y") baz()
+    val u: @Foo("x") (Int) -> Unit = 1
+    val t: (@Foo("x") Int) -> Unit = 1
+    val s = foo<@Foo("x") Int, @A
+    @B @C String>()
+    val r = object : @Foo("x") Bar() {}
+    @Foo("x")/* c */val q = 1
+    @Foo("x")/* c
+    d */val p = 1
+    /* c
+    d */@Foo("x") val o = 1
+    /** k
+    */@Foo("x") @Bar val n = 1
+    val m = 1; @Foo("x") val l = 1
+    @Foo("x") companion object
+    @Foo("x") init { }
+    @Foo("x") constructor() : this()
+    @Foo @Bar constructor(@A("x") @B a: Int) : this()
+    typealias Z = @Foo("x") Int
+    @Foo typealias Y = Int
+    fun a() = when (@Foo("x") val z = 1) { @Foo("x") 1 -> 2; is @Foo("x") A -> 2 }
+    fun b() { for (@Foo("x") @Bar i in 1..2) {} ; try {} catch (@Foo("x") e: E) {} }
+    @get:Foo("x") @set:[A B] @param:Bar var k = 1
+    @get:[A B] @C @D var j = 1
+    @C @D @get:[A B] var j = 1
+    @C
+    @get:[A B] @D var j = 1
+    var i = 1 @Foo("x") get @Foo @Bar set
+}
+class B<@Foo("x") T, @A @B U> @Foo("x") constructor(@Foo("x")
+@Bar val a: Int)
+class C : @Foo("x") A, @Foo @Bar B by c
+class D(
+    val x: Int
+) :
+    @Foo("x") A()
+class E(
+    val x: Int
+) : A(), @Foo("x") B
+class F
+/* c */ @Foo("x") private constructor()
+annotation class G
+interface H { @Foo("x") fun x()
+ @Foo fun y() }
+
+== 24 b.kt
+
+@Foo("x") @Bar
+class A
+
+== 23 c.kt
+
+@Foo @Bar("x") class A
+== 23 d.kt
+@Foo("x")/* c */class A
+== 111 e.kts
+#!/usr/bin/env kotlin
+@file:Foo("x")
+@file:Bar
+import a.b
+@Foo("x") @Bar foo()
+@B @A { x }
+(@B("x") @A("x") y)
+
+== 350 f.kt
+@Z("a") /* c */ private /* d */ @Y internal @X("x") /* e */
+
+// f
+/* g */ class A
+
+fun a() {
+    @Z /* 1 */ @Y /* 2 */
+
+    // 3
+    foo()
+    @Z
+    // 1
+    @Y
+    // 2
+    foo()
+    @Z
+    @[
+        D // d
+
+        // c
+        C
+        B(1)
+    ]
+    foo()
+    val x = @Z
+    @Y
+    foo()
+}
+@Z /** a
+
+b */
+@Y /** c */ class B
+@file:Foo
+class C
+
+== 376 f2.kt
+@Z("a") /* c */ private /* d */ @Y internal @X("x") /* e */
+
+// f
+/* g */ class A
+@Z
+
+/* a
+
+b */
+
+@Y
+
+
+/* c */ class B
+@field:Z @get:A @field:A @[Y] @[X] @get:[B] @get:[A] val a = 1
+@field:Z
+@get:A
+@field:A
+@[Y]
+@[X]
+@get:[B]
+@get:[A]
+val a = 1
+@get:[B A]
+@[Y X]
+val b = 1
+@Bar
+@get:[B A]
+val b = 1
+@Foo<B>
+@Foo<A>
+@foo
+val c = 1
+@𐐷
+@ﬀ
+val d = 1
+@`😀`
+@`ﬀ`
+val e = 1
+
+== 645 g.kt
+val a1 = foo ?: (1 +
+    2) ?:
+    // c
+    x
+val a2 = a!!.b!!.
+    c()
+val a3 = foo() ?:/* c */ x
+val a4 = foo()
+    /* c */ ?: /* d */
+    x
+val a5 = a[1].
+    b
+val a6 = foo(1)
+    // c
+    /* d */ && x
+val a7 = foo {
+}
+    && x
+    ||
+    y
+val a8 = foo
+    &&/* c */bar
+val a9 = foo
+    &&// c
+    bar
+fun f(): foo.
+    Bar? = when {
+    a
+        && b -> 1
+    a &&
+        b
+        || c -> 1
+    else -> -
+        1
+}
+fun g() {
+    x = (a
+        * b)
+    x = (a // c
+
+        // d
+        / b /* e */
+        % c)
+    x = if (a
+        && b
+    ) 1 else 2
+}
+val b1 = a::
+    b
+val b2 = "${a
+    && b}"
+val b3 = a?.
+    /** k */
+    b()
+
+== 1435 h.kt
+val a = foo { a, b, -> c }
+val b = foo { a, // c
+    b -> c }
+val c = foo { a // c
+    -> c }
+val d = foo { a /* c */ , b /* d */ -> c }
+val e = foo { /* c */ a, b,
+    c -> c }
+val f = foo { // c
+    a, b ->
+    c }
+val g = foo { a, b -> // c
+    c }
+val h = foo { a, b -> /* c
+    */ c }
+val i = foo { a, b: (Int,
+    Int) -> Int -> c }
+val j = foo { /* c
+    */ }
+val k = foo { a -> /* c
+    */ }
+val l = foo { a,
+    b -> /* c */ }
+val m = { -> /* c */
+    x }
+val n = foo {}
+val o = foo { a, b -> }
+val p = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo { a, b -> }
+val q = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo { a -> }
+val r = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo {a}
+val s = fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo {}
+val t = foo { if (x) { -> a } else if (y) { { -> b } } else { { /* c */ -> /* d */ b } } }
+val u = when (x) { 1 -> { { -> } } else -> { { -> a
+ } } }
+fun v() { while (x) { { -> a } } ; if (x) { a; { -> b } } else { { -> } } }
+val w = label@{ a,
+   b -> c }
+val x = foo { it.a { b ->
+  c } }
+
+== 829 i.kt
+val a = a.b().c /* x */ .d()
+    // y
+    .e(). /* z */ f()
+val b = a // x
+    .b
+val c = a.b.c
+    // x
+    .d()
+val d = a.
+    b.
+    c
+val e = a.b(
+    1).c
+val f = foo(a.b().c().d().e(), a.b { x.y().z()
+  .w() }.c())
+val g = a.b().c()
+    .d[1].e
+val h = (a).b()
+    .c()
+val i = a.b()?.let { c }?.d
+    ?: x.y().z()
+        .w()
+val j = a.b().c().d().e()!!
+val k = a.b()!!.c()!!
+    .d()
+val l = object : A by a.b()
+    .c().d() {}
+val m = """
+  ${a.b()
+    .c().d()}
+  """.trim().b()
+    .c()
+val n = "a".b("""
+    x""").c()
+val o = """
+""".a()
+val p = """a""".a().b().c()
+    .d()
+val q = arrayOf(1,
+    2
+)[1]
+    .a()
+val r = a.b<
+    C>().d().e()
+val t = A.B.C.
+    D
+val u = A.B::c.name.x().y().z().w()
+val w = a.b.c.d { x }.e.f { y
+}
+val x = a::class
+    .java.name
+val y = a?.b?.c?.d?.e
+val z = -a.b().c().d().e().f
+
+== 988 j.kt
+val a = foo(x = bar(
+    1), *baz(
+    2), y)
+val b = foo(if (x) {
+    1
+} else 2, {
+    x
+}, fun() {
+    x
+}, object : X {
+})
+val c = when (x) { is A -> foo(
+    1) // c
+  /* d */ else -> /* e */ foo(
+    1) /* f */ }
+val d = foo[bar(
+    1), 2]
+val e: Int = /* c */ // d
+    foo(
+        1)
+val f = // d
+    /* c */ foo(
+        1)
+val g = /* d
+    */ foo(
+        1)
+fun h(a: Int
+) = foo(
+    1)
+fun <T> i() where T : A = foo(
+    1)
+fun j() = foo(1) ?: bar(
+    1)
+fun k(): A = a.b { c ->
+    1 }.d(
+    2)
+val l = a in foo(
+    1)
+val m = a == b(
+    1) && c == d(
+    2)
+val o = foo(1, /* a */ bar(
+    2) /* b */, // c
+    3)
+val p = foo(1, bar(
+    2) as X)
+class Q(a: A = b(
+    1), c: C)
+val r = foo<A>(bar(
+  1))(baz(
+  2))
+var s = -foo(
+  1)
+val t = !(foo(
+  1))
+fun u() { a.b = foo(
+  1); c = d }
+fun v() { a -= foo(
+  1) }
+val w = foo(b.c {
+  d
+}, """
+ x""".y())
+val x = foo(
+    throw foo(
+  1))
+val y = foo { throw foo(
+  1) }
+val z = try { foo(
+  1) } catch (e: E) { x }
+
+== 336 k.kt
+val a = b + /* c */
+    d + e
+val b = (a + b) * (c +
+    d) + e
+val c = a + b + c to
+    d
+val d = a &&/* x
+    */ b && c
+val e = a && b &&
+    c || d && e ||
+    f
+val f = foo(a + b, c +
+    d, e)
+val g = a + b
+val h = a + -
+    b + c
+val i = -a +
+    b * c
+val j = a + b { x
+} + c
+fun k() { x = a + b +
+    c
+    x += a + b *
+    c }
+

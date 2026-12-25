@@ -1,9 +1,12 @@
+use std::io::{Seek as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::PoisonError;
 use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
+use super::changed_files;
 use super::mcp::{
     CANCELLED, FILES, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema, limited,
     path_args, paths_schema, project, read_only, shorten, skipped_schema,
@@ -11,6 +14,7 @@ use super::mcp::{
 use crate::{child, engine};
 
 const DIFF_BUDGET: usize = 20_000;
+pub(super) const ALONE: &str = "RASP_MCP_ALONE";
 
 pub(super) fn tools() -> Vec<Value> {
     let changed = json!({ "type": "boolean", "description": "Only files changed since HEAD plus untracked files" });
@@ -143,7 +147,12 @@ impl<'a> Runner<'a> {
         let (root, _) = project()?;
         let mut scope = Vec::new();
         if bool_arg(args, "changed")? {
-            scope.push("--changed".to_owned());
+            drop(changed_files(&root).map_err(|error| {
+                ToolError(format!(
+                    "{error:#}; `changed` needs a git repository, call without it to look at everything"
+                ))
+            })?);
+            scope.push("--changed=HEAD".to_owned());
         }
         for path in path_args(args, &root)? {
             let inside = path.strip_prefix(&root).unwrap_or(&path);
@@ -176,20 +185,62 @@ impl<'a> Runner<'a> {
         if finished.status.success() && finished.stdout.trim_ascii().is_empty() {
             return Ok(json!({}));
         }
-        serde_json::from_slice(&finished.stdout).map_err(|_| {
-            let stderr = String::from_utf8_lossy(&finished.stderr);
-            let reason = if stderr.trim().is_empty() {
-                finished.status.to_string()
-            } else {
-                shorten(stderr.trim(), 2000)
-            };
-            ToolError(format!("rasp {} failed: {reason}", args.join(" ")))
-        })
+        serde_json::from_slice(&finished.stdout).map_err(|_| failure(&args.join(" "), &finished))
     }
 }
 
+pub(super) fn apart(
+    method: &str,
+    params: &Value,
+    writes: bool,
+    cancelled: &AtomicBool,
+) -> Result<Value, ToolError> {
+    let cannot_start = |error: std::io::Error| ToolError(format!("cannot start rasp: {error}"));
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    let input = as_input(&request).map_err(cannot_start)?;
+    let never = AtomicBool::new(false);
+    let _reading = (!writes).then(|| FILES.read().unwrap_or_else(PoisonError::into_inner));
+    let _writing = writes.then(|| FILES.write().unwrap_or_else(PoisonError::into_inner));
+    let finished = child::run_with_input(
+        child::rasp()
+            .map_err(cannot_start)?
+            .arg("mcp")
+            .env("NO_COLOR", "1")
+            .env(ALONE, "1"),
+        input,
+        if writes { &never } else { cancelled },
+    )
+    .map_err(cannot_start)?
+    .ok_or_else(|| ToolError(CANCELLED.to_owned()))?;
+    let mut reply: Value = serde_json::from_slice(&finished.stdout).unwrap_or_default();
+    if let Some(message) = reply.pointer("/error/message").and_then(Value::as_str) {
+        return Err(ToolError(message.to_owned()));
+    }
+    reply
+        .get_mut("result")
+        .map(Value::take)
+        .ok_or_else(|| failure("mcp", &finished))
+}
+
+fn as_input(request: &Value) -> std::io::Result<Stdio> {
+    let mut file = tempfile::tempfile()?;
+    file.write_all(request.to_string().as_bytes())?;
+    file.rewind()?;
+    Ok(Stdio::from(file))
+}
+
+fn failure(command: &str, finished: &child::Finished) -> ToolError {
+    let stderr = String::from_utf8_lossy(&finished.stderr);
+    let reason = if stderr.trim().is_empty() {
+        finished.status.to_string()
+    } else {
+        shorten(stderr.trim(), 2000)
+    };
+    ToolError(format!("rasp {command} failed: {reason}"))
+}
+
 pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> ToolResult {
-    let fix = bool_arg(args, "fix")?;
+    let fix = command != "check" && bool_arg(args, "fix")?;
     let runner = Runner::new(args, cancelled)?;
     let format = if command == "lint" {
         "--output-format"
@@ -205,16 +256,19 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     };
     let count = |pointer: &str| report.pointer(pointer).cloned().unwrap_or_else(|| json!(0));
     let (diagnostics, omitted) = limited(items(report.get("diagnostics")));
-    Ok(json!({
+    let mut answer = json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
         "errors": count("/summary/errors"),
         "warnings": count("/summary/warnings"),
         "files_checked": count("/filesChecked"),
-        "fixed": count("/summary/fixesApplied"),
         "failed": items(report.get("failed")),
         "skipped": limited(items(report.get("skipped"))).0
-    }))
+    });
+    if let Some(answer) = answer.as_object_mut().filter(|_| command != "check") {
+        drop(answer.insert("fixed".to_owned(), count("/summary/fixesApplied")));
+    }
+    Ok(answer)
 }
 
 pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {

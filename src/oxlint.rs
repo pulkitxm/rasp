@@ -123,6 +123,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     init_tracing();
     guard();
     if command.lsp {
+        crate::crash::may_restart(false);
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }

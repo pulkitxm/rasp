@@ -12,6 +12,7 @@ use super::{
     Files, Gone, Opened, Prepared, Reports, Ruff, Scan, Setup, WebFlags, combine, engine_args,
     engine_reports, format_web, json_for, open, set_up, show_lint,
 };
+use crate::crash;
 use crate::diagnostic::Diagnostic;
 use crate::memory::{self, Memory};
 use crate::{fmt, output, oxlint, python, tools};
@@ -75,7 +76,8 @@ pub(super) fn remember_lint(reports: &mut Reports, scan: &Scan, scripts: bool) {
         return;
     };
     let unreadable = |finding: &Diagnostic| finding.rule == UNREADABLE;
-    if reports.python_code > 1
+    if !rasp_crash::crashes().is_empty()
+        || reports.python_code > 1
         || !failed.is_empty()
         || found.iter().any(unreadable)
         || !memory::holds_all(&trail, &scan.external)
@@ -93,11 +95,13 @@ pub(super) fn remember_lint(reports: &mut Reports, scan: &Scan, scripts: bool) {
 }
 
 pub(super) fn say(said: &[String]) -> Result<()> {
-    let mut err = std::io::stderr().lock();
-    for line in said {
-        writeln!(err, "{line}")?;
-    }
-    Ok(())
+    crash::once("said before", || {
+        let mut err = std::io::stderr().lock();
+        for line in said {
+            writeln!(err, "{line}")?;
+        }
+        Ok(())
+    })
 }
 
 fn script_args(rest: &[OsString]) -> Vec<OsString> {
@@ -137,6 +141,9 @@ pub(super) fn remember_format(
     mut selected: Vec<PathBuf>,
     (reach, blocks): (python::Reach, python::BlockKeys),
 ) {
+    if !rasp_crash::crashes().is_empty() {
+        return;
+    }
     let repeatable = ruff.captured.as_ref().map_or(codes.is_empty(), |captured| {
         captured.repeatable && codes == [captured.code]
     });

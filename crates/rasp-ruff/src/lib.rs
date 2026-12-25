@@ -8,7 +8,6 @@ use std::sync::mpsc::channel;
 
 use anyhow::Result;
 use clap::CommandFactory;
-use colored::Colorize;
 use log::error;
 use notify::{RecursiveMode, Watcher, recommended_watcher};
 
@@ -166,26 +165,7 @@ pub fn set_up(args: &Args) -> Result<()> {
     let color = TerminalColor::resolve(args.global_options.color);
     colored::control::set_override(color.should_colorize(&io::stdout()));
 
-    {
-        ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
-        let default_panic_hook = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            writeln!(
-                io::stderr().lock(),
-                r#"
-{}{} {} If you could open an issue at:
-
-    https://github.com/astral-sh/ruff/issues/new?title=%5BPanic%5D
-
-...quoting the executed command, along with the relevant file contents and `pyproject.toml` settings, we'd be very appreciative!
-"#,
-                "error".red().bold(),
-                ":".bold(),
-                "Ruff crashed.".bold(),
-            ).ok();
-            default_panic_hook(info);
-        }));
-    }
+    ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
 
     set_up_logging(args.global_options.log_level())?;
     Ok(())

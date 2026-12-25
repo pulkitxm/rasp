@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -132,13 +132,12 @@ fn scope(dir: &Path) -> Option<PathBuf> {
 }
 
 fn rustup(rustup: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new(rustup)
+    let mut command = Command::new(rustup);
+    _ = command
         .args(args)
         .current_dir(dir)
-        .env("RUSTUP_AUTO_INSTALL", "0")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| error.to_string())?;
+        .env("RUSTUP_AUTO_INSTALL", "0");
+    let output = crate::child::unlimited(&mut command).map_err(|error| error.to_string())?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
     }
@@ -340,8 +339,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if let Some(edition) = edition(path) {
         _ = command.arg(format!("--edition={edition}"));
     }
-    let output =
-        piped(command, text).with_context(|| format!("cannot run {}", rustfmt.display()))?;
+    let output = piped(command, text)?;
     let stderr = without_nightly_options(&String::from_utf8_lossy(&output.stderr));
     if !output.status.success() {
         bail!(
@@ -392,15 +390,15 @@ fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
             .or_default(),
     );
     *known.get_or_init(|| {
-        Command::new(rustfmt)
+        let mut command = Command::new(rustfmt);
+        _ = command
             .args(["--print-config", "current"])
             .arg(dir.join("lib.rs"))
             .env("RUSTUP_AUTO_INSTALL", "0")
-            .current_dir(dir)
-            .output()
-            .is_ok_and(|output| {
-                String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
-            })
+            .current_dir(dir);
+        crate::child::unlimited(&mut command).is_ok_and(|output| {
+            String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
+        })
     })
 }
 
@@ -424,8 +422,7 @@ fn keep_going(cargo: &Path, command: &Command) -> Result<Output> {
         if keep_going {
             _ = again.arg("--keep-going");
         }
-        again
-            .output()
+        crate::child::unlimited(&mut again)
             .with_context(|| format!("cannot run {}", cargo.display()))
     };
     let output = run(true)?;
@@ -506,7 +503,9 @@ impl Platform {
     fn here(root: &Path) -> Option<Self> {
         let rustc = program("RUSTC", "rustc")?;
         let run = |args: &[&str]| {
-            let output = Command::new(&rustc).args(args).current_dir(root).output();
+            let mut command = Command::new(&rustc);
+            _ = command.args(args).current_dir(root);
+            let output = crate::child::unlimited(&mut command);
             let output = output.ok().filter(|output| output.status.success())?;
             String::from_utf8(output.stdout).ok()
         };
@@ -629,12 +628,13 @@ fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
 }
 
 fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
-    let output = plain(cargo)
+    let mut command = plain(cargo);
+    _ = command
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .arg("--manifest-path")
         .arg(manifest)
-        .current_dir(manifest.parent().unwrap_or(manifest))
-        .output()
+        .current_dir(manifest.parent().unwrap_or(manifest));
+    let output = crate::child::unlimited(&mut command)
         .with_context(|| format!("cannot run {}", cargo.display()))?;
     if !output.status.success() {
         return Err(Unread::new(&output, manifest).into());
@@ -1263,15 +1263,12 @@ impl Span {
 }
 
 fn ignored(root: &Path, path: &Path) -> bool {
-    Command::new("git")
-        .arg("check-ignore")
-        .arg("-q")
+    let mut command = Command::new("git");
+    _ = command
+        .args(["check-ignore", "-q"])
         .arg(path)
-        .current_dir(root)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .current_dir(root);
+    crate::child::unlimited(&mut command).is_ok_and(|output| output.status.success())
 }
 
 fn private_target(root: &Path, workspace: &Path, target: &Path) -> Option<PathBuf> {
@@ -1330,6 +1327,8 @@ fn compile_error(code: &str) -> bool {
     code.strip_prefix('E')
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
+
+const NO_LOCK: &str = "no Cargo.lock";
 
 fn suggestion(line: &str) -> Option<rustfix::Suggestion> {
     let Suggested { message } = serde_json::from_str(line).ok()?;
@@ -1451,7 +1450,10 @@ impl Reader<'_> {
 
 fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Result<Run> {
     let lock = workspace.root.join("Cargo.lock");
-    let had_lock = lock.is_file();
+    let had_lock = lock.is_file() && rasp_crash::kept(NO_LOCK, &lock).is_none();
+    if !had_lock {
+        rasp_crash::keep(NO_LOCK, &lock, String::new());
+    }
     let locked = had_lock && !ignored(root, &lock);
     let target = private_target(root, &workspace.root, &workspace.target);
     let command = |selection: &[&str]| {
