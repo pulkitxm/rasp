@@ -172,7 +172,8 @@ pub(super) fn selection(packages: &[Package]) -> Vec<&'static str> {
 
 pub(super) fn has_tests(text: &str) -> bool {
     let names_tests = |condition: &str| {
-        let condition: String = condition.split_whitespace().collect();
+        let outside_strings = condition.split('"').step_by(2);
+        let condition: String = outside_strings.flat_map(str::split_whitespace).collect();
         condition
             .replace("not(test)", "")
             .split(|c: char| !(c.is_alphanumeric() || c == '_'))
@@ -216,6 +217,7 @@ mod tests {
             "#![cfg_attr(not(test), no_std)]\n",
             "#[cfg(\n    not( test )\n)]\nfn a() {}\n",
             "fn test_it() {}\n",
+            "#[cfg(feature = \"test-utils\")]\nfn a() {}\n",
             "let cfg = 1;\nlet test = (2);\n",
         ] {
             assert!(!has_tests(text), "{text}");

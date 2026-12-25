@@ -14,12 +14,8 @@ fn part() -> Regex {
     .expect("the pattern is valid")
 }
 
-pub(super) fn may_hold(start: &Path) -> BTreeSet<PathBuf> {
+pub(super) fn may_hold(start: &Path, package: &Path) -> BTreeSet<PathBuf> {
     let mut seen = BTreeSet::new();
-    let package = start
-        .ancestors()
-        .skip(1)
-        .find(|folder| folder.join("Cargo.toml").is_file());
     let mut open = vec![(start.to_path_buf(), true)];
     while let Some((file, owns_folder)) = open.pop() {
         if !file.is_file() {
@@ -43,7 +39,7 @@ pub(super) fn may_hold(start: &Path) -> BTreeSet<PathBuf> {
                 _ = if end == ";" { &mut files } else { &mut inline }.insert(name);
             } else if let Some(path) = get(3).or_else(|| get(4)) {
                 _ = paths.insert(path);
-            } else if let (Some(path), Some(package)) = (get(5), &package) {
+            } else if let Some(path) = get(5) {
                 open.push((package.join(path.trim_start_matches('/')), true));
             }
         }
@@ -112,7 +108,7 @@ mod tests {
         std::fs::write(root.join("src/one/two.rs"), "").unwrap();
         std::os::unix::fs::symlink("../shared/first.rs", root.join("src/main.rs")).unwrap();
         std::os::unix::fs::symlink("../shared/linked.rs", root.join("src/one.rs")).unwrap();
-        let found: Vec<String> = may_hold(&root.join("src/main.rs"))
+        let found: Vec<String> = may_hold(&root.join("src/main.rs"), &root)
             .iter()
             .map(|path| crate::engine::relative(&root, path))
             .collect();
@@ -147,7 +143,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let found: Vec<String> = may_hold(&root.join("src/lib.rs"))
+        let found: Vec<String> = may_hold(&root.join("src/lib.rs"), &root)
             .iter()
             .map(|path| crate::engine::relative(&root, path))
             .collect();
