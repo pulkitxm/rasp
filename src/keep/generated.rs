@@ -190,11 +190,25 @@ fn has_the_annotation(text: &str) -> bool {
 }
 
 fn may_name_a_generator(text: &str) -> bool {
-    static WORDS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new("(?i)generated|edit|modif|chang|touch|alter|created|maintained|made|produced")
-            .ok()
-    });
-    WORDS.as_ref().is_some_and(|words| words.is_match(text))
+    const fn words(first: u8) -> &'static [&'static [u8]] {
+        match first {
+            b'a' | b'A' => &[b"alter"],
+            b'c' | b'C' => &[b"chang", b"created"],
+            b'e' | b'E' => &[b"edit"],
+            b'g' | b'G' => &[b"generated"],
+            b'm' | b'M' => &[b"modif", b"made", b"maintained"],
+            b'p' | b'P' => &[b"produced"],
+            b't' | b'T' => &[b"touch"],
+            _ => &[],
+        }
+    }
+    let bytes = text.as_bytes();
+    let starts = |at: usize, word: &&[u8]| {
+        let found = bytes.get(at..at + word.len());
+        found.is_some_and(|found| found.eq_ignore_ascii_case(word))
+    };
+    let mut firsts = bytes.iter().enumerate();
+    firsts.any(|(at, first)| words(*first).iter().any(|word| starts(at, word)))
 }
 
 fn may_be_a_header(header: &str) -> bool {

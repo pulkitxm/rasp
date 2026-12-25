@@ -1817,6 +1817,38 @@ fn the_header_of_every_well_known_generator_is_known() {
 }
 
 #[test]
+fn the_words_of_a_generator_are_found_in_any_case_and_place() {
+    let words = regex::Regex::new(
+        "(?i)generated|edit|modif|chang|touch|alter|created|maintained|made|produced",
+    )
+    .unwrap();
+    let texts = HEADERS.iter().chain(TALK).map(|(_, text)| *text);
+    let parts = texts.flat_map(|text| text.split(' ').chain([text]));
+    let own = [
+        "",
+        "g",
+        "generate",
+        "Generated",
+        "xGENERATEDx",
+        "ged editt",
+        "eedit",
+        "MODIF",
+        "mamade",
+        "creatcreated",
+        "a\u{e9}touch",
+        "alte",
+        "PRODUCED",
+        "maintaine",
+        "maintained",
+        "Chang",
+    ];
+    for text in parts.chain(own) {
+        let found = super::may_name_a_generator(text);
+        assert_eq!(found, words.is_match(text), "{text:?}");
+    }
+}
+
+#[test]
 fn a_comment_that_only_talks_about_generated_code_is_not_a_header() {
     let refused: Vec<_> = TALK
         .iter()
