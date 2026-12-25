@@ -1314,7 +1314,7 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
                 ("a.sql", &slow),
                 ("z.sql", "SELECT a from b\n"),
             ]);
-            let tools = Project::new(&[("log", "")]);
+            let tools = Project::new(&[("log", ""), ("log.helpers", "")]);
             let log = tools.path("log");
             let cargo = script(
                 &tools,
