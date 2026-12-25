@@ -23,6 +23,7 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
+pub use crate::discover::{expect_files, walkers};
 pub use crate::findings::{Finding, Position, Repair, Replacement};
 pub use crate::linked::rehearse;
 pub use crate::logging::repeatable_warnings;
@@ -36,6 +37,7 @@ mod cache;
 mod commands;
 mod diagnostics;
 mod diffs;
+mod discover;
 mod findings;
 mod linked;
 mod logging;
@@ -47,6 +49,7 @@ mod recall;
 pub mod removed;
 pub mod resolve;
 mod session;
+mod spread;
 mod stdin;
 mod unchanged;
 pub mod undone;

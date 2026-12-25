@@ -24,12 +24,12 @@ use ruff_linter::{warn_user, warn_user_once};
 use ruff_macros::CacheKey;
 use ruff_python_ast::SourceType;
 use ruff_workspace::Settings;
-use ruff_workspace::resolver::Resolver;
 use ruff_workspace::script::{Script, should_read_script_metadata};
 
 use twox_hash::XxHash3_64;
 
 use crate::args::ConfigArguments;
+use crate::discover::Resolver;
 use crate::recall::{Recalled, Surroundings};
 
 const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"), "-3");

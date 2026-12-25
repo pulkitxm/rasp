@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -235,6 +236,26 @@ impl<'a> ignore::ParallelVisitorBuilder<'a> for Visitors<'a> {
     }
 }
 
+fn expected(dirs: &[PathBuf]) -> usize {
+    let [dir] = dirs else {
+        return usize::MAX;
+    };
+    let count = || {
+        let mut header = [0; 12];
+        let index = dir.join(".git/index");
+        if !index.is_file() {
+            return None;
+        }
+        let mut index = std::fs::File::open(index).ok()?;
+        index.read_exact(&mut header).ok()?;
+        let [b'D', b'I', b'R', b'C', _, _, _, _, count @ ..] = header else {
+            return None;
+        };
+        usize::try_from(u32::from_be_bytes(count)).ok()
+    };
+    count().unwrap_or(usize::MAX)
+}
+
 fn walk(
     dirs: &[PathBuf],
     vendored: bool,
@@ -246,6 +267,7 @@ fn walk(
     if let Some(mut builder) = tools::walk_builder(dirs) {
         let left_out = Arc::clone(&skipped);
         _ = builder
+            .threads(python::walkers(expected(dirs)))
             .hidden(false)
             .git_global(globally)
             .filter_entry(move |entry| {
@@ -403,6 +425,7 @@ impl Surveys {
             return Arc::clone(survey);
         }
         let survey = Arc::new(Survey::take(targets, vendored, self.follow));
+        python::expect_files(survey.files.len());
         taken.push((targets.to_vec(), vendored, Arc::clone(&survey)));
         survey
     }

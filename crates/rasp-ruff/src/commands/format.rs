@@ -6,10 +6,9 @@ use std::time::Instant;
 
 use anyhow::Result;
 use colored::Colorize;
+use itertools::Either::{Left, Right};
 use itertools::Itertools;
 use log::{error, warn};
-use rayon::iter::Either::{Left, Right};
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use ruff_db::diagnostic::{
     Annotation, Diagnostic, DiagnosticId, DisplayDiagnosticConfig, Severity, Span,
 };
@@ -36,15 +35,17 @@ use ruff_python_ast::{PySourceType, SourceType};
 use ruff_python_formatter::{FormatModuleError, QuoteStyle, format_module_source, format_range};
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
 use ruff_text_size::{TextLen, TextRange, TextSize};
-use ruff_workspace::resolver::{Project, ResolvedFile, Resolver};
+use ruff_workspace::resolver::{Project, ResolvedFile};
 use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
+use crate::discover::Resolver;
 use crate::linked::{Linked, Unwritten, is_excluded, update};
 use crate::session::{DepthLimit, Formatted};
+use crate::spread;
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
 pub(crate) enum FormatMode {
@@ -122,64 +123,61 @@ pub(crate) fn format(
 
     let start = Instant::now();
     let linked = Linked::new();
-    let mut formatted: Vec<_> = paths
-        .par_iter()
-        .filter_map(|entry| {
-            match entry {
-                Ok(resolved_file) => {
-                    let path = resolved_file.path();
-                    let project = resolver.resolve_with_path(path);
-                    let settings = &project.settings;
+    let mut formatted = spread::over_files(&paths, |entry| {
+        match entry {
+            Ok(resolved_file) => {
+                let path = resolved_file.path();
+                let project = resolver.resolve_with_path(path);
+                let settings = &project.settings;
 
-                    let source_type = settings.formatter.extension.get_source_type(path);
-                    if source_type.is_toml() {
-                        // Ignore TOML files.
-                        return None;
-                    }
-
-                    // Ignore files that are excluded from formatting
-                    if is_excluded(resolved_file, settings, &settings.formatter.exclude) {
-                        return None;
-                    }
-
-                    let package = path
-                        .parent()
-                        .and_then(|parent| package_roots.get(parent).copied())
-                        .flatten();
-                    let cache_root = package
-                        .map(PackageRoot::path)
-                        .unwrap_or_else(|| path.parent().unwrap_or(path));
-                    let cache = caches.get(cache_root);
-
-                    let unwritten = Unwritten::new();
-                    let formatted = match catch_unwind(|| {
-                        format_path(
-                            path,
-                            project,
-                            config_arguments,
-                            source_type,
-                            mode,
-                            cli.range,
-                            cache,
-                            &unwritten,
-                            limit,
-                        )
-                    }) {
-                        Ok(inner) => inner.map(|result| FormatPathResult {
-                            path: resolved_file.path().to_path_buf(),
-                            result,
-                        }),
-                        Err(error) => Err(FormatCommandError::Panic(
-                            Some(resolved_file.path().to_path_buf()),
-                            Box::new(error),
-                        )),
-                    };
-                    linked.hold(unwritten, formatted)
+                let source_type = settings.formatter.extension.get_source_type(path);
+                if source_type.is_toml() {
+                    // Ignore TOML files.
+                    return None;
                 }
-                Err(err) => Some(Err(FormatCommandError::Ignore(err.clone()))),
+
+                // Ignore files that are excluded from formatting
+                if is_excluded(resolved_file, settings, &settings.formatter.exclude) {
+                    return None;
+                }
+
+                let package = path
+                    .parent()
+                    .and_then(|parent| package_roots.get(parent).copied())
+                    .flatten();
+                let cache_root = package
+                    .map(PackageRoot::path)
+                    .unwrap_or_else(|| path.parent().unwrap_or(path));
+                let cache = caches.get(cache_root);
+
+                let unwritten = Unwritten::new();
+                let formatted = match catch_unwind(|| {
+                    format_path(
+                        path,
+                        project,
+                        config_arguments,
+                        source_type,
+                        mode,
+                        cli.range,
+                        cache,
+                        &unwritten,
+                        limit,
+                    )
+                }) {
+                    Ok(inner) => inner.map(|result| FormatPathResult {
+                        path: resolved_file.path().to_path_buf(),
+                        result,
+                    }),
+                    Err(error) => Err(FormatCommandError::Panic(
+                        Some(resolved_file.path().to_path_buf()),
+                        Box::new(error),
+                    )),
+                };
+                linked.hold(unwritten, formatted)
             }
-        })
-        .collect();
+            Err(err) => Some(Err(FormatCommandError::Ignore(err.clone()))),
+        }
+    });
     let checked = paths.iter().flatten().filter(|file| {
         let settings = resolver.resolve(file.path());
         !settings

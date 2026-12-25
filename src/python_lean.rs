@@ -94,6 +94,12 @@ pub(crate) struct Linted {
     pub(crate) reach: Option<Reach>,
 }
 
+pub(crate) const fn expect_files(_: usize) {}
+
+pub(crate) const fn walkers(_: usize) -> usize {
+    0
+}
+
 pub(crate) const fn repeatable_warnings() -> Option<Vec<String>> {
     None
 }

@@ -259,7 +259,12 @@ impl Memory {
         _ = self.watched.get_or_init(|| Watched::now(&self.root));
     }
 
-    pub(crate) fn keep<T: Serialize>(&self, trail: Trail, reach: &Reach, answer: &T) -> Option<()> {
+    pub(crate) fn record<T: Serialize>(
+        &self,
+        trail: Trail,
+        reach: &Reach,
+        answer: &T,
+    ) -> Option<Record> {
         let watched = self.watched.get()?.as_ref()?;
         if crate::skipped::any()
             || !cache::keeps_folder_times(&self.root)
@@ -356,10 +361,33 @@ impl Memory {
         .ok()?;
         bytes.extend(postcard::to_stdvec(answer).ok()?);
         let folder = cache::ruff_cache(&self.root)?.join(FOLDER);
-        std::fs::create_dir_all(&folder).ok()?;
-        _ = cache::write_checked(&folder, &folder.join(&self.name), bytes).ok()?;
-        forget_oldest(&folder);
-        Some(())
+        Some(Record {
+            file: folder.join(&self.name),
+            folder,
+            bytes,
+        })
+    }
+}
+
+pub(crate) struct Record {
+    folder: PathBuf,
+    file: PathBuf,
+    bytes: Vec<u8>,
+}
+
+impl Record {
+    pub(crate) fn with<T: Serialize>(mut self, more: &T) -> Option<Self> {
+        self.bytes.extend(postcard::to_stdvec(more).ok()?);
+        Some(self)
+    }
+
+    pub(crate) fn keep(self) {
+        if crate::skipped::any() || std::fs::create_dir_all(&self.folder).is_err() {
+            return;
+        }
+        if cache::write_checked(&self.folder, &self.file, self.bytes).is_ok() {
+            forget_oldest(&self.folder);
+        }
     }
 }
 

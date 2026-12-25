@@ -39,9 +39,11 @@ use crate::workspaces;
 
 mod again;
 mod alone;
+mod choice;
 mod homes;
 
 use again::Python;
+use choice::{Choice, Chosen, beside, remembering};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -2207,8 +2209,9 @@ fn merged_lint(
     let unreadable = unreadable_failures(setup, ruff.as_ref());
     let scripts = script.is_some();
     let mut reports = engine_reports(setup, &scan, ruff.into(), script)?;
-    again::remember_lint(&mut reports, &scan, scripts);
-    show_lint(setup, started, &scan, unreadable, reports)
+    let remember = again::remember_lint(&mut reports, &scan, scripts);
+    let show = || show_lint(setup, started, &scan, unreadable, reports);
+    remembering(remember, show, Some)
 }
 
 fn show_lint(
@@ -3331,14 +3334,21 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         _ => None,
     };
+    let mut begun = None;
     let mut ruff = None;
     if let Some(found) = found {
-        let formatted = found.and_then(|(run, found)| {
-            apart?.map_or_else(
-                || run.format(found),
-                |runs| format_apart(runs, &flags, &prepared, summarized),
-            )
-        });
+        let format = || {
+            found.and_then(|(run, found)| {
+                apart?.map_or_else(
+                    || run.format(found),
+                    |runs| format_apart(runs, &flags, &prepared, summarized),
+                )
+            })
+        };
+        let choice = Choice::of(&prepared, &flags);
+        let early = native && flags.dry() && prepared.memory.is_some();
+        let (formatted, chosen) = beside(early.then_some(|| choice.make()), format);
+        begun = chosen;
         match formatted {
             Ok((captured, too_deep)) => {
                 note_python_left(&prepared);
@@ -3365,13 +3375,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if native {
         let files = Files {
             selected: None,
+            begun,
             blocks,
         };
-        let (code, selected) = format_web(&prepared, &flags, range, ruff.as_ref(), files)?;
-        if let Some(((known, ruff), selected)) = known.zip(ruff).zip(selected) {
-            again::remember_format(prepared, ruff, &codes, selected, known);
-        }
-        codes.push(code);
+        let known = known.zip(ruff.as_ref());
+        let remember = again::remember_format(&mut prepared, &codes, files.chosen(), known);
+        let format = || format_web(&prepared, &flags, range, ruff.as_ref(), files);
+        codes.push(remembering(remember, format, again::with_left_out)?);
     }
     Ok(combine(&codes))
 }
@@ -3383,7 +3393,19 @@ struct Picked {
 
 struct Files {
     selected: Option<Picked>,
+    begun: Option<Chosen>,
     blocks: python::Blocks,
+}
+
+impl Files {
+    fn chosen(&self) -> Option<Picked> {
+        let (_, selected, passed_by) = self.begun.as_ref()?.as_ref().ok()?;
+        let files = selected.iter().flat_map(|group| &group.files);
+        Some(Picked {
+            files: files.cloned().collect(),
+            passed_by: passed_by.clone(),
+        })
+    }
 }
 
 const MANY_SKIPPED: usize = 10;
@@ -3447,11 +3469,9 @@ fn format_web(
     range: Option<fmt::Span>,
     ruff: Option<&Ruff>,
     files: Files,
-) -> Result<(u8, Option<Picked>)> {
-    let mut selected = None;
-    let native = native_report(prepared, flags, range, files, &mut selected);
-    let code = web_code(prepared, flags, ruff, native)?;
-    Ok((code, selected))
+) -> Result<u8> {
+    let native = native_report(prepared, flags, range, files);
+    web_code(prepared, flags, ruff, native)
 }
 
 fn web_code(
@@ -3580,22 +3600,16 @@ fn native_report(
     flags: &WebFlags,
     range: Option<fmt::Span>,
     files: Files,
-    picked: &mut Option<Picked>,
 ) -> Result<Native> {
     let level = flags.level();
-    let discovery = if flags.no_config {
-        fmt::Discovery::Off
-    } else if let Some(path) = &flags.formatter_config {
-        fmt::Discovery::Fixed(fmt::Resolver::explicit(&crate::canonical::named(path)?)?)
-    } else {
-        fmt::Discovery::Auto
+    let choice = Choice::of(prepared, flags);
+    let (resolver, selected) = match files.begun {
+        Some(chosen) => {
+            let (resolver, selected, _) = chosen?;
+            (resolver, Some(selected))
+        }
+        None => (choice.resolver()?, None),
     };
-    let resolver = fmt::Resolver::new(
-        &prepared.root,
-        Arc::clone(&prepared.tree),
-        discovery,
-        &flags.ignore_path,
-    )?;
     if let Some(path) = flags.stdin_filepath.as_ref() {
         let blocks = if is_markdown(path) {
             homes::stdin_blocks(prepared, path)?
@@ -3626,40 +3640,18 @@ fn native_report(
         },
         python_blocks: files.blocks,
     };
-    let request = Request {
-        root: &prepared.root,
-        tree: &prepared.tree,
-        paths: prepared.paths.clone(),
-        only: prepared.only.clone(),
-        fix: false,
-        rule_filter: Vec::new(),
-    };
-    let known = files.selected.filter(|known| {
-        let mut passed_by = known.passed_by.iter();
-        passed_by.all(|folder| resolver.is_listed(folder, true))
-    });
-    let selected = if let Some(known) = known {
-        prepared.tree.one_group(known.files)?
-    } else {
-        let passed_by = Mutex::new(Vec::new());
-        let selected = engine::select_groups_past(&request, &|folder| {
-            let passes = resolver.is_listed(folder, true);
-            if passes {
-                let mut passed_by = passed_by.lock().unwrap_or_else(PoisonError::into_inner);
-                passed_by.push(folder.to_path_buf());
-            }
-            passes
-        })?;
-        if prepared.memory.is_some() {
-            let files = selected.iter().flat_map(|group| &group.files);
-            *picked = Some(Picked {
-                files: files.cloned().collect(),
-                passed_by: passed_by
-                    .into_inner()
-                    .unwrap_or_else(PoisonError::into_inner),
-            });
+    let request = choice.request();
+    let selected = match (selected, files.selected) {
+        (Some(selected), _) => selected,
+        (None, Some(known))
+            if known
+                .passed_by
+                .iter()
+                .all(|folder| resolver.is_listed(folder, true)) =>
+        {
+            prepared.tree.one_group(known.files)?
         }
-        selected
+        _ => choice.select(&resolver)?.0,
     };
     fmt::run(&request, selected, &resolver, mode, &|_| {}).map(Native::Report)
 }
