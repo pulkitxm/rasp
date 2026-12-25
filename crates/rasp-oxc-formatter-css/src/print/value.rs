@@ -2950,7 +2950,11 @@ fn binary_gaps<'a>(
     let (before, after) = sass_operator_gaps(left, operator, right, source);
     let is_name_wildcard =
         source.text_for(&operator) == "*" && glued_before && is_wildcard(left, op.span.end, source);
-    (before && !is_name_wildcard, after)
+    let is_sign_in_text = ctx.is_custom_property()
+        && matches!(source.text_for(&operator), "+" | "-")
+        && left.span().end != operator.start
+        && operator.end == right.span().start;
+    (before && !is_name_wildcard, after && !is_sign_in_text)
 }
 
 pub(super) fn sass_operator_gaps<'a>(

@@ -101,6 +101,11 @@ fn a_sign_behind_a_glued_comment_stays_an_operator() {
         "a {\n  b: 10px// c\n    -$a;\n}\n",
         "a {\n  b: 10px // c\n    - $a;\n}\n",
     );
+    assert_formats_to(
+        "input.scss",
+        "a {\n  --b: 0/* c */ +3px;\n  --c: 0/* c */ -(1px);\n  --d: 0/* c */-3px;\n}\n",
+        "a {\n  --b: 0 /* c */ +3px;\n  --c: 0 /* c */ -(1px);\n  --d: 0 /* c */ -3px;\n}\n",
+    );
     let list = "a {\n  b: 10px /* c */ -5px;\n  c: 10px /* c */ -f($a);\n}\n";
     assert_formats_to("input.scss", list, list);
 }
