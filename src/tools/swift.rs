@@ -13,7 +13,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::relative::Relative;
 use super::tool_key::Key;
-use super::{Crashed, Found, run_tool};
+use super::{Crashed, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
 
 pub(crate) static SWIFTLINT: Tool = Tool {
@@ -474,7 +474,7 @@ fn nothing_to_lint(output: &Output) -> bool {
         && String::from_utf8_lossy(&output.stderr).contains("No lintable files found")
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     for chunk in in_scope(root, files).chunks(256) {
         let rels: Vec<String> = chunk
@@ -484,6 +484,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         fix_files(root, &rels)?;
     }
     let mut fixed = 0;
+    let mut changed = Vec::new();
     for (file, old) in files.iter().zip(before) {
         let (Some(old), Ok(now)) = (old, std::fs::read(file)) else {
             continue;
@@ -495,11 +496,21 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         if let Some(keep) = crate::keep::damaged(&text(&old), &text(&now)) {
             crate::write::replace(file, old)?;
             crate::keep::note_left(file, keep);
+        } else if crate::keep::changes_a_long_value("a.swift", &text(&old), &text(&now)) {
+            crate::write::replace(file, old)?;
+            changed.push(crate::engine::relative(root, file));
         } else {
             fixed += 1;
         }
     }
-    Ok(fixed)
+    let mut result = Fixed::from(Ok(fixed));
+    if !changed.is_empty() {
+        result.fail(anyhow::anyhow!(
+            "swiftlint --fix changes the text of a string in {}, so nothing was changed there",
+            changed.join(", ")
+        ));
+    }
+    Ok(result)
 }
 
 fn fix_files(root: &Path, rels: &[String]) -> Result<()> {

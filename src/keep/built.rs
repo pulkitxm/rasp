@@ -15,6 +15,7 @@ struct Code {
     spaces: usize,
     marks: usize,
     rules: usize,
+    ends: usize,
 }
 
 pub(super) fn by_content(lang: Lang, text: &str) -> Option<Keep> {
@@ -118,7 +119,7 @@ fn without_comments_before(text: &str) -> &str {
 impl Code {
     const fn is_dense(&self, is_script: bool) -> bool {
         let is_packed = if is_script {
-            self.longest >= SMALLEST
+            self.longest >= SMALLEST || self.ends > self.lines * 2
         } else {
             self.rules > self.lines
         };
@@ -134,6 +135,7 @@ impl Code {
             self.longest = other.longest;
         }
         self.rules += other.rules;
+        self.ends += other.ends;
         self.bytes += other.bytes;
         self.spaces += other.spaces;
         self.marks += other.marks;
@@ -150,7 +152,11 @@ impl Code {
                     skip_to(byte, &mut bytes);
                 }
                 b' ' | b'\t' => self.spaces += 1,
-                b';' => self.marks += 1,
+                b';' => {
+                    self.marks += 1;
+                    self.ends += 1;
+                }
+                b'}' => self.ends += 1,
                 b'(' if is_script => self.marks += 1,
                 b'{' if !is_script => {
                     self.marks += 1;

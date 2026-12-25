@@ -3,7 +3,7 @@ use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{StringLiteral, TSTemplateLiteralType, TemplateLiteral};
-use oxc_ast_visit::Visit;
+use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{SourceType, Span};
 
@@ -25,11 +25,17 @@ impl Strings<'_> {
 
 impl<'a> Visit<'a> for Strings<'_> {
     fn visit_template_literal(&mut self, literal: &TemplateLiteral<'a>) {
-        self.keep(literal.span);
+        for part in &literal.quasis {
+            self.keep(part.span);
+        }
+        walk::walk_template_literal(self, literal);
     }
 
     fn visit_ts_template_literal_type(&mut self, literal: &TSTemplateLiteralType<'a>) {
-        self.keep(literal.span);
+        for part in &literal.quasis {
+            self.keep(part.span);
+        }
+        walk::walk_ts_template_literal_type(self, literal);
     }
 
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {

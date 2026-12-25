@@ -371,6 +371,11 @@ pub(crate) fn leaves_alone(path: &Path, text: &str, change: Change) -> bool {
     keep.is_some()
 }
 
+pub(crate) fn changes_a_long_value(rel: &str, before: &str, after: &str) -> bool {
+    let read = |text| Literals::with(rel, text, |lang| crate::comments::lex(text, lang).strings);
+    read(before).long_values(before) != read(after).long_values(after)
+}
+
 pub(crate) fn refused(path: &Path, before: &str, after: &str, change: Change) -> Option<Keep> {
     of(path, before, change).or_else(|| damaged(before, after))
 }

@@ -19,4 +19,28 @@ Choices made where the task left room.
   component, names it and goes on with the others.
 - `rasp i18n extract` skips a text whose key would sit below an existing message.
   It ran forever before.
+- Only a finding that had a fix names the kind of file. A finding without a fix in
+  a generated file reads as before and does not fail the run. RuboCop and Mago
+  say which findings they can fix, clippy sends the suggestion, and rasp knows
+  the rules of SwiftLint and ktlint. Every finding of `dart analyze` counts as
+  one with a fix.
+- `// Do not edit by hand.` counts as a header only at the start of a line, and
+  `Never change it manually` does not count, because people write both.
+- A minified script has a line of 500 bytes or more, or more than two statements
+  on each long line. A minified style sheet has more than one rule on each long
+  line.
+- `rasp lint --fix` puts a Swift file back and exits `2` when `swiftlint --fix`
+  changed the text of a string.
+
+Not done, and the same on main:
+
+- `swiftlint --fix` can drop the last line break of a file with CRLF line endings
+  and can leave `.dat.nosync` files behind when several files have the same name.
+- `ktlint` can need a second `rasp lint --fix` for a last line without a line
+  break that ends in blanks.
+- `rasp lint --fix` rewrites PHP in Latin-1 with Mago, byte for byte outside the
+  fix. `rasp check --fix` leaves such a file alone.
+- `hostile_trees` has one test that fails when it runs as root, because root can
+  read every file.
+
 - The commits keep the author that the environment has set.

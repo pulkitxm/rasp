@@ -121,6 +121,23 @@ fn a_finding_that_has_no_fix_does_not_blame_the_file() {
 }
 
 #[test]
+fn a_php_file_in_utf16_is_not_reported_as_clean() {
+    let text = "<?php\n$a = array(1);\n";
+    let wide: Vec<u8> = "\u{feff}"
+        .encode_utf16()
+        .chain(text.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let dir = project(&[("a.php", &wide)]);
+    expect(
+        dir.path(),
+        &["lint"],
+        2,
+        "a.php: PHP cannot run UTF-16 text",
+    );
+}
+
+#[test]
 fn a_script_fix_that_leaves_only_warnings_in_a_refused_file_fails() {
     let dir = listed("a.js", "debugger;\nexport const a = 1;\n");
     let config = br#"{"rules": {"no-debugger": "warn"}, "categories": {"correctness": "off"}}"#;

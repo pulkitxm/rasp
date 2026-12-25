@@ -1289,7 +1289,7 @@ fn run_fixers(
             rust::fix(root, files, online)
         }),
         (Linter::Swiftlint, &|root, files| {
-            swift::fix(root, files).into()
+            swift::fix(root, files).unwrap_or_else(|error| Err(error).into())
         }),
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &|root, files| {

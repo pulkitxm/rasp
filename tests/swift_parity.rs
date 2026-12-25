@@ -322,6 +322,25 @@ fn lint_fix_does_not_write_files_the_swiftlint_config_leaves_out() {
 }
 
 #[test]
+fn lint_fix_does_not_change_the_text_of_a_string() {
+    if official().is_none() {
+        return;
+    }
+    let text = "let foo = \"\"\"\nx  \n\"\"\"\n";
+    let (_dir, root) = project_with(&[("a.swift", text), ("b.swift", "let bar = 1  \n")]);
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("changes the text of a string in a.swift"),
+        "{stderr}"
+    );
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_eq!(read("a.swift"), text);
+    assert_eq!(read("b.swift"), "let bar = 1\n");
+}
+
+#[test]
 fn lint_fix_matches_swiftlint_fix() {
     let Some(swiftlint) = official() else {
         return;
