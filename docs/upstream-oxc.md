@@ -43,6 +43,7 @@ enough to offer upstream. None have been sent yet.
 - Chains of `&&`, `||` and `??`, `else if` conditions and the questions of `no-unused-vars` about
   one declaration are judged once and not again for each part.
 - `no-unreachable` counts the edges into a block once and not again for each endless loop.
+
 ## oxc-css-parser
 
 - `crates/rasp-oxc-css-parser` is `oxc-css-parser` 0.0.29. A failed `try_parse` is remembered by
