@@ -322,8 +322,12 @@ fn files_that_wait_for_a_broken_one_are_counted() {
     ]);
     let run = lint(project.path(), &["."], &[]);
     assert_eq!(run.found, ["p/v1/broken.proto:4 buf/COMPILE"]);
-    let shown = "2 files need p/v1/broken.proto and will be checked when its errors are fixed";
-    assert!(run.stderr.contains(shown), "{}", run.stderr);
+    for name in ["one", "two"] {
+        let shown = format!(
+            "buf could not lint p/v1/{name}.proto: it needs p/v1/broken.proto, which has an error in line 4"
+        );
+        assert!(run.stderr.contains(&shown), "{}", run.stderr);
+    }
 }
 
 #[test]
