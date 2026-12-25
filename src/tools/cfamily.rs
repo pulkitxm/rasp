@@ -220,7 +220,7 @@ fn languages(file: &Path) -> Vec<Option<&'static str>> {
     match extension {
         Some("cuh") => vec![Some("cuda")],
         Some("h++") => vec![Some("c++-header")],
-        Some("h") if is_cpp_header(file) => vec![Some("c++-header"), None],
+        Some("h") => header_languages(file),
         _ => vec![None],
     }
 }
@@ -229,17 +229,28 @@ fn is_part(file: &Path) -> bool {
     file.extension().is_some_and(|extension| extension == "h++")
 }
 
-fn is_cpp_header(file: &Path) -> bool {
+fn header_languages(file: &Path) -> Vec<Option<&'static str>> {
     let has_twin = |extensions: &[&str]| {
         extensions
             .iter()
             .any(|extension| file.with_extension(extension).is_file())
     };
     if has_twin(&["c"]) {
-        return false;
+        return vec![None];
     }
-    has_twin(&["cc", "cpp", "cxx", "c++"])
-        || std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
+    let bytes = std::fs::read(file).unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
+    let code = COMMENT.replace_all(&text, " ");
+    let cpp = Some("c++-header");
+    if reads_as_cpp(&code) {
+        vec![cpp, None]
+    } else if !has_twin(&["cc", "cpp", "cxx", "c++"]) {
+        vec![None]
+    } else if C_LINKAGE.is_match(&code) {
+        vec![None, cpp]
+    } else {
+        vec![cpp, None]
+    }
 }
 
 #[expect(
@@ -261,8 +272,16 @@ static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
     .expect("valid C++ pattern")
 });
 
-fn reads_as_cpp(text: &str) -> bool {
-    let code = COMMENT.replace_all(text, " ");
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static C_LINKAGE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r#"#\s*if[^\n]*__cplusplus[^\n]*\n\s*extern\s+"C""#)
+        .expect("valid C linkage pattern")
+});
+
+fn reads_as_cpp(code: &str) -> bool {
     let mut conditions = Vec::new();
     for line in code.lines() {
         let directive = line
@@ -649,7 +668,12 @@ fn check(
     {
         let mut second = tidied(*other)?;
         missing.extend(second.missing());
-        if second.failure.is_none() && second.is_better_than(&run) {
+        let is_second_better = if other.is_some() {
+            !run.is_better_than(&second)
+        } else {
+            second.is_better_than(&run)
+        };
+        if second.failure.is_none() && is_second_better {
             std::mem::swap(&mut run, &mut second);
         }
         run.stderr.push_str(&second.stderr);
@@ -906,7 +930,7 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        Found, Merged, Severity, is_c_family, is_include_fragment, languages, reads_as_cpp,
+        COMMENT, Found, Merged, Severity, is_c_family, is_include_fragment, languages, reads_as_cpp,
     };
 
     #[test]
@@ -976,6 +1000,21 @@ mod tests {
         }
         std::fs::write(dir.path().join("size.cpp"), "").unwrap();
         assert_eq!(languages(&dir.path().join("size.h")), [cpp, None]);
+        let guarded = "#ifdef __cplusplus\r\nextern \"C\" {\r\n#endif\r\nint size(void);\r\n";
+        std::fs::write(dir.path().join("size.h"), guarded).unwrap();
+        assert_eq!(languages(&dir.path().join("size.h")), [None, cpp]);
+        std::fs::write(
+            dir.path().join("size.h"),
+            format!("{guarded}namespace demo {{}}\n"),
+        )
+        .unwrap();
+        assert_eq!(languages(&dir.path().join("size.h")), [cpp, None]);
+        std::fs::write(
+            dir.path().join("size.h"),
+            format!("// {}", guarded.replace("\r\n", "\r\n// ")),
+        )
+        .unwrap();
+        assert_eq!(languages(&dir.path().join("size.h")), [cpp, None]);
         std::fs::write(dir.path().join("size.c"), "").unwrap();
         assert_eq!(languages(&dir.path().join("size.h")), [None]);
     }
@@ -989,7 +1028,7 @@ mod tests {
             "struct Point {\npublic:\n  int x;\n};\n",
             "int size(const std::string &s);\n",
         ] {
-            assert!(reads_as_cpp(text), "{text}");
+            assert!(reads_as_cpp(&COMMENT.replace_all(text, " ")), "{text}");
         }
         for text in [
             "#include <stdint.h>\nint size(void);\n",
@@ -997,7 +1036,7 @@ mod tests {
             "/*\nclass of service, see std::string\n*/\nint size(void);\n",
             "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
         ] {
-            assert!(!reads_as_cpp(text), "{text}");
+            assert!(!reads_as_cpp(&COMMENT.replace_all(text, " ")), "{text}");
         }
     }
 }

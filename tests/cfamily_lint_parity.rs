@@ -667,6 +667,59 @@ fn headers_are_linted_in_the_language_of_their_project() {
 }
 
 #[test]
+fn a_header_for_c_and_cpp_gets_the_warnings_of_c_next_to_a_cpp_file() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let guarded = |code: &str| {
+        format!(
+            "#pragma once\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n{code}\n#ifdef __cplusplus\n}}\n#endif\n"
+        )
+    };
+    let hidden = "int run(const struct job *job);";
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        ("both.h", guarded(hidden)),
+        ("lines.h", guarded(hidden).replace('\n', "\r\n")),
+        ("cpp.h", format!("#pragma once\n{hidden}\n")),
+        ("only.h", guarded("int &twice(int &value);")),
+        ("lost.h", guarded("#include \"nowhere.h\"")),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+        std::fs::write(
+            root.join(rel).with_extension("cpp"),
+            format!("#include \"{rel}\"\n"),
+        )
+        .unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found: BTreeSet<(&str, u64, &str)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                (
+                    d["path"].as_str().unwrap(),
+                    d["line"].as_u64().unwrap(),
+                    d["rule"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            BTreeSet::from([
+                ("both.h", 5, "clang-tidy/clang-diagnostic-visibility"),
+                ("lines.h", 5, "clang-tidy/clang-diagnostic-visibility"),
+                ("lost.h", 5, "clang-tidy/clang-diagnostic-error"),
+            ]),
+            "cached {cached}: {value}"
+        );
+    }
+}
+
+#[test]
 fn a_nested_clang_tidy_file_that_disables_every_check_silences_only_its_folder() {
     let Some(tidy) = official() else {
         return;
