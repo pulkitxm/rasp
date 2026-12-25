@@ -12970,3 +12970,83 @@ repo = "Qloapps/QloApps"
 class = "gate error"
 command = "lint"
 reason = "The last release, 0.1.6, needs more than 13 GB of memory here and is killed, so there is nothing to compare with."
+
+[[known]]
+repo = "kodecocodes/swift-algorithm-club"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 1
+reason = "SlowSort.swift holds `guard if`, which is no Swift. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/duplicate_imports"
+count = 1
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/empty_parentheses_with_trailing_closure"
+count = 1
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/force_cast"
+count = 4
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/identifier_name"
+count = 1
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/line_length"
+count = 2
+reason = "A vendored List.swift holds `move(#from:`, a parameter of Swift 1. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/for_where"
+count = 1
+reason = "Four samples are in Swift 1, with `do` and `while`, a `for` of C and `Int[]`. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/identifier_name"
+count = 5
+reason = "Four samples are in Swift 1, with `do` and `while`, a `for` of C and `Int[]`. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 1
+reason = "Four samples are in Swift 1, with `do` and `while`, a `for` of C and `Int[]`. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/shorthand_operator"
+count = 2
+reason = "Four samples are in Swift 1, with `do` and `while`, a `for` of C and `Int[]`. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
