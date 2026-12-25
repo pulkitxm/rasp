@@ -190,6 +190,7 @@ fn namespace(
             key.part(Some(tools::php::format_identity(files)))?;
             key.file(root.join("mago.toml"));
             key.file(root.join("composer.json"));
+            key.files(tools::php::user_configs());
             key.env(&["MAGO_"]);
         }
         Formatter::Ktlint => {
@@ -197,7 +198,7 @@ fn namespace(
             key.binary(tools::kotlin::java()?)?;
             key.ancestors(files, &[".editorconfig"])?;
             key.part(Some(project_formatter::identity(files, |path| {
-                project_formatter::formats_kotlin(path).to_string()
+                format!("{:?}", project_formatter::kotlin_by_ktlint(path))
             })))?;
             key.env(&[
                 "KTLINT_",
@@ -268,7 +269,9 @@ fn namespace(
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
         }
     }
-    key.finish(&name(formatter), |_, _| false)
+    key.finish(&name(formatter), |path, text| {
+        formatter == Formatter::Mago && tools::php::has_a_base(path, text)
+    })
 }
 
 #[cfg(test)]

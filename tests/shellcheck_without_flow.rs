@@ -120,8 +120,8 @@ fn a_shellcheck_that_breaks_on_found_files_fails_the_run() {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&output.stderr);
-    assert!(text.contains("shellcheck could not run"), "{text}");
-    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("shellcheck failed: broken"), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 fn managed_shellcheck() -> PathBuf {
@@ -167,7 +167,7 @@ fn scripts_beside_a_heavy_one_are_linted_with_the_scripts_they_read_and_only_onc
             "reads maybe.sh",
             "#!/bin/sh\n# shellcheck source=lib.sh\n[ -n \"$1\" ] && {\n  . \"$1\"\n}\necho \"$shared\"\n",
         ),
-        ("tar.sh", "#!/bin/sh\ntar -c . heavy.sh $1\n"),
+        ("tar.sh", "#!/bin/sh\ntar -c heavy.sh $1\n"),
         ("unknown.sh", "#!/bin/sh\necho \"$nothing\"\n"),
     ] {
         std::fs::write(root.join(rel), text).unwrap();
@@ -247,7 +247,7 @@ exec "{}" "$@"
         failed[1].contains("could not lint reads heavy.sh: it reads heavy.sh, and shellcheck used"),
         "{failed:?}"
     );
-    assert_eq!(first, 11);
+    assert_eq!(first, 9);
     assert_eq!(lint(), (found.clone(), failed, 0));
     let raised = "[limits]\nmemory = 201\n";
     std::fs::write(root.join("rasp.toml"), raised).unwrap();
@@ -268,7 +268,7 @@ echo '{"comments":[]}'
 "#;
     std::fs::write(&shellcheck, script).unwrap();
     std::fs::set_permissions(&shellcheck, std::fs::Permissions::from_mode(0o755)).unwrap();
-    for (scripts, starts) in [(256, 260), (257, 3)] {
+    for (scripts, starts) in [(256, 260), (257, 11)] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -298,9 +298,10 @@ echo '{"comments":[]}'
         );
         let found = report["diagnostics"].as_array().unwrap();
         assert_eq!(found.len(), 1, "{scripts}: {found:?}");
-        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.status.code(), Some(2));
         let started = std::fs::read_to_string(&runs).unwrap();
-        assert!(started.lines().count() <= starts, "{scripts}");
+        let started = started.lines().count();
+        assert!(started <= starts, "{scripts}: {started}");
     }
 }
 

@@ -526,4 +526,21 @@ mod tests {
             assert_eq!(found, expected, "{pattern}");
         }
     }
+
+    #[test]
+    fn an_inherited_template_turns_the_cache_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join(".rubocop.yml");
+        let follows = |text: &str| {
+            std::fs::write(&config, text).unwrap();
+            let mut key = Key::new(String::new());
+            key.file(config.clone());
+            key.follow_yaml(&["inherit_from"]).is_some()
+        };
+        let template = "<% if true %>\ninherit_from: base.yml\n<% end %>\n";
+        assert!(follows("inherit_from: base.yml\n"));
+        assert!(!follows(template));
+        std::fs::write(dir.path().join("base"), template).unwrap();
+        assert!(!follows("inherit_from: base\n"));
+    }
 }

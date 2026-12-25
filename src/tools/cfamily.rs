@@ -247,7 +247,9 @@ pub(crate) fn lint(
     let failures = if results.enabled() {
         lint_cached(&tidy, files, &results, &merged)?
     } else {
-        bounded(files.iter().enumerate().collect(), |(at, file)| {
+        let mut all: Vec<(usize, &PathBuf)> = files.iter().enumerate().collect();
+        all.sort_by_cached_key(|(_, file)| largest_first(file));
+        bounded(all, |(at, file)| {
             let rel = crate::engine::relative(root, file);
             let run = tidy.check(&rel)?;
             let failure = run.file_failure(&rel);
@@ -256,27 +258,39 @@ pub(crate) fn lint(
         })?
     };
     let mut linted = super::lint_cache::Linted::from(merged.into_found());
-    linted.failed = one_for_cuda(failures.into_iter().flatten().collect());
+    for failure in failures.into_iter().flatten() {
+        if let Some(why) = waits_for(&failure.reason) {
+            linted
+                .skipped
+                .push(crate::skipped::Skipped::new(&failure.path, why));
+        } else {
+            linted.failed.push(failure);
+        }
+    }
+    linted.failed.sort_by(|a, b| a.path.cmp(&b.path));
     tidy.database.report(root, CLANG_TIDY.name, &mut linted);
     Ok(linted)
 }
 
-fn one_for_cuda(mut failures: Vec<FileFailure>) -> Vec<FileFailure> {
-    failures.sort_by(|a, b| (&a.path, &a.reason).cmp(&(&b.path, &b.reason)));
-    let is_cuda = |failure: &FileFailure| failure.reason == WITHOUT_CUDA;
-    let more = failures.iter().filter(|failure| is_cuda(failure)).count();
-    let mut is_first = true;
-    failures.retain_mut(|failure| {
-        if !is_cuda(failure) || more < 2 {
-            return true;
-        }
-        if is_first {
-            let others = crate::style::plural(more - 1, "more file");
-            failure.path = format!("{} and {others}", failure.path);
-        }
-        std::mem::take(&mut is_first)
-    });
-    failures
+const NOT_ALONE: &str = "does not compile on its own (";
+const SDKS: [(&str, &str); 2] = [
+    (WITHOUT_CUDA, "the CUDA toolkit"),
+    ("cannot find ROCm device library", "ROCm"),
+];
+
+fn waits_for(reason: &str) -> Option<String> {
+    if let Some(alone) = reason.strip_prefix("it ")
+        && alone.starts_with(NOT_ALONE)
+    {
+        return Some(alone.to_owned());
+    }
+    SDKS.iter()
+        .find(|(sign, _)| reason.contains(sign))
+        .map(|(_, sdk)| format!("waiting for {sdk}, which it is written for"))
+}
+
+fn largest_first(file: &Path) -> std::cmp::Reverse<u64> {
+    std::cmp::Reverse(std::fs::metadata(file).map_or(0, |meta| meta.len()))
 }
 
 fn open_cache(
@@ -481,7 +495,6 @@ fn lint_cached(
                     tool: CLANG_TIDY.name,
                     path: rel,
                     reason,
-                    stopped: false,
                 }));
             }
             Lookup::Miss(pending) => misses.push((
@@ -494,6 +507,7 @@ fn lint_cached(
             )),
         }
     }
+    misses.sort_by_cached_key(|(_, rel, _)| largest_first(&root.join(rel)));
     let failures = bounded(misses, |(at, rel, pending)| {
         let run = tidy.check(&rel)?;
         let failure = run.file_failure(&rel);
@@ -655,7 +669,6 @@ struct Run {
     error: Option<String>,
     failure: Option<String>,
     partial: bool,
-    stopped: bool,
     settled: bool,
     cuda: Cuda,
 }
@@ -681,7 +694,6 @@ impl Run {
             error: None,
             failure: Some(reason),
             partial: false,
-            stopped: false,
             settled: false,
             cuda: Cuda::Found,
         }
@@ -692,7 +704,6 @@ impl Run {
             tool: CLANG_TIDY.name,
             path: rel.to_owned(),
             reason,
-            stopped: self.stopped,
         })
     }
 
@@ -1039,7 +1050,6 @@ impl Tidy<'_> {
                         found,
                         failure: whole.failure.clone(),
                         partial: whole.partial,
-                        stopped: whole.stopped,
                         error: None,
                         first: None,
                         ..own
@@ -1245,10 +1255,7 @@ impl Tidy<'_> {
                 Ok(output) => output,
                 Err(error) => {
                     let stopped = error.downcast::<Stopped>()?;
-                    return Ok(Run {
-                        stopped: true,
-                        ..Run::failed(stopped.to_string())
-                    });
+                    return Ok(Run::failed(stopped.to_string()));
                 }
             };
             let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1405,7 +1412,6 @@ impl Tidy<'_> {
             refusal: None,
             error: placed.or_else(unplaced),
             partial: failure.is_some() && !found.is_empty(),
-            stopped: false,
             settled: false,
             cuda: if learned.no_cuda {
                 Cuda::Missing
@@ -1457,7 +1463,7 @@ fn left_out(crashed: &BTreeSet<String>) -> String {
     )
 }
 
-const WITHOUT_CUDA: &str = "CUDA is not installed, so compile errors in CUDA code cannot be told from missing headers; install the CUDA toolkit or put its `ptxas` on PATH";
+const WITHOUT_CUDA: &str = "CUDA is not installed";
 
 const CUDA_MISSING: &str = "cannot find CUDA installation";
 
@@ -1731,6 +1737,26 @@ mod tests {
         assert_eq!(read(r#". ./odd\"name.h"#), r#"./odd"name.h"#);
         assert_eq!(read(r". .\plain\a.h"), r".\plain\a.h");
         assert!(super::header("warning: x").is_none());
+    }
+
+    #[test]
+    fn the_largest_file_is_linted_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut files: Vec<_> = [("a.c", 1), ("b.c", 300), ("c.c", 20)]
+            .into_iter()
+            .map(|(name, size)| {
+                let path = dir.path().join(name);
+                std::fs::write(&path, " ".repeat(size)).unwrap();
+                path
+            })
+            .collect();
+        files.sort_by_cached_key(|file| super::largest_first(file));
+        assert!(
+            files
+                .iter()
+                .map(|file| file.file_name().unwrap())
+                .eq(["b.c", "c.c", "a.c"])
+        );
     }
 
     #[test]

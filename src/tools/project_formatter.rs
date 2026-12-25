@@ -9,6 +9,7 @@ use super::build_blocks::{
 };
 use super::java::{Imports, Steps, Style};
 use super::spotless::{Fence, Settings, in_extension, in_pom, listed, matches_below, matters};
+use crate::fmt::LeftAlone;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Java {
@@ -712,32 +713,43 @@ fn note(build: &Path, message: impl Fn(&str) -> String) {
         .insert(build);
 }
 
-pub(super) fn left_alone(language: &str, build: &Path, tool: &str, how: &str) {
-    note(build, |build| {
-        format!("left the {language} files that {build} formats with {tool} as they are; {how}")
-    });
+fn shown(config: &Path, file: &Path) -> String {
+    let config = dunce::simplified(config);
+    std::path::absolute(file)
+        .ok()
+        .and_then(|file| {
+            file.ancestors()
+                .find(|dir| dir.join(".git").exists())
+                .map(|project| crate::engine::relative(project, config))
+        })
+        .unwrap_or_else(|| crate::slash::path(config))
+}
+
+pub(super) fn formatted_by(tool: &str, config: &Path, file: &Path, how: &str) -> LeftAlone {
+    let config = shown(config, file);
+    LeftAlone::new(format!("belongs to {tool}, which {config} sets up ({how})"))
 }
 
 fn folder(path: &Path) -> Option<PathBuf> {
     Some(std::path::absolute(path).ok()?.parent()?.to_path_buf())
 }
 
-pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Option<Steps> {
+pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<Steps, LeftAlone> {
     let build = folder(path).map_or_else(Build::default, |dir| build_of(&dir));
     let Some(setup) = build.java else {
-        return Some(Steps::default());
+        return Ok(Steps::default());
     };
     if let Some(build) = setup.leaves_out(path, build.project.as_deref()) {
-        note(build, |build| {
-            format!("left the Java files under the Spotless `targetExclude` of {build} as they are")
-        });
-        return None;
+        return Err(LeftAlone::new(format!(
+            "is under the Spotless `targetExclude` of {}",
+            shown(build, path)
+        )));
     }
     if let Some(build) = setup.is_outside(path) {
-        note(build, |build| {
-            format!("left the Java files outside the Spotless `target` of {build} as they are")
-        });
-        return None;
+        return Err(LeftAlone::new(format!(
+            "is outside the Spotless `target` of {}",
+            shown(build, path)
+        )));
     }
     let build = setup.build;
     let formatter = setup.formatter;
@@ -767,18 +779,15 @@ pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Option<S
                     )
                 });
             }
-            Some(steps)
+            Ok(steps)
         }
-        Java::Other(_) if configured => Some(Steps::default()),
-        Java::Other(tool) => {
-            left_alone(
-                "Java",
-                &build,
-                tool,
-                "set `style` in `[fmt.java]` to format them with google-java-format",
-            );
-            None
-        }
+        Java::Other(_) if configured => Ok(Steps::default()),
+        Java::Other(tool) => Err(formatted_by(
+            tool,
+            &build,
+            path,
+            "set `style` in `[fmt.java]` to use google-java-format",
+        )),
     }
 }
 
@@ -957,27 +966,26 @@ fn sets_up_ktlint(dir: &Path) -> bool {
     })
 }
 
-pub(crate) fn formats_kotlin(path: &Path) -> bool {
+pub(crate) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
     let Some(dir) = folder(path) else {
-        return true;
+        return Ok(());
     };
     let build = build_of(&dir);
     for (build, names) in &build.ktlint {
         note(build, |build| ktlint_line(build, names));
     }
     let Some(build) = build.ktfmt else {
-        return true;
+        return Ok(());
     };
     if sets_up_ktlint(&dir) {
-        return true;
+        return Ok(());
     }
-    left_alone(
-        "Kotlin",
-        &build,
+    Err(formatted_by(
         "ktfmt",
-        "set `ktlint_code_style` in .editorconfig to format them with ktlint",
-    );
-    false
+        &build,
+        path,
+        "set `ktlint_code_style` in .editorconfig to use ktlint",
+    ))
 }
 
 pub(crate) fn identity(files: &[PathBuf], treatment: impl Fn(&Path) -> String) -> String {

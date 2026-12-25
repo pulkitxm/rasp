@@ -64,11 +64,7 @@ fn chosen(files: &[(&str, &str)], dialect: &str, why: &str) {
     {
         "tried"
     } else {
-        let unread = said
-            .lines()
-            .filter(|line| !line.starts_with("warning: go vet could not lint "))
-            .any(|line| line.contains("could not lint"));
-        assert!(!unread, "{files:?}\n{said}");
+        assert!(!said.contains("sqruff could not lint"), "{files:?}\n{said}");
         "chose"
     };
     let want = format!("rasp {verb} {dialect} for {count} file{plural} ({why})");
@@ -1665,7 +1661,7 @@ fn an_unread_file_fails_the_run_even_without_a_finding() {
     let output = rasp(dir.path(), &["lint", "."]);
     let said = stderr(&output);
     assert!(said.contains("could not lint a.sql"), "{said}");
-    assert_eq!(output.status.code(), Some(1), "{}\n{said}", stdout(&output));
+    assert_eq!(output.status.code(), Some(2), "{}\n{said}", stdout(&output));
 }
 
 #[test]

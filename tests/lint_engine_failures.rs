@@ -54,7 +54,7 @@ fn lint(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, Stri
 }
 
 #[test]
-fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
+fn an_engine_that_cannot_run_fails_the_run_and_the_others_still_report() {
     let (_dir, root) = project(&[("app.py", "import os\n"), ("Dockerfile", "FROM alpine\n")]);
     let broken = script(
         &root,
@@ -62,15 +62,15 @@ fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
         "echo 'config is invalid' >&2\nexit 1\n",
     );
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_HADOLINT", &broken)]);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "{stdout}");
-    assert!(
-        stderr.contains(
-            "warning: hadolint could not run, so its files were not linted: hadolint failed: config is invalid"
-        ),
+    assert_eq!(
+        stderr
+            .matches("rasp: hadolint failed: config is invalid")
+            .count(),
+        1,
         "{stderr}"
     );
-    assert!(!stderr.contains("rasp: hadolint"), "{stderr}");
 }
 
 #[test]
@@ -87,8 +87,10 @@ fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run()
         stderr.contains("rasp: hadolint failed: config is invalid"),
         "{stderr}"
     );
-    let (code, _, stderr) = lint(&root, &[], &[("RASP_HADOLINT", &broken)]);
-    assert_eq!(code, Some(0), "{stderr}");
+    for _ in 0..2 {
+        let (code, _, stderr) = lint(&root, &[], &[("RASP_HADOLINT", &broken)]);
+        assert_eq!(code, Some(2), "{stderr}");
+    }
 }
 
 const VET: &str = r#"case "$1" in
@@ -198,8 +200,10 @@ fi
     );
     assert!(!stdout.contains("elsewhere"), "{stdout}{stderr}");
     assert!(
-        stderr.contains("could not lint go.mod: go vet failed in")
-            && stderr.contains("C compiler \"gcc\" not found"),
+        stderr.contains("go vet could not lint go.mod: /elsewhere/dep.go:3:4: undefined: gone")
+            && stderr.contains(
+                "go vet could not lint go.mod: runtime/cgo: cgo: C compiler \"gcc\" not found"
+            ),
         "{stderr}"
     );
 }
@@ -236,11 +240,15 @@ fi
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(
         stdout.contains(
-            "svc/main.go:3:11: error [govet/compile] fatal error: nope.h: No such file or directory\nsvc/main.go:3:15: error [govet/compile] undefined: gone; have (int | string)\n"
+            "svc/main.go:3:15: error [govet/compile] undefined: gone; have (int | string)\n"
         ),
         "{stdout}{stderr}"
     );
     assert!(!stderr.contains("could not lint"), "{stderr}");
+    assert!(
+        stderr.contains("nope.h: No such file or directory; install what is missing"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -258,8 +266,9 @@ fi
     let (_, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
     assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
     assert!(
-        stderr.contains("could not lint go.mod: go vet failed in")
-            && stderr.contains("cgo: gcc errors for preamble:"),
+        stderr.contains(
+            "go vet could not lint go.mod: example.com/app/api: cgo: gcc errors for preamble: no such tool"
+        ),
         "{stderr}"
     );
 }
@@ -283,7 +292,7 @@ fi
     assert!(stdout.contains("b/main.go"), "{stdout}{stderr}");
     assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
     assert!(
-        stderr.contains("warning: go vet could not lint a/go.mod: go vet failed in"),
+        stderr.contains("warning: go vet could not load the modules that a/go.mod needs"),
         "{stderr}"
     );
 }
@@ -301,7 +310,7 @@ fi
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
     assert!(
-        stderr.contains("warning: go vet could not lint go.mod: go mod tidy failed in"),
+        stderr.contains("warning: rasp could not check whether go.mod is tidy"),
         "{stderr}"
     );
 }
@@ -329,8 +338,14 @@ fn go_that_needs_a_download_says_how_to_fix_it() {
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(
-        stderr.contains("warning: go vet could not lint go.mod: go vet failed in"),
+        stderr.contains(
+            "warning: go vet could not load the modules that go.mod needs, so its Go files were not fully linted: "
+        ),
         "{stderr}"
+    );
+    assert!(
+        stdout.contains("Skipped 1 file: 1 waiting for `go mod download`"),
+        "{stdout}"
     );
     assert!(stderr.contains("module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online"), "{stderr}");
 }
@@ -376,8 +391,8 @@ fn a_sql_file_that_is_not_utf8_leaves_the_other_sql_files_linted() {
         std::fs::write(root.join("good.sql"), "SELECT a  from t\n").unwrap();
         let (_, stdout, stderr) = lint(&root, args, &[]);
         assert!(
-            stderr.contains("sqruff could not lint latin.sql: stream did not contain valid UTF-8"),
-            "{args:?}: {stderr}"
+            stdout.contains("Skipped 1 file: 1 not UTF-8 text"),
+            "{args:?}: {stdout}{stderr}"
         );
         if args.contains(&"--fix") {
             assert_eq!(
@@ -404,7 +419,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
     );
     let env: &[(&str, &Path)] = &[("RASP_RUBOCOP", &broken)];
     let (code, stdout, stderr) = lint(&root, &["--fix", "."], env);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert_eq!(
         std::fs::read_to_string(root.join("app.py")).unwrap(),
         "x = y\n"
@@ -415,9 +430,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
             .lines()
             .filter(|line| line.contains("rubocop"))
             .collect::<Vec<_>>(),
-        [
-            "warning: rubocop could not run, so its files were not linted: rubocop failed: Unable to find gem rubocop-example"
-        ],
+        ["rasp: rubocop failed: Unable to find gem rubocop-example"],
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &["--fix", "app.rb"], env);
@@ -433,9 +446,9 @@ fn a_tool_that_lints_but_cannot_fix_is_named() {
         "case \"$*\" in *--autocorrect*) echo 'no space left' >&2; exit 2;; esac\nfor arg; do case \"$arg\" in --out=*) echo '{\"files\":[]}' > \"${arg#--out=}\";; esac; done\nexit 40\n",
     );
     let (code, stdout, stderr) = lint(&root, &["--fix", "."], &[("RASP_RUBOCOP", &broken)]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
-        stderr.contains("warning: rubocop could not fix its files: rubocop --autocorrect"),
+        stderr.contains("rasp: rubocop could not fix its files: rubocop --autocorrect"),
         "{stderr}"
     );
     assert!(stdout.contains("incomplete"), "{stdout}");

@@ -7,7 +7,7 @@ $ rasp cache stats --json
   "tools": {
     "check": {
       "entries": 3,
-      "bytes": 373
+      "bytes": 394
     },
     "fmt": {
       "entries": 3,
@@ -15,7 +15,7 @@ $ rasp cache stats --json
     },
     "spell": {
       "entries": 3,
-      "bytes": 481
+      "bytes": 502
     }
   },
   "cargo_builds": {

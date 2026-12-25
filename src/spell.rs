@@ -33,6 +33,7 @@ mod checker {
     use crate::config::Group;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, IgnoreRules, Outcome, Request};
+    use crate::skipped::Skipped;
 
     use super::RULE;
     use super::dictionary::Spelling;
@@ -396,9 +397,14 @@ mod checker {
         let scopes = engine::scopes(request, &groups, "spell", &shared)?;
         let files = engine::scoped_files(&scopes);
         let done = AtomicUsize::new(0);
+        let unread = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
         let too_big = std::sync::Mutex::new(Vec::new());
+        let left_out = std::sync::Mutex::new(Vec::new());
+        let leave_out = |rel: &str, reason: &str| {
+            push(&left_out, Skipped::new(rel, reason));
+        };
         let unsaved = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
@@ -409,101 +415,164 @@ mod checker {
                 }
                 let home = &scope.group.home;
                 let rel = home.rel(path);
+                let shown = home.shown(request.root, &rel);
                 let level = scope.plan.engine_level(RULE, &rel);
                 let mut found = (|| {
-                let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
-                    return Vec::new();
-                };
-                let Resolved {
-                    policy, explicit, ..
-                } = &resolved;
-                if let Ok(meta) = std::fs::metadata(path)
-                    && meta.len() > super::MAX_BYTES
-                {
-                    too_big
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .push(format!(
-                            "{} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
-                            home.shown(request.root, &rel),
-                            meta.len() >> 20,
-                            super::MAX_BYTES >> 20
-                        ));
-                    return Vec::new();
-                }
-                let cached: Vec<Diagnostic> = scope
-                    .results
-                    .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
-                        let source = bytes
-                            .filter(|_| policy.check_files && !engine::is_encrypted(&rel))
-                            .and_then(|bytes| decode(bytes, *explicit, policy));
-                        Some(Computed::keep(diagnose(path, &rel, level, &resolved, source)))
-                    })
-                    .unwrap_or_default();
-                if !request.fix || !cached.iter().any(|d| d.fixable) {
-                    return cached;
-                }
-                let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
-                    return cached;
-                };
-                let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
-                let count = edits.len();
-                let Some(updated) = engine::apply_fixes(&text, edits)
-                    .filter(|_| lossless)
-                    .filter(|updated| {
-                        let saved = crate::write::update(path, &text, updated)
-                            .map_err(|error| engine::Unsaved::new(path, error));
-                        saved
-                            .map_err(|error| {
-                                unsaved
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .push(engine::ToolFailure::new("spell", &error.into()));
-                            })
-                            .is_ok()
-                    })
-                else {
-                    return cached;
-                };
-                _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                diagnose(
-                    path,
-                    &rel,
-                    level,
-                    &resolved,
-                    Some(Source {
-                        text: updated,
-                        raw: None,
-                        lossless,
-                    }),
-                )
-                })();
-                if !scope.at_root {
-                    for diagnostic in &mut found {
-                        diagnostic.path = home.shown(request.root, &diagnostic.path);
+                    let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off)
+                    else {
+                        leave_out(&shown, crate::skipped::TURNED_OFF);
+                        return Vec::new();
+                    };
+                    let (policy, explicit) = (&resolved.policy, resolved.explicit);
+                    let size = std::fs::metadata(path).map(|meta| meta.len());
+                    if size.as_ref().is_err_and(is_gone) {
+                        leave_out(&shown, crate::skipped::REMOVED);
+                        return Vec::new();
                     }
-                }
+                    if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
+                        push(&too_big, too_large(&shown, size));
+                        leave_out(&shown, "over the size limit");
+                        return Vec::new();
+                    }
+                    if let Some(reason) = unread_kind(&rel, policy) {
+                        leave_out(&shown, reason);
+                        return diagnose(path, &rel, level, &resolved, None);
+                    }
+                    let (left, cached): (Option<String>, Vec<Diagnostic>) = scope
+                        .results
+                        .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
+                            let (left, source) = bytes.map_or_else(
+                                || (lost(path, &unread), None),
+                                |bytes| readable(bytes, &rel, &resolved),
+                            );
+                            Some(Computed::keep((
+                                left.map(str::to_owned),
+                                diagnose(path, &rel, level, &resolved, source),
+                            )))
+                        })
+                        .unwrap_or_default();
+                    if let Some(reason) = left {
+                        leave_out(&shown, &reason);
+                    }
+                    if !request.fix || !cached.iter().any(|d| d.fixable) {
+                        return cached;
+                    }
+                    let Some(Source { text, lossless, .. }) = read(path, explicit, policy) else {
+                        return cached;
+                    };
+                    let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
+                    let count = edits.len();
+                    let updated = engine::apply_fixes(&text, edits).filter(|_| lossless);
+                    let Some(updated) =
+                        updated.filter(|updated| is_saved(path, &text, updated, &unsaved))
+                    else {
+                        return cached;
+                    };
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                    _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
+                    diagnose(
+                        path,
+                        &rel,
+                        level,
+                        &resolved,
+                        Some(Source {
+                            text: updated,
+                            raw: None,
+                            lossless,
+                        }),
+                    )
+                })();
+                engine::show_from(request.root, scope, &mut found);
                 found
             })
             .collect();
         progress(files.len());
         diagnostics.sort();
-        let mut notes = too_big
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut notes = unlocked(too_big);
         notes.sort();
+        let mut skipped = unlocked(left_out);
+        let files_checked = files.len() - skipped.len() - unread.into_inner();
+        let mut failed = crate::skipped::failures("spell");
+        failed.extend(unlocked(unsaved));
+        skipped.extend(crate::skipped::reported(request.root));
+        skipped.sort();
         Ok(Outcome {
             notes,
-            failed: unsaved
-                .into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            failed,
+            skipped,
             diagnostics,
-            files_checked: files.len(),
+            files_checked,
+            files_failed: 0,
             files_fixed: fixed_files.into_inner(),
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),
         })
+    }
+
+    fn is_saved(
+        path: &Path,
+        text: &str,
+        updated: &str,
+        unsaved: &std::sync::Mutex<Vec<engine::ToolFailure>>,
+    ) -> bool {
+        crate::write::update(path, text, updated)
+            .map_err(|error| {
+                let error = engine::Unsaved::new(path, error).into();
+                push(unsaved, engine::ToolFailure::new("spell", &error));
+            })
+            .is_ok()
+    }
+
+    fn too_large(rel: &str, size: u64) -> String {
+        format!(
+            "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
+            size >> 20,
+            super::MAX_BYTES >> 20
+        )
+    }
+
+    fn lost(path: &Path, unread: &AtomicUsize) -> Option<&'static str> {
+        let gone = path.symlink_metadata().as_ref().is_err_and(is_gone);
+        if !gone {
+            _ = unread.fetch_add(1, Ordering::Relaxed);
+        }
+        gone.then_some(crate::skipped::REMOVED)
+    }
+
+    fn is_gone(error: &std::io::Error) -> bool {
+        error.kind() == std::io::ErrorKind::NotFound
+    }
+
+    fn push<T>(list: &std::sync::Mutex<Vec<T>>, item: T) {
+        list.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(item);
+    }
+
+    fn unlocked<T>(list: std::sync::Mutex<Vec<T>>) -> Vec<T> {
+        list.into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn unread_kind(rel: &str, policy: &Policy<'_>) -> Option<&'static str> {
+        if !policy.check_files {
+            return Some(engine::name_skip(rel).unwrap_or(crate::skipped::LEFT_OUT_BY_TYPOS));
+        }
+        engine::is_encrypted(rel).then_some("encrypted")
+    }
+
+    fn readable(
+        bytes: Vec<u8>,
+        rel: &str,
+        resolved: &Resolved<'_>,
+    ) -> (Option<&'static str>, Option<Source>) {
+        let source = decode(bytes, resolved.explicit, &resolved.policy);
+        let reason = if crate::fmt::Kind::detect(rel).is_some() {
+            "contains a NUL byte"
+        } else {
+            "binary"
+        };
+        (source.is_none().then_some(reason), source)
     }
 
     fn diagnose(

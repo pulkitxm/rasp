@@ -22,6 +22,7 @@ mod child;
 mod cli;
 mod comments;
 mod config;
+mod confined;
 #[cfg(windows)]
 mod cradle;
 mod deadcode;
@@ -42,6 +43,7 @@ mod jvm_package;
 mod lang;
 mod lenient_json;
 mod loc;
+mod memory;
 mod migrate;
 mod nesting;
 mod output;
@@ -68,7 +70,10 @@ mod selection;
 mod skipped;
 mod slash;
 mod spell;
+mod strict;
 mod style;
+mod survey;
+mod timings;
 mod tools;
 mod workspaces;
 mod write;
@@ -101,23 +106,47 @@ fn main() -> ExitCode {
     let ran = cli::run();
     write::name_left_texts();
     match ran {
-        Ok(code) => {
+        Ok(finished) => {
             footer::finish();
-            if nesting::refused_under_a_memory_limit() {
+            let code = if nesting::refused_under_a_memory_limit() {
                 drop(writeln!(
                     std::io::stderr().lock(),
                     "rasp: not every file could be checked under this memory limit"
                 ));
-                return ExitCode::from(2);
-            }
-            code
+                ExitCode::from(2)
+            } else {
+                finished.code
+            };
+            with_unread(code, finished.gate)
         }
         Err(error) if closed_stdout(&error) => write::name_unsaved(),
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));
-            ExitCode::from(2)
+            drop(err);
+            with_unread(ExitCode::from(2), true)
         }
+    }
+}
+
+fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
+    let unread = skipped::failures("rasp");
+    if unread.is_empty() {
+        return code;
+    }
+    let mut err = std::io::stderr().lock();
+    for failure in &unread {
+        drop(writeln!(
+            err,
+            "{}: {}",
+            if gate { "rasp" } else { "warning" },
+            failure.message
+        ));
+    }
+    if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {
+        ExitCode::from(2)
+    } else {
+        code
     }
 }
 

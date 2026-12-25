@@ -13,9 +13,10 @@ use log::error;
 use notify::{RecursiveMode, Watcher, recommended_watcher};
 
 use args::GlobalConfigArgs;
+use logging::set_up_logging;
 use ruff_command_line::TerminalColor;
 use ruff_db::diagnostic::{Diagnostic, Severity};
-use ruff_linter::logging::{LogLevel, set_up_logging};
+use ruff_linter::logging::LogLevel;
 use ruff_linter::settings::flags::FixMode;
 use ruff_linter::{SuppressionKind, fs, warn_user, warn_user_once};
 use ruff_workspace::Settings;
@@ -23,25 +24,34 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
+pub use crate::findings::{Finding, Position};
+pub use crate::logging::repeatable_warnings;
 use crate::printer::{Flags as PrinterFlags, Printer};
+pub use crate::reach::Reach;
+pub use crate::session::{DepthLimit, Formatted, Found, Project};
 
-pub use crate::commands::format::{Found, format_found};
 pub use crate::diagnostics::refuse_sources_with;
 
 pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
+mod findings;
+mod logging;
 pub mod notebook;
 mod printer;
+mod reach;
+mod recall;
 mod render;
 pub mod resolve;
+mod session;
 mod stdin;
 mod unchanged;
+pub mod undone;
 mod unsaved;
 mod version;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub enum ExitStatus {
     /// Linting was successful and there were no linting errors.
     Success,
@@ -135,6 +145,23 @@ fn resolve_default_files(files: Vec<PathBuf>, is_stdin: bool) -> Vec<PathBuf> {
 }
 
 pub fn run(args: Args) -> Result<ExitStatus> {
+    set_up(&args)?;
+    run_command(args)
+}
+
+pub struct Hooks<'a> {
+    pub findings: Option<&'a mut Option<Vec<Finding>>>,
+    pub reach: Option<&'a mut Option<Reach>>,
+}
+
+pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
+    match args.command {
+        Command::Check(command) => check_with(command, args.global_options, hooks),
+        command => run_command(Args { command, ..args }),
+    }
+}
+
+pub fn set_up(args: &Args) -> Result<()> {
     // Set color before so all outputs are properly colored
     let color = TerminalColor::resolve(args.global_options.color);
     colored::control::set_override(color.should_colorize(&io::stdout()));
@@ -161,8 +188,7 @@ pub fn run(args: Args) -> Result<ExitStatus> {
     }
 
     set_up_logging(args.global_options.log_level())?;
-
-    run_command(args)
+    Ok(())
 }
 
 /// Run a CLI command without reinstalling the process-wide logger and panic hook.
@@ -221,7 +247,9 @@ fn format(args: FormatCommand, global_options: GlobalConfigArgs) -> Result<ExitS
     if is_stdin(&cli.files, cli.stdin_filename.as_deref()) {
         commands::format_stdin::format_stdin(&cli, &config_arguments, &root_project)
     } else {
-        commands::format::format(cli, &config_arguments, &root_project)
+        let project = Project::new(cli, config_arguments, root_project);
+        let formatted = project.find()?.format(&DepthLimit::none(), &mut stdout())?;
+        Ok(formatted.status)
     }
 }
 
@@ -235,6 +263,18 @@ fn analyze_graph(
 }
 
 pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<ExitStatus> {
+    let hooks = Hooks {
+        findings: None,
+        reach: None,
+    };
+    check_with(args, global_options, hooks)
+}
+
+fn check_with(
+    args: CheckCommand,
+    global_options: GlobalConfigArgs,
+    hooks: Hooks<'_>,
+) -> Result<ExitStatus> {
     let (cli, config_arguments) = args.partition(global_options)?;
 
     // Construct the "default" settings. These are used when no `pyproject.toml`
@@ -252,6 +292,9 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
         }
         _ => Box::new(BufWriter::new(io::stdout())),
     };
+    if hooks.findings.is_some() {
+        colored::control::set_override(false);
+    }
     let stderr_writer = Box::new(BufWriter::new(io::stderr()));
 
     let is_stdin = is_stdin(&cli.files, cli.stdin_filename.as_deref());
@@ -400,6 +443,7 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
             noqa.into(),
             fix_mode,
             unsafe_fixes,
+            false,
         )?;
         printer.write_continuously(&mut writer, &diagnostics, preview, prefer_rule_codes)?;
 
@@ -426,12 +470,13 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
                 noqa.into(),
                 fix_mode,
                 unsafe_fixes,
+                false,
             )?;
             printer.write_continuously(&mut writer, &diagnostics, preview, prefer_rule_codes)?;
         }
     }
     // Generate lint violations.
-    let diagnostics = if is_stdin {
+    let mut diagnostics = if is_stdin {
         commands::check_stdin::check_stdin(
             cli.stdin_filename.map(fs::normalize_path).as_deref(),
             &root_project,
@@ -448,6 +493,7 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
             noqa.into(),
             fix_mode,
             unsafe_fixes,
+            hooks.findings.is_some(),
         )?
     };
 
@@ -459,7 +505,19 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
     } else {
         writer
     };
-    if cli.statistics {
+    if let Some(reach) = hooks.reach {
+        *reach = diagnostics.reach.take();
+    }
+    let clean = diagnostics.inner.is_empty() && diagnostics.recalled.is_empty();
+    if let Some(findings) = hooks.findings {
+        if config_arguments.log_level > LogLevel::Silent
+            && printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS)
+        {
+            let mut found = findings::collect(&diagnostics, preview);
+            found.append(&mut diagnostics.recalled);
+            *findings = Some(found);
+        }
+    } else if cli.statistics {
         printer.write_statistics(&diagnostics, &mut summary_writer)?;
     } else {
         printer.write_once(
@@ -519,11 +577,11 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             // there are any violations, unless we're explicitly asked to exit zero on
             // fix.
             if cli.exit_non_zero_on_fix {
-                if !diagnostics.fixed.is_empty() || !diagnostics.inner.is_empty() {
+                if !diagnostics.fixed.is_empty() || !clean {
                     return Ok(ExitStatus::Failure);
                 }
             } else {
-                if !diagnostics.inner.is_empty() {
+                if !clean {
                     return Ok(ExitStatus::Failure);
                 }
             }

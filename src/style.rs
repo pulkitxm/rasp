@@ -36,6 +36,13 @@ impl Style {
     pub(crate) fn yellow(self, text: &str) -> String {
         self.paint("33", text)
     }
+    pub(crate) fn passed(self, skipped: bool) -> String {
+        if skipped {
+            self.yellow("⊘")
+        } else {
+            self.green("✓")
+        }
+    }
     pub(crate) fn cyan(self, text: &str) -> String {
         self.paint("36", text)
     }
