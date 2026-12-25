@@ -162,7 +162,9 @@ fn project(path: &Path) -> Option<&Path> {
 fn folder(path: &Path) -> &Path {
     static CWD: OnceLock<PathBuf> = OnceLock::new();
     let cwd = CWD.get_or_init(|| std::env::current_dir().unwrap_or_default());
-    let is_cwd = |dir: &&Path| dir.as_os_str().is_empty() || *dir == cwd.as_path();
+    let is_cwd = |dir: &&Path| {
+        dir.as_os_str().is_empty() || dunce::simplified(dir) == dunce::simplified(cwd)
+    };
     folders_of_project(path)
         .into_iter()
         .find(|dir| has(dir, &CONFIGS))
@@ -1071,9 +1073,12 @@ mod tests {
             let written = |is_guarded: bool| {
                 let dir = tempfile::tempdir().unwrap();
                 let scratch = tempfile::tempdir().unwrap();
+                write(dir.path(), "a.rb", ugly);
                 write(dir.path(), ".rubocop", options);
-                for name in ["a.rb", "--require", "--force-exclusion"] {
-                    write(dir.path(), name, ugly);
+                if options.ends_with(" --") {
+                    for read_as_a_file in ["--require", "--force-exclusion"] {
+                        write(dir.path(), read_as_a_file, "");
+                    }
                 }
                 let args = ["--force-exclusion".to_owned(), "a.rb".to_owned()];
                 let mut command = command(scratch.path(), Mode::Fix, &args, dir.path()).unwrap();

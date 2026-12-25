@@ -285,7 +285,14 @@ fn is_pattern(part: &str) -> bool {
     part.contains(['*', '?', '[', '{'])
 }
 
+fn without_verbatim_prefix(reference: &str) -> &str {
+    let has_drive = |path: &&str| path.as_bytes().get(1) == Some(&b':');
+    let plain = reference.strip_prefix("//?/").filter(has_drive);
+    plain.unwrap_or(reference)
+}
+
 fn referenced(dir: &Path, reference: &str) -> Vec<PathBuf> {
+    let reference = without_verbatim_prefix(reference);
     if !is_pattern(reference) {
         return [reference.to_owned(), format!("{reference}.rb")]
             .iter()
@@ -486,6 +493,18 @@ mod tests {
             ]
             .map(|name| root.join(name))
         );
+    }
+
+    #[test]
+    fn the_question_mark_of_a_verbatim_path_is_no_pattern() {
+        for (reference, plain) in [
+            ("//?/C:/work/con*/deep.yml", "C:/work/con*/deep.yml"),
+            ("//?/UNC/host/share/a.yml", "//?/UNC/host/share/a.yml"),
+            ("C:/work/a.yml", "C:/work/a.yml"),
+            ("config/?.yml", "config/?.yml"),
+        ] {
+            assert_eq!(super::without_verbatim_prefix(reference), plain);
+        }
     }
 
     #[test]

@@ -530,6 +530,14 @@ fn choose(root: &Path, options: &JavaLint, build: &build_options::Options) -> Re
     })
 }
 
+fn with_verbatim_separators(name: &str) -> Cow<'_, str> {
+    if name.starts_with(r"\\?\") {
+        Cow::Owned(name.replace('/', r"\"))
+    } else {
+        Cow::Borrowed(name)
+    }
+}
+
 fn checkstyle_rules(
     root: &Path,
     prepared: &Prepared,
@@ -542,10 +550,14 @@ fn checkstyle_rules(
             let (known, value) = property.strip_prefix("-D")?.split_once('=')?;
             (known == name).then(|| value.to_owned())
         });
-        given.or_else(|| (name == "config_loc").then(|| folder.to_string_lossy().into_owned()))
+        given.or_else(|| {
+            let folder = || dunce::simplified(folder).to_string_lossy().into_owned();
+            (name == "config_loc").then(folder)
+        })
     };
     let place = |name: &str| {
-        let places = [root.join(name), folder.join(name)];
+        let name = with_verbatim_separators(name);
+        let places = [root.join(&*name), folder.join(&*name)];
         places.into_iter().find(|place| place.is_file())
     };
     let read = |name: &str| std::fs::read_to_string(place(name)?).ok();
@@ -1304,7 +1316,16 @@ fn pmd(
 
 #[cfg(test)]
 mod tests {
-    use super::{Imports, JavaFormat, Path, Steps, format, reads_java};
+    use super::{Imports, JavaFormat, Path, Steps, format, reads_java, with_verbatim_separators};
+
+    #[test]
+    fn a_verbatim_path_has_backslashes_only() {
+        let named = with_verbatim_separators(r"\\?\C:\shop\rules/one/suppressions.xml");
+        assert_eq!(named, r"\\?\C:\shop\rules\one\suppressions.xml");
+        for plain in [r"C:\shop/suppressions.xml", "/shop/suppressions.xml"] {
+            assert_eq!(with_verbatim_separators(plain), plain);
+        }
+    }
 
     #[test]
     fn only_a_ruleset_that_names_java_alone_uses_the_small_download() {
