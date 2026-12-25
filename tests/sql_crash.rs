@@ -483,19 +483,25 @@ fn few_open_files_leave_no_sql_unchecked() {
         .iter()
         .map(|name| (name.as_str(), UNFORMATTED))
         .collect();
-    let dir = project(&files);
-    let mut command = Command::new("sh");
-    _ = command
-        .current_dir(dir.path())
-        .args(["-c", "ulimit -n 16; exec \"$0\" fmt"])
-        .arg(env!("CARGO_BIN_EXE_rasp"))
-        .env("RASP_NO_CACHE", "1")
-        .env("RAYON_NUM_THREADS", "4");
-    let output = ends_within_a_minute(&mut command);
-    let text = shown(&output);
-    assert!(output.status.success(), "{text}");
-    for name in names {
-        assert_eq!(read(dir.path(), &name), FORMATTED, "{name}: {text}");
+    for open_before in ["", "3<. 4<. 5<. 6<. 7<."] {
+        let dir = project(&files);
+        let mut command = Command::new("sh");
+        _ = command
+            .current_dir(dir.path())
+            .args([
+                "-c",
+                &format!("ulimit -n 16; exec \"$0\" fmt {open_before}"),
+            ])
+            .arg(env!("CARGO_BIN_EXE_rasp"))
+            .env("RASP_NO_CACHE", "1")
+            .env("RAYON_NUM_THREADS", "4");
+        let output = ends_within_a_minute(&mut command);
+        let text = shown(&output);
+        assert!(output.status.success(), "{open_before}: {text}");
+        for name in &names {
+            let formatted = read(dir.path(), name);
+            assert_eq!(formatted, FORMATTED, "{open_before}: {name}: {text}");
+        }
     }
 }
 
