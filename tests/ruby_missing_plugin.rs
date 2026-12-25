@@ -1296,3 +1296,32 @@ fn gems_that_rubocop_rspec_brings_along_are_not_to_be_listed() {
     let shown = project.rasp(&["fmt", "."]);
     assert_eq!(shown.code, Some(0), "{}", shown.text);
 }
+
+#[test]
+fn an_edit_to_code_that_a_loader_beside_the_config_finds_ends_the_cached_result() {
+    let cop = |body: &str| {
+        format!(
+            "module RuboCop\n  module Cop\n    module Layout\n      class Mine < Base\n        extend AutoCorrector\n        MSG = 'no'.freeze\n        def on_new_investigation\n          {body}\n        end\n      end\n    end\n  end\nend\n"
+        )
+    };
+    let fixes = "comment = processed_source.comments.first\n          comment && add_offense(comment) { |corrector| corrector.remove(comment) }";
+    for loader in [
+        "Dir[File.join(__dir__, 'cops', '*.rb')].each { |file| require file }\n",
+        "require File.expand_path('cops/one', __dir__)\n",
+        "%w[cops/one].each { |name| require_relative name }\n",
+        "path = 'cops'\nrequire_relative \"#{path}/one\"\n",
+    ] {
+        let config = format!("require: ./rubocop_ext.rb\n{QUIET}");
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", &config),
+            ("rubocop_ext.rb", loader),
+            ("cops/one.rb", &cop("nil")),
+            ("a.rb", "puts 1 # x\n"),
+        ]) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        write(&cached.project.root.join("cops/one.rb"), &cop(fixes));
+        cached.check("a.rb", 1);
+    }
+}

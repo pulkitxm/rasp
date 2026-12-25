@@ -414,6 +414,7 @@ module SyntaxErrors
   MARK = 'rasp-syntax-error: '.freeze
   OTHER = 'needs Ruby '.freeze
   UNREADABLE = 'unreadable: '.freeze
+  CRASHED = 'crashed: '.freeze
 
   class << self
     attr_accessor :first
@@ -435,6 +436,13 @@ module SyntaxErrors
       warn "#{MARK}#{first}"
     end
 
+    def note_crash(message)
+      return if first || message.nil?
+
+      self.first = "#{CRASHED}#{message[/while (\S+) cop/, 1] || 'a cop'}"
+      warn "#{MARK}#{first}"
+    end
+
     private
 
     def version_of(source)
@@ -452,6 +460,12 @@ module SyntaxErrors
 end
 
 module NoteSyntaxErrors
+  def run(*)
+    result = super
+    SyntaxErrors.note_crash(errors.first) if @options[:fix_layout]
+    result
+  end
+
   private
 
   def inspect_file(processed_source, *)
@@ -490,7 +504,9 @@ module KeepValidSyntax
     return true if encoding(text) != encoding(source.raw_source) || !text.b.end_with?(data(source))
 
     corrected = source.class.new(text, source.ruby_version, source.path)
-    !corrected.valid_syntax? || (@options[:fix_layout] && Shape.whole(corrected) != Shape.whole(source))
+    return true if !corrected.valid_syntax? || data(corrected).bytesize > data(source).bytesize
+
+    @options[:fix_layout] && Shape.whole(corrected) != Shape.whole(source)
   end
 
   def encoding(text)
