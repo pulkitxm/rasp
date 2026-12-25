@@ -172,9 +172,11 @@ static COMMENT_OR_STRING: LazyLock<Regex> =
 
 static CPP_ONLY: LazyLock<Regex> = LazyLock::new(|| {
     compile(
-        r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::|\benum\s+(?:class|struct)\b|\b(?:constexpr|noexcept|nullptr)\b|\bvirtual\s+[\w~]|\bexplicit\s+\w"#,
+        r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|virtual\s+[\w~]|explicit\s+\w)|\bstd::|\benum\s+(?:class|struct)\b"#,
     )
 });
+
+static CPP_LIBRARY: LazyLock<Regex> = LazyLock::new(|| compile(r"^include\s*<[a-z_]+>"));
 
 fn without_comments(text: &str) -> Cow<'_, str> {
     COMMENT_OR_STRING.replace_all(text, |found: &regex::Captures<'_>| match &found[0] {
@@ -182,6 +184,19 @@ fn without_comments(text: &str) -> Cow<'_, str> {
         comment if comment.starts_with('/') => " ",
         _ => "\"\"",
     })
+}
+
+fn names_cpp(text: &str) -> bool {
+    text.contains("cplusplus") || text.contains("c_plusplus")
+}
+
+pub(super) fn has_text_for_cpp(header: &Path) -> bool {
+    names_cpp(&text_of(header))
+}
+
+fn text_of(header: &Path) -> String {
+    let bytes = std::fs::read(header).unwrap_or_default();
+    utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn reads_as_cpp(text: &str) -> bool {
@@ -193,15 +208,22 @@ fn reads_as_cpp(text: &str) -> bool {
             .strip_prefix('#')
             .map_or("", str::trim_start);
         if directive.starts_with("if") {
-            conditions.push(directive.contains("cplusplus") || directive.contains("c_plusplus"));
-        } else if directive.starts_with("el") {
+            conditions.push(names_cpp(directive));
+        } else if directive.starts_with("elif") {
             if let Some(branch) = conditions.last_mut() {
-                *branch = true;
+                *branch |= names_cpp(directive);
             }
         } else if directive.starts_with("endif") {
             _ = conditions.pop();
-        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
-            return true;
+        } else if !conditions.contains(&true) {
+            let cpp_only = if line.trim_start().starts_with('#') {
+                CPP_LIBRARY.is_match(directive)
+            } else {
+                CPP_ONLY.is_match(line)
+            };
+            if cpp_only {
+                return true;
+            }
         }
     }
     false
@@ -232,8 +254,7 @@ pub(super) fn starts_as_cpp(header: &Path) -> bool {
     if header.extension().is_none_or(|ext| ext != "h") {
         return false;
     }
-    let bytes = std::fs::read(header).unwrap_or_default();
-    let text = utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+    let text = text_of(header);
     !OBJECTIVE_C.is_match(&text)
         && match twin(header) {
             Some(Twin::C) => false,
@@ -251,8 +272,7 @@ pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) 
     if header.extension().is_none_or(|ext| ext != "h") {
         return (&[], false);
     }
-    let bytes = std::fs::read(header).unwrap_or_default();
-    let text = utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+    let text = text_of(header);
     if OBJECTIVE_C.is_match(&text) {
         (&["objective-c-header", "objective-c++-header"], true)
     } else {
@@ -593,7 +613,8 @@ mod tests {
             "#define ANY \"*/*\"\nnamespace demo {}\n",
             "#define BEGIN_CLASS_MAP(x)\nnamespace demo {}\n",
             "enum class Color { Red };\n",
-            "constexpr int size = 1;\n",
+            "struct Size {\n  explicit Size(int width);\n};\n",
+            "#ifdef IMPORT\n#define API\n#else\nextern \"C\" int start(int argc);\n#endif\n",
             "struct Shape {\n  virtual ~Shape();\n};\n",
             "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n#ifdef __cplusplus\n}\n#endif\nnamespace demo {}\n",
         ] {
@@ -607,10 +628,11 @@ mod tests {
             "#define ANY \"*/*\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* a */\nint size(void);\n",
             "#if defined(c_plusplus) || defined(cplusplus)\nextern \"C\" {\n#endif\nint size(void);\n",
             "struct opts {\n  int explicit;\n  int virtual;\n  int namespace;\n};\n",
+            "#error virtual memory is required\n#define nullptr ((void *)0)\nint size(void);\n",
             "/*\nclass of service, see std::string\n*/\nint size(void);\n",
             "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
             "#ifndef A_H\n#if defined(_WIN32)\nint a;\n#elif defined(__cplusplus)\n#include <thread>\n#endif\n#endif\n",
-            "#if IMPL == IMPL_C\nint a;\n#elif IMPL == IMPL_CPP\n#include <atomic>\n#else\nnamespace a {}\n#endif\n",
+            "#if __STDC_VERSION__ >= 202311L\nconstexpr int one = 1;\nstatic int *const none = nullptr;\n#endif\n",
         ] {
             assert!(!reads_as_cpp(text), "{text}");
         }

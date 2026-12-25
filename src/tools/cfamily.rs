@@ -16,8 +16,8 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, is_a_system_header, is_header,
-    other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
+    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, has_text_for_cpp, is_a_system_header,
+    is_header, other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
@@ -754,20 +754,21 @@ impl Run {
             found.any(|item| item.rule == COMPILE_ERROR && Path::new(&item.path).is_relative())
         };
         self.errors() > 0
+            && self.errors() < cpp.errors()
             && self.missing().is_none()
             && !in_the_project(self)
             && in_the_project(cpp)
-            && !self.is_worse(cpp, true)
             && !self
                 .found
                 .iter()
                 .any(|item| item.message == "unknown type name 'namespace'")
     }
 
-    fn reads_c_as_cpp(&self) -> bool {
+    fn errors_only_in_cpp(&self) -> usize {
         self.found
             .iter()
-            .any(|item| item.severity == Severity::Error && is_an_error_only_in_cpp(&item.rule))
+            .filter(|item| item.severity == Severity::Error && is_an_error_only_in_cpp(&item.rule))
+            .count()
     }
 
     fn compile_error(&self) -> Option<&str> {
@@ -976,7 +977,8 @@ impl Tidy<'_> {
                 return self.read_in_a_source(own, rel, flags).map(Run::or_first);
             }
         }
-        if own.compile_error().is_none() || own.refusal.is_some() {
+        let may_be_c = first_as_cpp && own.errors_only_in_cpp() > 0;
+        if own.compile_error().is_none() && !may_be_c || own.refusal.is_some() {
             return Ok(own.or_first());
         }
         if first_as_cpp {
@@ -987,7 +989,8 @@ impl Tidy<'_> {
             let is_better = !run.refused
                 && (run.reads().is_ok()
                     || run.compile_error().is_some()
-                        && (run.is_part_of(&own) || run.is_c_with_a_broken_library(&own)));
+                        && (run.is_part_of(&own)
+                            || run.is_c_with_a_broken_library(&own) && !has_text_for_cpp(&path)));
             if is_better {
                 std::mem::swap(&mut run, &mut own);
             }
@@ -1012,7 +1015,8 @@ impl Tidy<'_> {
                     ..request
                 })?;
                 let clean = run.reads().is_ok();
-                if clean && !run.reads_c_as_cpp() {
+                let new_errors = run.errors_only_in_cpp();
+                if clean && (new_errors == 0 || new_errors < own.errors()) {
                     run.cpp = cpp;
                     return Ok(run.after(own.consulted()));
                 }

@@ -856,7 +856,7 @@ fn a_header_read_twice_notices_what_appears_and_changes_around_it() {
     write("vec.c", "int one(void) { return 1; }\n");
     check("a C file of the same name appears", &[]);
     write("vec.c", "#include \"vec.h\"\n");
-    let as_c = tidy_findings_in(&tidy, &root, false, DEFAULT_CHECKS, &["vec.h"]);
+    let as_c = tidy_findings_in(&tidy, &root, false, DEFAULT_CHECKS, &["vec.c"]);
     assert!(!as_c.is_empty());
     for cached in [true, true, false] {
         let value = lint_json(&root, &tidy, cached);
@@ -1051,6 +1051,129 @@ fn a_cpp_reading_that_brings_a_new_error_is_dropped() {
     assert_eq!(
         found_lines(&value),
         [("temp.h", 4, "clang-tidy/clang-diagnostic-error")].into(),
+        "{value}"
+    );
+}
+
+#[test]
+fn a_c_header_with_words_of_cpp_gets_no_errors_of_cpp() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let use_it = "struct pt { int x; };\nstatic inline int use(const struct pt *p) { return p->x; }\nstatic inline int go(void) { return use(&(struct pt){1}); }\n";
+    for (rel, start) in [
+        (
+            "null.h",
+            "#ifndef nullptr\n#define nullptr ((void *)0)\n#endif\n",
+        ),
+        (
+            "text.h",
+            "#ifdef NEVER\n#error virtual memory is required\n#endif\n",
+        ),
+        ("bool.h", "#include <stdbool.h>\n"),
+    ] {
+        std::fs::write(root.join(rel), format!("#pragma once\n{start}{use_it}")).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(found_lines(&value), BTreeSet::new(), "{value}");
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+    }
+    let lost = format!("static const int *const none = nullptr;\nint f(pt *p);\n{use_it}");
+    std::fs::write(root.join("compile_flags.txt"), "-std=c23\n").unwrap();
+    std::fs::write(root.join("lost.h"), lost).unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(compile_errors(&value), [("lost.h", 2)].into(), "{value}");
+}
+
+#[test]
+fn a_cpp_header_with_its_cpp_in_an_else_branch_is_read_as_cpp() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("api.h"),
+        "#pragma once\n#ifdef IMPORT\n#define API\n#else\nextern \"C\" int start(int argc);\n#endif\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("two.h"),
+        "#pragma once\n#ifdef USE_BOOST\n#include <boost/shared_ptr.hpp>\n#else\n#include <memory>\n#endif\nstruct V {\n  int size() const;\n  strng a;\n  vectr b;\n};\n",
+    )
+    .unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(
+        compile_errors(&value),
+        [("two.h", 9), ("two.h", 10)].into(),
+        "{value}"
+    );
+}
+
+#[test]
+fn a_cpp_header_that_looks_like_c_keeps_an_error_that_only_cpp_has() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("size.h"),
+        "#pragma once\nstruct Size { int width() const { return w; } int &ref() { return w; } int w = 0; };\ninline int round_it(double v) { int out{v}; return out; }\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("main.cpp"), "int main() { return 0; }\n").unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(
+        found_lines(&value),
+        [
+            ("size.h", 3, "clang-tidy/bugprone-narrowing-conversions"),
+            ("size.h", 3, "clang-tidy/clang-diagnostic-c++11-narrowing")
+        ]
+        .into(),
+        "{value}"
+    );
+}
+
+#[test]
+fn a_library_that_refuses_c_does_not_hide_the_cpp_text_of_its_header() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = project_with_library(
+        dir.path(),
+        "#ifndef __cplusplus\n#error only for C++\n#endif\n",
+        "#pragma once\n#include <library>\n#ifdef __cplusplus\nnamespace demo { broken }\n#endif\n",
+    );
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(compile_errors(&value), [("vec.h", 4)].into(), "{value}");
+}
+
+#[test]
+fn a_library_with_many_errors_in_c_does_not_hide_the_errors_of_its_cpp_header() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let library: String = (0..30)
+        .map(|number| format!("class C{number} {{ public: int a; }};\n"))
+        .collect();
+    let header: String = (0..22)
+        .map(|number| format!("Missing{number} make{number}();\n"))
+        .collect();
+    let root = project_with_library(
+        dir.path(),
+        &format!("#pragma once\n{library}"),
+        &format!("#include <library>\n{header}"),
+    );
+    let value = lint_json(&root, &tidy, false);
+    let found = compile_errors(&value);
+    assert!(
+        found.contains(&("vec.h", 2)) && found.iter().all(|(path, _)| *path == "vec.h"),
         "{value}"
     );
 }
