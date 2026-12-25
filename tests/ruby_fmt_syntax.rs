@@ -189,7 +189,8 @@ fn layout_around_literals_is_fixed_and_their_text_is_kept() {
 #[test]
 fn a_class_after_a_control_character_keeps_its_text() {
     let kept = [
-        r"\cc[", r"\cC[", r"\cM-[", r"\C-c[", r"\C-C-[", r"\M-c[", r"\c\M-c[", r"\c\\[", r"[]#]", r"[^]#]",
+        r"\cc[", r"\cC[", r"\cM-[", r"\C-c[", r"\C-C-[", r"\M-c[", r"\c\M-c[", r"\c\\[", r"[]#]",
+        r"[^]#]",
     ];
     let moved = [r"\c[", r"\C-[", r"[\cc]", r"[\c]]", r"\\c"];
     let text = |inner: &str| {
