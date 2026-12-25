@@ -69,8 +69,16 @@ fn project() -> (tempfile::TempDir, PathBuf) {
     project_with(FILES)
 }
 
+fn folder_with_one_name() -> tempfile::TempDir {
+    if cfg!(target_os = "macos") {
+        tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
+    } else {
+        tempfile::tempdir().unwrap()
+    }
+}
+
 fn project_with(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder_with_one_name();
     let root = dir.path().canonicalize().unwrap();
     _ = Command::new("git")
         .args(["init", "-q"])
