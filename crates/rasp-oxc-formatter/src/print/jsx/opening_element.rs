@@ -3,10 +3,13 @@ use std::ops::Deref;
 use oxc_ast::ast::{JSXAttributeItem, JSXAttributeValue, JSXElementName, JSXOpeningElement};
 use oxc_span::GetSpan;
 
-use super::{FormatTagName, has_line_comment_before};
+use super::{FormatTagName, has_line_comment_before, has_line_comment_in_tag_name};
 use crate::{
-    ast_nodes::AstNode, formatter::prelude::*,
-    utils::tailwindcss::tailwind_context_for_jsx_attribute, write,
+    ast_nodes::AstNode,
+    format_args,
+    formatter::{prelude::*, trivia::FormatTrailingComments},
+    utils::{suppressed::FormatSuppressedNode, tailwindcss::tailwind_context_for_jsx_attribute},
+    write,
 };
 
 pub struct FormatOpeningElement<'a, 'b> {
@@ -32,10 +35,22 @@ impl<'a, 'b> FormatOpeningElement<'a, 'b> {
 
         let comments = f.context().comments();
 
-        let last_attribute_has_comment = self
-            .attributes
-            .last()
-            .is_some_and(|a| comments.has_comment_in_range(a.span().end, self.span.end));
+        let line_comment_behind_equals = |attribute: &JSXAttributeItem<'_>| {
+            let JSXAttributeItem::Attribute(attribute) = attribute else {
+                return false;
+            };
+            let Some(JSXAttributeValue::StringLiteral(value)) = &attribute.value else {
+                return false;
+            };
+            comments
+                .comments_in_range(attribute.span.start, value.span.start)
+                .iter()
+                .any(|comment| comment.is_line() || comment.preceded_by_newline())
+        };
+        let last_attribute_has_comment = self.attributes.last().is_some_and(|a| {
+            line_comment_behind_equals(a)
+                || comments.has_comment_in_range(a.span().end, self.span.end)
+        });
 
         let type_arguments_or_name_end =
             self.type_arguments().map_or_else(|| self.name.span().end, |t| t.span.end);
@@ -88,6 +103,13 @@ fn string_literal_attribute_has_line_break(
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatOpeningElement<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        let name_end = self.type_arguments().map_or_else(|| self.name.span().end, |t| t.span.start);
+        if self.attributes.is_empty()
+            && has_line_comment_in_tag_name(&self.element.name, name_end, f)
+        {
+            write!(f, FormatSuppressedNode(self.span));
+            return;
+        }
         let layout = self.compute_layout(f);
 
         let attributes = self.attributes();
@@ -114,9 +136,22 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatOpeningElement<'a, '_> {
                 let format_inner = format_with(|f| {
                     write!(f, [format_open]);
 
+                    // Those between the `/` and the `>`, which would be text behind the element
+                    let comments_before_close = format_with(|f| {
+                        let comments = f.context().comments().comments_before(self.span.end);
+                        FormatTrailingComments::Comments(comments).fmt(f);
+                    });
                     let attributes = self.attributes();
-                    if !attributes.is_empty() {
-                        write!(f, [soft_line_indent_or_space(&attributes)]);
+                    if attributes.is_empty() {
+                        write!(f, comments_before_close);
+                    } else {
+                        write!(
+                            f,
+                            soft_line_indent_or_space(&format_args!(
+                                attributes,
+                                comments_before_close
+                            ))
+                        );
                     }
 
                     let force_bracket_same_line = f.options().bracket_same_line;
