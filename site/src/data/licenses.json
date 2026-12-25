@@ -1450,16 +1450,6 @@
       "url": "https://github.com/console-rs/indicatif"
     },
     {
-      "name": "inotify",
-      "license": "ISC",
-      "url": "https://github.com/hannobraun/inotify-rs"
-    },
-    {
-      "name": "inotify-sys",
-      "license": "ISC",
-      "url": "https://github.com/hannobraun/inotify-sys"
-    },
-    {
       "name": "intrusive-collections",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/Amanieu/intrusive-rs"
@@ -1675,11 +1665,6 @@
       "url": "https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide"
     },
     {
-      "name": "mio",
-      "license": "MIT",
-      "url": "https://github.com/tokio-rs/mio"
-    },
-    {
       "name": "multiversion_no_op",
       "license": "Apache-2.0 OR MIT",
       "url": "https://github.com/hsivonen/multiversion_no_op"
@@ -1735,16 +1720,6 @@
       "url": "https://github.com/dylni/normpath"
     },
     {
-      "name": "notify",
-      "license": "CC0-1.0",
-      "url": "https://github.com/notify-rs/notify.git"
-    },
-    {
-      "name": "notify-types",
-      "license": "MIT OR Apache-2.0",
-      "url": "https://github.com/notify-rs/notify.git"
-    },
-    {
       "name": "ntapi",
       "license": "Apache-2.0 OR MIT",
       "url": "https://github.com/MSxDOS/ntapi"
@@ -1776,11 +1751,6 @@
     },
     {
       "name": "objc2-core-foundation",
-      "license": "Zlib OR Apache-2.0 OR MIT",
-      "url": "https://github.com/madsmtm/objc2"
-    },
-    {
-      "name": "objc2-core-services",
       "license": "Zlib OR Apache-2.0 OR MIT",
       "url": "https://github.com/madsmtm/objc2"
     },
