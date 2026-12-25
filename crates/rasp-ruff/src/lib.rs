@@ -29,6 +29,7 @@ pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
+mod diffs;
 pub mod notebook;
 mod printer;
 mod removed;

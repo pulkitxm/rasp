@@ -187,6 +187,8 @@ pub(crate) fn check(
             .cmp(&b.rendering_sort_key(&context))
     });
 
+    crate::diffs::print()?;
+
     // Store the caches.
     caches.persist();
 
