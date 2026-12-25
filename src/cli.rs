@@ -1363,7 +1363,10 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         || script.as_ref().is_some_and(oxlint::Invocation::standalone);
     if let Some(path) = given
         .iter()
-        .filter(|path| !left_to_oxlint || !oxlint::is_lintable(path))
+        .filter(|path| {
+            let is_link = setup.cwd.join(path).is_symlink();
+            !(left_to_oxlint || is_link) || !oxlint::is_lintable(path)
+        })
         .find(|path| missing(path))
     {
         bail!("no such path {}", path.display());
