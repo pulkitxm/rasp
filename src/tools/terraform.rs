@@ -8,7 +8,7 @@ use serde::Deserialize;
 use super::infra::{Official, note, within};
 use super::lint_cache::Linted;
 use super::{FileFailure, Found};
-use crate::child::Limits;
+use crate::child::{Limits, Stopped};
 use crate::diagnostic::Severity;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -287,9 +287,12 @@ impl Project<'_> {
         let mut selected = self.selected.iter();
         selected.any(|file| folder_of(file) == folder && is_code(file))
             || std::fs::read_dir(self.root.join(folder)).map_or(true, |entries| {
-                entries
-                    .flatten()
-                    .any(|entry| is_code(&entry.file_name().to_string_lossy()))
+                entries.flatten().any(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    is_code(&name)
+                        && !name.starts_with('.')
+                        && !entry.file_type().is_ok_and(|kind| kind.is_dir())
+                })
             })
     }
 
@@ -362,7 +365,17 @@ impl Project<'_> {
         let mut runs = super::run_bounded(first.to_vec(), 1, |folder| {
             self.official(&binary, (folder, config), true)
         });
+        let hung = runs.iter().flatten().find_map(|run| {
+            let error = run.as_ref().err()?;
+            error
+                .downcast_ref::<Stopped>()?
+                .ran_out_of_time()
+                .then(|| format!("not started, because {error:#}"))
+        });
         runs.extend(super::run_bounded(rest.to_vec(), cores, |folder| {
+            if let Some(hung) = &hung {
+                bail!("{hung}");
+            }
             self.official(&binary, (folder, config), false)
         }));
         for (folder, run) in folders.into_iter().zip(runs) {
@@ -394,7 +407,8 @@ impl Project<'_> {
             let path = std::path::absolute(path)?;
             args.push(format!("--config={}", path.display()));
         }
-        let limits = Limits::per_file(self.selected.len());
+        let files = self.selected.iter();
+        let limits = Limits::per_file(files.filter(|file| folder_of(file) == folder).count());
         let mut output = TFLINT.run(binary, &args, &[], &dir, limits)?;
         let mentions = |output: &std::process::Output| {
             String::from_utf8_lossy(&output.stdout).contains(&NOT_INSTALLED.replace('"', "\\\""))
@@ -402,7 +416,13 @@ impl Project<'_> {
         if may_install && std::env::var_os("RASP_OFFLINE").is_none() && mentions(&output) {
             let mut init = args.clone();
             init.push("--init".to_owned());
-            let installed = TFLINT.run(binary, &init, &[], &dir, limits)?;
+            let installed = TFLINT.run(
+                binary,
+                &init,
+                &[],
+                &dir,
+                Limits::per_file(self.selected.len()),
+            )?;
             if !installed.status.success() {
                 bail!("tflint --init failed: {}", super::reason(&installed));
             }

@@ -459,6 +459,7 @@ files = ["packaging/licenses/sqruff.txt"]
 name = "typos"
 url = "https://github.com/crate-ci/typos"
 license = "MIT"
+paths = ["src/spell"]
 stands_for = [
   "dictgen",
   "typos",

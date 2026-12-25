@@ -71,7 +71,7 @@ const reasons: Record<string, (row: Comparison) => string> = {
   fd: (row) =>
     `rasp files walks with the same ignore crate as fd and takes a median ${fine(row.medianExtraSeconds)} more per run; rasp starts in ${fine(startup.rasp)}, fd in ${fine(startup.fd)}. ${versionNote?.grep ?? ""}`,
   typos: (row) =>
-    `rasp spell runs the typos engine itself, so it checks the same way and ends up about even (${times(row.median)} at the median).`,
+    `rasp spell uses the word list of typos and its own reader, which finds the same words, and ends up about even (${times(row.median)} at the median).`,
   tokei: (row) =>
     `rasp loc counts lines with its own counter and is ${times(row.median)} faster at the median, a small margin: tokei was faster on ${row.slower} of ${row.points.length} repos.`,
 };

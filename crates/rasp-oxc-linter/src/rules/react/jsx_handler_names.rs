@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::OnceLock};
 
 use itertools::Itertools;
 use lazy_regex::{Regex, RegexBuilder, regex};
@@ -79,10 +79,10 @@ pub struct JsxHandlerNamesConfig {
     ignore_component_names: Vec<CompactStr>,
     /// Compiled regex for event handler prefixes.
     #[schemars(skip)]
-    event_handler_regex: Option<Regex>,
+    event_handler_regex: OnceLock<Option<Regex>>,
     /// Compiled regex for event handler prop prefixes.
     #[schemars(skip)]
-    event_handler_prop_regex: Option<Regex>,
+    event_handler_prop_regex: OnceLock<Option<Regex>>,
 }
 
 #[derive(Debug)]
@@ -199,11 +199,8 @@ impl Default for JsxHandlerNamesConfig {
             event_handler_prop_prefixes: CompactStr::from(DEFAULT_HANDLER_PROP_PREFIX),
             event_handler_prefixes: CompactStr::from(DEFAULT_HANDLER_PREFIX),
             ignore_component_names: vec![],
-            event_handler_regex: build_event_handler_regex(
-                DEFAULT_HANDLER_PREFIX,
-                DEFAULT_HANDLER_PROP_PREFIX,
-            ),
-            event_handler_prop_regex: build_event_handler_prop_regex(DEFAULT_HANDLER_PROP_PREFIX),
+            event_handler_regex: OnceLock::new(),
+            event_handler_prop_regex: OnceLock::new(),
         }
     }
 }
@@ -249,18 +246,14 @@ impl Rule for JsxHandlerNames {
             }
         }
 
-        let event_handler_regex =
-            build_event_handler_regex(event_handler_prefixes, event_handler_prop_prefixes);
-        let event_handler_prop_regex = build_event_handler_prop_regex(event_handler_prop_prefixes);
-
         Ok(Self(Box::new(JsxHandlerNamesConfig {
             check_inline_functions,
             check_local_variables,
             event_handler_prop_prefixes: CompactStr::from(event_handler_prop_prefixes),
             event_handler_prefixes: CompactStr::from(event_handler_prefixes),
             ignore_component_names,
-            event_handler_regex,
-            event_handler_prop_regex,
+            event_handler_regex: OnceLock::new(),
+            event_handler_prop_regex: OnceLock::new(),
         })))
     }
 
@@ -375,11 +368,22 @@ impl Rule for JsxHandlerNames {
 
 impl JsxHandlerNames {
     fn match_event_handler_props_name(&self, name: &str) -> Option<bool> {
-        self.event_handler_prop_regex.as_ref().map(|r| r.is_match(name))
+        self.event_handler_prop_regex
+            .get_or_init(|| build_event_handler_prop_regex(&self.event_handler_prop_prefixes))
+            .as_ref()
+            .map(|r| r.is_match(name))
     }
 
     fn match_event_handler_name(&self, name: &str) -> Option<bool> {
-        self.event_handler_regex.as_ref().map(|r| r.is_match(name))
+        self.event_handler_regex
+            .get_or_init(|| {
+                build_event_handler_regex(
+                    &self.event_handler_prefixes,
+                    &self.event_handler_prop_prefixes,
+                )
+            })
+            .as_ref()
+            .map(|r| r.is_match(name))
     }
 }
 

@@ -20,6 +20,9 @@ pub(crate) fn run(
 mod dictionary;
 
 #[cfg(feature = "spell")]
+mod tokens;
+
+#[cfg(feature = "spell")]
 mod checker {
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
@@ -333,7 +336,7 @@ mod checker {
             .iter()
             .flat_map(|pattern| pattern.find_iter(text).map(|found| found.range()))
             .collect();
-        typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
+        super::tokens::check(raw, policy.tokenizer, &resolved.spelling())
             .filter(|typo| {
                 let first = typo.byte_offset;
                 let last = (first + typo.typo.len()).saturating_sub(1);

@@ -16,6 +16,7 @@ use crate::files::{self, FilesArgs};
 use crate::fmt;
 use crate::hooks;
 use crate::i18n;
+use crate::lint_tree::{Languages, Trees};
 use crate::loc::{self, LocArgs};
 use crate::output::{self, Format};
 use crate::oxlint;
@@ -880,6 +881,8 @@ struct Setup {
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
     stdin: bool,
+    targets: Vec<PathBuf>,
+    trees: Trees,
 }
 
 impl Setup {
@@ -930,11 +933,13 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
     let loaded = config::load(&cwd, None)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let mut canonical = crate::canonical::Canonical::default();
-    let scope: Vec<PathBuf> = targets(&extras.rest, &cwd)
-        .into_iter()
-        .map(|path| canonical.path(&path).unwrap_or(path))
+    let targets = targets(&extras.rest, &cwd);
+    let scope: Vec<PathBuf> = targets
+        .iter()
+        .map(|path| canonical.path(path).unwrap_or_else(|_| path.clone()))
         .collect();
     let tree = Arc::new(config::Tree::new(&root, None)?);
+    let vendored = tree.home(&root)?.config.files.vendored;
     let home = tree.home(&subject(&extras.rest, &cwd).unwrap_or_else(|| root.clone()))?;
     if extras.staged {
         let named: Vec<PathBuf> = named(&extras.rest, &cwd)
@@ -964,6 +969,8 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
         cwd,
         root,
         tree,
+        targets,
+        trees: Trees::new(vendored),
         overrides,
         unreadable,
         stdin: false,
@@ -1019,20 +1026,16 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         None if paths.iter().all(|path| readable(path)) => Some(first),
         None if !paths.iter().any(|path| readable(path)) => None,
         None => {
-            let dropped: Vec<&PathBuf> = first
+            let dropped: HashSet<&OsStr> = first
                 .files
                 .iter()
                 .zip(&paths)
                 .filter(|(_, path)| !readable(path))
-                .map(|(file, _)| file)
+                .map(|(file, _)| file.as_os_str())
                 .collect();
             let args: Vec<OsString> = ruff_args
                 .iter()
-                .filter(|arg| {
-                    !dropped
-                        .iter()
-                        .any(|file| file.as_os_str() == arg.as_os_str())
-                })
+                .filter(|arg| !dropped.contains(arg.as_os_str()))
                 .cloned()
                 .collect();
             Some(python::parse(mode, &args, &overrides).unwrap_or_else(|error| error.exit()))
@@ -1100,6 +1103,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         None => (None, raw),
     };
+    oxlint::register_barrier_before_threads();
     let setup = setup(raw, Gone::Lint)?;
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
@@ -1116,20 +1120,20 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let script = oxlint::parse(&script_rest);
     let (ruff, mut script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
-            let (python, scripts) = languages(std::slice::from_ref(&setup.cwd));
+            let Languages { python, scripts } = languages(&setup, std::slice::from_ref(&setup.cwd));
             if scripts && !python {
                 return Ok(rejected.report());
             }
             error.exit()
         }
         (Err(error), Ok(script)) => {
-            if languages(&lint_targets(&setup)).0 {
+            if setup.trees.languages(&setup.targets).python {
                 error.exit()
             }
             (None, Some(script))
         }
         (Ok(ruff), Err(rejected)) => {
-            if languages(&lint_targets(&setup)).1 {
+            if setup.trees.languages(&setup.targets).scripts {
                 return Ok(rejected.report());
             }
             (Some(ruff), None)
@@ -1169,12 +1173,13 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && script
             .as_ref()
             .is_some_and(|scripts| scripts.paths().is_empty())
-        && !languages(std::slice::from_ref(&setup.cwd)).1
+        && !languages(&setup, std::slice::from_ref(&setup.cwd)).scripts
     {
         script = None;
     }
-    let (has_python, has_scripts) = languages(&lint_targets(&setup));
-    if !has_python && !has_scripts && !external_files(&setup)?.is_empty() {
+    if setup.trees.languages(&setup.targets) == Languages::default()
+        && !external_files(&setup)?.is_empty()
+    {
         return finish_lint(setup, None, None, to_file);
     }
     if ruff_parsed && let Some(scripts) = &script {
@@ -1183,10 +1188,10 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         } else {
             scripts.paths().iter().map(|p| setup.cwd.join(p)).collect()
         };
-        let (has_python, has_scripts) = languages(&targets);
-        if !has_scripts {
+        let Languages { python, scripts } = languages(&setup, &targets);
+        if !scripts {
             script = None;
-        } else if !has_python && ruff.is_some() {
+        } else if !python && ruff.is_some() {
             return finish_lint(setup, None, script, to_file);
         }
     }
@@ -1247,10 +1252,6 @@ fn lint_input(
     setup.stdin = true;
     setup.unreadable.clear();
     finish_lint(setup, Some(python), None, to_file)
-}
-
-fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
-    targets(&setup.extras.rest, &setup.cwd)
 }
 
 fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
@@ -1382,12 +1383,11 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let targets = lint_targets(setup);
+    let targets = &setup.targets;
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = HashSet::new();
     let mut canonical = crate::canonical::Canonical::default();
-    let vendored = setup.tree.home(&setup.root)?.config.files.vendored;
     let mut folders = Folders::below(&setup.root);
     let mut nested = python::may_list_ignored(
         &setup.cwd,
@@ -1399,22 +1399,24 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             .flatten()
             .any(|path| !path.starts_with(&setup.root) || folders.hold_a_config_above(path));
     let walks = targets.iter().any(|target| target.is_dir());
-    for path in tools::walk_lintable(&targets, vendored) {
+    let tree = setup.trees.tree(targets);
+    let workflows = tools::workflows(targets);
+    for file in tree.files().iter().chain(&workflows) {
+        let path = file.path();
         nested = nested
-            || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
-            || folders.hold_a_config_above(&path)
-            || walks && path.is_symlink();
-        let linted = tools::linter(&path).is_some();
-        let lintable = linted
-            || (python && python::is_python(&path))
-            || (scripts && oxlint::is_lintable(&path));
-        if !lintable || !path.is_file() {
+            || config::is_file_name(path) && path.parent().is_some_and(|dir| folders.nests(dir))
+            || folders.hold_a_config_above(path)
+            || walks && file.is_link();
+        let linted = tools::linter(path).is_some();
+        let lintable =
+            linted || (python && python::is_python(path)) || (scripts && oxlint::is_lintable(path));
+        if !lintable || !file.is_file() {
             continue;
         }
         let path = if linted || resolve {
-            canonical.path(&path).unwrap_or(path)
+            file.real(&mut canonical)
         } else {
-            path
+            path.to_path_buf()
         };
         if only
             .as_ref()
@@ -1849,7 +1851,7 @@ fn lint_to_file(
     script: Option<oxlint::Invocation>,
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
-    let (python, scripts) = languages(&lint_targets(setup));
+    let Languages { python, scripts } = setup.trees.languages(&setup.targets);
     let scan = scan(setup, python, scripts)?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
     let reports = engine_reports(setup, &scan, ruff, script)?;
@@ -1942,7 +1944,8 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
 
 impl External {
     fn settle(&self, setup: &Setup) -> Result<u8> {
-        let requested: BTreeSet<tools::Linter> = lint_targets(setup)
+        let requested: BTreeSet<tools::Linter> = setup
+            .targets
             .iter()
             .filter(|target| target.is_file())
             .filter_map(|target| tools::linter(target))
@@ -2131,9 +2134,8 @@ fn lint_with(
             .is_none_or(|python| !python.stdin && !python.standalone);
     if merging
         && ((format_value(&setup.extras.rest).is_none_or(schema_format)
-            && (script.is_some() || ruff.is_some())
-            && lint_targets(&setup).iter().all(|target| target.exists()))
-            || (lint_targets(&setup) != [setup.cwd.clone()] && project_engines(&setup.cwd) > 1))
+            && (script.is_some() || ruff.is_some()))
+            || (setup.targets != [setup.cwd.clone()] && project_engines(&setup.cwd) > 1))
     {
         return merged_lint(&setup, ruff, script);
     }
@@ -2166,7 +2168,7 @@ fn lint_with(
             Format::Pretty | Format::Compact
         ))
     .then(|| {
-        let (python, scripts) = languages(&lint_targets(&setup));
+        let Languages { python, scripts } = setup.trees.languages(&setup.targets);
         scan(&setup, python, scripts).map(|scan| scan.checked)
     })
     .transpose()?;
@@ -2226,19 +2228,13 @@ fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
     Ok(report.code)
 }
 
-fn languages(targets: &[PathBuf]) -> (bool, bool) {
-    let mut python = false;
-    let mut scripts = false;
+fn languages(setup: &Setup, targets: &[PathBuf]) -> Languages {
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.iter().cloned().partition(|target| target.exists());
-    for path in missing.into_iter().chain(tools::walk_sources(&present)) {
-        python |= python::is_python(&path);
-        scripts |= oxlint::is_lintable(&path);
-        if python && scripts {
-            return (true, true);
-        }
-    }
-    (python, scripts)
+    missing
+        .iter()
+        .map(|path| Languages::of(path))
+        .fold(setup.trees.languages(&present), Languages::with)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -2500,9 +2496,10 @@ fn python_only(
     }
     let (kept, dropped): (Vec<&PathBuf>, Vec<&PathBuf>) =
         invocation.files.iter().partition(|file| {
-            (!file.exists() && !oxlint::is_lintable(file))
-                || file.is_dir()
-                || is_python_file(file, mode)
+            is_python_file(file, mode)
+                || file
+                    .metadata()
+                    .map_or_else(|_| !oxlint::is_lintable(file), |found| found.is_dir())
         });
     if kept.is_empty() {
         return None;
@@ -2510,13 +2507,10 @@ fn python_only(
     if dropped.is_empty() {
         return Some(invocation);
     }
+    let dropped: HashSet<&OsStr> = dropped.iter().map(|file| file.as_os_str()).collect();
     let args: Vec<OsString> = rest
         .iter()
-        .filter(|arg| {
-            !dropped
-                .iter()
-                .any(|file| file.as_os_str() == arg.as_os_str())
-        })
+        .filter(|arg| !dropped.contains(arg.as_os_str()))
         .cloned()
         .collect();
     Some(python::parse(mode, &args, overrides).unwrap_or_else(|error| error.exit()))

@@ -13,6 +13,7 @@ pub(crate) mod golang;
 mod infra;
 mod install;
 pub(crate) mod java;
+mod java_inputs;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
 mod links;
@@ -67,6 +68,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig, Home, Tree};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::lint_tree::Walked;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Formatter {
@@ -714,30 +716,38 @@ fn collect(
     let mut prepared = BTreeMap::new();
     let mut work = Vec::new();
     for (share, (home, files)) in shares {
-        let (linter, settings) = share;
+        let (linter, _) = share;
         let files = files.clone();
+        let java = (*linter == Linter::Java)
+            .then(|| java::rules(root, &home.config.lint.java).ok())
+            .flatten();
         let online =
             *linter == Linter::Lychee && (options.online || home.config.lint.links.online());
-        let mut ready = if options.fix || online {
-            lint_cache::Prepared::uncached(files)
-        } else {
-            lint_cache::prepare(root, *linter, files, settings)
+        let key = (!options.fix && !online && !crate::cache::disabled())
+            .then(|| lint_key(share, root, &home.config, java.as_ref()))
+            .flatten();
+        let mut ready = match key {
+            Some(key) => lint_cache::prepare(root, *linter, files, key),
+            None => lint_cache::Prepared::uncached(files),
         };
         found.append(&mut ready.hits);
         let failed = ready.failed.drain(..);
         failures.extend(failed.map(|failure| (*linter, anyhow::Error::new(failure))));
         let misses = std::mem::take(&mut ready.misses);
         if !misses.is_empty() {
-            work.push((share, home, misses, ready.caching()));
+            work.push((share, home, misses, ready.caching(), java));
         }
         drop(prepared.insert(share, ready));
     }
-    managed::prefetch(work.iter().flat_map(|((linter, _), home, files, _)| {
-        linter_tools(*linter, root, &home.config, files)
+    managed::prefetch(work.iter().flat_map(|((linter, _), home, files, _, java)| {
+        linter_tools(*linter, root, &home.config, files, java.as_ref())
     }));
     let engines: Vec<_> = work.iter().map(|(share, ..)| *share).collect();
-    let results = run_bounded(work, jobs, |((linter, _), home, files, track)| {
-        run_linter(*linter, root, &home.config, &files, options, track)
+    let results = run_bounded(work, jobs, |((linter, _), home, files, track, java)| {
+        if *linter == Linter::Lychee {
+            return links::lint(root, &files, &home.config.lint.links, options.online, track);
+        }
+        run_linter(*linter, root, &home.config, &files, options, java.as_ref())
     });
     for (share, result) in engines.into_iter().zip(results) {
         let linter = share.0;
@@ -926,6 +936,18 @@ fn lint_batches(
     Ok(linted)
 }
 
+fn lint_key(
+    (linter, settings): &(Linter, String),
+    root: &Path,
+    config: &Config,
+    java: Option<&checkstyle_config::Prepared>,
+) -> Option<tool_key::Key> {
+    match linter {
+        Linter::Java => java_inputs::key(root, &config.lint.java, java?),
+        _ => Some(tool_key::Key::new(settings.clone())),
+    }
+}
+
 fn lint_settings(linter: Linter, config: &Config) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
@@ -944,11 +966,8 @@ fn run_linter(
     config: &Config,
     files: &[PathBuf],
     options: LintOptions,
-    track: bool,
+    java: Option<&checkstyle_config::Prepared>,
 ) -> Result<lint_cache::Linted> {
-    if linter == Linter::Lychee {
-        return links::lint(root, files, &config.lint.links, options.online, track);
-    }
     let found = match linter {
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
@@ -966,7 +985,7 @@ fn run_linter(
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => return java::lint(root, files, &config.lint.java),
+        Linter::Java => return java::lint(root, files, &config.lint.java, java),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
     }?;
@@ -978,6 +997,7 @@ fn linter_tools(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
+    java: Option<&checkstyle_config::Prepared>,
 ) -> Vec<&'static managed::Tool> {
     match linter {
         Linter::Shellcheck
@@ -992,7 +1012,8 @@ fn linter_tools(
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
-        Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
+        Linter::Java if kotlin::available() => java
+            .map(|rules| java::linter_tool(rules, &config.lint.java))
             .into_iter()
             .collect(),
         _ => Vec::new(),
@@ -1473,17 +1494,24 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
 pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     paths(roots, |builder| {
         _ = builder.hidden(false).filter_entry(|entry| {
-            let hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
             entry.depth() == 0
-                || !hidden
                 || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                || !engine::is_excluded_dir(entry.path(), entry.path())
+                || !is_hidden_exclude(entry)
         });
     })
 }
 
-pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<Item = PathBuf> {
-    let workflows = paths(roots, |builder| {
+pub(crate) fn is_left_out(roots: &HashSet<PathBuf>, path: &Path) -> bool {
+    dart::is_left_out(roots, path)
+}
+
+pub(crate) fn is_hidden_exclude(folder: &ignore::DirEntry) -> bool {
+    folder.file_name().as_encoded_bytes().starts_with(b".")
+        && engine::is_excluded_dir(folder.path(), folder.path())
+}
+
+pub(crate) fn workflows(roots: &[PathBuf]) -> Vec<Walked> {
+    paths(roots, |builder| {
         _ = builder
             .hidden(false)
             .git_ignore(false)
@@ -1494,19 +1522,9 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                 _ => true,
             });
     })
-    .filter(|path| actions::is_workflow(path));
-    let named: HashSet<PathBuf> = roots.iter().cloned().collect();
-    paths(roots, move |builder| {
-        _ = builder.hidden(false).filter_entry(move |entry| {
-            entry.file_name() != ".git"
-                && (vendored
-                    || entry.depth() == 0
-                    || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                    || !engine::is_vendored(entry.path()))
-        });
-    })
-    .filter(move |path| !dart::is_left_out(&named, path))
-    .chain(workflows)
+    .filter(|path| actions::is_workflow(path))
+    .map(Walked::unknown)
+    .collect()
 }
 
 pub(crate) fn paths(

@@ -63,8 +63,8 @@ pub(crate) fn is_kotlin(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext == "kt" || ext == "kts")
 }
 
-pub(crate) fn java() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+fn found_java() -> Option<&'static (PathBuf, String)> {
+    static FOUND: OnceLock<Option<(PathBuf, String)>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
             let name = if cfg!(windows) { "java.exe" } else { "java" };
@@ -83,19 +83,53 @@ pub(crate) fn java() -> Option<&'static PathBuf> {
             explicit
                 .into_iter()
                 .chain(installed)
-                .find(|path| runs(path))
+                .find_map(|path| version(&path).map(|version| (path, version)))
         })
         .as_ref()
 }
 
-fn runs(java: &Path) -> bool {
-    Command::new(java)
+pub(crate) fn java() -> Option<&'static PathBuf> {
+    found_java().map(|(path, _)| path)
+}
+
+pub(super) fn java_version() -> Option<&'static str> {
+    found_java().map(|(_, version)| version.as_str())
+}
+
+fn version(java: &Path) -> Option<String> {
+    let output = Command::new(java)
         .arg("-version")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    Some(without_logs(&String::from_utf8_lossy(&output.stderr)))
+}
+
+fn without_logs(text: &str) -> String {
+    text.lines()
+        .filter(|line| !line.starts_with('['))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub(super) fn java_locale() -> Option<String> {
+    let output = Command::new(java()?)
+        .args(["-XshowSettings:locale", "-version"])
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    Some(default_locale(&String::from_utf8_lossy(&output.stderr)))
+}
+
+fn default_locale(settings: &str) -> String {
+    settings
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("default ") && line.contains("locale"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub(crate) fn available() -> bool {
@@ -502,4 +536,23 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         }
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{default_locale, without_logs};
+
+    #[test]
+    fn what_java_says_about_itself_is_the_same_on_every_run() {
+        let text = "openjdk version \"21\"\n[0.003s][warning][gc] slow\nOpenJDK Server VM\n";
+        assert_eq!(
+            without_logs(text),
+            "openjdk version \"21\"\nOpenJDK Server VM"
+        );
+        let settings = "Locale settings:\n    default locale = English\n    default display locale = Deutsch\n    default timezone = UTC\n    available locales = af\n";
+        assert_eq!(
+            default_locale(settings),
+            "default locale = English\ndefault display locale = Deutsch"
+        );
+    }
 }
