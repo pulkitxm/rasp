@@ -3194,6 +3194,17 @@ const ratio = () =>
 
 Prettier 3.10.3 leaves out the parentheses and prints `{}  / total` behind the arrow. The `{` then opens the body of the function, and the file no longer parses. rasp prints `({}  / total)`. The same holds for an expression that starts a statement, such as `(function () {}  ())` or `(let  [a] = 1)`, and for a called function behind `export default`.
 
+## TypeScript: a `>` behind a `<` in the same list ends no line
+
+```ts
+scale(
+  width < limit,
+  someVeryLongNameOfTheFirstValue > anotherVeryLongNameOfTheSecondValueToCompare,
+);
+```
+
+Prettier 3.10.3 breaks the line behind the `>`. TypeScript then reads `width<limit, someVeryLongNameOfTheFirstValue>` as type arguments and reports a syntax error. rasp keeps the right side on the line of the `>`, also when the line gets too long. The same holds for arrays and for expressions joined by commas. JavaScript has no type arguments, so rasp breaks the line there as Prettier does.
+
 ## TypeScript: a function type behind `extends` keeps the parentheses that TypeScript needs
 
 ```ts
