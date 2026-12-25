@@ -530,8 +530,9 @@ fn a_name_near_the_digest_of_another_file_does_not_protect_a_file() {
     }
 }
 
-#[test]
-fn a_list_over_several_lines_names_a_file_in_any_way() {
+type Named = (&'static str, &'static str, String);
+
+fn entries_over_several_lines() -> Vec<Named> {
     let hex = digest::<sha2::Sha256>(TEXT);
     let base64 = {
         use base64::Engine as _;
@@ -539,7 +540,7 @@ fn a_list_over_several_lines_names_a_file_in_any_way() {
         base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(TEXT))
     };
     let other = digest::<sha2::Sha256>("another\n");
-    for (file, name, list) in [
+    vec![
         (
             "app/(main)/a.json",
             "checksums.yml",
@@ -590,6 +591,14 @@ fn a_list_over_several_lines_names_a_file_in_any_way() {
             "checksums.yml",
             format!("- path: a.json\n  integrity: sha256-{base64}\n- path: b\n  sha256: {other}\n"),
         ),
+    ]
+}
+
+fn entries_on_one_line() -> Vec<Named> {
+    let hex = digest::<sha2::Sha256>(TEXT);
+    let other = digest::<sha2::Sha256>("another\n");
+    let sha1 = digest::<sha1::Sha1>("another\n");
+    vec![
         (
             "app/(main)/a.json",
             "checksums.yml",
@@ -633,7 +642,7 @@ fn a_list_over_several_lines_names_a_file_in_any_way() {
         (
             "a.json",
             "checksums.yml",
-            format!("- path: a.json\n  ripemd160: {}\n", &other[..40]),
+            format!("- path: a.json\n  ripemd160: {sha1}\n"),
         ),
         (
             "my file.json",
@@ -660,7 +669,13 @@ fn a_list_over_several_lines_names_a_file_in_any_way() {
             "checksums.md",
             format!("| `my file.json` | `{hex}` |\n"),
         ),
-    ] {
+    ]
+}
+
+#[test]
+fn a_list_names_a_file_in_any_way() {
+    let entries = entries_over_several_lines().into_iter();
+    for (file, name, list) in entries.chain(entries_on_one_line()) {
         let dir = repository(&[(file, TEXT.as_bytes()), (name, list.as_bytes())]);
         let output = rasp(dir.path(), &["fmt"]);
         assert_eq!(output.status.code(), Some(1), "{list} {}", said(&output));

@@ -765,7 +765,7 @@ fn names_nearby(text: &str) -> HashSet<String> {
     for line in lines.filter(|line| !starts_with_a_digest(line)) {
         let bare = line.split_once(" #").map_or(line, |(bare, _)| bare);
         let bare = bare.trim_start_matches("- ").trim_end_matches([':', ',']);
-        let around = |(before, after)| [before, after];
+        let around = <[&str; 2]>::from;
         let sides = [
             bare.split_once([':', '=']).map(around),
             bare.rsplit_once([':', '=']).map(around),
