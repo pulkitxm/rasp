@@ -24,6 +24,15 @@ cores.
 - Own file search that reads the root config once and uses one thread below 1000 files.
 - The record of a run is prepared beside the output and written after it, `rasp fmt --check`
   chooses other files beside the Python check.
+- The scan of `rasp lint` asks the file system once about each file, and once more for a link, not
+  up to three times. It does not trust the walk for it, although that is faster still: a file that
+  turned into a FIFO since then would make a linter hang. With nested ruff configs, folders are
+  checked for vendored names only where such a config lies, and above Python files when a config
+  cannot be read.
+- The set of checked files must compare paths and not bytes: `./sub//a.py` and `sub/a.py` are one
+  file.
+- Nested ruff configs are read one after the other on the main thread. Reading them with rayon
+  starts its global pool before oxlint can give it the size of `--threads`.
 
 ## Next
 

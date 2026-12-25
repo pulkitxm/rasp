@@ -1612,16 +1612,18 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         .filter(|path| !tools::is_left_out(&named, path))
         .map(Path::to_path_buf);
     for path in found.chain(tools::workflows(&targets).filter(|path| path.is_file())) {
+        let kind = path.symlink_metadata().ok().map(|meta| meta.file_type());
+        let is_link = kind.is_some_and(|kind| kind.is_symlink());
         nested = nested
             || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
             || folders.hold_a_config_above(&path)
-            || walks && path.is_symlink();
+            || walks && is_link;
         let linted = tools::linter(&path).is_some();
         let is_python = python && python::is_python(&path);
         let lintable = linted || is_python || (scripts && oxlint::is_lintable(&path));
         if !lintable
-            || !path.is_file()
-            || (path.is_symlink() && tools::ruby::excludes_link(&setup.root, &path))
+            || !(kind.is_some_and(engine::is_regular_file) || is_link && path.is_file())
+            || (is_link && tools::ruby::excludes_link(&setup.root, &path))
         {
             continue;
         }

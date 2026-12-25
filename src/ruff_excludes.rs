@@ -78,12 +78,14 @@ fn surveyed(
         return None;
     }
     let files = || survey.files().iter().map(Entry::path);
-    let unreadable = if nested_configs && files().any(|file| nests_config(root, file)) {
-        let files: Vec<&Path> = files().filter(|file| entered(file)).collect();
-        unreadable_configs(&files, root, targets)
-    } else {
-        Vec::new()
-    };
+    let configs: Vec<&Path> = files()
+        .filter(|file| nested_configs && nests_config(root, file) && entered(file))
+        .collect();
+    let mut unreadable = unreadable_configs(&configs, root, targets);
+    for config in &mut unreadable {
+        config.holds_python = files()
+            .any(|file| config.covers(file) && crate::python::is_python(file) && entered(file));
+    }
     let vendored = if config.files.vendored {
         &[]
     } else {
