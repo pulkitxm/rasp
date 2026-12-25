@@ -422,6 +422,11 @@ fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
     merged
 }
 
+#[cfg(feature = "sql")]
+pub(crate) fn root_of(start: &Path) -> PathBuf {
+    layers(start, None).map_or_else(|_| start.to_path_buf(), |layers| layers.root)
+}
+
 pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {

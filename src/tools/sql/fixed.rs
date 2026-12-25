@@ -11,16 +11,16 @@ use sqruff_lib::core::rules::ErasedRule;
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
-use sqruff_lib_core::parser::segments::Tables;
+use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 
 use super::client::{self, Script};
 use super::config::{self, Settings};
 use super::cover::{self, Covers, Unread};
-use super::dialect;
+use super::dialect::{self, Guess};
 use super::engine::{self, Fixer};
 use super::grammar;
 use super::guard::{self, Allowed, Case, Difference};
-use super::lexer::Syntax;
+use super::lexer::{self, Syntax};
 use super::rows;
 use super::rules::{self, SeenCases, only_moves_text};
 use super::shapes::Shapes;
@@ -30,6 +30,8 @@ use crate::fmt::Left;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const TOO_LARGE: &str = "Maximum parse";
+pub(super) const UNCLEAR_HASH: &str =
+    "a `#` in it may start a comment or mean something else, so set the dialect";
 pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug, Clone)]
@@ -136,17 +138,6 @@ pub(super) enum Rewritten {
     Text(String),
     Unparsed(Unparsed),
     Refused(Difference),
-}
-
-impl From<String> for Unparsed {
-    fn from(reason: String) -> Self {
-        Self {
-            reason,
-            line: None,
-            hint: None,
-            too_large: false,
-        }
-    }
 }
 
 impl Rewritten {
@@ -257,11 +248,13 @@ struct Known {
 }
 
 static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
-const MOST_KNOWN: usize = 64;
+const MOST_KNOWN: usize = 512;
 
 type Plain = Arc<OnceLock<Option<Arc<Setup>>>>;
 
-static PLAIN: Mutex<BTreeMap<(DialectKind, bool), Plain>> = Mutex::new(BTreeMap::new());
+type PlainOf = (DialectKind, bool, Option<DialectKind>);
+
+static PLAIN: Mutex<BTreeMap<PlainOf, Plain>> = Mutex::new(BTreeMap::new());
 
 impl Setup {
     pub(super) fn of(settings: Settings, text: &str, used_for: Use) -> Result<Arc<Self>> {
@@ -510,15 +503,20 @@ impl Setup {
         }
     }
 
-    pub(super) fn plain(dialect: DialectKind, only_the_parser_chose: bool) -> Option<Arc<Self>> {
+    pub(super) fn plain(
+        dialect: DialectKind,
+        only_the_parser_chose: bool,
+        shown: Option<DialectKind>,
+    ) -> Option<Arc<Self>> {
+        let of = (dialect, only_the_parser_chose, shown);
         let plain = {
             let mut known = PLAIN.lock().unwrap_or_else(PoisonError::into_inner);
-            Arc::clone(known.entry((dialect, only_the_parser_chose)).or_default())
+            Arc::clone(known.entry(of).or_default())
         };
         plain
             .get_or_init(|| {
-                let settings =
-                    config::guess_dialect(Settings::new(), dialect, only_the_parser_chose);
+                let settings = config::with_shown(Settings::new(), shown);
+                let settings = config::guess_dialect(settings, dialect, only_the_parser_chose);
                 let config = FluffConfig::new(settings, None, None);
                 Self::new(config, Use::Lint).ok().map(Arc::new)
             })
@@ -583,7 +581,47 @@ impl Setup {
         })
     }
 
+    pub(super) fn parses(&self, path: &Path, statement: &str) -> bool {
+        self.parsed(&Tables::default(), path, statement)
+            .is_ok_and(|(read, _)| read.file.tree.is_some() && read.file.violations.is_empty())
+    }
+
+    fn misread(&self, tree: &ErasedSegment) -> Option<&'static str> {
+        let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
+        if config::has_no_dialect(&self.config) {
+            return dialect::hides_an_operator(tree, has_no_comments).then_some(UNCLEAR_HASH);
+        }
+        if !config::is_guess(&self.config) {
+            return None;
+        }
+        let guess = Guess {
+            dialect: self.config.dialect_kind(),
+            reads_more: self.reads_more,
+            only_the_parser_chose: config::only_the_parser_chose(&self.config),
+            shown: config::shown(&self.config),
+            hash: config::hash(&self.config),
+        };
+        dialect::misread(guess, tree)
+    }
+
     fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<Read> {
+        let (mut read, script) = self.parsed(tables, path, text)?;
+        let tree = read.file.tree.as_ref();
+        if let Some(misread) = tree.and_then(|tree| self.misread(tree)) {
+            let error = SQLParseError {
+                description: misread.to_owned(),
+                segment: None,
+            };
+            read.file.violations.push(error.into());
+        }
+        rules::start_file(script.routines);
+        match script.problem {
+            Some(problem) if engine::unread_line(&read.file).is_none() => Err(Left(problem).into()),
+            _ => Ok(read),
+        }
+    }
+
+    fn parsed(&self, tables: &Tables, path: &Path, text: &str) -> Result<(Read, Script)> {
         let name = path.to_string_lossy().into_owned();
         let mut rendered = self
             .linter
@@ -609,32 +647,12 @@ impl Setup {
         if let Some(file) = shown {
             rendered.templated_file = file;
         }
-        rules::start_file(script.routines);
-        let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
-        if config::is_guess(&self.config)
-            && self.config.dialect_kind() != DialectKind::Ansi
-            && let Some(tree) = &parsed.tree
-            && let Some(misread) = dialect::misread(
-                kind,
-                tree,
-                self.reads_more,
-                config::only_the_parser_chose(&self.config),
-            )
-        {
-            let error = SQLParseError {
-                description: misread.to_owned(),
-                segment: None,
-            };
-            parsed.violations.push(error.into());
-        }
-        match script.problem {
-            Some(problem) if engine::unread_line(&parsed).is_none() => Err(Left(problem).into()),
-            _ => Ok(Read {
-                file: parsed,
-                covers,
-                has_commands,
-            }),
-        }
+        let read = Read {
+            file: engine::parse(&self.linter, &self.dialect, tables, name, rendered),
+            covers,
+            has_commands,
+        };
+        Ok((read, script))
     }
 
     pub(super) fn splits_a_tag(&self, text: &str) -> bool {
@@ -726,7 +744,13 @@ impl Setup {
             {
                 return Ok(Rewritten::Refused(difference));
             }
-            Ok(match trail.finish(&fixed) {
+            let checked = trail.finish(&fixed).and_then(|()| {
+                if config::may_be_postgres(&self.config) && lexer::has_a_hash_as_code(text) {
+                    return guard::keeps_order(text, &fixed);
+                }
+                Ok(())
+            });
+            Ok(match checked {
                 Ok(()) => Rewritten::Text([mark, &fixed].concat()),
                 Err(difference) => Rewritten::Refused(difference),
             })
