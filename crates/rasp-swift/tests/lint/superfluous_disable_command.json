@@ -1,0 +1,8 @@
+[
+{"config": "only_rules:\n  - superfluous_disable_command\n", "examples": [
+{"path": "1.swift", "source": "let abc:Void // swiftlint:disable:this colon", "findings": []},
+{"path": "2.swift", "source": "// swiftlint:disable colon\nlet abc:Void\n// swiftlint:enable colon", "findings": []},
+{"path": "3.swift", "source": "let abc: Void // swiftlint:disable:this colon", "findings": []},
+{"path": "4.swift", "source": "// swiftlint:disable colon\nlet abc: Void\n// swiftlint:enable colon", "findings": []}
+]}
+]

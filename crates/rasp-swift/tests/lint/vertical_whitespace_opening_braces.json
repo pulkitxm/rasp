@@ -1,0 +1,26 @@
+[
+{"config": "only_rules:\n  - vertical_whitespace_opening_braces\n", "examples": [
+{"path": "1.swift", "source": "/*\n    class X {\n\n        let x = 5\n\n    }\n*/", "findings": []},
+{"path": "2.swift", "source": "// [1, 2].map { $0 }.filter { num in true }", "findings": []},
+{"path": "3.swift", "source": "KingfisherManager.shared.retrieveImage(with: url, options: nil, progressBlock: nil) { image, _, _, _ in\n    guard let img = image else { return }\n}", "findings": []},
+{"path": "4.swift", "source": "[\n1,\n2,\n3\n]", "findings": []},
+{"path": "5.swift", "source": "[1, 2].map { $0 }.filter { num in true }", "findings": []},
+{"path": "6.swift", "source": "[1, 2].map { $0 }.foo()", "findings": []},
+{"path": "7.swift", "source": "class X {\n  struct Y {\n    class Z {\n    }\n  }\n}", "findings": []},
+{"path": "8.swift", "source": "foo(\n  x: 5,\n  y:6\n)", "findings": []},
+{"path": "9.swift", "source": "foo({ }) { _ in\n  self.dismiss(animated: false, completion: {\n  })\n}", "findings": []},
+{"path": "10.swift", "source": "func foo() {\n  run(5) { x in\n    print(x)\n  }\n}", "findings": []},
+{"path": "11.swift", "source": "if x == 5 {\n  print(\"x is 5\")\n}", "findings": []},
+{"path": "12.swift", "source": "if x == 5 {\n  print(\"x is 5\")\n}", "findings": []},
+{"path": "13.swift", "source": "struct MyStruct {\n  let x = 5\n}", "findings": []},
+{"path": "14.swift", "source": "KingfisherManager.shared.retrieveImage(with: url, options: nil, progressBlock: nil) { image, _, _, _ in\n\n    guard let img = image else { return }\n}", "findings": ["2:1 warning: Don't include vertical whitespace (empty line) after opening braces"], "fixed": "KingfisherManager.shared.retrieveImage(with: url, options: nil, progressBlock: nil) { image, _, _, _ in\n    guard let img = image else { return }\n}"},
+{"path": "15.swift", "source": "[\n\n1,\n2,\n3\n]", "findings": ["2:1 warning: Don't include vertical whitespace (empty line) after opening braces"], "fixed": "[\n1,\n2,\n3\n]"},
+{"path": "16.swift", "source": "class X {\n  struct Y {\n\n    class Z {\n    }\n  }\n}", "findings": ["3:1 warning: Don't include vertical whitespace (empty line) after opening braces"], "fixed": "class X {\n  struct Y {\n    class Z {\n    }\n  }\n}"},
+{"path": "17.swift", "source": "foo(\n\n  x: 5,\n  y:6\n)", "findings": ["2:1 warning: Don't include vertical whitespace (empty line) after opening braces"], "fixed": "foo(\n  x: 5,\n  y:6\n)"},
+{"path": "18.swift", "source": "foo({ }) { _ in\n\n  self.dismiss(animated: false, completion: {\n  })\n}", "findings": ["2:1 warning: Don't include vertical whitespace (empty line) after opening braces"], "fixed": "foo({ }) { _ in\n  self.dismiss(animated: false, completion: {\n  })\n}"},
+{"path": "19.swift", "source": "func foo() {\n\n  run(5) { x in\n    print(x)\n  }\n}", "findings": ["2:1 warning: Don't include vertical whitespace (empty line) after opening braces"], "fixed": "func foo() {\n  run(5) { x in\n    print(x)\n  }\n}"},
+{"path": "20.swift", "source": "if x == 5 {\n\n\n  print(\"x is 5\")\n}", "findings": ["2:1 warning: Don't include vertical whitespace (empty line) after opening braces"], "fixed": "if x == 5 {\n  print(\"x is 5\")\n}"},
+{"path": "21.swift", "source": "if x == 5 {\n\n  print(\"x is 5\")\n}", "findings": ["2:1 warning: Don't include vertical whitespace (empty line) after opening braces"], "fixed": "if x == 5 {\n  print(\"x is 5\")\n}"},
+{"path": "22.swift", "source": "struct MyStruct {\n\n  let x = 5\n}", "findings": ["2:1 warning: Don't include vertical whitespace (empty line) after opening braces"], "fixed": "struct MyStruct {\n  let x = 5\n}"}
+]}
+]

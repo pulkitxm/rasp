@@ -1222,12 +1222,9 @@ fn lint_fix_goes_on_after_cargo_dies_in_the_middle_of_a_workspace() {
 
 #[cfg(unix)]
 #[test]
-fn fmt_asks_rustfmt_for_the_line_endings_once_per_config() {
+fn fmt_reads_the_line_endings_of_every_folder_without_rustfmt() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    if cargo().is_none() {
-        return;
-    }
     let (_dir, root) = project_with(
         "crlf-folders",
         &[(
@@ -1246,15 +1243,11 @@ fn fmt_asks_rustfmt_for_the_line_endings_once_per_config() {
     let wrapper = outside.path().join("rustfmt");
     std::fs::write(
         &wrapper,
-        format!(
-            "#!/bin/sh\necho \"$1\" >> '{}'\nexec rustfmt \"$@\"\n",
-            log.display()
-        ),
+        format!("#!/bin/sh\necho \"$1\" >> '{}'\nexit 1\n", log.display()),
     )
     .unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let asked = || {
-        drop(std::fs::remove_file(&log));
+    let format = || {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "src"])
             .current_dir(&root)
@@ -1263,21 +1256,17 @@ fn fmt_asks_rustfmt_for_the_line_endings_once_per_config() {
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
-        let calls = std::fs::read_to_string(&log).unwrap();
-        calls
-            .lines()
-            .filter(|call| *call == "--print-config")
-            .count()
+        assert!(!log.exists(), "the formatter is part of rasp");
     };
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
-    assert_eq!(asked(), 1, "no config, so one answer for every folder");
+    format();
     assert_eq!(read("src/f7/a.rs"), clean);
     std::fs::write(
         root.join("src/f7/rustfmt.toml"),
         "newline_style = \"Unix\"\n",
     )
     .unwrap();
-    assert_eq!(asked(), 2, "one more for the folder with its own config");
+    format();
     assert_eq!(read("src/f7/a.rs"), clean.replace("\r\n", "\n"));
     assert_eq!(read("src/f8/a.rs"), clean);
 }

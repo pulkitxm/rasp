@@ -1,0 +1,12 @@
+[
+{"config": "only_rules:\n  - empty_string\n", "examples": [
+{"path": "1.swift", "source": "myString.isEmpty", "findings": []},
+{"path": "2.swift", "source": "!myString.isEmpty", "findings": []},
+{"path": "3.swift", "source": "\"\"\"\nfoo==\n\"\"\"", "findings": []},
+{"path": "4.swift", "source": "myString == \"\"", "findings": ["1:9 warning: Prefer checking `isEmpty` over comparing `string` to an empty string literal"]},
+{"path": "5.swift", "source": "myString != \"\"", "findings": ["1:9 warning: Prefer checking `isEmpty` over comparing `string` to an empty string literal"]},
+{"path": "6.swift", "source": "myString==\"\"", "findings": ["1:9 warning: Prefer checking `isEmpty` over comparing `string` to an empty string literal"]},
+{"path": "7.swift", "source": "myString == #\"\"#", "findings": ["1:9 warning: Prefer checking `isEmpty` over comparing `string` to an empty string literal"]},
+{"path": "8.swift", "source": "myString == ##\"\"##", "findings": ["1:9 warning: Prefer checking `isEmpty` over comparing `string` to an empty string literal"]}
+]}
+]
