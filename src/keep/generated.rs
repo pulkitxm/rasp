@@ -353,7 +353,8 @@ fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<
 fn place_of(place: Place, has_an_include: bool, comment: &str, next: &str) -> Place {
     let is_above = is_an_include(next);
     let line = next.lines().next().unwrap_or("");
-    let is_about_it = is_above && line.contains('"') || says_to_include(comment);
+    let is_one_line = !comment.trim_matches(['*', ' ', '\n']).contains('\n');
+    let is_about_it = is_above && is_one_line && line.contains('"') || says_to_include(comment);
     if (is_above || has_an_include) && is_about_it && names_a_header(comment) {
         Place::Elsewhere
     } else {
@@ -576,7 +577,7 @@ static SENTENCES: LazyLock<Option<Regex>> = LazyLock::new(|| {
             |(?-x:this {whole} {was} (?:an? )?{auto}?generated(?: automatically)?\s+(?:and\b|file\b|code\b|{not}\b))
             |(?-x:this {part} {was} {auto}?generated {by})
             |(?-x:(?:this file is )?{auto}generated(?: (?:source|header|{whole}|{part}))?\s+{not}\b)
-            |(?-x:(?:this {whole} {was} (?:an? )?{auto}?generated(?: automatically)?|this {part} {was} {auto}generated|(?:this file is )?{auto}generated(?: (?:source|header|{whole}|{part}))?|this is an? {auto}?generated (?:source |header )?file(?: created)?)(?:{alone}|\s+{by}))
+            |(?-x:(?:this {whole} {was} (?:an? )?{auto}?generated(?: automatically)?|this {part} {was} {auto}generated|(?:this file is )?{auto}generated(?: (?:source|header|{whole}|{part}))?|this is an? {auto}?generated (?:source |header )?file(?: created)?)(?:{alone}|\s+(?:on \d[\d/.:-]* )?{by}))
             |(?-x:(?:this is (?:an? )?)?(?:cmake |{auto})?generated (?:source |header )?(?:file|code|source|class|script)\s*[.!,;:()\x{{2013}}\x{{2014}}-]*\s*{not}(?: {edit}|$))
             |(?-x:(?:this (?:\w+ )?{part} {was} |this is |data )?{auto}?generated {by} (?:the )?[`'\x22]?[\w./$-]*\w\.(?:py|php|m?js|ts|pl|rb|sh|ps1|awk|lua|exe|jar|cmake)\b)
             |(?-x:this is an? {auto}?generated (?:source |header )?file,)

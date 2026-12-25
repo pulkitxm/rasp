@@ -214,6 +214,19 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
             "<template>\n<p>{{ `<b>x  \n</b>` }}</p>\n</template>\n",
         ),
         ("a.html", "<a x-format=\"a  \nb\"></a>\n"),
+        ("a.svelte", "<p>{`a  \nb` + '{'}</p>\n"),
+        ("a.astro", "<A code={`if (a) {  \n b`} />\n"),
+        ("a.svelte", "<p>{f(`${`a`}{  \nb`)}</p>\n"),
+        ("a.ejs", "<script>\nlet a = `x  \ny`;\n</script>\n"),
+        ("a.html.erb", "<%= a %(x  \ny) %>\n"),
+        ("a.cs", "var a = $\"{f(@\"x  \n\")}\";\n"),
+        ("a.cs", "var a = $$\"\"\"{{f(\"\"\"x  \n\"\"\")}}\"\"\";\n"),
+        (
+            "a.kt",
+            "val a = \"\"\"${ \"}\" + \"\"\"x  \n\"\"\"}\"\"\"\n",
+        ),
+        ("a.py", "a = t\"\"\"{b(\"\"\"x  \n\"\"\")}\"\"\"\n"),
+        ("a.tf", "a = \"%{ if b(<<EOT\nx  \nEOT\n) }c%{ endif }\"\n"),
         ("a.html", "<a x-forward=\"a  \nb\"></a>\n"),
         ("a.html", "<a onkeynote=\"a  \nb\"></a>\n"),
         ("a.kt", "val a = \"\"\"${\"\"\"x  \n\"\"\"}\"\"\"\n"),
@@ -286,6 +299,21 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
             "a = <<EOT\ncat > \"${b}/x\" <<EOF\nEOT\nc = 1  \n".to_owned(),
         ),
         ("a.tf", "a = \"${b}\" # a << b\nc = 1  \n".to_owned()),
+        (
+            "a.vue",
+            "<template>\n<textarea a=\"b\" />  \n</template>\n".to_owned(),
+        ),
+        ("a.svelte", "<a on:click=\"b()  \n\"></a>\n".to_owned()),
+        (
+            "a.swift",
+            "let a = \"\"\"\n\\(b.joined(separator: \"(\"))\n\"\"\"\nlet b = 1  \n".to_owned(),
+        ),
+        ("a.py", "a = f\"\"\"\n{\"{\"}\n\"\"\"\nb = 1  \n".to_owned()),
+        ("a.gradle", "a = '''echo ${b\n'''\nb = 1  \n".to_owned()),
+        (
+            "a.kt",
+            "val a = \"\"\"${\"{\"}\n\"\"\"\nval b = 1  \n".to_owned(),
+        ),
     ] {
         let at = text.find("  \n").unwrap();
         assert!(

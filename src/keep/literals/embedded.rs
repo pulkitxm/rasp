@@ -180,6 +180,7 @@ fn is_code(name: &str) -> bool {
     };
     name.starts_with(['@', ':', '#', '*', '(', '['])
         || name.starts_with("v-")
+        || name.starts_with("on:")
         || name.strip_prefix("on").is_some_and(event)
         || name.strip_prefix("x-").is_some_and(directive)
 }
@@ -297,7 +298,12 @@ pub(super) fn braces(text: &str) -> Vec<Range<usize>> {
         .collect();
     let mut found = Vec::new();
     let mut open: Vec<Option<Range<usize>>> = Vec::new();
+    let last_tick = memchr::memrchr(b'`', text.as_bytes()).map_or(0, |at| at + 1);
+    let mut from = 0;
     for at in memchr::memchr3_iter(b'{', b'}', b'`', text.as_bytes()) {
+        if at < from {
+            continue;
+        }
         let next = code.partition_point(|part| part.end <= at);
         if code.get(next).is_some_and(|part| part.start <= at) {
             continue;
@@ -309,6 +315,11 @@ pub(super) fn braces(text: &str) -> Vec<Range<usize>> {
                 if let Some(ticks) = open.last_mut() {
                     let start = ticks.as_ref().map_or(at, |ticks| ticks.start);
                     *ticks = Some(start..at + 1);
+                    if starts_a_template(text, at) {
+                        let end = template_end(text, at + 1).unwrap_or(last_tick);
+                        found.push(at..end);
+                        from = end;
+                    }
                 }
             }
         }
@@ -318,6 +329,36 @@ pub(super) fn braces(text: &str) -> Vec<Range<usize>> {
             .is_some_and(|held| held.contains('\n'))
     });
     found
+}
+
+fn starts_a_template(text: &str, at: usize) -> bool {
+    let before = text.get(..at).unwrap_or("").trim_end();
+    !before.ends_with('>') || before.ends_with("=>")
+}
+
+fn template_end(text: &str, from: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut code: Vec<usize> = Vec::new();
+    let mut at = from;
+    while let Some(byte) = bytes.get(at) {
+        #[cfg(test)]
+        crate::keep::work::add(1);
+        match (byte, code.last_mut()) {
+            (b'\\', None) => at += 1,
+            (b'`', None) => return Some(at + 1),
+            (b'$', None) if bytes.get(at + 1) == Some(&b'{') => {
+                code.push(0);
+                at += 1;
+            }
+            (b'`', Some(_)) => return None,
+            (b'{', Some(depth)) => *depth += 1,
+            (b'}', Some(0)) => drop(code.pop()),
+            (b'}', Some(depth)) => *depth -= 1,
+            _ => {}
+        }
+        at += 1;
+    }
+    None
 }
 
 pub(super) fn double_braces(text: &str, has_strings: bool) -> Vec<Range<usize>> {
@@ -352,7 +393,8 @@ pub(super) fn tags(text: &str) -> Vec<Range<usize>> {
         let rest = text.get(start..).unwrap_or("");
         let end = rest.find("%>").map_or(text.len(), |end| start + end);
         let held = text.get(start..end).unwrap_or("");
-        let has_a_string = held.contains(['`', '"', '\'']) || held.contains("<<");
+        let code = held.get(2..).unwrap_or("");
+        let has_a_string = code.contains(['`', '"', '\'', '%']) || code.contains("<<");
         if held.contains('\n') && has_a_string {
             found.push(start..end);
         }
@@ -372,26 +414,28 @@ pub(super) fn after_the_halt(text: &str, strings: &[Range<usize>]) -> Option<Ran
 }
 
 pub(super) fn opens_code(lang: Lang, ext: &str, before: &str, string: &str) -> bool {
-    let is_marked = |mark: char| before.trim_end_matches(['r', 'R', '@']).ends_with(mark);
+    let marked = before.trim_end_matches(['r', 'R', '@']);
+    let dollars = marked.len() - marked.trim_end_matches('$').len();
     let (open, close) = match lang {
-        Lang::Swift => ("\\(", ')'),
-        Lang::Kotlin => ("${", '}'),
-        Lang::CSharp if is_marked('$') => ("{", '}'),
-        Lang::Python if is_marked('f') || is_marked('F') => ("{", '}'),
+        Lang::Swift => ("\\(".to_owned(), b')'),
+        Lang::Kotlin => ("${".to_owned(), b'}'),
+        Lang::CSharp if dollars > 0 => ("{".repeat(dollars), b'}'),
+        Lang::Python if marked.ends_with(['f', 'F', 't', 'T']) => ("{".to_owned(), b'}'),
         Lang::Text if matches!(ext, "scala" | "sc" | "sbt" | "dart" | "groovy" | "gradle") => {
-            ("${", '}')
+            ("${".to_owned(), b'}')
         }
         _ => return false,
     };
-    if !["\"\"\"", "'''"]
-        .iter()
-        .any(|mark| string.starts_with(mark))
+    let is_plain = string.starts_with("'''") && matches!(ext, "groovy" | "gradle");
+    if is_plain
+        || !["\"\"\"", "'''"]
+            .iter()
+            .any(|mark| string.starts_with(mark))
     {
         return false;
     }
-    let nested = if close == ')' { '(' } else { '{' };
     let mut rest = string;
-    while let Some(at) = rest.find(open) {
+    while let Some(at) = rest.find(&open) {
         let inside = rest.get(at + open.len()..).unwrap_or("");
         if open == "{"
             && let Some(after) = inside.strip_prefix('{')
@@ -399,26 +443,67 @@ pub(super) fn opens_code(lang: Lang, ext: &str, before: &str, string: &str) -> b
             rest = after;
             continue;
         }
-        let mut depth = 0_usize;
-        let end = inside.find(|c: char| {
-            if c == nested {
-                depth += 1;
-            } else if c == close && depth == 0 {
-                return true;
-            } else if c == close {
-                depth -= 1;
-            }
-            false
-        });
-        let Some(end) = end else { return true };
+        let Some(end) = end_of_code(inside, close) else {
+            return true;
+        };
         rest = inside.get(end..).unwrap_or("");
     }
     false
 }
 
+fn end_of_code(text: &str, close: u8) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let open = if close == b')' { b'(' } else { b'{' };
+    let mut depth = 0_usize;
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        #[cfg(test)]
+        crate::keep::work::add(1);
+        if byte == close && depth == 0 {
+            return Some(at);
+        }
+        if byte == close {
+            depth -= 1;
+        } else if byte == open {
+            depth += 1;
+        } else if matches!(byte, b'"' | b'\'') {
+            at = end_of_string(bytes, at + 1, byte)?;
+            continue;
+        }
+        at += 1;
+    }
+    None
+}
+
+fn end_of_string(bytes: &[u8], from: usize, quote: u8) -> Option<usize> {
+    let mut at = from;
+    loop {
+        match bytes.get(at)? {
+            b'\n' => return None,
+            b'\\' => at += 2,
+            &byte if byte == quote => {
+                let is_empty = at == from;
+                let is_long = is_empty && bytes.get(at + 1) == Some(&quote);
+                return (!is_long).then_some(at + 1);
+            }
+            _ => at += 1,
+        }
+    }
+}
+
+pub(super) fn has_a_nested_text(text: &str) -> bool {
+    static NESTED: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"\$"[^"\n]*\{[^"}\n]*(?:@\$?|\$@)""#).ok());
+    NESTED.as_ref().is_some_and(|nested| nested.is_match(text))
+}
+
 pub(super) fn has_a_nested_heredoc(text: &str) -> bool {
     text.lines().any(|line| {
-        let Some((before, code)) = line.split_once("${") else {
+        let start = [line.find("${"), line.find("%{")]
+            .into_iter()
+            .flatten()
+            .min();
+        let Some((before, code)) = start.and_then(|start| line.split_at_checked(start)) else {
             return false;
         };
         before.contains('"') && opens_a_heredoc(code)
@@ -427,14 +512,16 @@ pub(super) fn has_a_nested_heredoc(text: &str) -> bool {
 
 fn opens_a_heredoc(code: &str) -> bool {
     let bytes = code.as_bytes();
-    let mut depth = 1_usize;
-    for (at, byte) in bytes.iter().enumerate() {
+    let mut depth = 0_usize;
+    let mut last = b' ';
+    for (at, &byte) in bytes.iter().enumerate() {
         match byte {
-            b'{' if depth > 0 || at > 0 && bytes.get(at - 1) == Some(&b'$') => depth += 1,
+            b'{' if depth > 0 || matches!(last, b'$' | b'%') => depth += 1,
             b'}' => depth = depth.saturating_sub(1),
             b'<' if depth > 0 && bytes.get(at + 1) == Some(&b'<') => return true,
             _ => {}
         }
+        last = byte;
     }
     false
 }

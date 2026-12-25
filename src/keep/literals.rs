@@ -771,6 +771,7 @@ impl Literals {
         } else if let Some(grammar) = grammar(lang, ext) {
             (ranges, lost) = scan(text, grammar);
             lost |= lang == Lang::Terraform && embedded::has_a_nested_heredoc(text)
+                || lang == Lang::CSharp && embedded::has_a_nested_text(text)
                 || ranges.iter().any(|range| {
                     let before = text.get(..range.start).unwrap_or("");
                     let string = text.get(range.clone()).unwrap_or("");
@@ -786,7 +787,7 @@ impl Literals {
             Lang::Vue | Lang::Svelte | Lang::Astro | Lang::Markdown
         );
         if has_markup || matches!(rule, Rule::Markup | Rule::Xml) {
-            ranges.extend(kept_elements(text));
+            ranges.extend(kept_elements(text, has_markup && lang != Lang::Markdown));
         }
         if has_markup && lang != Lang::Markdown || matches!(rule, Rule::Markup | Rule::Xml) {
             ranges.extend(embedded::attributes(text));
@@ -801,7 +802,7 @@ impl Literals {
         if rule == Rule::Xml {
             ranges.extend(xml_content(text));
         }
-        if lang == Lang::Html {
+        if lang == Lang::Html || rule == Rule::Markup && PAGE_TEMPLATES.contains(&ext) {
             let strings = strings(Lang::Vue).into_iter();
             ranges.extend(strings.map(|(start, end)| start..end));
         }
@@ -935,7 +936,7 @@ const KEPT_ELEMENTS: &[(&str, &str)] = &[
     ("<![cdata[", "]]>"),
 ];
 
-fn kept_elements(text: &str) -> Vec<Range<usize>> {
+fn kept_elements(text: &str, can_close_itself: bool) -> Vec<Range<usize>> {
     let lower = text.to_ascii_lowercase();
     let mut found = Vec::new();
     for (open, close) in KEPT_ELEMENTS {
@@ -947,6 +948,10 @@ fn kept_elements(text: &str) -> Vec<Range<usize>> {
             if open.ends_with(|c: char| c.is_ascii_alphabetic())
                 && rest.starts_with(|c| c == '-' || is_word(c))
             {
+                continue;
+            }
+            let tag = rest.split('>').next().unwrap_or("");
+            if can_close_itself && open.starts_with("<t") && tag.ends_with('/') {
                 continue;
             }
             let is_whole = |end: &usize| {
