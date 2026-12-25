@@ -14,8 +14,8 @@ fn rasp_starts_without_the_frameworks_it_does_not_use() {
     for unused in [
         "CoreServices",
         "Foundation.framework/Versions/C",
-        "IOKit",
         "libobjc",
+        "libiconv",
     ] {
         assert!(!linked.contains(unused), "{linked}");
     }
