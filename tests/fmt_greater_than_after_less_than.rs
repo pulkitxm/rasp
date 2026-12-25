@@ -238,3 +238,32 @@ fn a_long_chain_between_two_comparisons_does_not_overflow_the_stack() {
     let formatted = format("chain.ts", &format!("f(a < b, {chain}, c > d);"));
     assert!(formatted.ends_with("  c > d,\n);\n"));
 }
+
+#[test]
+fn a_comment_that_ends_the_line_behind_a_greater_than_sign_keeps_the_parentheses() {
+    for (source, expected) in [
+        (
+            include_str!("fixtures/fuzz/comments-before-a-greater-than-sign-in-a-sequence.ts"),
+            "/**/ ((Omit < ImageAttributes),\n  \"\" > //\n    //\n    {});\n",
+        ),
+        (
+            "f((a < b), c > // x\n d);\n",
+            "f(\n  (a < b),\n  c > // x\n    d,\n);\n",
+        ),
+        (
+            "f(a < b, c\n/* x */// y\n > d);\n",
+            "f(\n  (a < b),\n  c >\n    /* x */ // y\n    d,\n);\n",
+        ),
+        (
+            "f(a < b, c // x\n > d);\n",
+            "f(\n  a < b,\n  c > d, // x\n);\n",
+        ),
+        (
+            "f(a < b, c > // x\n -d);\n",
+            "f(\n  a < b,\n  c > // x\n    -d,\n);\n",
+        ),
+    ] {
+        assert_eq!(format("list.ts", source), expected);
+        assert_eq!(format("list.ts", expected), expected);
+    }
+}

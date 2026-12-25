@@ -36,6 +36,7 @@ pub fn opens_type_arguments(
         && closing_operator(less_than, f).is_some_and(|greater_than| {
             // Not its parent, but an ancestor
             has_fitting_token_behind(&AstNode::new(greater_than, *less_than.parent()), f)
+                || has_line_ending_comment_behind(greater_than, f)
         })
 }
 
@@ -51,15 +52,33 @@ pub fn closes_type_arguments_before_line_break(
         return false;
     }
 
-    // These tokens never follow type arguments
-    let right = f.source_text().text_for(&greater_than.right).as_bytes();
-    if right[0] == b'<' || matches!(right, [sign @ (b'+' | b'-'), next, ..] if sign != next) {
-        return false;
-    }
-
-    is_open_before(greater_than)
+    !is_operator_on_next_line(&greater_than.right, f)
+        && is_open_before(greater_than)
         // The `<` is inside of parentheses then
         && !has_fitting_token_behind(greater_than, f)
+        && !has_line_ending_comment_behind(greater_than, f)
+}
+
+/// These tokens never follow type arguments.
+fn is_operator_on_next_line(right: &Expression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    let right = f.source_text().text_for(right).as_bytes();
+    right[0] == b'<' || matches!(right, [sign @ (b'+' | b'-'), next, ..] if sign != next)
+}
+
+fn has_line_ending_comment_behind(
+    greater_than: &BinaryExpression<'_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let left_end = greater_than.left.span().end;
+    let right_start = greater_than.right.span().start;
+    f.comments()
+        .all_comments_in_range(left_end, right_start)
+        .skip_while(|comment| {
+            !comment.preceded_by_newline()
+                && !f.source_text().bytes_contain(left_end, comment.span.start, b'>')
+        })
+        .any(|comment| comment.followed_by_newline() || comment.is_multiline_block())
+        && !is_operator_on_next_line(&greater_than.right, f)
 }
 
 /// The operator behind `less_than` that closes the type arguments that its `<` would open.
