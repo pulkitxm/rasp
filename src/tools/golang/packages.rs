@@ -42,7 +42,7 @@ impl Package {
 }
 
 pub(super) const NOT_LOADED: &str = "in a package that go could not load";
-const NOT_REACHED: &str = "not reached, because a package it imports does not compile";
+pub(super) const NOT_REACHED: &str = "not reached, because a package it imports does not compile";
 
 fn is_test_program(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, end)| end == "test")

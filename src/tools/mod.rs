@@ -99,6 +99,14 @@ use crate::fmt::stable::Settled;
 use crate::lsp::details::Detail;
 use crate::skipped::Skipped;
 
+pub(crate) fn stops_the_build(rule: &str) -> bool {
+    rule == golang::COMPILE || rust::stops_the_build(rule)
+}
+
+pub(crate) fn waits_for_the_build(reason: &str) -> bool {
+    golang::waits_for_the_build(reason) || rust::waits_for_the_build(reason)
+}
+
 #[derive(
     Debug,
     Clone,

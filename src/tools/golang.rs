@@ -153,7 +153,12 @@ fn module_of(folder: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-const COMPILE: &str = "govet/compile";
+pub(super) const COMPILE: &str = "govet/compile";
+
+pub(super) fn waits_for_the_build(reason: &str) -> bool {
+    [vet_output::NOT_COMPILED, packages::NOT_REACHED].contains(&reason)
+}
+
 const SYNTAX: &str = "syntax error: ";
 
 fn place(item: &Found) -> (String, usize, usize) {

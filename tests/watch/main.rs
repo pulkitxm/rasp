@@ -392,6 +392,30 @@ fn a_file_that_strict_mode_could_not_check_is_named_and_hides_nothing() {
 }
 
 #[test]
+fn findings_in_a_crate_that_stops_compiling_are_not_called_fixed() {
+    let broken = "pub fn two() -> i32 {\n    \"two\"\n}\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+        ("src/a.rs", "pub fn one() -> i32 {\n    return 1;\n}\n"),
+        ("src/b.rs", "pub fn two() -> i32 {\n    return 2;\n}\n"),
+    ]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    let first = watch.whole_project();
+    assert!(first.has(" 2 remaining"), "{first:?}");
+    project.write("src/b.rs", broken);
+    let stopped = watch.until(|summary| summary.names("rustc/E0308"));
+    assert!(stopped.has("1 new, 0 fixed, 3 remaining"), "{stopped:?}");
+    watch.until_said("not checked: src/a.rs");
+    project.write("src/b.rs", "pub fn two() -> i32 {\n    2\n}\n");
+    let again = watch.until(|summary| summary.has(" 1 remaining"));
+    assert!(again.has("0 new, 2 fixed"), "{again:?}");
+}
+
+#[test]
 fn an_ignored_lockfile_is_not_checked_with_its_manifest() {
     let project = Project::new(&[
         (".gitignore", "yarn.lock\n"),

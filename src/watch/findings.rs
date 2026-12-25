@@ -106,12 +106,15 @@ pub(super) struct Changes {
 fn keep_unproven(
     files: &mut BTreeMap<String, Vec<Diagnostic>>,
     before: &mut BTreeMap<String, Vec<Diagnostic>>,
-    is_unproven: impl Fn(&str) -> bool,
+    is_unproven: impl Fn(&Diagnostic) -> bool,
 ) {
-    for (path, known) in before.iter_mut().filter(|(path, _)| is_unproven(path)) {
+    for (path, known) in before.iter_mut() {
         let mut found = files.get(path).cloned().unwrap_or_default();
         let unproven: Vec<Diagnostic> = known
             .extract_if(.., |known| {
+                if !is_unproven(known) {
+                    return false;
+                }
                 let same = found
                     .iter()
                     .position(|new| new.rule == known.rule && new.message == known.message);
@@ -139,6 +142,7 @@ impl Findings {
             covered,
             found,
             failed,
+            not_reached,
         } = answer;
         let files = self.by_file.entry(source.clone()).or_default();
         let stale: Vec<String> = match &covered {
@@ -166,10 +170,13 @@ impl Findings {
                 difference.after.push(diagnostic);
             }
         }
-        keep_unproven(files, &mut before, |path| {
-            failed
-                .iter()
-                .any(|failure| failure.certain && failure.files.holds(path))
+        keep_unproven(files, &mut before, |known| {
+            let is_waiting =
+                not_reached.contains(&known.path) && !crate::tools::stops_the_build(&known.rule);
+            is_waiting
+                || failed
+                    .iter()
+                    .any(|failure| failure.certain && failure.files.holds(&known.path))
         });
         difference.before.extend(before.into_values().flatten());
         self.replace_failures(source, &covered, failed, difference);
@@ -376,6 +383,7 @@ mod tests {
                 covered: covered.clone(),
                 found,
                 failed: Vec::new(),
+                not_reached: BTreeSet::new(),
             },
             &BTreeSet::new(),
             &mut difference,
@@ -442,6 +450,7 @@ mod tests {
                     certain: true,
                     files: files(&["a"]),
                 }],
+                not_reached: BTreeSet::new(),
             },
             &BTreeSet::new(),
             &mut difference,
@@ -456,6 +465,35 @@ mod tests {
         let changes = apply(&mut state, &files(&["a"]), vec![finding("a", 7, "x")]);
         assert_eq!(changes.fixed, [finding("a", 2, "y")]);
         assert_eq!(state.unchecked(), [""; 0]);
+    }
+
+    #[test]
+    fn findings_wait_until_the_code_compiles_again() {
+        let mut state = Findings::default();
+        let error = |line| Diagnostic {
+            rule: "rustc/E0308".to_owned(),
+            ..finding("a", line, "types")
+        };
+        drop(apply(
+            &mut state,
+            &Covered::Everything,
+            vec![finding("a", 1, "x"), error(2), finding("b", 1, "y")],
+        ));
+        let mut difference = Difference::default();
+        state.replace(
+            Answer {
+                source: Source::of(Engine::Check),
+                covered: Covered::Everything,
+                found: Vec::new(),
+                failed: Vec::new(),
+                not_reached: BTreeSet::from(["a".to_owned()]),
+            },
+            &BTreeSet::new(),
+            &mut difference,
+        );
+        let changes = difference.changes();
+        assert_eq!(changes.fixed, [error(2), finding("b", 1, "y")]);
+        assert_eq!(state.remaining(), [&finding("a", 1, "x")]);
     }
 
     #[test]
@@ -474,6 +512,7 @@ mod tests {
                 covered: files(&["b"]),
                 found: vec![finding("b", 1, "x")],
                 failed: Vec::new(),
+                not_reached: BTreeSet::new(),
             },
             &BTreeSet::new(),
             &mut difference,
@@ -512,6 +551,7 @@ mod tests {
                     covered: covered.clone(),
                     found: Vec::new(),
                     failed,
+                    not_reached: BTreeSet::new(),
                 },
                 &BTreeSet::new(),
                 &mut difference,
