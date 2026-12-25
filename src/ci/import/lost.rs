@@ -28,8 +28,11 @@ const BUILD: &[&str] = &[
     "webpack",
 ];
 const CHECK: &[&str] = &[
-    "check", "doc", "docs", "fmt", "format", "lint", "test", "tests",
+    "check", "clean", "deploy", "doc", "docs", "fmt", "format", "lint", "publish", "test", "tests",
+    "upload",
 ];
+const FETCH: &[&str] = &["add", "ci", "get", "i", "install"];
+const SAYS: &[&str] = &["echo", "printf"];
 const BUILD_BY_THEMSELVES: &[&str] = &["cargo", "go"];
 
 #[derive(Debug)]
@@ -66,8 +69,12 @@ fn builds(run: &str) -> bool {
                 .take(3)
                 .any(|word| words(word).any(|part| wanted.contains(&part)))
         };
-        !BUILD_BY_THEMSELVES.contains(&name)
-            && (words(name).any(|part| BUILD.contains(&part)) && !names(CHECK) || names(BUILD))
+        let is_a_maker = words(name).any(|part| BUILD.contains(&part));
+        let fetches = !is_a_maker && given().take(3).any(|word| FETCH.contains(&word.as_str()));
+        !fetches
+            && !BUILD_BY_THEMSELVES.contains(&name)
+            && !SAYS.contains(&name)
+            && (is_a_maker && !names(CHECK) || names(BUILD))
     })
 }
 
@@ -83,10 +90,11 @@ fn runs_what_is_built(step: &Step, root: &Path) -> bool {
 
 impl Lost {
     pub(super) fn add(&mut self, label: &str, run: &str, why: &str) {
-        if is_work(why) {
+        let builds = builds(run);
+        if builds || is_work(why) {
             self.scripts.push(Script {
                 label: label.to_owned(),
-                builds: builds(run),
+                builds,
             });
         }
     }
@@ -118,6 +126,7 @@ mod tests {
             "./scripts/compile.sh",
             "cmake --build out",
             "gcc -o app app.c",
+            "sudo apt-get install -y gcc && make build",
         ] {
             assert!(builds(run), "{run}");
         }
@@ -128,6 +137,10 @@ mod tests {
             "cargo build",
             "go build ./...",
             "echo build",
+            "sudo apt-get install -y build-essential cmake",
+            "pip install build",
+            "npm install -g webpack",
+            "make deploy",
             "prettier --write src",
         ] {
             assert!(!builds(run), "{run}");

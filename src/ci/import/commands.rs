@@ -100,19 +100,71 @@ pub(super) fn settings(env: &BTreeMap<String, String>) -> BTreeMap<String, Strin
         .collect()
 }
 
+fn asks_version(command: &Command) -> bool {
+    const TOOLCHAINS: &[&str] = &[
+        "bun",
+        "bundle",
+        "bundler",
+        "cargo",
+        "clang",
+        "clang++",
+        "cmake",
+        "composer",
+        "deno",
+        "docker",
+        "dotnet",
+        "elixir",
+        "g++",
+        "gcc",
+        "gem",
+        "go",
+        "gradle",
+        "gradlew",
+        "helm",
+        "java",
+        "javac",
+        "kotlinc",
+        "lua",
+        "make",
+        "mvn",
+        "mvnw",
+        "node",
+        "npm",
+        "perl",
+        "php",
+        "pip",
+        "pnpm",
+        "poetry",
+        "python",
+        "ruby",
+        "rustc",
+        "rustup",
+        "swift",
+        "terraform",
+        "uv",
+        "yarn",
+        "zig",
+    ];
+    let [first, last] = command.words.as_slice() else {
+        return false;
+    };
+    let name =
+        program(first).trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-'));
+    match last.as_str() {
+        "--version" | "-version" => true,
+        "-v" | "-V" => TOOLCHAINS.contains(&name),
+        "version" => TOOLCHAINS.contains(&name) && name != "make",
+        _ => false,
+    }
+}
+
 pub(super) fn only_shows(script: &str) -> bool {
     let found = commands(script);
     found.iter().all(|command| {
         let name = command.words.first().map_or("", |word| program(word));
-        let asks_version = command.words.len() == 2
-            && command.words.last().is_some_and(|word| {
-                matches!(
-                    word.as_str(),
-                    "--version" | "-v" | "-V" | "version" | "-version"
-                )
-            });
         command.writes.is_empty()
-            && (asks_version || matches!(name, "" | "echo" | "pwd" | "ls" | "date" | "uname"))
+            && (asks_version(command)
+                || matches!(name, "" | "echo" | "pwd" | "ls" | "date" | "uname"))
     }) && !script.contains("<<")
 }
 
@@ -122,9 +174,8 @@ fn is_a_download(command: &Command) -> bool {
 
 pub(super) fn only_prepares(script: &str) -> bool {
     const LOOK: &[&str] = &[
-        "", ":", "[", "[[", "cat", "cd", "command", "date", "echo", "env", "exit", "export", "gdb",
-        "hash", "lldb", "ls", "mkdir", "printenv", "printf", "pwd", "set", "sleep", "test", "true",
-        "type", "uname", "which",
+        "", ":", "cat", "cd", "command", "date", "echo", "env", "export", "gdb", "hash", "lldb",
+        "ls", "mkdir", "printenv", "pwd", "set", "true", "type", "uname", "which",
     ];
     commands(script).iter().all(|command| {
         let name = command.words.first().map_or("", |word| program(word));
@@ -132,10 +183,7 @@ pub(super) fn only_prepares(script: &str) -> bool {
         let installs = MANAGERS.iter().any(|(manager, verbs, _)| {
             *manager == name && verbs.contains(&verb) && (name != "go" || is_a_download(command))
         });
-        let asks_version = command.writes.is_empty()
-            && matches!(command.words.as_slice(), [_, last]
-                if matches!(last.as_str(), "--version" | "-version" | "-V" | "-v" | "version"));
-        asks_version
+        command.writes.is_empty() && asks_version(command)
             || installs
             || LOOK.contains(&name)
             || matches!(

@@ -37,6 +37,8 @@ static IN_PLACE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 static QUOTED: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"["']([^"'\n]+)["']"#).ok());
 
+const MOST_VARIABLES: usize = 100;
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Written {
     pub(super) files: Vec<String>,
@@ -93,10 +95,14 @@ pub(super) fn written_by(text: &str) -> Written {
         return found;
     }
     let read = targets(&READS, text);
+    let mut looked_up = 0;
     for target in written {
         let named = if target.contains(['"', '\'']) {
             name_in(&target)
+        } else if looked_up == MOST_VARIABLES {
+            None
         } else {
+            looked_up += 1;
             value_of(&target, text)
         };
         match named {

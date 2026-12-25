@@ -277,6 +277,36 @@ fn holds(condition: &str) -> Holds {
     if foreign { Holds::Unknown } else { Holds::Yes }
 }
 
+fn split(
+    variables: Variables,
+    lines: &[Option<String>],
+) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    let mut env = BTreeMap::new();
+    let mut looked_up = BTreeMap::new();
+    let is_for_the_runner = |name: &str| {
+        ["GIT_", "FF_", "DOCKER_"]
+            .iter()
+            .any(|part| name.starts_with(part))
+    };
+    for (name, value) in variables.values {
+        let is_read = || {
+            lines
+                .iter()
+                .flatten()
+                .any(|line| script::mentions(line, &name))
+        };
+        if is_for_the_runner(&name) && !is_read() {
+            continue;
+        }
+        if value.contains('$') && !variables.literal.contains(&name) {
+            drop(looked_up.insert(name, lively(&value)));
+        } else {
+            drop(env.insert(name, value));
+        }
+    }
+    (env, looked_up)
+}
+
 fn unset(variables: &mut BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut found: BTreeMap<String, String> = BTreeMap::new();
     loop {
@@ -559,29 +589,7 @@ impl Reader<'_> {
         };
         let mut lines = self.lines(self.inherited(job, "before_script"), 0);
         lines.extend(self.lines(job.get("script"), 0));
-        let mut env = BTreeMap::new();
-        let mut looked_up = BTreeMap::new();
-        let is_for_the_runner = |name: &str| {
-            ["GIT_", "FF_", "DOCKER_"]
-                .iter()
-                .any(|part| name.starts_with(part))
-        };
-        for (name, value) in variables.values {
-            let is_read = || {
-                lines
-                    .iter()
-                    .flatten()
-                    .any(|line| script::mentions(line, &name))
-            };
-            if is_for_the_runner(&name) && !is_read() {
-                continue;
-            }
-            if value.contains('$') && !variables.literal.contains(&name) {
-                drop(looked_up.insert(name, lively(&value)));
-            } else {
-                drop(env.insert(name, value));
-            }
-        }
+        let (env, mut looked_up) = split(variables, &lines);
         let unset = unset(&mut looked_up);
         let mut kept: Vec<String> = Vec::new();
         let mut lost = Lost::default();

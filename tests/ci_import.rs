@@ -1739,7 +1739,7 @@ fn make_with_other_variables_never_tests_what_another_leg_built() {
 fn names_every_step_of_a_job_with_only_installs_left() {
     let dir = made_of(&[("go.mod", "module a\n")]);
     let root = dir.path();
-    let steps = "      - run: go mod download && go version\n      - uses: acme/scan@v1\n";
+    let steps = "      - run: go mod download && go vet ./...\n      - uses: acme/scan@v1\n";
     write(root, CI, &workflow(steps));
     let out = rasp(root, &["ci", "import"]);
     let shown = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -2085,10 +2085,42 @@ fn a_job_that_lost_its_build_never_tests_what_an_older_one_left() {
 }
 
 #[test]
+fn a_build_lost_to_a_secret_or_an_install_is_a_lost_build() {
+    for steps in [
+        "      - run: make build\n        env:\n          TOKEN: ${{ secrets.TOKEN }}\n      - run: ./build/tests all\n",
+        "      - run: sudo apt-get install -y gcc && make build\n      - run: ./build/tests all\n",
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".gitignore", "/build/\n");
+        write(root, "Makefile", "build:\n\tcc -o build/tests a.c\n");
+        write(root, "build/tests", "#!/bin/sh\nexit 0\n");
+        write(root, ".github/workflows/ci.yml", &job(steps));
+        let said = ok(root, &["ci", "import"]);
+        assert!(said.contains("is left out, and a later step"), "{said}");
+        let config = read(root, "rasp.toml");
+        assert!(!config.contains("cache = true"), "{config}");
+    }
+}
+
+#[test]
+fn a_verbose_test_run_is_no_look_at_versions() {
+    for run in ["pytest -v", "ctest -V", "tox -v"] {
+        let dir = project(".");
+        let root = dir.path();
+        let steps = format!("      - run: {run}\n      - uses: codecov/codecov-action@v5\n");
+        write(root, ".github/workflows/ci.yml", &job(&steps));
+        let said = ok(root, &["ci", "import"]);
+        assert!(!said.contains("only prepares"), "{said}");
+        assert!(read(root, "rasp.toml").contains(run), "{run}");
+    }
+}
+
+#[test]
 fn a_job_left_with_a_look_at_versions_is_no_check() {
     let dir = project(".");
     let root = dir.path();
-    let steps = "      - run: |\n          gcc --version || true\n          rustup -V\n          rustc -V\n      - run: $BUILD_CMD build --locked\n      - run: $BUILD_CMD test --locked\n      - run: if [[ -f core ]]; then cat core; exit 1; fi\n";
+    let steps = "      - run: |\n          gcc --version || true\n          ls\n          rustc -V\n      - run: $BUILD_CMD build --locked\n      - run: $BUILD_CMD test --locked\n";
     write(root, ".github/workflows/ci.yml", &job(steps));
     let out = rasp(root, &["ci", "import"]);
     let said = text(&out.stdout) + &text(&out.stderr);

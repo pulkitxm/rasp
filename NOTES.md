@@ -12,7 +12,9 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - A variable stands for every value the script may have given it. When a command depends on one that is not known, it is left out.
 - `rm` of a folder git ignores is refused unless its name says that a build makes it: `data/` may hold work of a person.
 - When a job loses steps and only `cd`, `echo` and the like are left, it is not imported. An empty task that passes would look like a check.
-- What stays unseen: what a known program does, and Python, Node and other scripts, which are only searched for calls that publish or push.
+- What stays unseen: what a known program does, and Python, Node, Perl and other scripts. They are searched for calls that publish or push, and for writing the files they are given or a file git tracks by name (`fs.writeFileSync("package.json")`). A script that finds its files by itself is not judged.
+- Because of what stays unseen, `rasp ci` and `rasp run` copy uncommitted and new files (up to 64 MB and 2000 new files) before the first imported task runs, and compare afterwards. A file that changed is named, with the path of its earlier text in `.rasp/cache/ci-work`; the last ten copies stay. A run that takes everything from the cache copies nothing. The run does not fail for it: hosted CI would not, and a person may have edited the file meanwhile.
+- When a step that builds is left out (going by its words, or because a later step runs a program git ignores), the job stays outside the pipeline and is never cached. It would test what an older build left behind. A job that only prints versions afterwards is not imported.
 - Dependency installs at the start of a job become shared `setup` tasks. Two jobs that both run `npm ci` in one folder would otherwise delete each other's `node_modules`.
 - Jobs that install different versions of the same thing into one environment (a matrix over a version, `uv sync` with and without extras) install inside their own task and run one at a time. Shared setup would leave both with whatever ran last.
 - Commands whose answer depends on git history or on a database of advisories (commitlint, gitleaks, `--affected`, `--since`, govulncheck and the like) are never cached.
@@ -84,6 +86,7 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - Only a whole pass of the `ci` pipeline on a clean commit is recorded. `--job` and `--affected` never record. A later failure on the same commit turns an earlier success into a failure, with or without `--record`: `.rasp/cache/ci-recorded` holds one mark for each commit. The mark stays until GitHub confirms, so a failure without a token is made good by the next one with it. The process that posts after a push reads the same mark and posts nothing once a later run failed.
 - With `record = true` and a token the pre-push hook runs the whole pipeline instead of the changed part. The commit is not on GitHub before the push is over, so a separate process posts it afterwards and gives up after two minutes; `.rasp/cache/ci-record.log` says how that went.
 - While verifying, a failure recorded for the same files and pipeline outweighs a pass on another commit.
+- Known limit: install and uninstall leave a final newline in `rasp.toml`, also where there was none, and an empty `rasp.toml` goes away with the hooks.
 - Known limit: a client that goes away without cancelling leaves the `ci` tool running to its end.
 - Known limit: on Windows the process that posts after a push may keep the output of the hook open until it is done, at most two minutes, when the hook is set to `parallel = true`.
 - Whatever goes wrong while verifying (no token, an API error, an unknown author, a bot) means that hosted CI runs the work.

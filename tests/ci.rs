@@ -958,7 +958,7 @@ fn work_that_no_task_touches_leaves_no_copies() {
     assert!(!said.contains("of your project changed"), "{said}");
     let folder = root.join(".rasp/cache/ci-work");
     assert!(
-        std::fs::read_dir(folder).map_or(0, |found| found.count()) == 0,
+        std::fs::read_dir(folder).map_or(0, Iterator::count) == 0,
         "nothing kept"
     );
 }

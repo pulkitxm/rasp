@@ -23,11 +23,39 @@ struct Kept {
 }
 
 #[derive(Debug)]
-pub(crate) struct Work {
+struct Work {
     top: PathBuf,
     folder: PathBuf,
     kept: Vec<Kept>,
     changed: BTreeSet<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Guard<'a> {
+    root: &'a Path,
+    is_asked: bool,
+    work: Option<Work>,
+}
+
+impl<'a> Guard<'a> {
+    pub(crate) const fn new(root: &'a Path) -> Self {
+        Self {
+            root,
+            is_asked: false,
+            work: None,
+        }
+    }
+
+    pub(crate) fn before(&mut self, source: Option<&str>) {
+        if source.is_some() && !self.is_asked {
+            self.is_asked = true;
+            self.work = Work::keep(self.root);
+        }
+    }
+
+    pub(crate) fn compare(self, out: &mut dyn Write) -> Result<()> {
+        self.work.map_or(Ok(()), |work| work.compare(out))
+    }
 }
 
 fn stamp(path: &Path) -> Option<(u64, SystemTime)> {
@@ -60,14 +88,14 @@ fn prune(folder: &Path) {
     };
     let mut names: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
     names.sort_unstable();
-    let too_many = names.len().saturating_sub(MOST_COPIES);
+    let too_many = (names.len() + 1).saturating_sub(MOST_COPIES);
     for old in names.iter().take(too_many) {
         drop(std::fs::remove_dir_all(old));
     }
 }
 
 impl Work {
-    pub(crate) fn keep(root: &Path) -> Option<Self> {
+    fn keep(root: &Path) -> Option<Self> {
         let top = git::toplevel(root).ok()?;
         let changed = differing(&top).ok()?;
         let new = git::paths(&top, &["ls-files", "-z", "--others", "--exclude-standard"]).ok()?;
@@ -75,11 +103,13 @@ impl Work {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
         let folder = cache.join(format!("{:015}-{}", now.as_millis(), std::process::id()));
         prune(&cache);
-        let new = new.into_iter().take(MOST_NEW_FILES);
-        let names: BTreeSet<String> = changed.iter().cloned().chain(new).collect();
+        let is_new = |name: &String| !changed.contains(name);
+        let new = new.into_iter().filter(is_new).take(MOST_NEW_FILES);
         let mut left = MOST_BYTES;
-        let kept = names
-            .into_iter()
+        let kept = changed
+            .iter()
+            .cloned()
+            .chain(new)
             .filter_map(|name| {
                 let path = top.join(&name);
                 let found = path.symlink_metadata().ok()?;
@@ -111,7 +141,7 @@ impl Work {
         })
     }
 
-    pub(crate) fn compare(self, out: &mut dyn Write) -> Result<()> {
+    fn compare(self, out: &mut dyn Write) -> Result<()> {
         let is_other = |kept: &&Kept| {
             let path = self.top.join(&kept.name);
             if kept.is_copied {
@@ -149,14 +179,14 @@ impl Work {
                     self.folder.join(&kept.name).display()
                 )
             } else {
-                "it was too large to keep a copy".to_owned()
+                "no copy of it was kept".to_owned()
             };
             writeln!(out, "  {} ({before})", kept.name)?;
         }
         for name in committed.iter().take(MOST_NAMED) {
             writeln!(
                 out,
-                "  {name} (it was as committed; `git restore` brings it back)"
+                "  {name} (it was as committed; `git restore --staged --worktree` brings it back)"
             )?;
         }
         let shown = touched.len().min(MOST_NAMED) + committed.len().min(MOST_NAMED);
