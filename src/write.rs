@@ -13,7 +13,6 @@ pub(crate) const NOT_TAKEN_BACK: &str = "its fix could not be taken out";
 
 const BETWEEN_TRIES: Duration = Duration::from_millis(50);
 const PATIENCE: Duration = Duration::from_secs(10);
-#[cfg(unix)]
 const PATIENCE_AT_THE_END: Duration = Duration::from_secs(1);
 
 static TRIALS: Mutex<BTreeMap<PathBuf, Trial>> = Mutex::new(BTreeMap::new());
@@ -28,6 +27,8 @@ fn trials() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
 }
 
 pub(crate) fn try_out(path: &Path, before: &str, after: &str) -> io::Result<()> {
+    #[cfg(windows)]
+    crate::child::clean_up_after_ctrl_c();
     let mut trials = trials();
     update(path, before, after)?;
     let trial = Trial {
@@ -71,7 +72,6 @@ fn undo(path: &Path, trial: &Trial) -> io::Result<()> {
     })
 }
 
-#[cfg(unix)]
 pub(crate) fn no_more_trials() -> impl FnOnce() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
     let trials = trials();
     move || {

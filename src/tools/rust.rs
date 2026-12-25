@@ -1243,9 +1243,12 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let lock = workspace.root.join("Cargo.lock");
     let had_lock = lock.is_file();
     let is_kept = !ignored(root, &lock);
-    if !had_lock && is_kept {
-        may_write_lock(&workspace.root)?;
-    }
+    let made_by_cargo = (!had_lock && is_kept)
+        .then(|| {
+            may_write_lock(&workspace.root)?;
+            Ok::<_, anyhow::Error>(crate::child::Leftover::of_a_child(&lock))
+        })
+        .transpose()?;
     let locked = had_lock && is_kept;
     let target = private_target(root, &workspace.root, &workspace.target);
     let command = |selection: &[&str]| {
@@ -1281,9 +1284,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let untested = (!lacking.is_empty())
         .then(|| keep_going(cargo, &command(&harness::selection(packages))))
         .transpose()?;
-    if !had_lock && lock.is_file() && is_kept {
-        drop(std::fs::remove_file(&lock));
-    }
+    drop(made_by_cargo);
     let said = String::from_utf8_lossy(&output.stderr);
     if locked && has_failed && lockfile_refused(&said) {
         return Ok(Run {
