@@ -234,7 +234,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             pp_branch_level: -1,
             pp_level_branch_index: Vec::new(),
             pp_level_branch_count: Vec::new(),
-            branch_places: Some(BranchPlaces::default()),
+            branch_places: style.macros.is_empty().then(BranchPlaces::default),
             pp_chain_branch_index: Vec::new(),
             include_guard: include_guard_state(style.indent_pp_directives),
             include_guard_token: None,
@@ -303,7 +303,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
     pub fn parse(mut self) -> Vec<Vec<RunLine<'a>>> {
         let mut shared = SharedLines::default();
         let mut runs = Vec::new();
-        let mut waiting = Vec::new().into_iter();
+        let mut waiting = None;
         loop {
             self.reset();
             self.read_token(0);
@@ -327,16 +327,30 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             runs.push(shared.share(lines));
 
             if let Some(places) = self.branch_places.take() {
-                waiting = places.later_runs(&self.pp_level_branch_count).into_iter();
+                waiting = Some(places.later_runs(&self.pp_level_branch_count).into_iter());
             }
-            match waiting.next() {
-                Some(mut indexes) => {
-                    indexes.resize(self.pp_level_branch_count.len(), 0);
-                    self.pp_level_branch_index = indexes;
-                }
-                None => return runs,
-            }
+            let next = match &mut waiting {
+                Some(waiting) => waiting.next(),
+                None => self.next_combination(),
+            };
+            let Some(mut indexes) = next else {
+                return runs;
+            };
+            indexes.resize(self.pp_level_branch_count.len(), 0);
+            self.pp_level_branch_index = indexes;
         }
+    }
+
+    fn next_combination(&mut self) -> Option<Vec<i32>> {
+        let mut indexes = mem::take(&mut self.pp_level_branch_index);
+        while let (Some(index), Some(count)) = (indexes.pop(), self.pp_level_branch_count.last()) {
+            if index + 1 < *count {
+                indexes.push(index + 1);
+                return Some(indexes);
+            }
+            _ = self.pp_level_branch_count.pop();
+        }
+        None
     }
 
     fn expanded_run(&self, lines: &[UnwrappedLine<'a>]) -> Vec<UnwrappedLine<'a>> {

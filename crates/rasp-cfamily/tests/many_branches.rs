@@ -121,3 +121,11 @@ fn a_definition_below_a_nested_branch_is_set_apart() {
     let text = formatted(style, "demo.cpp", &code, LIMITS).unwrap();
     assert!(text.contains("T size(T a);\n\nstatic int area"), "{text}");
 }
+
+#[test]
+fn a_macro_call_that_only_a_later_branch_closes_is_laid_out() {
+    let code = "int  y ;\nfoo( a,\n#if A\n#else\nb ) ;\n#endif\n";
+    let style = "BasedOnStyle: LLVM\nMacros: ['foo(x)=x']\n";
+    let text = formatted(style, "demo.cpp", code, LIMITS).unwrap();
+    assert_eq!(text, "int y;\nfoo( a,\n#if A\n#else\n    b);\n#endif\n");
+}
