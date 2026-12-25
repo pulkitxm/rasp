@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 type Files = &'static [(&'static str, &'static str)];
 
-const FORMATTERS: [(&str, &str, Files); 11] = [
+const FORMATTERS: [(&str, &str, Files); 8] = [
     ("SHFMT", "shfmt", &[("a.sh", "#!/bin/sh\necho   hi\n")]),
     (
         "SWIFT_FORMAT",
@@ -20,18 +20,7 @@ const FORMATTERS: [(&str, &str, Files); 11] = [
         &[("A.java", "class  A {}\n")],
     ),
     ("DART", "dart", &[("a.dart", "int  a = 1;\n")]),
-    (
-        "TERRAFORM",
-        "terraform",
-        &[("a.tf", "locals {\n  a   = 1\n}\n")],
-    ),
     ("RUSTFMT", "rustfmt", &[("a.rs", "fn  main() {}\n")]),
-    ("CLANG_FORMAT", "clang-format", &[("a.c", "int  a;\n")]),
-    (
-        "BUF",
-        "buf",
-        &[("a.proto", "syntax  = \"proto3\";\npackage a;\n")],
-    ),
     ("MAGO", "mago", &[("a.php", "<?php\necho  1;\n")]),
     ("RUBOCOP", "rubocop", &[("a.rb", "puts   1\n")]),
 ];

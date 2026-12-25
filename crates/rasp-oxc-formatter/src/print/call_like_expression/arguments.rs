@@ -26,11 +26,12 @@ use crate::{
         function::FormatFunction,
         parameters::has_only_simple_parameters,
     },
-    source_text::line_breaks,
+    source_text::SourceTextExt as _,
     utils::{
         call_expression::is_test_call_expression,
         expression::as_call_expression_without_chain_wrappers, is_long_curried_call,
-        member_chain::simple_argument::SimpleArgument, tailwindcss::tailwind_context_for_callee,
+        member_chain::simple_argument::SimpleArgument,
+        statement_body::write_comments_between_blocks, tailwindcss::tailwind_context_for_callee,
         typecast::is_cast_target,
     },
     write,
@@ -52,6 +53,24 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatChainArguments<'a, '_> {
 
 impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
     fn write_in_tailwind_context(&self, in_member_chain: bool, f: &mut JsFormatter<'_, 'a>) {
+        let opener_range = match self.parent() {
+            AstNodes::CallExpression(call) => Some((
+                call.type_arguments.as_ref().map_or_else(|| call.callee.span().end, |a| a.span.end),
+                call.span.end,
+            )),
+            AstNodes::NewExpression(new) => Some((
+                new.type_arguments.as_ref().map_or_else(|| new.callee.span().end, |a| a.span.end),
+                new.span.end,
+            )),
+            AstNodes::ImportExpression(import) => Some((import.span.start, import.span.end)),
+            _ => None,
+        };
+        if let Some((from, to)) = opener_range
+            && let Some(end) = f.context_mut().comments_mut().mark_argument_opener(from, to)
+        {
+            write_comments_between_blocks(f.context().comments().comments_before(end), f);
+        }
+
         // Pushed here, so this call's context covers only its arguments, not its callee (e.g. `cn.foo["a  b"](...)`),
         // for both a call and the calls a `MemberChain` prints
         // (an outer context still covers the callee, as the plugin does)
@@ -130,16 +149,10 @@ impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
             );
         }
 
-        // Check if there's an empty line (2+ newlines) between any consecutive arguments.
+        // Check if there's an empty line after any argument but the last one.
         // This is used to preserve intentional blank lines in the original source.
-        let has_empty_line = arguments.windows(2).any(|window| {
-            let (cur_arg, next_arg) = (&window[0], &window[1]);
-
-            // Check if there are at least two line breaks between arguments
-            line_breaks(f.source_text().slice_range(cur_arg.span().end, next_arg.span().start))
-                .nth(1)
-                .is_some()
-        });
+        let has_empty_line =
+            arguments.windows(2).any(|pair| is_empty_line_between(&pair[0], &pair[1], f));
 
         if has_empty_line
             || (!matches!(self.grand_parent(), AstNodes::Decorator(_))
@@ -248,9 +261,24 @@ pub fn is_function_composition_args(args: &[Argument<'_>]) -> bool {
     false
 }
 
+fn is_empty_line_between(
+    argument: &Argument<'_>,
+    next: &Argument<'_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let span = argument.span();
+    // The kept parentheses of a type cast end behind the argument
+    let end = if is_cast_target(span, f) {
+        f.comments().end_including_source_parens(span.end, next.span().start)
+    } else {
+        span.end
+    };
+    f.source_text().is_next_line_empty(end)
+}
+
 fn format_all_elements_broken_out<'a>(
     node: &AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>>,
-    elements: impl Iterator<Item = (Option<FormatElement<'a>>, usize)>,
+    elements: impl Iterator<Item = Option<FormatElement<'a>>>,
     expand: bool,
     f: &mut JsFormatter<'_, 'a>,
 ) {
@@ -259,13 +287,10 @@ fn format_all_elements_broken_out<'a>(
         [group(&format_args!(
             "(",
             soft_block_indent(&format_once(move |f| {
-                for (index, (element, lines_before)) in elements.into_iter().enumerate() {
+                for (index, element) in elements.enumerate() {
                     if let Some(element) = element {
                         if index > 0 {
-                            match lines_before {
-                                0 | 1 => write!(f, [soft_line_break_or_space()]),
-                                _ => write!(f, [empty_line()]),
-                            }
+                            write!(f, [soft_line_break_or_space()]);
                         }
 
                         f.write_element(element);
@@ -297,9 +322,10 @@ fn format_all_args_broken_out<'a>(
             soft_block_indent(&format_with(move |f| {
                 for (index, argument) in node.iter().enumerate() {
                     if index > 0 {
-                        match f.lines_before(argument.span()) {
-                            0 | 1 => write!(f, [soft_line_break_or_space()]),
-                            _ => write!(f, [empty_line()]),
+                        if is_empty_line_between(&node[index - 1], argument.as_ref(), f) {
+                            write!(f, [empty_line()]);
+                        } else {
+                            write!(f, [soft_line_break_or_space()]);
                         }
                     }
 
@@ -427,15 +453,14 @@ fn should_group_last_argument_impl(
 
     // Don't group if there are comments around the last argument
     let has_comment_before_last = if let Some(penultimate) = penultimate {
-        // Check for comments between the penultimate and last argument
-        f.comments().comments_in_range(penultimate.span().end, last_span.start).last().is_some_and(
-            |c| {
-                // Exclude end-of-line comments (treated as previous node's comment)
-                // and comments followed by a comma
-                !c.followed_by_newline()
-                    && !f.source_text().next_non_whitespace_byte_is(c.span.end, b',')
-            },
-        )
+        // Those between the penultimate and the last argument that do not trail the former:
+        // from the first one on a line of its own, else one that neither ends its line nor has a comma behind it
+        let between = f.comments().comments_in_range(penultimate.span().end, last_span.start);
+        between.iter().any(Comment::preceded_by_newline)
+            || between.last().is_some_and(|last| {
+                !last.followed_by_newline()
+                    && !f.source_text().next_non_whitespace_byte_is(last.span.end, b',')
+            })
     } else {
         f.comments().has_comment_before(last_span.start)
     };
@@ -664,10 +689,6 @@ fn write_grouped_arguments<'a>(
             let is_grouped_argument = (group_layout.is_grouped_first() && index == 0)
                 || (group_layout.is_grouped_last() && index == last_index);
 
-            // We have to get the lines before the argument has been formatted, because it relies on
-            // the comments before the argument. After formatting, the comments might marked as printed,
-            // which would lead to a wrong line count.
-            let lines_before = f.lines_before(argument.span());
             let comma = (last_index != index).then_some(",");
 
             let interned = f.intern(&format_once(|f| {
@@ -711,7 +732,7 @@ fn write_grouped_arguments<'a>(
 
             *break_type = *break_type || interned.as_ref().is_some_and(FormatElement::will_break);
 
-            (interned, lines_before)
+            interned
         })
         .collect::<Vec<_>>();
 
@@ -737,10 +758,10 @@ fn write_grouped_arguments<'a>(
     if has_cached {
         let (argument, grouped_element) = match group_layout {
             GroupedCallArgumentLayout::GroupedFirstArgument => {
-                (node.first().unwrap(), &mut grouped.first_mut().unwrap().0)
+                (node.first().unwrap(), grouped.first_mut().unwrap())
             }
             GroupedCallArgumentLayout::GroupedLastArgument => {
-                (node.last().unwrap(), &mut grouped.last_mut().unwrap().0)
+                (node.last().unwrap(), grouped.last_mut().unwrap())
             }
         };
 
@@ -819,7 +840,7 @@ fn write_grouped_arguments<'a>(
                 format_with(|f| {
                     let mut joiner = f.join_with(soft_line_break_or_space());
 
-                    for (i, (element, _)) in grouped.iter().enumerate() {
+                    for (i, element) in grouped.iter().enumerate() {
                         if (group_layout.is_grouped_first() && i == 0)
                             || (group_layout.is_grouped_last() && i == last_index)
                         {
@@ -859,7 +880,7 @@ fn write_grouped_arguments<'a>(
                     "(",
                     format_once(|f| {
                         f.join_with(soft_line_break_or_space()).entries(grouped.into_iter().map(
-                            |(element, _)| {
+                            |element| {
                                 format_once(move |f| {
                                     if let Some(element) = element {
                                         f.write_element(element);
@@ -1022,7 +1043,16 @@ fn is_commonjs_or_amd_call(
     match ident.name.as_str() {
         "require" => {
             let first_argument = &arguments[0];
-            if f.comments().has_comment_before(first_argument.span().start) {
+            let first_end = first_argument.span().end;
+            let next_start =
+                arguments.get(1).map_or(call.span.end, |argument| argument.span().start);
+            if f.comments().has_comment_before(first_argument.span().start)
+                || f.comments().comments_in_range(first_end, next_start).iter().any(|comment| {
+                    comment.followed_by_newline()
+                        || arguments.len() == 1
+                        || comment.span.end <= f.source_text().next_comma(first_end)
+                })
+            {
                 return false;
             }
             match arguments.len() {

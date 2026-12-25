@@ -121,6 +121,7 @@ fn failure(root: &Path, module: &Path, tool: &'static str, error: &anyhow::Error
         tool,
         path: crate::engine::relative(root, &module.join("go.mod")),
         reason: format!("{error:#}"),
+        stopped: false,
     }
 }
 

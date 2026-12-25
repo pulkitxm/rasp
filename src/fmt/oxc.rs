@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
 use oxc_allocator::Allocator;
@@ -9,7 +9,7 @@ use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter::{
     CssInJsTemplate, ExpressionLayout, ExpressionRoot, HtmlInJsTemplate, JsEmbeddedIn,
     JsFormatOptions, JsRoot, JsxMarkup, MarkdownInJsTemplate, ProgramLayout, ProgramSemicolons,
-    Source, SourceType,
+    Source, SourceType, StatementCheck,
 };
 use oxc_formatter_core::{
     DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatContext, FormatDispatcher,
@@ -233,12 +233,17 @@ fn changes_meaning(settings: &Arc<Settings>, code: mdx::MdxCode, text: &str) -> 
     })
 }
 
-pub(super) fn session<'a>(settings: &Arc<Settings>, allocator: &'a Allocator) -> FormatSession<'a> {
-    session_noting(settings, allocator, &Broken::default())
+pub(super) fn session<'a>(
+    settings: &Arc<Settings>,
+    refused: &Refused,
+    allocator: &'a Allocator,
+) -> FormatSession<'a> {
+    session_noting(settings, refused, allocator, &Broken::default())
 }
 
 fn session_noting<'a>(
     settings: &Arc<Settings>,
+    refused: &Refused,
     allocator: &'a Allocator,
     broken: &Broken,
 ) -> FormatSession<'a> {
@@ -246,7 +251,11 @@ fn session_noting<'a>(
         allocator,
         InputKind::PhysicalFile,
         SessionServices {
-            dispatcher: Some(dispatcher(Arc::clone(settings), Arc::clone(broken))),
+            dispatcher: Some(dispatcher(
+                Arc::clone(settings),
+                refused.clone(),
+                Arc::clone(broken),
+            )),
             string_embedder: None,
             tailwind_sorter: None,
             embedded_languages_off: !settings.embedded,
@@ -259,10 +268,11 @@ fn format_mdx(settings: &Arc<Settings>, text: &str, markup: mdx::Markup) -> Resu
         return Ok(String::new());
     }
     let allocator = Allocator::default();
-    let session = session(settings, &allocator);
-    let formatted = mdx::format_with_session(&session, text, settings.markdown, markup)
-        .map_err(super::mdx::kept)?;
-    print(formatted).map_err(|error| anyhow!("{}", describe(&error, text)))
+    let refused = Refused::default();
+    let session = session(settings, &refused, &allocator);
+    let formatted = mdx::format_with_session(&session, text, settings.markdown, markup);
+    refused.into_result(text)?;
+    print(formatted.map_err(super::mdx::kept)?).map_err(|error| anyhow!(describe(&error, text)))
 }
 
 fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {
@@ -282,8 +292,9 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
         return Ok(format!("{above}{line_ending}{formatted}"));
     }
     let allocator = Allocator::default();
+    let refused = Refused::default();
     let broken = Broken::default();
-    let session = || session_noting(settings, &allocator, &broken);
+    let session = || session_noting(settings, &refused, &allocator, &broken);
     let result = match language {
         Language::Js(source_type) if source_type.is_javascript() && has_flow_pragma(text) => {
             let at = u32::try_from(header_start(text)).unwrap_or(u32::MAX);
@@ -294,7 +305,12 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
                 let source = Source::from_str(text, source_type, &allocator);
                 oxc_formatter::format_with_session(&session(), source, settings.js.clone())
                     .result
-                    .and_then(print)
+                    .and_then(|formatted| {
+                        let statements = StatementCheck::new(&formatted, text, source_type);
+                        let printed = print(formatted)?;
+                        statements.check(&printed)?;
+                        Ok(printed)
+                    })
             };
             format(source_type).or_else(|error| {
                 if source_type.is_commonjs() {
@@ -331,7 +347,8 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
         )
         .and_then(print),
     };
-    let formatted = result.map_err(|error| anyhow!("{}", describe(&error, text)))?;
+    refused.into_result(text)?;
+    let formatted = result.map_err(|error| anyhow!(describe(&error, text)))?;
     if matches!(
         language,
         Language::Html(HtmlishVariant::Vue | HtmlishVariant::Astro)
@@ -399,6 +416,31 @@ fn is_block(request: &DispatchRequest<'_, '_>, language: Language) -> bool {
         _ => false,
     };
     is_code && request.parent_context.is_none()
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Refused(Arc<OnceLock<(OxcDiagnostic, String)>>);
+
+impl Refused {
+    pub(super) fn note(&self, error: &EmbeddedError, code: &str) {
+        if let EmbeddedError::Unformattable(error) = error
+            && StatementCheck::is_refusal(error)
+        {
+            let _ = self.0.get_or_init(|| (error.clone(), code.to_owned()));
+        }
+    }
+
+    pub(super) fn into_result(self, text: &str) -> Result<()> {
+        let Some((error, code)) = self.0.get() else {
+            return Ok(());
+        };
+        let mut places = text.match_indices(code.as_str());
+        if let (Some((start, _)), None) = (places.next(), places.next()) {
+            let offset = offset(error).unwrap_or_default();
+            bail!("{}", located(&error.message, start + offset, text));
+        }
+        bail!("{} of embedded code", describe(error, code))
+    }
 }
 
 fn body_start(text: &str) -> usize {
@@ -504,11 +546,11 @@ fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDia
         .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
 
-fn dispatcher(settings: Arc<Settings>, broken: Broken) -> FormatDispatcher {
+fn dispatcher(settings: Arc<Settings>, refused: Refused, broken: Broken) -> FormatDispatcher {
     Arc::new(move |session, request| {
         let depth = broken.depth.fetch_add(1, Ordering::Relaxed);
         let own = (depth == 0).then_some(&broken);
-        let response = dispatch(&settings, own.map(Arc::as_ref), session, &request);
+        let response = dispatch(&settings, &refused, own.map(Arc::as_ref), session, &request);
         _ = broken.depth.fetch_sub(1, Ordering::Relaxed);
         Ok(response)
     })
@@ -568,6 +610,7 @@ fn further(one: EmbeddedError, other: EmbeddedError) -> EmbeddedError {
 
 fn dispatch<'a>(
     settings: &Arc<Settings>,
+    refused: &Refused,
     broken: Option<&BrokenBlocks>,
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
@@ -676,7 +719,10 @@ fn dispatch<'a>(
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
-        Err(EmbeddedError::Unformattable(_)) => DispatchResponse::PreserveOriginal,
+        Err(error @ EmbeddedError::Unformattable(_)) => {
+            refused.note(&error, request.text);
+            DispatchResponse::PreserveOriginal
+        }
     }
 }
 

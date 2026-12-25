@@ -424,6 +424,7 @@ fn workspaces(
                 tool: "cargo",
                 path: crate::engine::relative(root, &manifest),
                 reason: format!("{error:#}"),
+                stopped: false,
             }),
         }
     }
@@ -1155,6 +1156,7 @@ fn settle(
             tool: "clippy",
             path: manifest.to_owned(),
             reason,
+            stopped: false,
         });
     }
 }
@@ -1195,6 +1197,15 @@ fn not_reached(
         .collect()
 }
 
+const fn clippy_failure(path: String, reason: String) -> FileFailure {
+    FileFailure {
+        tool: "clippy",
+        path,
+        reason,
+        stopped: false,
+    }
+}
+
 fn lint_workspace(
     cargo: &Path,
     root: &Path,
@@ -1225,11 +1236,7 @@ fn lint_workspace(
         let path = crate::engine::relative(root, &path);
         if is_own {
             stops_here = true;
-            linted.failed.push(FileFailure {
-                tool: "clippy",
-                path,
-                reason: message,
-            });
+            linted.failed.push(clippy_failure(path, message));
         } else {
             elsewhere.push((path, message));
         }
@@ -1260,6 +1267,7 @@ fn lint_workspace(
         tool: "clippy",
         path: manifest.clone(),
         reason,
+        stopped: false,
     };
     if is_unexplained && run.trouble.is_none() && stopper.is_none() && elsewhere.is_empty() {
         linted.failed.push(failure(

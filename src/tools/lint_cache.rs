@@ -117,6 +117,7 @@ pub(crate) struct Linted {
     pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) skipped: Vec<crate::skipped::Skipped>,
     pub(crate) unlinted: Vec<String>,
+    pub(crate) lost: Vec<super::FileFailure>,
 }
 
 impl From<Vec<Found>> for Linted {

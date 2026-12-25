@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -13,6 +14,10 @@ use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
+}
+
+pub(crate) fn is_dart_config(name: &str) -> bool {
+    matches!(name, "pubspec.yaml" | "analysis_options.yaml")
 }
 
 pub(super) fn dart() -> Option<&'static PathBuf> {
@@ -103,10 +108,15 @@ fn lower_bound(constraint: &str) -> Option<String> {
     Some(format!("{major}.{minor}"))
 }
 
+fn has_packages(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .any(|dir| dir.join(".dart_tool/package_config.json").is_file())
+}
+
 fn language_version(path: &Path) -> Option<String> {
     let path = std::path::absolute(path).ok()?;
-    let resolved = |dir: &Path| dir.join(".dart_tool/package_config.json").is_file();
-    if path.ancestors().skip(1).any(resolved) {
+    if has_packages(&path) {
         return None;
     }
     path.ancestors()
@@ -209,6 +219,7 @@ fn together(version: Option<&str>, files: &[&Path]) -> Vec<(PathBuf, String)> {
 }
 
 const FILES_PER_RUN: usize = 2000;
+const BYTES_PER_RUN: usize = if cfg!(windows) { 24_000 } else { 200_000 };
 
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
@@ -225,14 +236,16 @@ struct Analyzer {
 
 pub(super) fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
     let mut runs: Vec<Vec<PathBuf>> = Vec::new();
-    let mut size = 0;
+    let (mut size, mut length) = (0, 0);
     for (target, files) in targets {
+        let bytes = target.as_os_str().len() + 3;
         size += files;
+        length += bytes;
         match runs.last_mut() {
-            Some(run) if size <= FILES_PER_RUN => run.push(target),
+            Some(run) if size <= FILES_PER_RUN && length <= BYTES_PER_RUN => run.push(target),
             _ => {
                 runs.push(vec![target]);
-                size = files;
+                (size, length) = (files, bytes);
             }
         }
     }
@@ -337,6 +350,11 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
     };
     let line_no: usize = line_no.parse().ok()?;
     let column: usize = column.parse().ok()?;
+    let path = locate(root, file);
+    if code == "INCLUDE_FILE_NOT_FOUND" && message.contains("'package:") && !has_packages(&path) {
+        let path = crate::engine::relative(root, &path);
+        return Some(super::unchecked::dart_rules(path, line_no, column));
+    }
     Some(Found {
         rule: format!("dart/{}", code.to_ascii_lowercase()),
         severity: if severity == "INFO" {
@@ -344,7 +362,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         } else {
             Severity::Error
         },
-        path: crate::engine::relative(root, &locate(root, file)),
+        path: crate::engine::relative(root, &path),
         line: line_no,
         column,
         end_line: line_no,
@@ -362,6 +380,20 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
+fn own_part(packages: &BTreeSet<&Path>, package: &Path, file: &Path) -> PathBuf {
+    let holds_another = |dir: &Path| {
+        packages
+            .range::<Path, _>((Bound::Excluded(dir), Bound::Unbounded))
+            .next()
+            .is_some_and(|next| next.starts_with(dir))
+    };
+    file.ancestors()
+        .take_while(|part| part.starts_with(package) && !holds_another(part))
+        .last()
+        .unwrap_or(file)
+        .to_path_buf()
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
@@ -371,17 +403,23 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
+    let mut packages = Vec::with_capacity(files.len());
     for file in &files {
         let scope = scopes
             .entry(file.parent().unwrap_or(root))
             .or_insert_with(|| plugin_scope(root, file));
-        let target = scope
-            .clone()
-            .or_else(|| package(file))
-            .unwrap_or_else(|| file.clone());
-        *targets.entry(target).or_default() += 1;
+        packages.push(
+            scope
+                .clone()
+                .or_else(|| package(file))
+                .unwrap_or_else(|| file.clone()),
+        );
+    }
+    let all: BTreeSet<&Path> = packages.iter().map(PathBuf::as_path).collect();
+    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for (file, package) in files.iter().zip(&packages) {
+        *targets.entry(own_part(&all, package, file)).or_default() += 1;
     }
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
@@ -413,7 +451,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             bail!("dart analyze failed: {}{hint}", super::reason(&output));
         }
         for item in findings {
-            if wanted.contains(&item.path) {
+            let is_wanted = if super::unchecked::is_marker(&item) {
+                let folder = Path::new(&item.path).parent();
+                wanted
+                    .iter()
+                    .any(|file| folder.is_some_and(|folder| Path::new(file).starts_with(folder)))
+            } else {
+                wanted.contains(&item.path)
+            };
+            if is_wanted {
                 if seen.insert((
                     item.path.clone(),
                     item.line,
@@ -423,7 +469,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
                 )) {
                     found.push(item);
                 }
-            } else if item.path.ends_with("analysis_options.yaml") {
+            } else if item.path.ends_with("analysis_options.yaml")
+                && !super::unchecked::is_marker(&item)
+            {
                 super::note(format!(
                     "dart analyze does not use all of {}:{}: {}",
                     item.path, item.line, item.message
@@ -439,8 +487,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        FILES_PER_RUN, available, format, format_all, is_the_same_in_every_folder, lower_bound,
-        runs, together,
+        BYTES_PER_RUN, FILES_PER_RUN, available, format, format_all, is_the_same_in_every_folder,
+        lower_bound, runs, together,
     };
 
     #[test]
@@ -485,6 +533,19 @@ mod tests {
             names,
             [vec!["a", "b"], vec!["c"], vec!["d"], vec!["e", "f"]]
         );
+    }
+
+    #[test]
+    fn the_paths_of_one_run_fit_in_a_command_line() {
+        let folder = "folder/".repeat(20);
+        let targets = (0..4000).map(|at| (format!("{folder}{at:04}.dart").into(), 0));
+        let runs = runs(targets.collect());
+        assert_eq!(runs.iter().map(Vec::len).sum::<usize>(), 4000);
+        assert!(runs.len() > 1, "one run got every path");
+        for run in &runs {
+            let bytes: usize = run.iter().map(|path| path.as_os_str().len() + 3).sum();
+            assert!(bytes <= BYTES_PER_RUN, "{bytes}");
+        }
     }
 
     #[test]

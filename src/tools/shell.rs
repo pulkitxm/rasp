@@ -298,11 +298,18 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
     }
 }
 
+fn sorted(files: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    files.iter().cloned().partition(|file| {
+        std::fs::read(file).is_ok_and(|text| is_shader(&String::from_utf8_lossy(&text)))
+    })
+}
+
+pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
+    sorted(files).1
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let (shaders, scripts): (Vec<PathBuf>, Vec<PathBuf>) =
-        files.iter().cloned().partition(|file| {
-            std::fs::read(file).is_ok_and(|text| is_shader(&String::from_utf8_lossy(&text)))
-        });
+    let (shaders, scripts) = sorted(files);
     let mut linted =
         super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))?;
     linted.skipped.extend(
