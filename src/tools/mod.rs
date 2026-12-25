@@ -269,6 +269,27 @@ impl std::fmt::Display for FixFailure {
 impl std::error::Error for FixFailure {}
 
 #[derive(Debug)]
+struct NotFixed {
+    path: String,
+    reason: String,
+}
+
+fn not_fixed(path: String, reason: &impl std::fmt::Display) -> anyhow::Error {
+    anyhow::Error::new(NotFixed {
+        path,
+        reason: format!("{reason:#}"),
+    })
+}
+
+impl std::fmt::Display for NotFixed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} was not fixed: {}", self.path, self.reason)
+    }
+}
+
+impl std::error::Error for NotFixed {}
+
+#[derive(Debug)]
 struct Crashed(String);
 
 impl std::fmt::Display for Crashed {
@@ -468,12 +489,12 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
 
 #[cfg(feature = "sql")]
 pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
-    error.is::<sql::RefusedFix>()
+    error.is::<sql::RefusedFix>() || error.is::<NotFixed>()
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
-    false
+pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
+    error.is::<NotFixed>()
 }
 
 pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> bool {

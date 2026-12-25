@@ -897,16 +897,29 @@ fn a_name_that_leads_nowhere_does_not_fix_other_files() {
 #[cfg(unix)]
 #[test]
 fn a_link_that_leads_nowhere_is_named_and_fixes_no_other_file() {
-    let text = "let a = 1  \n";
-    for name in ["gone.py", "gone.swift"] {
-        for more in [&[][..], &["a.swift"]] {
-            let dir = project(&[("a.swift", text.as_bytes())]);
-            std::os::unix::fs::symlink("nowhere", dir.path().join(name)).unwrap();
-            let arguments = [&["lint", "--fix", name], more].concat();
-            expect(dir.path(), &arguments, 2, name);
-            let left = std::fs::read_to_string(dir.path().join("a.swift")).unwrap();
-            assert_eq!(left, text, "{name}");
+    let text = "let abc = 1  \n";
+    for (name, more, status, wanted) in [
+        ("gone.py", &[][..], 2, text),
+        ("gone.swift", &[], 2, text),
+        ("gone.py", &["a.swift"], 0, "let abc = 1\n"),
+        ("gone.py", &["a.swift", "a.py"], 2, "let abc = 1\n"),
+        ("gone.swift", &["a.swift"], 0, "let abc = 1\n"),
+        ("gone.swift", &["a.swift", "--strict"], 2, "let abc = 1\n"),
+    ] {
+        let dir = project(&[
+            ("a.py", b"A = 1\n"),
+            ("a.swift", text.as_bytes()),
+            ("b.swift", text.as_bytes()),
+        ]);
+        std::os::unix::fs::symlink("nowhere", dir.path().join(name)).unwrap();
+        let arguments = [&["lint", "--fix", name], more].concat();
+        expect(dir.path(), &arguments, status, name);
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(read("a.swift"), wanted, "{arguments:?}");
+        if status != 2 {
+            expect(dir.path(), &arguments, status, "Linted 1 file");
         }
+        assert_eq!(read("b.swift"), text, "{arguments:?}");
     }
 }
 

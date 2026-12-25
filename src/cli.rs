@@ -1356,18 +1356,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, Some(scripts)) => scripts.paths(),
         (None, None) => &[],
     };
-    let missing = |path: &PathBuf| !setup.cwd.join(path).exists();
-    let nothing_given = !setup.exits_zero() && !setup.extras.scoped() && given.iter().all(missing);
-    let left_to_oxlint = nothing_given
-        || setup.flag("--no-error-on-unmatched-pattern")
-        || script.as_ref().is_some_and(oxlint::Invocation::standalone);
-    if let Some(path) = given
-        .iter()
-        .filter(|path| !left_to_oxlint || !oxlint::is_lintable(path))
-        .find(|path| missing(path))
-    {
-        bail!("no such path {}", path.display());
-    }
+    refuse_missing_names(&setup, given, script.as_ref())?;
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
@@ -1473,6 +1462,29 @@ fn lint_input(
     setup.stdin = true;
     setup.unreadable.clear();
     finish_lint(setup, Some(python), None, to_file)
+}
+
+fn refuse_missing_names(
+    setup: &Setup,
+    given: &[PathBuf],
+    script: Option<&oxlint::Invocation>,
+) -> Result<()> {
+    let missing = |path: &PathBuf| !setup.cwd.join(path).exists();
+    let nothing_given = !setup.exits_zero() && !setup.extras.scoped() && given.iter().all(missing);
+    let left_to_oxlint = nothing_given
+        || setup.flag("--no-error-on-unmatched-pattern")
+        || script.is_some_and(oxlint::Invocation::standalone);
+    for path in given
+        .iter()
+        .filter(|path| missing(path) && !(left_to_oxlint && oxlint::is_lintable(path)))
+    {
+        let full = setup.cwd.join(path);
+        if nothing_given || !full.is_symlink() {
+            bail!("no such path {}", path.display());
+        }
+        crate::skipped::report(&full, &"it is a link that leads nowhere");
+    }
+    Ok(())
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
@@ -1663,6 +1675,9 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let walks = targets.iter().any(|target| target.is_dir());
     let survey = setup.survey(&targets);
     let named: HashSet<PathBuf> = targets.iter().cloned().collect();
+    let written = self::named(&setup.extras.rest, &setup.cwd);
+    let leads_nowhere = |path: &PathBuf| path.is_symlink() && !path.exists();
+    let mut unread = written.into_iter().filter(leads_nowhere).count();
     let found = survey
         .files_within_reach()
         .filter(|path| !tools::is_left_out(&named, path))
@@ -1695,6 +1710,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         }
         if has_unusable_name {
             crate::skipped::report(&path, &"its name is not UTF-8");
+            unread += 1;
             continue;
         }
         let renamed =
@@ -1723,7 +1739,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked.len(),
+        checked: checked.len() + unread,
         python: python_files,
         scripts: script_files,
         nested,

@@ -56,7 +56,15 @@ Choices made where the task left room.
 - The fixes of the built-in Ruby cops are saved together with those of the other
   linters, so an edit made while rasp ran is kept.
 - An installed RuboCop that ends with a code above 1 and does not name a broken cop
-  fails the run, also when its report covers every file.
+  fails the run, also when its report covers every file. A cop that breaks in it
+  fails the run too and names the file, as a broken built-in cop does. RuboCop
+  itself ends with code 1 there, so it was not seen before.
+- While rasp asks an installed RuboCop about a refused file, RuboCop writes no file
+  and changes no mode, and rasp writes nothing back. An edit made then is kept.
+- `rasp lint --fix` fails for a Ruby file whose fixes were left out, such as a file
+  in Latin-1 with a finding that has a fix. It was a warning on main.
+- `rasp lint` with a broken link and other names checks the other names and names
+  the link in a warning, so `--strict` fails. Alone, the link is no such path.
 - A script over 128 KB, one with more than 1,000 levels of brackets, one with a syntax error,
   and every script in a build without the `js` feature are not parsed. Everything
   between the first and the last back quote then counts as a value.
@@ -98,6 +106,7 @@ Not done, and the same on main:
   "used by another process" (os error 32), because `src/cache/removal.rs` tries
   again only for other errors. Its test
   `a_folder_is_removed_although_others_finish_what_was_left` failed so once.
+- `rasp fmt --check` does not name a cop of the project that breaks in RuboCop.
 - `ktlint` can need a second `rasp lint --fix` for a last line without a line
   break that ends in blanks.
 - `rasp lint --fix` rewrites PHP in Latin-1 with Mago, byte for byte outside the

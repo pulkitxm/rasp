@@ -21,7 +21,7 @@ use rayon::prelude::*;
 use super::batches::{Formatted, Results, Source as SourceFile};
 use super::lint_cache::Linted;
 use super::ruby_follow::{CommandLine, Links, OPTIONS_FILE, RubySettings};
-use super::{Corrected, FileFailure, Fixed, Found, Unusable, rubocop};
+use super::{Corrected, FileFailure, Fixed, Found, Unusable, not_fixed, rubocop};
 use crate::diagnostic::Severity;
 use crate::fmt::LeftAlone;
 use crate::fmt::discover::ConfigError;
@@ -1075,8 +1075,8 @@ pub(crate) fn would_correct(
             .par_iter()
             .filter_map(|(file, config)| {
                 let rel = crate::engine::relative(root, file);
-                let text = std::fs::read_to_string(file).ok()?;
-                let outcome = run(&rel, &text, config, corrections()).ok()?;
+                let source = Source::decode(&rel, std::fs::read(file).ok()?).ok()?;
+                let outcome = run(&rel, &source.raw, config, corrections()).ok()?;
                 let made = outcome.offenses.into_iter();
                 let made = made.filter(|offense| offense.status == Status::Corrected);
                 let rules = made.map(|offense| format!("rubocop/{}", offense.cop));
@@ -1092,8 +1092,12 @@ pub(crate) fn would_correct(
 fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Corrected>> {
     let rel = crate::engine::relative(root, file);
     let path = Path::new(&rel);
-    let Ok(text) = String::from_utf8(std::fs::read(file)?) else {
-        bail!("left unchanged, because it is not UTF-8 text");
+    let (text, is_utf8) = match String::from_utf8(std::fs::read(file)?) {
+        Ok(text) => (text, true),
+        Err(error) => match Source::decode(&rel, error.into_bytes()) {
+            Ok(source) => (source.raw, false),
+            Err(_) => return Ok(None),
+        },
     };
     _ = take_given_up();
     let outcome = match run(&rel, &text, config, corrections()) {
@@ -1108,14 +1112,17 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Correcte
     if outcome.make_executable {
         make_executable(file)?;
     }
-    let Some(output) = &outcome.output else {
+    let Some(output) = outcome.output.as_ref().filter(|output| **output != text) else {
         return Ok(None);
     };
+    if !is_utf8 {
+        bail!("it is not UTF-8 text");
+    }
     if output.trim().is_empty() {
-        bail!("left unchanged, because the corrections would empty it");
+        bail!("the corrections would empty it");
     }
     if encoding::changes(&text, output) {
-        bail!("left unchanged, because the corrections would change the encoding of its text");
+        bail!("the corrections would change the encoding of its text");
     }
     let output = with_data(&text, output.clone());
     if output == text {
@@ -1284,10 +1291,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], settings: RubySettings) -> Fix
     }) {
         match result {
             Ok(made) => corrected.extend(made),
-            Err(error) => fixed.note(format!(
-                "{}: {error:#}",
-                crate::engine::relative(root, file)
-            )),
+            Err(error) => {
+                fixed.fail(not_fixed(crate::engine::relative(root, file), &error));
+            }
         }
     }
     fixed.save(corrected);
@@ -1334,7 +1340,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
     let configs = Configs::new(root, false, settings);
     let mut linted = Linted::default();
     match split.run_installed(&configs, |files| rubocop::lint(root, files)) {
-        Ok(found) => linted.found = found.unwrap_or_default(),
+        Ok(found) => (linted.found, linted.failed) = found.unwrap_or_default(),
         Err(error) if split.refused.is_empty() => return Err(error),
         Err(error) => {
             let files = split.installed_files().into_iter();
