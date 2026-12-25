@@ -1461,7 +1461,7 @@ fn untidy_repo() -> tempfile::TempDir {
             ),
             ("app.py", "import os\nx  =  1\nprint(x)\n"),
             ("broken.ts", "const x = {\n"),
-            ("notes.md", concat!("We reci", "eve mail.\n")),
+            ("notes.md", concat!("We reci", "eve the mail.\n")),
         ],
     );
     dir
@@ -1568,7 +1568,7 @@ fn mcp_spell_and_deadcode_name_what_to_change() {
     ));
     assert_eq!(
         std::fs::read_to_string(dir.path().join("notes.md")).unwrap(),
-        "We receive mail.\n"
+        "We receive the mail.\n"
     );
     let dead = call_tool(dir.path(), "deadcode", &json!({}));
     let unused = dead["structuredContent"]["unused"].as_array().unwrap();

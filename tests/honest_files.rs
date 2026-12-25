@@ -289,7 +289,7 @@ fn many_files_skipped_for_the_same_kind_of_reason_share_one_warning() {
 #[test]
 fn a_file_over_the_budget_is_counted_as_skipped_when_the_rule_is_off() {
     let mut text = b"<<<<<<< a\n".to_vec();
-    text.resize(2 * 1024 * 1024, b' ');
+    text.resize(11 * 1024 * 1024, b' ');
     let project = Project::new(&[
         ("big.js", &text),
         ("ok.txt", b"fine\n"),
@@ -346,12 +346,29 @@ fn a_named_python_file_of_any_kind_is_not_called_skipped() {
 
 const MIXED: &[(&str, &[u8])] = &[
     ("ok.txt", b"fine\n"),
-    ("latin.txt", b"\xe9t\xe9\n"),
+    ("nul.ts", b"\0\n"),
     ("blob", b"a\0b"),
     ("logo.png", b"\x89PNG"),
     ("app.min.js", b"x\n"),
     ("yarn.lock", b"\n"),
 ];
+
+#[cfg(all(unix, feature = "python"))]
+#[test]
+fn a_python_link_that_leads_to_no_file_does_not_fail_lint() {
+    let project = Project::new(&[
+        ("a.py", b"a = 1\n"),
+        ("ruff.toml", b"[lint]\nselect = [\"F401\"]\n"),
+    ]);
+    std::os::unix::fs::symlink("gone.py", project.root().join("dangling.py")).unwrap();
+    std::os::unix::fs::symlink("a.py/gone.py", project.root().join("inside.py")).unwrap();
+    std::fs::create_dir_all(project.root().join("package")).unwrap();
+    std::os::unix::fs::symlink("package", project.root().join("plugin.py")).unwrap();
+    for args in [&["lint"][..], &["lint", "--fix"], &["lint", "--fix-only"]] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(0), "{args:?} {}", ran.both());
+    }
+}
 
 #[test]
 fn check_counts_what_it_did_not_read_in_every_format_and_on_every_run() {
@@ -361,8 +378,9 @@ fn check_counts_what_it_did_not_read_in_every_format_and_on_every_run() {
         assert_eq!(ran.code, Some(0), "{}", ran.both());
         assert!(ran.stdout.contains("Checked 1 file in"), "{}", ran.stdout);
         assert!(
-            ran.stdout
-                .contains("Skipped 5 files: 2 binary, 1 lock file, 1 minified, 1 not UTF-8 text"),
+            ran.stdout.contains(
+                "Skipped 5 files: 2 binary, 1 contains a NUL byte, 1 lock file, 1 minified"
+            ),
             "{}",
             ran.stdout
         );
@@ -376,7 +394,7 @@ fn check_counts_what_it_did_not_read_in_every_format_and_on_every_run() {
             .collect();
         assert_eq!(
             named,
-            ["app.min.js", "blob", "latin.txt", "logo.png", "yarn.lock"]
+            ["app.min.js", "blob", "logo.png", "nul.ts", "yarn.lock"]
         );
         let sarif = project.rasp(&["check", "--format", "sarif"]).json();
         let notes = &sarif["runs"][0]["invocations"][0]["toolExecutionNotifications"];

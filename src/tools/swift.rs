@@ -13,7 +13,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::relative::Relative;
 use super::tool_key::Key;
-use super::{Crashed, Found, run_tool};
+use super::{Crashed, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
 
 pub(crate) static SWIFTLINT: Tool = Tool {
@@ -272,6 +272,103 @@ struct Violation {
     severity: String,
 }
 
+const FIXABLE: &[&str] = &[
+    "async_without_await",
+    "attribute_name_spacing",
+    "closing_brace",
+    "closure_end_indentation",
+    "closure_spacing",
+    "colon",
+    "comma",
+    "comma_inheritance",
+    "comment_spacing",
+    "contrasted_opening_brace",
+    "control_statement",
+    "direct_return",
+    "duplicate_imports",
+    "empty_count",
+    "empty_enum_arguments",
+    "empty_parameters",
+    "empty_parentheses_with_trailing_closure",
+    "explicit_init",
+    "explicit_self",
+    "final_test_case",
+    "function_name_whitespace",
+    "implicit_optional_initialization",
+    "implicit_return",
+    "incompatible_concurrency_annotation",
+    "invisible_character",
+    "joined_default_parameter",
+    "leading_whitespace",
+    "legacy_cggeometry_functions",
+    "legacy_constant",
+    "legacy_constructor",
+    "legacy_nsgeometry_functions",
+    "legacy_swiftui_aspect_ratio",
+    "literal_expression_end_indentation",
+    "lower_acl_than_parent",
+    "mark",
+    "modifier_order",
+    "nimble_operator",
+    "no_space_in_method_call",
+    "non_overridable_class_declaration",
+    "number_separator",
+    "opening_brace",
+    "operator_usage_whitespace",
+    "optional_enum_case_matching",
+    "period_spacing",
+    "prefer_condition_list",
+    "prefer_key_path",
+    "prefer_self_in_static_references",
+    "prefer_self_type_over_type_of_self",
+    "prefer_type_checking",
+    "prefer_zero_over_explicit_init",
+    "private_over_fileprivate",
+    "private_swiftui_state",
+    "private_unit_test",
+    "protocol_property_accessors_order",
+    "redundant_discardable_let",
+    "redundant_final",
+    "redundant_nil_coalescing",
+    "redundant_objc_attribute",
+    "redundant_self",
+    "redundant_sendable",
+    "redundant_type_annotation",
+    "redundant_void_return",
+    "return_arrow_whitespace",
+    "return_value_from_void_function",
+    "self_binding",
+    "shorthand_optional_binding",
+    "sorted_imports",
+    "statement_position",
+    "strong_iboutlet",
+    "superfluous_else",
+    "syntactic_sugar",
+    "test_case_accessibility",
+    "toggle_bool",
+    "trailing_closure",
+    "trailing_comma",
+    "trailing_newline",
+    "trailing_semicolon",
+    "trailing_whitespace",
+    "unneeded_break_in_switch",
+    "unneeded_escaping",
+    "unneeded_override",
+    "unneeded_parentheses_in_closure_argument",
+    "unneeded_synthesized_initializer",
+    "unneeded_throws_rethrows",
+    "untyped_error_in_catch",
+    "unused_closure_parameter",
+    "unused_control_flow_label",
+    "unused_import",
+    "unused_parameter",
+    "vertical_whitespace",
+    "vertical_whitespace_between_cases",
+    "vertical_whitespace_closing_braces",
+    "vertical_whitespace_opening_braces",
+    "void_return",
+];
+
 fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
     let violations: Vec<Violation> =
         serde_json::from_slice(stdout).context("swiftlint failed: its report cannot be read")?;
@@ -295,6 +392,7 @@ fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
                 end_line: line,
                 end_column: column,
                 message: violation.reason,
+                has_fix: FIXABLE.contains(&violation.rule_id.as_str()),
                 fixes: Vec::new(),
             }
         })
@@ -368,7 +466,7 @@ fn nothing_to_lint(output: &Output) -> bool {
         && String::from_utf8_lossy(&output.stderr).contains("No lintable files found")
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     for chunk in in_scope(root, files).chunks(256) {
         let rels: Vec<String> = chunk
@@ -377,11 +475,34 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
             .collect();
         fix_files(root, &rels)?;
     }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+    let mut fixed = 0;
+    let mut changed = Vec::new();
+    for (file, old) in files.iter().zip(before) {
+        let (Some(old), Ok(now)) = (old, std::fs::read(file)) else {
+            continue;
+        };
+        if old == now {
+            continue;
+        }
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        if let Some(keep) = crate::keep::damaged(&text(&old), &text(&now)) {
+            crate::write::replace(file, old)?;
+            crate::keep::note_left(file, keep);
+        } else if crate::keep::changes_a_swift_string(&text(&old), &text(&now)) {
+            crate::write::replace(file, old)?;
+            changed.push(crate::engine::relative(root, file));
+        } else {
+            fixed += 1;
+        }
+    }
+    let mut result = Fixed::from(Ok(fixed));
+    if !changed.is_empty() {
+        result.fail(anyhow::anyhow!(
+            "swiftlint --fix changes the text of a string in {}, so nothing was changed there",
+            changed.join(", ")
+        ));
+    }
+    Ok(result)
 }
 
 fn fix_files(root: &Path, rels: &[String]) -> Result<()> {
@@ -420,9 +541,8 @@ fn crashed(output: &Output) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    super::lint_batches(SWIFTLINT.name, root, &in_scope(root, files), |rels| {
-        check(root, rels, None)
-    })
+    let files = in_scope(root, files);
+    super::lint_batches(SWIFTLINT.name, root, &files, |rels| check(root, rels, None))
 }
 
 pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &Path) -> Result<Vec<Found>> {

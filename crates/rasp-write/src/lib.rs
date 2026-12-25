@@ -19,7 +19,7 @@ use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
@@ -46,6 +46,43 @@ static WRITING: RwLock<()> = RwLock::new(());
 
 fn writing() -> RwLockReadGuard<'static, ()> {
     WRITING.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Layout,
+    Content,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Attempt<'a> {
+    pub path: &'a Path,
+    pub before: &'a str,
+    pub after: Option<&'a str>,
+    pub change: Change,
+    pub is_real: bool,
+}
+
+pub type Keeps = fn(&Attempt<'_>) -> Option<&'static str>;
+
+static KEEPS: OnceLock<Keeps> = OnceLock::new();
+
+pub fn keep_with(keeps: Keeps) {
+    _ = KEEPS.set(keeps);
+}
+
+pub fn why_kept(attempt: &Attempt<'_>) -> Option<&'static str> {
+    KEEPS.get().and_then(|keeps| keeps(attempt))
+}
+
+pub fn why_unfixable(path: &Path, text: &str) -> Option<&'static str> {
+    why_kept(&Attempt {
+        path,
+        before: text,
+        after: None,
+        change: Change::Content,
+        is_real: false,
+    })
 }
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {

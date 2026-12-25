@@ -167,9 +167,11 @@ fn tools() -> Value {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
-                    "failed": failed_schema("What could not be read; these files were not fixed")
+                    "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files a fix may not touch, such as signed or generated files, with the reason" },
+                    "failed": failed_schema("What could not be read; these files were not fixed"),
+                    "skipped": skipped_schema()
                 },
-                "required": ["dry_run", "files", "omitted", "failed"]
+                "required": ["dry_run", "files", "omitted", "left_alone", "failed", "skipped"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -439,7 +441,8 @@ fn one_check() -> std::sync::MutexGuard<'static, ()> {
 
 fn tool_check(args: &Value) -> ToolResult {
     let _checking = one_check();
-    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
+    let _alone = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
     let (root, _) = project()?;
     let paths = path_args(args, &root)?;
     let only = if bool_arg(args, "changed")? {
@@ -459,11 +462,6 @@ fn tool_check(args: &Value) -> ToolResult {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| fail(&anyhow!(e)))?;
     let (diagnostics, omitted) = limited(found);
-    let skipped = outcome
-        .skipped
-        .iter()
-        .map(|file| json!({ "path": file.path, "reason": file.reason }))
-        .collect();
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
@@ -471,12 +469,21 @@ fn tool_check(args: &Value) -> ToolResult {
         "warnings": outcome.count(Severity::Warn),
         "files_checked": outcome.files_checked,
         "failed": super::unchecked(&outcome),
-        "skipped": limited(skipped).0
+        "skipped": named(&outcome.skipped)
     }))
+}
+
+fn named(skipped: &[crate::skipped::Skipped]) -> Value {
+    let named = skipped
+        .iter()
+        .map(|file| json!({ "path": file.path, "reason": file.reason }));
+    json!(limited(named.collect()).0)
 }
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let _checking = one_check();
+    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
     let (root, _) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
@@ -490,8 +497,8 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         rule_filter: Vec::new(),
     };
     let files = engine::select_planned(&request).map_err(|e| fail(&e))?;
-    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let mut changed = Vec::new();
+    let mut failed = Vec::new();
     let mut left = FIX_DIFF_BUDGET;
     for (home, plan, path) in files {
         if cancelled.load(Ordering::Acquire) {
@@ -501,9 +508,12 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         let Some((before, after)) = engine::preview_fix(&path, &home.rel(&path), &plan) else {
             continue;
         };
-        if !dry_run {
-            crate::write::update(&path, &before, &after)
-                .map_err(|e| ToolError(format!("cannot write {rel}: {e}")))?;
+        if !dry_run
+            && let Err(error) =
+                engine::overwrite(&path, &before, &after, crate::keep::Change::Content)
+        {
+            failed.push(format!("cannot write {rel}: {error}"));
+            continue;
         }
         let diff = similar::TextDiff::from_lines(&before, &after)
             .unified_diff()
@@ -514,8 +524,15 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         changed.push(json!({ "path": rel, "diff": diff }));
     }
     let (changed, omitted) = limited(changed);
-    let failed = crate::skipped::unread_so_far();
-    Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted, "failed": failed }))
+    failed.extend(crate::skipped::unread_so_far());
+    Ok(json!({
+        "dry_run": dry_run,
+        "files": changed,
+        "omitted": omitted,
+        "left_alone": crate::keep::take_notes(),
+        "failed": failed,
+        "skipped": named(&crate::skipped::reported(&root))
+    }))
 }
 
 fn tool_explain(args: &Value) -> ToolResult {
@@ -624,6 +641,7 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let dry_run = bool_arg(args, "dry_run")?;
     let _checking = one_check();
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
         untranslated: true,

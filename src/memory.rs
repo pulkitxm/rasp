@@ -262,6 +262,7 @@ impl Memory {
     pub(crate) fn keep<T: Serialize>(&self, trail: Trail, reach: &Reach, answer: &T) -> Option<()> {
         let watched = self.watched.get()?.as_ref()?;
         if crate::skipped::any()
+            || crate::keep::has_left()
             || !cache::keeps_folder_times(&self.root)
             || !on_one_device(&trail)
             || !reach.ignores_like_git
@@ -286,11 +287,17 @@ impl Memory {
             named.extend(named_by(config, &self.root, &trail)?);
         }
         named.extend(reach.sources.iter().chain(&reach.modules).cloned());
+        let (folders, lists) = crate::keep::looked_into();
+        named.extend(folders);
         let mut late: Vec<(PathBuf, Seen)> = trail
             .configs
             .iter()
             .map(|config| (config.clone(), Seen::now(config)))
             .collect();
+        late.extend(lists.into_iter().map(|list| {
+            let seen = Seen::now(&list);
+            (list, seen)
+        }));
         let unseen = unseen_folders(&trail, &named, watched.since, &mut late)?;
         for (git, _) in trail.files.iter().filter(|(path, _)| path.ends_with(GIT)) {
             look_into_git(git, reach.enters_git.then_some(watched.since), &mut late)?;

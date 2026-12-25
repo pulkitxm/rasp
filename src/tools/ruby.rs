@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{LazyLock, OnceLock};
@@ -8,8 +8,9 @@ use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::batches::{self, Formatted, Results, Source};
+use super::lint_cache::Linted;
 use super::tool_key::Key;
-use super::{Corrected, Fixed, Found};
+use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 
@@ -519,7 +520,17 @@ fn bundle_hint(dir: &Path) -> Option<String> {
 
 fn failure(root: &Path, output: &Output) -> String {
     let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
-    format!("failed{hint}: {}", super::reason(output))
+    let told = String::from_utf8_lossy(&output.stderr);
+    let after_notice = told
+        .split_once("were added to RuboCop, but are not configured.")
+        .and_then(|(_, rest)| rest.split_once("versioning.html"))
+        .map(|(_, rest)| rest.trim_start().as_bytes().to_vec());
+    let output = Output {
+        status: output.status,
+        stdout: output.stdout.clone(),
+        stderr: after_notice.unwrap_or_else(|| output.stderr.clone()),
+    };
+    format!("failed{hint}: {}", super::reason(&output))
 }
 
 fn together(files: &[Source<'_>]) -> Vec<Answer> {
@@ -599,6 +610,10 @@ struct Offense {
     severity: String,
     message: String,
     cop_name: String,
+    #[serde(default)]
+    correctable: bool,
+    #[serde(default)]
+    corrected: bool,
     location: Location,
 }
 
@@ -677,6 +692,48 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
 
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
 
+pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<HashSet<(String, String)>> {
+    let mut found = HashSet::new();
+    for (folder, files) in by_project(root, files) {
+        for chunk in files.chunks(256) {
+            let dir = crate::child::private_temp_folder()?;
+            let script = dir.path().join("corrections.rb");
+            let report = dir.path().join("report.json");
+            std::fs::write(&script, CORRECTIONS)?;
+            std::fs::create_dir_all(dir.path().join("corrected"))?;
+            let mut args = vec![
+                "--require".to_owned(),
+                script.display().to_string(),
+                "--autocorrect".to_owned(),
+                "--force-exclusion".to_owned(),
+                "--format=json".to_owned(),
+                format!("--out={}", report.display()),
+            ];
+            args.extend(chunk.iter().map(|path| argument(folder, path)));
+            let limits = crate::child::Limits::per_file(chunk.len());
+            let before: Vec<_> = chunk.iter().map(|path| std::fs::read(path).ok()).collect();
+            let output = run_correction(&args, None, folder, limits);
+            for (path, before) in chunk.iter().zip(before) {
+                if let Some(before) = before
+                    && !std::fs::read(path).is_ok_and(|now| now == before)
+                {
+                    std::fs::write(path, before)?;
+                }
+            }
+            if output?.status.code().is_none_or(|code| code > 1) {
+                bail!("rubocop --autocorrect did not finish");
+            }
+            let report: Report = serde_json::from_slice(&std::fs::read(&report)?)?;
+            for file in report.files {
+                let path = crate::engine::relative(root, &folder.join(&file.path));
+                let made = file.offenses.into_iter().filter(|made| made.corrected);
+                found.extend(made.map(|made| (path.clone(), format!("rubocop/{}", made.cop_name))));
+            }
+        }
+    }
+    Ok(found)
+}
+
 fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
     let dir = crate::child::private_temp_folder()?;
     let script = dir.path().join("corrections.rb");
@@ -745,35 +802,64 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let projects = by_project(root, files);
-    let chunks: Vec<(&Path, Vec<String>)> = projects
+    let chunks: Vec<_> = projects
         .iter()
         .flat_map(|(dir, files)| {
             let names = files.iter().map(|file| argument(dir, file)).collect();
+            let mut left = files.as_slice();
             batches::within_args(names, MOST_LINTED)
                 .into_iter()
-                .map(|chunk| (*dir, chunk))
+                .map(|names| {
+                    let (chunk, rest) = left.split_at(names.len().min(left.len()));
+                    left = rest;
+                    (*dir, names, chunk)
+                })
+                .collect::<Vec<_>>()
         })
         .collect();
-    let found: Vec<Vec<Found>> = chunks
+    let results: Vec<_> = chunks
         .par_iter()
-        .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
-        .collect::<Result<_>>()?;
-    Ok(found.into_iter().flatten().collect())
+        .map(|(dir, names, chunk)| lint_chunk(root, dir, names, chunk))
+        .collect();
+    let has_worked = results.iter().any(Result::is_ok);
+    let mut linted = Linted::default();
+    for ((_, _, chunk), result) in chunks.into_iter().zip(results) {
+        match result {
+            Ok((found, unreached)) => {
+                linted.found.extend(found);
+                linted.failed.extend(unreached);
+            }
+            Err(error) if !has_worked => return Err(error),
+            Err(error) => {
+                let reason = format!("{error:#}");
+                linted
+                    .failed
+                    .extend(chunk.iter().map(|file| not_linted(root, file, &reason)));
+            }
+        }
+    }
+    Ok(linted)
 }
 
 const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
 
-fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
+fn lint_chunk(
+    root: &Path,
+    dir: &Path,
+    names: &[String],
+    chunk: &[PathBuf],
+) -> Result<(Vec<Found>, Vec<FileFailure>)> {
     let mut found = Vec::new();
+    let mut reached = HashSet::new();
     let report = tempfile::NamedTempFile::new()?.into_temp_path();
     let mut args = vec![
         "--format=json".to_owned(),
         format!("--out={}", report.display()),
         "--force-exclusion".to_owned(),
     ];
-    args.extend_from_slice(chunk);
+    args.extend_from_slice(names);
     let output = run(
         &args,
         None,
@@ -786,6 +872,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
     };
     for file in report.files {
         let path = crate::engine::relative(root, &dir.join(&file.path));
+        _ = reached.insert(path.clone());
         for offense in file.offenses {
             found.push(Found {
                 rule: format!("rubocop/{}", offense.cop_name),
@@ -800,11 +887,33 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
                 end_line: offense.location.last_line,
                 end_column: offense.location.last_column,
                 message: offense.message,
+                has_fix: offense.correctable,
                 fixes: Vec::new(),
             });
         }
     }
-    Ok(found)
+    let has_stopped = output.status.code().is_none_or(|code| code > 1);
+    if !has_stopped {
+        return Ok((found, Vec::new()));
+    }
+    let reason = format!("rubocop {}", failure(dir, &output));
+    let mut unreached: Vec<_> = chunk
+        .iter()
+        .map(|file| not_linted(root, file, &reason))
+        .filter(|file| !reached.contains(&file.path))
+        .collect();
+    if unreached.is_empty() {
+        unreached.extend(chunk.iter().map(|file| not_linted(root, file, &reason)));
+    }
+    Ok((found, unreached))
+}
+
+fn not_linted(root: &Path, file: &Path, reason: &str) -> FileFailure {
+    FileFailure {
+        tool: "rubocop",
+        path: crate::engine::relative(root, file),
+        reason: reason.to_owned(),
+    }
 }
 
 #[cfg(test)]

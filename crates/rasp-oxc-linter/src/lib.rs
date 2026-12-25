@@ -105,7 +105,7 @@ pub use crate::{
     rule::{
         RuleCategory, RuleFixMeta, RuleFlags, RuleMeta, RuleRunFunctionsImplemented, RuleRunner,
     },
-    service::{LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem},
+    service::{LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem, on_unread_file},
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},
     tsgolint::{TsGoLintRun, TsGoLintState, try_find_tsgolint_executable},

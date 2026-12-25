@@ -276,6 +276,7 @@ pub(crate) struct Found {
     pub(crate) end_line: usize,
     pub(crate) end_column: usize,
     pub(crate) message: String,
+    pub(crate) has_fix: bool,
     pub(crate) fixes: Vec<Fix>,
 }
 
@@ -328,6 +329,13 @@ impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
         let writers = crate::write::writers();
         for file in files.into_iter().filter(|file| file.before != file.after) {
+            let (before, after) = (file.before.as_ref(), file.after.as_ref());
+            if let Some(error) =
+                engine::refusal(&file.path, before, after, crate::keep::Change::Content)
+            {
+                self.fail(engine::Unsaved::new(&file.path, error));
+                continue;
+            }
             self.files += 1;
             writers.update(&file.path, file.before, file.after);
         }
@@ -1299,8 +1307,8 @@ fn run_linter(
         Linter::Clippy => return rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => return php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee | Linter::Actionlint => Ok(Vec::new()),
+        Linter::Rubocop => return ruby::lint(root, files),
+        Linter::Lychee | Linter::Actionlint => Ok::<_, anyhow::Error>(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
@@ -1355,6 +1363,114 @@ pub(crate) const fn formatter_tool(formatter: Formatter) -> Option<&'static mana
 
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
 
+fn without_kept(by_linter: &mut BTreeMap<Linter, Vec<PathBuf>>) {
+    for files in by_linter.values_mut() {
+        let is_open: Vec<bool> = files
+            .par_iter()
+            .map(|file| {
+                engine::read_bytes(file).is_none_or(|bytes| {
+                    let text = String::from_utf8_lossy(&bytes);
+                    crate::keep::of(file, &text, crate::keep::Change::Content).is_none()
+                })
+            })
+            .collect();
+        let mut is_open = is_open.into_iter();
+        files.retain(|_| is_open.next().unwrap_or(true));
+    }
+}
+
+fn fixes_on_its_own(path: &Path) -> bool {
+    #[cfg(feature = "sql")]
+    if linter(path) == Some(Linter::Sqruff) {
+        return true;
+    }
+    matches!(
+        linter(path),
+        Some(
+            Linter::Clippy
+                | Linter::Swiftlint
+                | Linter::Ktlint
+                | Linter::Dart
+                | Linter::Mago
+                | Linter::Rubocop
+        )
+    )
+}
+
+fn ask_rubocop(root: &Path, found: &mut [Found]) {
+    let paths: HashSet<&str> = found
+        .iter()
+        .filter(|item| item.has_fix && item.rule.starts_with("rubocop/"))
+        .map(|item| item.path.as_str())
+        .collect();
+    let refused: Vec<PathBuf> = paths
+        .into_iter()
+        .map(|rel| root.join(rel))
+        .filter(|path| {
+            let text = engine::read_bytes(path).and_then(engine::decode);
+            text.is_some_and(|text| {
+                crate::keep::of(path, &text, crate::keep::Change::Content).is_some()
+            })
+        })
+        .collect();
+    if refused.is_empty() {
+        return;
+    }
+    let Ok(made) = ruby::would_correct(root, &refused) else {
+        return;
+    };
+    let refused: HashSet<String> = refused
+        .iter()
+        .map(|path| engine::relative(root, path))
+        .collect();
+    for item in found {
+        if refused.contains(&item.path) && item.rule.starts_with("rubocop/") {
+            item.has_fix &= made.contains(&(item.path.clone(), item.rule.clone()));
+        }
+    }
+}
+
+fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
+    use crate::keep::{Change, of};
+
+    if fix {
+        ask_rubocop(root, found);
+    }
+    let could_change = |item: &Found| {
+        !item.fixes.is_empty() || fix && item.has_fix && fixes_on_its_own(&root.join(&item.path))
+    };
+    let paths: HashSet<&str> = found
+        .iter()
+        .filter(|item| could_change(item))
+        .map(|item| item.path.as_str())
+        .collect();
+    let known: HashMap<String, crate::keep::Keep> = paths
+        .into_par_iter()
+        .filter_map(|rel| {
+            let path = root.join(rel);
+            let bytes = engine::read_bytes(&path)?;
+            let listed = of(&path, &String::from_utf8_lossy(&bytes), Change::Content);
+            let keep = listed.or_else(|| {
+                let is_foreign = !fixes_on_its_own(&path) && engine::decode(bytes).is_none();
+                is_foreign.then_some(crate::keep::Keep::Foreign)
+            })?;
+            if fix {
+                crate::keep::note_left(&path, keep);
+            }
+            Some((rel.to_owned(), keep))
+        })
+        .collect();
+    for item in found {
+        let keep = known.get(&item.path).copied();
+        if let Some(keep) = keep
+            && could_change(item)
+        {
+            item.fixes.clear();
+            item.message = format!("{} ({})", item.message, keep.note());
+        }
+    }
+}
+
 fn digests(by_linter: &BTreeMap<Linter, Vec<PathBuf>>) -> HashMap<PathBuf, u128> {
     by_linter
         .par_iter()
@@ -1395,7 +1511,10 @@ fn write_fixes(
             Ok(text) => text,
         };
         let now = XxHash3_128::oneshot(text.as_bytes());
-        if before.get(&absolute).is_some_and(|digest| *digest != now) {
+        let Some(known) = before.get(&absolute) else {
+            continue;
+        };
+        if *known != now {
             unsaved.push((absolute, crate::write::changed()));
             continue;
         }
@@ -1403,6 +1522,11 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
+            let content = crate::keep::Change::Content;
+            if let Some(keep) = crate::keep::refused(&absolute, &text, &updated, content) {
+                crate::keep::note_left(&absolute, keep);
+                continue;
+            }
             writers.update(&absolute, text, updated);
             _ = counts.insert(absolute, count);
         }
@@ -1431,7 +1555,7 @@ fn run_fixers(
             rust::fix(root, files, online)
         }),
         (Linter::Swiftlint, &|root, files| {
-            swift::fix(root, files).into()
+            swift::fix(root, files).unwrap_or_else(|error| Err(error).into())
         }),
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &|root, files| {
@@ -1561,7 +1685,7 @@ impl Levels<'_> {
         if let Some(plan) = plans.get(home.key()) {
             return Ok(Arc::clone(plan));
         }
-        let plan = Arc::new(Plan::new(&home.config, &[])?);
+        let plan = Arc::new(Plan::new(home, &[])?);
         drop(plans.insert(home.key().to_path_buf(), Arc::clone(&plan)));
         drop(plans);
         Ok(plan)
@@ -1583,11 +1707,12 @@ pub(crate) fn lint(
         plans: Mutex::new(HashMap::new()),
     };
     let lintable = Lintable::new(&levels, files)?;
-    let by_linter = if fix {
+    let mut by_linter = if fix {
         lintable.by_linter()
     } else {
         BTreeMap::new()
     };
+    without_kept(&mut by_linter);
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
@@ -1601,6 +1726,7 @@ pub(crate) fn lint(
     );
     let before = digests(&by_linter);
     let mut collected = collect(root, &lintable, options, jobs);
+    keep_found(root, &mut collected.found, fix);
     if fix {
         write_fixes(
             root,
@@ -1612,6 +1738,7 @@ pub(crate) fn lint(
         if outcome.files_fixed > 0 {
             drop(infra::take_notes());
             collected = collect(root, &lintable, options, jobs);
+            keep_found(root, &mut collected.found, fix);
         }
     }
     let Collected {
@@ -1896,9 +2023,10 @@ fn is_tool_off(config: &Config, plan: &Plan, ecosystem: &str, tool: &'static str
     is_off(config, plan, formatter, linter.copied())
 }
 
-pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
+pub(crate) fn init(root: &Path, home: &Home) -> Result<ExitCode> {
     let found = detect(root);
-    let plan = Plan::new(config, &[])?;
+    let config = &home.config;
+    let plan = Plan::new(home, &[])?;
     let mut out = std::io::stdout().lock();
     if found.is_empty() {
         writeln!(
@@ -1973,6 +2101,53 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_finding_with_a_fix_names_the_kind_of_file() {
+        use super::{Fix, Found, Severity, keep_found};
+
+        let dir = tempfile::tempdir().unwrap();
+        let header = "This file was generated by gen.py. Do not edit.";
+        let write = |name: &str, bytes: &[u8]| std::fs::write(dir.path().join(name), bytes);
+        write("a.php", format!("<?php\n// {header}\n").as_bytes()).unwrap();
+        write("a.sh", b"#!/bin/sh\necho '\xe9'\n").unwrap();
+        let finding = |path: &str, has_fix: bool, has_edit: bool| Found {
+            rule: "a/b".to_owned(),
+            severity: Severity::Warn,
+            path: path.to_owned(),
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+            message: "a".to_owned(),
+            has_fix,
+            fixes: if has_edit {
+                vec![Fix {
+                    start: 0,
+                    end: 1,
+                    replacement: String::new(),
+                }]
+            } else {
+                Vec::new()
+            },
+        };
+        let mut found = [
+            finding("a.php", true, false),
+            finding("a.php", false, false),
+            finding("a.sh", false, true),
+            finding("a.sh", false, false),
+        ];
+        keep_found(dir.path(), &mut found, true);
+        let said = found.each_ref().map(|item| item.message.as_str());
+        let [generated, plain, foreign, unfixable] = said;
+        assert_eq!(generated, "a (not fixed: a generated file)");
+        assert_eq!(
+            foreign,
+            "a (not fixed: a file in another encoding than UTF-8)"
+        );
+        assert_eq!((plain, unfixable), ("a", "a"));
+        assert!(found.iter().all(|item| item.fixes.is_empty()));
+    }
+
     #[test]
     fn bounded_runs_keep_order_cap_concurrency_and_keep_going_after_a_panic() {
         use std::sync::atomic::{AtomicUsize, Ordering};

@@ -569,6 +569,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         end_line: line_no,
         end_column: column,
         message: message.clone(),
+        has_fix: true,
         fixes: Vec::new(),
     })
 }
