@@ -6,6 +6,7 @@ use serde_yaml_ng::Value as Yaml;
 
 use super::actions::{self, Action};
 use super::expr::{self, Scope, Values};
+use super::lost::Lost;
 use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
 use super::verdict::{self, Verdict, always_fails, can_fail, set_by_a_step};
@@ -250,6 +251,7 @@ struct Built {
     is_past_setup: bool,
     toolchain: Option<String>,
     unchecked: Option<String>,
+    lost: Lost,
 }
 
 #[derive(Clone, Copy)]
@@ -276,6 +278,10 @@ impl Reader<'_> {
             self.job(&id, job)?;
         }
         Ok(())
+    }
+
+    fn whole(&self) -> String {
+        serde_yaml_ng::to_string(self.workflow).unwrap_or_default()
     }
 
     fn scope(&self) -> Scope {
@@ -483,11 +489,10 @@ impl Reader<'_> {
         };
         let mut built = Built::default();
         self.steps(job.get("steps"), &place, &mut built)?;
-        let whole = serde_yaml_ng::to_string(self.workflow).unwrap_or_default();
         for (name, value) in yaml::entries(job.get("outputs")) {
             let judged = yaml::scalar(value)
                 .and_then(|value| verdict::outcome_in(&value))
-                .filter(|_| whole.contains(&format!(".outputs.{name}")));
+                .filter(|_| self.whole().contains(&format!(".outputs.{name}")));
             let is_kept = |id: &String| built.steps.iter().any(|step| step.id.as_ref() == Some(id));
             if let Some(id) = judged.filter(is_kept) {
                 built.unchecked = Some(format!("another job looks at the result of `{id}`"));
@@ -630,7 +635,10 @@ impl Reader<'_> {
                         };
                         self.push(found, &label, place, built);
                     }
-                    Err(why) => self.found.leave_out(place.job, label, why),
+                    Err(why) => {
+                        built.lost.add(&label, &run, &why);
+                        self.found.leave_out(place.job, label, why);
+                    }
                 }
             }
         }
@@ -648,6 +656,7 @@ impl Reader<'_> {
         }
         step.run = kept;
         if let Some(why) = blocked(&step, place.env, self.root) {
+            built.lost.add(label, &step.run, &why);
             let others = commands::others_in(&step.run, &why);
             let why = if others.is_empty() {
                 why
@@ -659,6 +668,10 @@ impl Reader<'_> {
             };
             self.found.leave_out(place.job, label, why);
             return;
+        }
+        if let Some(why) = built.lost.needed_by(&step, self.root) {
+            built.loses_outputs = true;
+            _ = built.unchecked.get_or_insert(why);
         }
         for (name, value) in &place.env.live {
             _ = step
@@ -1022,7 +1035,7 @@ fn blocked(step: &Step, env: &Environment, root: &Root) -> Option<String> {
     values.extend(step.env.clone());
     let project = Project::at(root, step.dir.as_deref()).with_values(&values);
     let why = if step.lang == Lang::Python {
-        risk::risk_of_text("step.py", &step.run, &project)
+        risk::risk_of_code(&step.run, &project)
     } else {
         risk::risk_in(&step.run, &project)
     };

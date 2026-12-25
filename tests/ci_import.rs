@@ -2008,3 +2008,90 @@ fn a_test_script_waits_for_the_build_it_reads() {
         );
     }
 }
+
+fn job(steps: &str) -> String {
+    format!("on: push\njobs:\n  docs:\n    runs-on: ubuntu-latest\n    steps:\n{steps}")
+}
+
+#[test]
+fn a_script_that_rewrites_tracked_files_is_left_out() {
+    let trim = "my $f = $ARGV[0];\nopen(F, \"<\", $f); my @l = <F>; close(F);\nopen(O, \">\", $f); print O @l; close(O);\n";
+    let edit = "import sys\nfor path in sys.argv[1:]:\n    text = open(path).read()\n    open(path, 'w').write(text)\n";
+    let bump = "const file = new URL('../package.json', import.meta.url);\nfs.writeFileSync(file, '{}');\n";
+    let look = "import sys\nfor path in sys.argv[1:]:\n    print(open(path).read())\n";
+    for (run, is_kept) in [
+        (
+            "git ls-files '*.md' -z | xargs -0 -n1 perl tools/trim.pl",
+            false,
+        ),
+        ("perl tools/trim.pl docs/tea.md", false),
+        ("python3 tools/edit.py docs/*.md", false),
+        ("python3 tools/edit.py --check docs/*.md", true),
+        ("python3 tools/edit.py build/out.md", true),
+        ("node tools/bump.mjs", false),
+        ("npx oxfmt", false),
+        ("npx oxfmt --check", true),
+        ("yarn install --no-immutable", false),
+        ("python3 tools/look.py docs/tea.md", true),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, "docs/tea.md", "# Tea\n");
+        write(root, "package.json", "{}\n");
+        write(root, "tools/trim.pl", trim);
+        write(root, "tools/edit.py", edit);
+        write(root, "tools/bump.mjs", bump);
+        write(root, "tools/look.py", look);
+        write(
+            root,
+            ".github/workflows/ci.yml",
+            &job(&format!(
+                "      - run: |\n          {run}\n      - run: vale docs\n"
+            )),
+        );
+        drop(git(root, &["add", "-A"]));
+        let said = ok(root, &["ci", "import"]);
+        assert_eq!(
+            !said.contains("changes files that are in git"),
+            is_kept,
+            "{run}:\n{said}"
+        );
+    }
+}
+
+#[test]
+fn a_job_that_lost_its_build_never_tests_what_an_older_one_left() {
+    let steps = "      - name: Build\n        run: frob build src/app.c -o src/app\n      - run: ./src/app test all\n";
+    let gitlab =
+        "docs:\n  script:\n    - frob build src/app.c -o src/app\n    - ./src/app test all\n";
+    for (file, text) in [
+        (".github/workflows/ci.yml", job(steps)),
+        (".gitlab-ci.yml", gitlab.to_owned()),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".gitignore", "/src/app\n");
+        write(root, "src/app", "#!/bin/sh\nexit 0\n");
+        write(root, file, &text);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains("docs (not in the ci pipeline:")
+                && said.contains("is left out, and a later step"),
+            "{said}"
+        );
+        let config = read(root, "rasp.toml");
+        assert!(!config.contains("cache = true"), "{config}");
+    }
+}
+
+#[test]
+fn a_job_left_with_a_look_at_versions_is_no_check() {
+    let dir = project(".");
+    let root = dir.path();
+    let steps = "      - run: |\n          gcc --version || true\n          rustup -V\n          rustc -V\n      - run: $BUILD_CMD build --locked\n      - run: $BUILD_CMD test --locked\n      - run: if [[ -f core ]]; then cat core; exit 1; fi\n";
+    write(root, ".github/workflows/ci.yml", &job(steps));
+    let out = rasp(root, &["ci", "import"]);
+    let said = text(&out.stdout) + &text(&out.stderr);
+    assert!(said.contains("has nothing rasp can run"), "{said}");
+    assert!(!root.join("rasp.toml").exists());
+}

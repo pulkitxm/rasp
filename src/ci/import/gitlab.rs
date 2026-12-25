@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
+use super::lost::Lost;
 use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
 use super::{Found, Job, MOST_LEGS, commands, slug, yaml};
@@ -538,7 +539,8 @@ impl Reader<'_> {
                 let suffix: Vec<&str> = leg.values().map(String::as_str).collect();
                 built.name = slug(&format!("{name}-{}", suffix.join("-")));
             }
-            built.outside = outside(job, &services, &yaml::strings(self.inherited(job, "tags")));
+            built.outside = outside(job, &services, &yaml::strings(self.inherited(job, "tags")))
+                .or(built.outside);
             jobs.push(built);
         }
         jobs
@@ -582,6 +584,8 @@ impl Reader<'_> {
         }
         let unset = unset(&mut looked_up);
         let mut kept: Vec<String> = Vec::new();
+        let mut lost = Lost::default();
+        let mut outside = None;
         let mut values = env.clone();
         values.extend(looked_up.clone());
         let project = Project::at(self.root, None).with_values(&values);
@@ -621,8 +625,10 @@ impl Reader<'_> {
                     .map(|name| format!("needs the secret {name}"))
                 });
             if let Some(why) = why {
+                lost.add(&step.label(), &step.run, &why);
                 found.leave_out(name, step.label(), why);
             } else if !step.run.trim().is_empty() {
+                outside = outside.or_else(|| lost.needed_by(&step, self.root));
                 kept.push(step.run);
             }
         }
@@ -665,7 +671,8 @@ impl Reader<'_> {
             }],
             env,
             outputs,
-            uncached: loses_outputs,
+            uncached: loses_outputs || outside.is_some(),
+            outside,
             ..Job::default()
         })
     }

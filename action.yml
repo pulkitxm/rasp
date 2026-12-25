@@ -263,7 +263,7 @@ runs:
 
     - name: Restore the tools rasp downloaded
       id: tools-restore
-      if: inputs.cache == 'true' && inputs.run == 'true' && steps.cache-dir.outputs.toolset != ''
+      if: inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true' && steps.cache-dir.outputs.toolset != ''
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.cache-dir.outputs.tools }}
@@ -304,7 +304,7 @@ runs:
 
     - name: List the tools rasp downloaded
       id: tools-list
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.cache-dir.outputs.toolset != '' }}
+      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true' && steps.cache-dir.outputs.toolset != '' }}
       shell: bash
       env:
         RASP_TOOLS: ${{ steps.cache-dir.outputs.tools }}

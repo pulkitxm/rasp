@@ -3,6 +3,7 @@ pub(crate) mod import;
 mod push;
 mod record;
 mod settings;
+pub(crate) mod work;
 
 use std::fs::{File, TryLockError};
 use std::io::Write as _;

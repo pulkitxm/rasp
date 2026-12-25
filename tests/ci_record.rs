@@ -536,7 +536,7 @@ fn the_action_skips_only_the_pipeline_and_only_when_asked() {
         assert_eq!(is_of_the_run, is_gated, "{name}: {condition}");
         gated += usize::from(is_gated);
     }
-    assert_eq!(gated, 6, "cache, token, run and save");
+    assert_eq!(gated, 8, "cache, tools, token, run and save");
     let local = steps
         .iter()
         .find(|step| step["id"].as_str() == Some("local"))

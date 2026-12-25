@@ -9,6 +9,7 @@ use super::intent;
 use super::known::locks_anew;
 use super::known::{self, Judgement};
 use super::places::{self, Values, filled, with_known_folders};
+use super::rewrites::{self, Written};
 use super::shell::{Command, SHELLS, commands, joined, program};
 use super::targets;
 
@@ -29,6 +30,20 @@ const TOOLCHAIN: &str = "changes which toolchain is installed";
 const TOOL: &str = "installs a tool, install it yourself";
 const CLEANS: &str = "throws away what the build has cached";
 const INSTALLS: &[&str] = &[SYSTEM, TOOLCHAIN, TOOL, CLEANS];
+const LEAVES_THE_WORK: &[&str] = &[
+    SYSTEM,
+    TOOLCHAIN,
+    TOOL,
+    CLEANS,
+    PUBLISHES,
+    WORK_TREE,
+    SETTINGS,
+    FROM_THE_NETWORK,
+];
+
+pub(super) fn is_an_install(why: &str) -> bool {
+    LEAVES_THE_WORK.iter().any(|known| why.contains(known))
+}
 const DATABASE: &str = "changes a database";
 const WORK_TREE: &str = "changes the git repository or its settings";
 
@@ -1310,6 +1325,7 @@ fn has_long(words: &[String]) -> bool {
     words.iter().any(|word| word == "--no-target-directory")
 }
 
+const GIVEN: &str = "a-file";
 const MOST_FILES: usize = 500;
 
 fn risk_of_merging(source: &str, target: &str, project: &Project) -> Option<&'static str> {
@@ -1765,7 +1781,53 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
     if is_program && project.allow.contains(file) {
         return Some(Ok(()));
     }
-    Some(judged(risk_of_file(file, is_shell, project)))
+    let why = risk_of_file(file, is_shell, project);
+    Some(judged(why.or_else(|| {
+        (!is_shell)
+            .then(|| risk_of_editing(file, &after, project))
+            .flatten()
+    })))
+}
+
+fn risk_of_editing(file: &str, given: &[String], project: &Project) -> Option<String> {
+    let is_only_a_check = given
+        .iter()
+        .any(|word| known::CHECKING.contains(&word.as_str()));
+    if is_only_a_check || project.allow.iter().any(|allowed| allowed == file) {
+        return None;
+    }
+    let Script::Text(text) = project.read(file) else {
+        return None;
+    };
+    if is_shell_script(file, &text) {
+        return None;
+    }
+    let written = rewrites::written_by(&text);
+    let is_given_files = || {
+        given.iter().any(|word| {
+            let value = word
+                .split_once('=')
+                .map_or(word.as_str(), |(_, value)| value);
+            !is_flag(value) && project.is_tracked(value)
+        })
+    };
+    let edits = written.edits_unnamed
+        && (given.iter().any(|word| word == GIVEN) || is_given_files())
+        || names_a_tracked_file(&written, project);
+    edits.then(|| format!("{TRACKED} ({})", places::shown(file)))
+}
+
+fn names_a_tracked_file(written: &Written, project: &Project) -> bool {
+    written
+        .files
+        .iter()
+        .any(|name| project.is_tracked(name) || project.is_tracked(&format!("$RASP_ROOT/{name}")))
+}
+
+pub(super) fn risk_of_code(text: &str, project: &Project) -> Option<String> {
+    risk_of_text("step.py", text, project).or_else(|| {
+        names_a_tracked_file(&rewrites::written_by(text), project).then(|| TRACKED.to_owned())
+    })
 }
 
 fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String> {
@@ -2181,9 +2243,14 @@ fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
     }
     if command.through_xargs
         && let Some((first, rest)) = words.split_first()
-        && known::edits_sources(program(first), &[rest, &["a-file".to_owned()]].concat())
+        && known::edits_sources(program(first), &[rest, &[GIVEN.to_owned()]].concat())
     {
         return Some(TRACKED.to_owned());
+    }
+    if command.through_xargs
+        && let Some(Err(why)) = risk_of_script(&[words, &[GIVEN.to_owned()]].concat(), project)
+    {
+        return Some(why);
     }
     let is_an_archive = command.is_module
         && matches!(

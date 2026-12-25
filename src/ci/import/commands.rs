@@ -121,6 +121,11 @@ fn is_a_download(command: &Command) -> bool {
 }
 
 pub(super) fn only_prepares(script: &str) -> bool {
+    const LOOK: &[&str] = &[
+        "", ":", "[", "[[", "cat", "cd", "command", "date", "echo", "env", "exit", "export", "gdb",
+        "hash", "lldb", "ls", "mkdir", "printenv", "printf", "pwd", "set", "sleep", "test", "true",
+        "type", "uname", "which",
+    ];
     commands(script).iter().all(|command| {
         let name = command.words.first().map_or("", |word| program(word));
         let verb = command.words.get(1).map_or("", String::as_str);
@@ -128,24 +133,14 @@ pub(super) fn only_prepares(script: &str) -> bool {
             *manager == name && verbs.contains(&verb) && (name != "go" || is_a_download(command))
         });
         let asks_version = command.writes.is_empty()
-            && matches!(command.words.as_slice(), [_, last] if last == "--version");
+            && matches!(command.words.as_slice(), [_, last]
+                if matches!(last.as_str(), "--version" | "-version" | "-V" | "-v" | "version"));
         asks_version
             || installs
+            || LOOK.contains(&name)
             || matches!(
                 name,
-                "" | "autogen.sh"
-                    | "autoreconf"
-                    | "bootstrap"
-                    | "bootstrap.sh"
-                    | "cd"
-                    | "config"
-                    | "configure"
-                    | "echo"
-                    | "export"
-                    | "ls"
-                    | "mkdir"
-                    | "pwd"
-                    | "set"
+                "autogen.sh" | "autoreconf" | "bootstrap" | "bootstrap.sh" | "config" | "configure"
             )
     })
 }

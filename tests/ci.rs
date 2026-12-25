@@ -909,3 +909,56 @@ fn an_imported_job_never_writes_after_it_ended_and_keeps_its_last_words() {
     std::thread::sleep(std::time::Duration::from_secs(5));
     assert!(!root.join("late.txt").exists(), "it was still running");
 }
+
+#[test]
+fn work_an_imported_task_overwrites_is_kept() {
+    let dir = repo();
+    let root = dir.path();
+    let config = "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo gone > notes.md && echo gone > 'new tea.md' && echo gone > plain.md\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n";
+    write(root, "rasp.toml", config);
+    write(root, "notes.md", "one\n");
+    write(root, "plain.md", "one\n");
+    write(root, "same.md", "one\n");
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    write(root, "notes.md", "hours of work\n");
+    write(root, "same.md", "other work\n");
+    write(root, "new tea.md", "not added yet\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains("3 files of your project changed"), "{said}");
+    assert!(
+        said.contains("plain.md (it was as committed"),
+        "a clean file is named: {said}"
+    );
+    assert!(!said.contains("same.md"), "untouched: {said}");
+    let kept: Vec<_> = std::fs::read_dir(root.join(".rasp/cache/ci-work"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    let [folder] = kept.as_slice() else {
+        panic!("{kept:?}");
+    };
+    assert_eq!(read(folder, "notes.md"), "hours of work\n");
+    assert_eq!(read(folder, "new tea.md"), "not added yet\n");
+    assert!(!folder.join("same.md").exists(), "only what changed");
+    assert_eq!(git(root, &["status", "--porcelain", "--", ".rasp"]), "");
+}
+
+#[test]
+fn work_that_no_task_touches_leaves_no_copies() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo fine\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n",
+    );
+    write(root, "notes.md", "work\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(!said.contains("of your project changed"), "{said}");
+    let folder = root.join(".rasp/cache/ci-work");
+    assert!(
+        std::fs::read_dir(folder).map_or(0, |found| found.count()) == 0,
+        "nothing kept"
+    );
+}
