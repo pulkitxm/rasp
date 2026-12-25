@@ -115,7 +115,11 @@ fn for_each<T: Send>(
     note_problems(project.root_configuration());
     let read = |file: &PathBuf| -> Result<Read<T>> {
         let relative = crate::engine::relative(root, file);
-        let folder = match project.folder(Path::new(&relative)) {
+        let inside = match file.strip_prefix(root) {
+            Ok(inside) if inside.to_str().is_none() => inside,
+            _ => Path::new(&relative),
+        };
+        let folder = match project.folder(inside) {
             Ok(Some(folder)) => folder,
             Ok(None) => return Ok(Read::LeftOut),
             Err(broken) => {

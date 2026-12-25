@@ -4983,6 +4983,7 @@ dependencies = [
  "bitflags 2.13.2",
  "itertools 0.15.0",
  "memchr",
+ "rasp-write",
  "regex",
  "rustc-hash",
  "rustc-literal-escaper",

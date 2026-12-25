@@ -803,7 +803,7 @@ pub(crate) fn format_file(
         return Ok(None);
     }
     if let Kind::External(formatter) = kind {
-        if formatter == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::leaves_out(path)
+        if formatter == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::leaves_out(path)?
         {
             return Ok(None);
         }
@@ -1001,7 +1001,7 @@ fn to_format(
         })
         .map(|(path, _)| path)
         .collect();
-    let (selected, opted_out) = crate::tools::rustfmt::in_scope(selected);
+    let (selected, opted_out) = crate::tools::rustfmt::in_scope(selected)?;
     skipped.extend(
         opted_out
             .iter()

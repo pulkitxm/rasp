@@ -3,14 +3,16 @@
 use crate::count::Count;
 use std::cell::Cell;
 use std::fmt;
-use std::panic::{Location, resume_unwind};
+use std::panic::Location;
 use std::slice::SliceIndex;
+use std::sync::{Mutex, PoisonError};
 
 thread_local! {
     static FOUND: Cell<Option<Bug>> = const { Cell::new(None) };
     static HIDDEN: Cell<Option<Bug>> = const { Cell::new(None) };
     static STOPPED: Cell<Option<&'static str>> = const { Cell::new(None) };
     static BASE: Cell<usize> = const { Cell::new(0) };
+    static SPARE: Cell<usize> = const { Cell::new(STACK >> 2) };
     static WORK: Cell<usize> = const { Cell::new(0) };
     static LENGTH: Cell<usize> = const { Cell::new(0) };
 }
@@ -35,7 +37,6 @@ impl fmt::Display for Bug {
     }
 }
 
-const MAX_STACK: usize = 48 << 20;
 const STACK: usize = 64 << 20;
 const WORK_PER_BYTE: usize = 1 << 6;
 const MIN_WORK: usize = 1 << 25;
@@ -43,6 +44,7 @@ const FREE_WIDTH: usize = 1 << 10;
 const MAX_WIDTH: usize = 1 << 20;
 const MAX_WIDTHS: usize = 1 << 31;
 const TOO_DEEP: &str = "nested too deeply to format";
+const TOO_DEEP_HERE: &str = "nested too deeply to format under this memory limit";
 const TOO_COMPLEX: &str = "too complex to format";
 
 fn stack_address() -> usize {
@@ -54,18 +56,16 @@ pub(crate) fn run_limited<T: Send>(
     length: usize,
     run: impl FnOnce() -> T + Send,
 ) -> Result<T, String> {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(STACK)
-            .spawn_scoped(scope, || {
-                BASE.set(stack_address());
-                LENGTH.set(length);
-                run()
-            })
-            .map_err(|error| format!("cannot start a thread with a {STACK} byte stack: {error}"))?
-            .join()
-            .map_or_else(|panic| resume_unwind(panic), Ok)
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = rasp_write::stack::is_limited()
+        .then(|| ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner));
+    rasp_write::stack::run_on_at_most(STACK, |stack| {
+        BASE.set(stack_address());
+        SPARE.set(stack >> 2);
+        LENGTH.set(length);
+        run()
     })
+    .map_err(|error| format!("cannot start a thread to read this file: {error}"))
 }
 
 pub(crate) fn start(length: usize) {
@@ -92,7 +92,7 @@ fn stop(reason: &'static str) {
 }
 
 pub(crate) fn is_limit(message: &str) -> bool {
-    [TOO_DEEP, TOO_COMPLEX].contains(&message)
+    [TOO_DEEP, TOO_DEEP_HERE, TOO_COMPLEX].contains(&message)
 }
 
 pub(crate) fn refuse_nesting() {
@@ -112,8 +112,13 @@ pub(crate) fn enter() -> bool {
 
 pub(crate) fn enter_text(length: usize) -> bool {
     let used = BASE.get().abs_diff(stack_address());
-    if used > MAX_STACK {
-        refuse_nesting();
+    let spare = SPARE.get();
+    if used > spare.saturating_mul(3) {
+        stop(if spare < STACK >> 2 {
+            TOO_DEEP_HERE
+        } else {
+            TOO_DEEP
+        });
     }
     spend((used >> 12).plus(length >> 1).plus(1));
     STOPPED.get().is_none()

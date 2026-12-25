@@ -12,3 +12,9 @@ Choices made where both sides had changed the same code.
 - **Counts of changed lines.** One counter, `rasp-diff`, serves the summary and the diff. It gives the same counts as the `similar` crate.
 - **Names that are not valid UTF-8.** An outside tool that cannot take such a name gets the other files, and the file is named. Terraform, Protobuf, Swift, Docker and workflow files are linted inside the process, whatever their name. Checkstyle and PMD keep main's stricter report, which is a failure.
 - **License notices.** The vendored Markdown parser and the port of `similar` are now components of their own in `packaging/licenses/components.toml`, and each crate holds the notice it needs.
+
+## The second merge
+
+- The formatter for Rust, new on main, starts a thread for each file. It now takes the stack that a memory limit leaves, one thread at a time under such a limit. When no thread can start, `rasp fmt` stops with an error. Before, it took this as "no module is skipped" and formatted files that `#[rustfmt::skip] mod` leaves out.
+- The settings of a Swift file are looked up under its real folder name, also when that name is not UTF-8.
+- Not done: under a tight limit (`ulimit -v`), a run over many files can still run out of memory and abort. The exit code is not 0, each file is either untouched or fully formatted, and a `.rasp-*.tmp` file can stay behind.

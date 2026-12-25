@@ -236,3 +236,24 @@ fn a_kotlin_file_with_such_a_name_is_reported_by_fmt() {
     );
     assert_eq!(std::fs::read(&file).unwrap(), b"fun  a() = 1\n");
 }
+
+#[test]
+fn a_swift_file_in_such_a_folder_follows_the_settings_there() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for folder in [&b"plain"[..], b"n\xff"] {
+        let folder = dir.path().join(OsString::from_vec(folder.to_vec()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.swift"), "let b = a as! Int\n").unwrap();
+        std::fs::write(
+            folder.join(".swiftlint.yml"),
+            "disabled_rules: [force_cast]\n",
+        )
+        .unwrap();
+    }
+    let cache = tempfile::tempdir().unwrap();
+    for _ in 0..2 {
+        let found = rasp(dir.path(), cache.path(), &["lint"]);
+        assert!(!found.contains("force_cast"), "{found}");
+    }
+}

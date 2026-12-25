@@ -77,6 +77,11 @@ static IS_LIMITED: LazyLock<bool> = LazyLock::new(|| {
         )
 });
 
+#[must_use]
+pub fn is_limited() -> bool {
+    *IS_LIMITED
+}
+
 fn read(file: &str) -> String {
     std::fs::read_to_string(file).unwrap_or_default()
 }
@@ -221,18 +226,31 @@ pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
 }
 
 pub fn run<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
+    run_on_at_most(usize::MAX, |_| run())
+}
+
+pub fn run_on_at_most<T: Send>(most: usize, run: impl FnOnce(usize) -> T + Send) -> io::Result<T> {
     let mut run = Some(run);
     let mut result = None;
-    run_once(&mut || result = run.take().map(|run| run()))?;
+    run_once(most, &mut |stack| {
+        result = run.take().map(|run| run(stack));
+    })?;
     result.ok_or_else(|| io::Error::other("the thread gave no result"))
 }
 
-fn run_once(run: &mut (dyn FnMut() + Send)) -> io::Result<()> {
-    let stack = start(1, |_, stack| probe(1, stack).map(|()| stack))?;
+fn run_once(most: usize, run: &mut (dyn FnMut(usize) + Send)) -> io::Result<()> {
+    let stack = if most <= SMALLEST && !*IS_LIMITED {
+        most
+    } else {
+        start(1, |_, stack| {
+            let stack = stack.min(most);
+            probe(1, stack).map(|()| stack)
+        })?
+    };
     scope(|scope| {
         Builder::new()
             .stack_size(stack)
-            .spawn_scoped(scope, run)?
+            .spawn_scoped(scope, || run(stack))?
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         Ok(())
@@ -311,6 +329,7 @@ mod tests {
         assert_eq!(size(100_000), SMALLEST);
         assert!(size(1) >= SMALLEST);
         assert_eq!(super::run(|| 1).unwrap(), 1);
+        assert_eq!(super::run_on_at_most(TIGHT, |stack| stack).unwrap(), TIGHT);
     }
 
     #[test]
