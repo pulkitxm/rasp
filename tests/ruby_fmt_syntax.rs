@@ -87,15 +87,15 @@ fn a_ruby_file_that_does_not_parse_is_never_called_formatted() {
         let output = project.fmt(args);
         let told = told(&output);
         assert_eq!(output.status.code(), Some(2), "{told}");
-        for name in ["broken.rb", "my file.rb", "marked.rb", "new.rb"] {
+        for name in ["broken.rb", "my file.rb", "marked.rb"] {
             let line = told.lines().find(|line| line.contains(name));
             assert!(
-                line.is_some_and(|line| line.contains("(read as Ruby 2.7)")),
+                line.is_some_and(|line| line.contains("3:1: unexpected token kEND")),
                 "{name}: {told}"
             );
         }
-        assert!(told.contains("3:1: unexpected token kEND"), "{told}");
-        assert!(told.contains("4 files could not be formatted"), "{told}");
+        assert!(told.contains("a/new.rb is written for Ruby 3.1"), "{told}");
+        assert!(told.contains("3 files could not be formatted"), "{told}");
         assert!(!told.contains("excluded.rb"), "{told}");
     }
     assert_eq!(project.read("a/ugly.rb"), "x = 1\n");
@@ -383,49 +383,8 @@ fn text_from_standard_input_that_does_not_parse_fails() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2), "{}", told(&output));
     assert!(
-        told(&output).contains("(read as Ruby 2.7)"),
+        told(&output).contains("a.rb: rubocop cannot parse it: 3:1: "),
         "{}",
         told(&output)
     );
-}
-
-#[test]
-fn new_syntax_is_read_when_no_file_names_the_ruby_version() {
-    let broken = format!("def f(x) = {{x:}}\n\n{BROKEN}");
-    let assumed = QUIET.replace("  TargetRubyVersion: 2.7\n", "");
-    let files = [
-        (".rubocop.yml", &*assumed),
-        ("endless.rb", ENDLESS),
-        ("it.rb", "p([1].map { it  +  1 })\n"),
-        ("match.rb", "def g(n) = n\nz=>   [c]\n"),
-        ("old.rb", "x  =  1\n"),
-        ("broken.rb", &*broken),
-    ];
-    let Some(project) = Project::new(&files) else {
-        return;
-    };
-    for _ in 0..2 {
-        let output = project.fmt(&["."]);
-        let line = told(&output);
-        let line = line
-            .lines()
-            .find(|line| line.contains("broken.rb"))
-            .unwrap();
-        assert!(
-            line.contains("5:1: ") && !line.contains("Ruby 2.7"),
-            "{line}"
-        );
-        assert!(
-            told(&output).contains("1 file could not be formatted"),
-            "{}",
-            told(&output)
-        );
-        assert_eq!(project.read("endless.rb"), "def f(x) = { x: }\nputs 'é'\n");
-        assert_eq!(project.read("it.rb"), "p([1].map { it + 1 })\n");
-        assert_eq!(project.read("match.rb"), "def g(n) = n\nz => [c]\n");
-        assert_eq!(project.read("old.rb"), "x = 1\n");
-        assert_eq!(project.read("broken.rb"), broken);
-    }
-    let checked = project.fmt(&["--check", "endless.rb", "it.rb", "match.rb", "old.rb"]);
-    assert_eq!(checked.status.code(), Some(0), "{}", told(&checked));
 }

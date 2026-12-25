@@ -97,12 +97,13 @@ fn vet_package(root: &Path, dir: &Path, files: &[&PathBuf]) -> Vec<Found> {
     let Ok(texts) = go_sources(dir) else {
         return Vec::new();
     };
+    let platform = rasp_go::Platform::named(|name| std::env::var(name).ok());
     let asked: HashSet<_> = files.iter().filter_map(|file| file.file_name()).collect();
     let sources: Vec<_> = texts
         .iter()
         .map(|(name, text)| rasp_go::Source { name, text })
         .collect();
-    rasp_go::vet_loose(&rasp_go::Platform::host(), &sources, true)
+    rasp_go::vet_loose(&platform, &sources, true)
         .into_iter()
         .flatten()
         .filter(|finding| asked.contains(std::ffi::OsStr::new(&finding.file)))
@@ -126,27 +127,6 @@ fn failure(root: &Path, module: &Path, tool: &'static str, error: &anyhow::Error
         path: crate::engine::relative(root, &module.join("go.mod")),
         reason: format!("{error:#}"),
     }
-}
-
-fn syntax_error(root: &Path, file: &Path) -> Option<Found> {
-    let bytes = std::fs::read(file).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
-    let Err(rasp_go::FormatError::Syntax(error)) =
-        rasp_go::format(&text, rasp_go::Options::default())
-    else {
-        return None;
-    };
-    Some(Found {
-        rule: COMPILE.to_owned(),
-        severity: Severity::Error,
-        path: crate::engine::relative(root, file),
-        line: error.line,
-        column: error.column,
-        end_line: error.line,
-        end_column: error.column,
-        message: error.message,
-        fixes: Vec::new(),
-    })
 }
 
 fn module_of(folder: &Path) -> Option<PathBuf> {
@@ -261,11 +241,6 @@ fn vet_without_types(root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
         }
     }
     linted.found.par_extend(
-        sources
-            .par_iter()
-            .filter_map(|file| syntax_error(root, file)),
-    );
-    linted.found.par_extend(
         dirs.into_par_iter()
             .flat_map_iter(|(dir, files)| vet_package(root, dir, &files)),
     );
@@ -312,6 +287,7 @@ fn lint_module(
             linted
                 .unlinted
                 .extend(sources.iter().map(|file| skip(root, file, "").path));
+            vet_without_types(root, sources, linted);
             return;
         }
     };
@@ -326,30 +302,40 @@ fn lint_module(
     if !vetted.missing.is_empty() {
         crate::skipped::tell_that_it_waits();
     }
+    let mut unchecked: Vec<&PathBuf> = Vec::new();
     if !vetted.problems.is_empty() && vetted.found.is_empty() && vetted.left.is_empty() {
         linted
             .unlinted
             .extend(sources.iter().map(|file| skip(root, file, "").path));
+        unchecked.extend(sources);
     }
     let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
     linted.found.extend(vetted.found);
     let with_cgo = built
         .as_ref()
         .map(|built| WithCgo::of(module, sources, built));
-    linted.skipped.extend(sources.iter().filter_map(|file| {
+    for file in sources {
         let why = vetted
             .all_left
             .or_else(|| {
-                let folder = dunce::simplified(file.parent()?);
-                vetted.left.get(folder).copied()
+                let file = dunce::simplified(file);
+                let left = |path| vetted.left.get(path).copied();
+                left(file).or_else(|| left(file.parent()?))
             })
             .or_else(|| {
                 let is_built = built.as_ref()?.contains(dunce::simplified(file));
                 (!is_built).then(|| Some(with_cgo.as_ref()?.why_not(file)))?
-            })?;
+            });
+        let Some(why) = why else {
+            continue;
+        };
+        unchecked.push(file);
         let skipped = skip(root, file, why);
-        (!with_error.contains(&skipped.path)).then_some(skipped)
-    }));
+        if !with_error.contains(&skipped.path) {
+            linted.skipped.push(skipped);
+        }
+    }
+    vet_without_types(root, &unchecked, linted);
     let is_loaded = vetted.problems.is_empty()
         && !vetted.missing.contains_key(&Missing::Module)
         && !vetted.missing.contains_key(&Missing::Toolchain);
