@@ -76,7 +76,7 @@ fn a_script_too_heavy_for_the_dataflow_analysis_keeps_every_other_finding() {
         }),
         "{report}"
     );
-    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert_eq!(output.status.code(), Some(2), "{report}");
 }
 
 #[test]
