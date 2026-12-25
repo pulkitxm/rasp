@@ -515,6 +515,7 @@ fn a_swiftlint_section_that_cannot_be_read_exits_2() {
     );
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(engine(&report, "swiftlint")["status"], "failed");
+    assert_eq!(report["partial"], true);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("the custom rule broken has an invalid regex"),

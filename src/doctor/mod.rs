@@ -19,6 +19,7 @@ use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -28,6 +29,7 @@ use self::config::FailOn;
 use self::merge::Effective;
 use self::pack::Category;
 use self::report::{BaseReport, Finding, Gate, PackRef, Report, Summary};
+use crate::config::Home;
 use crate::diagnostic::Severity;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -292,6 +294,9 @@ fn write(
                 &root.to_string_lossy(),
             )?;
             writeln!(out, "rasp doctor: {}/100 {}", report.score, report.label)?;
+            if let Some(note) = report.partial_note() {
+                writeln!(out, "::warning title=rasp doctor::{note}")?;
+            }
         }
     }
     out.flush()?;
@@ -393,15 +398,21 @@ impl Excluded<'_> {
     fn drop_from(&self, root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
         let mut kept = Vec::with_capacity(files.len());
         for file in std::mem::take(files) {
-            let seen = file
-                .strip_prefix(root)
-                .map_or_else(|_| file.clone(), |rel| self.root.join(rel));
-            if !self.holds(&seen)? {
+            let (seen, home) = self.home_of(root, &file)?;
+            if !home.excludes(&seen) {
                 kept.push(file);
             }
         }
         *files = kept;
         Ok(())
+    }
+
+    fn home_of(&self, root: &Path, file: &Path) -> Result<(PathBuf, Arc<Home>)> {
+        let seen = file
+            .strip_prefix(root)
+            .map_or_else(|_| file.to_path_buf(), |rel| self.root.join(rel));
+        let home = self.tree.home(seen.parent().unwrap_or(self.root))?;
+        Ok((seen, home))
     }
 }
 
@@ -413,7 +424,8 @@ fn evaluate(
 ) -> Result<Evaluated> {
     let project = excluded.tree.home(excluded.root)?;
     let ignored = engines::ignored(effective, &project.config);
-    let files = engines::Files::collect(root, paths, ignored, excluded)?;
+    let mut files = engines::Files::collect(root, paths, ignored, excluded)?;
+    files.turn_off(root, excluded)?;
     let mut collected = engines::run(root, paths, &files, effective);
     collected.diagnostics.retain(|found| {
         !excluded
@@ -548,6 +560,7 @@ fn build(
         .filter(|f| shown.is_empty() || shown.contains(&f.category))
         .cloned()
         .collect();
+    let partial = head.engines.iter().any(engines::EngineRun::did_not_run);
     let (base, fixed) = compared.map_or((None, Vec::new()), |(base, fixed)| (Some(base), fixed));
     let mut unsupported = effective.unsupported.clone();
     unsupported.extend(notes);
@@ -568,6 +581,7 @@ fn build(
         engines: head.engines,
         score: head.scored.score,
         label: head.scored.label,
+        partial,
         summary: Summary {
             errors: severity_count(&head.all, Severity::Error, false),
             warnings: severity_count(&head.all, Severity::Warn, false),
@@ -598,7 +612,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         None => {}
     }
     let started = Instant::now();
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, args.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let project_config = loaded.config;
@@ -663,16 +677,15 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
 }
 
 fn exit(report: &Report) -> Result<ExitCode> {
-    for note in crate::tools::swift::take_notes() {
+    for note in crate::tools::take_notes() {
         writeln!(std::io::stderr(), "rasp doctor: warning: {note}")?;
     }
-    let failed = |engine: &&engines::EngineRun| engine.status == engines::Status::Failed;
-    if report.engines.iter().any(|engine| failed(&engine)) {
+    if report.partial {
         let mut err = std::io::stderr().lock();
-        for engine in report.engines.iter().filter(failed) {
+        for engine in report.engines.iter().filter(|engine| engine.did_not_run()) {
             writeln!(
                 err,
-                "rasp doctor: {} failed: {}",
+                "rasp doctor: {} did not run: {}",
                 engine.name,
                 engine.reason.as_deref().unwrap_or("unknown error")
             )?;

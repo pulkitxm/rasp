@@ -302,7 +302,7 @@ fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
 )]
 pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     let started = Instant::now();
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, args.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let config = &loaded.config.env;

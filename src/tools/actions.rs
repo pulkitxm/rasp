@@ -1,5 +1,5 @@
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -23,11 +23,18 @@ pub(crate) fn is_workflow(path: &Path) -> bool {
 struct Workflow {
     path: String,
     source: Vec<u8>,
+    is_without_shellcheck: bool,
     analysis: Analysis,
     deps: Vec<Dependency>,
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
+pub(super) const SHELLCHECK_RULE: &str = "actionlint/shellcheck";
+
+pub(crate) fn lint(
+    root: &Path,
+    files: &[PathBuf],
+    without_shellcheck: &BTreeSet<PathBuf>,
+) -> Linted {
     let mut projects: BTreeMap<Option<&Path>, Option<Project>> = BTreeMap::new();
     let mut failed = Vec::new();
     let mut workflows = Vec::new();
@@ -42,6 +49,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
                 analysis,
                 path: path.clone(),
                 source,
+                is_without_shellcheck: without_shellcheck.contains(file),
             })
         });
         match checked {
@@ -50,7 +58,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
                 tool: Linter::Actionlint.tool(),
                 path,
                 reason,
-                stopped: false,
             }),
         }
     }
@@ -60,10 +67,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
     };
     let scripts: Vec<Embedded<'_>> = workflows
         .iter()
-        .map(|workflow| Embedded {
-            path: &workflow.path,
-            scripts: workflow.analysis.scripts(),
-            lines: workflow.analysis.script_lines().collect(),
+        .map(|workflow| {
+            let (scripts, lines) = if workflow.is_without_shellcheck {
+                (&[][..], Vec::new())
+            } else {
+                let analysis = &workflow.analysis;
+                (analysis.scripts(), analysis.script_lines().collect())
+            };
+            Embedded {
+                path: &workflow.path,
+                scripts,
+                lines,
+            }
         })
         .collect();
     let checked = shellcheck.check_files(&scripts);
@@ -142,7 +157,6 @@ fn check_python(
                             reason: format!(
                                 "the Python script at line {line} was not checked: {reason}"
                             ),
-                            stopped: true,
                         });
                         Vec::new()
                     })
@@ -218,7 +232,6 @@ fn found(
         tool: Linter::Actionlint.tool(),
         path: path.clone(),
         reason: unchecked.to_string(),
-        stopped: true,
     }));
     let source = String::from_utf8_lossy(&source);
     let lines: Vec<&str> = source.lines().collect();

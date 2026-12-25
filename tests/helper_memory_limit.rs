@@ -90,5 +90,5 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
     )
     .unwrap_or_else(|error| panic!("{error}"));
     let said = std::io::read_to_string(helper).unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(said, "started\nstarted\n");
+    assert_eq!(said, "started\n".repeat(4));
 }

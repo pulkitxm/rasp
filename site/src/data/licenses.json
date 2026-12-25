@@ -1194,11 +1194,6 @@
       "url": "https://github.com/daboross/fern"
     },
     {
-      "name": "filedescriptor",
-      "license": "MIT",
-      "url": "https://github.com/wezterm/wezterm"
-    },
-    {
       "name": "filetime",
       "license": "MIT/Apache-2.0",
       "url": "https://github.com/alexcrichton/filetime"
@@ -1607,6 +1602,11 @@
       "name": "jsonschema-value",
       "license": "MIT",
       "url": "https://github.com/Stranger6667/jsonschema"
+    },
+    {
+      "name": "landlock",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/landlock-lsm/rust-landlock"
     },
     {
       "name": "language-tags",

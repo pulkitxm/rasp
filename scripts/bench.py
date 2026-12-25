@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from itertools import product
 from pathlib import Path
 from queue import Queue
 
@@ -31,6 +32,10 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
       times rasp check cold and repeated.
+
+  bench.py python FOLDER... --rasp target/release/rasp --ruff ruff [--runs 5]
+      Times rasp lint and rasp fmt --check against ruff on every FOLDER, cold
+      and repeated, and fails when a repeated run is slower than ruff.
 """
 
 COMMANDS = {
@@ -40,12 +45,18 @@ COMMANDS = {
     "fmt cold": ["fmt", "--check"],
     "fmt warm": ["fmt", "--check"],
     "fmt rust": ["fmt", "--check"],
+    "lint cold": ["lint", "--quiet"],
+    "lint warm": ["lint", "--quiet"],
     "spell cold": ["spell", "--quiet"],
     "spell warm": ["spell", "--quiet"],
     "grep": ["grep", "-c", "TODO|FIXME"],
     "files": ["files"],
     "loc": ["loc"],
     "lint": ["lint"],
+    "python lint cold": ["lint", "--no-fix"],
+    "python lint warm": ["lint", "--no-fix"],
+    "python fmt cold": ["fmt", "--check"],
+    "python fmt warm": ["fmt", "--check"],
 }
 
 SOURCES = {
@@ -63,8 +74,7 @@ SOURCES = {
 RUST_FILES = 16
 
 
-def project(root: Path, files: int, kinds: list[str]) -> None:
-    root.mkdir()
+def project(root: Path, files: int, kinds: tuple[str, ...]) -> None:
     for number in range(files):
         kind = kinds[number % len(kinds)]
         folder = root / f"area{number % 7}" / f"part{number % 40}"
@@ -160,10 +170,10 @@ def settle(root: Path) -> None:
 def size(head: Path, base: Path | None) -> str:
     after = head.stat().st_size
     if base is None:
-        return f"{'binary bytes':<12} {'not measured':>15} {after:>15}"
+        return f"{'binary bytes':<16} {'not measured':>15} {after:>15}"
     before = base.stat().st_size
     change = 100 * (after - before) / before
-    return f"{'binary bytes':<12} {before:>15} {after:>15} {change:>+7.1f}%"
+    return f"{'binary bytes':<16} {before:>15} {after:>15} {change:>+7.1f}%"
 
 
 def count(options: argparse.Namespace) -> int:
@@ -173,16 +183,21 @@ def count(options: argparse.Namespace) -> int:
         {"base": options.base.resolve()} if options.base else {}
     )
     with tempfile.TemporaryDirectory() as folder:
-        every, plain, rust = (
-            Path(folder).resolve() / name for name in ("project", "plain", "rust")
-        )
-        project(every, options.files, list(SOURCES))
-        project(plain, options.files, [kind for kind in SOURCES if kind != "rs"])
-        project(rust, RUST_FILES, ["rs"])
-        roots = {"fmt cold": plain, "fmt warm": plain, "fmt rust": rust}
-        for path in every.parent.rglob("*"):
+        base = Path(folder).resolve()
+        every = tuple(SOURCES)
+        folders = {
+            "project": (every, options.files),
+            "plain": (tuple(kind for kind in SOURCES if kind != "rs"), options.files),
+            "python": (("py",), options.files),
+            "rust": (("rs",), RUST_FILES),
+        }
+        for name, (kinds, files) in folders.items():
+            (base / name).mkdir()
+            project(base / name, files, kinds)
+        roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
+        for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))
-        settle(every.parent)
+        settle(base)
         names = options.only or list(COMMANDS)
         jobs = [(which, name) for name in names for which in binaries]
         cpus: Queue[int] = Queue()
@@ -196,7 +211,11 @@ def count(options: argparse.Namespace) -> int:
                         lambda job: measure(
                             binaries[job[0]],
                             job[1],
-                            roots.get(job[1], every),
+                            base
+                            / roots.get(
+                                job[1],
+                                "python" if job[1][:6] == "python" else "project",
+                            ),
                             options.repeat,
                             cpus,
                         ),
@@ -206,7 +225,7 @@ def count(options: argparse.Namespace) -> int:
                 )
             )
     slower, broken = [], []
-    print(f"{'command':<12} {'base':>15} {'head':>15} {'change':>8}")
+    print(f"{'command':<16} {'base':>15} {'head':>15} {'change':>8}")
     for name in names:
         head, base = found["head", name], found.get(("base", name))
         if head is None:
@@ -214,7 +233,7 @@ def count(options: argparse.Namespace) -> int:
             continue
         change = 100 * (head - base) / base if base else None
         print(
-            f"{name:<12} {base or 'not measured':>15} {head:>15} {'' if change is None else f'{change:+.1f}%':>8}"
+            f"{name:<16} {base or 'not measured':>15} {head:>15} {'' if change is None else f'{change:+.1f}%':>8}"
         )
         if change is not None and change > options.limit:
             slower.append(
@@ -302,6 +321,48 @@ def race(options: argparse.Namespace) -> int:
     return 0
 
 
+def python(options: argparse.Namespace) -> int:
+    rasp, ruff = options.rasp.resolve(), shutil.which(options.ruff)
+    if ruff is None:
+        sys.exit(f"bench.py python needs ruff, and {options.ruff} was not found")
+    jobs = {
+        "lint": ("lint --no-fix", "check --no-fix"),
+        "fmt": ("fmt --check", "format --check"),
+    }
+    slower = []
+    print(f"{'folder':<20} {'run':<10} {'rasp ms':>9} {'ruff ms':>9} {'rasp/ruff':>10}")
+    for folder in options.folders:
+        for (name, lines), warm in product(jobs.items(), (False, True)):
+            with tempfile.TemporaryDirectory() as scratch:
+                report = Path(scratch) / "report.json"
+                caches = [f"{scratch}/rasp", f"{scratch}/ruff"]
+                commands = [
+                    f"env RASP_CACHE_DIR={caches[0]} {rasp} {lines[0]}",
+                    f"env RUFF_CACHE_DIR={caches[1]} {ruff} {lines[1]}",
+                ]
+                before = (
+                    [["--warmup", "2"], []]
+                    if warm
+                    else [["--prepare", f"rm -rf {cache}"] for cache in caches]
+                )
+                call = ["hyperfine", "-N", "-i", "--runs", str(options.runs)]
+                call += ["--export-json", str(report)]
+                for extra, command in zip(before, commands, strict=True):
+                    call += [*extra, command]
+                subprocess.run(call, cwd=folder, check=True, capture_output=True)
+                results = json.loads(report.read_text())["results"]
+            ours, theirs = (1000 * result["median"] for result in results)
+            run_name = f"{name} {'warm' if warm else 'cold'}"
+            print(
+                f"{folder.resolve().name:<20} {run_name:<10} {ours:>9.1f} {theirs:>9.1f} {ours / theirs:>10.2f}"
+            )
+            if warm and ours > theirs:
+                slower.append(f"{run_name} on {folder} is slower than ruff")
+    for line in slower:
+        print(line, file=sys.stderr)
+    return 1 if slower else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=USAGE, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -321,8 +382,14 @@ def main() -> int:
     racing.add_argument("folder", type=Path)
     racing.add_argument("--rasp", type=Path, required=True)
     racing.add_argument("--runs", type=int, default=10)
+    against = commands.add_parser("python", help="time rasp against ruff")
+    against.add_argument("folders", type=Path, nargs="+")
+    against.add_argument("--rasp", type=Path, required=True)
+    against.add_argument("--ruff", default="ruff")
+    against.add_argument("--runs", type=int, default=5)
     options = parser.parse_args()
-    return count(options) if options.command == "count" else race(options)
+    run_command = {"count": count, "race": race, "python": python}
+    return run_command[options.command](options)
 
 
 if __name__ == "__main__":

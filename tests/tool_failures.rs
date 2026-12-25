@@ -129,13 +129,13 @@ fn every_lint_format_reports_the_failed_tools() {
     let sarif: Value = serde_json::from_str(&sarif).unwrap();
     let invocation = &sarif["runs"][0]["invocations"][0];
     assert_eq!(invocation["executionSuccessful"], false, "{sarif}");
-    assert_eq!(
-        invocation["toolExecutionNotifications"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
+    let notes = invocation["toolExecutionNotifications"].to_string();
+    for told in [
+        r#""tool":"shellcheck","problem":"notInstalled""#,
+        "not linted without shellcheck",
+    ] {
+        assert_eq!(notes.matches(told).count(), 2, "{told}: {notes}");
+    }
     let (junit, _) = offline(dir.path(), &["lint", "--output-format", "junit"]);
     assert!(junit.contains(r#"errors="2""#), "{junit}");
     assert!(
@@ -206,8 +206,14 @@ fn lint_ends_with_the_incomplete_line_after_other_engines() {
         "{stdout}"
     );
     assert_eq!(
-        lines.iter().rev().nth(1).copied(),
-        Some(format!("✗ incomplete: {MISSING}").as_str()),
+        lines.get(lines.len() - 3..lines.len() - 1),
+        Some(
+            [
+                format!("✗ incomplete: {MISSING}").as_str(),
+                "Skipped 2 files: 2 not linted without shellcheck",
+            ]
+            .as_slice()
+        ),
         "{stdout}"
     );
 }

@@ -181,6 +181,9 @@ pub(crate) fn render(report: &Report, base: &BaseReport, links: &Links) -> Strin
     if let Some(note) = &base.note {
         _ = writeln!(out, "_{}_\n", capitalized(&plain(note)));
     }
+    if let Some(note) = report.partial_note() {
+        _ = writeln!(out, "**{}**\n", capitalized(&note));
+    }
     let new = new_findings(report);
     let fixed = report.summary.fixed;
     let gate = &report.summary.gate;
@@ -224,6 +227,15 @@ pub(crate) fn render(report: &Report, base: &BaseReport, links: &Links) -> Strin
 }
 
 pub(crate) fn check_title(report: &Report) -> String {
+    let title = finished_title(report);
+    if report.partial {
+        format!("Incomplete: {title}")
+    } else {
+        title
+    }
+}
+
+fn finished_title(report: &Report) -> String {
     let Some(base) = &report.base else {
         return format!(
             "Health {}/100, {}",
@@ -311,6 +323,7 @@ mod tests {
             }],
             score: 88,
             label: "Good",
+            partial: false,
             findings,
             fixed: Vec::new(),
             summary: Summary {

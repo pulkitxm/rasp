@@ -170,13 +170,16 @@ openapi.json`}</code></pre>
   </p>
   <p>
     <code>rasp fmt</code>, <code>rasp lint</code> and <code>rasp doctor</code>{" "}
-    leave out files over 10 MiB, such as a generated bundle. A file or folder
-    rasp cannot read, for example one without read permission, is skipped too.
-    In both cases rasp carries on with the rest of the project and prints one
-    line per path:
+    leave out files over 10 MiB, such as a generated bundle, and print one line
+    per path. A file or folder rasp cannot read, for example one without read
+    permission, was not checked, so <code>rasp check</code>,{" "}
+    <code>rasp fmt</code>, <code>rasp lint</code>, <code>rasp spell</code>,{" "}
+    <code>rasp deadcode</code> and <code>rasp i18n check</code> finish the rest
+    of the project, name the path and exit <code>2</code>. The other commands
+    print a warning. A folder that git ignores is left alone.
   </p>
   <pre data-lang="text"><code>warning: skipped assets/bundle.js: 212 MiB is over the 10 MiB limit
-warning: skipped secrets: Permission denied (os error 13)</code></pre>
+rasp: cannot read secrets: permission denied; make the folder readable, or add it to .gitignore</code></pre>
   <p>
     Rust is stricter: a <code>.rs</code> file over the limit makes{" "}
     <code>rasp fmt --check</code> fail, until you leave it out here.

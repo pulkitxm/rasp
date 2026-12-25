@@ -172,7 +172,7 @@ fn lint_drops_a_script_with_a_shell_shebang() {
 }
 
 #[test]
-fn fmt_keeps_scripts_with_a_python_shebang_and_drops_others() {
+fn fmt_keeps_scripts_with_a_python_shebang_and_names_the_others() {
     let dir = project();
     scripts(dir.path(), "x  =  1\n");
     let args = [
@@ -187,8 +187,11 @@ fn fmt_keeps_scripts_with_a_python_shebang_and_drops_others() {
     for name in ["bin/manage", "bin/serve", "bin/worker"] {
         assert!(text.contains(name), "{name}: {text}");
     }
-    assert!(!text.contains("bin/deploy"), "{text}");
-    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("failed bin/deploy  rasp has no formatter for it"),
+        "{text}"
+    );
+    assert_eq!(code, Some(2), "{text}");
 }
 
 #[test]

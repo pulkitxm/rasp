@@ -135,12 +135,28 @@ pub(crate) struct Report {
     pub(crate) projects: Vec<ProjectScore>,
     pub(crate) score: u8,
     pub(crate) label: &'static str,
+    pub(crate) partial: bool,
     pub(crate) findings: Vec<Finding>,
     pub(crate) fixed: Vec<Finding>,
     pub(crate) summary: Summary,
 }
 
 impl Report {
+    pub(crate) fn partial_note(&self) -> Option<String> {
+        let failed: Vec<&str> = self
+            .engines
+            .iter()
+            .filter(|engine| engine.did_not_run())
+            .map(|engine| engine.name)
+            .collect();
+        (!failed.is_empty()).then(|| {
+            format!(
+                "partial score: {} did not run, so its files were not checked",
+                failed.join(" and ")
+            )
+        })
+    }
+
     pub(crate) fn project(&self) -> Option<&ProjectScore> {
         self.projects.first()
     }
@@ -246,7 +262,7 @@ pub(crate) fn sarif(out: &mut dyn Write, report: &Report) -> Result<()> {
                 }
             },
             "results": results,
-            "properties": { "score": report.score, "label": report.label, "scoreVersion": report.score_version },
+            "properties": { "score": report.score, "label": report.label, "partial": report.partial, "scoreVersion": report.score_version },
         }]
     });
     serde_json::to_writer_pretty(&mut *out, &document)?;
@@ -297,6 +313,10 @@ pub(crate) fn markdown(out: &mut dyn Write, report: &Report) -> Result<()> {
     writeln!(out, "{MARKER}")?;
     writeln!(out, "## rasp doctor: {}/100 {}", report.score, report.label)?;
     writeln!(out)?;
+    if let Some(note) = report.partial_note() {
+        writeln!(out, "**{}**", capitalized(&note))?;
+        writeln!(out)?;
+    }
     if let Some(project) = report.project() {
         writeln!(out, "| Category | Score | Findings |")?;
         writeln!(out, "| --- | ---: | --- |")?;
@@ -394,6 +414,9 @@ pub(crate) fn pretty(out: &mut dyn Write, report: &Report, verbose: bool) -> Res
     )?;
     if let Some(base) = &report.base {
         writeln!(out, "{}", style.dim(&compared(report, base)))?;
+    }
+    if let Some(note) = report.partial_note() {
+        writeln!(out, "{}", style.yellow(&note))?;
     }
     if let Some(project) = report.project() {
         writeln!(out)?;
@@ -537,4 +560,73 @@ fn footer(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn partial_report() -> Report {
+        Report {
+            schema_version: 1,
+            score_version: 1,
+            preset_version: "rasp/strict@1.0.0 rasp/swift@1.0.0".to_owned(),
+            root: "/work/app".to_owned(),
+            name: "app".to_owned(),
+            scope: "full",
+            base: None,
+            packs: Vec::new(),
+            engines: vec![EngineRun::failed(
+                "swiftlint",
+                &anyhow::anyhow!("the cache folder is full"),
+            )],
+            projects: Vec::new(),
+            score: 100,
+            label: "Great",
+            partial: true,
+            findings: Vec::new(),
+            fixed: Vec::new(),
+            summary: Summary {
+                errors: 0,
+                warnings: 0,
+                new_errors: 0,
+                new_warnings: 0,
+                fixed: 0,
+                files: 1,
+                rules_off: Vec::new(),
+                unsupported: Vec::new(),
+                gate: Gate {
+                    passed: true,
+                    reasons: Vec::new(),
+                },
+            },
+        }
+    }
+
+    fn render(write: fn(&mut dyn Write, &Report) -> Result<()>) -> String {
+        let mut out = Vec::new();
+        write(&mut out, &partial_report()).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn a_failed_engine_marks_the_score_partial_in_every_format() {
+        let pretty = render(|out, report| pretty(out, report, false));
+        assert!(
+            pretty.contains("partial score: swiftlint did not run, so its files were not checked"),
+            "{pretty}"
+        );
+        assert!(pretty.contains("engines swiftlint failed"), "{pretty}");
+        let markdown = render(markdown);
+        assert!(
+            markdown.contains("**Partial score: swiftlint did not run"),
+            "{markdown}"
+        );
+        let json: Value = serde_json::from_str(&render(json)).unwrap();
+        assert_eq!(json["partial"], true);
+        assert_eq!(json["engines"][0]["status"], "failed");
+        assert_eq!(json["engines"][0]["reason"], "the cache folder is full");
+        let sarif: Value = serde_json::from_str(&render(sarif)).unwrap();
+        assert_eq!(sarif["runs"][0]["properties"]["partial"], true);
+    }
 }

@@ -207,6 +207,8 @@ def check(system):
     expect("fmt", done, (0,))
     done, _ = system.rasp("fmt", "--check")
     expect("fmt --check after fmt", done, (0,))
+    if "would reformat" in done.stdout + done.stderr:
+        problems.append(f"fmt --check after fmt: not settled: {done.stdout[-600:]}")
     known = {*system.files, "rasp.toml"}
     for path in system.project.rglob("*"):
         rel = path.relative_to(system.project).as_posix()

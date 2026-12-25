@@ -94,7 +94,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 tool: Linter::Hadolint.tool(),
                 path,
                 reason: error.to_string(),
-                stopped: false,
             }),
         }
     }
@@ -119,7 +118,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             tool: Linter::Hadolint.tool(),
             path: path.clone(),
             reason: unchecked.to_string(),
-            stopped: true,
         }));
         found.extend(checked.findings.into_iter().map(|finding| Found {
             rule: format!("hadolint/{}", finding.rule),

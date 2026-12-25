@@ -10,8 +10,8 @@ use rasp_ci::Severity;
 use rasp_ci::shell::{Dialect, Issue, Script};
 use serde::Deserialize;
 
-use super::shell::SHELLCHECK;
-use super::{Crashed, FileFailure, ScriptsUnchecked, cannot_run, cores, run_bounded, tool_command};
+use super::shell::{Flow, LEFT_OUT, SHELLCHECK, is_guessed};
+use super::{Crashed, FileFailure, ScriptsUnchecked, cores, run_bounded, tool_command};
 use crate::child::{Limits, Stopped, timed_output};
 
 const SCRIPTS_PER_RUN: usize = 64;
@@ -60,6 +60,7 @@ fn batches<'a, 'j>(mut jobs: &'j [Job<'a>]) -> Vec<&'j [Job<'a>]> {
 #[derive(Clone)]
 enum Unread {
     Stopped(String),
+    WithoutFlow(String, Vec<Issue>),
     OutOfTime,
     Broken,
 }
@@ -189,7 +190,6 @@ impl Shellcheck<'_> {
                     tool: SHELLCHECK.name,
                     path: file.path.to_owned(),
                     reason,
-                    stopped: true,
                 });
             };
             for (line, answer) in file.lines.iter().zip(answers.by_ref()) {
@@ -200,6 +200,13 @@ impl Shellcheck<'_> {
                     }
                     Err(Unread::Stopped(reason)) => {
                         fail(format!("{reason} on the script at line {line}"));
+                    }
+                    Err(Unread::WithoutFlow(reason, issues)) => {
+                        fail(format!(
+                            "{reason} while it followed the data flow of the script at line {line}, so only the rules that work without it ran on that script; {LEFT_OUT} were left out"
+                        ));
+                        found.push(issues);
+                        continue;
                     }
                     Err(Unread::OutOfTime) => late.push(*line),
                     Err(Unread::Broken) => broken = true,
@@ -313,9 +320,13 @@ impl Shellcheck<'_> {
 
     fn works(&self, session: &Session<'_>) -> bool {
         *session.works.get_or_init(|| {
-            self.run(std::slice::from_ref(&session.harmless), None)
-                .0
-                .is_ok()
+            self.run(
+                std::slice::from_ref(&session.harmless),
+                None,
+                Flow::Followed,
+            )
+            .0
+            .is_ok()
         })
     }
 
@@ -342,7 +353,7 @@ impl Shellcheck<'_> {
         }
         let left = jobs.iter().filter_map(|job| clock.left(job)).max();
         let limits = Limits::per_batch(jobs.len());
-        let (result, time) = self.run(jobs, left);
+        let (result, time) = self.run(jobs, left, Flow::Followed);
         clock.charge(jobs, time);
         let error = match result {
             Ok(issues) => {
@@ -371,14 +382,28 @@ impl Shellcheck<'_> {
             .downcast_ref::<Stopped>()
             .is_some_and(Stopped::ran_out_of_time);
         let cut_short = limits.within(left) != limits;
+        let answer = if ran_out && cut_short {
+            Unread::OutOfTime
+        } else {
+            match self.run_without_flow(jobs, clock) {
+                Some(issues) => Unread::WithoutFlow(reason, issues),
+                None => Unread::Stopped(reason),
+            }
+        };
         Answers {
-            answers: vec![Err(if ran_out && cut_short {
-                Unread::OutOfTime
-            } else {
-                Unread::Stopped(reason)
-            })],
+            answers: vec![Err(answer)],
             cause: None,
         }
+    }
+
+    fn run_without_flow(&self, jobs: &[Job<'_>], clock: &Clock) -> Option<Vec<Issue>> {
+        if jobs.iter().any(|job| clock.is_over(job)) {
+            return None;
+        }
+        let left = jobs.iter().filter_map(|job| clock.left(job)).max();
+        let mut issues = self.run(jobs, left, Flow::Ignored).0.ok()?.pop()?;
+        issues.retain(|issue| !is_guessed(issue.code));
+        Some(issues)
     }
 
     fn run_parts(&self, parts: Vec<&[Job<'_>]>, session: &Session<'_>) -> Answers {
@@ -397,7 +422,12 @@ impl Shellcheck<'_> {
         all
     }
 
-    fn run(&self, jobs: &[Job<'_>], left: Option<Duration>) -> (Result<Vec<Vec<Issue>>>, Duration) {
+    fn run(
+        &self,
+        jobs: &[Job<'_>],
+        left: Option<Duration>,
+        flow: Flow,
+    ) -> (Result<Vec<Vec<Issue>>>, Duration) {
         let Some(first) = jobs.first() else {
             return (Ok(Vec::new()), Duration::ZERO);
         };
@@ -410,6 +440,9 @@ impl Shellcheck<'_> {
                 .dialect
                 .map(|dialect| format!("--shell={dialect}")),
         );
+        if flow == Flow::Ignored {
+            args.push("--extended-analysis=false".to_owned());
+        }
         if self.follow_sources {
             args.push("-x".to_owned());
         }
@@ -422,7 +455,7 @@ impl Shellcheck<'_> {
         let limits = Limits::per_batch(jobs.len()).within(left);
         let (output, time) = timed_output(&mut command, None, limits);
         let output = output
-            .with_context(|| cannot_run(&command))
+            .map_err(|error| crate::child::blame(error, SHELLCHECK.name, &binary))
             .map_err(|error| SHELLCHECK.without_loader(&binary, error));
         (output.and_then(|output| Self::issues(jobs, &output)), time)
     }

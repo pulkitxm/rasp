@@ -483,7 +483,11 @@ pub(crate) fn leaves_out(path: &Path) -> bool {
     std::path::absolute(path).is_ok_and(|path| Project::default().scope(&[&path]).leaves_out(&path))
 }
 
-pub(crate) fn in_scope(files: Vec<PathBuf>) -> Vec<PathBuf> {
+pub(crate) fn is_left_out(path: &Path) -> bool {
+    is_rust(&path.to_string_lossy()) && (leaves_out(path) || is_opted_out(path))
+}
+
+pub(crate) fn in_scope(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let rust: BTreeMap<PathBuf, PathBuf> = files
         .iter()
         .filter(|file| is_rust(&file.to_string_lossy()))
@@ -492,8 +496,7 @@ pub(crate) fn in_scope(files: Vec<PathBuf>) -> Vec<PathBuf> {
     let scope = Project::default().scope(&rust.values().collect::<Vec<_>>());
     files
         .into_iter()
-        .filter(|file| !rust.get(file).is_some_and(|file| scope.leaves_out(file)))
-        .collect()
+        .partition(|file| !rust.get(file).is_some_and(|file| scope.leaves_out(file)))
 }
 
 fn ignored(config: &Config, source: &Path, path: &Path) -> Result<bool> {

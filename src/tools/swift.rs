@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, anyhow};
 use rasp_swift::format::config::{Configuration as FormatConfiguration, config_path};
@@ -14,7 +13,7 @@ use rasp_swift::lint::project::{Folder, Project};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Fixed, Found};
+use super::{FileFailure, Fixed, Found, note};
 use crate::diagnostic::Severity;
 use crate::engine::Unsaved;
 
@@ -22,19 +21,6 @@ pub(crate) use rasp_swift::lint::config::SWIFTLINT_VERSION;
 
 pub(crate) fn is_swift(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "swift")
-}
-
-static NOTES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-
-pub(crate) fn take_notes() -> BTreeSet<String> {
-    std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
-}
-
-fn note(text: String) {
-    _ = NOTES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(text);
 }
 
 fn swiftformat_config(path: &Path) -> Option<PathBuf> {
@@ -48,13 +34,19 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     find(".swiftformat").filter(|_| find(".swift-format").is_none())
 }
 
+fn by_swift_format(path: &Path) -> Result<(), crate::fmt::LeftAlone> {
+    swiftformat_config(path).map_or(Ok(()), |config| {
+        Err(super::project_formatter::formatted_by(
+            "SwiftFormat",
+            &config,
+            path,
+            "add a .swift-format file to use swift-format",
+        ))
+    })
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if let Some(config) = swiftformat_config(path) {
-        return Err(anyhow!(
-            "not formatted, because {} configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format it, or leave it out of the run",
-            config.display()
-        ));
-    }
+    by_swift_format(path)?;
     if !text.starts_with("#!") {
         return format_code(path, text);
     }
@@ -174,7 +166,6 @@ const fn failed_file<T>(path: String, reason: String) -> Read<T> {
         tool: "swiftlint",
         path,
         reason,
-        stopped: false,
     })
 }
 
@@ -183,7 +174,6 @@ const fn stopped_file<T>(path: String, reason: String) -> Read<T> {
         tool: "swiftlint",
         path,
         reason,
-        stopped: true,
     })
 }
 
@@ -207,7 +197,6 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
                 path: CONFIG_FILE_NAME.to_owned(),
                 reason: "it contradicts itself, so `rasp lint --fix` changed no Swift file"
                     .to_owned(),
-                stopped: false,
             }));
         }
         for_each(root, &project, files, |file, relative, text, folder| {
@@ -253,7 +242,6 @@ fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> 
                 tool: "swiftlint",
                 path: relative.to_owned(),
                 reason: format!("lint --fix left it as it is: {error}"),
-                stopped: false,
             }));
         }
     };
@@ -286,7 +274,6 @@ fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
             tool: "swiftlint",
             path: crate::engine::relative(root, &root.join(folder).join(CONFIG_FILE_NAME)),
             reason,
-            stopped: false,
         })
         .collect()
 }

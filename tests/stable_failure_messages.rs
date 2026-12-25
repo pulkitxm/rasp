@@ -62,7 +62,7 @@ fn a_failure_message_is_the_same_on_every_run_and_verbose_adds_the_rest() {
     for _ in 0..2 {
         assert_eq!(
             failures(&project.lint(&[])),
-            ["shellcheck failed: error: the config is broken at tool.yaml:3:1"]
+            ["shellcheck could not lint deploy.sh: error: the config is broken at tool.yaml:3:1"]
         );
     }
     let report = project.lint(&["--verbose"]);

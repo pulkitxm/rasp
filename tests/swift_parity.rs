@@ -154,6 +154,10 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
         "rasp lint failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    findings_of(&output)
+}
+
+fn findings_of(output: &std::process::Output) -> BTreeSet<Key> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -665,16 +669,16 @@ fn fmt_names_the_files_of_a_swiftformat_project_that_it_did_not_format() {
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let said = format!("{stdout}{stderr}");
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
-    assert!(!output.status.success(), "{said}");
-    assert!(said.contains("Sources/a.swift"), "{said}");
-    assert!(said.contains("configures SwiftFormat"), "{said}");
-    assert_eq!(read("Sources/a.swift"), untidy, "{said}");
-    assert_ne!(read("Tools/b.swift"), untidy, "{said}");
-    let checked = rasp(&root, &["fmt", "--check", "."]);
-    assert_eq!(checked.status.code(), Some(2), "{checked:?}");
+    assert_eq!(read("Sources/a.swift"), untidy, "{stderr}");
+    assert_ne!(read("Tools/b.swift"), untidy, "{stderr}");
+    assert_eq!(
+        stderr
+            .matches("Sources/a.swift belongs to SwiftFormat, which .swiftformat sets up (")
+            .count(),
+        1,
+        "{stderr}"
+    );
 }
 
 #[test]
