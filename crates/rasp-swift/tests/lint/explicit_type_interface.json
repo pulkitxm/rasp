@@ -1,0 +1,14 @@
+[
+{"config": "only_rules:\n  - explicit_type_interface\n", "examples": [
+{"path": "1.swift", "source": "class Foo {\n  var myVar: Int? = 0\n}", "findings": []},
+{"path": "2.swift", "source": "class Foo {\n  let myVar: Int? = 0, s: String = \"\"\n}", "findings": []},
+{"path": "3.swift", "source": "class Foo {\n  static var myVar: Int? = 0\n}", "findings": []},
+{"path": "4.swift", "source": "class Foo {\n  class var myVar: Int? = 0\n}", "findings": []},
+{"path": "5.swift", "source": "class Foo {\n  var myVar = 0\n}", "findings": ["2:7 warning: Properties should have a type interface"]},
+{"path": "6.swift", "source": "class Foo {\n  let mylet = 0\n}", "findings": ["2:7 warning: Properties should have a type interface"]},
+{"path": "7.swift", "source": "class Foo {\n  static var myStaticVar = 0\n}", "findings": ["2:14 warning: Properties should have a type interface"]},
+{"path": "8.swift", "source": "class Foo {\n  class var myClassVar = 0\n}", "findings": ["2:13 warning: Properties should have a type interface"]},
+{"path": "9.swift", "source": "class Foo {\n  let myVar = Int(0), s = \"\"\n}", "findings": ["2:7 warning: Properties should have a type interface", "2:23 warning: Properties should have a type interface"]},
+{"path": "10.swift", "source": "class Foo {\n  let myVar = Set<Int>(0)\n}", "findings": ["2:7 warning: Properties should have a type interface"]}
+]}
+]

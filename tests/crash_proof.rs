@@ -1311,6 +1311,78 @@ fn a_file_that_a_finished_fixer_skipped_is_still_named_after_a_crash() {
 }
 
 #[test]
+fn a_crash_in_a_linter_inside_rasp_leaves_the_other_files_checked() {
+    let workflow = "on: push\njobs:\n  a:\n    runs-on: nowhere\n    steps:\n      - run: |\n          import os\n        shell: python\n";
+    for (engine, bad, good, contents) in [
+        ("swiftlint", "bad.swift", "good.swift", "let a = b as! C\n"),
+        (
+            "hadolint",
+            "bad/Dockerfile",
+            "good/Dockerfile",
+            "FROM debian\n",
+        ),
+        (
+            "actionlint",
+            ".github/workflows/bad.yml",
+            ".github/workflows/good.yml",
+            workflow,
+        ),
+    ] {
+        let project = Project::new(&[(bad, contents), (good, contents)]);
+        let arguments = ["lint", "--output-format", "json", "."];
+        let whole = json(&project.rasp(&arguments, ""));
+        let output = project.rasp(&arguments, &format!("{engine}={bad}"));
+        assert_left_out(&output, engine, bad);
+        let report = json(&output);
+        let mut expected = findings(&whole);
+        assert!(expected.iter().any(|(path, _)| path == bad), "{whole}");
+        expected.retain(|(path, _)| path != bad);
+        assert!(!expected.is_empty(), "{whole}");
+        assert_eq!(findings(&report), expected, "{engine}");
+        assert_eq!(report["summary"]["complete"], false, "{engine}");
+        assert_eq!(report["filesChecked"], 1, "{engine}: {report}");
+        assert!(report["failed"].to_string().contains(bad), "{report}");
+    }
+}
+
+#[test]
+fn a_crash_in_swiftlint_keeps_the_fixes_of_the_other_files() {
+    let before = "let a = 1;\n";
+    let names: Vec<String> = (0..20).map(|n| format!("f{n:02}.swift")).collect();
+    let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), before)).collect();
+    files.push(("z.swift", before));
+    let project = Project::new(&files);
+    let output = project.rasp(&["lint", "--fix", "."], "swiftlint=z.swift");
+    assert_left_out(&output, "swiftlint", "z.swift");
+    for name in &names {
+        assert_eq!(project.read(name), "let a = 1\n", "{name}");
+    }
+    assert_eq!(project.read("z.swift"), before);
+}
+
+#[test]
+fn a_crash_in_a_formatter_inside_rasp_leaves_the_other_files_formatted() {
+    for (engine, bad, good, before, after) in [
+        ("rustfmt", "bad.rs", "good.rs", "fn a( ){}\n", "fn a() {}\n"),
+        (
+            "swift-format",
+            "bad.swift",
+            "good.swift",
+            "let  a=1\n",
+            "let a = 1\n",
+        ),
+    ] {
+        let project = Project::new(&[(bad, before), (good, before)]);
+        let output = project.rasp(&["fmt", "--check", "."], &format!("{engine}={bad}"));
+        assert_left_out(&output, engine, bad);
+        let output = project.rasp(&["fmt", "."], &format!("{engine}={bad}"));
+        assert_left_out(&output, engine, bad);
+        assert_eq!(project.read(bad), before);
+        assert_eq!(project.read(good), after);
+    }
+}
+
+#[test]
 fn a_crash_inside_clang_format_leaves_the_other_files_formatted() {
     let project = Project::new(&[("bad.c", "int  a;\n"), ("good.c", "int  a;\n")]);
     let output = project.rasp(&["fmt", "."], "inside clang-format=bad.c");

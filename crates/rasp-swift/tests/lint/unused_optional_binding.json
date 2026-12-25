@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - unused_optional_binding\n", "examples": [
+{"path": "1.swift", "source": "if let bar = Foo.optionalValue {}", "findings": []},
+{"path": "2.swift", "source": "if let (_, second) = getOptionalTuple() {}", "findings": []},
+{"path": "3.swift", "source": "if let (_, asd, _) = getOptionalTuple(), let bar = Foo.optionalValue {}", "findings": []},
+{"path": "4.swift", "source": "if foo() { let _ = bar() }", "findings": []},
+{"path": "5.swift", "source": "if foo() { _ = bar() }", "findings": []},
+{"path": "6.swift", "source": "if case .some(_) = self {}", "findings": []},
+{"path": "7.swift", "source": "if let point = state.find({ _ in true }) {}", "findings": []},
+{"path": "8.swift", "source": "if let _ = Foo.optionalValue {}", "findings": ["1:8 warning: Prefer `!= nil` over `let _ =`"]},
+{"path": "9.swift", "source": "if let a = Foo.optionalValue, let _ = Foo.optionalValue2 {}", "findings": ["1:35 warning: Prefer `!= nil` over `let _ =`"]},
+{"path": "11.swift", "source": "if let (first, second) = getOptionalTuple(), let _ = Foo.optionalValue {}", "findings": ["1:50 warning: Prefer `!= nil` over `let _ =`"]},
+{"path": "12.swift", "source": "if let (first, _) = getOptionalTuple(), let _ = Foo.optionalValue {}", "findings": ["1:45 warning: Prefer `!= nil` over `let _ =`"]},
+{"path": "13.swift", "source": "if let (_, second) = getOptionalTuple(), let _ = Foo.optionalValue {}", "findings": ["1:46 warning: Prefer `!= nil` over `let _ =`"]},
+{"path": "14.swift", "source": "if let (_, _, _) = getOptionalTuple(), let bar = Foo.optionalValue {}", "findings": ["1:8 warning: Prefer `!= nil` over `let _ =`"]},
+{"path": "15.swift", "source": "func foo() { if let _ = bar {} }", "findings": ["1:21 warning: Prefer `!= nil` over `let _ =`"]}
+]}
+]

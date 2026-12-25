@@ -17,6 +17,7 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scri
 members = [
   "crates/rasp-crash",
   "crates/rasp-cfamily",
+  "crates/rasp-ci",
   "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-infra",
@@ -37,6 +38,8 @@ members = [
   "crates/rasp-oxc-macros",
   "crates/rasp-oxlint",
   "crates/rasp-ruff",
+  "crates/rasp-rustfmt",
+  "crates/rasp-swift",
   "crates/rasp-write",
 ]
 
@@ -66,12 +69,15 @@ quick-xml = "0.42"
 dialoguer = { version = "0.12", default-features = false }
 grep-searcher = "0.1.18"
 rasp-cfamily = { version = "=0.1.6", path = "crates/rasp-cfamily" }
+rasp-ci = { version = "=0.1.6", path = "crates/rasp-ci" }
 rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
 rasp-crash = { version = "=0.1.6", path = "crates/rasp-crash" }
 rasp-infra = { version = "=0.1.6", path = "crates/rasp-infra" }
+rasp-swift = { version = "=0.1.6", path = "crates/rasp-swift" }
 rasp-write = { version = "=0.1.6", path = "crates/rasp-write" }
 ignore = "0.4"
+rasp-rustfmt = { version = "=0.1.6", path = "crates/rasp-rustfmt" }
 indicatif = "0.18"
 memchr = "2.8"
 mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }

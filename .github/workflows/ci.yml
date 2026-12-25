@@ -42,7 +42,7 @@ jobs:
     name: Test (${{ matrix.os }})
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -169,7 +169,7 @@ jobs:
         run: cargo llvm-cov --no-report --locked --package rasp-cli --test '*'
       - name: Write the lcov, HTML and JSON reports
         env:
-          IGNORE: crates/(rasp-oxc-|rasp-oxlint|rasp-ruff)
+          IGNORE: crates/(rasp-oxc-|rasp-oxlint|rasp-ruff|rasp-rustfmt)
         run: |
           mkdir -p coverage
           cargo llvm-cov report --ignore-filename-regex "$IGNORE" --lcov --output-path coverage/lcov.info

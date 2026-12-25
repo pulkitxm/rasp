@@ -1,0 +1,26 @@
+[
+{"config": "only_rules:\n  - function_default_parameter_at_end\n", "examples": [
+{"path": "1.swift", "source": "func foo(baz: String, bar: Int = 0) {}", "findings": []},
+{"path": "2.swift", "source": "func foo(x: String, y: Int = 0, z: CGFloat = 0) {}", "findings": []},
+{"path": "3.swift", "source": "func foo(bar: String, baz: Int = 0, z: () -> Void) {}", "findings": []},
+{"path": "4.swift", "source": "func foo(bar: String, z: () -> Void, baz: Int = 0) {}", "findings": []},
+{"path": "5.swift", "source": "func foo(bar: Int = 0) {}", "findings": []},
+{"path": "6.swift", "source": "func foo() {}", "findings": []},
+{"path": "8.swift", "source": "func foo(bar: Int = 0, completion: @escaping CompletionHandler) {}", "findings": []},
+{"path": "9.swift", "source": "func foo(a: Int, b: CGFloat = 0) {\n  let block = { (error: Error?) in }\n}", "findings": []},
+{"path": "10.swift", "source": "func foo(a: String, b: String? = nil,\n         c: String? = nil, d: @escaping AlertActionHandler = { _ in }) {}", "findings": []},
+{"path": "11.swift", "source": "override init?(for date: Date = Date(), coordinate: CLLocationCoordinate2D) {}", "findings": []},
+{"path": "12.swift", "source": "func handleNotification(_ userInfo: NSDictionary,\n                        userInteraction: Bool = false,\n                        completionHandler: ((UIBackgroundFetchResult) -> Void)?) {}", "findings": []},
+{"path": "13.swift", "source": "func write(withoutNotifying tokens: [NotificationToken] =  {}, _ block: (() throws -> Int)) {}", "findings": []},
+{"path": "14.swift", "source": "func foo(bar: Int, baz: Int = 0, z: () -> Void) {}", "findings": []},
+{"path": "15.swift", "source": "func foo(bar: Int, baz: Int = 0, z: () -> Void, x: Int = 0) {}", "findings": []},
+{"path": "16.swift", "source": "func foo(isolation: isolated (any Actor)? = #isolation, bar: String) {}", "findings": []},
+{"path": "17.swift", "source": "func foo(bar: Int = 0, baz: String) {}", "findings": ["1:10 warning: Prefer to locate parameters with defaults toward the end of the parameter list"]},
+{"path": "18.swift", "source": "private func foo(bar: Int = 0, baz: String) {}", "findings": ["1:18 warning: Prefer to locate parameters with defaults toward the end of the parameter list"]},
+{"path": "19.swift", "source": "public init?(for date: Date = Date(), coordinate: CLLocationCoordinate2D) {}", "findings": ["1:14 warning: Prefer to locate parameters with defaults toward the end of the parameter list"]},
+{"path": "20.swift", "source": "func foo(bar: Int, baz: Int = 0, z: () -> Void, x: Int) {}", "findings": ["1:20 warning: Prefer to locate parameters with defaults toward the end of the parameter list"]}
+]},
+{"config": "only_rules:\n  - function_default_parameter_at_end\nfunction_default_parameter_at_end:\n  ignore_first_isolation_inheritance_parameter: false\n", "examples": [
+{"path": "21.swift", "source": "//\n// ignore_first_isolation_inheritance_parameter: false\n//\n\nfunc foo(isolation: isolated (any Actor)? = #isolation, bar: String) {}\n", "findings": ["5:10 warning: Prefer to locate parameters with defaults toward the end of the parameter list"]}
+]}
+]
