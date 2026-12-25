@@ -446,19 +446,20 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     without bound, so each one is watched and stopped when it passes a limit.{" "}
     <code>rasp fmt</code> then reports the file as failed, for example{" "}
     <code>failed a.sh shfmt timed out after 120s</code>, formats the others and
-    exits <code>2</code>. The built-in C formatter and the Kotlin rules run inside of rasp and
-    keep to <code>timeout</code> and <code>memory</code> for each file. In <code>rasp lint</code>, the file
-    is listed under <code>failed</code>, so the run is incomplete, and a linter
-    that checks a batch runs parts of the batch again until the file is found,
-    so the other files are still checked, with <code>--fix</code> too. When the
-    first eight files run alone all pass the limit, the rest of the batch is
-    named without running it. A Kotlin file that the rules cannot check, because
-    it cannot be read, its <code>.editorconfig</code> cannot be parsed or a rule
-    fails, makes <code>rasp lint</code> exit with <code>2</code> too. A Dockerfile that crashes hadolint is
-    listed the same way. When rasp itself is interrupted or terminated, it stops
-    these processes and their children first. Only <code>go vet</code> and{" "}
-    <code>cargo clippy</code> run without these limits, because they build whole
-    projects.
+    exits <code>2</code>. The built-in C formatter and the Kotlin rules run
+    inside of rasp and keep to <code>timeout</code> and <code>memory</code> for
+    each file. In <code>rasp lint</code>, the file is listed under{" "}
+    <code>failed</code>, so the run is incomplete, and a linter that checks a
+    batch runs parts of the batch again until the file is found, so the other
+    files are still checked, with <code>--fix</code> too. When the first eight
+    files run alone all pass the limit, the rest of the batch is named without
+    running it. A Kotlin file that the rules cannot check, because it cannot be
+    read, its <code>.editorconfig</code> cannot be parsed or a rule fails, makes{" "}
+    <code>rasp lint</code> exit with <code>2</code> too. A Dockerfile that
+    crashes hadolint is listed the same way. When rasp itself is interrupted or
+    terminated, it stops these processes and their children first. Only{" "}
+    <code>go vet</code> and <code>cargo clippy</code> run without these limits,
+    because they build whole projects.
   </p>
   <p>
     A shell script that takes ShellCheck past a limit is linted once more
