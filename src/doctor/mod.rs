@@ -389,14 +389,47 @@ fn effective(
     merge::merge(packs, |loaded| pack::applies(loaded, &project), &user)
 }
 
+struct Excluded<'a> {
+    root: &'a Path,
+    tree: &'a crate::config::Tree,
+}
+
+impl Excluded<'_> {
+    fn holds(&self, path: &Path) -> Result<bool> {
+        let home = self.tree.home(path.parent().unwrap_or(self.root))?;
+        Ok(home.excludes(path))
+    }
+
+    fn drop_from(&self, root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+        let mut kept = Vec::with_capacity(files.len());
+        for file in std::mem::take(files) {
+            let seen = file
+                .strip_prefix(root)
+                .map_or_else(|_| file.clone(), |rel| self.root.join(rel));
+            if !self.holds(&seen)? {
+                kept.push(file);
+            }
+        }
+        *files = kept;
+        Ok(())
+    }
+}
+
 fn evaluate(
     root: &Path,
     paths: &[PathBuf],
     effective: &Effective,
-    project_config: &crate::config::Config,
+    excluded: &Excluded<'_>,
 ) -> Result<Evaluated> {
-    let files = engines::Files::collect(root, paths, engines::ignored(effective, project_config))?;
-    let collected = engines::run(root, paths, &files, effective);
+    let project = excluded.tree.home(excluded.root)?;
+    let ignored = engines::ignored(effective, &project.config);
+    let files = engines::Files::collect(root, paths, ignored, excluded)?;
+    let mut collected = engines::run(root, paths, &files, effective);
+    collected.diagnostics.retain(|found| {
+        !excluded
+            .holds(&excluded.root.join(&found.path))
+            .unwrap_or(false)
+    });
     let all = findings(root, collected.diagnostics, effective);
     let size = kloc(&files.all);
     let counted: Vec<score::Counted<'_>> = all
@@ -422,6 +455,7 @@ struct Scope<'a> {
     paths: &'a [PathBuf],
     effective: &'a Effective,
     config: &'a crate::config::Config,
+    excluded: &'a Excluded<'a>,
 }
 
 fn ran(engines: &[engines::EngineRun]) -> BTreeSet<&'static str> {
@@ -446,7 +480,7 @@ fn against_base(
                 .join(path.strip_prefix(scope.root).unwrap_or(path))
         })
         .collect();
-    let base = evaluate(&tree.root, &paths, scope.effective, scope.config)?;
+    let base = evaluate(&tree.root, &paths, scope.effective, scope.excluded)?;
     if let Some(missing) = base.engines.iter().find(|engine| {
         engine.status == engines::Status::Failed && ran(&head.engines).contains(engine.name)
     }) {
@@ -600,13 +634,18 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         args.locked,
     )?;
     let effective = effective(&root, &packs, &project_config);
+    let excluded = Excluded {
+        root: &root,
+        tree: &crate::config::Tree::new(&root, args.config.as_deref())?,
+    };
     let scope = Scope {
         root: &root,
         paths: &paths,
         effective: &effective,
         config: &project_config,
+        excluded: &excluded,
     };
-    let mut head = evaluate(&root, &paths, &effective, &project_config)?;
+    let mut head = evaluate(&root, &paths, &effective, &excluded)?;
     let mut notes = Vec::new();
     let compared = match base_commit(args, &root, &mut notes)? {
         Some(commit) => match against_base(&scope, &commit, &mut head) {

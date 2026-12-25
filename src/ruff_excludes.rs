@@ -10,13 +10,13 @@ use ruff_workspace::resolver::{
 };
 
 use crate::config::{self, Config};
-use crate::engine::{self, WalkEntry};
+use crate::engine::{self, Layout, WalkEntry, Walked};
 
 #[derive(Debug, Default)]
 pub(crate) struct Excluded {
     pub(crate) globs: Vec<String>,
     pub(crate) unreadable: Vec<Unreadable>,
-    pub(crate) walked: Vec<WalkEntry>,
+    pub(crate) walked: Option<Walked>,
 }
 
 pub(crate) fn excluded(
@@ -25,14 +25,18 @@ pub(crate) fn excluded(
     targets: &[PathBuf],
     nested_configs: bool,
 ) -> Result<Excluded> {
-    let (mut excluded, kept) = listed(root, config, targets, nested_configs)?;
+    let layout = Layout::of(root);
+    let (mut excluded, kept) = listed(&layout, config, targets, nested_configs)?;
     if !config.files.vendored
         && (targets.is_empty() || targets.iter().any(|target| !target.is_file()))
     {
         excluded.globs.extend(vendored(root, targets, &kept));
     }
-    if targets.is_empty() || targets.iter().any(|target| target == root) {
-        excluded.walked = kept;
+    if !kept.is_empty() && (targets.is_empty() || targets.iter().any(|target| target == root)) {
+        excluded.walked = Some(Walked {
+            entries: kept,
+            nested: layout.is_nested(),
+        });
     }
     Ok(excluded)
 }
@@ -62,11 +66,12 @@ fn vendored(root: &Path, targets: &[PathBuf], kept: &[WalkEntry]) -> Vec<String>
 }
 
 fn listed(
-    root: &Path,
+    layout: &Layout<'_>,
     config: &Config,
     targets: &[PathBuf],
     nested_configs: bool,
 ) -> Result<(Excluded, Vec<WalkEntry>)> {
+    let root = layout.root;
     let dirs: HashSet<&Path> = root
         .ancestors()
         .chain(targets.iter().flat_map(|target| target.ancestors().skip(1)))
@@ -80,12 +85,12 @@ fn listed(
             } else {
                 Vec::new()
             },
-            walked: Vec::new(),
+            walked: None,
         };
         return Ok((excluded, Vec::new()));
     }
     let start = [root.to_path_buf()];
-    let kept = engine::walk_with(&start, targets, true, true, config.files.vendored);
+    let kept = engine::walk_all(&start, targets, config.files.vendored, layout);
     let unreadable = if nested_configs {
         unreadable_configs(&kept, root, targets)
     } else {
@@ -106,7 +111,7 @@ fn listed(
         let excluded = Excluded {
             globs: out,
             unreadable,
-            walked: Vec::new(),
+            walked: None,
         };
         return Ok((excluded, kept));
     }
@@ -138,7 +143,7 @@ fn listed(
     let excluded = Excluded {
         globs: out,
         unreadable,
-        walked: Vec::new(),
+        walked: None,
     };
     Ok((excluded, kept))
 }
@@ -308,8 +313,8 @@ fn dropped(root: &Path, all: &[WalkEntry], kept: &HashSet<&Path>) -> Vec<PathBuf
 #[cfg(test)]
 mod tests {
     use super::excluded;
-    use crate::config::Config;
-    use crate::engine::{Request, select_files};
+    use crate::config::{Config, Tree};
+    use crate::engine::{Request, flattened, select_groups};
 
     #[test]
     fn a_walk_of_the_whole_project_is_used_again() {
@@ -323,24 +328,55 @@ mod tests {
         config.files.exclude = vec!["b.py".to_owned()];
         let whole = excluded(&root, &config, std::slice::from_ref(&root), true).unwrap();
         let part = excluded(&root, &config, &[root.join("sub")], true).unwrap();
-        assert!(part.walked.is_empty());
+        assert!(part.walked.is_none());
         std::fs::write(root.join("later.py"), "x = 1\n").unwrap();
+        let tree = Tree::single(&root, config).unwrap();
         let files = |paths: &[&str]| {
             let request = Request {
                 root: &root,
-                config: &config,
+                tree: &tree,
                 paths: paths.iter().map(|path| root.join(path)).collect(),
                 only: None,
                 fix: false,
                 rule_filter: Vec::new(),
-                walked: &whole.walked,
+                walked: whole.walked.as_ref(),
             };
-            select_files(&request).unwrap()
+            flattened(select_groups(&request).unwrap())
         };
         let all = [root.join("a.py"), root.join("sub/c.py")];
         assert_eq!(files(&[]), all);
         assert_eq!(files(&[""]), all);
         assert_eq!(files(&["sub"]), [root.join("sub/c.py")]);
         assert_eq!(files(&["later.py"]), [root.join("later.py")]);
+    }
+
+    #[test]
+    fn a_walk_that_is_used_again_knows_the_configs_of_subfolders() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        for name in ["a.py", "sub/b.py", "sub/c.py"] {
+            std::fs::write(root.join(name), "x = 1\n").unwrap();
+        }
+        let nested = "[files]\nexclude = [\"b.py\"]\n";
+        std::fs::write(root.join("sub/rasp.toml"), nested).unwrap();
+        let whole = excluded(&root, &Config::default(), &[], true).unwrap();
+        let tree = Tree::new(&root, None).unwrap();
+        let request = Request {
+            root: &root,
+            tree: &tree,
+            paths: Vec::new(),
+            only: None,
+            fix: false,
+            rule_filter: Vec::new(),
+            walked: whole.walked.as_ref(),
+        };
+        assert!(request.walked.is_some());
+        let files = flattened(select_groups(&request).unwrap());
+        let names: Vec<_> = files
+            .iter()
+            .map(|file| file.strip_prefix(&root).unwrap().to_str().unwrap())
+            .collect();
+        assert_eq!(names, ["a.py", "sub/c.py", "sub/rasp.toml"]);
     }
 }

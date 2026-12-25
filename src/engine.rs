@@ -5,8 +5,8 @@ mod walk;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ use rayon::prelude::*;
 use regex::Regex;
 
 use crate::cache::{self, Computed, FileState, ResultCache};
-use crate::config::{self, Config, RuleSetting};
+use crate::config::{self, Config, Group, Home, RuleSetting, Tree};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
@@ -90,12 +90,12 @@ const ENCRYPTED_EXTENSIONS: &[&str] = &["enc", "encrypted", "gpg", "pgp", "age"]
 #[derive(Debug)]
 pub(crate) struct Request<'a> {
     pub(crate) root: &'a Path,
-    pub(crate) config: &'a Config,
+    pub(crate) tree: &'a Tree,
     pub(crate) paths: Vec<PathBuf>,
     pub(crate) only: Option<HashSet<PathBuf>>,
     pub(crate) fix: bool,
     pub(crate) rule_filter: Vec<String>,
-    pub(crate) walked: &'a [WalkEntry],
+    pub(crate) walked: Option<&'a Walked>,
 }
 
 impl Request<'_> {
@@ -272,8 +272,6 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) fn new(config: &Config, rule_filter: &[String]) -> Result<Self> {
-        let custom_ids: Vec<&str> = config.custom.iter().map(|c| c.id.as_str()).collect();
-        rules::check_ids(rule_filter, "", &custom_ids)?;
         let mut levels = BTreeMap::new();
         for meta in CATALOG {
             let level = if rule_filter.is_empty() {
@@ -442,41 +440,61 @@ pub(crate) fn collect_files(
     paths: &[PathBuf],
     config: &Config,
 ) -> Result<Vec<PathBuf>> {
-    collect_within(root, paths, &[], config)
+    let excludes = config::globset(&config.files.exclude)?;
+    let entries = walk_from(root, paths, &[], config.files.vendored);
+    let mut files = file_paths(root, entries);
+    files.retain(|path| !excludes.is_match(relative(root, path)));
+    Ok(files)
 }
 
-fn collect_within(
-    root: &Path,
-    paths: &[PathBuf],
-    within: &[PathBuf],
-    config: &Config,
-) -> Result<Vec<PathBuf>> {
+fn walk_from(root: &Path, paths: &[PathBuf], within: &[PathBuf], vendored: bool) -> Vec<WalkEntry> {
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
         paths.to_vec()
     };
-    let entries = walk_with(&starts, within, true, true, config.files.vendored);
-    kept_files(root, entries, config)
+    walk_with(&starts, within, true, true, vendored)
 }
 
-pub(crate) fn kept_files(
-    root: &Path,
-    entries: Vec<WalkEntry>,
-    config: &Config,
-) -> Result<Vec<PathBuf>> {
-    let excludes = config::globset(&config.files.exclude)?;
+#[derive(Debug)]
+pub(crate) struct Layout<'a> {
+    pub(crate) root: &'a Path,
+    nested: AtomicBool,
+}
+
+impl<'a> Layout<'a> {
+    pub(crate) const fn of(root: &'a Path) -> Self {
+        Self {
+            root,
+            nested: AtomicBool::new(false),
+        }
+    }
+
+    fn start(&self, start: &Path) {
+        if start != self.root {
+            self.nested.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn configured(&self, dir: &Path) {
+        if dir != self.root {
+            self.nested.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn is_nested(&self) -> bool {
+        self.nested.load(Ordering::Relaxed)
+    }
+}
+
+fn file_paths(root: &Path, entries: Vec<WalkEntry>) -> Vec<PathBuf> {
     let cache = cache::dir_inside(root);
     let kept = |path: &PathBuf| {
-        if excludes.is_empty() && cache.is_none() {
-            return true;
-        }
-        let rel = relative(root, path);
-        !excludes.is_match(&rel)
-            && !cache.as_deref().is_some_and(|dir| {
-                rel.strip_prefix(dir)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-            })
+        cache.as_deref().is_none_or(|dir| {
+            relative(root, path)
+                .strip_prefix(dir)
+                .is_none_or(|rest| !rest.is_empty() && !rest.starts_with('/'))
+        })
     };
     let files = entries.into_iter().filter(|entry| !entry.is_dir);
     let mut files: Vec<PathBuf> = if rayon::current_thread_index().is_some() {
@@ -487,13 +505,19 @@ pub(crate) fn kept_files(
     };
     path_order::sort(&mut files);
     files.dedup();
-    Ok(files)
+    files
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct WalkEntry {
     pub(crate) path: PathBuf,
     pub(crate) is_dir: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Walked {
+    pub(crate) entries: Vec<WalkEntry>,
+    pub(crate) nested: bool,
 }
 
 const OUTPUT_DIRS: &[&str] = &["build", "dist", "out", "target", "coverage"];
@@ -637,6 +661,13 @@ pub(crate) struct IgnoreRules {
     pub(crate) parents: bool,
 }
 
+const HIDDEN_TOO: IgnoreRules = IgnoreRules {
+    hidden: false,
+    dot_ignore: true,
+    git: true,
+    parents: true,
+};
+
 pub(crate) fn walk_with(
     starts: &[PathBuf],
     within: &[PathBuf],
@@ -646,11 +677,18 @@ pub(crate) fn walk_with(
 ) -> Vec<WalkEntry> {
     let rules = IgnoreRules {
         hidden: !include_hidden,
-        dot_ignore: true,
-        git: true,
-        parents: true,
+        ..HIDDEN_TOO
     };
     walk_by(starts, within, rules, raspignore, vendored)
+}
+
+pub(crate) fn walk_all(
+    starts: &[PathBuf],
+    within: &[PathBuf],
+    vendored: bool,
+    layout: &Layout<'_>,
+) -> Vec<WalkEntry> {
+    walk_noting(starts, within, HIDDEN_TOO, true, vendored, Some(layout))
 }
 
 pub(crate) fn walk_by(
@@ -660,9 +698,23 @@ pub(crate) fn walk_by(
     raspignore: bool,
     vendored: bool,
 ) -> Vec<WalkEntry> {
+    walk_noting(starts, within, rules, raspignore, vendored, None)
+}
+
+pub(crate) fn walk_noting(
+    starts: &[PathBuf],
+    within: &[PathBuf],
+    rules: IgnoreRules,
+    raspignore: bool,
+    vendored: bool,
+    layout: Option<&Layout<'_>>,
+) -> Vec<WalkEntry> {
     let scope = Scope::new(within);
     let mut found = Vec::new();
     for start in starts {
+        if let Some(layout) = layout {
+            layout.start(start);
+        }
         match std::fs::metadata(start) {
             Ok(meta) if meta.is_dir() => {}
             Ok(meta) => {
@@ -685,6 +737,11 @@ pub(crate) fn walk_by(
             raspignore,
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
+            configured: &|dir| {
+                if let Some(layout) = layout {
+                    layout.configured(dir);
+                }
+            },
         };
         found.append(&mut walk.run());
     }
@@ -722,7 +779,36 @@ fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
+pub(crate) fn without_parents(path: &Path) -> PathBuf {
+    if !path.components().any(|part| part == Component::ParentDir) {
+        return path.to_path_buf();
+    }
+    if let (Some(dir), Some(name)) = (path.parent(), path.file_name())
+        && let Ok(dir) = dir.canonicalize()
+    {
+        return dir.join(name);
+    }
+    let mut clean = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => _ = clean.pop(),
+            part => clean.push(part),
+        }
+    }
+    clean
+}
+
+fn plainly_below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
+    let below = path.to_str()?.strip_prefix(root.to_str()?)?;
+    let below = below.strip_prefix('/')?;
+    let plain = !below.starts_with('/') && !below.starts_with("./");
+    (std::path::MAIN_SEPARATOR == '/' && plain).then_some(below)
+}
+
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
+    if let Some(below) = plainly_below(root, path) {
+        return below.to_owned();
+    }
     let rel = path
         .strip_prefix(root)
         .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(root)))
@@ -762,20 +848,60 @@ pub(crate) fn is_encrypted(rel: &str) -> bool {
     })
 }
 
-pub(crate) fn select_files(request: &Request<'_>) -> Result<Vec<PathBuf>> {
+pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
     let Some(within) = request.within() else {
-        return kept_files(request.root, Vec::new(), request.config);
+        return Ok(Vec::new());
     };
     let whole_tree = request.paths.iter().all(|path| path == request.root);
-    if request.only.is_none() && whole_tree && !request.walked.is_empty() {
-        let files = request.walked.iter().filter(|entry| !entry.is_dir);
-        return kept_files(request.root, files.cloned().collect(), request.config);
+    if request.only.is_none()
+        && whole_tree
+        && let Some(walked) = request.walked
+    {
+        let files = walked.entries.iter().filter(|entry| !entry.is_dir);
+        return grouped(request, files.cloned().collect(), walked.nested);
     }
-    let mut files = collect_within(request.root, &request.paths, &within, request.config)?;
+    let vendored = request.tree.home(request.root)?.config.files.vendored;
+    let root = [request.root.to_path_buf()];
+    let starts = if request.paths.is_empty() {
+        &root[..]
+    } else {
+        &request.paths
+    };
+    let layout = Layout::of(request.root);
+    let entries = walk_all(starts, &within, vendored, &layout);
+    grouped(request, entries, layout.is_nested())
+}
+
+pub(crate) fn grouped(
+    request: &Request<'_>,
+    entries: Vec<WalkEntry>,
+    nested: bool,
+) -> Result<Vec<Group>> {
+    let mut files = file_paths(request.root, entries);
     if let Some(only) = &request.only {
         files.retain(|path| only.contains(path));
     }
-    Ok(files)
+    if nested {
+        request.tree.groups(files)
+    } else {
+        request.tree.one_group(files)
+    }
+}
+
+pub(crate) fn flattened(mut groups: Vec<Group>) -> Vec<PathBuf> {
+    if let [only] = groups.as_mut_slice() {
+        return std::mem::take(&mut only.files);
+    }
+    let mut files: Vec<PathBuf> = groups.into_iter().flat_map(|group| group.files).collect();
+    path_order::sort(&mut files);
+    files
+}
+
+pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> Diagnostic {
+    if home.base != root {
+        diagnostic.path = home.shown(root, &diagnostic.path);
+    }
+    diagnostic
 }
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
@@ -807,49 +933,125 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-pub(crate) fn result_cache(request: &Request<'_>, tool: &str) -> ResultCache {
-    let namespace = cache::namespace(
+pub(crate) fn result_cache(
+    request: &Request<'_>,
+    home: &Home,
+    tool: &str,
+    shared: &ResultCache,
+) -> ResultCache {
+    shared.fork(cache::namespace(
         tool,
         &[
-            &format!("{:?}", request.config),
+            &home.base.to_string_lossy(),
+            &format!("{:?}", home.config),
             &request.rule_filter.join("\n"),
         ],
-    );
-    ResultCache::open(request.root, tool, namespace)
+    ))
+}
+
+pub(crate) struct Planned<'a> {
+    pub(crate) group: &'a Group,
+    pub(crate) at_root: bool,
+    pub(crate) plan: Plan,
+    pub(crate) results: ResultCache,
+}
+
+pub(crate) fn scopes<'a>(
+    request: &Request<'_>,
+    groups: &'a [Group],
+    tool: &str,
+    shared: &ResultCache,
+) -> Result<Vec<Planned<'a>>> {
+    let home = request.tree.home(request.root)?;
+    drop(Plan::new(&home.config, &request.rule_filter)?);
+    let custom_ids: Vec<&str> = std::iter::once(&home)
+        .chain(groups.iter().map(|group| &group.home))
+        .flat_map(|home| home.config.custom.iter().map(|custom| custom.id.as_str()))
+        .collect();
+    rules::check_ids(&request.rule_filter, "", &custom_ids)?;
+    groups
+        .iter()
+        .map(|group| {
+            Ok(Planned {
+                group,
+                at_root: group.home.base == request.root,
+                plan: Plan::new(&group.home.config, &request.rule_filter)?,
+                results: result_cache(request, &group.home, tool, shared),
+            })
+        })
+        .collect()
+}
+
+type Selected = (Arc<Home>, Arc<Plan>, PathBuf);
+
+pub(crate) fn select_planned(request: &Request<'_>) -> Result<Vec<Selected>> {
+    let mut files = Vec::new();
+    for Group { home, files: paths } in select_groups(request)? {
+        let plan = Arc::new(Plan::new(&home.config, &request.rule_filter)?);
+        files.extend(
+            paths
+                .into_iter()
+                .map(|path| (Arc::clone(&home), Arc::clone(&plan), path)),
+        );
+    }
+    Ok(files)
+}
+
+pub(crate) fn scoped_files<'a>(scopes: &'a [Planned<'a>]) -> Vec<(&'a Planned<'a>, &'a PathBuf)> {
+    scopes
+        .iter()
+        .flat_map(|scope| scope.group.files.iter().map(move |file| (scope, file)))
+        .collect()
 }
 
 const STATES_AT_ONCE: usize = 256;
 
 pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
     let started = Instant::now();
-    let plan = Plan::new(request.config, &request.rule_filter)?;
-    let results = result_cache(request, "check");
+    let shared = ResultCache::open(request.root, "check", 0);
     let whole_project = request.paths.is_empty() && request.only.is_none();
-    let ((), files) = rayon::join(
+    let ((), groups) = rayon::join(
         || {
             if whole_project {
-                results.preload();
+                shared.preload();
             }
         },
-        || select_files(request),
+        || select_groups(request),
     );
-    let files = files?;
+    let groups = groups?;
+    let scopes = scopes(request, &groups, "check", &shared)?;
+    let files: usize = groups.iter().map(|group| group.files.len()).sum();
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
     let unsaved = Mutex::new(Vec::new());
-    let mut diagnostics: Vec<Diagnostic> = files
-        .par_chunk_by(|a, b| a.parent() == b.parent())
-        .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
-        .flat_map(|files| files.par_iter().zip(cache::states(files)))
-        .flat_map_iter(|(path, state)| {
-            let rel = relative(request.root, path);
-            let result = cached_check(&results, (path, state), &rel, &plan, request.fix);
+    let mut diagnostics: Vec<Diagnostic> = scopes
+        .par_iter()
+        .flat_map(|scope| {
+            scope
+                .group
+                .files
+                .par_chunk_by(|a, b| a.parent() == b.parent())
+                .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
+                .flat_map(|files| files.par_iter().zip(cache::states(files)))
+                .map(move |(path, state)| (scope, path, state))
+        })
+        .flat_map_iter(|(scope, path, state)| {
+            let home = &scope.group.home;
+            let slot = relative(request.root, path);
+            let own = (!scope.at_root).then(|| home.rel(path));
+            let result = cached_check(
+                &scope.results,
+                (path, state),
+                (&slot, own.as_deref().unwrap_or(&slot)),
+                &scope.plan,
+                request.fix,
+            );
             let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
             if done.is_multiple_of(64) {
                 progress(done);
             }
-            match result {
+            let mut found = match result {
                 Some(file) => {
                     if file.fixes > 0 {
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
@@ -864,17 +1066,33 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                     file.diagnostics
                 }
                 None => Vec::new(),
+            };
+            if !scope.at_root {
+                for diagnostic in &mut found {
+                    diagnostic.path = home.shown(request.root, &diagnostic.path);
+                }
             }
+            found
         })
         .collect();
-    diagnostics.extend(lockfile_conflicts(request.root, &files, &plan));
+    for scope in &scopes {
+        let home = &scope.group.home;
+        diagnostics.extend(
+            lockfile_conflicts(&home.base, &scope.group.files, &scope.plan)
+                .into_iter()
+                .map(|diagnostic| rebased(request.root, home, diagnostic)),
+        );
+    }
     diagnostics.sort();
-    progress(files.len());
+    progress(files);
     Ok(Outcome {
         notes: Vec::new(),
         failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
         diagnostics,
-        files_checked: rasp_crash::looked_at(ENGINE, &files),
+        files_checked: groups
+            .iter()
+            .map(|group| rasp_crash::looked_at(ENGINE, &group.files))
+            .sum(),
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
         duration: started.elapsed(),
@@ -893,7 +1111,7 @@ const ENGINE: &str = "check";
 fn cached_check(
     results: &ResultCache,
     (path, state): (&Path, std::io::Result<FileState>),
-    rel: &str,
+    (slot, rel): (&str, &str),
     plan: &Plan,
     fix: bool,
 ) -> Option<FileResult> {
@@ -914,7 +1132,7 @@ fn cached_check(
     let found = if state.len > file.options.max_bytes {
         file.oversized(rel, state.len)
     } else {
-        results.get_or_compute_known(path, rel, &state, |bytes| {
+        results.get_or_compute_known(path, slot, &state, |bytes| {
             Some(Computed::keep(
                 bytes
                     .and_then(decode)

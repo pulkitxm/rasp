@@ -40,7 +40,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -653,8 +653,9 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let _working = rasp_crash::reading(kind.engine(), path);
-        let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        let printer = external_printer(formatter, path, resolver.external());
+        let home = resolver.home(path)?;
+        let settled = settle_external(root, formatter, path, rel, text, &home)?;
+        let printer = external_printer(formatter, path, &home.config.fmt);
         return settled_text(resolver, rel, text, settled, |formatted| {
             chosen_lines(path, text, formatted, range, &printer)
         })
@@ -737,9 +738,9 @@ fn settle_external(
     path: &Path,
     rel: &str,
     text: &str,
-    config: &crate::config::FmtConfig,
+    home: &Arc<crate::config::Home>,
 ) -> Result<Settled> {
-    let format = |text: &str| crate::tools::format(tool, path, text, config);
+    let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
     let first = match stable::first(text, format)? {
         Ok(first) => first,
         Err(settled) => return Ok(settled),
@@ -747,8 +748,9 @@ fn settle_external(
     if tool.is_built_in() {
         return stable::resume(text, first, format);
     }
-    let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);
-    match caches.lookup_text(tool, rel, text) {
+    let caches =
+        external_cache::Caches::open(root, vec![(tool, path.to_path_buf(), Arc::clone(home))]);
+    match caches.lookup_text(tool, path, rel, text) {
         external_cache::Cached::Known(settled) => Ok(settled),
         external_cache::Cached::Miss(pending) => {
             let settled = stable::resume(text, first, format)?;
@@ -799,7 +801,11 @@ impl Report {
 }
 
 fn selected(request: &Request<'_>, resolver: &Resolver) -> Result<Files> {
-    let selected = engine::select_files(request)?;
+    let groups = engine::select_groups(request)?;
+    if let [only] = groups.as_slice() {
+        resolver.share(Arc::clone(&only.home));
+    }
+    let selected = engine::flattened(groups);
     let size = |path: &PathBuf| {
         (!resolver.ignored(path)).then(|| std::fs::metadata(path).map_or(0, |meta| meta.len()))
     };
@@ -846,7 +852,7 @@ pub(crate) fn run(
         let handles: Vec<_> = batched
             .iter()
             .map(|(tool, batch)| {
-                scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver.external()))
+                scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver))
             })
             .collect();
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
@@ -861,7 +867,7 @@ pub(crate) fn run(
                         return Some((left_out(kind.engine(), path, rel, view), None));
                     };
                     if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), view)
+                        return external_with(&caches, *formatter, path, rel, resolver, view)
                             .map(|outcome| (outcome, None));
                     }
                     if let Some(results) = &results {
@@ -1176,11 +1182,29 @@ fn external_caches(
     let external = files
         .iter()
         .filter_map(|(path, _, kind)| match kind {
-            Kind::External(tool) => Some((*tool, path.clone())),
+            Kind::External(tool) => Some((*tool, path.clone(), resolver.home(path).ok()?)),
             _ => None,
         })
         .collect();
-    external_cache::Caches::open(root, external, resolver.external())
+    external_cache::Caches::open(root, external)
+}
+
+fn external_with(
+    caches: &external_cache::Caches,
+    tool: crate::tools::Formatter,
+    path: &Path,
+    rel: &str,
+    resolver: &Resolver,
+    mode: &Mode,
+) -> Option<FileOutcome> {
+    match resolver.home(path) {
+        Ok(home) => external(caches, tool, path, rel, &home.config.fmt, mode),
+        Err(error) => Some(FileOutcome::Failed(Failed {
+            path: rel.to_owned(),
+            message: format!("{error:#}"),
+            missing: None,
+        })),
+    }
 }
 
 fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Caches) {
@@ -1281,6 +1305,43 @@ fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>)
 }
 
 fn format_batch(
+    tool: crate::tools::Formatter,
+    files: &[(PathBuf, String, Kind)],
+    mode: &Mode,
+    caches: &external_cache::Caches,
+    resolver: &Resolver,
+) -> Outcomes {
+    let mut outcomes = Vec::new();
+    let mut homes: Vec<(Arc<crate::config::Home>, Files)> = Vec::new();
+    for file in files {
+        match resolver.home(&file.0) {
+            Ok(home) => match homes.iter_mut().find(|(seen, _)| Arc::ptr_eq(seen, &home)) {
+                Some((_, batch)) => batch.push(file.clone()),
+                None => homes.push((home, vec![file.clone()])),
+            },
+            Err(error) => outcomes.push((
+                FileOutcome::Failed(Failed {
+                    path: file.1.clone(),
+                    message: format!("{error:#}"),
+                    missing: None,
+                }),
+                None,
+            )),
+        }
+    }
+    for (home, batch) in &homes {
+        outcomes.extend(format_home_batch(
+            tool,
+            batch,
+            mode,
+            caches,
+            &home.config.fmt,
+        ));
+    }
+    outcomes
+}
+
+fn format_home_batch(
     tool: crate::tools::Formatter,
     files: &[(PathBuf, String, Kind)],
     mode: &Mode,

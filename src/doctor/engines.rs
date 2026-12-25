@@ -5,8 +5,9 @@ use anyhow::{Context as _, Result, bail};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::Excluded;
 use super::merge::Effective;
-use crate::config::Config;
+use crate::config::{Config, Tree};
 use crate::diagnostic::{Diagnostic, Severity};
 
 pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
@@ -89,7 +90,12 @@ pub(crate) struct Files {
 }
 
 impl Files {
-    pub(crate) fn collect(root: &Path, paths: &[PathBuf], patterns: Vec<String>) -> Result<Self> {
+    pub(crate) fn collect(
+        root: &Path,
+        paths: &[PathBuf],
+        patterns: Vec<String>,
+        excluded: &Excluded<'_>,
+    ) -> Result<Self> {
         let ignored = crate::config::globset(&patterns)?;
         let mut files = Self {
             ignored: patterns,
@@ -101,6 +107,7 @@ impl Files {
             .map(|entry| entry.path)
             .filter(|path| !ignored.is_match(crate::engine::relative(root, path)))
             .collect();
+        excluded.drop_from(root, &mut all)?;
         all.retain(|path| {
             let large = std::fs::metadata(path)
                 .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()));
@@ -260,15 +267,16 @@ fn native(
     let config: Config = toml::Value::Table(table)
         .try_into()
         .context("the packs' native rules are not valid rasp rules")?;
+    let tree = Tree::single(root, config)?;
     let outcome = crate::engine::run(
         &crate::engine::Request {
             root,
-            config: &config,
+            tree: &tree,
             paths: paths.to_vec(),
-            only: None,
+            only: Some(files.all.iter().cloned().collect()),
             fix: false,
             rule_filter: Vec::new(),
-            walked: &[],
+            walked: None,
         },
         &|_| {},
     )?;
