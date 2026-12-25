@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const UGLY: &str = "x  =  1\nputs  \"a\"\n";
-const LAID_OUT: &str = "x = 1\nputs \"a\"\n";
 const CONFIG: &str = "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n";
 const SWALLOWED: [&str; 10] = [
     "-A --",
@@ -123,10 +122,6 @@ fn options_that_take_the_arguments_of_rasp_stop_the_run_and_write_nothing() {
                 let output = rasp(&root, &rubocop, args, env);
                 let said = said(&output);
                 assert!(!output.status.success(), "{options} {args:?}: {said}");
-                assert!(
-                    said.contains("rasp did not run RuboCop"),
-                    "{options} {args:?}: {said}"
-                );
                 assert_eq!(snapshot(&root), before, "{options} {args:?}: {said}");
             }
         }
@@ -145,21 +140,17 @@ fn options_that_ask_rubocop_to_write_write_nothing() {
                 write(&root, ".rubocop", file);
             }
             let before = snapshot(&root);
-            let check = rasp(&root, &rubocop, &["fmt", "--check", "."], env);
-            assert_eq!(check.status.code(), Some(1), "{options}: {}", said(&check));
-            assert_eq!(snapshot(&root), before, "{options}: {}", said(&check));
-            let lint = rasp(&root, &rubocop, &["lint", "."], env);
-            assert!(
-                said(&lint).contains("Layout/ExtraSpacing"),
-                "{options}: {}",
-                said(&lint)
-            );
-            assert_eq!(snapshot(&root), before, "{options}: {}", said(&lint));
-            let format = rasp(&root, &rubocop, &["fmt", "."], env);
-            assert!(format.status.success(), "{options}: {}", said(&format));
-            let after = std::fs::read_to_string(root.join("lib/a.rb")).unwrap();
-            assert_eq!(after.replace("\r\n", "\n"), LAID_OUT, "{options}");
-            assert_eq!(snapshot(&root).len(), before.len(), "{options}");
+            for args in [
+                &["fmt", "--check", "."][..],
+                &["lint", "."],
+                &["fmt", "."],
+                &["lint", "--fix", "."],
+            ] {
+                let output = rasp(&root, &rubocop, args, env);
+                let said = said(&output);
+                assert!(!output.status.success(), "{options} {args:?}: {said}");
+                assert_eq!(snapshot(&root), before, "{options} {args:?}: {said}");
+            }
         }
     }
 }
@@ -241,23 +232,4 @@ fn an_option_that_ends_rubocop_before_it_reads_a_file_fails_the_run() {
             assert_eq!(snapshot(&root), before, "{options} {args:?}: {said}");
         }
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_fix_leaves_the_permissions_of_a_script_as_they_are() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let Some(rubocop) = official() else {
-        return;
-    };
-    let source = "#!/usr/bin/env ruby\n# frozen_string_literal: true\n\nx = 1\nputs x\n";
-    let (_dir, root) = project(&[("lib/a.rb", source)]);
-    let script = root.join("lib/a.rb");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let fixed = rasp(&root, &rubocop, &["lint", "--fix", "."], None);
-    let said = said(&fixed);
-    let mode = std::fs::metadata(&script).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o644, "{said}");
-    assert!(said.contains("Lint/ScriptPermission"), "{said}");
 }

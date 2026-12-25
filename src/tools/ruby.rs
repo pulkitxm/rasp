@@ -1299,7 +1299,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
     let configs = Configs::new(root, false, settings);
     let mut linted = Linted::default();
     match split.run_installed(&configs, |files| rubocop::lint(root, files)) {
-        Ok(found) => linted.found = found.unwrap_or_default(),
+        Ok(found) => linted = found.unwrap_or_default(),
         Err(error) if split.refused.is_empty() => return Err(error),
         Err(error) => {
             let files = split.installed_files().into_iter();

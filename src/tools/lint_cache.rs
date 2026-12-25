@@ -158,6 +158,7 @@ impl Linted {
         self.lasting.extend(other.lasting);
         self.settings.extend(other.settings);
         self.uncacheable.extend(other.uncacheable);
+        self.refused.extend(other.refused);
         self.unchecked = self.unchecked.take().or(other.unchecked);
     }
 

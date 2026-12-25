@@ -997,11 +997,10 @@ fn settings_in_the_parent_of_the_root_pom_are_named() {
         "<configuration>{LOCATION}<excludes>**/gen/**</excludes></configuration>"
     ));
     let run = lint(&java, &[("pom.xml", own), ("parent/pom.xml", &parent)]);
-    assert_eq!(run.warnings.len(), 1, "{:?}", run.warnings);
-    assert!(
-        run.warnings[0].starts_with("warning: parent/pom.xml sets ")
-            && run.warnings[0].ends_with(" for Checkstyle, which rasp does not follow"),
-        "{:?}",
-        run.warnings
-    );
+    let named = |line: &&String| {
+        line.starts_with("warning: parent/pom.xml sets ")
+            && line.ends_with(" for Checkstyle, which rasp does not follow")
+    };
+    let count = run.warnings.iter().filter(named).count();
+    assert_eq!(count, 1, "{:?}", run.warnings);
 }

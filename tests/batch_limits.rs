@@ -21,12 +21,11 @@ const RUBOCOP: Tool = Tool {
 case "$*" in *Slow.rb*) sleep 30 ;; esac
 for arg; do
   case "$arg" in
-    */run.rb) reports="${arg%run.rb}corrected" ;;
+    */corrections.rb) reports="${arg%corrections.rb}corrected" ;;
     --out=*) echo '{"files":[{"path":"Good.rb","offenses":[{"severity":"error","message":"bad","cop_name":"Lint/X","location":{"start_line":1,"start_column":1,"last_line":1,"last_column":2}}]}]}' > "${arg#--out=}" ;;
   esac
 done
 case "$*" in *--autocorrect*Good.rb*) printf '"%s/Good.rb"\nfixed\n' "$PWD" > "$reports/1" ;; esac
-exit 40
 "#,
     settings: "",
     rules: None,

@@ -8,8 +8,9 @@ use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::batches::{self, Formatted, Results, Source};
+use super::lint_cache::Linted;
 use super::tool_key::Key;
-use super::{Corrected, Fixed, Found};
+use super::{Corrected, Fixed, Found, Ran, Split};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 
@@ -241,15 +242,27 @@ pub(super) fn excluded(dir: &Path, files: &[PathBuf], ignores_parents: bool) -> 
     Ok(excluded)
 }
 
-fn by_project<'a>(root: &'a Path, files: &'a [PathBuf]) -> BTreeMap<&'a Path, Vec<PathBuf>> {
-    let mut projects: BTreeMap<&Path, Vec<PathBuf>> = BTreeMap::new();
+type Chunk<'a> = (&'a Path, Vec<&'a PathBuf>);
+
+fn chunks<'a>(root: &'a Path, files: &'a [PathBuf], most: usize) -> Vec<Chunk<'a>> {
+    let mut projects: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
     for file in files {
         projects
             .entry(project_folder(root, file))
             .or_default()
-            .push(file.clone());
+            .push(file);
     }
     projects
+        .into_iter()
+        .flat_map(|(dir, files)| {
+            let names = files.iter().map(|file| argument(dir, file)).collect();
+            let mut left = files.into_iter();
+            batches::within_args(names, most)
+                .into_iter()
+                .map(|names| (dir, left.by_ref().take(names.len()).collect()))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
@@ -701,7 +714,7 @@ struct Location {
 
 fn argument(root: &Path, file: &Path) -> String {
     let path = crate::engine::relative(root, file);
-    escaped(if path.starts_with('-') {
+    escaped(if path.starts_with(['-', '@', '!', '~']) {
         format!("./{path}")
     } else {
         path
@@ -776,7 +789,7 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
 
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
 
-fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
+fn autocorrect(root: &Path, folder: &Path, files: &[&PathBuf], fixed: &mut Fixed) -> Result<()> {
     let dir = crate::crash::folder()?;
     let script = dir.path().join("corrections.rb");
     let reports = dir.path().join("corrected");
@@ -795,7 +808,7 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
         .iter()
         .filter_map(|file| {
             let text = std::fs::read(file).ok()?;
-            Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
+            Some((std::fs::canonicalize(file).ok()?, ((*file).clone(), text)))
         })
         .collect();
     let output = run_correction(&args, None, folder, limits)?;
@@ -833,9 +846,13 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     let mut fixed = Fixed::default();
     let mut errors = Vec::new();
-    for (dir, files) in by_project(root, files) {
-        for chunk in files.chunks(256) {
-            errors.extend(autocorrect(root, dir, chunk, &mut fixed).err());
+    for (dir, chunk) in chunks(root, files, 256) {
+        let run = |files: &[&PathBuf], fixed: &mut Fixed| autocorrect(root, dir, files, fixed);
+        if is_chosen() {
+            let name = |file: &&PathBuf| crate::engine::relative(root, file);
+            super::fix_or_split(&chunk, &name, &run, &mut fixed);
+        } else {
+            errors.extend(run(&chunk, &mut fixed).err());
         }
     }
     if fixed.files == 0 && fixed.failures.is_empty() && !errors.is_empty() {
@@ -845,27 +862,71 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     Ok(fixed)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    let projects = by_project(root, files);
-    let chunks: Vec<(&Path, Vec<String>)> = projects
-        .iter()
-        .flat_map(|(dir, files)| {
-            let names = files.iter().map(|file| argument(dir, file)).collect();
-            batches::within_args(names, MOST_LINTED)
-                .into_iter()
-                .map(|chunk| (*dir, chunk))
-        })
-        .collect();
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let chunks = chunks(root, files, MOST_LINTED);
+    if is_chosen() {
+        let runs: Vec<Ran> = chunks
+            .into_par_iter()
+            .flat_map(|(dir, chunk)| lint_apart(root, dir, &chunk))
+            .collect();
+        return super::gather("rubocop", runs);
+    }
     let found: Vec<Vec<Found>> = chunks
         .par_iter()
-        .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
+        .map(|(dir, files)| {
+            let rels: Vec<String> = files
+                .iter()
+                .map(|file| crate::engine::relative(root, file))
+                .collect();
+            lint_chunk(root, dir, &rels)
+        })
         .collect::<Result<_>>()?;
-    Ok(found.into_iter().flatten().collect())
+    Ok(found.into_iter().flatten().collect::<Vec<_>>().into())
+}
+
+fn lint_apart(root: &Path, dir: &Path, files: &[&PathBuf]) -> Vec<Ran> {
+    let ran = |folder: &Path, files: &[&PathBuf]| {
+        let rels: Vec<String> = files
+            .iter()
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        let run = |rels: &[String]| lint_chunk(root, dir, rels).map(Linted::from);
+        let linted = Split::new("rubocop", run).lint(&rels);
+        let is_inside = folder
+            .strip_prefix(root)
+            .is_ok_and(|inside| !inside.as_os_str().is_empty());
+        let name = if is_inside {
+            crate::engine::relative(root, folder)
+        } else {
+            ".".to_owned()
+        };
+        Ran { name, rels, linted }
+    };
+    let whole = ran(dir, files);
+    if whole.linted.is_ok() {
+        return vec![whole];
+    }
+    let mut configs: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
+    for file in files {
+        let config = file
+            .ancestors()
+            .skip(1)
+            .take_while(|above| above.starts_with(dir))
+            .find(|above| above.join(CONFIG).is_file());
+        configs.entry(config.unwrap_or(dir)).or_default().push(file);
+    }
+    if configs.len() == 1 {
+        return vec![whole];
+    }
+    configs
+        .into_par_iter()
+        .map(|(config, files)| ran(config, &files))
+        .collect()
 }
 
 const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
 
-fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
+fn lint_chunk(root: &Path, dir: &Path, rels: &[String]) -> Result<Vec<Found>> {
     let mut found = Vec::new();
     let report = crate::crash::file()?.into_temp_path();
     let mut args = vec![
@@ -873,13 +934,13 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
         format!("--out={}", report.display()),
         "--force-exclusion".to_owned(),
     ];
-    args.extend_from_slice(chunk);
+    args.extend(rels.iter().map(|rel| argument(dir, &root.join(rel))));
     let output = run(
         &args,
         None,
         dir,
         &[],
-        crate::child::Limits::per_file(chunk.len()),
+        crate::child::Limits::per_file(rels.len()),
     )?;
     let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
         bail!("rubocop {}", failure(dir, &output));

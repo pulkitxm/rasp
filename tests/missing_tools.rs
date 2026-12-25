@@ -361,12 +361,12 @@ fn a_linter_that_is_turned_off_may_be_missing() {
 #[test]
 fn only_the_files_of_the_missing_linter_count() {
     let project = Bare::new(&[
-        ("a.kt", "val a = 1\n"),
-        ("old/b.kt", "val b = 2\n"),
+        ("a.dart", "var a = 1;\n"),
+        ("old/b.dart", "var b = 2;\n"),
         ("app.py", "import os\n"),
         (
             "rasp.toml",
-            "[[overrides]]\nfiles = [\"old/**\"]\nrules = { ktlint = \"off\" }\n",
+            "[[overrides]]\nfiles = [\"old/**\"]\nrules = { dart = \"off\" }\n",
         ),
     ]);
     let ran = project.rasp(&["lint", "--output-format", "json"]);
@@ -375,9 +375,9 @@ fn only_the_files_of_the_missing_linter_count() {
     let report = ran.report();
     assert_eq!(report["filesChecked"], 1, "{both}");
     assert_eq!(report["diagnostics"][0]["rule"], "ruff/F401", "{both}");
-    assert_eq!(report["skipped"][0]["path"], "a.kt", "{both}");
+    assert_eq!(report["skipped"][0]["path"], "a.dart", "{both}");
     assert!(report["skipped"][0].get("byDesign").is_none(), "{both}");
-    assert_eq!(report["skipped"][1]["path"], "old/b.kt", "{both}");
+    assert_eq!(report["skipped"][1]["path"], "old/b.dart", "{both}");
     assert_eq!(report["skipped"][1]["byDesign"], true, "{both}");
     assert!(both.contains("did not lint 1 file;"), "{both}");
 }
