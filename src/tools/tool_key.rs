@@ -266,10 +266,16 @@ fn pattern(text: &str) -> Regex {
 }
 
 static LOADS_BY_CODE: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(
-        r#"\bDir\b|\bload\b|\bautoload\b|\$LOAD_PATH|\$:|\b(?:File|IO)\.(?:binread|exist|foreach|open|read)|load_file|\.read(?:lines)?\b|\brequire(?:_relative)?\b[ \t(]*(?:[^\s'"(_]|"[^"\n]*#\{)"#,
-    )
+    pattern(concat!(
+        r"\bDir\b|\bautoload\b|\$LOAD_PATH|\$:|\b__dir__\b|\b__FILE__\b",
+        r"|\b(?:File|IO)\.(?:binread|exist|foreach|open|read)|\.read(?:lines)?\b",
+        r"|\binject_defaults!|\bload_(?:file|yaml)|\bopen[ \t]*\(",
+        r#"|\b(?:load|open)[ \t]*\(?[ \t]*['"]|(?m:^|[;{|&=(])[ \t]*load\b"#,
+        r#"|\brequire(?:_relative)?\b[ \t(]*(?:[^\s'"(_]|"[^"\n]*#\{)"#,
+        r#"|\brequire(?:_relative)?\b[ \t(]*(?:'[^'\n]*'|"[^"\n]*")[ \t]*[+%]"#,
+    ))
 });
+static COMMENT: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?m)^[ \t]*#[^\n]*"));
 static REQUIRED: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"\brequire[ \t(]*['"]([^'"\n]+)['"]"#));
 
@@ -280,7 +286,7 @@ fn loads_unnamed_code(code: &str, folder: &Path) -> bool {
             .take(MOST_FOLDERS)
             .any(|dir| ruby_file(dir, name).is_some())
     };
-    LOADS_BY_CODE.is_match(code)
+    LOADS_BY_CODE.is_match(&COMMENT.replace_all(code, ""))
         || REQUIRED
             .captures_iter(code)
             .filter_map(|found| found.get(1))
@@ -334,6 +340,7 @@ mod tests {
         for named in [
             "require_relative 'beside'\n",
             "require 'rubocop'\nmodule Cops; end\n",
+            "# These cops load quickly\n  # and read Dir\nMSG = 'Do not load it with `open`.'\n",
         ] {
             assert!(caches(named), "{named}");
         }
@@ -344,6 +351,11 @@ mod tests {
             "require \"#{__dir__}/beside\"\n",
             "require 'beside'\n",
             "WORDS = File.read('words.txt')\n",
+            "require __dir__ + '/beside'\n",
+            "require_relative './' + 'beside'\n",
+            "RuboCop::ConfigLoader.inject_defaults!('config/default.yml')\n",
+            "RULES = Pathname.new(__FILE__).join('../default.yml')\n",
+            "load path\n",
             "WORDS = YAML.load_file('words.yml')\n",
         ] {
             assert!(!caches(unnamed), "{unnamed}");

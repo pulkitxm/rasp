@@ -12,7 +12,7 @@ Choices made where the brief left one open:
 - An entry for a RuboCop failure in `eval/wide.toml` names the cause in its message, so another RuboCop failure in the same repository is still new.
 - An installed gem that needs something missing is named with the reason that Ruby gives, and without an install command for the gem itself.
 - `rasp fmt` keeps no cached result of a Ruby file when it cannot tell what RuboCop reads: a config that is a template, that rasp cannot read or that inherits by a pattern, and a `.rubocop` file or `RUBOCOP_OPTS` that names another config or code. The same holds for a Ruby file beside the config that loads others in a way rasp cannot follow, for example with `Dir`, `load`, `File.read` or a computed path.
-- `rasp lint` without `--fix` never writes, even when `.rubocop` or `RUBOCOP_OPTS` asks for corrections. rasp then turns them off and reports what they would have changed. Options that make RuboCop write a config or a report file do nothing in any rasp command.
+- `rasp lint` without `--fix` never writes, even when `.rubocop` or `RUBOCOP_OPTS` asks for corrections. rasp then turns them off and reports what they would have changed. Options that make RuboCop write a config or a report file, or list files instead of checking them, do nothing in any rasp command.
 
 Found on the way and not changed:
 

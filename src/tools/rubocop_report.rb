@@ -1,5 +1,5 @@
 module OnlyReport
-  CORRECTS = %i[autocorrect safe_autocorrect autocorrect_all fix_layout disable_uncorrectable diff].freeze
+  CORRECTS = %i[autocorrect safe_autocorrect fix_layout].freeze
 
   def validate_compatibility
     CORRECTS.each { |name| @options.delete(name) }

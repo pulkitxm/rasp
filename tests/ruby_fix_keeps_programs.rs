@@ -98,7 +98,7 @@ fn a_fix_keeps_the_escaped_indentation_of_a_heredoc() {
     let Some(rubocop) = rubocop() else {
         return;
     };
-    let source = "# frozen_string_literal: true\n\nputs <<~TEXT\n  \\  x\n  \\  x\nTEXT\n";
+    let source = "# frozen_string_literal: true\n\nputs <<~TEXT\n  \\  x\n  \\  x\nTEXT\nputs <<~TEXT\n  a \\\n    b\n\\  c\nTEXT\n";
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join(".rubocop.yml"),

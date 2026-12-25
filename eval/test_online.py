@@ -254,6 +254,9 @@ class PrepareTest(unittest.TestCase):
             "rustup toolchain install: could not download file from 'https://x'",
             "gem install x: getaddrinfo: Name or service not known",
             "go mod download: unexpected EOF",
+            "go mod download: context deadline exceeded",
+            "gem install x: bad response Too Many Requests (HTTP 429)",
+            "cargo fetch: failed to get successful HTTP response, got 503",
             "cargo fetch: [56] Failure when receiving data from the peer",
         ):
             self.assertTrue(online.UNREACHED.search(note), note)
@@ -261,6 +264,7 @@ class PrepareTest(unittest.TestCase):
             "go mod download: x@v1.0.0: invalid version: unknown revision",
             "cargo fetch: error: failed to parse manifest at Cargo.toml",
             "go mod download: x@v1.2.1503 is not known",
+            "go mod download: found 503 modules",
         ):
             self.assertFalse(online.UNREACHED.search(note), note)
 
@@ -289,7 +293,7 @@ class PrepareTest(unittest.TestCase):
             names = ["a/rust-toolchain.toml", "b/rust-toolchain.toml"]
             with (
                 mock.patch.object(online, "attempt", side_effect=attempt),
-                mock.patch.object(online, "tracked", side_effect=[names, []]),
+                mock.patch.object(online, "tracked", side_effect=[names, ["a/x/Cargo.toml"]]),
             ):
                 self.assertEqual(list(online.rust(path)), [None, None])
         self.assertEqual({folder for _, folder in ran}, {"b"})
