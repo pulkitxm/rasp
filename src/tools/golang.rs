@@ -316,9 +316,16 @@ fn vet_without_types(
             dirs.entry(dir).or_default().push(file);
         }
     }
+    let broken: HashSet<String> = linted
+        .found
+        .iter()
+        .filter(|item| item.rule == COMPILE)
+        .map(|item| item.path.clone())
+        .collect();
     linted.found.par_extend(
         dirs.into_par_iter()
-            .flat_map_iter(|(dir, files)| vet_package(&platform, root, dir, &files)),
+            .flat_map_iter(|(dir, files)| vet_package(&platform, root, dir, &files))
+            .filter(|item| item.rule != COMPILE || !broken.contains(&item.path)),
     );
 }
 
@@ -479,6 +486,15 @@ fn lint_module(
             "`go list` did not say which Go files of {manifest} belong to the build, so files left out of it are not counted"
         ));
     }
+    check_tidy(module, root, manifest, linted);
+}
+
+fn check_tidy(
+    module: &Module<'_>,
+    root: &Path,
+    manifest: impl std::fmt::Display,
+    linted: &mut Linted,
+) {
     match tidy(module) {
         Ok(Tidied::Yes) => {}
         Ok(Tidied::No) => linted.found.push(untidy(root, module.dir)),

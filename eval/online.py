@@ -10,6 +10,11 @@ LIMIT_S = int(os.environ.get("RASP_DOWNLOAD_TIMEOUT", "600"))
 BUDGET_S = int(os.environ.get("RASP_DOWNLOAD_BUDGET", "3600"))
 REPO_S = BUDGET_S / 4
 SKIPPED = re.compile(r"(^|/)(vendor|node_modules|third_party|testdata)/")
+UNREACHED = re.compile(
+    r"TimeoutExpired|connection re(?:fused|set)|no such host|resolve host|timed? ?out"
+    r"|network is unreachable|TLS handshake|\b50[0-9] |\b429 ",
+    re.IGNORECASE,
+)
 OUT_OF_TIME = "the time to download is used up, so this repo was not checked"
 VARIABLES = (
     "CARGO_TARGET_DIR",
@@ -89,6 +94,15 @@ def target(path):
     return Path(f"{path}-target")
 
 
+def environment():
+    kept = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith(("GITHUB_", "ACTIONS_", "RUNNER_"))
+    }
+    return kept | {"RUSTC": "rustc", "RUSTC_WRAPPER": "", "RUSTC_WORKSPACE_WRAPPER": ""}
+
+
 def run(command, cwd, timeout):
     with subprocess.Popen(
         command,
@@ -97,6 +111,7 @@ def run(command, cwd, timeout):
         stderr=subprocess.PIPE,
         text=True,
         errors="replace",
+        env=environment(),
         start_new_session=True,
     ) as child:
         try:
@@ -153,6 +168,8 @@ def toolchains():
 def rust(path):
     for name in tracked(path, *named("rust-toolchain.toml"), *named("rust-toolchain")):
         folder = path / Path(name).parent
+        if re.search(r"^\s*path\s*=", (path / name).read_text(errors="replace"), re.M):
+            continue
         yield attempt(["rustup", "toolchain", "install"], folder)[1]
         yield attempt(["rustup", "component", "add", "clippy", "rustfmt"], folder)[1]
     workspaces = set()

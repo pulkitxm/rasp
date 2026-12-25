@@ -245,6 +245,53 @@ class PrepareTest(unittest.TestCase):
             ):
                 online.attempt(["go"], Path())
 
+    def test_a_failed_connection_is_told_from_a_repo_that_cannot_be_fetched(self):
+        for note in (
+            "go mod download: TimeoutExpired",
+            "cargo fetch: curl: (7) Failed to connect: Connection refused",
+            "gem install x: Could not resolve host: rubygems.org",
+            "go mod download: reading https://x: 503 Service Unavailable",
+        ):
+            self.assertTrue(online.UNREACHED.search(note), note)
+        for note in (
+            "go mod download: x@v1.0.0: invalid version: unknown revision",
+            "cargo fetch: error: failed to parse manifest at Cargo.toml",
+            "go mod download: x@v1.2.1503 is not known",
+        ):
+            self.assertFalse(online.UNREACHED.search(note), note)
+
+    def test_a_toolchain_at_a_path_is_never_used(self):
+        ran = []
+
+        def attempt(command, folder):
+            ran.append((command, folder.name))
+            return None, None
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            for name, text in (("a", 'path = "../bin"'), ("b", 'channel = "stable"')):
+                (path / name).mkdir()
+                (path / name / "rust-toolchain.toml").write_text(
+                    f"[toolchain]\n{text}\n"
+                )
+            names = ["a/rust-toolchain.toml", "b/rust-toolchain.toml"]
+            with (
+                mock.patch.object(online, "attempt", side_effect=attempt),
+                mock.patch.object(online, "tracked", side_effect=[names, []]),
+            ):
+                self.assertEqual(list(online.rust(path)), [None, None])
+        self.assertEqual({folder for _, folder in ran}, {"b"})
+
+    def test_a_download_sees_nothing_of_the_job_and_no_program_of_the_repo(self):
+        with mock.patch.dict(
+            online.os.environ, {"GITHUB_ENV": "x", "ACTIONS_RUNTIME_TOKEN": "x"}
+        ):
+            seen = online.environment()
+        self.assertFalse(
+            [name for name in seen if name.startswith(("GITHUB_", "ACTIONS_"))]
+        )
+        self.assertEqual((seen["RUSTC"], seen["RUSTC_WRAPPER"]), ("rustc", ""))
+
     def test_a_config_that_links_nowhere_is_passed_over(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)

@@ -293,18 +293,36 @@ def messages(result, failure):
     }
 
 
+def unreached(notes):
+    lost = [note for note in notes if online.UNREACHED.search(note)]
+    if not lost:
+        return []
+    return [
+        {
+            "class": "download failed",
+            "command": "gate",
+            "detail": "; ".join(lost)[:300],
+            "messages": lost,
+        }
+    ]
+
+
 def check(repo, baseline, downloads=False):
     path = run.clone(repo)
+    notes = []
     try:
         if downloads:
-            for note in online.prepare(path):
+            notes = online.prepare(path)
+            for note in notes:
                 print(f"{repo['name']}: {note}", flush=True)
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
         failures = [
             {**failure, "detail": detail(result, failure), **messages(result, failure)}
             for failure in result["failures"]
         ]
-        return failures + compare(path, baseline, run.rasp_binary())
+        return (
+            unreached(notes) + failures + compare(path, baseline, run.rasp_binary())
+        )
     finally:
         shutil.rmtree(path, ignore_errors=True)
         if downloads:

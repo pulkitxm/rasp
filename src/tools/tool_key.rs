@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::LazyLock;
 use std::time::UNIX_EPOCH;
 
+use regex::Regex;
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
@@ -147,7 +149,7 @@ impl Key {
                         continue;
                     }
                     if RUBY_CODE.contains(key) {
-                        self.ruby_code(dir, &reference);
+                        self.ruby_code(dir, &reference)?;
                     }
                     let target = dir.join(&reference);
                     if self.candidates.insert(target.clone()) {
@@ -159,9 +161,9 @@ impl Key {
         Some(())
     }
 
-    fn ruby_code(&mut self, dir: &Path, reference: &str) {
+    fn ruby_code(&mut self, dir: &Path, reference: &str) -> Option<()> {
         let Some(code) = ruby_file(dir, reference) else {
-            return;
+            return Some(());
         };
         let folder = code.parent().and_then(|folder| folder.canonicalize().ok());
         let own = dir.canonicalize().is_ok_and(|dir| {
@@ -169,9 +171,9 @@ impl Key {
                 .as_ref()
                 .is_some_and(|folder| dir.starts_with(folder))
         });
-        self.required_code(code);
+        let loads_more = self.required_code(code);
         let Some(folder) = folder.filter(|_| !own) else {
-            return;
+            return (!loads_more).then_some(());
         };
         let beside = ignore::WalkBuilder::new(folder)
             .standard_filters(false)
@@ -184,21 +186,26 @@ impl Key {
                     .is_some_and(|ext| ["rb", "yml", "yaml"].iter().any(|read| ext == *read))
             });
         self.files(beside);
+        Some(())
     }
 
-    fn required_code(&mut self, named: PathBuf) {
+    fn required_code(&mut self, named: PathBuf) -> bool {
+        let mut loads_more = false;
         let mut found = vec![named];
         let mut next = 0;
         while let Some(path) = found.get(next).cloned() {
             next += 1;
             let text = std::fs::read(&path).unwrap_or_default();
             let folder = path.parent().unwrap_or_else(|| Path::new(""));
-            for name in required_beside(&String::from_utf8_lossy(&text)) {
+            let text = String::from_utf8_lossy(&text);
+            loads_more |= loads_unnamed_code(&text, folder);
+            for name in required_beside(&text) {
                 let code = ruby_file(folder, name).and_then(|code| code.canonicalize().ok());
                 found.extend(code.filter(|code| !found.contains(code)));
             }
         }
         self.files(found);
+        loads_more
     }
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
@@ -249,6 +256,35 @@ fn ruby_file(dir: &Path, name: &str) -> Option<PathBuf> {
     named.into_iter().find(|path| path.is_file())
 }
 
+const MOST_FOLDERS: usize = 8;
+
+fn pattern(text: &str) -> Regex {
+    #[expect(clippy::expect_used, reason = "every pattern is a literal")]
+    Regex::new(text).expect("the pattern is valid")
+}
+
+static LOADS_BY_CODE: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#"\bDir\b|\bload\b|\bautoload\b|\$LOAD_PATH|\$:|\brequire(?:_relative)?\b[ \t(]*(?:[^\s'"(_]|"[^"\n]*#\{)"#,
+    )
+});
+static REQUIRED: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"\brequire[ \t(]*['"]([^'"\n]+)['"]"#));
+
+fn loads_unnamed_code(code: &str, folder: &Path) -> bool {
+    let is_beside = |name: &str| {
+        folder
+            .ancestors()
+            .take(MOST_FOLDERS)
+            .any(|dir| ruby_file(dir, name).is_some())
+    };
+    LOADS_BY_CODE.is_match(code)
+        || REQUIRED
+            .captures_iter(code)
+            .filter_map(|found| found.get(1))
+            .any(|name| is_beside(name.as_str()))
+}
+
 fn required_beside(code: &str) -> impl Iterator<Item = &str> {
     code.split("require_relative").skip(1).filter_map(|after| {
         let after = after.trim_start_matches([' ', '\t', '(']);
@@ -280,6 +316,35 @@ pub(crate) fn stamp(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::Key;
+
+    #[test]
+    fn code_beside_a_config_that_loads_files_it_does_not_name_turns_the_cache_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write(".rubocop.yml", "require: ./ext.rb\n");
+        write("beside.rb", "");
+        let caches = |text: &str| {
+            write("ext.rb", text);
+            let mut key = Key::new(String::new());
+            key.file(dir.path().join(".rubocop.yml"));
+            key.follow_yaml(&["require"]).is_some()
+        };
+        for named in [
+            "require_relative 'beside'\n",
+            "require 'rubocop'\nmodule Cops; end\n",
+        ] {
+            assert!(caches(named), "{named}");
+        }
+        for unnamed in [
+            "Dir[File.join(__dir__, 'cops', '*.rb')].each { |file| require file }\n",
+            "require File.expand_path('beside', __dir__)\n",
+            "load \"#{__dir__}/beside.rb\"\n",
+            "require \"#{__dir__}/beside\"\n",
+            "require 'beside'\n",
+        ] {
+            assert!(!caches(unnamed), "{unnamed}");
+        }
+    }
 
     #[test]
     fn inherited_files_that_cannot_be_named_turn_the_cache_off() {

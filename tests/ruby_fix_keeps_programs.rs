@@ -83,6 +83,25 @@ fn a_fix_that_breaks_the_syntax_is_left_out_with_windows_line_ends() {
 }
 
 #[test]
+fn a_fix_keeps_the_text_of_a_heredoc() {
+    let head = "# frozen_string_literal: true\n\n";
+    let kept = format!("{head}text = <<~TEXT\n  a\n\t\n  b\nTEXT\nputs text\n");
+    assert_fixed(&kept, &kept);
+    assert_fixed(
+        &format!("{head}text = <<~TEXT\n  a\n \t \t\n  b\nTEXT\nputs text\n"),
+        &format!("{head}text = <<~TEXT\n  a\n \t#{{' \t'}}\n  b\nTEXT\nputs text\n"),
+    );
+}
+
+#[test]
+fn code_in_a_heredoc_is_still_fixed() {
+    assert_fixed(
+        "# frozen_string_literal: true\n\nputs <<~TEXT\n  a #{\"b\" + 1.to_s}\nTEXT\n",
+        "# frozen_string_literal: true\n\nputs <<~TEXT\n  a #{'b' + 1.to_s}\nTEXT\n",
+    );
+}
+
+#[test]
 fn assertions_and_operators_keep_their_operands() {
     let source = "# frozen_string_literal: true
 

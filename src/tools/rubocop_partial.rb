@@ -224,6 +224,10 @@ module Partial
       save
     end
 
+    def config_path
+      @config&.loaded_path
+    end
+
     def refusal(config)
       applies(config)
       report unless unlisted.empty? && blockers.empty?
