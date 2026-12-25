@@ -2706,6 +2706,54 @@ fn a_chosen_dialect_reports_nothing_on_its_own_correct_names() {
 }
 
 #[test]
+fn a_query_that_spark_and_clickhouse_read_keeps_its_findings_on_function_names() {
+    let spark = "SELECT count(a) AS `all of a`, sum(b) AS c FROM t WHERE d < (CAST('2002-02-01' AS DATE) + INTERVAL 60 days);\n";
+    let dir = project(&[("a.sql", spark)]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    let said = stderr(&output);
+    assert!(
+        said.contains("sparksql for 1 file (the first that can read them)"),
+        "{said}"
+    );
+    let found = stdout(&output);
+    assert!(found.contains("sqruff/CP03"), "{found}");
+}
+
+#[test]
+fn a_query_with_names_of_clickhouse_is_not_read_as_spark() {
+    for query in [
+        "SELECT toDate(a.t) AS t, COUNT(a.d) AS n FROM a LEFT ANTI JOIN b USING (id);\n",
+        "SELECT uniqExact(a.t) AS t, COUNT(a.d) AS n FROM a LEFT ANTI JOIN b USING (id);\n",
+    ] {
+        let dir = project(&[("a.sql", query)]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        let found = stdout(&output);
+        assert!(output.status.success(), "{query}{found}");
+        assert!(
+            stderr(&output).contains("clickhouse for 1 file"),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn a_query_named_final_does_not_show_clickhouse() {
+    let model = "WITH final AS (SELECT id FROM t1) SELECT id FROM final WHERE id > 1;\n";
+    let query = "SELECT a.id, row_number() OVER (PARTITION BY a.id ORDER BY a.id) AS n, SUM(a.x) AS s FROM a QUALIFY n = 1;\n";
+    let dir = project(&[
+        ("a.sql", model),
+        ("b.sql", model),
+        ("c.sql", model),
+        ("d.sql", model),
+        ("e.sql", query),
+    ]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    let found = stdout(&output);
+    assert!(found.contains("sqruff/CP03"), "{found}{output:?}");
+    assert!(!stderr(&output).contains("clickhouse"), "{output:?}");
+}
+
+#[test]
 fn a_wrong_table_of_a_column_in_sqlite_is_still_reported() {
     let orders = [
         ("x.b", 1),
