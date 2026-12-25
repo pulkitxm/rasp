@@ -1799,7 +1799,175 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Merged, Severity, is_c_family, is_include_fragment};
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+    use std::sync::PoisonError;
+
+    use super::{
+        Found, Merged, Severity, Stamps, Watched, is_c_family, is_include_fragment, shortened,
+    };
+
+    fn include_folders(
+        folders: usize,
+        headers: usize,
+    ) -> (tempfile::TempDir, Vec<PathBuf>, Watched) {
+        let dir = tempfile::tempdir().unwrap();
+        let bases: Vec<PathBuf> = (0..folders)
+            .map(|at| dir.path().join(format!("Include {at}")))
+            .collect();
+        for base in &bases {
+            std::fs::create_dir_all(base.join("sub")).unwrap();
+        }
+        let deps: BTreeSet<PathBuf> = (0..headers)
+            .map(|at| bases[at % folders].join(format!("sub/Header{at}.h")))
+            .collect();
+        for dep in &deps {
+            std::fs::write(dep, "").unwrap();
+        }
+        let watched = Watched {
+            deps,
+            inner: BTreeSet::from([PathBuf::from("sub")]),
+            bases: bases.iter().cloned().collect(),
+            ..Watched::default()
+        };
+        (dir, bases, watched)
+    }
+
+    fn digest(watched: &Watched) -> String {
+        Stamps::default().digest(watched)
+    }
+
+    fn places_held(stamps: Stamps) -> usize {
+        let held = stamps.0.into_inner();
+        held.unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    #[test]
+    fn headers_that_are_not_in_a_folder_take_no_memory() {
+        let (_dir, _, mut watched) = include_folders(40, 400);
+        watched.missing = BTreeSet::from(["gone.h".to_owned()]);
+        let stamps = Stamps::default();
+        drop(stamps.digest(&watched));
+        assert_eq!(places_held(stamps), 400 + 3 * 40);
+    }
+
+    #[test]
+    fn a_folder_under_many_names_is_held_once() {
+        let (_dir, bases, mut watched) = include_folders(4, 8);
+        let mut spelled = bases.clone();
+        for _ in 0..3 {
+            spelled = spelled
+                .iter()
+                .flat_map(|base| (0..4).map(move |at| base.join(format!("../Include {at}"))))
+                .collect();
+        }
+        let named = spelled.iter().map(|base| base.join("sub/Header1.h"));
+        watched.deps = shortened(named.collect());
+        watched.bases = shortened(spelled.into_iter().collect());
+        assert_eq!((watched.deps.len(), watched.bases.len()), (4, 4));
+        let before = digest(&watched);
+        assert_eq!(digest(&watched), before);
+        std::fs::remove_file(bases[1].join("sub/Header1.h")).unwrap();
+        assert_ne!(digest(&watched), before);
+    }
+
+    #[test]
+    fn a_header_map_that_changes_changes_the_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let map = dir.path().join("project.hmap");
+        let watched = Watched {
+            bases: BTreeSet::from([map.clone()]),
+            ..Watched::default()
+        };
+        let absent = digest(&watched);
+        std::fs::write(&map, "a").unwrap();
+        let first = digest(&watched);
+        assert_ne!(first, absent);
+        std::fs::write(&map, "ab").unwrap();
+        assert_ne!(digest(&watched), first);
+    }
+
+    #[test]
+    fn a_header_that_could_be_included_changes_the_digest() {
+        let (dir, _, mut watched) = include_folders(3, 5);
+        watched.missing = ["sub/gone.h", "sub/\u{dc}nder.h"]
+            .map(ToOwned::to_owned)
+            .into();
+        let mut before = digest(&watched);
+        for new in [
+            "Include 0/sub/Header1.h",
+            "Include 1/sub/gone.h",
+            "Include 2/sub/\u{dc}nder.h",
+        ] {
+            std::fs::write(dir.path().join(new), "int x;").unwrap();
+            let after = digest(&watched);
+            assert_ne!(after, before, "{new}");
+            before = after;
+        }
+    }
+
+    #[cfg(unix)]
+    fn link(from: &std::path::Path, to: &std::path::Path) {
+        std::os::unix::fs::symlink(from, to).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_makes_another_known_header_win_changes_the_digest() {
+        let (_dir, bases, mut watched) = include_folders(3, 0);
+        let folder = |at: usize| bases[at].join("sub/deep");
+        for at in [1, 2] {
+            std::fs::create_dir_all(folder(at)).unwrap();
+            std::fs::write(folder(at).join("near.h"), "").unwrap();
+        }
+        watched.deps = BTreeSet::from([folder(1).join("near.h")]);
+        watched.inner = BTreeSet::from([PathBuf::from("sub/deep")]);
+        let absent = digest(&watched);
+        link(&folder(2), &folder(0));
+        let to_third = digest(&watched);
+        std::fs::remove_file(folder(0)).unwrap();
+        link(&folder(1), &folder(0));
+        let to_second = digest(&watched);
+        assert_ne!(to_third, absent);
+        assert_ne!(to_second, absent);
+        assert_ne!(to_second, to_third);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_way_up_from_a_link_that_loops_leads_nowhere() {
+        let (dir, bases, _) = include_folders(1, 0);
+        std::fs::write(bases[0].join("near.h"), "").unwrap();
+        let door = dir.path().join("door");
+        std::fs::create_dir_all(&door).unwrap();
+        let watched = Watched {
+            bases: BTreeSet::from([door.join("../Include 0")]),
+            missing: BTreeSet::from(["near.h".to_owned()]),
+            ..Watched::default()
+        };
+        let before = digest(&watched);
+        std::fs::remove_dir(&door).unwrap();
+        link(&door, &door);
+        assert_ne!(digest(&watched), before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_way_up_from_a_linked_folder_leaves_its_target() {
+        let (dir, bases, _) = include_folders(1, 0);
+        let linked = dir.path().join("link");
+        link(&bases[0].join("sub"), &linked);
+        let watched = Watched {
+            bases: BTreeSet::from([linked]),
+            missing: BTreeSet::from(["../near.h".to_owned()]),
+            ..Watched::default()
+        };
+        let before = digest(&watched);
+        std::fs::write(dir.path().join("near.h"), "").unwrap();
+        assert_eq!(digest(&watched), before);
+        std::fs::write(bases[0].join("near.h"), "").unwrap();
+        assert_ne!(digest(&watched), before);
+    }
 
     #[test]
     fn the_largest_file_is_linted_first() {
