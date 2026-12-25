@@ -336,7 +336,7 @@ fn lint_module(
             .unlinted
             .extend(sources.iter().map(|file| skip(root, file, "").path));
     }
-    let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
+    let mut told: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
     leave_refused(&mut vetted, module, sources, built.as_ref());
     let found = std::mem::take(&mut vetted.found);
     linted
@@ -350,6 +350,7 @@ fn lint_module(
         let checked = loose::vet_left_out(module.platform(), root, module.dir, unbuilt);
         add_untyped(linted, checked);
     }
+    told.extend(linted.skipped.iter().map(|file| file.path.clone()));
     let with_cgo = built
         .as_ref()
         .map(|built| WithCgo::of(module, sources, built));
@@ -365,7 +366,7 @@ fn lint_module(
                 (!is_built).then(|| Some(with_cgo.as_ref()?.why_not(file)))?
             })?;
         let skipped = skip(root, file, why);
-        (!with_error.contains(&skipped.path)).then_some(skipped)
+        (!told.contains(&skipped.path)).then_some(skipped)
     }));
     let is_loaded = vetted.problems.is_empty()
         && !vetted.missing.contains_key(&Missing::Module)

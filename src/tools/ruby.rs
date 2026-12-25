@@ -1153,23 +1153,21 @@ fn unable(error: &anyhow::Error) -> Inspected {
 
 struct Group {
     config: Option<String>,
-    files: usize,
-    span: String,
+    paths: Vec<String>,
     inspected: Inspected,
 }
 
-fn span(root: &Path, files: &[&PathBuf]) -> String {
-    let named = |file: Option<&&PathBuf>| {
-        file.map_or_else(String::new, |file| crate::engine::relative(root, file))
-    };
-    match files {
-        [file] => named(Some(file)),
-        files => format!(
-            "{} files from {} to {}",
-            files.len(),
-            named(files.first()),
-            named(files.last())
-        ),
+fn told_paths(root: &Path, files: &[&PathBuf]) -> Vec<String> {
+    files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect()
+}
+
+fn span(paths: &[String]) -> String {
+    match paths {
+        [first, .., last] => format!("{} files from {first} to {last}", paths.len()),
+        paths => paths.concat(),
     }
 }
 
@@ -1184,19 +1182,19 @@ fn first_of(files: &BTreeSet<String>) -> String {
     }
 }
 
-type Spans<'a> = (Vec<&'a str>, usize);
+type Spans = (Vec<String>, usize);
 
 fn left_out(groups: &mut [Group]) -> BTreeMap<String, BTreeSet<Option<String>>> {
     let mut runs: BTreeMap<Option<String>, usize> = BTreeMap::new();
-    let mut failed: BTreeMap<(Option<String>, String), Spans<'_>> = BTreeMap::new();
+    let mut failed: BTreeMap<(Option<String>, String), Spans> = BTreeMap::new();
     let mut missing: BTreeMap<Why, (BTreeSet<Option<String>>, usize)> = BTreeMap::new();
     for group in groups {
         *runs.entry(group.config.clone()).or_default() += 1;
         if let Some(reason) = group.inspected.failed.take() {
             let key = (group.config.clone(), reason);
             let (spans, files) = failed.entry(key).or_default();
-            spans.push(&group.span);
-            *files += group.inspected.unchecked.unwrap_or(group.files);
+            spans.push(span(&group.paths));
+            *files += group.inspected.unchecked.unwrap_or(group.paths.len());
         }
         if let Some((why, read)) = group.inspected.missing.take() {
             let (configs, files) = missing.entry(why).or_default();
@@ -1253,6 +1251,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut crashes = Crashes::new();
     for group in groups {
         linted.found.extend(group.inspected.found);
+        if !group.inspected.ran {
+            linted.unlinted.extend(group.paths);
+        }
         for (cop, files) in group.inspected.crashes {
             crashes.entry(cop).or_default().extend(files);
         }
@@ -1295,8 +1296,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Vec<Group> {
     if groups.len() < 2 || plain.as_ref().is_ok_and(Run::is_whole) {
         return vec![Group {
             config: groups.into_keys().next().flatten(),
-            files: all.len(),
-            span: span(root, &all),
+            paths: told_paths(root, &all),
             inspected: told(plain, &all),
         }];
     }
@@ -1305,8 +1305,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Vec<Group> {
         .into_par_iter()
         .map(|(config, files)| Group {
             config,
-            files: files.len(),
-            span: span(root, &files),
+            paths: told_paths(root, &files),
             inspected: if gem {
                 inspect_group(root, dir, &files, None)
             } else {

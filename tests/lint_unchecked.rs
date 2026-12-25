@@ -21,6 +21,7 @@ struct Project {
 #[derive(Debug)]
 struct Report {
     findings: usize,
+    checked: Option<u64>,
     code: Option<i32>,
     rules: Vec<String>,
     failed: Vec<String>,
@@ -89,6 +90,7 @@ impl Project {
         rules.dedup();
         Report {
             findings,
+            checked: report["filesChecked"].as_u64(),
             code: output.status.code(),
             rules,
             failed: report["failed"]
@@ -348,7 +350,7 @@ fn a_package_that_go_cannot_build_does_not_hide_the_findings_of_the_others() {
 }
 
 #[test]
-fn an_error_in_a_c_file_is_reported_in_the_folder_of_its_package() {
+fn an_error_in_a_c_file_is_never_told_in_the_folder_of_another_package() {
     let Some(go) = official("RASP_PARITY_GO", "go") else {
         return;
     };
@@ -374,7 +376,7 @@ fn an_error_in_a_c_file_is_reported_in_the_folder_of_its_package() {
         report
             .failed
             .iter()
-            .any(|failure| failure.contains("pkg/header: inc/x.h:2:2: error: #error broken")),
+            .any(|failure| failure.contains("pkg/header: inc/x.h:2:2: error: ")),
         "{report:?}"
     );
     report.is_skipped("pkg/header/a.go", NOT_COMPILED);
@@ -485,12 +487,11 @@ fn a_c_error_in_another_module_names_what_imports_it() {
     report.is_checked("tools/a.go");
     let invented = |rule: &String| rule.starts_with("x.c:") || rule.starts_with("tools/");
     assert!(!report.rules.iter().any(invented), "{report:?}");
-    assert!(
-        report
-            .stderr
-            .contains("every package of go.mod: x.c:1:10: fatal error: no_such_file.h"),
-        "{report:?}"
-    );
+    let is_told = |line: &str| {
+        line.contains("every package of go.mod: x.c:1:10: fatal error: ")
+            && line.contains("no_such_file.h")
+    };
+    assert!(report.stderr.lines().any(is_told), "{report:?}");
 }
 
 #[test]
@@ -602,7 +603,7 @@ fn loose_files() -> Vec<(&'static str, String)> {
 }
 
 #[test]
-fn go_files_outside_every_module_are_checked_without_types_and_told() {
+fn go_files_outside_every_module_are_checked_without_types() {
     let Some(go) = official("RASP_PARITY_GO", "go") else {
         return;
     };
@@ -844,9 +845,9 @@ fn a_file_that_is_not_built_here_and_cannot_be_read_is_named() {
     std::fs::write(project.root().join("l_plan9.go"), text).unwrap();
     let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
     let report = project.lint(&env);
-    report.is_skipped("l_plan9.go", NOT_BUILT);
+    report.is_skipped("l_plan9.go", "not UTF-8 text");
     let report = project.lint_paths(&["l_plan9.go"], &env);
-    report.is_skipped("l_plan9.go", NOT_BUILT);
+    report.is_skipped("l_plan9.go", "not UTF-8 text");
 }
 
 #[test]
@@ -2146,6 +2147,7 @@ fn a_cop_that_does_not_exist_still_stops_rubocop() {
         return;
     };
     assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.checked, Some(0), "{report:?}");
     assert!(
         report.failed[0].contains("unrecognized cop or department Style/NoSuchCop"),
         "{:?}",

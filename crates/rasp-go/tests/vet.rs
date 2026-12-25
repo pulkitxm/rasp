@@ -1,4 +1,4 @@
-use rasp_go::{Platform, Source, vet, vet_left_out};
+use rasp_go::{Platform, Source, vet, vet_left_out, vet_loose};
 
 fn findings(sources: &[(&str, &str)]) -> Vec<(String, usize, String)> {
     let files: Vec<_> = sources
@@ -376,6 +376,25 @@ fn the_environment_chooses_the_platform_and_the_tags() {
     let plan9 = [("GOOS", "plan9"), ("GOARCH", "386")];
     assert!(is_built(&plan9, "plan9 && 386 && !unix && !cgo"));
     assert!(is_built(&[("CGO_ENABLED", "0")], "!cgo"));
+}
+
+#[test]
+fn programs_that_share_a_folder_are_checked_with_each_other() {
+    let first = "package main\n\nfunc main() { die() }\n\nfunc die() {}\n\ntype T struct{}\n\nfunc (T) Error() string { return \"\" }\n\ntype S struct{}\n\nfunc (S) Error() string { return \"\" }\n";
+    let second = "package main\n\nfunc main() { _ = die == nil }\n\nfunc (T) Unwrap() []string { return nil }\n\ntype S struct{}\n\nfunc (S) Unwrap() []string { return nil }\n";
+    let sources = [("a.go", first), ("b.go", second)].map(|(name, text)| Source { name, text });
+    let found: Vec<_> = vet_loose(&Platform::host(), &sources, true)
+        .unwrap()
+        .into_iter()
+        .map(|finding| (finding.file, finding.line, finding.analyzer))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("b.go".to_owned(), 3, "nilfunc"),
+            ("b.go".to_owned(), 5, "stdmethods")
+        ]
+    );
 }
 
 #[test]

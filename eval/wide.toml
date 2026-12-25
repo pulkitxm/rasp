@@ -608,6 +608,38 @@ command = "lint"
 reason = "These repos hold the SQL files listed above, which cannot be checked, so the run exits 2"
 
 [[known]]
+repos = [
+  "astral-sh/uv",
+  "bannedbook/fanqiang",
+  "chatwoot/chatwoot",
+  "fatedier/frp",
+  "ggml-org/whisper.cpp",
+  "gohugoio/hugo",
+  "golang/go",
+  "Homebrew/brew",
+  "infiniflow/ragflow",
+  "junegunn/fzf",
+  "lollipopkit/ServerBox",
+  "MHSanaei/3x-ui",
+  "mudler/LocalAI",
+  "protocolbuffers/protobuf",
+  "QuantumNous/new-api",
+  "rogchap/wombat",
+  "rustdesk/rustdesk",
+  "ruvnet/RuView",
+  "sharkdp/bat",
+  "tiny-craft/tiny-rdm",
+  "topjohnwu/Magisk",
+  "tw93/Mole",
+  "unionlabs/union",
+  "vercel/next.js",
+  "zsh-users/zsh-autosuggestions",
+]
+class = "error exit"
+command = "lint"
+reason = "These repos hold the go vet, clippy and RuboCop failures listed for them, so the run exits 2"
+
+[[known]]
 repo = "facebook/react"
 class = "lost finding"
 command = "lint"
