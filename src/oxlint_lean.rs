@@ -37,6 +37,13 @@ impl Invocation {
         &self.paths
     }
 
+    pub(crate) fn inside(mut self, root: &Path) -> Self {
+        for path in &mut self.paths {
+            *path = crate::canonical::inside(root, std::mem::take(path));
+        }
+        self
+    }
+
     pub(crate) const fn standalone(&self) -> bool {
         false
     }
