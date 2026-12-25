@@ -71,6 +71,15 @@ issue = 794
 reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
 
 [[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/llvm-include-order"
+count = 1
+issue = 794
+reason = "extraDataFields.h has one block of includes for C++ and one for C, and rasp reads it as C++ and reports the first"
+
+[[known]]
 repo = "valinet/ExplorerPatcher"
 class = "lost finding"
 command = "lint"

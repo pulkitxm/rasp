@@ -9,6 +9,6 @@ Decisions made on the way, each with its reason.
 - **`eval/gate.toml`** is that of main. The entries for #788 went away with #886.
 - **`count` in `[[known]]`** counts lost findings per repo. A repo that was not compared keeps its entries and its counts.
 - **Overlap.** The checks for private keys and links are also in #876. This branch holds the same commits and a few more.
-- **clang-tidy findings that only 0.1.6 has.** They are the entries of #794 in `eval/wide.toml`, which came with #929. That change reads headers through the files that include them, so the entries and the header rule that this branch had for #784 are gone. The entries of #794 have no count.
+- **clang-tidy findings that only 0.1.6 has.** They are the entries of #794 in `eval/wide.toml`, which came with #929. That change reads headers through the files that include them, so the entries and the header rule that this branch had for #784 are gone. The entries that came with #929 have no count. The 15 that this branch adds have one.
 - **Keys apart from their header.** An OpenSSH key with a passphrase has a second line of almost only `A`. One such line in a row is now passed over when it is as wide as the first. More than one is not, since a redacted sample looks like that and the time for a file full of key starts would grow 40 times.
 - **A repo where 0.1.6 gives no report** fails the sweep unless it has an entry. ghidra, metasploit-framework and swift have one, since `lint` of 0.1.6 can need more than the 600 seconds there.
