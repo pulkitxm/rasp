@@ -274,22 +274,39 @@ fn a_home_that_holds_tools_leaves_the_temporary_folder_empty() {
     assert_eq!(leftovers(&temporary), Vec::<String>::new());
 }
 
+const ONLY_OFFICIAL: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="TreeWalker">
+    <module name="JavadocMethod"><property name="violateExecutionOnNonTightHtml" value="true"/></module>
+    <module name="MemberName"/>
+  </module>
+</module>
+"#;
+
 #[test]
 fn a_killed_download_goes_on_where_it_stopped() {
-    let Some(formatter) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT") else {
+    let (Some(checkstyle), Some(java)) = (
+        official("RASP_PARITY_CHECKSTYLE"),
+        official("RASP_PARITY_JAVA"),
+    ) else {
         return;
     };
-    let project = Project::new(&[("A.java", "class A {int a;}\n")]);
-    let bytes = std::fs::read(&formatter).unwrap();
+    let project = Project::new(&[
+        ("A.java", "class A {\n  int Bad;\n}\n"),
+        ("checkstyle.xml", ONLY_OFFICIAL),
+    ]);
+    let bytes = std::fs::read(&checkstyle).unwrap();
     let blocks = bytes.len().div_ceil(4 << 20);
     let slow = Mirror::start(move |stream, _, from, to| {
-        if from >= 20 << 20 {
+        if from >= 8 << 20 {
             std::thread::sleep(Duration::from_secs(60));
         }
         send(stream, &bytes, from, to);
     });
     let mut run = project
-        .command(&slow, &["fmt", "--check", "."])
+        .command(&slow, &["lint", "."])
+        .env("RASP_JAVA", &java)
         .spawn()
         .unwrap();
     let saved = || {
@@ -303,18 +320,19 @@ fn a_killed_download_goes_on_where_it_stopped() {
         })
     };
     let started = std::time::Instant::now();
-    while saved() < 6 && started.elapsed() < Duration::from_secs(30) {
+    while saved() < 3 && started.elapsed() < Duration::from_secs(30) {
         std::thread::sleep(Duration::from_millis(20));
     }
     run.kill().unwrap();
     assert!(!run.wait().unwrap().success());
-    assert_eq!(saved(), 6, "one line for the file and one for every block");
-    let mirror = Mirror::of(vec![("google-java-format", formatter)]);
-    let output = project.run(&mirror, &["fmt", "--check", "."]);
+    assert_eq!(saved(), 3, "one line for the file and one for every block");
+    let mirror = Mirror::of(vec![("checkstyle", checkstyle)]);
+    let mut again = project.command(&mirror, &["lint", "."]);
+    let output = again.env("RASP_JAVA", &java).output().unwrap();
     let text = all(&output);
     assert_eq!(output.status.code(), Some(1), "{text}");
-    assert!(text.contains("A.java"), "{text}");
-    assert_eq!(mirror.asked().len(), blocks - 5, "{:?}", mirror.asked());
+    assert!(text.contains("checkstyle/MemberName"), "{text}");
+    assert_eq!(mirror.asked().len(), blocks - 2, "{:?}", mirror.asked());
 }
 
 #[cfg(unix)]
