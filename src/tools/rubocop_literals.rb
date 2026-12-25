@@ -413,6 +413,7 @@ end
 
 module KeepCode
   WRONG = %w[
+    Lint/LiteralInInterpolation
     Lint/RedundantSplatExpansion
     Lint/UselessAccessModifier
     Lint/UselessAssignment

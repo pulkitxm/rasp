@@ -2375,9 +2375,17 @@ fn a_relative_build_folder_is_found_from_a_member() {
         ),
         ("a/src/hidden.rs", ""),
     ]);
-    let report = project.lint(&[("CARGO_TARGET_DIR", Path::new("built"))]);
-    assert_eq!(report.findings, 1, "{:?}", report.rules);
-    assert!(!report.stderr.contains("hidden.rs"), "{}", report.stderr);
+    std::fs::create_dir(project.root().join("target")).unwrap();
+    for (variable, folder) in [
+        ("CARGO_TARGET_DIR", "one"),
+        ("CARGO_BUILD_TARGET_DIR", "two"),
+        ("CARGO_BUILD_BUILD_DIR", "three"),
+    ] {
+        let report = project.lint(&[(variable, Path::new(folder))]);
+        assert_eq!(report.findings, 1, "{variable}: {:?}", report.rules);
+        let is_named = report.stderr.contains("hidden.rs");
+        assert!(!is_named, "{variable}: {}", report.stderr);
+    }
 }
 
 #[test]

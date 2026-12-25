@@ -560,12 +560,17 @@ fn metadata(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspace> {
         .skip(1)
         .take_while(|dir| dir.starts_with(&root) && *dir != root)
         .any(configured);
-    if below_root {
+    let relative = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_BUILD_DIR",
+    ]
+    .iter()
+    .filter_map(std::env::var_os)
+    .any(|folder| Path::new(&folder).is_relative());
+    if below_root || relative {
         let above = metadata_from(cargo, &root.join("Cargo.toml"), online)?;
         (found.target, found.build) = (above.target, above.build);
-    }
-    if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
-        found.target = found.root.join(target);
     }
     Ok(found)
 }
