@@ -20,6 +20,7 @@ use clap::{Args, ValueEnum};
 use self::report::{Report, Reporter};
 pub(crate) use self::units::{Unit, units};
 use crate::style::plural;
+use crate::write::{Fix, update_all};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Lang {
@@ -234,6 +235,22 @@ pub(crate) struct PythonOptions {
     pub(crate) deps: bool,
 }
 
+fn save<'a>(
+    fixes: Vec<(Fix, usize)>,
+    checked: impl IntoIterator<Item = &'a Path>,
+    unsaved: &mut Vec<String>,
+) -> usize {
+    let (fixes, counts): (Vec<_>, Vec<_>) = fixes.into_iter().unzip();
+    let mut saved = 0;
+    for ((fix, count), written) in fixes.iter().zip(counts).zip(update_all(&fixes, checked)) {
+        match written {
+            Ok(()) => saved += count,
+            Err(error) => unsaved.push(format!("cannot write {}: {error}", fix.path.display())),
+        }
+    }
+    saved
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "dispatches every language and reporter"
@@ -255,6 +272,14 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         .cloned()
         .unwrap_or_else(|| cwd.clone());
     let targets = targets(args, &base, &paths);
+    let mut unsaved = Vec::new();
+    let mut left: Vec<String> = Vec::new();
+    let mut crates = Vec::new();
+    let mut unused_crates: Option<Vec<report::Finding>> = None;
+    #[cfg(feature = "js")]
+    let mut removals: Option<js::fix::Plan> = None;
+    #[cfg(feature = "js")]
+    let mut unsure = Vec::new();
     let mut report = Report::default();
     let mut err = std::io::stderr();
     if targets.is_empty() {
@@ -316,23 +341,11 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             issue.file = rel.to_string_lossy().replace('\\', "/");
                         }
                     }
-                    if args.fix && read_everything(&mut err, &label)? {
-                        let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
-                        let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
-                        writeln!(
-                            err,
-                            "rasp deadcode: removed {} exports, {} dependencies and {} files",
-                            applied.exports, applied.dependencies, applied.files
-                        )?;
-                        if !applied.left.is_empty() {
-                            anyhow::bail!("cannot remove {}", applied.left.join(", "));
-                        }
-                        if applied.kept > 0 {
-                            writeln!(
-                                err,
-                                "rasp deadcode: kept {} dependencies because their packages are not installed; install them and run again",
-                                applied.kept
-                            )?;
+                    if args.fix {
+                        if read_everything(&mut err, &label)? {
+                            removals.get_or_insert_default().join(analysis.fixes);
+                        } else {
+                            unsure.extend(analysis.fixes.checked);
                         }
                     }
                     if args.stats {
@@ -393,13 +406,46 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         crate::style::duration(lang_started.elapsed())
                     )?;
                 }
-                if args.fix && read_everything(&mut err, &label)? {
-                    let removed = rust::fix(&findings, &cwd)?;
-                    writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
+                if args.fix {
+                    crates.push(target.root);
+                    if read_everything(&mut err, &label)? {
+                        let unused = unused_crates.get_or_insert_default();
+                        unused.extend(findings.iter().cloned());
+                    }
                 }
                 report.findings.extend(findings);
             }
         }
+    }
+    #[cfg(feature = "js")]
+    if let Some(mut removals) = removals {
+        removals.checked.extend(unsure);
+        let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
+        let applied = removals.apply(&types, args.allow_remove_files)?;
+        writeln!(
+            err,
+            "rasp deadcode: removed {} exports, {} dependencies and {} files",
+            applied.exports, applied.dependencies, applied.files
+        )?;
+        if applied.kept > 0 {
+            writeln!(
+                err,
+                "rasp deadcode: kept {} dependencies because their packages are not installed; install them and run again",
+                applied.kept
+            )?;
+        }
+        unsaved.extend(applied.unsaved);
+        left = applied.left;
+    }
+    if let Some(unused) = unused_crates {
+        let removed = rust::fix(&unused, &crates, &cwd, &mut unsaved)?;
+        writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
+    }
+    if !left.is_empty() {
+        unsaved.push(format!("cannot remove {}", left.join(", ")));
+    }
+    if !unsaved.is_empty() {
+        anyhow::bail!("{}", unsaved.join("\n"));
     }
     let reporter = if args.make_whitelist {
         Reporter::Whitelist

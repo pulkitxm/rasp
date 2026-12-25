@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-pub(crate) use rasp_write::{Writers, changed};
+pub(crate) use rasp_write::{Fix, Writers, changed};
 
 const MARK: &str = "\u{feff}";
 
@@ -92,6 +92,44 @@ pub(crate) fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()>
     rasp_write::replace(path, contents)
 }
 
+pub(crate) fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    crate::child::watch_signals();
+    rasp_write::replace_this_name(path, contents)
+}
+
+pub(crate) fn update_unless_linked(path: &Path, read: &str, contents: &str) -> io::Result<bool> {
+    crate::child::watch_signals();
+    rasp_write::update_unless_linked(path, read, contents)
+}
+
+pub(crate) struct Linked<T> {
+    pub(crate) fix: Fix,
+    pub(crate) held: T,
+}
+
+pub(crate) fn update_linked<'a, T>(
+    linked: Vec<Linked<T>>,
+    checked: impl IntoIterator<Item = &'a Path>,
+) -> impl Iterator<Item = (T, PathBuf, io::Result<()>)> {
+    let (fixes, held): (Vec<_>, Vec<_>) = linked
+        .into_iter()
+        .map(|linked| (linked.fix, linked.held))
+        .unzip();
+    let written = rasp_write::update_linked(&fixes, checked);
+    held.into_iter()
+        .zip(fixes)
+        .zip(written)
+        .map(|((held, fix), written)| (held, fix.path, written))
+}
+
+pub(crate) fn update_all<'a>(
+    fixes: &[Fix],
+    checked: impl IntoIterator<Item = &'a Path>,
+) -> Vec<io::Result<()>> {
+    crate::child::watch_signals();
+    rasp_write::update_all(fixes, checked)
+}
+
 pub(crate) fn update(
     path: &Path,
     read: impl AsRef<[u8]>,
@@ -117,14 +155,19 @@ pub(crate) fn amend(path: &Path, read: Option<&str>, contents: &str) -> io::Resu
     let Some(read) = read else {
         return create_new(path, contents);
     };
+    let fix = amended(path, read, contents)?;
     crate::child::watch_signals();
-    marked(path, read)?.map_or_else(
-        || rasp_write::update(path, read, contents),
+    rasp_write::update(path, fix.read, fix.contents)
+}
+
+pub(crate) fn amended(path: &Path, read: &str, contents: &str) -> io::Result<Fix> {
+    Ok(marked(path, read)?.map_or_else(
+        || Fix::new(path, read, contents),
         |now| {
             let contents = [MARK, contents.trim_start_matches(MARK)].concat();
-            rasp_write::update(path, now, contents)
+            Fix::new(path, now, contents)
         },
-    )
+    ))
 }
 
 pub(crate) fn remove(path: &Path, read: &str) -> io::Result<()> {

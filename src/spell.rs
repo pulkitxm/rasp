@@ -34,6 +34,7 @@ mod checker {
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, IgnoreRules, Outcome, Request};
     use crate::skipped::Skipped;
+    use crate::write::{Fix, Linked, update_linked, update_unless_linked};
 
     use super::RULE;
     use super::dictionary::Spelling;
@@ -388,6 +389,10 @@ mod checker {
             .collect()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "reads, fixes and reports in one parallel pass"
+    )]
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
@@ -403,6 +408,15 @@ mod checker {
         let too_big = std::sync::Mutex::new(Vec::new());
         let left_out = std::sync::Mutex::new(Vec::new());
         let unsaved = std::sync::Mutex::new(Vec::new());
+        let linked = std::sync::Mutex::new(Vec::new());
+        let fail = |path: &Path, error| {
+            let error = engine::Unsaved::new(path, error).into();
+            push(&unsaved, engine::ToolFailure::new("spell", &error));
+        };
+        let settle = |count| {
+            _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+            _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
+        };
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
             .flat_map_iter(|(scope, path)| {
@@ -417,7 +431,11 @@ mod checker {
                     let shown = home.shown(request.root, &rel);
                     push(&left_out, Skipped::new(&shown, reason));
                 };
-                let mut found = (|| {
+                let from_root = |mut found: Vec<Diagnostic>| {
+                    engine::show_from(request.root, scope, &mut found);
+                    found
+                };
+                from_root((|| {
                     let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off)
                     else {
                         leave_out(crate::skipped::TURNED_OFF);
@@ -457,17 +475,19 @@ mod checker {
                     if !request.fix || !cached.iter().any(|d| d.fixable) {
                         return cached;
                     }
-                    let (count, updated) = match fixed(path, level, &resolved) {
-                        Ok(Some(fixed)) => fixed,
-                        Ok(None) => return cached,
-                        Err(failure) => {
-                            push(&unsaved, failure);
+                    let Some((count, text, updated)) = fixed(path, level, &resolved) else {
+                        return cached;
+                    };
+                    let is_written = match update_unless_linked(path, &text, &updated) {
+                        Ok(is_written) => is_written,
+                        Err(error) => {
+                            fail(path, error);
                             return cached;
                         }
                     };
-                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                    _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                    diagnose(
+                    let fix =
+                        (!is_written).then(|| Fix::new(path.as_path(), text, updated.as_str()));
+                    let left = diagnose(
                         path,
                         &rel,
                         level,
@@ -477,16 +497,38 @@ mod checker {
                             raw: None,
                             lossless: true,
                         }),
-                    )
-                })();
-                if !scope.at_root {
-                    for diagnostic in &mut found {
-                        diagnostic.path = home.shown(request.root, &diagnostic.path);
-                    }
-                }
-                found
+                    );
+                    let Some(fix) = fix else {
+                        settle(count);
+                        return left;
+                    };
+                    let held = (count, from_root(left), from_root(cached));
+                    push(&linked, Linked { fix, held });
+                    Vec::new()
+                })())
             })
             .collect();
+        let linked = unlocked(linked);
+        let examined = files
+            .iter()
+            .filter(|(scope, path)| {
+                let level = scope.plan.engine_level(RULE, &scope.group.home.rel(path));
+                let resolved = speller.policy(path).filter(|_| level != Severity::Off);
+                resolved.is_some_and(|resolved| resolved.policy.check_files)
+            })
+            .map(|(_, path)| path.as_path());
+        for ((count, fixed, left), path, written) in update_linked(linked, examined) {
+            diagnostics.extend(match written {
+                Ok(()) => {
+                    settle(count);
+                    fixed
+                }
+                Err(error) => {
+                    fail(&path, error);
+                    left
+                }
+            });
+        }
         progress(files.len());
         diagnostics.sort();
         let mut notes = unlocked(too_big);
@@ -515,20 +557,13 @@ mod checker {
         path: &Path,
         level: Severity,
         resolved: &Resolved<'_>,
-    ) -> Result<Option<(usize, String)>, engine::ToolFailure> {
+    ) -> Option<(usize, String, String)> {
         let source = read(path, resolved.explicit, &resolved.policy);
-        let Some(Source { text, .. }) = source.filter(|source| source.lossless) else {
-            return Ok(None);
-        };
+        let Source { text, .. } = source.filter(|source| source.lossless)?;
         let edits = engine::wanted_fixes(&text, &tagged(find(&text, resolved), level));
         let count = edits.len();
-        let Some(updated) = engine::apply_fixes(&text, edits) else {
-            return Ok(None);
-        };
-        crate::write::update(path, &text, &updated).map_err(|error| {
-            engine::ToolFailure::new("spell", &engine::Unsaved::new(path, error).into())
-        })?;
-        Ok(Some((count, updated)))
+        let updated = engine::apply_fixes(&text, edits)?;
+        Some((count, text, updated))
     }
 
     fn too_large(rel: &str, size: u64) -> String {

@@ -535,7 +535,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             );
         };
         write::apply(&path, kind, &locale, separator, &plan.additions, None)?;
-        let files = extract::rewrite(&plan)?;
+        let files = extract::rewrite(&plan, &files)?;
         if !args.json {
             writeln!(
                 out,

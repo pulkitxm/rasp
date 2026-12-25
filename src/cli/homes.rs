@@ -272,11 +272,42 @@ fn split(
             let overrides = home_overrides(&home, &prepared.root);
             parse_for(mode, &args, &overrides, &home)
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<_>>>()?;
+    if runs.iter().any(python::Invocation::may_write) {
+        python::rehearse(with_names_of_other_runs(&runs)?);
+    }
     Ok(Split {
         runs: Some(runs),
         asked,
     })
+}
+
+fn with_names_of_other_runs(runs: &[python::Invocation]) -> Result<Vec<python::Invocation>> {
+    let run_of: HashMap<&Path, usize> = runs
+        .iter()
+        .enumerate()
+        .flat_map(|(run, invocation)| invocation.files.iter().map(move |file| (&**file, run)))
+        .collect();
+    let shared: HashSet<&Path> = rasp_write::names_of_linked(run_of.keys().copied())
+        .into_iter()
+        .filter(|names| {
+            let mut runs = names.iter().map(|name| run_of.get(name));
+            let first = runs.next();
+            runs.any(|run| Some(run) != first)
+        })
+        .flatten()
+        .collect();
+    let is_shared = |file: &&PathBuf| shared.contains(file.as_path());
+    runs.iter()
+        .filter(|run| run.files.iter().any(|file| is_shared(&file)))
+        .map(|run| {
+            let options = run.user_args.len() - run.files.len();
+            let mut args: Vec<OsString> = run.user_args.iter().take(options).cloned().collect();
+            let files = run.files.iter().filter(is_shared);
+            args.extend(files.map(|file| file.as_os_str().to_owned()));
+            Ok(run.with_args(&args)?)
+        })
+        .collect()
 }
 
 fn force_excludes(args: &mut Vec<OsString>) {

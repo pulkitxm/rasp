@@ -341,7 +341,7 @@ impl Cache {
             if let Some(parent) = destination.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            crate::write::replace(&destination, &bytes)?;
+            crate::write::replace_this_name(&destination, &bytes)?;
             restored += 1;
         }
         Ok(restored)

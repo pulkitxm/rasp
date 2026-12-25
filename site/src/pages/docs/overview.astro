@@ -370,17 +370,19 @@ const faq = [
       and then swap it in, so a crash, a full disk or Ctrl-C leaves either the
       old content or the new. What a killed run leaves there is removed by a
       later run on that folder. Permissions and symlinks stay as they were. A
-      second hard link to the file keeps the old content, as with{" "}
-      <code>git checkout</code>. A rasp that is killed within the instant of the
-      swap can leave a text under a name like <code>.rasp-a1b2c3-....old</code>{" "}
-      in one of these places. The next <code>rasp fmt</code>, <code>lint</code>{" "}
-      or <code>check</code> of that folder names it when it may be yours, and
-      rasp only ever removes the text it read or the text it wrote. Windows
-      swaps files in two steps, so there the file itself can be missing after
-      such a kill: move the text that rasp names back. A file that cannot be
-      swapped, because its folder takes no new files or you cannot keep its
-      owner or the rights of its group, is left as it was, named, and makes the
-      exit code something other than <code>0</code>.
+      file with more than one hard link is written in place instead, so every
+      name shows the new content: see{" "}
+      <a href="#writes">how rasp writes a file</a>. A rasp that is killed within
+      the instant of the swap can leave a text under a name like{" "}
+      <code>.rasp-a1b2c3-....old</code> in one of these places. The next{" "}
+      <code>rasp fmt</code>, <code>lint</code> or <code>check</code> of that
+      folder names it when it may be yours, and rasp only ever removes the text
+      it read or the text it wrote. Windows swaps files in two steps, so there
+      the file itself can be missing after such a kill: move the text that rasp
+      names back. A file that cannot be swapped, because its folder takes no new
+      files or you cannot keep its owner or the rights of its group, is left as
+      it was, named, and makes the exit code something other than <code>0</code>
+      .
     </dd>
     <dt>Leaves your edits alone</dt>
     <dd>
@@ -426,6 +428,73 @@ const faq = [
       mask the value.
     </dd>
   </dl>
+
+  <h2 id="writes">How rasp writes a file</h2>
+  <p>
+    Every command that fixes, formats or edits your files first checks that the
+    file still holds what rasp read, and then writes it in one of these ways. A
+    file it cannot save is named, and the exit code is something other than{" "}
+    <code>0</code>.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>File</th>
+        <th>How it is written</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>One name</td>
+        <td>
+          The new content goes into a new file with the same owner, permissions,
+          extended attributes and access lists, which then takes the place of
+          the old one. A crash or a full disk leaves the old content or the new.
+        </td>
+      </tr>
+      <tr>
+        <td>More than one hard link</td>
+        <td>
+          Written in place, so it stays one file: same inode, owner and
+          permissions, and the new content under every name. rasp first saves a
+          copy of the old content inside <code>.git</code>, or beside the file
+          when there is no git folder, then writes, syncs and reads the file
+          back. When a write fails, for example on a full disk, the old content
+          is put back.
+        </td>
+      </tr>
+      <tr>
+        <td>A symlink</td>
+        <td>
+          The file it points to is written in one of the two ways above, and the
+          link stays.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    A write in place is not one step. A rasp that is killed, or a machine that
+    stops, in the middle of it can leave a file with half of each text. The copy
+    of the old content is then still there, under a name like{" "}
+    <code>.rasp-a1b2c3-copy_of_app.js.old</code>, and the next{" "}
+    <code>rasp fmt</code>, <code>lint</code> or <code>check</code> of that
+    folder names it. When another program saves the file at the same moment,
+    rasp leaves what it finds, keeps the old content in{" "}
+    <code>name.rasp-kept</code> and names both. On Windows no other program can
+    write to the file meanwhile. On Linux and macOS a save in the instant
+    between the last look and the write can be lost.
+  </p>
+  <p>
+    When one run finds two names of the same file, <code>rasp fmt</code>,{" "}
+    <code>rasp check --fix</code>, <code>rasp spell --fix</code>,{" "}
+    <code>rasp deadcode --fix</code>, <code>rasp i18n extract --write</code> and
+    the fixes for JavaScript, TypeScript and Python need all of them to ask for
+    the same content. If the settings or the rules of two names differ, the file
+    stays as it is and rasp names both. The other linters write the fix that any
+    name asks for. Clippy fixes of a file that belongs to two Cargo workspaces
+    are not applied, and outputs that <code>rasp run</code> restores from its
+    cache always become files of their own.
+  </p>
 
   <h2 id="where-it-runs">Where it runs</h2>
   <table>

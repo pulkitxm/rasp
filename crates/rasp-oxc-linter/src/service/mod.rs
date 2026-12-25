@@ -11,7 +11,7 @@ use crate::{DirectivesStore, Linter, RuleTimingStore, suppression::DiffManager};
 mod runtime;
 use runtime::Runtime;
 pub use runtime::{
-    OsFileSystem, RuntimeFileSystem, SeeMessages, messages_are_seen, see_messages,
+    OsFileSystem, RuntimeFileSystem, SeeMessages, messages_are_seen, not_written, see_messages,
     see_messages_with,
 };
 #[derive(Clone)]

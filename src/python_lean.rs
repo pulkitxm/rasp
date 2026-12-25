@@ -266,7 +266,13 @@ pub(crate) fn run_here(_: Invocation) -> Result<u8> {
     Ok(0)
 }
 
+pub(crate) fn rehearse(_: Vec<Invocation>) {}
+
 impl Invocation {
+    pub(crate) const fn may_write(&self) -> bool {
+        false
+    }
+
     pub(crate) const fn maps(&self, _: &Path) -> Result<bool> {
         Ok(false)
     }

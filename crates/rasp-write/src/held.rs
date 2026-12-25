@@ -108,7 +108,7 @@ pub(crate) fn put(
         return Ok(());
     };
     let now = held.contents().clone();
-    if let Some((now, new)) = crate::onto(&turn, now, read, contents, merges)? {
+    if let Some((now, new)) = crate::join(&turn, now, read, contents, merges)? {
         turn.saved(read, &now, &new);
         held.keep(new.into_owned());
     }

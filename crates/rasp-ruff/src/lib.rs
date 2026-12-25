@@ -26,6 +26,7 @@ use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
 pub use crate::findings::{Finding, Position, Repair, Replacement};
+pub use crate::linked::rehearse;
 pub use crate::logging::repeatable_warnings;
 use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;
@@ -36,6 +37,7 @@ mod cache;
 mod commands;
 mod diagnostics;
 mod findings;
+mod linked;
 mod logging;
 pub mod notebook;
 mod printer;
@@ -286,6 +288,7 @@ fn check_with(
     let root_project = resolve::resolve(&config_arguments, cli.stdin_filename.as_deref())?;
 
     let mut writer: Box<dyn Write> = match cli.output_file {
+        _ if linked::is_rehearsing() => Box::new(io::sink()),
         Some(path) if !cli.watch => {
             colored::control::set_override(false);
             if let Some(parent) = path.parent() {
@@ -391,7 +394,10 @@ fn check_with(
             reason_opt,
             suppression_kind,
         )?;
-        if modifications > 0 && config_arguments.log_level >= LogLevel::Default {
+        if modifications > 0
+            && config_arguments.log_level >= LogLevel::Default
+            && !linked::is_rehearsing()
+        {
             let s = if modifications == 1 { "" } else { "s" };
             let suppression = match suppression_kind {
                 SuppressionKind::Noqa => "noqa directive",

@@ -2680,23 +2680,44 @@ fn lint_with(
 fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
     let format = output_format(args).filter(|format| crate::ruff_reports::joins(format));
     let Some(format) = format.filter(|_| runs.len() > 1) else {
-        return runs
-            .into_iter()
-            .try_fold(0, |worst, run| Ok(worst.max(python::run(run)?)));
+        let (codes, failed) = in_every_folder(runs, python::run)?;
+        return Ok(codes.into_iter().fold(failed, u8::max));
     };
-    let mut worst = 0;
-    let mut texts = Vec::with_capacity(runs.len());
-    for run in runs {
+    let (reports, failed) = in_every_folder(runs, |run| {
         let report = tempfile::NamedTempFile::new()?.into_temp_path();
         let mut args: Vec<OsString> = vec!["--output-file".into(), report.as_os_str().to_owned()];
         args.extend(run.user_args.iter().cloned());
-        worst = worst.max(python::run(run.with_args(&args)?)?);
-        texts.push(std::fs::read_to_string(&report)?);
+        let code = python::run(run.with_args(&args)?)?;
+        Ok((code, std::fs::read_to_string(&report)?))
+    })?;
+    let (codes, reports): (Vec<u8>, Vec<String>) = reports.into_iter().unzip();
+    if !reports.is_empty() {
+        let texts: Vec<&str> = reports.iter().map(String::as_str).collect();
+        let report = crate::ruff_reports::join(format, &texts).unwrap_or_else(|| reports.concat());
+        std::io::stdout().lock().write_all(report.as_bytes())?;
     }
-    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let joined = crate::ruff_reports::join(format, &texts).unwrap_or_else(|| texts.concat());
-    std::io::stdout().lock().write_all(joined.as_bytes())?;
-    Ok(worst)
+    Ok(codes.into_iter().fold(failed, u8::max))
+}
+
+fn in_every_folder<T>(
+    runs: Vec<python::Invocation>,
+    run: impl Fn(python::Invocation) -> Result<T>,
+) -> Result<(Vec<T>, u8)> {
+    let mut done = Vec::new();
+    let mut failed = BTreeSet::new();
+    for invocation in runs {
+        match run(invocation) {
+            Ok(ran) => done.push(ran),
+            Err(error) if crate::closed_stdout(&error) => return Err(error),
+            Err(error) => {
+                let error = format!("rasp: {error:#}");
+                if failed.insert(error.clone()) {
+                    writeln!(std::io::stderr().lock(), "{error}")?;
+                }
+            }
+        }
+    }
+    Ok((done, if failed.is_empty() { 0 } else { 2 }))
 }
 
 pub(crate) fn output_format(args: &[OsString]) -> Option<&str> {
