@@ -100,7 +100,7 @@ fn one_folder_that_hangs_does_not_stop_the_others() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let project = project(&root, &["a/", "hangs/", "x/"]);
-    write(&project, "rasp.toml", "[limits]\ntimeout = 5\n");
+    write(&project, "rasp.toml", "[limits]\ntimeout = 2\n");
     let (report, calls) = lint(&root, &project);
     assert_eq!(calls, ["/a", "/hangs", "/x"], "{report}");
     let mut seen = seen_by_the_plugin(&report);
@@ -108,6 +108,6 @@ fn one_folder_that_hangs_does_not_stop_the_others() {
     assert_eq!(seen, ["a/main.tf", "x/main.tf"], "{report}");
     let failed = report["failed"].to_string();
     assert!(failed.contains("hangs/main.tf"), "{report}");
-    assert!(failed.contains("after 5s"), "{report}");
+    assert!(failed.contains("timed out after 6s"), "{report}");
     assert_eq!(report["summary"]["complete"], false, "{report}");
 }
