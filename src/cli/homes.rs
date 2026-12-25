@@ -393,6 +393,19 @@ pub(super) fn blocks_by_home(
     Ok(asked)
 }
 
+pub(super) fn stdin_blocks(prepared: &Prepared, path: &Path) -> Result<python::Blocks> {
+    let full = crate::canonical::working_folder()?.join(path);
+    let home = folder_of(&full).and_then(|dir| prepared.tree.home(&dir).ok());
+    let args = &prepared.ruff_args;
+    let blocks = python::blocks_for(path, args, &prepared.overrides);
+    Ok(match home {
+        Some(home) if !Arc::ptr_eq(&home, &prepared.home) && !blocks.files().is_empty() => {
+            python::blocks_for(path, args, &home_overrides(&home, &prepared.root))
+        }
+        _ => blocks,
+    })
+}
+
 pub(super) fn splits(
     setup: &Setup,
     found: &Scan,
@@ -429,8 +442,10 @@ pub(super) fn subject(rest: &[OsString], cwd: &Path) -> Option<PathBuf> {
             path = path.or_else(|| named(rest, cwd).pop());
         }
     }
-    let dir = engine::without_parents(&cwd.join(path?))
-        .parent()?
-        .to_path_buf();
+    path.map(|path| cwd.join(path))
+}
+
+pub(super) fn folder_of(file: &Path) -> Option<PathBuf> {
+    let dir = engine::without_parents(file).parent()?.to_path_buf();
     Some(dir.canonicalize().unwrap_or(dir))
 }

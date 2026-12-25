@@ -1134,6 +1134,8 @@ fn set_up(opened: Opened, gone: Gone, memory: Option<Memory>) -> Result<Setup> {
         drop(surveys.of(&scope, home.config.files.vendored));
     }
     let own = homes::subject(&extras.rest, &cwd)
+        .filter(|path| !matches!(gone, Gone::Format) || !is_markdown(path))
+        .and_then(|path| homes::folder_of(&path))
         .map_or_else(|| Ok(Arc::clone(&home)), |folder| tree.home(&folder))?;
     let (overrides, mut unreadable) =
         python::overrides(&own.config, &own.base, &scope, &extras.rest, &surveys)?;
@@ -2923,6 +2925,10 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
     Ok((flags, rest))
 }
 
+fn is_markdown(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+}
+
 fn python_targets(
     invocation: python::Invocation,
     has_dash: bool,
@@ -3540,8 +3546,8 @@ fn native_report(
         &flags.ignore_path,
     )?;
     if let Some(path) = flags.stdin_filepath.as_ref() {
-        let blocks = if path.extension().is_some_and(|ext| ext == "md") {
-            python::blocks_for(path, &prepared.ruff_args, &prepared.overrides)
+        let blocks = if is_markdown(path) {
+            homes::stdin_blocks(prepared, path)?
         } else {
             python::Blocks::default()
         };

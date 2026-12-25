@@ -691,12 +691,14 @@ mod tests {
                 parents: false,
             },
             raspignore: true,
+            chooses_files: true,
             enters: &|folder| {
                 if folder.ends_with("gone") {
                     std::fs::remove_dir_all(folder).unwrap();
                 }
                 true
             },
+            passes_by: &|_| false,
             wants: &|_| true,
             configured: &|_| {},
         };
