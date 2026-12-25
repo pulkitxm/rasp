@@ -76,7 +76,7 @@ use crate::{
         },
     },
     options::{FormatTrailingCommas, Semicolons, TrailingSeparator},
-    parentheses::NeedsParentheses,
+    parentheses::{NeedsParentheses, suppressed_expression_needs_parentheses},
     print::parameters::can_avoid_parentheses,
     utils::{
         array::write_array_node,
@@ -613,6 +613,10 @@ fn expression_statement_needs_semicolon<'a>(
         return true;
     }
 
+    if !verbatim && starts_with_suppressed_hazard(stmt, f) {
+        return true;
+    }
+
     // Arrow functions need semicolon only if they will have parentheses
     // e.g., `(a) => {}` needs `;(a) => {}` but `a => {}` doesn't need semicolon
     if let Expression::ArrowFunctionExpression(arrow) = &stmt.expression {
@@ -678,6 +682,34 @@ fn expression_statement_needs_semicolon<'a>(
     })
 }
 
+/// The outermost suppressed node among those that start the statement.
+fn suppressed_left_side<'a, 'b>(
+    stmt: &'b AstNode<'_, 'a, ExpressionStatement<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> Option<ExpressionLeftSide<'a, 'b>> {
+    ExpressionLeftSide::from(stmt.expression())
+        .iter(f.allocator())
+        .find(|left| f.comments().is_span_suppressed(left.span()))
+}
+
+/// Whether the statement starts with a suppressed node that prints with a `(` in front of it,
+/// or whose source text starts with a token that continues the line above.
+fn starts_with_suppressed_hazard<'a>(
+    stmt: &AstNode<'_, 'a, ExpressionStatement<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    suppressed_left_side(stmt, f).is_some_and(|left| {
+        matches!(
+            f.source_text().as_bytes()[left.span().start as usize],
+            b'(' | b'[' | b'`' | b'+' | b'-' | b'/' | b'<'
+        ) || matches!(
+            &left,
+            ExpressionLeftSide::Expression(expression)
+                if suppressed_expression_needs_parentheses(expression, f)
+        )
+    })
+}
+
 /// Prints the statement's leading comments with the `semi: false` ASI guard spliced in
 /// before a trailing type cast comment: `;/** @type {string[]} */ ([]).forEach(...)`.
 /// `/** @type {string[]} */ ;([]).forEach(...)` form breaks type cast.
@@ -690,6 +722,19 @@ fn write_leading_comments_with_asi_guard<'a>(
     let start = stmt.span().start;
     let needs_semicolon = f.options().semicolons == Semicolons::AsNeeded
         && expression_statement_needs_semicolon(stmt, f, verbatim);
+    if needs_semicolon
+        && !verbatim
+        && let Some(start) = suppressed_left_side(stmt, f).map(|left| left.span().start)
+    {
+        // The comments in the dropped parentheses go before the `;` too:
+        // behind it, they would trail the statement above
+        let comments = f.context().comments().comments_before(start);
+        if !comments.iter().any(|comment| f.comments().is_type_cast_comment(comment)) {
+            write!(f, [FormatLeadingComments::CommentsOfNode(comments, start), ";"]);
+            f.context_mut().comments_mut().mark_suppressed(start);
+            return;
+        }
+    }
     let leading_comments = f.context().comments().comments_before(start);
     let split = if needs_semicolon
         && leading_comments.last().is_some_and(|last| f.comments().is_type_cast_comment(last))

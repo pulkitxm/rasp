@@ -690,7 +690,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, IdentifierReference
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -785,7 +784,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ThisExpression> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -836,7 +834,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrayExpression<'a>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -943,7 +940,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ObjectExpression<'a
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1129,7 +1125,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TemplateLiteral<'a>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1180,7 +1175,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TaggedTemplateExpre
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1277,7 +1271,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ComputedMemberExpre
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1328,7 +1321,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, StaticMemberExpress
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1379,7 +1371,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, PrivateFieldExpress
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1430,7 +1421,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, CallExpression<'a>>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1481,7 +1471,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, NewExpression<'a>> 
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1532,7 +1521,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ImportMeta> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1583,7 +1571,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, NewTarget> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1682,7 +1669,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, UpdateExpression<'a
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1733,7 +1719,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, UnaryExpression<'a>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1784,7 +1769,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, BinaryExpression<'a
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1835,7 +1819,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, PrivateInExpression
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1886,7 +1869,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, LogicalExpression<'
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1937,7 +1919,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ConditionalExpressi
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -1988,7 +1969,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, AssignmentExpressio
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -2360,7 +2340,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, SequenceExpression<
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -2411,7 +2390,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Super> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -2462,7 +2440,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, AwaitExpression<'a>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -2513,7 +2490,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ChainExpression<'a>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -2598,7 +2574,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ParenthesizedExpres
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -3669,7 +3644,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Function<'a>> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -3819,7 +3793,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionExpres
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -3870,7 +3843,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, YieldExpression<'a>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -3921,7 +3893,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Class<'a>> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -4239,7 +4210,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ImportExpression<'a
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -4633,7 +4603,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, V8IntrinsicExpressi
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -4684,7 +4653,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, BooleanLiteral> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -4735,7 +4703,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, NullLiteral> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -4786,7 +4753,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, NumericLiteral<'a>>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -4837,7 +4803,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, StringLiteral<'a>> 
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -4888,7 +4853,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, BigIntLiteral<'a>> 
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -4939,7 +4903,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, RegExpLiteral<'a>> 
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -6091,7 +6054,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSConditionalType<'
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -6122,7 +6084,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_union_needs_parentheses(self, f),
                 f,
             );
@@ -6168,7 +6129,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSIntersectionType<
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_intersection_needs_parentheses(self, f),
                 f,
             );
@@ -6241,7 +6201,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSTypeOperator<'a>>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -7382,7 +7341,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSInferType<'a>> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -7433,7 +7391,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSTypeQuery<'a>> {
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -7579,7 +7536,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSFunctionType<'a>>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -7630,7 +7586,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSConstructorType<'
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -7725,7 +7680,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSAsExpression<'a>>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -7776,7 +7730,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSSatisfiesExpressi
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -7827,7 +7780,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSTypeAssertion<'a>
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -7955,7 +7907,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSNonNullExpression
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
@@ -8072,7 +8023,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSInstantiationExpr
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
-                self.leading_comments_start(),
                 suppressed_expression_needs_parentheses(self, f),
                 f,
             );
