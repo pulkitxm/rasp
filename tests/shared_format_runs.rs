@@ -65,7 +65,7 @@ fn starts(log: &Path) -> usize {
 
 fn rasp(root: &Path, tool: &Tool, program: &Path, home: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--no-cache", "--verbose"])
+        .args(["fmt", "--no-cache"])
         .current_dir(root)
         .env(tool.variable, program)
         .env("HOME", home)
