@@ -414,6 +414,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         .map(|(module, error)| FileFailure {
             tool: Linter::Govet.tool(),
             path: crate::engine::relative(root, &module.join("go.mod")),
+            stopped: false,
             reason: format!("{error:#}"),
         })
         .collect();

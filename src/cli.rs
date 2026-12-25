@@ -214,6 +214,8 @@ enum Command {
         #[command(subcommand)]
         command: CacheCommand,
     },
+    #[command(about = "Print the licenses of rasp and of the third-party software in it")]
+    Licenses,
 }
 
 #[derive(Debug, Subcommand)]
@@ -291,6 +293,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Fmt { args }) => format_files(args),
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
+        Some(Command::Licenses) => print_licenses(),
         Some(Command::Mcp) => agents::mcp_server::serve(),
         Some(Command::Lsp(args)) => crate::lsp::run(args),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
@@ -1754,6 +1757,8 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || tools::hit_a_limit(error)
+                    || error.is::<tools::LostCheck>()
                     || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
@@ -2733,7 +2738,6 @@ fn format_stdin(
         rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
     }
     let rel = engine::relative(root, &absolute);
-    rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
     let decoded = engine::decode(bytes.clone());
     let ignored = resolver.ignored(&absolute)
         || tools::in_scope(root, vec![absolute.clone()], true, decoded.as_deref())?.is_empty();
@@ -2810,6 +2814,16 @@ fn format_stdin(
         out.write_all(formatted.as_bytes())?;
     }
     Ok(u8::from(flags.dry() && differs))
+}
+
+fn print_licenses() -> Result<ExitCode> {
+    const OWN: &str = include_str!("../LICENSE");
+    const OTHERS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/licenses.gz"));
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{OWN}")?;
+    _ = std::io::copy(&mut flate2::read::GzDecoder::new(OTHERS), &mut out)?;
+    crate::footer::say_beside_data("Printed the licenses");
+    Ok(ExitCode::SUCCESS)
 }
 
 fn list_rules(json: bool) -> Result<ExitCode> {
