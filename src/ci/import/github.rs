@@ -664,7 +664,8 @@ impl Reader<'_> {
 
     fn push(&mut self, mut step: Step, label: &str, place: &Place<'_>, built: &mut Built) {
         let (kept, dropped) = risk::without_installs(&step.run);
-        for why in dropped {
+        for (line, why) in dropped {
+            built.lost.add(label, &line, &why);
             self.found.leave_out(place.job, label, why);
         }
         if kept.trim().is_empty() {

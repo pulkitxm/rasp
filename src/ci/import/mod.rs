@@ -631,10 +631,11 @@ fn without_what_it_needs(
             .to_owned()
     };
     let needs = all_needs(job, waits);
-    let downloaded = needs.iter().filter(|_| job.downloads);
-    let gave = downloaded
-        .chain(&job.takes)
-        .filter(|need| gives.contains(*need))
+    let is_known = needs.iter().any(|need| gives.contains(need));
+    let gave = needs
+        .iter()
+        .filter(|need| job.downloads && (!is_known || gives.contains(*need)))
+        .chain(job.takes.iter().filter(|need| gives.contains(*need)))
         .find(lacks);
     if let Some(need) = gave {
         return Some(format!(

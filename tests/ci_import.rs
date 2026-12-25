@@ -2089,6 +2089,7 @@ fn a_build_lost_to_a_secret_or_an_install_is_a_lost_build() {
     for steps in [
         "      - run: make build\n        env:\n          TOKEN: ${{ secrets.TOKEN }}\n      - run: ./build/tests all\n",
         "      - run: sudo apt-get install -y gcc && make build\n      - run: ./build/tests all\n",
+        "      - run: sudo make build\n      - run: ./build/tests all\n",
     ] {
         let dir = project(".");
         let root = dir.path();
@@ -2143,6 +2144,19 @@ fn a_download_counts_through_other_jobs_and_for_each_matrix_run() {
             "{said}"
         );
     }
+}
+
+#[test]
+fn a_download_from_a_job_with_an_unknown_action_is_a_lost_build() {
+    let text = "on: push\njobs:\n  package:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: someone/builds-and-uploads@v2\n  smoke:\n    needs: package\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: cargo test\n";
+    let dir = project(".");
+    let root = dir.path();
+    write(root, ".github/workflows/ci.yml", text);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("smoke (not in the ci pipeline: uses what package makes"),
+        "{said}"
+    );
 }
 
 #[test]

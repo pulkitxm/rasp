@@ -2381,7 +2381,7 @@ const BLOCKS: &[&str] = &[
     "}", "function",
 ];
 
-pub(super) fn without_installs(whole: &str) -> (String, Vec<String>) {
+pub(super) fn without_installs(whole: &str) -> (String, Vec<(String, String)>) {
     let script = joined(whole);
     let script = script.as_str();
     let is_flat = !script.contains("<<")
@@ -2412,7 +2412,8 @@ pub(super) fn without_installs(whole: &str) -> (String, Vec<String>) {
                         .is_some_and(|why| INSTALLS.contains(&why.as_str()))
                 });
             if only_installs {
-                dropped.extend(risk_in(line, &Project::default()));
+                let why = risk_in(line, &Project::default());
+                dropped.extend(why.map(|why| ((*line).to_owned(), why)));
             }
             !only_installs
         })
