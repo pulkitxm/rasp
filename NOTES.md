@@ -9,11 +9,13 @@ Decisions of this lane, each made without asking:
 - The result cache is off for ShellCheck and actionlint when `SHELLCHECK_OPTS` names files that rasp does not list. `.editorconfig` is part of the key for ShellCheck, which reads `shellcheck.*` settings from it since 0.12.0.
 - A `dart analyze` that ends with an error is split like one that needs too much memory, so one file is named and the others keep their findings. When no run of Dart works, the linter fails as a whole.
 - An include that fits more than 64 files of a project is followed only to the nearest one.
-- rasp lints Protocol Buffers files itself since #919, so the modules of this lane that drove buf are gone and their rules live in `crates/rasp-infra/src/buf/guess.rs`. They apply only where no `buf.yaml` names the module; with one, rasp reports what buf reports.
+- `main` lints Protocol Buffers files in Rust now, so the modules of this lane that drove buf are gone and their rules live in `crates/rasp-infra/src/buf/guess.rs`. They apply only where no `buf.yaml` names the module; with one, rasp reports what buf reports.
 - Without a `buf.yaml`, an import that is not below the guessed folder is looked up in the visible `.proto` files of the project by the end of its path. One file, or several with the same bytes, stands for the import. If it leads to an error that is not there without it, the import counts as unknown for that one file, and the warning quotes the error, because it can be a real one.
 - An unknown import does not leave its file unchecked. Every rule runs, and only names that can come from the import are not checked, which is what rasp already does for a buf dependency that is not downloaded. The exit code does not change for it.
 - Bazel (`MODULE.bazel`, `WORKSPACE`, `WORKSPACE.bazel`) counts as a build that adds imports, like Maven, Gradle and sbt.
 - Without a `buf.yaml`, two files that declare one name clash only if they are in one folder, if their packages put them below one source root, or if one file imports both, directly or not. The same holds for the number of an extension. Without this, each copy of a file in a repository of examples was an error.
+- A `.h` with a C++ source of the same name beside it, and no `.c` of that name, is read as C++ first and as C second. When one of two readings of a header misses a file, the errors of the other one count.
+- A C or C++ part that does not compile, on its own or through a file that includes it, is kept in the cache with its reason. A reason that comes from a time or memory limit is not kept, so the next run tries again.
 - `wip-wide-tools` and `wip-wide-tools-clang` hold 15 commits that are not on this branch. Each was done again here in another form before, so they were not merged.
 - `ci.yml` was not dispatched for this branch: one part of the task asks for it and another forbids workflow runs, and the stricter one was followed.
 
