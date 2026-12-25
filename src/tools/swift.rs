@@ -398,7 +398,7 @@ fn fix_files(root: &Path, rels: &[String]) -> Result<()> {
         "--quiet".to_owned(),
         "--force-exclude".to_owned(),
     ];
-    args.extend_from_slice(rels);
+    args.extend(rels.iter().map(|rel| super::argument(rel)));
     let output = run_tool(
         &SWIFTLINT,
         &args,
@@ -468,7 +468,7 @@ fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Foun
     } else {
         args.push("--force-exclude".to_owned());
     }
-    args.extend_from_slice(rels);
+    args.extend(rels.iter().map(|rel| super::argument(rel)));
     let output = run_tool(
         &SWIFTLINT,
         &args,

@@ -514,6 +514,15 @@ impl Target {
     }
 }
 
+fn plain(cargo: &Path) -> Command {
+    let mut command = Command::new(cargo);
+    _ = command
+        .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_TERM_PROGRESS_WHEN", "never")
+        .env("CARGO_TERM_VERBOSE", "false");
+    command
+}
+
 fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
     let manifest = std::path::absolute(manifest)?;
     let mut found = metadata_from(cargo, &manifest)?;
@@ -535,7 +544,7 @@ fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
 }
 
 fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
-    let output = Command::new(cargo)
+    let output = plain(cargo)
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .arg("--manifest-path")
         .arg(manifest)
@@ -1015,7 +1024,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let lock = workspace.root.join("Cargo.lock");
     let had_lock = lock.is_file();
     let locked = had_lock && !ignored(root, &lock);
-    let mut command = Command::new(cargo);
+    let mut command = plain(cargo);
     _ = command
         .arg("clippy")
         .args([
@@ -1024,7 +1033,6 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
             "--keep-going",
             "--message-format=json",
         ])
-        .env("CARGO_TERM_COLOR", "never")
         .current_dir(&workspace.root);
     if locked {
         _ = command.arg("--locked");

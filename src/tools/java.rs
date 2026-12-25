@@ -16,7 +16,7 @@ use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use super::pmd_level::{Level, Problem};
 use super::tool_key::Key;
-use super::{FileFailure, Found, run_tool};
+use super::{FileFailure, Found, argument, run_tool};
 
 #[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -704,15 +704,6 @@ fn one_ruleset(root: &Path, config: String) -> String {
     } else {
         format!("./{near}")
     }
-}
-
-fn argument(path: &str) -> String {
-    let dot = if path.starts_with(['-', '@']) {
-        "./"
-    } else {
-        ""
-    };
-    format!("{dot}{path}")
 }
 
 fn without_closed(
