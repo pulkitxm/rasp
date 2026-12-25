@@ -10,6 +10,7 @@ on:
       - ".github/workflows/gate.yml"
       - ".github/workflows/gate-job.yml"
       - "eval/gate.*"
+      - "eval/shards.py"
       - "eval/sweep.py"
 
 permissions:

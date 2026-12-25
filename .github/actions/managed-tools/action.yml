@@ -1,0 +1,27 @@
+name: Managed tools
+description: Install the tools rasp manages before a test needs one, and keep them between runs
+
+inputs:
+  binary:
+    description: The rasp binary to install them with
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Find the pinned versions
+      id: pins
+      shell: bash
+      run: |
+        echo "RASP_TOOLS_DIR=$RUNNER_TEMP/rasp-tools" >> "$GITHUB_ENV"
+        echo "pins=$( (grep -rhoE '"[0-9a-f]{64}"' src | sort; cat scripts/install-managed-tools.sh) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/rasp-tools
+        key: rasp-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.pins }}
+    - name: Install every managed tool
+      shell: bash
+      env:
+        BINARY: ${{ inputs.binary }}
+        LLVM_PROFILE_FILE: ${{ runner.temp }}/managed-tools.profraw
+      run: scripts/install-managed-tools.sh "$BINARY"

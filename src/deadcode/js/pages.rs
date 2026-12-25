@@ -31,7 +31,7 @@ pub(crate) fn served_by_php(dir: &Path) -> bool {
 }
 
 fn script_names(path: &Path) -> Vec<String> {
-    let text = std::fs::read(path).unwrap_or_default();
+    let text = crate::engine::read_bytes(path).unwrap_or_default();
     let text = String::from_utf8_lossy(&text);
     SCRIPT_NAME
         .iter()

@@ -1,13 +1,13 @@
 $ rasp cache stats --json
 {
-  "dir": "/home/you/.cache/rasp/results/a00d1603eb876289",
+  "dir": "/home/you/.cache/rasp/results/ce9815fc6748784b",
   "repos": 1,
   "entries": 8,
-  "bytes": 1188,
+  "bytes": 1230,
   "tools": {
     "check": {
       "entries": 3,
-      "bytes": 373
+      "bytes": 394
     },
     "fmt": {
       "entries": 2,
@@ -15,7 +15,7 @@ $ rasp cache stats --json
     },
     "spell": {
       "entries": 3,
-      "bytes": 481
+      "bytes": 502
     }
   },
   "cargo_builds": {
@@ -25,7 +25,7 @@ $ rasp cache stats --json
   "ruff_bytes": 0,
   "limit": {
     "bytes": 1073741824,
-    "used": 1188
+    "used": 1230
   },
   "stale_repos": 0
 }

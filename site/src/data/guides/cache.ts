@@ -58,10 +58,18 @@ const guide: CommandGuide = {
         },
         "shellcheck and actionlint look at files together, since a script can source another and a workflow can use a local action, so when any of their files changed they run on all of them again. actionlint's key also covers the local actions a workflow names in `uses:`.",
         "Two cases are never cached. Web links checked with `rasp lint --online` or `online = true` in `[lint.links]` can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`. And shellcheck is not cached at all while a `.shellcheckrc` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see.",
-        "The other linters run every time: oxlint and ruff are compiled into rasp and fast enough on their own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
+        "ruff keeps the findings of Python files that did not change in its own cache, and a run where nothing changed at all is repeated from memory, as described below. The other linters run every time: oxlint is compiled into rasp and fast enough on its own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
         {
           code: "$ rasp cache stats\ncache           /home/you/.cache/rasp/results/5a32721a2fe03969\nlint-hadolint   1 file, 829 B\nlint-shellcheck 2 files, 791 B\ntotal           3 files, 1.6 KiB\nlimit           1.0 GiB, all projects use 1.6 KiB; set RASP_CACHE_MAX_SIZE to change it\nMeasured the cache in 1ms",
         },
+      ],
+    },
+    {
+      title: "Repeated runs on Python projects",
+      blocks: [
+        "On macOS and Linux, `rasp lint` and `rasp fmt --check` over a whole project with Python files also remember what the Python part of the run said: the findings, the unformatted and broken files, the warnings and the exit code. When nothing changed since, the next run repeats that without starting ruff or walking the project. The formatters and linters of other languages still run, with their own caches.",
+        "To know that nothing changed, rasp compares the size, the two timestamps and the inode of every folder and file that git does not ignore and that is not in a vendored folder, of the config and ignore files above and inside the project, of git's own exclude files and index, and of the folders that imports, `src` and `namespace-packages` lead to. It also compares the command, the variables that ruff, git or rasp read, the settings of rasp and the rasp binary itself. If anything differs, the whole project is checked as usual, where unchanged files are still quick.",
+        "Some runs are not remembered, because rasp could not know when they are out of date: a run that skipped a file or could not read one, a file changed less than two seconds before, a script with its own `[tool.ruff]` table, a ruff config that extends a file outside the project, one that git ignores or one behind a link, a folder that git ignores but an ignore file of rasp takes back, one with a variable, `~` or a pattern in `extend`, `src`, `namespace-packages` or `cache-dir`, `respect-gitignore = false`, a project that spans several disks or is on a file system other than APFS, HFS+, Btrfs, ext, F2FS, overlayfs, tmpfs or XFS, a run from a subfolder, and any run with paths or with flags other than `--check`, `--list-different`, `--no-fix`, `--exit-zero`, `--deny-warnings`, `--quiet` and `--output-format`. The records live in the `memory` folder of ruff's cache, eight per project, and go away with `rasp cache clean`.",
       ],
     },
     {
@@ -110,7 +118,7 @@ const guide: CommandGuide = {
             },
           ],
         },
-        "rasp finds the project root the same way `rasp run` does, so you can call either command from any subdirectory. Both exit `0`, whether or not there was anything to delete.",
+        "rasp finds the project root the same way `rasp run` does, so you can call either command from any subdirectory. Both exit `0`, whether or not there was anything to delete. When a directory cannot be deleted, `rasp cache clean` names it and exits `2`.",
       ],
     },
     {

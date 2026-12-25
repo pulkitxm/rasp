@@ -97,6 +97,7 @@ pub fn write_list<'a>(
     }
 
     f.context().lists().borrow_mut().pop();
+    f.context().last_list().set(Some((list.span.end, alternate_marker)));
 }
 
 fn write_list_item<'a>(
@@ -136,23 +137,17 @@ fn write_list_item<'a>(
                 write_gap(blank, f);
             }
         }
-        let kept = block::definition_end(&item.children, i, f);
-        next = kept.unwrap_or(i) + 1;
+        let kept = block::kept(&item.children, i, f);
+        next = kept.as_ref().map_or(i, block::Kept::end) + 1;
         // The first block follows the checkbox on its line: its first line is not a line start
         let child_parent = if i == 0 && !checkbox.is_empty() {
             block::Parent::ListItem { loose, after_checkbox: true }
         } else {
             parent
         };
-        let body = format_with(|f| match kept {
-            Some(end) => {
-                let source = f.context().source_text().as_str();
-                let column = if i == 0 && !checkbox.is_empty() {
-                    column_of(source, item.marker.end) + usize::from(item.padding)
-                } else {
-                    column_of(source, child.span().start)
-                };
-                block::write_kept_blocks(&item.children[i..=end], column, f);
+        let body = format_with(|f| match &kept {
+            Some(kept) => {
+                block::write_kept_blocks(&item.children[i..=kept.end()], kept, f);
             }
             None => block::write_block(child, &item.children, i, child_parent, f),
         });
@@ -220,6 +215,17 @@ fn uses_alternate_marker(
     index: usize,
     f: &MarkdownFormatter<'_, '_>,
 ) -> bool {
+    if let Some(previous) = list_above_attributes(siblings, index, f) {
+        let above = match f.context().last_list().get() {
+            Some((end, alternate)) if end == previous.span.end => alternate,
+            _ => is_alternate(previous.marker),
+        };
+        let alternate = above ^ (marker_byte(previous.marker) != marker_byte(list.marker));
+        let byte = if alternate { b'*' } else { b'-' };
+        let makes_rule =
+            !is_ordered(list) && list.children.iter().any(|item| item_makes_rule(item, byte, f));
+        return alternate ^ makes_rule;
+    }
     let ordered = is_ordered(list);
     let same_kind = |block: &Block<'_>| matches!(block, Block::List(other) if matches!(other.marker, ListMarker::Ordered { .. }) == ordered);
     let mut start = index;
@@ -229,10 +235,15 @@ fn uses_alternate_marker(
     // Only the run's first list can be verbatim:
     // an ignore comment before any later one would sit between two lists and end the run.
     let first_alternate = match &siblings[start] {
-        Block::List(first) if block::is_ignored(siblings, start, f) => match first.marker {
-            ListMarker::Bullet { marker } => marker == b'*',
-            ListMarker::Ordered { delimiter } => delimiter == b')',
-        },
+        Block::List(first) if block::is_ignored(siblings, start, f) => is_alternate(first.marker),
+        Block::List(first)
+            if start < index && list_above_attributes(siblings, start, f).is_some() =>
+        {
+            return match f.context().last_list().get() {
+                Some((_, alternate)) => !alternate,
+                None => !is_alternate(first.marker),
+            };
+        }
         _ => {
             !ordered
                 && run_makes_rule(&siblings[start..], *b"-*", f)
@@ -240,6 +251,60 @@ fn uses_alternate_marker(
         }
     };
     first_alternate ^ ((index - start) % 2 == 1)
+}
+
+fn marker_byte(marker: ListMarker) -> u8 {
+    match marker {
+        ListMarker::Bullet { marker } => marker,
+        ListMarker::Ordered { delimiter } => delimiter,
+    }
+}
+
+fn is_alternate(marker: ListMarker) -> bool {
+    matches!(marker_byte(marker), b'*' | b')')
+}
+
+fn list_above_attributes<'a>(
+    siblings: &'a [Block<'a>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> Option<&'a List<'a>> {
+    let Block::List(list) = siblings.get(index)? else {
+        return None;
+    };
+    let is_attribute_line = |block: &Block<'_>| {
+        matches!(block, Block::Liquid(_)) && f.context().slice(block.span()).starts_with("{:")
+    };
+    let above = siblings[..index].iter().rposition(|block| !is_attribute_line(block))?;
+    let Block::List(previous) = &siblings[above] else {
+        return None;
+    };
+    let adjoins = above + 1 < index
+        && !f.context().has_blank_between(previous.span.end, siblings[above + 1].span().start);
+    (adjoins && is_ordered(previous) == is_ordered(list)).then_some(previous)
+}
+
+pub fn last_of_split_list(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> usize {
+    let mut last = index;
+    while let Some(lines) =
+        siblings[last + 1..].iter().position(|block| !matches!(block, Block::Liquid(_)))
+    {
+        let next = last + 1 + lines;
+        let (Some(above), Block::List(list)) =
+            (list_above_attributes(siblings, next, f), &siblings[next])
+        else {
+            break;
+        };
+        if marker_byte(above.marker) != marker_byte(list.marker) {
+            break;
+        }
+        last = next;
+    }
+    last
 }
 
 fn run_makes_rule(run: &[Block<'_>], markers: [u8; 2], f: &MarkdownFormatter<'_, '_>) -> bool {
