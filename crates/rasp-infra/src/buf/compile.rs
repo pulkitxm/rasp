@@ -129,12 +129,23 @@ impl<'p> Places<'_, 'p, '_> {
         if found.len() < 2 {
             return Vec::new();
         }
-        let groups = self.groups(found.iter().map(&unit).collect());
+        let mut of_unit: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (index, item) in found.iter().enumerate() {
+            of_unit.entry(unit(item)).or_default().push(index);
+        }
+        let groups = self.groups(of_unit.keys().copied().collect());
         let groups = groups.iter().map(|group| {
-            let items = found.iter().copied();
-            items.filter(|item| group.contains(&unit(item))).collect()
+            let units = group.iter().filter_map(|unit| of_unit.get(unit));
+            let mut indexes: Vec<usize> = units.flatten().copied().collect();
+            indexes.sort_unstable();
+            indexes
         });
-        groups.filter(|group: &Vec<T>| group.len() > 1).collect()
+        let shared = groups.filter(|indexes| indexes.len() > 1);
+        let items = |indexes: Vec<usize>| {
+            let items = indexes.into_iter().filter_map(|index| found.get(index));
+            items.copied().collect()
+        };
+        shared.map(items).collect()
     }
 }
 

@@ -215,9 +215,11 @@ fn a_file_that_does_not_fit_a_public_import_leaves_its_users_unchecked() {
 
 #[test]
 fn many_copies_of_a_file_are_linted_in_a_few_seconds() {
-    let cart = "syntax = \"proto3\";\npackage shop;\nmessage Cart { int64 size = 1; }\n";
-    let paths: Vec<String> = (0..1500).map(|at| format!("f{at}/cart.proto")).collect();
-    let files: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), cart)).collect();
+    let messages = (0..40).map(|at| format!("message Cart{at} {{ int64 size = 1; }}\n"));
+    let messages: String = messages.collect();
+    let cart = format!("syntax = \"proto3\";\npackage shop;\n{messages}");
+    let paths: Vec<String> = (0..1000).map(|at| format!("f{at}/cart.proto")).collect();
+    let files: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), &*cart)).collect();
     let (_dir, root) = project(&files);
     std::fs::write(root.join("rasp.toml"), "[limits]\ntimeout = 10\n").unwrap();
     let report = lint(&root, ".");

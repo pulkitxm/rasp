@@ -148,10 +148,18 @@ pub(crate) fn missing_headers(
         return None;
     }
     let files = crate::style::plural(files.len(), "file");
-    let linted = linted
-        .iter()
-        .filter(|file| is_c_family(&file.to_string_lossy()))
-        .count();
+    let mut together: BTreeMap<String, usize> = BTreeMap::new();
+    for file in linted {
+        let file = crate::engine::relative(root, file);
+        if is_c_family(&file)
+            && let Some(home) = home(&file)
+        {
+            *together
+                .entry(format!("{:?}", home.config.lint.cpp))
+                .or_default() += 1;
+        }
+    }
+    let linted = together.into_values().max().unwrap_or_default();
     let search = if linted > SEARCHED {
         format!(
             "; rasp searches the project for them only when it lints at most {SEARCHED} C and C++ files, and this run has {}",
@@ -1064,6 +1072,7 @@ impl Tidy<'_> {
         }
         own.stopped = stopped;
         own.settled = !stopped;
+        own.partial = false;
         own.failure = Some(match tried {
             Some((source, reason)) => {
                 format!("it does not compile on its own ({error}) or in {source} ({reason})")
