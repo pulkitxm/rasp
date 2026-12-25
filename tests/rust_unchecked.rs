@@ -1906,3 +1906,40 @@ fn a_program_outside_its_package_reads_files_from_the_folder_of_the_package() {
     let left = std::fs::read_to_string(project.root().join("shared.rs")).unwrap();
     assert_eq!(left, shared);
 }
+
+#[test]
+fn an_error_that_no_finding_shows_names_its_crate() {
+    let bare = package("b", "[lib]\ncrate-type = [\"cdylib\"]\n");
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\", \"c\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        ("a/src/lib.rs", GONE),
+        ("b/Cargo.toml", &bare),
+        ("b/src/lib.rs", "#![no_std]\n"),
+        (
+            "c/Cargo.toml",
+            &package("c", "[dependencies]\na = { path = \"../a\" }\n"),
+        ),
+        ("c/src/lib.rs", ""),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.unchecked(), ["b", "c"], "{:?}", report.failed);
+    let alone = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        (
+            "src/lib.rs",
+            "#[cfg(not(test))]\ninclude!(\"x.inc\");\npub fn a() {}\n",
+        ),
+        ("src/x.inc", GONE),
+    ]);
+    let report = alone.lint(&[]);
+    assert!(
+        report.failed[0].starts_with("clippy could not lint Cargo.toml: src/x.inc:"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(2));
+}

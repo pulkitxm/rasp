@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 use anyhow::{Result, anyhow};
 use rayon::prelude::*;
@@ -223,6 +223,7 @@ fn place(item: &Found) -> (String, usize, usize) {
     (item.path.clone(), item.line, item.column)
 }
 
+const OUTSIDE: &str = "outside a Go module, so checked without types";
 const TEMPLATE: &str = "in the template of a module";
 
 fn is_template(path: &Path) -> bool {
@@ -267,6 +268,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let go = go_binary();
     let platform: Platform<'_> = LazyLock::new(Box::new(|| platform(go.as_deref(), root)));
     vet_without_types(&platform, root, &outside, &mut linted);
+    linted
+        .skipped
+        .extend(outside.iter().map(|file| skip(root, file, OUTSIDE)));
     let mut without_go = Vec::new();
     for (dir, sources) in modules {
         let manifest = dir.join("go.mod");
@@ -278,12 +282,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                 .skipped
                 .extend(sources.iter().map(|file| skip(root, file, TEMPLATE)));
         } else if let Some(go) = &go {
-            let module = Module {
-                go,
-                dir: &dir,
-                online,
-                outside_workspace: AtomicBool::new(false),
-            };
+            let module = Module::new(go, &dir, online);
             lint_module(&module, &platform, root, &sources, manifest, &mut linted);
         } else {
             vet_without_types(&platform, root, &sources, &mut linted);
@@ -437,7 +436,12 @@ fn lint_module(
             .extend(sources.iter().map(|file| skip(root, file, "").path));
         unchecked.extend(sources);
     }
-    let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
+    let with_error: HashSet<String> = vetted
+        .found
+        .iter()
+        .filter(|item| item.rule == COMPILE)
+        .map(|item| item.path.clone())
+        .collect();
     let is_current = is_current(root, sources, built.as_ref());
     linted
         .found

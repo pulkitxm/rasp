@@ -1007,7 +1007,12 @@ struct CrateError {
     path: String,
     text: String,
     stops: bool,
-    has_no_place: bool,
+}
+
+impl CrateError {
+    fn is_outside(&self, wanted: &BTreeSet<String>) -> bool {
+        self.stops && !wanted.contains(&self.path)
+    }
 }
 
 fn without_places(text: &str) -> String {
@@ -1064,8 +1069,8 @@ impl Run {
         })
     }
 
-    fn has_an_error_without_a_place(&self) -> bool {
-        self.errors.iter().any(|error| error.has_no_place)
+    fn has_an_error_outside(&self, wanted: &BTreeSet<String>) -> bool {
+        self.errors.iter().any(|error| error.is_outside(wanted))
     }
 
     fn finished(&self, package: &Package, target: &Target) -> bool {
@@ -1147,7 +1152,7 @@ impl Run {
             .collect()
     }
 
-    fn record_error(&mut self, unit: Unit, path: &str, message: &Message, is_hidden: bool) {
+    fn record_error(&mut self, unit: Unit, path: &str, message: &Message) {
         if message.level != "error" || message.text.starts_with("aborting due to") {
             return;
         }
@@ -1160,7 +1165,6 @@ impl Run {
             path: path.to_owned(),
             text,
             stops: message.stops_the_crate(),
-            has_no_place: message.stops_the_crate() && is_hidden,
         });
     }
 
@@ -1572,7 +1576,6 @@ struct Reader<'a> {
     root: &'a Path,
     workspace: &'a Path,
     members: BTreeSet<&'a str>,
-    hidden: BTreeMap<String, bool>,
     lacking: &'a Lacking,
     run: &'a mut Run,
     seen: BTreeSet<(String, usize, usize, String)>,
@@ -1586,22 +1589,6 @@ struct Offer {
 }
 
 impl Reader<'_> {
-    fn is_hidden(&mut self, path: &str) -> bool {
-        if path.is_empty() || Path::new(path).is_absolute() {
-            return true;
-        }
-        let is_shown = |file: PathBuf| {
-            let within = std::slice::from_ref(&file);
-            crate::engine::walk_with(&[self.root.to_path_buf()], within, true, true, false)
-                .iter()
-                .any(|entry| entry.path == file)
-        };
-        *self
-            .hidden
-            .entry(path.to_owned())
-            .or_insert_with(|| !is_shown(self.root.join(path)))
-    }
-
     fn take(&mut self, line: &str, may_be_superseded: bool) {
         let Ok(event) = serde_json::from_str::<Event>(line) else {
             return;
@@ -1663,8 +1650,7 @@ impl Reader<'_> {
         }
         if let Some(target) = &target {
             let unit = (package.clone(), canonical(&target.src_path));
-            let is_hidden = is_broken && self.is_hidden(&path);
-            self.run.record_error(unit, &path, &message, is_hidden);
+            self.run.record_error(unit, &path, &message);
         }
         let Some(span) = message.primary() else {
             if is_broken {
@@ -1779,7 +1765,6 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
             .iter()
             .map(|package| &*package.id)
             .collect(),
-        hidden: BTreeMap::new(),
         lacking: &lacking,
         run: &mut run,
         seen: BTreeSet::new(),
@@ -2323,12 +2308,12 @@ impl Lint<'_> {
                 .flat_map(|file| match why_not(file) {
                     Some(NOT_REACHED | NOT_COMPILED) => holders.unchecked(file),
                     Some(NO_TESTS | NO_FEATURES) => holders.missed(file),
-                    None if run.has_an_error_without_a_place() => holders
+                    None if run.has_an_error_outside(&self.wanted) => holders
                         .missed(file)
                         .into_iter()
                         .filter(|(package, target)| {
                             run.errors_in(package, &[target])
-                                .any(|error| error.has_no_place)
+                                .any(|error| error.is_outside(&self.wanted))
                         })
                         .collect(),
                     _ => Vec::new(),

@@ -36,6 +36,13 @@ impl Package {
         self.import_path.contains(" [") || is_test_program(&self.import_path)
     }
 
+    fn sources(&self) -> impl Iterator<Item = PathBuf> {
+        self.go_files
+            .iter()
+            .chain(&self.cgo_files)
+            .map(|name| self.dir.join(name))
+    }
+
     fn tests(&self) -> impl Iterator<Item = PathBuf> {
         self.test_go_files
             .iter()
@@ -61,6 +68,10 @@ const NOT_REACHED: &str = "not reached, because a package it imports does not co
 
 fn is_test_program(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, end)| end == "test")
+}
+
+fn head(name: &str) -> &str {
+    name.split_once(" [").map_or(name, |(head, _)| head)
 }
 
 fn plain(name: &str) -> &str {
@@ -167,7 +178,7 @@ impl Packages {
         for package in &self.0 {
             let own = broken
                 .iter()
-                .find(|(name, _)| plain(name) == package.plain_name())
+                .find(|(name, _)| head(name) == head(&package.import_path))
                 .map(|(_, broken)| broken.why);
             let imported = || {
                 package
@@ -184,7 +195,9 @@ impl Packages {
                     })
             };
             if let Some(why) = own.or_else(imported) {
-                _ = left.entry(package.dir.clone()).or_insert(why);
+                for file in package.sources() {
+                    _ = left.entry(file).or_insert(why);
+                }
             }
         }
         left
@@ -202,34 +215,38 @@ impl Packages {
 #[cfg(test)]
 mod tests {
     use super::super::vet_output::{Broken, NOT_COMPILED};
-    use super::{NOT_REACHED, Packages, Path};
+    use super::{NOT_REACHED, Packages, Path, PathBuf};
     use std::collections::BTreeMap;
 
     #[test]
     fn a_package_counts_as_reached_unless_it_or_an_import_is_broken() {
         let packages = Packages::read(
-            br#"{"ImportPath":"m/x","Dir":"/m/x"}
-{"ImportPath":"m/y","Dir":"/m/y","Deps":["fmt","m/x"]}
-{"ImportPath":"m/z","Dir":"/m/z","Deps":["fmt"]}
-{"ImportPath":"m/z [m/z.test]","Dir":"/m/z","Deps":["fmt","m/t"]}
+            br#"{"ImportPath":"m/x","Dir":"/m/x","GoFiles":["a.go"]}
+{"ImportPath":"m/x_test [m/x.test]","Dir":"/m/x","GoFiles":["a_test.go"]}
+{"ImportPath":"m/y","Dir":"/m/y","GoFiles":["a.go"],"Deps":["fmt","m/x"]}
+{"ImportPath":"m/z","Dir":"/m/z","GoFiles":["a.go"],"Deps":["fmt"]}
+{"ImportPath":"m/z [m/z.test]","Dir":"/m/z","GoFiles":["a.go"],"Deps":["fmt","m/t"]}
 {"ImportPath":"m/z.test","Dir":"/m/z"}
 {"ImportPath":"m/t","Dir":"/m/t","Error":{"Err":"pattern a.txt: no matching files found"}}
 "#,
         );
-        let broken = |spreads| {
+        let broken = |name: &str, spreads| {
             BTreeMap::from([(
-                "m/x".to_owned(),
+                name.to_owned(),
                 Broken {
                     why: NOT_COMPILED,
                     spreads,
                 },
             )])
         };
-        let left = packages.behind(&broken(true));
+        let left = packages.behind(&broken("m/x", true));
         assert_eq!(left.len(), 2);
-        assert_eq!(left[Path::new("/m/x")], NOT_COMPILED);
-        assert_eq!(left[Path::new("/m/y")], NOT_REACHED);
-        assert_eq!(packages.behind(&broken(false)).len(), 1);
+        assert_eq!(left[Path::new("/m/x/a.go")], NOT_COMPILED);
+        assert_eq!(left[Path::new("/m/y/a.go")], NOT_REACHED);
+        assert_eq!(packages.behind(&broken("m/x", false)).len(), 1);
+        let left = packages.behind(&broken("m/x_test", false));
+        let files: Vec<&PathBuf> = left.keys().collect();
+        assert_eq!(files, [Path::new("/m/x/a_test.go")]);
         assert_eq!(packages.loadable(), ["m/x", "m/y", "m/z"]);
         assert_eq!(
             packages.unloadable()[Path::new("/m/t")],
