@@ -159,6 +159,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         linted.unlinted.extend(run.linted.unlinted);
         plugins |= run.plugins;
     }
+    let waiting: Vec<&Skipped> = linted.skipped.iter().filter(|file| file.waits()).collect();
+    if let [first, ..] = &waiting[..] {
+        note(format!(
+            "buf did not lint {}, for example {}, which is {}",
+            crate::style::plural(waiting.len(), "file"),
+            first.path,
+            first.reason
+        ));
+    }
     if !plugins {
         BUF.unused("rasp runs the rules of buf itself, and no buf.yaml has plugins or policies");
     }
