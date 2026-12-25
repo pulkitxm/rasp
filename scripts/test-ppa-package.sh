@@ -14,6 +14,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential debhelper dpkg-dev >/dev/null
 cd /tmp && dpkg-source -x /sources/$(basename "$dsc") build >/dev/null
 cd build && dpkg-buildpackage -b -us -uc >/dev/null
+dpkg-deb --fsys-tarfile /tmp/rasp_*.deb | tar -xO ./usr/share/doc/rasp/THIRD-PARTY-LICENSES.txt | cmp - THIRD-PARTY-LICENSES.txt
 apt-get install -y -qq /tmp/rasp_*.deb >/dev/null
 rasp --version
 test \"\$(rasp --version)\" = 'rasp $version'"

@@ -1,0 +1,171 @@
+use std::fmt::Write as _;
+use std::time::{Duration, Instant};
+
+use rasp_infra::buf::{Memory, Report, lint};
+use rasp_infra::limit::within;
+use rasp_infra::proto::format;
+
+fn run(files: impl IntoIterator<Item = (String, String)>) -> (Report, Duration) {
+    let config =
+        "version: v2\nlint:\n  use: [STANDARD, COMMENTS, UNARY_RPC, PACKAGE_NO_IMPORT_CYCLE]\n";
+    let mut files: Memory = files.into_iter().collect();
+    files.add("buf.yaml", config);
+    let start = Instant::now();
+    let report = lint(&files, ".");
+    (report.unwrap_or_default(), start.elapsed())
+}
+
+#[test]
+fn a_dense_graph_of_packages_without_a_cycle_is_quick() {
+    let files = (0..40).map(|at| {
+        let mut text = format!("syntax = \"proto3\";\npackage p{at};\n");
+        for other in at + 1..40 {
+            _ = writeln!(text, "import \"p{other}/a.proto\";");
+        }
+        (format!("p{at}/a.proto"), text)
+    });
+    let (report, time) = run(files);
+    assert_eq!(report.files, 40);
+    assert!(time < Duration::from_secs(60), "{time:?}");
+}
+
+fn repeated(before: &str, line: impl Fn(usize) -> String, after: &str) -> String {
+    let lines: Vec<String> = (0..60_000).map(line).collect();
+    format!(
+        "syntax = \"proto2\";\npackage p;\n{before}\n{}\n{after}\n",
+        lines.join("\n")
+    )
+}
+
+#[test]
+fn the_time_limit_ends_large_files() {
+    let field = |at: usize| format!("optional string f{at} = {};", at + 20_000);
+    let value = |at: usize| format!("E_{at} = {at};");
+    let option = |at: usize| format!("option (o) = {{ s: [{at}] }};");
+    let large = [
+        repeated("message M {", field, "}"),
+        repeated("enum E {", value, "}"),
+        repeated(
+            "",
+            |at| format!("message M{at} {{ optional M{at} a = 1; }}"),
+            "",
+        ),
+        repeated("", option, ""),
+        repeated("message M {", |at| format!("reserved {};", at * 2 + 1), "}"),
+        repeated("", |_| "// text".to_owned(), ""),
+        repeated("message M {", |_| "] ) =".to_owned(), "}"),
+        repeated("option a = {", |_| "[ {".to_owned(), "}"),
+        repeated("option a =", |_| "\"text\"".to_owned(), ";"),
+    ];
+    let limit = Duration::from_millis(30);
+    let late = Duration::from_millis(1500);
+    for text in large {
+        let shown = text.get(..80).unwrap_or(&text).to_owned();
+        let start = Instant::now();
+        assert!(within(Some(limit), || format(&text)).is_err(), "{shown}");
+        assert!(start.elapsed() < late, "{shown} {:?}", start.elapsed());
+        let files: Memory = [("a.proto", "syntax = \"proto3\";\n"), ("big.proto", &text)]
+            .into_iter()
+            .collect();
+        for limit in [limit, limit * 8] {
+            let start = Instant::now();
+            let result = within(Some(limit), || lint(&files, "."));
+            let time = start.elapsed();
+            if let Err(exceeded) = result {
+                assert_ne!(exceeded.path, "a.proto", "{shown}");
+            }
+            assert!(time < limit + late, "{shown} {time:?}");
+        }
+    }
+}
+
+#[test]
+fn many_files_that_repeat_names_are_quick() {
+    let files = (0..3000).map(|at| {
+        let name = at % 1500;
+        let text = format!("syntax = \"proto3\";\npackage p;\nmessage M{name} {{}}\nenum E{name} {{ V{name} = 0; }}\n");
+        (format!("p/f{at}.proto"), text)
+    });
+    let (report, time) = run(files);
+    assert_eq!(report.files, 3000);
+    let twice = |finding: &&rasp_infra::buf::Finding| finding.message.contains("multiple times");
+    assert_eq!(report.findings.iter().filter(twice).count(), 3000);
+    assert!(time < Duration::from_secs(60), "{time:?}");
+}
+
+#[test]
+fn very_long_names_do_not_fill_the_memory() {
+    let name = "a".repeat(200_000);
+    let message = repeated(
+        &format!("message {name} {{"),
+        |at| format!("reserved {at};"),
+        "}",
+    );
+    let fields = message.replace("reserved", "optional int32 x =");
+    let package = format!("syntax = \"proto3\";\npackage a{};\n", ".a".repeat(500_000));
+    for text in [fields, package] {
+        let (report, _) = run([("a.proto".to_owned(), text)]);
+        let found: Vec<&str> = report
+            .findings
+            .iter()
+            .map(|found| found.message.as_str())
+            .collect();
+        assert_eq!(found, ["the names in this file are too long"]);
+    }
+}
+
+#[test]
+fn many_uses_of_a_name_that_a_message_repeats_are_quick() {
+    let text = repeated("message M {", |at| format!("a a = {};", at + 1), "}");
+    let (report, time) = run([("p/a.proto".to_owned(), text)]);
+    assert_ne!(report.findings.len(), 0);
+    assert!(time < Duration::from_secs(60), "{time:?}");
+}
+
+#[test]
+fn many_exports_from_a_message_with_many_reserved_numbers_are_quick() {
+    let numbers: Vec<String> = (1..50_000).map(|number| number.to_string()).collect();
+    let mut text = format!(
+        "edition = \"2026\";\npackage p;\nlocal message M {{\nreserved {};\n",
+        numbers.join(", ")
+    );
+    for at in 0..2000 {
+        _ = writeln!(text, "export enum E{at} {{ E{at}_UNSPECIFIED = 0; }}");
+    }
+    text.push_str("}\n");
+    let (report, time) = run([("p/a.proto".to_owned(), text)]);
+    let text = "message type `p.M` does not reserve all field numbers";
+    let found = report.findings.iter();
+    assert_eq!(found.filter(|found| found.message == text).count(), 2000);
+    assert!(time < Duration::from_secs(60), "{time:?}");
+}
+
+#[test]
+fn shared_work_over_the_limit_names_no_file() {
+    let mut files: Memory = (0..2000)
+        .map(|at| {
+            let mut text = format!("syntax = \"proto3\";\npackage p{at}.v1;\n");
+            for step in 1..=10 {
+                _ = writeln!(text, "import \"p{}/v1/a.proto\";", (at + step * 7) % 2000);
+            }
+            (format!("p{at}/v1/b.proto"), text)
+        })
+        .collect();
+    for at in 0..2000 {
+        let text = format!("syntax = \"proto3\";\npackage p{at}.v1;\n");
+        files.add(format!("p{at}/v1/a.proto"), text);
+    }
+    files.add(
+        "zz/v1/innocent.proto",
+        "syntax = \"proto3\";\npackage zz.v1;\n",
+    );
+    files.add(
+        "buf.yaml",
+        "version: v2\nlint:\n  use: [PACKAGE_NO_IMPORT_CYCLE]\n",
+    );
+    for time in [400, 800, 1600] {
+        let over = within(Some(Duration::from_millis(time)), || lint(&files, "."));
+        let path = over.err().map(|over| over.path);
+        assert_ne!(path.as_deref(), Some("zz/v1/innocent.proto"));
+    }
+}
