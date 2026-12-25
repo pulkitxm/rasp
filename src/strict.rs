@@ -57,11 +57,7 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
         writeln!(
             err,
             "rasp: {}{} not checked: {}",
-            if gate == Gate::Strict {
-                REFUSED
-            } else {
-                ""
-            },
+            if gate == Gate::Strict { REFUSED } else { "" },
             count_were(unexpected.len()),
             crate::skipped::by_reason(&unexpected)
         )?;

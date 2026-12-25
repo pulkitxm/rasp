@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use crate::watching::{Project, Watch};
+use crate::watching::Project;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 fn fake(project: &Project, name: &str, body: &str) -> PathBuf {
@@ -110,7 +110,7 @@ fn the_first_process_of_a_container_stops_in_order() {
             None => inside.env_remove(name),
         };
     }
-    let mut watch = Watch::start(inside);
+    let mut watch = crate::watching::Watch::start(inside);
     drop(watch.next());
     let found = Command::new("pgrep")
         .args(["-x", "rasp", "-P", &watch.pid().to_string()])
