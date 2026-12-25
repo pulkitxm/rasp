@@ -87,15 +87,21 @@ fn shown(top: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
-pub(crate) fn shared_folder(top: &Path) -> Result<Option<PathBuf>> {
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let dir = git::hooks_dir(top)?;
-    let dir = top.join(dir);
-    let common = git::text(top, &["rev-parse", "--git-common-dir"])?;
-    let is_ours = [top.to_path_buf(), top.join(common)]
+pub(crate) struct Shared {
+    pub(crate) folder: PathBuf,
+    pub(crate) own: PathBuf,
+}
+
+pub(crate) fn shared_folder(top: &Path) -> Result<Option<Shared>> {
+    let folder = top.join(git::hooks_dir(top)?);
+    let common = top.join(git::text(top, &["rev-parse", "--git-common-dir"])?);
+    let is_ours = [top, &common]
         .iter()
-        .any(|own| real(&dir).starts_with(real(own)));
-    Ok((!is_ours).then_some(dir))
+        .any(|own| git::real(&folder).starts_with(git::real(own)));
+    Ok((!is_ours).then(|| Shared {
+        folder,
+        own: git::real(&common).join("hooks"),
+    }))
 }
 
 pub(crate) fn install(force: bool) -> Result<ExitCode> {

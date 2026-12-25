@@ -6,9 +6,10 @@ use std::time::Duration;
 use anyhow::Result;
 
 use crate::hooks::git;
+use crate::hooks::run::PUSHES_NOTHING;
 use crate::pipeline::Loaded;
 use crate::pipeline::config::DEFAULT_PIPELINE;
-use crate::workspaces::{self, Workspace};
+use crate::workspaces::Workspace;
 
 const RELEASE: &str = "release";
 const FIRST_BYTE: Duration = Duration::from_millis(300);
@@ -23,6 +24,7 @@ pub(super) struct Wanted {
 #[derive(Debug)]
 struct Ref {
     local: String,
+    remote: String,
     sha: String,
     remote_sha: String,
 }
@@ -35,10 +37,11 @@ fn parse(text: &str) -> Vec<Ref> {
     text.lines()
         .filter_map(|line| {
             let mut words = line.split_whitespace();
-            let (local, sha, _, remote_sha) =
+            let (local, sha, remote, remote_sha) =
                 (words.next()?, words.next()?, words.next()?, words.next()?);
             Some(Ref {
                 local: local.to_owned(),
+                remote: remote.to_owned(),
                 sha: sha.to_owned(),
                 remote_sha: remote_sha.to_owned(),
             })
@@ -61,6 +64,7 @@ fn refs(top: &Path, input: &str) -> Vec<Ref> {
     };
     vec![Ref {
         local: "HEAD".to_owned(),
+        remote: String::new(),
         sha: head,
         remote_sha: commit(top, "@{upstream}").unwrap_or_else(|| "0".to_owned()),
     }]
@@ -124,33 +128,40 @@ fn is_dirty(top: &Path) -> bool {
         .is_ok_and(|changes| !changes.is_empty())
 }
 
-fn reaches_everything(root: &Path, base: &str) -> bool {
-    let Ok(workspace) = Workspace::load(root) else {
+fn changed(top: &Path, base: &str) -> Result<Vec<String>> {
+    let differ = ["diff", "--name-only", "-z", "--no-renames", base, "--"];
+    let mut files = git::paths(top, &differ)?;
+    files.extend(git::paths(
+        top,
+        &["ls-files", "-z", "--others", "--exclude-standard"],
+    )?);
+    Ok(files)
+}
+
+fn reaches_everything(top: &Path, root: &Path, base: &str) -> bool {
+    let (Ok(workspace), Ok(files)) = (Workspace::load(root), changed(top, base)) else {
         return true;
     };
-    let Ok(affected) = workspaces::affected(&workspace, base) else {
-        return true;
-    };
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let top = real(&workspace.root);
-    let packages = || {
-        workspace
-            .packages
-            .iter()
-            .filter(|package| package.path != ".")
-    };
-    affected.all
-        || affected.files.iter().any(|file| {
-            let Ok(inside) = file.strip_prefix(&top) else {
-                return true;
-            };
-            let is_a_text = inside
+    let (top, home) = (git::real(top), git::real(&workspace.root));
+    let packages: Vec<&str> = workspace
+        .packages
+        .iter()
+        .map(|package| package.path.as_str())
+        .filter(|path| *path != ".")
+        .collect();
+    files
+        .iter()
+        .filter(|file| {
+            Path::new(file)
                 .extension()
-                .is_some_and(|end| end == "md" || end == "txt");
-            let is_at_the_top = inside.components().count() == 1;
-            let is_shared = packages().next().is_some()
-                && !packages().any(|package| inside.starts_with(&package.path));
-            !is_a_text && (is_at_the_top || is_shared)
+                .is_none_or(|ending| ending != "md")
+        })
+        .any(|file| {
+            let file = top.join(file);
+            file.strip_prefix(&home).map_or(true, |inside| {
+                let is_in_a_package = packages.iter().any(|path| inside.starts_with(path));
+                inside.components().count() == 1 || !packages.is_empty() && !is_in_a_package
+            })
         })
 }
 
@@ -162,6 +173,10 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
             base: None,
         }]);
     };
+    if std::env::var_os(PUSHES_NOTHING).is_some() {
+        writeln!(out, "git has nothing to push, so there is nothing to run")?;
+        return Ok(Vec::new());
+    }
     let patience = if std::env::var_os("RASP_HOOK").is_some() {
         FIRST_BYTE_IN_A_HOOK
     } else {
@@ -192,7 +207,10 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
             continue;
         }
         runs_here = true;
-        if pushed.local.starts_with("refs/tags/") {
+        if [&pushed.local, &pushed.remote]
+            .iter()
+            .any(|name| name.starts_with("refs/tags/"))
+        {
             if has_release {
                 releases = true;
             } else {
@@ -214,7 +232,7 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
         let base = bases
             .next()
             .flatten()
-            .filter(|base| bases.next().is_none() && !reaches_everything(&loaded.root, base));
+            .filter(|base| bases.next().is_none() && !reaches_everything(&top, &loaded.root, base));
         wanted.push(Wanted {
             target: DEFAULT_PIPELINE,
             base,

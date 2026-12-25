@@ -60,11 +60,11 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 
 ## Hooks (`rasp hooks install --local-ci`)
 
-- The hooks are ordinary `[hooks]` tables in `rasp.toml`, so a person can read and change them. Uninstall removes only commands whose name and text are the ones the install wrote.
+- The hooks are ordinary `[hooks]` tables in `rasp.toml`, so a person can read and change them. Uninstall removes only commands that are exactly what the install wrote; one with a setting or a comment of the user stays and is named. The staged checks stay while another project of the repository has its push hook.
 - pre-push compares with the commit the remote has. When that commit is unknown here, or the push brings a new root, the whole pipeline runs.
-- A changed file outside every package runs the whole pipeline, although `--affected` alone would not: a root config can change every package. Markdown and text files are the exception.
+- A changed file outside every package runs the whole pipeline, although `--affected` alone would not: a root config can change every package. Markdown is the exception. A file outside the folder of the workspace counts as well.
 - git has one hooks folder for each repository, so the hooks of a project in a subfolder go into the `rasp.toml` at the top, with `root` set to the subfolder. A hooks folder outside the repository is refused without `--force`, because other projects may use it.
-- A command counts as cover only when it runs the whole check: `rasp ci --job unit` or `rasp lint docs` does not.
+- A command counts as cover only when it runs the whole check: `rasp ci --job unit`, `rasp lint docs` or a command with `glob`, `skip` or another `root` does not.
 - Pushed commits that are not checked out are named and not checked: rasp runs on the work tree and never checks out anything.
 
 ## Coding agents (`rasp init --agents`)
@@ -79,7 +79,9 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - The trust trade-off: GitHub knows who wrote the status, not what ran. Whoever may write to the repository can write a passing status without running anything. So it is for repositories where those people are trusted already, it speaks for one machine only, and it should not be the only gate before a release. `trusted-users` narrows it.
 - It is a commit status and not a check run: only a GitHub App can write check runs, and a status needs one permission (commit statuses, write).
 - The status holds the git tree, a hash of `rasp.toml`, the rasp version and the system. All of them must match, so a merge commit that brings in other files is checked as usual. The tree already covers every file, the hash covers a config given with `--config`.
-- Only a whole pass of the `ci` pipeline on a clean commit is recorded. `--job` and `--affected` never record. A later failure on the same commit turns an earlier success into a failure, with or without `--record`: `.rasp/cache/ci-recorded` remembers the commit. The process that posts after a push reads the same file and posts nothing once a later run failed.
+- Only a whole pass of the `ci` pipeline on a clean commit is recorded. `--job` and `--affected` never record. A later failure on the same commit turns an earlier success into a failure, with or without `--record`: `.rasp/cache/ci-recorded` holds one mark for each commit. The mark stays until GitHub confirms, so a failure without a token is made good by the next one with it. The process that posts after a push reads the same mark and posts nothing once a later run failed.
 - With `record = true` and a token the pre-push hook runs the whole pipeline instead of the changed part. The commit is not on GitHub before the push is over, so a separate process posts it afterwards and gives up after two minutes; `.rasp/cache/ci-record.log` says how that went.
+- While verifying, a failure recorded for the same files and pipeline outweighs a pass on another commit.
+- Known limit: a client that goes away without cancelling leaves the `ci` tool running to its end.
 - Known limit: on Windows the process that posts after a push may keep the output of the hook open until it is done, at most two minutes, when the hook is set to `parallel = true`.
 - Whatever goes wrong while verifying (no token, an API error, an unknown author, a bot) means that hosted CI runs the work.

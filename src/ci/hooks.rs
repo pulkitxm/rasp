@@ -2,11 +2,12 @@ use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use toml_edit::{ArrayOfTables, Item, Table, Value};
+use toml_edit::{ArrayOfTables, Item, RawString, Table, TableLike, Value};
 
 use super::settings::{File, notes_above, put_at_end, table};
 use crate::config::FILE_NAMES;
 use crate::hooks::config::HookConfig;
+use crate::hooks::git;
 
 #[derive(Debug)]
 struct Check {
@@ -80,8 +81,15 @@ impl Check {
     fn is_covered(&self, hook: Option<&HookConfig>, place: &str) -> bool {
         hook.is_some_and(|hook| {
             hook.commands.iter().any(|command| {
-                does(&command.run, self.verb)
-                    && (self.verb != "ci" || command.root.as_deref().unwrap_or_default() == place)
+                let root = command.root.as_deref().unwrap_or_default();
+                let is_narrowed = command.skip.is_some()
+                    || command.regex.is_some()
+                    || command.exclude_regex.is_some()
+                    || [&command.glob, &command.shebang, &command.exclude]
+                        .iter()
+                        .any(|list| !list.is_empty());
+                let wanted = if self.verb == "ci" { place } else { "" };
+                does(&command.run, self.verb) && !is_narrowed && root == wanted
             })
         })
     }
@@ -97,22 +105,19 @@ impl Check {
         table
     }
 
-    fn is(&self, ours: &Ours<'_>, place: &str) -> bool {
-        ours.name == Some(self.name)
-            && ours.run == Some(self.run)
-            && (self.verb != "ci" || ours.root.unwrap_or_default() == place)
+    fn wrote(&self, entry: &dyn TableLike, text: &str, place: &str) -> bool {
+        let own = self.table(place);
+        let is_same = |(key, value): (&str, &Item)| {
+            entry.get(key).is_some_and(|given| {
+                given.as_str() == value.as_str() && given.as_bool() == value.as_bool()
+            })
+        };
+        own.iter().count() == entry.iter().count() && own.iter().all(is_same) && !text.contains('#')
     }
 }
 
-struct Ours<'a> {
-    name: Option<&'a str>,
-    run: Option<&'a str>,
-    root: Option<&'a str>,
-}
-
 fn place_of(top: &Path, from: &Path) -> String {
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let (top, from) = (real(top), real(from));
+    let (top, from) = (git::real(top), git::real(from));
     from.ancestors()
         .take_while(|folder| *folder != top)
         .find(|folder| FILE_NAMES.iter().any(|name| folder.join(name).is_file()))
@@ -199,15 +204,10 @@ pub(crate) fn add(root: &Path, from: &Path) -> Result<()> {
 }
 
 fn without(commands: &mut Item, checks: &[&Check], place: &str, kept: &mut String) -> bool {
-    let is_ours = |ours: &Ours<'_>| checks.iter().any(|check| check.is(ours, place));
     if let Some(list) = commands.as_array_of_tables_mut() {
         list.retain(|table| {
-            let field = |key: &str| table.get(key).and_then(Item::as_str);
-            let is_ours = is_ours(&Ours {
-                name: field("name"),
-                run: field("run"),
-                root: field("root"),
-            });
+            let text = table.to_string();
+            let is_ours = checks.iter().any(|check| check.wrote(table, &text, place));
             if is_ours {
                 kept.push_str(&notes_above(table));
             }
@@ -215,29 +215,96 @@ fn without(commands: &mut Item, checks: &[&Check], place: &str, kept: &mut Strin
         });
         return list.is_empty();
     }
-    commands.as_array_mut().is_some_and(|list| {
-        list.retain(|value| {
-            let field = |key: &str| value.as_inline_table()?.get(key)?.as_str();
-            !is_ours(&Ours {
-                name: field("name"),
-                run: field("run"),
-                root: field("root"),
-            })
+    let Some(list) = commands.as_array_mut() else {
+        return false;
+    };
+    let mut at = 0;
+    while let Some(value) = list.get(at) {
+        let is_ours = value.as_inline_table().is_some_and(|table| {
+            let mut bare = table.clone();
+            bare.decor_mut().clear();
+            let text = bare.to_string();
+            checks.iter().any(|check| check.wrote(table, &text, place))
         });
-        list.is_empty()
-    })
+        if !is_ours {
+            at += 1;
+            continue;
+        }
+        let removed = list.remove(at);
+        let above = text_of(removed.decor().prefix()) + &text_of(removed.decor().suffix());
+        if let Some(next) = list.get_mut(at) {
+            let joined = joined(&above, &text_of(next.decor().prefix()));
+            next.decor_mut().set_prefix(joined);
+        } else {
+            let joined = joined(&above, &text_of(Some(list.trailing())));
+            list.set_trailing(joined);
+        }
+    }
+    if list.is_empty() {
+        for line in text_of(Some(list.trailing())).lines() {
+            if line.trim_start().starts_with('#') {
+                kept.push_str(line.trim());
+                kept.push('\n');
+            }
+        }
+    }
+    list.is_empty()
+}
+
+fn text_of(text: Option<&RawString>) -> String {
+    text.and_then(RawString::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn joined(above: &str, below: &str) -> String {
+    if above.contains('#') || below.contains('#') {
+        above.to_owned() + below.trim_start()
+    } else {
+        below.to_owned()
+    }
+}
+
+fn pushes_of_others(hooks: &Table, place: &str) -> Vec<String> {
+    let Some(commands) = hooks.get("pre-push").and_then(|hook| hook.get("commands")) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<&dyn TableLike> = Vec::new();
+    if let Some(list) = commands.as_array_of_tables() {
+        entries.extend(list.iter().map(|table| -> &dyn TableLike { table }));
+    }
+    if let Some(list) = commands.as_array() {
+        let tables = list.iter().filter_map(Value::as_inline_table);
+        entries.extend(tables.map(|table| -> &dyn TableLike { table }));
+    }
+    let field = |entry: &dyn TableLike, key: &str| {
+        let value = entry.get(key).and_then(Item::as_str);
+        value.unwrap_or_default().to_owned()
+    };
+    entries
+        .into_iter()
+        .filter(|entry| does(&field(*entry, "run"), "ci"))
+        .map(|entry| field(entry, "root"))
+        .filter(|root| root != place)
+        .collect()
 }
 
 pub(crate) fn remove(root: &Path, from: &Path) -> Result<bool> {
     let place = &place_of(root, from);
     let file = File::read(root)?;
     let mut kept = String::new();
+    let mut others = Vec::new();
     let change = file.edited(|document| {
         let Some(hooks) = document.get_mut("hooks").and_then(Item::as_table_mut) else {
             return Ok(());
         };
+        others = pushes_of_others(hooks, place);
         for name in HOOKS {
-            let checks: Vec<&Check> = CHECKS.iter().filter(|check| check.hook == *name).collect();
+            let checks: Vec<&Check> = CHECKS
+                .iter()
+                .filter(|check| check.hook == *name)
+                .filter(|check| check.verb == "ci" || others.is_empty())
+                .collect();
             let Some(hook) = hooks.get_mut(name).and_then(Item::as_table_mut) else {
                 continue;
             };
@@ -251,6 +318,7 @@ pub(crate) fn remove(root: &Path, from: &Path) -> Result<bool> {
                 drop(hook.remove("commands"));
             }
             let is_gone = is_empty
+                && !hook.to_string().contains('#')
                 && hook
                     .iter()
                     .all(|(key, value)| DEFAULTS.contains(&key) && value.as_bool() == Some(false));
@@ -269,16 +337,46 @@ pub(crate) fn remove(root: &Path, from: &Path) -> Result<bool> {
     })?;
     let mut out = std::io::stdout().lock();
     if change.is_empty() {
-        writeln!(out, "{} has no local CI hooks", change.shown())?;
-        return Ok(false);
+        writeln!(out, "{} has no local CI hooks to remove", change.shown())?;
+    } else {
+        change.write()?;
+        writeln!(
+            out,
+            "removed the local CI hooks from {}",
+            root.join(change.shown()).display()
+        )?;
     }
-    change.write()?;
-    writeln!(
-        out,
-        "removed the local CI hooks from {}",
-        root.join(change.shown()).display()
-    )?;
-    Ok(true)
+    let after = change.config()?;
+    for check in CHECKS {
+        let commands = after.hooks.get(check.hook).map_or_default(|hook| {
+            hook.commands
+                .iter()
+                .filter(|command| command.run == check.run)
+                .collect::<Vec<_>>()
+        });
+        for command in commands {
+            let folder = command.root.as_deref().unwrap_or_default();
+            let why = if others
+                .iter()
+                .any(|other| check.verb != "ci" || other == folder)
+            {
+                let names: Vec<&str> = others.iter().map(|name| shown(name)).collect();
+                format!("it belongs to the project in {}", names.join(", "))
+            } else {
+                "it has settings or comments of your own; delete it by hand".to_owned()
+            };
+            writeln!(out, "kept `{}` in {}: {why}", check.run, check.hook)?;
+        }
+    }
+    Ok(!change.is_empty())
+}
+
+const fn shown(place: &str) -> &str {
+    if place.is_empty() {
+        "the top folder"
+    } else {
+        place
+    }
 }
 
 #[cfg(test)]

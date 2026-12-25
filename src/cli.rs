@@ -298,9 +298,9 @@ pub(crate) fn run() -> Result<ExitCode> {
             local_ci,
         }) => {
             let cwd = std::env::current_dir()?;
-            let root = git_toplevel(&cwd).unwrap_or_else(|_| cwd.clone());
+            let root = git_toplevel(&cwd).unwrap_or(cwd);
             let hooks_code = if local_ci {
-                crate::ci::set_up(&root, &cwd)?
+                crate::ci::set_up(&root)?
             } else {
                 ExitCode::SUCCESS
             };

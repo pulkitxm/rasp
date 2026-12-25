@@ -113,8 +113,8 @@ jobs:
   <p>
     In a monorepo, a change inside a package runs the tasks of that package and
     of those that depend on it. A change outside every package, such as a root{" "}
-    <code>jest.config.js</code>, runs the whole pipeline; only text files such
-    as <code>README.md</code> are left out of that rule.
+    <code>jest.config.js</code>, runs the whole pipeline. Only Markdown files
+    are left out of that rule.
   </p>
   <p>
     git keeps one set of hooks for each repository. For a project in a
@@ -133,7 +133,8 @@ jobs:
     first run makes the server hang up, run <code>rasp ci</code> first; the push
     then finds the results in the cache. <code>RASP_SKIP_HOOKS=pre-push</code>{" "}
     skips the hook once, and <code>rasp hooks uninstall --local-ci</code> takes
-    both hooks out again and leaves your own as they are.
+    both hooks out again. It leaves your own as they are, and also those it
+    wrote and you changed.
   </p>
 
   <h2 id="agents">Coding agents</h2>
@@ -318,9 +319,21 @@ allow = ["grove", "cargo frobnicate", "./tools/report"]`}</code></pre>
     out, and says so in the job summary. Both sides are off until you turn them
     on.
   </p>
-  <p>On your machine, with a token that may write commit statuses:</p>
-  <pre><code>{`export GITHUB_TOKEN=...
-rasp ci --record`}</code></pre>
+  <p>
+    On your machine, turn it on, install the hooks and export a token that may
+    write commit statuses:
+  </p>
+  <pre data-title="rasp.toml"><code>{`[ci]
+record = true`}</code></pre>
+  <pre><code>{`rasp hooks install --local-ci
+export GITHUB_TOKEN=...`}</code></pre>
+  <p>
+    The pre-push hook then runs the whole pipeline instead of what changed, and
+    writes the status as soon as GitHub has the commit;{" "}
+    <code>.rasp/cache/ci-record.log</code> says how that went. By hand,{" "}
+    <code>rasp ci --record</code> does the same for a commit you already pushed.
+    That helps only workflows that start later, such as a second run.
+  </p>
   <p>In the workflow:</p>
   <pre data-title=".github/workflows/rasp.yml"><code>{trustStep}</code></pre>
   <p>
@@ -336,20 +349,14 @@ rasp ci --record`}</code></pre>
     <li>
       rasp records only a pass of the whole <code>ci</code> pipeline on a commit
       without other changes in the work tree, never one of <code>--job</code> or{" "}
-      <code>--affected</code>. When <code>rasp ci</code> later fails on the same
-      commit in the same folder, it takes the pass back, also without the flag.
-      It needs the token for that, and says so when GitHub does not answer.
+      <code>--affected</code>. When a job of the pipeline later fails on the
+      same commit in the same folder, rasp takes the pass back, also without the
+      flag. It needs the token for that, and says so when it cannot.
     </li>
     <li>
       The files (the git tree), the pipeline and the rasp version must match.{" "}
       <code>trust-local: same-os</code> also wants the same system and
       processor. A merge commit with other files is run as usual.
-    </li>
-    <li>
-      <code>record = true</code> under <code>[ci]</code> records without the
-      flag. The pre-push hook then runs the whole pipeline instead of what
-      changed, and writes the status once the push is done;{" "}
-      <code>.rasp/cache/ci-record.log</code> says how that went.
     </li>
     <li>
       Set <code>RASP_GITHUB_TOKEN</code>, <code>GITHUB_TOKEN</code> or{" "}

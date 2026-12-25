@@ -105,8 +105,9 @@ pub(crate) fn install_local_ci(from: &Path, force: bool) -> Result<ExitCode> {
     let top = toplevel(from)?;
     if !force && let Some(shared) = install::shared_folder(&top)? {
         bail!(
-            "git reads the hooks of this project from {}, a folder other projects may use too; run `git config core.hooksPath .git/hooks` to give this project its own, or `rasp hooks install --local-ci --force`",
-            shared.display()
+            "git reads the hooks of this project from {}, a folder other projects may use too; run `git config core.hooksPath '{}'` to give this project its own, or `rasp hooks install --local-ci --force`",
+            shared.folder.display(),
+            shared.own.display()
         );
     }
     crate::ci::hooks::add(&top, from)?;

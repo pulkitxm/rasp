@@ -15,11 +15,13 @@ use crate::pipeline::{self, Loaded};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NAME: &str = "rasp local ci";
+const PASSED: &str = "passed\n";
+const FAILED: &str = "failed\n";
 const PAUSE: Duration = Duration::from_secs(2);
 const PATIENCE: &str = "120";
 const TOKENS: &[&str] = &["RASP_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"];
 const LOG: &str = "ci-record.log";
-const LAST: &str = "ci-recorded";
+const MARKS: &str = "ci-recorded";
 
 #[derive(Debug, Args)]
 pub(super) struct PostArgs {
@@ -39,7 +41,7 @@ pub(super) struct VerifyArgs {
         long,
         value_name = "LOGIN",
         value_delimiter = ',',
-        help = "Accept only results these GitHub users recorded; separate several with commas; without it, every user who may write to the repository counts"
+        help = "Accept only results these GitHub users recorded; separate several with commas. Without it, every user who may write to the repository counts"
     )]
     trusted: Vec<String>,
     #[arg(
@@ -68,7 +70,7 @@ fn system() -> String {
 }
 
 fn ran_on(description: &str) -> &str {
-    description.rsplit(' ').next().unwrap_or_default()
+    description.split_whitespace().last().unwrap_or_default()
 }
 
 fn short(sha: &str) -> &str {
@@ -84,24 +86,31 @@ fn config_file(root: &Path, given: Option<&Path>) -> Option<PathBuf> {
     })
 }
 
+fn hashed(parts: &[&str]) -> String {
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update(part.len().to_le_bytes());
+        hash.update(part.as_bytes());
+    }
+    hash.finalize()
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .concat()
+}
+
 fn digest(root: &Path, config: Option<&Path>, place: &str) -> Result<String> {
     let text = match config_file(root, config) {
         Some(path) => std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read {}", path.display()))?,
         None => String::new(),
     };
-    let mut hash = Sha256::new();
-    for part in [DEFAULT_PIPELINE, place, &text.replace("\r\n", "\n")] {
-        hash.update(part.len().to_le_bytes());
-        hash.update(part.as_bytes());
-    }
-    Ok(hash
-        .finalize()
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<Vec<_>>()
-        .concat())
+    Ok(hashed(&[
+        DEFAULT_PIPELINE,
+        place,
+        &text.replace("\r\n", "\n"),
+    ]))
 }
 
 fn unclean(top: &Path) -> Result<Option<&'static str>> {
@@ -150,19 +159,27 @@ impl Snapshot {
         })
     }
 
-    fn description(&self) -> String {
+    fn repo(&self, root: &Path) -> Result<Repo> {
+        let secret = secret()?;
+        let (api, repository) = target(root)?;
+        Ok(Repo::of(&api, &secret, &repository, &self.sha))
+    }
+
+    fn described(&self, system: &str) -> String {
         format!(
-            "tree={} pipeline={} rasp={VERSION} {}",
-            self.tree,
-            self.digest,
-            system()
+            "tree={} pipeline={} rasp={VERSION} {system}",
+            self.tree, self.digest
         )
+    }
+
+    fn description(&self) -> String {
+        self.described(&system())
     }
 
     fn mismatch(&self, description: &str, same_os: bool) -> Option<String> {
         let given = |key: &str| {
             description
-                .split(' ')
+                .split_whitespace()
                 .find_map(|word| word.strip_prefix(key)?.strip_prefix('='))
                 .unwrap_or_default()
         };
@@ -179,6 +196,10 @@ impl Snapshot {
             ));
         }
         let ran_on = ran_on(description);
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+        if description != self.described(ran_on) || !ran_on.chars().all(is_plain) {
+            return Some("is not in the form rasp writes".to_owned());
+        }
         (same_os && ran_on != system()).then(|| format!("is from {ran_on}, this is {}", system()))
     }
 }
@@ -234,7 +255,7 @@ fn explained(error: anyhow::Error, repository: &str, sha: &str) -> anyhow::Error
     }
 }
 
-fn is_from_us(status: &Value, context: &str) -> bool {
+fn has_context(status: &Value, context: &str) -> bool {
     status.get("context").and_then(Value::as_str) == Some(context)
 }
 
@@ -245,7 +266,7 @@ fn is_success(status: &Value) -> bool {
 fn latest(repo: &Repo, sha: &str, context: &str) -> Result<Option<Value>> {
     Ok(github::statuses(repo, sha)?
         .into_iter()
-        .find(|status| is_from_us(status, context)))
+        .find(|status| has_context(status, context)))
 }
 
 pub(super) fn is_wanted(loaded: &Loaded, asked: bool) -> bool {
@@ -265,20 +286,14 @@ pub(super) fn can_record(loaded: &Loaded, config: Option<&Path>) -> Result<bool>
     }
 }
 
-fn last(root: &Path) -> PathBuf {
-    pipeline::cache_dir(root).join(LAST)
+fn mark_of(root: &Path, sha: &str, context: &str) -> PathBuf {
+    let name = hashed(&[sha, context]);
+    pipeline::cache_dir(root).join(MARKS).join(name)
 }
 
-pub(super) fn has_earlier(root: &Path) -> bool {
-    last(root).is_file()
-}
-
-fn mark(sha: &str, context: &str) -> String {
-    format!("{sha} {context}\n")
-}
-
-fn is_marked(root: &Path, sha: &str, context: &str) -> bool {
-    std::fs::read_to_string(last(root)).is_ok_and(|text| text == mark(sha, context))
+pub(super) fn has_any(root: &Path) -> bool {
+    std::fs::read_dir(pipeline::cache_dir(root).join(MARKS))
+        .is_ok_and(|mut marks| marks.next().is_some())
 }
 
 fn note(why: &anyhow::Error) -> Result<()> {
@@ -286,18 +301,11 @@ fn note(why: &anyhow::Error) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Run {
-    pub(super) passed: bool,
-    pub(super) is_wanted: bool,
-    pub(super) is_a_push: bool,
-}
-
-pub(super) fn finish(
+pub(super) fn keep(
     before: Result<Snapshot>,
     loaded: &Loaded,
     config: Option<&Path>,
-    run: Run,
+    is_a_push: bool,
 ) -> Result<()> {
     let root = &loaded.root;
     let ready = || -> Result<(Snapshot, Repo)> {
@@ -305,29 +313,19 @@ pub(super) fn finish(
         if Snapshot::take(loaded, config)? != taken {
             bail!("the commit changed during the run");
         }
-        let was_recorded = is_marked(root, &taken.sha, &taken.context);
-        if !run.passed && was_recorded {
-            std::fs::remove_file(last(root))?;
-        }
-        if !run.is_wanted && (run.passed || !was_recorded) {
-            bail!("nobody asked for it");
-        }
-        let secret = secret()?;
-        let (api, repository) = target(root)?;
-        let repo = Repo::of(&api, &secret, &repository, &taken.sha);
+        let repo = taken.repo(root)?;
+        let mark = mark_of(root, &taken.sha, &taken.context);
+        drop(pipeline::prepared_cache(root)?);
+        std::fs::create_dir_all(mark.parent().unwrap_or(&mark))?;
+        std::fs::write(&mark, PASSED)
+            .with_context(|| format!("cannot write {}", mark.display()))?;
         Ok((taken, repo))
     };
     let (taken, repo) = match ready() {
         Ok(ready) => ready,
-        Err(_) if !run.passed || !run.is_wanted => return Ok(()),
         Err(why) => return note(&why),
     };
-    if !run.passed {
-        return take_back(&taken, &repo);
-    }
-    let folder = pipeline::prepared_cache(root)?;
-    std::fs::write(folder.join(LAST), mark(&taken.sha, &taken.context))?;
-    if run.is_a_push {
+    if is_a_push {
         return match after_the_push(&taken, &repo, root) {
             Ok(log) => {
                 writeln!(
@@ -354,34 +352,45 @@ pub(super) fn finish(
     }
 }
 
-fn take_back(taken: &Snapshot, repo: &Repo) -> Result<()> {
-    let sha = short(&taken.sha);
-    let done = latest(repo, &taken.sha, &taken.context).and_then(|earlier| {
-        if !earlier.is_some_and(|status| is_success(&status)) {
-            return Ok(false);
-        }
-        github::set_status(repo, &taken.context, "failure", &taken.description())?;
-        Ok(true)
-    });
-    match done {
-        Ok(false) => Ok(()),
-        Ok(true) => {
-            writeln!(
-                pipeline::stdout(),
-                "took back the result recorded for {sha}"
-            )?;
-            Ok(())
-        }
-        Err(error) if is_missing(&error) => Ok(()),
-        Err(error) => {
-            writeln!(
-                pipeline::stdout(),
-                "could not take back the result recorded for {sha}: {:#}",
-                explained(error, repo.repository(), &taken.sha)
-            )?;
-            Ok(())
-        }
+pub(super) fn take_back(taken: &Snapshot, loaded: &Loaded) -> Result<()> {
+    let root = &loaded.root;
+    let mark = mark_of(root, &taken.sha, &taken.context);
+    let is_the_same = git::text(root, &["rev-parse", "HEAD"]).is_ok_and(|sha| sha == taken.sha);
+    if !mark.is_file() || !is_the_same {
+        return Ok(());
     }
+    let sha = short(&taken.sha);
+    let done = std::fs::write(&mark, FAILED)
+        .map_err(anyhow::Error::from)
+        .and_then(|()| taken.repo(root))
+        .and_then(|repo| {
+            let withdraw = || {
+                let earlier = latest(&repo, &taken.sha, &taken.context)?;
+                if !earlier.is_some_and(|status| is_success(&status)) {
+                    return Ok(false);
+                }
+                github::set_status(&repo, &taken.context, "failure", &taken.description())?;
+                Ok(true)
+            };
+            match withdraw() {
+                Err(error) if is_missing(&error) => Ok(false),
+                Err(error) => Err(explained(error, repo.repository(), &taken.sha)),
+                done => done,
+            }
+        });
+    let said = match done {
+        Ok(was_recorded) => {
+            std::fs::remove_file(&mark)?;
+            was_recorded.then(|| format!("took back the result recorded for {sha}"))
+        }
+        Err(why) => Some(format!(
+            "could not take back the result recorded for {sha}: {why:#}; hosted CI may still trust it, so run `rasp ci` again"
+        )),
+    };
+    if let Some(said) = said {
+        writeln!(pipeline::stdout(), "{said}")?;
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -427,10 +436,11 @@ pub(super) fn send(args: &PostArgs) -> Result<ExitCode> {
     let repo = Repo::of(&api, &token, &repository, &args.sha);
     let until = Instant::now() + Duration::from_secs(args.wait);
     let root = std::env::current_dir()?;
-    let is_current = || is_marked(&root, &args.sha, &args.context);
+    let mark = mark_of(&root, &args.sha, &args.context);
+    let is_current = || std::fs::read_to_string(&mark).is_ok_and(|text| text == PASSED);
     loop {
         if !is_current() {
-            bail!("a later run failed or was for another commit, so this result is not recorded");
+            bail!("a later run failed, so this result is not recorded");
         }
         match github::set_status(&repo, &args.context, "success", &args.description) {
             Ok(()) if !is_current() => {
@@ -464,18 +474,32 @@ fn creator(status: &Value) -> (String, bool) {
     (text("/creator/login"), text("/creator/type") == "User")
 }
 
-fn accepted(
-    repo: &Repo,
-    sha: &str,
-    here: &Snapshot,
-    args: &VerifyArgs,
-) -> Result<std::result::Result<Value, String>> {
+enum Verdict {
+    Passed(Value),
+    Failed(String),
+    Unknown(String),
+}
+
+fn verdict(repo: &Repo, sha: &str, here: &Snapshot, args: &VerifyArgs) -> Result<Verdict> {
     let Some(status) = latest(repo, sha, &here.context)? else {
-        return Ok(Err(format!("no local result for {}", short(sha))));
+        return Ok(Verdict::Unknown(format!(
+            "no local result for {}",
+            short(sha)
+        )));
     };
-    let refused = |why: &str| Ok(Err(format!("the local result for {} {why}", short(sha))));
+    let because = |why: &str| format!("the local result for {} {why}", short(sha));
+    let description = status
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mismatch = here.mismatch(description, false);
     if !is_success(&status) {
-        return refused("is a failure");
+        let why = because("is a failure");
+        return Ok(if mismatch.is_none() {
+            Verdict::Failed(why)
+        } else {
+            Verdict::Unknown(why)
+        });
     }
     let (login, is_person) = creator(&status);
     let is_listed = args.trusted.iter().any(|name| {
@@ -484,16 +508,14 @@ fn accepted(
             .eq_ignore_ascii_case(&login)
     });
     if login.is_empty() || !is_listed && (!args.trusted.is_empty() || !is_person) {
-        return refused(&format!("is from {login}, who is not trusted"));
+        return Ok(Verdict::Unknown(because(&format!(
+            "is from {login}, who is not trusted"
+        ))));
     }
-    let description = status
-        .get("description")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    Ok(here
-        .mismatch(description, args.same_os)
-        .map_or(Ok(status.clone()), |why| {
-            Err(format!("the local result for {} {why}", short(sha)))
+    Ok(mismatch
+        .or_else(|| here.mismatch(description, args.same_os))
+        .map_or(Verdict::Passed(status.clone()), |why| {
+            Verdict::Unknown(because(&why))
         }))
 }
 
@@ -517,8 +539,8 @@ fn search(args: &VerifyArgs) -> Result<std::result::Result<String, String>> {
     }
     let mut reasons = Vec::new();
     for sha in shas {
-        match accepted(&repo, &sha, &here, args)? {
-            Ok(status) => {
+        match verdict(&repo, &sha, &here, args)? {
+            Verdict::Passed(status) => {
                 let (login, _) = creator(&status);
                 let field = |name: &str| {
                     status
@@ -535,7 +557,8 @@ fn search(args: &VerifyArgs) -> Result<std::result::Result<String, String>> {
                     here.tree
                 )));
             }
-            Err(why) => reasons.push(why),
+            Verdict::Failed(why) => return Ok(Err(why)),
+            Verdict::Unknown(why) => reasons.push(why),
         }
     }
     Ok(Err(reasons.join("; ")))

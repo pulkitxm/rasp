@@ -15,6 +15,7 @@ struct State {
     statuses: Vec<(String, Value)>,
     unknown_answers: usize,
     is_closed: bool,
+    is_renamed: bool,
     login: &'static str,
     kind: &'static str,
     merged_head: Option<String>,
@@ -65,6 +66,9 @@ fn answer(state: &mut State, head: &str, body: &str) -> (u16, Value) {
         .find(|(name, _)| name.eq_ignore_ascii_case("authorization"))
         .map_or_else(String::new, |(_, value)| value.to_owned());
     state.tokens.push(token);
+    if state.is_renamed {
+        return (301, json!({ "message": "Moved Permanently" }));
+    }
     if state.is_closed {
         return (500, json!({}));
     }
@@ -118,7 +122,7 @@ fn serve(state: Arc<Mutex<State>>) -> u16 {
             let (code, value) = answer(&mut state.lock().unwrap(), &head, &body);
             let value = value.to_string();
             let response = format!(
-                "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{value}",
+                "HTTP/1.1 {code} X\r\nLocation: /moved\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{value}",
                 value.len()
             );
             drop(stream.write_all(response.as_bytes()));
@@ -144,6 +148,7 @@ impl Shop {
             statuses: Vec::new(),
             unknown_answers: 0,
             is_closed: false,
+            is_renamed: false,
             login: "robin",
             kind: "User",
             merged_head: None,
@@ -364,6 +369,92 @@ fn a_failure_without_the_flag_takes_back_what_the_flag_recorded() {
     let failed = shop.rasp(&["ci"], &[("LEVEL", "1")]);
     assert_eq!(failed.status.code(), Some(1), "{}", shown(&failed));
     assert_eq!(shop.states(), ["success", "failure"], "in order");
+}
+
+const LEVELS: &str = "[tasks.unit]\nrun = \"test ! -e litter || echo x > \\\"$LEVEL.snap\\\"; exit $LEVEL\"\npass_env = [\"LEVEL\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n";
+
+#[test]
+fn a_failure_without_a_token_says_so_and_is_made_good_later() {
+    let shop = Shop::new(LEVELS);
+    let run = |level: &str, token: &str, args: &[&str]| {
+        let out = shop.rasp(args, &[("LEVEL", level), ("RASP_GITHUB_TOKEN", token)]);
+        shown(&out)
+    };
+    drop(run("0", "secret", &["ci", "--record"]));
+    let said = run("1", "", &["ci"]);
+    assert!(said.contains("could not take back"), "{said}");
+    assert!(said.contains("set RASP_GITHUB_TOKEN"), "{said}");
+    assert_eq!(shop.states(), ["success"], "not yet");
+    let said = run("1", "secret", &["ci"]);
+    assert!(said.contains("took back"), "{said}");
+    assert_eq!(shop.states(), ["success", "failure"], "in order");
+    let said = run("1", "secret", &["ci"]);
+    assert!(!said.contains("take back"), "once is enough: {said}");
+}
+
+#[test]
+fn a_failure_takes_back_the_result_of_its_own_commit() {
+    let shop = Shop::new(LEVELS);
+    let run = |level: &str, args: &[&str]| shop.rasp(args, &[("LEVEL", level)]);
+    assert!(run("0", &["ci", "--record"]).status.success(), "first");
+    shop.commit("second");
+    assert!(run("0", &["ci", "--record"]).status.success(), "second");
+    drop(shop.git(&["checkout", "-q", "HEAD^"]));
+    let out = run("1", &["ci", "--job", "unit"]);
+    assert!(shown(&out).contains("took back"), "{}", shown(&out));
+    let (found, why) = shop.verify(&[]);
+    assert!(!found && why.contains("is a failure"), "{why}");
+    drop(shop.git(&["checkout", "-q", "main"]));
+    let (found, why) = shop.verify(&[]);
+    assert!(found, "the other commit keeps its result: {why}");
+}
+
+#[test]
+fn a_failing_run_that_leaves_a_file_still_takes_the_result_back() {
+    let shop = Shop::new(LEVELS);
+    shop.write("litter", "");
+    shop.write(".gitignore", "0.snap\n");
+    shop.commit("leaves files");
+    let recorded = shop.rasp(&["ci", "--record"], &[("LEVEL", "0")]);
+    assert_eq!(shop.states(), ["success"], "{}", shown(&recorded));
+    let failed = shop.rasp(&["ci"], &[("LEVEL", "1")]);
+    assert!(shop.root().join("1.snap").is_file(), "{}", shown(&failed));
+    assert_eq!(shop.states(), ["success", "failure"], "in order");
+}
+
+#[test]
+fn a_failure_of_the_same_files_outweighs_an_older_pass() {
+    let shop = Shop::new(LEVELS);
+    drop(shop.rasp(&["ci", "--record"], &[("LEVEL", "0")]));
+    let first = shop.git(&["rev-parse", "HEAD"]);
+    shop.commit("the same files");
+    drop(shop.rasp(&["ci", "--record"], &[("LEVEL", "0")]));
+    drop(shop.rasp(&["ci"], &[("LEVEL", "1")]));
+    shop.state.lock().unwrap().merged_head = Some(first);
+    let (found, why) = shop.verify(&[]);
+    assert!(!found && why.contains("is a failure"), "{why}");
+}
+
+#[test]
+fn a_description_rasp_did_not_write_is_refused() {
+    let shop = Shop::new(CONFIG);
+    drop(shop.records(&["ci", "--record"]));
+    let mut state = shop.state.lock().unwrap();
+    let status = &mut state.statuses[0].1;
+    let written = status["description"].as_str().unwrap().to_owned();
+    status["description"] = json!(format!("{written} x\n::error::hello"));
+    drop(state);
+    let (found, why) = shop.verify(&[]);
+    assert!(!found && why.contains("not in the form"), "{why}");
+    assert!(!why.contains("hello"), "{why}");
+}
+
+#[test]
+fn a_renamed_repository_is_said_to_be_one() {
+    let shop = Shop::new(CONFIG);
+    shop.state.lock().unwrap().is_renamed = true;
+    let said = shop.records(&["ci", "--record"]);
+    assert!(said.contains("has another name on GitHub"), "{said}");
 }
 
 #[test]

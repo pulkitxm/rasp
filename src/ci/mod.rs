@@ -93,12 +93,13 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
                 return before_push(&loaded, &mut args);
             }
             hint(&loaded)?;
-            local(&loaded, DEFAULT_PIPELINE, &args)
+            let records = record::is_wanted(&loaded, args.record);
+            local(&loaded, DEFAULT_PIPELINE, &args, records)
         }
     }
 }
 
-pub(crate) fn set_up(root: &Path, from: &Path) -> Result<ExitCode> {
+pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
     drop(crate::hooks::toplevel(root)?);
     let mut code = ExitCode::SUCCESS;
     if import::has_a_file(root)? {
@@ -112,7 +113,7 @@ pub(crate) fn set_up(root: &Path, from: &Path) -> Result<ExitCode> {
             "found no CI to import, so `rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
         )?;
     }
-    let installed = crate::hooks::install_local_ci(from, false)?;
+    let installed = crate::hooks::install_local_ci(root, false)?;
     Ok(if code == ExitCode::SUCCESS {
         installed
     } else {
@@ -126,7 +127,7 @@ fn before_push(loaded: &Loaded, args: &mut CiArgs) -> Result<ExitCode> {
             && record::is_wanted(loaded, args.record)
             && record::can_record(loaded, args.selection.config.as_deref())?;
         args.selection.affected = wanted.base.filter(|_| !records);
-        let code = local(loaded, wanted.target, args)?;
+        let code = local(loaded, wanted.target, args, records)?;
         if code != ExitCode::SUCCESS {
             if std::env::var_os("RASP_HOOK").is_some() {
                 writeln!(
@@ -183,7 +184,7 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
     Ok(names)
 }
 
-fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
+fn local(loaded: &Loaded, target: &str, args: &CiArgs, records: bool) -> Result<ExitCode> {
     let only = chosen(loaded, &args.jobs)?;
     let graph = pipeline::build(
         loaded,
@@ -198,19 +199,19 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
         Detail::Failures
     };
     let config = args.selection.config.as_deref();
-    let is_whole =
-        target == DEFAULT_PIPELINE && only.is_empty() && args.selection.affected.is_none();
-    let before = (is_whole
-        && (record::is_wanted(loaded, args.record) || record::has_earlier(&loaded.root)))
-    .then(|| record::Snapshot::take(loaded, config));
+    let pipeline = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE);
+    let is_of_it = target == DEFAULT_PIPELINE && only.iter().all(|name| pipeline.contains(name));
+    let is_whole = is_of_it && only.is_empty() && args.selection.affected.is_none();
+    let records = is_whole && records;
+    let before = (records || is_of_it && record::has_any(&loaded.root))
+        .then(|| record::Snapshot::take(loaded, config));
     let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
-    if let Some(before) = before {
-        let run = record::Run {
-            passed: done.passed(),
-            is_wanted: record::is_wanted(loaded, args.record),
-            is_a_push: args.push,
-        };
-        record::finish(before, loaded, config, run)?;
+    match before {
+        Some(Ok(before)) if !done.passed() => record::take_back(&before, loaded)?,
+        Some(before) if records && done.passed() => {
+            record::keep(before, loaded, config, args.push)?;
+        }
+        _ => {}
     }
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;

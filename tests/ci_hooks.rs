@@ -262,12 +262,13 @@ fn init_sets_up_the_import_and_the_hooks() {
 #[test]
 fn a_hook_that_runs_something_else_does_not_count_as_the_check() {
     let config = format!(
-        "{CONFIG}\n[[hooks.pre-push.commands]]\nrun = \"rasp ci --job unit\"\n\n[[hooks.pre-commit.commands]]\nrun = \"rasp lint docs\"\n\n[[hooks.pre-commit.commands]]\nrun = \"rasp fmt --staged\"\n"
+        "{CONFIG}\n[[hooks.pre-push.commands]]\nrun = \"rasp ci --job unit\"\n\n[[hooks.pre-commit.commands]]\nrun = \"rasp lint docs\"\n\n[[hooks.pre-commit.commands]]\nrun = \"rasp fmt --staged\"\n\n[[hooks.pre-commit.commands]]\nrun = \"rasp spell --staged\"\nskip = true\n"
     );
     let dir = shop(&config);
     let root = dir.path().join("shop");
     let said = rasp(&root, &["hooks", "install", "--local-ci"]);
     assert!(said.contains("pre-push runs: rasp ci --push"), "{said}");
+    assert!(said.contains("pre-commit runs: rasp spell"), "{said}");
     assert!(said.contains("pre-commit runs: rasp lint"), "{said}");
     assert!(said.contains("already covers: format"), "{said}");
 }
@@ -330,6 +331,7 @@ fn a_change_outside_the_packages_runs_every_package() {
         ("jest.config.js", 2),
         ("tools/setup.js", 2),
         ("README.md", 0),
+        ("requirements.txt", 2),
     ] {
         write(&root, path, "// one\n");
         commit(&root, path);
@@ -337,6 +339,126 @@ fn a_change_outside_the_packages_runs_every_package() {
         assert_eq!(runs(&root) - before, more, "{path}: {out}");
         before = runs(&root);
     }
+}
+
+#[test]
+fn a_change_beside_a_workspace_in_a_subfolder_runs_it_all() {
+    let config = "[tasks.test]\nrun = \"echo ran >> ../../ran.log\"\nworkspaces = [\"packages/*\"]\n\n[pipelines.ci]\ntasks = [\"test\"]\n";
+    let dir = shop("");
+    let root = dir.path().join("shop");
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    let web = root.join("web");
+    write(&web, "rasp.toml", config);
+    write(
+        &web,
+        "package.json",
+        "{ \"name\": \"web\", \"private\": true, \"workspaces\": [\"packages/*\"] }\n",
+    );
+    write(&web, "package-lock.json", "{}\n");
+    write(
+        &web,
+        "packages/tea/package.json",
+        "{ \"name\": \"tea\", \"version\": \"1.0.0\" }\n",
+    );
+    commit(&root, "start");
+    drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
+    drop(rasp(&web, &["ci", "--push"]));
+    assert_eq!(runs(&web), 0, "nothing changed");
+    write(&root, "shared/cups.js", "// one\n");
+    commit(&root, "shared");
+    let out = rasp(&web, &["ci", "--push"]);
+    assert_eq!(runs(&web), 1, "{out}");
+}
+
+#[test]
+fn a_tag_without_a_local_name_is_a_tag() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    write(
+        &root,
+        "rasp.toml",
+        &(read(&root, "rasp.toml")
+            + "\n[tasks.notes]\nrun = \"echo notes >> notes.log\"\n\n[pipelines.release]\ntasks = [\"notes\"]\n"),
+    );
+    commit(&root, "start");
+    drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
+    drop(git(&root, &["push", "-q", "origin", "HEAD:refs/tags/v1"]));
+    assert!(root.join("notes.log").is_file(), "the release pipeline");
+}
+
+#[test]
+fn a_push_with_nothing_to_push_runs_nothing() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    commit(&root, "start");
+    drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
+    drop(git(&root, &["checkout", "-q", "-b", "wip"]));
+    write(&root, "tea.txt", "cold\n");
+    commit(&root, "broken");
+    let out = git(&root, &["push", "origin", "main"]);
+    assert!(out.contains("nothing to push"), "{out}");
+}
+
+#[test]
+fn uninstalling_keeps_what_the_user_wrote() {
+    let own = "\n[hooks.pre-push]\ncommands = [\n  # first\n  { run = \"make a\" }, # tail a\n  # keep this: the CI takes 5 minutes\n  { name = \"local ci\", run = \"rasp ci --push\" }, # tail ours\n  # last\n  { run = \"make b\" },\n]\n";
+    let dir = shop(&format!("{CONFIG}{own}"));
+    let root = dir.path().join("shop");
+    drop(rasp(&root, &["hooks", "uninstall", "--local-ci"]));
+    let config = read(&root, "rasp.toml");
+    for line in [
+        "# first",
+        "}, # tail a",
+        "# keep this: the CI",
+        "# tail ours",
+        "# last",
+    ] {
+        assert!(config.contains(line), "{line}:\n{config}");
+    }
+    assert!(!config.contains("rasp ci --push"), "{config}");
+
+    write(&root, "rasp.toml", CONFIG);
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    let mine = read(&root, "rasp.toml")
+        .replace(
+            "name = \"lint\"\n",
+            "name = \"lint\"\nenv = { DEBUG = \"1\" }\n",
+        )
+        .replace(
+            "run = \"rasp spell --staged\"",
+            "run = \"rasp spell --staged\" # slow",
+        );
+    write(&root, "rasp.toml", &mine);
+    let said = rasp(&root, &["hooks", "uninstall", "--local-ci"]);
+    assert!(said.contains("kept `rasp lint --staged`"), "{said}");
+    let config = read(&root, "rasp.toml");
+    assert!(config.contains("DEBUG"), "{config}");
+    assert!(config.contains("# slow"), "{config}");
+    assert!(!config.contains("rasp fmt"), "{config}");
+}
+
+#[test]
+fn projects_that_share_a_repository_share_its_checks() {
+    let dir = shop("");
+    let root = dir.path().join("shop");
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    for name in ["web", "api"] {
+        write(&root, &format!("{name}/rasp.toml"), CONFIG);
+        drop(rasp(&root.join(name), &["hooks", "install", "--local-ci"]));
+    }
+    let said = rasp(&root.join("api"), &["hooks", "uninstall", "--local-ci"]);
+    assert!(said.contains("belongs to the project in web"), "{said}");
+    let config = read(&root, "rasp.toml");
+    assert!(config.contains("rasp fmt --check"), "{config}");
+    assert!(config.contains("root = \"web\""), "{config}");
+    assert!(!config.contains("root = \"api\""), "{config}");
+    drop(rasp(
+        &root.join("web"),
+        &["hooks", "uninstall", "--local-ci"],
+    ));
+    assert!(!root.join("rasp.toml").exists(), "all gone");
 }
 
 #[test]

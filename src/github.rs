@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
 
 use crate::diagnostic::{Diagnostic, Severity};
@@ -233,6 +233,9 @@ fn request(
 ) -> Result<(Value, Option<String>)> {
     let authorized = |builder: ureq::RequestBuilder<ureq::typestate::WithBody>| {
         builder
+            .config()
+            .max_redirects(0)
+            .build()
             .header("Authorization", format!("Bearer {}", repo.token))
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
@@ -259,6 +262,9 @@ fn request(
         ureq::Error::StatusCode(code) => anyhow::Error::new(HttpStatus(code)),
         other => anyhow!(other),
     })?;
+    if response.status().is_redirection() {
+        return Err(HttpStatus(response.status().as_u16()).into());
+    }
     let next = response
         .headers()
         .get("link")
@@ -295,8 +301,13 @@ fn list(repo: &Repo, path: &str) -> Result<Vec<Value>> {
 pub(crate) fn set_status(repo: &Repo, context: &str, state: &str, description: &str) -> Result<()> {
     let path = format!("/repos/{}/statuses/{}", repo.repository, repo.head_sha);
     let body = json!({ "state": state, "context": context, "description": description });
-    drop(send(repo, Method::Post, &path, &body)?);
-    Ok(())
+    let stored = send(repo, Method::Post, &path, &body)?;
+    let is_same = |key: &str| stored.get(key) == body.get(key);
+    if is_same("state") && is_same("context") {
+        Ok(())
+    } else {
+        bail!("GitHub answered without the status it was sent")
+    }
 }
 
 pub(crate) fn statuses(repo: &Repo, sha: &str) -> Result<Vec<Value>> {

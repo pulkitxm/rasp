@@ -242,6 +242,10 @@ pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
         .collect())
 }
 
+pub(crate) fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
 pub(crate) fn toplevel(dir: &Path) -> Result<PathBuf> {
     work_tree(dir).map_err(|error| {
         if format!("{error:#}").contains("not a git repository") {
