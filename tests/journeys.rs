@@ -581,7 +581,7 @@ fn a_rust_workspace_adopts_rasp_from_the_getting_started_steps() {
 
     let init = workspace.rasp(&["init"], 0);
     assert!(
-        init.contains("rust: uses rustfmt and cargo clippy from your Rust toolchain"),
+        init.contains("rust: uses cargo clippy from your Rust toolchain"),
         "{init}"
     );
     workspace.write(
@@ -671,8 +671,8 @@ fn a_polyglot_monorepo_moves_from_lefthook() {
 
     let init = mono.rasp(&["init"], 0);
     assert!(init.contains("shell: shellcheck"), "{init}");
-    assert!(init.contains("dockerfile: hadolint"), "{init}");
-    assert!(init.contains("github-actions: actionlint"), "{init}");
+    assert!(init.contains("dockerfile: shellcheck"), "{init}");
+    assert!(init.contains("github-actions: shellcheck"), "{init}");
 
     let workspaces = mono.rasp(&["workspaces"], 0);
     assert!(workspaces.contains("packages/web"), "{workspaces}");

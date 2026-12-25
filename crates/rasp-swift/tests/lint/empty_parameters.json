@@ -1,0 +1,10 @@
+[
+{"config": "only_rules:\n  - empty_parameters\n", "examples": [
+{"path": "1.swift", "source": "let abc: () -> Void = {}", "findings": []},
+{"path": "2.swift", "source": "func foo(completion: () -> Void)", "findings": []},
+{"path": "3.swift", "source": "func foo(completion: () throws -> Void)", "findings": []},
+{"path": "7.swift", "source": "let abc: (Void) -> Void = {}", "findings": ["1:10 warning: Prefer `() -> ` over `Void -> `"]},
+{"path": "8.swift", "source": "func foo(completion: (Void) -> Void)", "findings": ["1:22 warning: Prefer `() -> ` over `Void -> `"]},
+{"path": "9.swift", "source": "func foo(completion: (Void) throws -> Void)", "findings": ["1:22 warning: Prefer `() -> ` over `Void -> `"]}
+]}
+]

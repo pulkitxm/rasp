@@ -1,0 +1,14 @@
+[
+{"config": "only_rules:\n  - quick_discouraged_pending_test\n", "examples": [
+{"path": "1.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       describe(\"foo\") {\n           describe(\"bar\") { }\n           context(\"bar\") {\n               it(\"bar\") { }\n           }\n           it(\"bar\") { }\n           itBehavesLike(\"bar\")\n       }\n   }\n}", "findings": []},
+{"path": "2.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       xdescribe(\"foo\") { }\n   }\n}", "findings": ["3:8 warning: This test won't run as long as it's marked pending"]},
+{"path": "3.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       xcontext(\"foo\") { }\n   }\n}", "findings": ["3:8 warning: This test won't run as long as it's marked pending"]},
+{"path": "4.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       xit(\"foo\") { }\n   }\n}", "findings": ["3:8 warning: This test won't run as long as it's marked pending"]},
+{"path": "5.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       describe(\"foo\") {\n           xit(\"bar\") { }\n       }\n   }\n}", "findings": ["4:12 warning: This test won't run as long as it's marked pending"]},
+{"path": "6.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       context(\"foo\") {\n           xit(\"bar\") { }\n       }\n   }\n}", "findings": ["4:12 warning: This test won't run as long as it's marked pending"]},
+{"path": "7.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       describe(\"foo\") {\n           context(\"bar\") {\n               xit(\"toto\") { }\n           }\n       }\n   }\n}", "findings": ["5:16 warning: This test won't run as long as it's marked pending"]},
+{"path": "8.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       pending(\"foo\")\n   }\n}", "findings": ["3:8 warning: This test won't run as long as it's marked pending"]},
+{"path": "9.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       xitBehavesLike(\"foo\")\n   }\n}", "findings": ["3:8 warning: This test won't run as long as it's marked pending"]},
+{"path": "10.swift", "source": "class TotoTests: QuickSpecSubclass {\n   override func spec() {\n       xitBehavesLike(\"foo\")\n   }\n}", "findings": ["3:8 warning: This test won't run as long as it's marked pending"]}
+]}
+]

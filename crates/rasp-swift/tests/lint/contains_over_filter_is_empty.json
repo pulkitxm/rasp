@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - contains_over_filter_is_empty\n", "examples": [
+{"path": "1.swift", "source": "let result = myList.filter(where: { $0 % 2 == 0 }).count > 1", "findings": []},
+{"path": "2.swift", "source": "let result = myList.filter { $0 % 2 == 0 }.count > 1", "findings": []},
+{"path": "3.swift", "source": "let result = myList.filter(where: { $0 % 2 == 0 }).count == 1", "findings": []},
+{"path": "4.swift", "source": "let result = myList.filter { $0 % 2 == 0 }.count == 1", "findings": []},
+{"path": "5.swift", "source": "let result = myList.filter(where: { $0 % 2 == 0 }).count != 1", "findings": []},
+{"path": "6.swift", "source": "let result = myList.filter { $0 % 2 == 0 }.count != 1", "findings": []},
+{"path": "7.swift", "source": "let result = myList.contains(where: { $0 % 2 == 0 })", "findings": []},
+{"path": "8.swift", "source": "let result = !myList.contains(where: { $0 % 2 == 0 })", "findings": []},
+{"path": "9.swift", "source": "let result = myList.contains(10)", "findings": []},
+{"path": "10.swift", "source": "let result = myList.filter(where: { $0 % 2 == 0 }).isEmpty", "findings": ["1:14 warning: Prefer `contains` over using `filter(where:).isEmpty`"]},
+{"path": "11.swift", "source": "let result = !myList.filter(where: { $0 % 2 == 0 }).isEmpty", "findings": ["1:15 warning: Prefer `contains` over using `filter(where:).isEmpty`"]},
+{"path": "12.swift", "source": "let result = myList.filter { $0 % 2 == 0 }.isEmpty", "findings": ["1:14 warning: Prefer `contains` over using `filter(where:).isEmpty`"]},
+{"path": "13.swift", "source": "let result = myList.filter(where: someFunction).isEmpty", "findings": ["1:14 warning: Prefer `contains` over using `filter(where:).isEmpty`"]}
+]}
+]
