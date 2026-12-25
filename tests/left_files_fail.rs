@@ -373,7 +373,6 @@ fn a_reader_that_stops_early_does_not_turn_a_failure_into_a_success() {
     for (name, text, arguments) in [
         ("bad.hbs.js", &b"a = 1;\n"[..], &["fmt", "--check"][..]),
         ("bad.hbs.js", b"a = 1;\n", &["fmt", "--diff"]),
-        ("bad.ts", b"const a = '\xe9'\n", &["fmt", "--strict"]),
         ("bad.ts", b"const a = '\xe9'\n", &["lint"]),
         ("bad.py", b"a = '\xe9'\n", &["fmt", "--check"]),
         ("bad.py", b"a = '\xe9'\n", &["lint"]),

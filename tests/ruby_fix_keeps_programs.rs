@@ -236,16 +236,16 @@ fn a_file_in_another_encoding_is_not_formatted() {
     let path = dir.path().join("a.rb");
     std::fs::write(&path, source).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "."])
+        .args(["fmt", ".", "--strict"])
         .current_dir(dir.path())
         .env("RASP_RUBOCOP", rubocop)
         .env("RASP_NO_CACHE", "1")
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    let said = String::from_utf8_lossy(&output.stdout);
+    let said = String::from_utf8_lossy(&output.stderr);
     assert!(
-        said.contains("a.rb  names another encoding than UTF-8"),
+        said.contains("a.rb names another encoding than UTF-8"),
         "{said}"
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
