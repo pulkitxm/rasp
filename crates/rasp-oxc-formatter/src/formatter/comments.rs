@@ -438,12 +438,20 @@ impl<'a> Comments<'a> {
 
     /// Returns comments that occur before the first instance of a specific character (a lexical byte scan, see the module doc).
     /// Not on [`gap_segments`]: the result is a comment count, and the gap after the last comment is not scanned.
+    /// The comments that printed already are not scanned either: `// }` behind a type of a template literal holds no `}` of the code.
     pub(crate) fn comments_before_character(&self, mut start: u32, character: u8) -> &'a [Comment] {
         let comments = self.comments_after(start);
+        let Some(last) = comments.last() else {
+            return comments;
+        };
 
-        for (index, comment) in comments.iter().enumerate() {
+        for comment in self.all_comments_after(start) {
             if self.source_text.bytes_contain(start, comment.span.start, character) {
-                return &comments[..index];
+                let end = comments.partition_point(|c| c.span.start < comment.span.start);
+                return &comments[..end];
+            }
+            if comment.span.start == last.span.start {
+                break;
             }
             start = comment.span.end;
         }

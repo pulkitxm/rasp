@@ -230,3 +230,21 @@ declare function isPair(value: unknown): value is  A & B;
 ",
     );
 }
+
+#[test]
+fn a_brace_in_a_comment_does_not_end_the_braces_of_a_template_type() {
+    assert_formats(&[
+        (
+            "let x: `${M[\"k\"] // } one\n// two\n}y${B}`;\n",
+            "let x: `${M[\"k\"] // } one\n// two\n}y${B}`;\n",
+        ),
+        (
+            "let x: `${1 // } one\n\n  // two\n}`;\n",
+            "let x: `${1 // } one\n\n// two\n}`;\n",
+        ),
+        (
+            "type A = `${G<A> // } one\n// two\n}y${B}`;\n",
+            "type A =\n  `${G<A> // } one\n  // two\n  }y${B}`;\n",
+        ),
+    ]);
+}
