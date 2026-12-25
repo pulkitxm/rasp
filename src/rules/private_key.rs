@@ -82,8 +82,15 @@ static PUBLIC_TEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"|\b(?i:sha512)[-:][A-Za-z0-9+/]{86}(?:==)?(?:[^A-Za-z0-9+/=]|$)",
         "|;base64,[A-Za-z0-9+/=]+",
         "|\\b(?:MIIBIjAN|MIIBojAN|MIICIjAN|MIGfMA0G|MFkwEwYH|MHYwEAYH|MIGbMBAG|MCowBQYD",
-        "|MII[A-Za-z][A-Za-z0-9+/][DTjz]CC[A-D][A-Za-z0-9+/]{2}gAwIBAgI|AAAA(?:[BC]3Nz|E2Vj|[GI]nNr))",
+        "|AAAA(?:[BC]3Nz|E2Vj|[GI]nNr))",
         r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|\r?\n[ \t]*[A-Za-z0-9+/]{16}|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
+    ))
+    .ok()
+});
+static CERTIFICATE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\bMII[A-Za-z][A-Za-z0-9+/][DTjz]CC[A-D][A-Za-z0-9+/]{2}gAwIBAgI",
+        r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
     ))
     .ok()
 });
@@ -205,6 +212,9 @@ fn holds_a_key_near_the_field(text: &str) -> bool {
         return false;
     };
     let near = header.replace_all(near, " ");
+    let near = CERTIFICATE
+        .as_ref()
+        .map_or(Cow::Borrowed(&*near), |other| other.replace_all(&near, " "));
     let near = without_public_text(near.split(NEXT_BLOCK).next().unwrap_or(&near));
     is_random(&key_at_start(&near), SHORTEST_KEY) || holds_a_long_run(&near, SHORTEST_KEY)
 }

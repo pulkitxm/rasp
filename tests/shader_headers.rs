@@ -23,6 +23,14 @@ const SHADERS: &[(&str, &str)] = &[
         "#pragma include \"common.sh\"\n#define PI   3.14\nuniform  vec4 u_a;\n",
     ),
     (
+        "shaders/shift.sh",
+        "const  uint k = 1u << 3; // x\n#define A 1\nvoid main()\n{\n}\n",
+    ),
+    (
+        "shaders/quote.sh",
+        "uniform  vec4 u_a; /* x */\n/*\n * Say \"hi\"\n */\n#define A 1\nvec4 b;\n",
+    ),
+    (
         "shaders/noise.sh",
         "\n// Value noise.\nuniform vec4 u_seed;\n",
     ),

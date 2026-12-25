@@ -1325,6 +1325,23 @@ fn a_key_that_spells_out_its_curve_is_found() {
 }
 
 #[test]
+fn a_key_joined_to_a_certificate_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let filler = "run(one, two);\n".repeat(40);
+    let random = short_key();
+    std::fs::write(
+        dir.path().join("a.js"),
+        format!(
+            "const start = '{}';\n{filler}use('MIIDdzCCAl+gAwIBAgIE{random}MC4CAQAwBQYDK2VwBCIEI{random}');\n{filler}const end = '-----END PRIVATE KEY-----';\n",
+            header("")
+        ),
+    )
+    .unwrap();
+    let report = check(dir.path(), "compact");
+    assert!(report.contains("a.js:1:"), "{report}");
+}
+
+#[test]
 fn public_text_between_the_two_markers_is_no_key() {
     let dir = tempfile::tempdir().unwrap();
     let random = short_key();
