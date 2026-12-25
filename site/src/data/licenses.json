@@ -1,5 +1,5 @@
 {
-  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
+  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 WITH Swift-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
   "acknowledgements": [
     {
       "name": "VarCon",
@@ -128,6 +128,27 @@
       "version": "1.100.1",
       "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
       "license": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "swift-format and swift-syntax",
+      "url": "https://github.com/swiftlang/swift-format",
+      "version": "swift-6.4.4-RELEASE",
+      "commit": "8b3b1365e8691e233146bda57e5100eb50eb53ea",
+      "license": "Apache-2.0 WITH Swift-exception"
+    },
+    {
+      "name": "SwiftLint",
+      "url": "https://github.com/realm/SwiftLint",
+      "version": "0.65.1",
+      "commit": "6aba03e3d8302b33f106e0f922210f35ca4b52cf",
+      "license": "MIT"
+    },
+    {
+      "name": "swift-filename-matcher",
+      "url": "https://github.com/ileitch/swift-filename-matcher",
+      "version": "2.0.1",
+      "commit": "eef5ac0b6b3cdc64b3039b037bed2def8a1edaeb",
+      "license": "MIT"
     },
     {
       "name": "oxc",

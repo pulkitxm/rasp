@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - explicit_init\n", "examples": [
+{"path": "1.swift", "source": "import Foundation\nclass C: NSObject {\n    override init() {\n        super.init()\n    }\n}", "findings": []},
+{"path": "2.swift", "source": "struct S {\n    let n: Int\n}\nextension S {\n    init() {\n        self.init(n: 1)\n    }\n}", "findings": []},
+{"path": "3.swift", "source": "[1].flatMap(String.init)", "findings": []},
+{"path": "4.swift", "source": "[String.self].map { $0.init(1) }", "findings": []},
+{"path": "5.swift", "source": "[String.self].map { type in type.init(1) }", "findings": []},
+{"path": "6.swift", "source": "Observable.zip(obs1, obs2, resultSelector: MyType.init).asMaybe()", "findings": []},
+{"path": "7.swift", "source": "_ = GleanMetrics.Tabs.someType.init()", "findings": []},
+{"path": "8.swift", "source": "Observable.zip(\n  obs1,\n  obs2,\n  resultSelector: MyType.init\n).asMaybe()", "findings": []},
+{"path": "9.swift", "source": "[1].flatMap{String.init($0)}", "findings": ["1:19 warning: Explicitly calling .init() should be avoided"], "fixed": "[1].flatMap{String($0)}"},
+{"path": "10.swift", "source": "[String.self].map { Type in Type.init(1) }", "findings": ["1:33 warning: Explicitly calling .init() should be avoided"]},
+{"path": "11.swift", "source": "func foo() -> [String] {\n    return [1].flatMap { String.init($0) }\n}", "findings": ["2:32 warning: Explicitly calling .init() should be avoided"], "fixed": "func foo() -> [String] {\n    return [1].flatMap { String($0) }\n}"},
+{"path": "12.swift", "source": "_ = GleanMetrics.Tabs.GroupedTabExtra.init()", "findings": ["1:38 warning: Explicitly calling .init() should be avoided"], "fixed": "_ = GleanMetrics.Tabs.GroupedTabExtra()"},
+{"path": "13.swift", "source": "_ = Set<KsApi.Category>.init()", "findings": ["1:24 warning: Explicitly calling .init() should be avoided"], "fixed": "_ = Set<KsApi.Category>()"},
+{"path": "14.swift", "source": "Observable.zip(\n  obs1,\n  obs2,\n  resultSelector: { MyType.init($0, $1) }\n).asMaybe()", "findings": ["4:27 warning: Explicitly calling .init() should be avoided"], "fixed": "Observable.zip(\n  obs1,\n  obs2,\n  resultSelector: { MyType($0, $1) }\n).asMaybe()"}
+]}
+]

@@ -117,9 +117,9 @@ const overview: string[][] = [
   ],
   [
     "Swift",
-    "swift-format",
+    "swift-format 6.4.4",
     "SwiftLint 0.65.1",
-    "swift-format from your toolchain, SwiftLint managed",
+    "compiled in",
     "`.swift-format`, `.swiftlint.yml`",
     "`swiftlint/identifier_name`",
   ],
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, typos and ports of prettier-plugin-svelte, gofmt and rustfmt. Nothing is installed and nothing runs as a separate process.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, typos and ports of prettier-plugin-svelte, gofmt, rustfmt, swift-format and SwiftLint. Nothing is installed and nothing runs as a separate process.",
           ],
           [
             "Managed",
@@ -206,7 +206,7 @@ const sections: Section[] = [
           ],
           [
             "Your toolchain",
-            "Some tools ship only with a language's SDK, such as clippy, `go vet`, swift-format, `dart` and RuboCop, so rasp runs the one you have. When a formatter is missing, files of that language are left alone.",
+            "Some tools ship only with a language's SDK, such as clippy, `go vet`, `dart` and RuboCop, so rasp runs the one you have. When a formatter is missing, files of that language are left alone.",
           ],
         ],
       },
@@ -229,11 +229,11 @@ const sections: Section[] = [
               "Never download. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",
+              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_KTLINT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",
               "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
             ],
             [
-              "`RASP_GO`, `RASP_CARGO`, `RASP_SWIFT_FORMAT`, `RASP_DART`, `RASP_RUBOCOP`, `RASP_JAVA`",
+              "`RASP_GO`, `RASP_CARGO`, `RASP_DART`, `RASP_RUBOCOP`, `RASP_JAVA`",
               "Use this toolchain binary instead of the one on `PATH`.",
             ],
           ],
@@ -376,8 +376,9 @@ const sections: Section[] = [
   {
     title: "Swift",
     blocks: [
-      "`rasp lint` runs SwiftLint 0.65.1, managed, over `.swift` files. It reads `.swiftlint.yml`, reports violations as `swiftlint/<rule>`, and `rasp lint --fix` runs `swiftlint --fix`. On Linux the static build runs without SourceKit, so the few rules that need it are skipped, as in SwiftLint's own static build. On Windows rasp uses SwiftLint's official standalone `swiftlint.exe`, so no Swift toolchain is needed to lint.",
-      "`rasp fmt` formats Swift with swift-format from your toolchain: `swift-format` on `PATH`, then `swift format`, or `RASP_SWIFT_FORMAT`. It reads `.swift-format`. A project that has `.swiftformat`, the config of SwiftFormat, and no `.swift-format` keeps its Swift files as they are. Without a toolchain, Swift files are not formatted.",
+      "Both tools are rewritten in Rust and compiled into rasp, so Swift needs no toolchain and no download on any platform. `rasp fmt` gives what swift-format 6.4.4 gives and reads `.swift-format` and `.swift-format-ignore`. It checks its own result: a file whose code, strings or comments would change, or that does not parse, stays as it is and is reported. A second run never changes anything. A project that has `.swiftformat`, the config of SwiftFormat, and no `.swift-format` keeps its Swift files as they are; rasp names each one and the run fails. A Swift file that could not be linted or fixed makes `rasp lint` exit with code 2; one with a syntax error is reported as an error and gives exit code 1.",
+      "`rasp lint` reports what SwiftLint 0.65.1 reports, as `swiftlint/<rule>`, and `rasp lint --fix` applies its fixes until nothing is left to fix. All default and opt-in rules and `custom_rules` work. rasp reads `.swiftlint.yml`, with `included`, `excluded`, `parent_config`, `child_config`, `baseline`, `warning_threshold`, variables such as `${NAME}` and the nested files in subdirectories, and warns about options that a rule does not have. When the root has no `.swiftlint.yml`, the topmost folder that has one counts as the root of its files. The five rules that need the Swift compiler, `capture_variable`, `explicit_self`, `typesafe_array_init`, `unused_declaration` and `unused_import`, do not run: rasp names them in a warning when the config turns them on as `opt_in_rules` or `only_rules`. A file that does not parse is reported once as `swiftlint/syntax_error`.",
+      "The few places where rasp deliberately differs, because the original tool changes the code or reports the wrong place, are listed with examples in [PARITY.md](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-swift/PARITY.md).",
     ],
   },
   {

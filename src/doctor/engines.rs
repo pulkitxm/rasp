@@ -25,7 +25,6 @@ pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
 pub(crate) enum Status {
     Ran,
     Skipped,
-    Unavailable,
     Failed,
 }
 
@@ -66,17 +65,6 @@ impl EngineRun {
 
     fn failed(name: &'static str, error: &anyhow::Error) -> Self {
         Self::not_run(name, Status::Failed, format!("{error:#}"))
-    }
-
-    pub(crate) fn unavailable(name: &'static str) -> Self {
-        Self::not_run(
-            name,
-            Status::Unavailable,
-            format!(
-                "unavailable on this platform: no {name} build for {}",
-                crate::tools::managed::target()
-            ),
-        )
     }
 }
 
@@ -188,12 +176,9 @@ pub(crate) fn run(
         Some(_) if files.swift.is_empty() => collected
             .engines
             .push(EngineRun::skipped("swiftlint", "no Swift files")),
-        Some(_) if !crate::tools::swift::SWIFTLINT.native() => {
-            collected.engines.push(EngineRun::unavailable("swiftlint"));
-        }
         Some(config) => collected.record(
             "swiftlint",
-            Some(crate::tools::swift::SWIFTLINT.version.to_owned()),
+            Some(crate::tools::swift::SWIFTLINT_VERSION.to_owned()),
             swiftlint(root, &files.swift, config),
         ),
         None => {}
@@ -415,10 +400,21 @@ fn swiftlint(
     files: &[PathBuf],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
-    let dir = tempfile::tempdir()?;
-    let file = dir.path().join("swiftlint.yml");
-    std::fs::write(&file, swiftlint_yaml(config)?)?;
-    Ok(crate::tools::swift::lint_with(root, files, &file)?
+    let linted = crate::tools::swift::lint_with(root, files, &swiftlint_yaml(config)?)?;
+    let unread = linted.failed.into_iter().map(|failure| Diagnostic {
+        rule: "swiftlint/syntax_error".to_owned(),
+        severity: Severity::Error,
+        path: failure.path,
+        line: 1,
+        column: 1,
+        end_line: 1,
+        end_column: 1,
+        message: format!("this file was not linted: {}", failure.reason),
+        source: Some("swiftlint".to_owned()),
+        fixable: false,
+    });
+    Ok(linted
+        .found
         .into_iter()
         .map(|found| Diagnostic {
             rule: found.rule,
@@ -432,6 +428,7 @@ fn swiftlint(
             source: Some("swiftlint".to_owned()),
             fixable: false,
         })
+        .chain(unread)
         .collect())
 }
 

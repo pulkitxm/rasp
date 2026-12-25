@@ -89,7 +89,7 @@ const guide: CommandGuide = {
               [
                 "Swift",
                 "SwiftLint 0.65.1",
-                "managed",
+                "compiled in",
                 "`swiftlint/identifier_name`",
               ],
               [

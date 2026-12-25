@@ -1,0 +1,6 @@
+[
+{"config": "only_rules:\n  - ibinspectable_in_extension\n", "examples": [
+{"path": "1.swift", "source": "class Foo {\n  @IBInspectable private var x: Int\n}", "findings": []},
+{"path": "2.swift", "source": "extension Foo {\n  @IBInspectable private var x: Int\n}", "findings": ["2:3 warning: Extensions shouldn't add @IBInspectable properties"]}
+]}
+]

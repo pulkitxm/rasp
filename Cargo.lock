@@ -4544,6 +4544,7 @@ dependencies = [
  "rasp-ruff",
  "rasp-rustfmt",
  "rasp-svelte-fmt",
+ "rasp-swift",
  "rasp-write",
  "rayon",
  "regex",
@@ -4978,6 +4979,22 @@ dependencies = [
  "memchr",
  "oxc_allocator",
  "rasp-oxc-formatter-core",
+]
+
+[[package]]
+name = "rasp-swift"
+version = "0.1.6"
+dependencies = [
+ "bumpalo",
+ "fancy-regex 0.21.0",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "tempfile",
+ "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]

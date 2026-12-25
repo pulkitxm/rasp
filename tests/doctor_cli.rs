@@ -283,45 +283,24 @@ fn python_runs_through_ruff_with_report_only_codes_at_warn() {
     assert_eq!(finding(&report, "ruff/BLE001")["severity"], "warn");
 }
 
-#[cfg(unix)]
 #[test]
-fn swift_runs_the_managed_swiftlint_with_the_doctor_config() {
-    use std::os::unix::fs::PermissionsExt as _;
+fn swift_files_are_linted_with_the_doctor_config() {
     let (_dir, root) = project(&[
         ("Package.swift", "// swift-tools-version:5.9\n"),
+        (".swiftlint.yml", "disabled_rules: [force_cast]\n"),
         (
             "Sources/App/main.swift",
-            "let any: Any = 1\nlet number = any as! Int\nprint(number)\n",
+            "let any: Any = 1\nlet number = any as! Int\nprint(number)\nlet first = [1].first!\nprint(first)\n",
         ),
     ]);
-    let tools = tempfile::tempdir().unwrap();
-    let fake = tools.path().join("swiftlint");
-    let seen = tools.path().join("config.yml");
-    std::fs::write(
-        &fake,
-        format!(
-            "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --config ]; then cp \"$2\" '{}'; fi\n  shift\ndone\necho '[{{\"rule_id\":\"force_cast\",\"severity\":\"Error\",\"file\":\"Sources/App/main.swift\",\"line\":2,\"character\":14,\"reason\":\"Force casts should be avoided\"}}]'\n",
-            seen.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let out = command(&root, &["--format", "json"])
-        .env("RASP_SWIFTLINT", &fake)
-        .output()
-        .unwrap();
-    let report: Value = serde_json::from_slice(&out.stdout)
-        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
+    let report = report(&root, &[]);
     assert_eq!(packs(&report), ["rasp/strict", "rasp/swift"]);
+    assert_eq!(engine(&report, "swiftlint")["status"], "ran");
     let cast = finding(&report, "swiftlint/force_cast");
     assert_eq!(cast["category"], "correctness");
     assert_eq!(cast["severity"], "error");
-    let config = std::fs::read_to_string(&seen).expect("swiftlint got --config");
-    assert!(config.contains("force_unwrapping"), "{config}");
-    assert!(
-        config.contains("force_cast:\n  severity: error"),
-        "{config}"
-    );
+    assert_eq!((&cast["line"], &cast["column"]), (&2.into(), &18.into()));
+    assert_eq!(finding(&report, "swiftlint/force_unwrapping")["line"], 4);
 }
 
 #[test]
@@ -508,33 +487,39 @@ fn a_pack_that_extends_itself_is_an_error_naming_the_cycle() {
     );
 }
 
-#[cfg(unix)]
-const SWIFT_PROJECT: &[(&str, &str)] = &[
-    ("Package.swift", "let package = 1\n"),
-    (
-        "Sources/App/main.swift",
-        "let any: Any = 1\nlet number = any as! Int\nprint(number)\n",
-    ),
-];
-
-#[cfg(unix)]
 #[test]
-fn a_swiftlint_that_is_installed_but_fails_exits_2() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let (_dir, root) = project(SWIFT_PROJECT);
-    let tools = tempfile::tempdir().unwrap();
-    let fake = tools.path().join("swiftlint");
-    std::fs::write(&fake, "#!/bin/sh\necho 'swiftlint crashed' >&2\nexit 3\n").unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let out = command(&root, &["--format", "json"])
-        .env("RASP_SWIFTLINT", &fake)
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(2));
+fn a_swiftlint_rule_that_does_not_exist_is_named() {
+    let pack = r#"{ "schemaVersion": 1, "name": "acme/swift", "version": "1.0.0", "minRasp": "0.1.0", "extends": ["rasp/swift"], "swiftlint": { "opt_in_rules": ["force_unwrap"] } }"#;
+    let (_dir, root) = project(&[
+        ("Package.swift", "let package = 1\n"),
+        ("packs/swift.json", pack),
+    ]);
+    let out = run(&root, &["--pack", "./packs/swift.json"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("names `force_unwrap`"), "{stderr}");
+}
+
+#[test]
+fn a_swiftlint_section_that_cannot_be_read_exits_2() {
+    let pack = r#"{ "schemaVersion": 1, "name": "acme/swift", "version": "1.0.0", "minRasp": "0.1.0", "extends": ["rasp/swift"], "swiftlint": { "custom_rules": { "broken": { "regex": "(", "message": "Broken." } } } }"#;
+    let (_dir, root) = project(&[
+        ("Package.swift", "let package = 1\n"),
+        ("packs/swift.json", pack),
+    ]);
+    let out = run(&root, &["--pack", "./packs/swift.json", "--format", "json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(engine(&report, "swiftlint")["status"], "failed");
-    assert_eq!(report["partial"], false);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("swiftlint failed"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("the custom rule broken has an invalid regex"),
+        "{stderr}"
+    );
 }
 
 fn lines(count: usize, line: &str) -> String {

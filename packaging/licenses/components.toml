@@ -171,6 +171,33 @@ files = [
 ]
 
 [[component]]
+name = "swift-format and swift-syntax"
+url = "https://github.com/swiftlang/swift-format"
+version = "swift-6.4.4-RELEASE"
+commit = "8b3b1365e8691e233146bda57e5100eb50eb53ea"
+license = "Apache-2.0 WITH Swift-exception"
+paths = ["crates/rasp-swift"]
+files = ["crates/rasp-swift/LICENSE-APACHE", "crates/rasp-swift/NOTICE"]
+
+[[component]]
+name = "SwiftLint"
+url = "https://github.com/realm/SwiftLint"
+version = "0.65.1"
+commit = "6aba03e3d8302b33f106e0f922210f35ca4b52cf"
+license = "MIT"
+paths = ["crates/rasp-swift"]
+files = ["crates/rasp-swift/LICENSE-MIT-SwiftLint"]
+
+[[component]]
+name = "swift-filename-matcher"
+url = "https://github.com/ileitch/swift-filename-matcher"
+version = "2.0.1"
+commit = "eef5ac0b6b3cdc64b3039b037bed2def8a1edaeb"
+license = "MIT"
+paths = ["crates/rasp-swift"]
+files = ["crates/rasp-swift/LICENSE-MIT-swift-filename-matcher"]
+
+[[component]]
 name = "oxc"
 url = "https://github.com/oxc-project/oxc"
 version = "crates_v0.163.0"

@@ -639,11 +639,13 @@ pub(crate) fn format_file(
             return Ok(None);
         }
         let home = resolver.home(path)?;
-        let settled = settle_external(root, formatter, path, rel, text, &home)?;
-        let printer = external_printer(formatter, path, &home.config.fmt);
-        return settled_text(resolver, rel, text, settled, |formatted| {
-            chosen_lines(path, text, formatted, range, &printer)
-        })
+        return on_large_stack(|| {
+            let settled = settle_external(root, formatter, path, rel, text, &home)?;
+            let printer = external_printer(formatter, path, &home.config.fmt);
+            settled_text(resolver, rel, text, settled, |formatted| {
+                chosen_lines(path, text, formatted, range, &printer)
+            })
+        })?
         .map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;

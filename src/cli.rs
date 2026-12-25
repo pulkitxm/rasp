@@ -1963,6 +1963,7 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || linter.is_built_in()
+                    || (*linter == tools::Linter::Swiftlint && error.is::<tools::FileFailure>())
                     || error.is::<engine::Unsaved>()
                     || error
                         .downcast_ref::<tools::Unusable>()

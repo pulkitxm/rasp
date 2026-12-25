@@ -1,0 +1,12 @@
+[
+{"config": "only_rules:\n  - dynamic_inline\n", "examples": [
+{"path": "1.swift", "source": "class C {\ndynamic func f() {}}", "findings": []},
+{"path": "2.swift", "source": "class C {\n@inline(__always) func f() {}}", "findings": []},
+{"path": "3.swift", "source": "class C {\n@inline(never) dynamic func f() {}}", "findings": []},
+{"path": "4.swift", "source": "class C {\n@inline(__always) dynamic func f() {}\n}", "findings": ["2:27 error: Avoid using 'dynamic' and '@inline(__always)' together"]},
+{"path": "5.swift", "source": "class C {\n@inline(__always) public dynamic func f() {}\n}", "findings": ["2:34 error: Avoid using 'dynamic' and '@inline(__always)' together"]},
+{"path": "6.swift", "source": "class C {\n@inline(__always) dynamic internal func f() {}\n}", "findings": ["2:36 error: Avoid using 'dynamic' and '@inline(__always)' together"]},
+{"path": "7.swift", "source": "class C {\n@inline(__always)\ndynamic func f() {}\n}", "findings": ["3:9 error: Avoid using 'dynamic' and '@inline(__always)' together"]},
+{"path": "8.swift", "source": "class C {\n@inline(__always)\ndynamic\nfunc f() {}\n}", "findings": ["4:1 error: Avoid using 'dynamic' and '@inline(__always)' together"]}
+]}
+]
