@@ -94,15 +94,21 @@ pub(crate) fn no_more_trials() -> impl FnOnce() -> MutexGuard<'static, BTreeMap<
     }
 }
 
-#[cfg(unix)]
 fn tell(path: &Path, error: &io::Error) {
+    #[cfg(unix)]
     use std::os::fd::AsFd as _;
+    #[cfg(windows)]
+    use std::os::windows::io::AsHandle as _;
 
     let text = format!(
         "rasp: {} has a fix that clippy did not confirm, and {NOT_TAKEN_BACK}: {error}\n",
         path.display()
     );
-    if let Ok(unlocked) = io::stderr().as_fd().try_clone_to_owned() {
+    #[cfg(unix)]
+    let unlocked = io::stderr().as_fd().try_clone_to_owned();
+    #[cfg(windows)]
+    let unlocked = io::stderr().as_handle().try_clone_to_owned();
+    if let Ok(unlocked) = unlocked {
         drop(std::fs::File::from(unlocked).write_all(text.as_bytes()));
     }
 }
