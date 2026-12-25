@@ -1218,6 +1218,8 @@ impl<'s> Crew<'s> {
     }
 }
 
+const ENTRIES_PER_SHARE: usize = 256;
+
 struct Worker<'s> {
     visitor: Box<dyn ParallelVisitor + 's>,
     stack: Stack,
@@ -1241,24 +1243,40 @@ impl<'s> Worker<'s> {
             if std::mem::take(&mut is_new) {
                 crew.arrived();
             }
-            if !self.stack.is_empty()
-                && let Some(next) = crew.next()
-            {
-                self.activate_worker();
-                if std::thread::Builder::new()
-                    .spawn_scoped(scope, move || next.run(scope, crew))
-                    .is_err()
-                {
-                    _ = self.deactivate_worker();
-                }
-            }
-            if let WalkState::Quit = self.run_one(work) {
+            self.share(scope, crew);
+            if let WalkState::Quit = self.run_one(work, scope, crew) {
                 self.quit_now();
             }
         }
     }
 
-    fn run_one(&mut self, mut work: Work) -> WalkState {
+    fn share<'scope>(&self, scope: &'scope std::thread::Scope<'scope, '_>, crew: &'scope Crew<'s>)
+    where
+        's: 'scope,
+    {
+        if !self.stack.is_empty()
+            && let Some(next) = crew.next()
+        {
+            self.activate_worker();
+            if std::thread::Builder::new()
+                .spawn_scoped(scope, move || next.run(scope, crew))
+                .is_err()
+            {
+                _ = self.deactivate_worker();
+                crew.arrived();
+            }
+        }
+    }
+
+    fn run_one<'scope>(
+        &mut self,
+        mut work: Work,
+        scope: &'scope std::thread::Scope<'scope, '_>,
+        crew: &'scope Crew<'s>,
+    ) -> WalkState
+    where
+        's: 'scope,
+    {
         let should_visit = self
             .min_depth
             .map(|min_depth| work.dent.depth() >= min_depth)
@@ -1322,7 +1340,10 @@ impl<'s> Worker<'s> {
             }
         };
 
-        for result in readdir.entries {
+        for (at, result) in readdir.entries.into_iter().enumerate() {
+            if at % ENTRIES_PER_SHARE == ENTRIES_PER_SHARE - 1 {
+                self.share(scope, crew);
+            }
             let state = self.generate_work(&work.ignore, depth + 1, work.root_device, result);
             if state.is_quit() {
                 return state;
@@ -1601,7 +1622,7 @@ mod tests {
     use std::path::Path;
     use std::sync::{Arc, Mutex};
 
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
 
     use super::{DirEntry, WalkBuilder, WalkState};
@@ -2307,6 +2328,41 @@ mod tests {
         assert_eq!(threads_that_visit(td.path(), 8), 1);
         wfile(td.path().join("a"), "");
         assert_eq!(threads_that_visit(td.path(), 8), 1);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_large_folder_is_shared_before_it_is_listed_to_the_end() {
+        let td = tmpdir();
+        for number in 0..600 {
+            wfile(td.path().join(format!("{number}")), "");
+            symlink("missing", td.path().join(format!("{number} link")));
+        }
+        let [files, broken] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+        let is_late = AtomicBool::new(false);
+        WalkBuilder::new(td.path())
+            .threads(2)
+            .follow_links(true)
+            .build_parallel()
+            .run(|| {
+                Box::new(|entry| {
+                    if entry.is_ok_and(|entry| entry.path().is_file()) {
+                        _ = files.fetch_add(1, Ordering::SeqCst);
+                    } else if broken.fetch_add(1, Ordering::SeqCst) == 300 {
+                        let started = std::time::Instant::now();
+                        while files.load(Ordering::SeqCst) == 0 && !is_late.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_micros(100));
+                            is_late.store(
+                                started.elapsed() > Duration::from_secs(20),
+                                Ordering::SeqCst,
+                            );
+                        }
+                    }
+                    WalkState::Continue
+                })
+            });
+        assert!(!is_late.into_inner());
+        assert_eq!(files.into_inner(), 600);
     }
 
     #[test]
