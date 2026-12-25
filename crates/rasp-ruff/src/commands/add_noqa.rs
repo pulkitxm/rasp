@@ -22,10 +22,11 @@ use ruff_python_ast::{PySourceType, SourceType};
 use ruff_python_codegen::Stylist;
 use ruff_python_index::Indexer;
 use ruff_text_size::{Ranged, TextRange, TextSize};
-use ruff_workspace::resolver::{ResolvedFile, RootProject, match_exclusion, project_files_in_path};
+use ruff_workspace::resolver::{ResolvedFile, RootProject, match_exclusion};
 use ruff_workspace::script::{ScriptSettingsError, script};
 
 use crate::args::ConfigArguments;
+use crate::discover::project_files_in_path;
 
 /// Add suppression directives to a collection of files.
 pub(crate) fn add_noqa(

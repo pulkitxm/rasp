@@ -18,13 +18,12 @@ use ruff_linter::settings::types::UnsafeFixes;
 use ruff_linter::{IOError, Violation, warn_user_once};
 use ruff_source_file::SourceFileBuilder;
 use ruff_text_size::TextRange;
-use ruff_workspace::resolver::{
-    Project, ResolvedFile, RootProject, match_exclusion, project_files_in_path,
-};
+use ruff_workspace::resolver::{Project, ResolvedFile, RootProject, match_exclusion};
 
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
+use crate::discover::project_files_in_path;
 use crate::reach::Reach;
 use crate::spread;
 

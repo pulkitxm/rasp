@@ -35,13 +35,14 @@ use ruff_python_ast::{PySourceType, SourceType};
 use ruff_python_formatter::{FormatModuleError, QuoteStyle, format_module_source, format_range};
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
 use ruff_text_size::{TextLen, TextRange, TextSize};
-use ruff_workspace::resolver::{Project, ResolvedFile, Resolver, match_exclusion};
+use ruff_workspace::resolver::{Project, ResolvedFile, match_exclusion};
 use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
+use crate::discover::Resolver;
 use crate::session::{DepthLimit, Formatted};
 use crate::spread;
 

@@ -4953,6 +4953,7 @@ dependencies = [
  "colored",
  "fern",
  "filetime",
+ "globset",
  "globwalk",
  "ignore",
  "indexmap",

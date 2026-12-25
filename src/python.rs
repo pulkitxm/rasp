@@ -11,7 +11,7 @@ use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::ExitStatus;
 use ruff::args::Args;
-pub(crate) use ruff::{Reach, repeatable_warnings};
+pub(crate) use ruff::{Reach, expect_files, repeatable_warnings, walkers};
 
 pub(crate) use crate::ruff_excludes::Unreadable;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
