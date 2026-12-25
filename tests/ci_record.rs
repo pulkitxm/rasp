@@ -344,7 +344,7 @@ fn only_a_whole_run_of_a_clean_commit_is_recorded() {
 
 #[test]
 fn a_file_that_was_not_checked_is_no_pass_to_record() {
-    let shop = Shop::new("[pipelines.ci]\ntasks = [\"fmt\"]\n");
+    let shop = Shop::new("[pipelines.ci]\ntasks = [\"check\"]\n");
     std::fs::write(shop.root().join("menu.md"), b"\xfcber\n").unwrap();
     shop.commit("a file that is not UTF-8");
     drop(shop.records(&["ci"]));
@@ -610,7 +610,7 @@ fn the_action_skips_only_the_pipeline_and_only_when_asked() {
         );
         gated += usize::from(is_gated);
     }
-    assert_eq!(gated, 6, "cache, token, run and save");
+    assert_eq!(gated, 7, "app, cache, token, run and save");
     let local = steps
         .iter()
         .find(|step| step["id"].as_str() == Some("local"))

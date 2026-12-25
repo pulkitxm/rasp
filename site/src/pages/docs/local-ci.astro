@@ -380,7 +380,8 @@ export GITHUB_TOKEN=...`}</code></pre>
     <li>
       A run that records is strict, as the action is: a file that rasp was
       expected to check and did not makes it fail. Set{" "}
-      <code>RASP_STRICT=false</code> to record such a run anyway.
+      <code>RASP_STRICT=false</code> to record such a run anyway.{" "}
+      <code>rasp fmt --check</code> fails on such a file with either setting.
     </li>
     <li>
       The files (the git tree), the pipeline and the rasp version must match.{" "}

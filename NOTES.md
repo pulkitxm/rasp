@@ -231,6 +231,7 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - The built-in cops do not apply the correction of `Lint/LiteralInInterpolation` either, because it turns `"#{[__FILE__]}"` into other text. train-30 left it out for an installed RuboCop.
 - Main compares the program before and after `rasp fmt` ran an installed RuboCop. That comparison now overlooks the indentation inside a regular expression with the flag `x` and the spaces that `squish` folds, because train-30 lets RuboCop lay those out and Ruby does not read them.
 - An option such as `-A` in `.rubocop`, together with `RASP_RUBOCOP`, ends with exit code 2 and changes no file, by the rule of main. The test of train-30 that asked for 0 now sets `allow_unfollowed_settings` for that.
+- `rasp ci --record` with `RASP_STRICT=false` still does not record a run in which `rasp fmt --check` met a file it could not read, because that is exit code 2 on land-53 in every mode. The test of train-31 now uses `rasp check`.
 - The tests of a plugin that is missing use rubocop-rake, because the parity job now installs rubocop-performance.
 
 # Choices made while main with the built-in RuboCop cops was merged into land-53
