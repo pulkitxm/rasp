@@ -507,6 +507,7 @@ pub(super) struct Run {
 pub(super) struct Root {
     path: PathBuf,
     allow: Rc<[String]>,
+    ignored: Rc<RefCell<BTreeMap<String, bool>>>,
 }
 
 impl Root {
@@ -514,7 +515,19 @@ impl Root {
         Self {
             path: path.to_path_buf(),
             allow: allow.into(),
+            ignored: Rc::default(),
         }
+    }
+
+    pub(super) fn ignores(&self, path: &str) -> bool {
+        if let Some(known) = self.ignored.borrow().get(path) {
+            return *known;
+        }
+        let folder = format!("{path}/");
+        let ignores = crate::hooks::git::ignored(&self.path, &[path, &folder])
+            .is_ok_and(|ignored| !ignored.is_empty());
+        _ = self.ignored.borrow_mut().insert(path.to_owned(), ignores);
+        ignores
     }
 }
 
