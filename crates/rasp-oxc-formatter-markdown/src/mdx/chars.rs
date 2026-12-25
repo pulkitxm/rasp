@@ -1,4 +1,4 @@
-use oxc_markdown_parser::unicode::is_whitespace;
+use crate::parser::unicode::is_whitespace;
 
 pub fn trim(value: &str) -> &str {
     value.trim_matches(is_whitespace)

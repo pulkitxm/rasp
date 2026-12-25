@@ -26,7 +26,7 @@ use ruff_workspace::resolver::{
 };
 
 use crate::args::ConfigArguments;
-use crate::cache::{Cache, PackageCacheMap, PackageCaches};
+use crate::cache::{Cache, PackageCacheMap, PackageCaches, cache_key};
 use crate::diagnostics::Diagnostics;
 
 /// Run the linter over a collection of files.
@@ -73,7 +73,7 @@ pub(crate) fn check(
 
     // Load the caches.
     let caches = if cache.is_enabled() {
-        Some(PackageCacheMap::init(&package_roots, &resolver))
+        Some(PackageCacheMap::init(&package_roots, &resolver, cache_key))
     } else {
         None
     };

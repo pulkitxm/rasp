@@ -1,3 +1,7 @@
+use crate::parser::{
+    Parser, ParserReturn, Span,
+    ast::{Block, Root},
+};
 use oxc_allocator::Allocator;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
@@ -6,10 +10,6 @@ use oxc_formatter_core::{
     spec::{FrontMatter, blank_front_matter, parse_page_front_matter},
     write, write_front_matter,
 };
-use oxc_markdown_parser::{
-    Parser, ParserReturn, Span,
-    ast::{Block, Root},
-};
 
 use crate::{
     attribute_lines::{as_liquid, attribute_lines, keep_blocks_whole, liquid_starts},
@@ -17,7 +17,7 @@ use crate::{
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
     python_blocks::{nests_python_block, part_python_blocks},
-    tag_lines::{MovedTag, join_tag_lines, outside_lines},
+    tag_lines::{MovedTag, outside_lines, settle_tag_lines},
 };
 
 /// Parse `source_text` as a Markdown document and build its formatter IR.
@@ -168,9 +168,22 @@ pub fn format_to_ir<'a>(
 
 const MASKED_PASSES: usize = 8;
 
-fn parse_with_attributes<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
+pub fn parse_with_attributes<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
+    parse_lines(allocator, source, false)
+}
+
+pub fn parse_lines<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    folds_tag_lines: bool,
+) -> ParserReturn<'a> {
+    let parse = |text: &'a str| {
+        let parser = Parser::new(allocator, text);
+        let parser = if folds_tag_lines { parser.folding_tag_lines() } else { parser };
+        parser.parse()
+    };
     let mut attributes = attribute_lines(source);
-    let plain = Parser::new(allocator, source).parse();
+    let plain = parse(source);
     if attributes.is_empty() {
         return plain;
     }
@@ -180,7 +193,7 @@ fn parse_with_attributes<'a>(allocator: &'a Allocator, source: &'a str) -> Parse
             break;
         }
         let masked: &'a str = allocator.alloc_str(&as_liquid(source, &attributes));
-        let ret = Parser::new(allocator, masked).parse();
+        let ret = parse(masked);
         let liquid = liquid_starts(&ret.root, masked);
         let found = attributes.len();
         attributes.retain(|start| liquid.binary_search(start).is_ok());
@@ -205,6 +218,8 @@ fn with_nested_python_blocks(
 /// Entries own the BOM strip; this layer assumes BOM-free input (see [`oxc_formatter_core::spec::split_bom`]).
 /// The printer recurses into each level.
 const MAX_NESTED_DIRECTIVES: usize = 2000;
+
+const EXACT_BYTES: usize = 4 << 20;
 
 fn directives_fit(blocks: &[Block<'_>]) -> bool {
     let mut open = vec![(blocks, 0)];
@@ -263,12 +278,7 @@ fn parse_root<'a>(
         source = allocator.alloc_str(&parted);
         ret = parse_with_attributes(allocator, source);
     }
-    let mut outside_tags = Vec::new();
-    while let Some((joined, tags)) = join_tag_lines(&ret.root, source, &outside_tags) {
-        outside_tags = tags;
-        source = allocator.alloc_str(&joined);
-        ret = parse_with_attributes(allocator, source);
-    }
+    let (source, outside_tags, ret) = settle_tag_lines(allocator, source, ret, EXACT_BYTES);
     if let Some(diagnostic) = ret.diagnostics.first() {
         return Err(OxcDiagnostic::error(format!("Syntax error: {diagnostic}"))
             .with_label(oxc_span::Span::new(diagnostic.span.start, diagnostic.span.end)));
@@ -279,10 +289,7 @@ fn parse_root<'a>(
 
     let outside_lines = outside_lines(root, source, &outside_tags);
     let outside_lines: &'a [(usize, usize)] = allocator.alloc_slice_copy(&outside_lines);
-    let moved_tag = |tag: &MovedTag| {
-        let before: &'a str = allocator.alloc_str(&tag.before);
-        (tag.at, before)
-    };
+    let moved_tag = |tag: &MovedTag<'a>| (tag.at, tag.before);
     let moved_tags: Vec<(usize, &'a str)> = outside_tags.iter().map(moved_tag).collect();
     let moved_tags: &'a [(usize, &'a str)] = allocator.alloc_slice_copy(&moved_tags);
 

@@ -1,4 +1,4 @@
-use std::cell::LazyCell;
+use std::cell::{LazyCell, OnceCell};
 use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -14,6 +14,23 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) path: &'a str,
     pub(crate) text: &'a str,
     pub(crate) lang: Lang,
+    lexed: OnceCell<comments::Lexed>,
+}
+
+impl<'a> FileCtx<'a> {
+    pub(crate) const fn new(path: &'a str, text: &'a str, lang: Lang) -> Self {
+        Self {
+            path,
+            text,
+            lang,
+            lexed: OnceCell::new(),
+        }
+    }
+
+    fn lexed(&self) -> &comments::Lexed {
+        self.lexed
+            .get_or_init(|| comments::lex(self.text, self.lang))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -307,7 +324,7 @@ fn directive(body: &str) -> bool {
 }
 
 pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
-    for comment in comments::find(ctx.text, ctx.lang) {
+    for comment in &ctx.lexed().comments {
         if directive(&comment.body)
             || options
                 .comment_allow
@@ -336,14 +353,14 @@ enum Place {
     Value,
 }
 
-struct Places {
-    lexed: comments::Lexed,
+struct Places<'a> {
+    lexed: &'a comments::Lexed,
     yaml_blocks: Vec<std::ops::Range<usize>>,
     outside: Place,
 }
 
-impl Places {
-    fn new(ctx: &FileCtx<'_>) -> Self {
+impl<'a> Places<'a> {
+    fn new(ctx: &'a FileCtx<'_>) -> Self {
         let extension = std::path::Path::new(ctx.path).extension();
         let outside = match ctx.lang {
             Lang::Markdown => Place::Prose,
@@ -360,7 +377,7 @@ impl Places {
             _ => Place::Value,
         };
         Self {
-            lexed: comments::lex(ctx.text, ctx.lang),
+            lexed: ctx.lexed(),
             yaml_blocks: if ctx.lang == Lang::Yaml {
                 yaml_blocks(ctx.text)
             } else {
@@ -435,14 +452,47 @@ static KEPT_IN_PROSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
-    const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
-    let before = text.get(from..start).unwrap_or("");
-    let before = before.rsplit(['\n', '|']).next().unwrap_or("");
-    let after = text.get(end..).unwrap_or("");
-    let after = after.split(['\n', '|']).next().unwrap_or("");
-    let quoted = before.ends_with(QUOTES) && after.starts_with(QUOTES);
-    !quoted && before.contains(char::is_alphanumeric) && after.contains(char::is_alphanumeric)
+#[derive(Default)]
+struct Words {
+    scanned: usize,
+    word_before: Option<usize>,
+    line_start: usize,
+    word_after: usize,
+    line_end: usize,
+}
+
+impl Words {
+    fn around(&mut self, text: &str, from: usize, start: usize, end: usize) -> bool {
+        const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
+        const EDGES: [char; 2] = ['\n', '|'];
+        let before = text.get(self.scanned..start).unwrap_or("");
+        if let Some(at) = before.rfind(char::is_alphanumeric) {
+            self.word_before = Some(self.scanned + at);
+        }
+        if let Some(at) = before.rfind(EDGES) {
+            self.line_start = self.scanned + at + 1;
+        }
+        self.scanned = start;
+        let after = text.get(end..).unwrap_or("");
+        if self.word_after < end {
+            self.word_after = after
+                .find(char::is_alphanumeric)
+                .map_or(text.len(), |at| end + at);
+        }
+        if self.line_end < end {
+            self.line_end = after.find(EDGES).map_or(text.len(), |at| end + at);
+        }
+        let left = from.max(self.line_start);
+        let quoted = text
+            .get(left..start)
+            .is_some_and(|before| before.ends_with(QUOTES))
+            && text
+                .get(end..self.line_end)
+                .is_some_and(|after| after.starts_with(QUOTES));
+        !quoted
+            && self.word_before.is_some_and(|word| word >= left)
+            && self.word_after < self.line_end
+    }
 }
 
 pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
@@ -457,6 +507,7 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         .filter(|_| places.outside == Place::Prose)
         .flat_map(|re| re.find_iter(ctx.text))
         .peekable();
+    let mut words = Words::default();
     for at in found {
         let end = at + EM_DASH.len();
         while kept.next_if(|span| span.end() <= at).is_some() {}
@@ -466,11 +517,11 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                     .lexed
                     .comment_at(at)
                     .map_or(0, |comment| comment.start);
-                between_words(ctx.text, from, at, end)
+                words.around(ctx.text, from, at, end)
             }
             Place::Prose => {
                 kept.peek().is_none_or(|span| at < span.start())
-                    && between_words(ctx.text, 0, at, end)
+                    && words.around(ctx.text, 0, at, end)
             }
             Place::Code | Place::Value => false,
         };
@@ -634,19 +685,27 @@ pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     if spans.is_empty() {
         return std::borrow::Cow::Borrowed(line);
     }
-    let hidden = |at: usize| {
-        spans.iter().any(|&(start, end)| {
-            (start..end).contains(&at)
-                && line
-                    .get(start..at)
-                    .is_some_and(|shown| shown.chars().count() >= SECRET_SHOWN_CHARS)
+    let mut hidden: Vec<(usize, usize)> = spans
+        .into_iter()
+        .filter_map(|(start, end)| {
+            let secret = line.get(start..end)?;
+            let (shown, _) = secret.char_indices().nth(SECRET_SHOWN_CHARS)?;
+            Some((start + shown, end))
         })
-    };
-    std::borrow::Cow::Owned(
-        line.char_indices()
-            .map(|(at, c)| if hidden(at) { '*' } else { c })
-            .collect(),
-    )
+        .collect();
+    hidden.sort_unstable();
+    let mut masked = String::with_capacity(line.len());
+    let mut copied = 0;
+    for (start, end) in hidden {
+        let start = start.max(copied);
+        if let (Some(before), Some(secret)) = (line.get(copied..start), line.get(start..end)) {
+            masked.push_str(before);
+            masked.extend(secret.chars().map(|_| '*'));
+            copied = end;
+        }
+    }
+    masked.push_str(line.get(copied..).unwrap_or_default());
+    std::borrow::Cow::Owned(masked)
 }
 
 fn holds(text: &str, literals: &[&str]) -> bool {
@@ -679,6 +738,8 @@ pub(crate) fn conflict_markers(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
 const fn is_invisible(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}' | '\u{00AD}')
 }
+
+const INVISIBLE_LEADS: [u8; 3] = [0xC2, 0xE2, 0xEF];
 
 const fn is_joined_script(c: char) -> bool {
     matches!(
@@ -741,14 +802,21 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let places = LazyCell::new(|| Places::new(ctx));
-    let mut chars = ctx.text.char_indices().peekable();
-    let mut last = None;
-    while let Some((at, c)) = chars.next() {
-        let before = last.replace(c);
+    let [soft_hyphen, spaces_and_marks, byte_order_mark] = INVISIBLE_LEADS;
+    let leads = memchr::memchr3_iter(
+        soft_hyphen,
+        spaces_and_marks,
+        byte_order_mark,
+        ctx.text.as_bytes(),
+    );
+    for at in leads {
+        let (before, rest) = ctx.text.split_at(at);
+        let mut rest = rest.chars();
+        let Some(c) = rest.next() else { continue };
         if !is_invisible(c) || (at == 0 && c == '\u{FEFF}') {
             continue;
         }
-        if shapes_text(c, before, chars.peek().map(|&(_, after)| after)) {
+        if shapes_text(c, before.chars().next_back(), rest.next()) {
             continue;
         }
         let finding = Finding::new(
@@ -764,15 +832,18 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 
+const QUOTE_LEAD: u8 = 0xE2;
+
 pub(crate) fn no_smart_quotes(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if ctx.text.is_ascii() || !ctx.lang.is_code() {
         return;
     }
     let places = LazyCell::new(|| Places::new(ctx));
-    for (at, c) in ctx.text.char_indices() {
-        let replacement = match c {
-            '\u{2018}' | '\u{2019}' => "'",
-            '\u{201C}' | '\u{201D}' => "\"",
+    for at in memchr::memchr_iter(QUOTE_LEAD, ctx.text.as_bytes()) {
+        let c = ctx.text.get(at..).and_then(|rest| rest.chars().next());
+        let (c, replacement) = match c {
+            Some(c @ ('\u{2018}' | '\u{2019}')) => (c, "'"),
+            Some(c @ ('\u{201C}' | '\u{201D}')) => (c, "\""),
             _ => continue,
         };
         let finding = Finding::new(at, at + c.len_utf8(), "curly quote in code");
@@ -812,13 +883,12 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
         return;
     }
     let Some(re) = re.as_ref() else { return };
-    let lexed = LazyCell::new(|| comments::lex(ctx.text, ctx.lang));
     let mut offset = 0;
     for line in ctx.text.split_inclusive('\n') {
         for found in re.find_iter(line) {
             let start = offset + found.start();
             let at = start + found.as_str().len() - found.as_str().trim_start().len();
-            if lexed.in_string(at) {
+            if ctx.lexed().in_string(at) {
                 continue;
             }
             out.push(Finding::new(
@@ -841,6 +911,21 @@ fn has_extension(ctx: &FileCtx<'_>, extensions: &[&str]) -> bool {
         })
 }
 
+fn holds_trailing_whitespace(bytes: &[u8]) -> bool {
+    const AT_ONCE: usize = 1024;
+    let blank = |byte: u8| u8::from(byte == b' ') | u8::from(byte == b'\t');
+    let line_end = |byte: u8| u8::from(byte == b'\n') | u8::from(byte == b'\r');
+    let next = bytes.get(1..).unwrap_or_default();
+    let mut chunks = bytes.chunks(AT_ONCE).zip(next.chunks(AT_ONCE));
+    let found = chunks.any(|(before, after)| {
+        let pairs = before.iter().zip(after);
+        pairs.fold(0, |found, (byte, next)| {
+            found | (blank(*byte) & line_end(*next))
+        }) > 0
+    });
+    found || bytes.last().is_some_and(|byte| blank(*byte) > 0)
+}
+
 const PATCHES: &[&str] = &["patch", "diff"];
 const TABLES: &[&str] = &["csv", "tsv", "tab"];
 
@@ -849,6 +934,9 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let bytes = ctx.text.as_bytes();
+    if !holds_trailing_whitespace(bytes) {
+        return;
+    }
     let mut start = 0;
     for end in memchr::memchr_iter(b'\n', bytes).chain([bytes.len()]) {
         let line = ctx.text.get(start..end).unwrap_or("");
@@ -966,7 +1054,7 @@ static TODO: LazyLock<Option<Regex>> =
 
 pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let Some(re) = TODO.as_ref() else { return };
-    for comment in comments::find(ctx.text, ctx.lang) {
+    for comment in &ctx.lexed().comments {
         if let Some(found) = re.find(&comment.body) {
             out.push(Finding::new(
                 comment.start,
@@ -1018,6 +1106,9 @@ fn offset_of(text: &str, line: usize, column: usize) -> usize {
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
     use super::{
         FileCtx, Options, conflict_markers, debug_leftovers, final_newline, invisible_unicode,
@@ -1032,11 +1123,7 @@ mod tests {
         text: &str,
         check: impl Fn(&FileCtx<'_>, &mut Vec<Finding>),
     ) -> Vec<Finding> {
-        let ctx = FileCtx {
-            path,
-            text,
-            lang: Lang::detect(path),
-        };
+        let ctx = FileCtx::new(path, text, Lang::detect(path));
         let mut out = Vec::new();
         check(&ctx, &mut out);
         out
@@ -1052,6 +1139,29 @@ mod tests {
             (3, 8, ", "),
             "fix span"
         );
+    }
+
+    #[test]
+    fn an_em_dash_is_fixed_between_words_of_its_own_line_or_comment() {
+        for (text, want) in [
+            ("a \u{2014} b", [true].as_slice()),
+            ("a \u{2014}\nb", &[false]),
+            ("a | \u{2014} b", &[false]),
+            ("a (\u{2014}) b", &[false]),
+            ("a \u{2014} \u{2014} b \u{2014}", &[true, true, false]),
+            ("x <!-- \u{2014} --> \u{2014} y", &[false, true]),
+            (
+                "<!-- a \u{2014} b --> \u{2014} | <!-- \u{2014} c -->",
+                &[true, false, false],
+            ),
+            ("<!-- a \u{2014} b --><!-- \u{2014} c -->", &[true, false]),
+        ] {
+            let fixed: Vec<bool> = run("a.md", text, no_em_dash)
+                .iter()
+                .map(|finding| finding.fix.is_some())
+                .collect();
+            assert_eq!(fixed, want, "{text}");
+        }
     }
 
     #[test]

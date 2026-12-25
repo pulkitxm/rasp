@@ -7,7 +7,6 @@ use std::{
 use rustc_hash::FxHashMap;
 
 use oxc_diagnostics::{DiagnosticSender, DiagnosticService, OxcDiagnostic};
-use oxc_span::SourceType;
 
 use crate::{
     AllowWarnDeny, DisableDirectives, FixKind, Fixer, LintService, LintServiceOptions, Linter,
@@ -89,7 +88,7 @@ impl DirectivesStore {
                     severity,
                     Some((fix_kind, &source_text)),
                 );
-                let source_type = SourceType::from_path(path)
+                let source_type = crate::loader::source_type(path)
                     .ok()
                     .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });
                 let fix_result = Fixer::new(&source_text, messages, source_type).fix();

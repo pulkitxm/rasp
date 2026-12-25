@@ -2,6 +2,7 @@ use std::fmt::{Display, Formatter};
 use std::io;
 use std::io::{BufWriter, Write, stderr, stdout};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -13,7 +14,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use ruff_db::diagnostic::{
     Annotation, Diagnostic, DiagnosticId, DisplayDiagnosticConfig, Severity, Span,
 };
-use ruff_linter::message::{RenderContext, create_panic_diagnostic, render_diagnostics};
+use ruff_linter::message::{RenderContext, create_panic_diagnostic};
 use ruff_linter::settings::types::OutputFormat;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
@@ -37,13 +38,13 @@ use ruff_python_formatter::{FormatModuleError, QuoteStyle, format_module_source,
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
 use ruff_text_size::{TextLen, TextRange, TextSize};
 use ruff_workspace::resolver::{
-    Project, ResolvedFile, RootProject, match_exclusion, project_files_in_path,
+    Project, ResolvedFile, Resolver, RootProject, match_exclusion, project_files_in_path,
 };
 use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
-use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
+use crate::cache::{Cache, PackageCacheMap, PackageCaches, ScriptCacheMode, format_cache_key};
 use crate::{ExitStatus, resolve_default_files};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
@@ -68,6 +69,36 @@ impl FormatMode {
     }
 }
 
+/// The files and settings of an earlier search.
+pub struct Found {
+    pub paths: Vec<Result<ResolvedFile, ignore::Error>>,
+    pub resolver: Resolver<'static>,
+}
+
+static FOUND: Mutex<Option<Found>> = Mutex::new(None);
+
+/// Let the next `format` command take these files, if any, instead of searching for them again.
+pub fn format_found(found: Option<Found>) {
+    *FOUND.lock().unwrap_or_else(PoisonError::into_inner) = found;
+}
+
+/// The files that `format_found` was given and that are wanted, or `None` without such files.
+pub fn found_files(wanted: impl Fn(&Path) -> bool) -> Option<Vec<PathBuf>> {
+    let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    let files = found
+        .as_ref()?
+        .paths
+        .iter()
+        .flatten()
+        .map(ResolvedFile::path);
+    Some(
+        files
+            .filter(|path| wanted(path))
+            .map(Path::to_path_buf)
+            .collect(),
+    )
+}
+
 /// Format a set of files, and return the exit status.
 pub(crate) fn format(
     cli: FormatArguments,
@@ -75,8 +106,18 @@ pub(crate) fn format(
     root_project: &RootProject,
 ) -> Result<ExitStatus> {
     let mode = FormatMode::from_cli(&cli);
-    let files = resolve_default_files(cli.files, false);
-    let (paths, resolver) = project_files_in_path(&files, root_project, config_arguments)?;
+    // Verbose output explains why each file is included or ignored, so it needs its own search.
+    let found = FOUND
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+        .filter(|_| !log::log_enabled!(log::Level::Debug));
+    let (paths, resolver) = if let Some(Found { paths, resolver }) = found {
+        (paths, resolver)
+    } else {
+        let files = resolve_default_files(cli.files, false);
+        project_files_in_path(&files, root_project, config_arguments)?
+    };
 
     let output_format = root_project.project.settings.output_format;
 
@@ -111,7 +152,11 @@ pub(crate) fn format(
         #[cfg(debug_assertions)]
         crate::warn_user!("Detected debug build without --no-cache.");
 
-        Some(PackageCacheMap::init(&package_roots, &resolver))
+        Some(PackageCacheMap::init(
+            &package_roots,
+            &resolver,
+            format_cache_key,
+        ))
     };
 
     let start = Instant::now();
@@ -267,7 +312,7 @@ pub(crate) fn format_path(
             .relative_path(path)
             .expect("wrong package cache for file");
 
-        if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode) {
+        if let Ok(cache_key) = cache.file_key(path, script_mode, &project.settings) {
             if cache.is_formatted(relative_path, &cache_key) {
                 return Ok(FormatResult::Unchanged);
             }
@@ -328,7 +373,7 @@ pub(crate) fn format_path(
                         || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none())
                 });
                 if let Some(cache) = cache {
-                    if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode) {
+                    if let Ok(cache_key) = cache.file_key(path, script_mode, &project.settings) {
                         let relative_path = cache
                             .relative_path(path)
                             .expect("wrong package cache for file");
@@ -346,7 +391,7 @@ pub(crate) fn format_path(
         FormattedSource::Unchanged => {
             let cache = cache.filter(|_| script_mode.allows(script.as_ref()));
             if let Some(cache) = cache {
-                if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode) {
+                if let Ok(cache_key) = cache.file_key(path, script_mode, &project.settings) {
                     let relative_path = cache
                         .relative_path(path)
                         .expect("wrong package cache for file");
@@ -582,7 +627,7 @@ impl<'a> FormatResults<'a> {
 
     /// Write a diff of the formatting changes to the given writer.
     fn write_diff(&self, f: &mut impl Write) -> io::Result<()> {
-        for (path, unformatted, formatted) in self
+        let changed: Vec<_> = self
             .results
             .iter()
             .filter_map(|result| {
@@ -597,11 +642,13 @@ impl<'a> FormatResults<'a> {
                 }
             })
             .sorted_unstable_by_key(|(path, _, _)| *path)
-        {
-            write!(f, "{}", unformatted.diff(formatted, Some(path)).unwrap())?;
-        }
-
-        Ok(())
+            .collect();
+        crate::render::in_order(f, &changed, |few, text| {
+            for (path, unformatted, formatted) in few {
+                write!(text, "{}", unformatted.diff(formatted, Some(path)).unwrap())?;
+            }
+            Ok(())
+        })
     }
 
     /// Write a list of the files that would be changed and any errors to the given writer.
@@ -641,7 +688,7 @@ impl<'a> FormatResults<'a> {
             .hide_severity(true)
             .color(!cfg!(test) && colored::control::SHOULD_COLORIZE.should_colorize());
 
-        render_diagnostics(f, output_format, &config, &context, &diagnostics)
+        crate::render::render(f, output_format, &config, &context, &diagnostics)
     }
 
     /// Write a summary of the formatting results to the given writer.

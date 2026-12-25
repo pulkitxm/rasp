@@ -17,11 +17,14 @@ use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_python_ast::{Expr, SourceType, Stmt};
 use ruff_text_size::Ranged;
 use ruff_workspace::pyproject::find_user_settings_toml;
-use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
+use ruff_workspace::resolver::{
+    ResolvedFile, Resolver, RootProject, match_exclusion, project_files_in_path,
+};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::cache::{Computed, ResultCache};
 use crate::config::Config;
+use crate::engine::Walked;
 use crate::fmt::depth;
 use crate::ruff_capture::CHILD;
 
@@ -225,7 +228,7 @@ pub(crate) fn overrides(
     root: &Path,
     targets: &[PathBuf],
     user_args: &[OsString],
-) -> Result<(Vec<String>, Vec<Unreadable>)> {
+) -> Result<(Vec<String>, Vec<Unreadable>, Option<Walked>)> {
     let mut values = settings(config);
     let excluded = crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args))?;
     if !excluded.globs.is_empty() {
@@ -239,7 +242,7 @@ pub(crate) fn overrides(
         values.push(toml::Table::from_iter([("extend-exclude".to_owned(), globs)]).to_string());
     }
     values.extend(cache_dir(config, root));
-    Ok((values, excluded.unreadable))
+    Ok((values, excluded.unreadable, excluded.walked))
 }
 
 fn fixed_config(user_args: &[OsString]) -> bool {
@@ -487,6 +490,9 @@ fn is_fragment(code: &str) -> bool {
         return false;
     }
     let code = &*ruff_python_trivia::textwrap::dedent(code);
+    if depth::is_too_deep(code, depth::Syntax::Python, crate::nesting::fmt_levels()) {
+        return false;
+    }
     ruff_python_parser::parse_module(code).is_ok_and(|parsed| {
         parsed.syntax().body.iter().any(|statement| {
             let value = match statement {
@@ -597,33 +603,43 @@ impl Blocks {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Discovered {
     pub(crate) blocks: Blocks,
     pub(crate) others: Option<Others>,
 }
 
-#[derive(Debug)]
 pub(crate) struct Others {
     user_args: Vec<OsString>,
     paths: Vec<PathBuf>,
+    found: ruff::Found,
 }
 
 pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result<Discovered> {
-    let found = candidates(user_args, overrides, |path, settings| {
+    let root = Box::leak(Box::new(None));
+    let (mut paths, resolver) = search(user_args, overrides, root)?;
+    let found = pick(&paths, &resolver, |path, settings| {
         let markdown = path.extension().is_some_and(|ext| ext == "md");
         Some((
             path.to_path_buf(),
             markdown.then(|| settings.formatter.clone()),
         ))
-    })?;
+    });
+    let is_md = |part: &OsStr| part.as_encoded_bytes().ends_with(b".md");
+    let below_md = |dir: &Path| dir.components().any(|part| is_md(part.as_os_str()));
+    let same_without_md = resolver
+        .settings()
+        .all(|settings| !below_md(&settings.file_resolver.project_root))
+        && paths.iter().all(|file| {
+            file.as_ref().is_ok_and(|file| {
+                let named = file.is_root() && is_md(file.file_name());
+                !named && !file.path().parent().is_some_and(below_md)
+            })
+        });
+    paths.retain(|file| !file.as_ref().is_ok_and(|file| is_md(file.file_name())));
     let (markdown, others): (Vec<_>, Vec<_>) = found
         .into_iter()
         .partition(|(_, settings)| settings.is_some());
-    let below_markdown_dir = others.iter().any(|(path, _)| {
-        path.components()
-            .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
-    });
     Ok(Discovered {
         blocks: Blocks(
             markdown
@@ -631,9 +647,14 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
                 .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings?)))
                 .collect(),
         ),
-        others: (!below_markdown_dir).then(|| Others {
+        others: same_without_md.then(|| Others {
             user_args: user_args.to_vec(),
-            paths: others.into_iter().map(|(path, _)| path).collect(),
+            paths: others
+                .into_iter()
+                .map(|(path, _)| path)
+                .filter(|path| !path.file_name().is_some_and(is_md))
+                .collect(),
+            found: ruff::Found { paths, resolver },
         }),
     })
 }
@@ -653,8 +674,8 @@ pub(crate) fn without_markdown(
 }
 
 fn excluding_markdown(user_args: &[OsString]) -> Vec<OsString> {
-    let mut args = user_args.to_vec();
-    args.extend(["--extend-exclude".into(), "*.md".into()]);
+    let mut args = vec!["--extend-exclude".into(), "*.md".into()];
+    args.extend_from_slice(user_args);
     args
 }
 
@@ -697,43 +718,40 @@ impl Invocation {
     }
 }
 
-fn discover<T>(
+type Search<'a> = (Vec<Result<ResolvedFile, ignore::Error>>, Resolver<'a>);
+
+fn search<'a>(
     format_args: &[OsString],
     overrides: &[String],
-    pick: impl FnOnce(&[ResolvedFile], &Resolver<'_>) -> T,
-) -> Result<T> {
+    root: &'a mut Option<RootProject>,
+) -> Result<Search<'a>> {
     let (cli, config) = format_command(format_args, overrides)?;
-    let root = ruff::resolve::resolve(&config, None)?;
+    let root = root.insert(ruff::resolve::resolve(&config, None)?);
     let roots = if cli.files.is_empty() {
         vec![PathBuf::from(".")]
     } else {
         cli.files
     };
-    let (paths, resolver) = project_files_in_path(&roots, &root, &config)?;
-    let files: Vec<ResolvedFile> = paths.into_iter().flatten().collect();
-    Ok(pick(&files, &resolver))
+    project_files_in_path(&roots, root, &config)
 }
 
 pub(crate) fn resolved(mode: Mode, invocation: &Invocation) -> Result<Vec<PathBuf>> {
-    discover(
-        &invocation.selection,
-        &invocation.overrides,
-        |files, resolver| {
-            files
-                .iter()
-                .filter(|file| {
-                    let settings = resolver.resolve(file.path());
-                    let exclude = match mode {
-                        Mode::Check => &settings.linter.exclude,
-                        Mode::Format => &settings.formatter.exclude,
-                    };
-                    (file.is_root() && !settings.file_resolver.force_exclude)
-                        || !match_exclusion(file.path(), file.file_name(), exclude)
-                })
-                .map(|file| file.path().to_path_buf())
-                .collect()
-        },
-    )
+    let mut root = None;
+    let (files, resolver) = search(&invocation.selection, &invocation.overrides, &mut root)?;
+    Ok(files
+        .iter()
+        .flatten()
+        .filter(|file| {
+            let settings = resolver.resolve(file.path());
+            let exclude = match mode {
+                Mode::Check => &settings.linter.exclude,
+                Mode::Format => &settings.formatter.exclude,
+            };
+            (file.is_root() && !settings.file_resolver.force_exclude)
+                || !match_exclusion(file.path(), file.file_name(), exclude)
+        })
+        .map(|file| file.path().to_path_buf())
+        .collect())
 }
 
 fn candidates<T>(
@@ -741,33 +759,41 @@ fn candidates<T>(
     overrides: &[String],
     keep: impl Fn(&Path, &Settings) -> Option<T>,
 ) -> Result<Vec<T>> {
-    discover(user_args, overrides, |files, resolver| {
-        files
-            .iter()
-            .filter_map(|file| {
-                let settings = resolver.resolve(file.path());
-                let excluded = (settings.file_resolver.force_exclude || !file.is_root())
-                    && match_exclusion(file.path(), file.file_name(), &settings.formatter.exclude);
-                if excluded {
-                    return None;
-                }
-                keep(file.path(), settings)
-            })
-            .collect()
-    })
+    let mut root = None;
+    let (paths, resolver) = search(user_args, overrides, &mut root)?;
+    Ok(pick(&paths, &resolver, keep))
+}
+
+fn pick<T>(
+    paths: &[Result<ResolvedFile, ignore::Error>],
+    resolver: &Resolver<'_>,
+    keep: impl Fn(&Path, &Settings) -> Option<T>,
+) -> Vec<T> {
+    paths
+        .iter()
+        .flatten()
+        .filter_map(|file| {
+            let settings = resolver.resolve(file.path());
+            let excluded = (settings.file_resolver.force_exclude || !file.is_root())
+                && match_exclusion(file.path(), file.file_name(), &settings.formatter.exclude);
+            if excluded {
+                return None;
+            }
+            keep(file.path(), settings)
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct TooDeep(bool);
 
-fn too_deep(bytes: Option<Vec<u8>>) -> Computed<TooDeep> {
+fn too_deep(bytes: Option<Vec<u8>>, most: usize) -> Computed<TooDeep> {
     let Some(bytes) = bytes else {
         return Computed::skip(TooDeep(false));
     };
-    Computed::keep(TooDeep(
-        std::str::from_utf8(&bytes)
-            .is_ok_and(|text| depth::is_too_deep(text, depth::Syntax::Python)),
-    ))
+    Computed::keep(TooDeep(std::str::from_utf8(&bytes).is_ok_and(|text| {
+        depth::is_too_deep(text, depth::Syntax::Python, most)
+    })))
 }
 
 pub(crate) fn formattable(
@@ -776,17 +802,21 @@ pub(crate) fn formattable(
     overrides: &[String],
     others: Option<Others>,
 ) -> Result<Formattable> {
-    let mut candidates = match others {
-        Some(others) if others.user_args == user_args => others.paths,
-        _ => candidates(&excluding_markdown(user_args), overrides, |path, _| {
-            Some(path.to_path_buf())
-        })?,
+    let (mut candidates, found) = match others {
+        Some(others) if others.user_args == user_args => (others.paths, Some(others.found)),
+        _ => (
+            candidates(&excluding_markdown(user_args), overrides, |path, _| {
+                Some(path.to_path_buf())
+            })?,
+            None,
+        ),
     };
     candidates.retain(|path| path.extension().is_none_or(|ext| ext != "toml"));
+    let most = crate::fmt::on_large_stacks(crate::nesting::fmt_levels)?;
     let results = ResultCache::open(
         root,
         "python-depth",
-        crate::cache::namespace("python-depth", &[&depth::MAX_NESTING.to_string()]),
+        crate::cache::namespace("python-depth", &[&most.to_string()]),
     );
     let deep = crate::fmt::on_large_stacks(|| {
         candidates
@@ -796,7 +826,7 @@ pub(crate) fn formattable(
                     .is_some_and(|ext| ext == "py" || ext == "pyi")
                     && results
                         .get_or_compute(path, &crate::engine::relative(root, path), |bytes| {
-                            Some(too_deep(bytes))
+                            Some(too_deep(bytes, most))
                         })
                         .is_some_and(|TooDeep(deep)| deep)
             })
@@ -806,6 +836,7 @@ pub(crate) fn formattable(
         .into_iter()
         .zip(deep)
         .partition::<Vec<_>, _>(|(_, deep)| *deep);
+    ruff::format_found(found.filter(|_| too_deep.is_empty() && !files.is_empty()));
     Ok(Formattable {
         files: files.into_iter().map(|(path, _)| path).collect(),
         too_deep: too_deep.into_iter().map(|(path, _)| path).collect(),
@@ -959,9 +990,12 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     crate::child::watch_signals();
+    ruff::refuse_sources_with(|source| {
+        crate::nesting::python_too_deep(source).map(|reason| format!("{reason}, too deep to lint"))
+    });
     Ok(code(match invocation.mode {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff_run(invocation.args))??,
-        Mode::Check => ruff_run(invocation.args)?,
+        Mode::Check => crate::fmt::on_large_stacks(|| ruff_run(invocation.args))??,
     }))
 }
 
@@ -1077,4 +1111,46 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
         stable,
         all,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::discovered;
+
+    #[test]
+    fn files_are_handed_over_only_if_a_second_search_would_find_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let write = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let handed_over = |named: &[&str]| {
+            let args: Vec<_> = named.iter().map(|rel| root.join(rel).into()).collect();
+            let found = discovered(&args, &[]).unwrap().others?.found;
+            let files = found
+                .paths
+                .into_iter()
+                .map(|file| file.unwrap().into_path());
+            Some(files.collect::<Vec<_>>())
+        };
+        write("a.py", "x = 1\n");
+        write("b.md", "# b\n");
+        write("sub/ruff.toml", "indent-width = 2\n");
+        let mut files = handed_over(&["."]).unwrap();
+        files.sort();
+        let python = files.iter().filter(|path| super::is_python(path));
+        assert_eq!(python.collect::<Vec<_>>(), [&root.join("a.py")]);
+        assert!(!files.contains(&root.join("b.md")));
+        assert_eq!(handed_over(&["b.md", "."]), None);
+        write(
+            "notes.md/ruff.toml",
+            "[format]\nexclude = [\"ruff.toml\"]\n",
+        );
+        assert_eq!(handed_over(&["."]), None);
+        std::fs::remove_file(root.join("notes.md/ruff.toml")).unwrap();
+        write("notes.md/c.py", "x = 1\n");
+        assert_eq!(handed_over(&["."]), None);
+    }
 }

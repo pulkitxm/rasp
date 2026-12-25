@@ -1,6 +1,6 @@
 use oxc_ast::ast::FormalParameter;
 
-use super::{NoUnusedVars, Symbol};
+use super::{DeclarationAnswers, NoUnusedVars, Symbol};
 use crate::fixer::{RuleFix, RuleFixer};
 
 impl NoUnusedVars {
@@ -22,6 +22,7 @@ impl NoUnusedVars {
         fixer: RuleFixer<'_, 'a>,
         symbol: &Symbol<'_, 'a>,
         param: &FormalParameter<'a>,
+        answers: &DeclarationAnswers<'_>,
     ) -> RuleFix {
         if param.has_modifier()
             || param.pattern.is_destructuring_pattern()
@@ -30,7 +31,7 @@ impl NoUnusedVars {
             return fixer.noop();
         }
 
-        if let Some(new_name) = self.get_unused_arg_name(symbol) {
+        if let Some(new_name) = self.get_unused_arg_name(symbol, answers) {
             return symbol.rename_with_fixer(fixer, &new_name).dangerously();
         }
 

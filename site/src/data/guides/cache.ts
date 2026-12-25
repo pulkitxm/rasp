@@ -46,7 +46,7 @@ const guide: CommandGuide = {
     {
       title: "What rasp lint caches",
       blocks: [
-        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, actionlint and lychee per file, so a repeat run starts those tools only for files that changed. A stored result is used only while nothing it depends on has changed:",
+        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, actionlint, lychee and sqruff per file, so a repeat run uses those tools only for files that changed. A stored result is used only while nothing it depends on has changed:",
         {
           list: [
             "the tool itself: its path, size and modification time, and for ktlint the Java it runs on, so an upgrade starts over;",
@@ -58,7 +58,7 @@ const guide: CommandGuide = {
         },
         "shellcheck and actionlint look at files together, since a script can source another and a workflow can use a local action, so when any of their files changed they run on all of them again. actionlint's key also covers the local actions a workflow names in `uses:`.",
         "Two cases are never cached. Web links checked with `rasp lint --online` or `online = true` in `[lint.links]` can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`. And shellcheck is not cached at all while a `.shellcheckrc` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see.",
-        "The other linters run every time: oxlint and ruff are compiled into rasp and fast enough on their own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
+        "Findings in SQL files are kept for each file together with every sqruff setting that applies to it. The other linters run every time: oxlint and ruff are compiled into rasp and fast enough on their own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
         {
           code: "$ rasp cache stats\ncache           /home/you/.cache/rasp/results/5a32721a2fe03969\nlint-hadolint   1 file, 829 B\nlint-shellcheck 2 files, 791 B\ntotal           3 files, 1.6 KiB\nlimit           1.0 GiB, all projects use 1.6 KiB; set RASP_CACHE_MAX_SIZE to change it\nMeasured the cache in 1ms",
         },
@@ -71,7 +71,7 @@ const guide: CommandGuide = {
         {
           code: cacheStats,
         },
-        "The `fmt` line counts files that a formatter built into rasp found already formatted, so it is lower here. Files an external formatter handles, such as shfmt or rustfmt, get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
+        "The `fmt` line counts files that a formatter built into rasp checked. For a file that needs formatting rasp keeps the number of added and removed lines, so the next `rasp fmt --check` reports it without formatting it again. `rasp fmt` and `rasp fmt --diff` need the new text and do format it. Files that could not be formatted are not kept, except SQL files that sqruff cannot parse, which are reported again on every run. Go and SQL files get their own lines, `fmt-gofmt` and `fmt-sqruff`. Files an external formatter handles, such as shfmt or rustfmt, get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
         {
           code: cacheStale,
         },

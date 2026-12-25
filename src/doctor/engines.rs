@@ -276,6 +276,7 @@ fn native(
             only: Some(files.all.iter().cloned().collect()),
             fix: false,
             rule_filter: Vec::new(),
+            walked: None,
         },
         &|_| {},
     )?;
@@ -379,7 +380,11 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             .arg("--config")
             .arg(&config)
             .args(["--output-format", "json", "--exit-zero", "--no-cache"])
-            .args(chunk.iter().map(|path| crate::engine::relative(root, path)))
+            .args(
+                chunk
+                    .iter()
+                    .map(|path| path.strip_prefix(root).unwrap_or(path)),
+            )
             .current_dir(root)
             .stdin(std::process::Stdio::null())
             .output()?;
@@ -415,10 +420,15 @@ fn swiftlint(
     files: &[PathBuf],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
+    let mut files = files.to_vec();
+    files.retain(|path| crate::tools::readable(root, path, "swiftlint"));
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("swiftlint.yml");
     std::fs::write(&file, swiftlint_yaml(config)?)?;
-    Ok(crate::tools::swift::lint_with(root, files, &file)?
+    Ok(crate::tools::swift::lint_with(root, &files, &file)?
         .into_iter()
         .map(|found| Diagnostic {
             rule: found.rule,

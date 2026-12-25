@@ -5,6 +5,7 @@ pub(crate) mod config;
 pub(crate) mod discover;
 pub(crate) mod extract;
 pub(crate) mod formats;
+mod locate;
 pub(crate) mod message;
 pub(crate) mod plural;
 pub(crate) mod split;

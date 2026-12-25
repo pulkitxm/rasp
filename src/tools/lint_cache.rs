@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value as Yaml;
 use twox_hash::XxHash3_128;
 
+use super::SettingsKeys;
 use super::managed::Tool;
 use super::tool_key::Key;
 use super::{Found, Linter, actions, docker, kotlin, links, shell};
@@ -70,6 +71,15 @@ fn policy(linter: Linter) -> Option<Policy> {
             env_prefixes: &["LYCHEE_"],
             whole_run: false,
         }),
+        #[cfg(feature = "sql")]
+        Linter::Sqruff => Some(Policy {
+            tools: Vec::new(),
+            java: false,
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &[],
+            whole_run: false,
+        }),
         _ => None,
     }
 }
@@ -119,6 +129,7 @@ pub(crate) struct Linted {
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
     pub(crate) lost: Vec<super::FileFailure>,
+    pub(crate) settings: BTreeMap<String, u128>,
 }
 
 impl From<Vec<Found>> for Linted {
@@ -150,13 +161,14 @@ pub(crate) struct Prepared {
     pub(crate) hits: Vec<Found>,
     pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) misses: Vec<PathBuf>,
-    pending: Vec<(String, Pending)>,
+    pending: Vec<(String, PathBuf, Pending)>,
     known: BTreeSet<String>,
     results: Option<ResultCache>,
+    settings: SettingsKeys,
 }
 
 impl Prepared {
-    pub(crate) const fn uncached(files: Vec<PathBuf>) -> Self {
+    pub(crate) fn uncached(files: Vec<PathBuf>) -> Self {
         Self {
             hits: Vec::new(),
             failed: Vec::new(),
@@ -164,6 +176,7 @@ impl Prepared {
             pending: Vec::new(),
             known: BTreeSet::new(),
             results: None,
+            settings: SettingsKeys::default(),
         }
     }
 
@@ -178,7 +191,7 @@ impl Prepared {
         let mut by_path: BTreeMap<String, Vec<&Found>> = self
             .pending
             .iter()
-            .map(|(rel, _)| (rel.clone(), Vec::new()))
+            .map(|(rel, ..)| (rel.clone(), Vec::new()))
             .collect();
         for item in &fresh.found {
             if !self.known.contains(&item.path) {
@@ -188,7 +201,7 @@ impl Prepared {
                 slot.push(item);
             }
         }
-        for (rel, pending) in self.pending {
+        for (rel, file, pending) in self.pending {
             let failure = fresh.failed.iter().find(|failure| failure.path == rel);
             if failure.is_some() && !fresh.lasting.contains(&rel) {
                 continue;
@@ -196,14 +209,18 @@ impl Prepared {
             let failed = failure.map(|failure| failure.reason.as_str());
             let found = by_path.remove(&rel).unwrap_or_default();
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
-            results.store(
-                pending,
-                &CachedRef {
-                    found,
-                    deps,
-                    failed,
-                },
-            );
+            let used = fresh.settings.get(&rel).copied().unwrap_or(0);
+            if self.settings.of(&file) == Some(used) {
+                results.store_unchanged(
+                    &file,
+                    pending,
+                    &CachedRef {
+                        found,
+                        deps,
+                        failed,
+                    },
+                );
+            }
         }
         drop(results.save());
     }
@@ -228,15 +245,27 @@ pub(crate) fn prepare(
     if !results.enabled() {
         return Prepared::uncached(files);
     }
+    look_up(root, files, results, policy.whole_run)
+}
+
+fn look_up(root: &Path, files: Vec<PathBuf>, results: ResultCache, whole_run: bool) -> Prepared {
     let mut hits = Vec::new();
     let mut failed = Vec::new();
     let mut misses = Vec::new();
     let mut pending = Vec::new();
     let mut known = BTreeSet::new();
+    let keys = SettingsKeys::default();
     for file in &files {
         let rel = crate::engine::relative(root, file);
         _ = known.insert(rel.clone());
-        match results.lookup(file, &rel, |cached: &Cached| {
+        let Some(settings) = keys
+            .of(file)
+            .filter(|_| !rel.contains(char::REPLACEMENT_CHARACTER))
+        else {
+            misses.push(file.clone());
+            continue;
+        };
+        match results.lookup(file, (&rel, settings), |cached: &Cached| {
             cached.deps.iter().all(Dependency::holds)
         }) {
             Lookup::Hit(cached) => {
@@ -250,13 +279,13 @@ pub(crate) fn prepare(
             }
             Lookup::Miss(Some(mut miss)) => {
                 miss.release_bytes();
-                pending.push((rel, miss));
+                pending.push((rel, file.clone(), miss));
                 misses.push(file.clone());
             }
             Lookup::Miss(None) => misses.push(file.clone()),
         }
     }
-    if policy.whole_run && !misses.is_empty() {
+    if whole_run && !misses.is_empty() {
         hits.clear();
         failed.clear();
         misses = files;
@@ -268,6 +297,7 @@ pub(crate) fn prepare(
         pending,
         known,
         results: Some(results),
+        settings: keys,
     }
 }
 
@@ -371,6 +401,10 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::local_references;
+    #[cfg(feature = "sql")]
+    use super::{Prepared, ResultCache, look_up};
+    #[cfg(feature = "sql")]
+    use std::path::Path;
 
     #[test]
     fn a_local_action_is_found_in_every_way_yaml_can_name_it() {
@@ -399,5 +433,32 @@ mod tests {
             local_references(dir.path(), &[file]),
             [""; 0].map(std::path::PathBuf::from)
         );
+    }
+
+    #[cfg(feature = "sql")]
+    fn prepared(root: &Path) -> Prepared {
+        let results = ResultCache::at(root.join("cache"), 1);
+        look_up(root, vec![root.join("a.sql")], results, false)
+    }
+
+    #[cfg(feature = "sql")]
+    #[test]
+    fn findings_under_settings_that_were_there_for_a_moment_are_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let settings = root.join(".sqruff");
+        let own = "[sqruff]\nmax_line_length = 80\n";
+        let other = "[sqruff]\nmax_line_length = 90\n";
+        std::fs::write(root.join("a.sql"), "SELECT a FROM b;\n").unwrap();
+        for (used, unknown) in [(other, 1), (own, 0)] {
+            std::fs::write(&settings, own).unwrap();
+            let run = prepared(root);
+            assert_eq!(run.misses.len(), 1);
+            std::fs::write(&settings, used).unwrap();
+            let fresh = crate::tools::sql::lint(root, &run.misses).unwrap();
+            std::fs::write(&settings, own).unwrap();
+            run.finish(&fresh);
+            assert_eq!(prepared(root).misses.len(), unknown);
+        }
     }
 }

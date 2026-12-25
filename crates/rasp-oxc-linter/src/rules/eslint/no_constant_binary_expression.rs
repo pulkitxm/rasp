@@ -9,7 +9,7 @@ use oxc_syntax::operator::{AssignmentOperator, BinaryOperator, LogicalOperator, 
 
 use crate::{
     AstNode,
-    ast_util::{self, IsConstant},
+    ast_util::{self, IsConstant, constant_left_sides},
     context::LintContext,
     rule::{DefaultRuleConfig, Rule},
 };
@@ -122,7 +122,7 @@ impl Rule for NoConstantBinaryExpression {
     fn run<'a>(&self, node: &AstNode<'a>, ctx: &LintContext<'a>) {
         match node.kind() {
             AstKind::LogicalExpression(expr) => match expr.operator {
-                LogicalOperator::Or | LogicalOperator::And if expr.left.is_constant(true, ctx) => {
+                LogicalOperator::Or | LogicalOperator::And if Self::is_left_constant(expr, ctx) => {
                     ctx.diagnostic(constant_short_circuit(
                         "truthiness",
                         expr.operator.as_str(),
@@ -191,6 +191,24 @@ impl Rule for NoConstantBinaryExpression {
 }
 
 impl NoConstantBinaryExpression {
+    /// Is the truthiness of the left side of `expr` constant?
+    ///
+    /// The outermost expression of a chain is visited first and answers for all of them.
+    fn is_left_constant<'a>(expr: &LogicalExpression<'a>, ctx: &LintContext<'a>) -> bool {
+        if let Some(is_constant) = ctx.host().constant_left_side(expr.node_id()) {
+            return is_constant;
+        }
+        let mut is_left_constant = false;
+        for (link, is_constant) in constant_left_sides(expr, ctx) {
+            if link.node_id() == expr.node_id() {
+                is_left_constant = is_constant;
+            } else {
+                ctx.host().set_constant_left_side(link.node_id(), is_constant);
+            }
+        }
+        is_left_constant
+    }
+
     fn is_static_literal<'a>(expr: &Expression<'a>, ctx: &LintContext<'a>) -> bool {
         match expr.get_inner_expression() {
             Expression::UnaryExpression(unary_expr)

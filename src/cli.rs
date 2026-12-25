@@ -325,15 +325,15 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Run(args)) => pipeline::run(&args),
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
-        Some(Command::Deadcode(args)) => crate::deadcode::run(&args),
-        Some(Command::Doctor(args)) => crate::doctor::run(&args),
+        Some(Command::Deadcode(args)) => fmt::on_large_stacks(|| crate::deadcode::run(&args))?,
+        Some(Command::Doctor(args)) => fmt::on_large_stacks(|| crate::doctor::run(&args))?,
         Some(Command::Cache {
             command: CacheCommand::Clean { all },
         }) => cache_clean(all),
         Some(Command::Cache {
             command: CacheCommand::Stats { all, json },
         }) => cache_stats(all, json),
-        Some(Command::I18n { command }) => i18n::command(command),
+        Some(Command::I18n { command }) => fmt::on_large_stacks(|| i18n::command(command))?,
         Some(Command::Audit { command }) => crate::audit::command(command),
     }
 }
@@ -772,6 +772,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         only: scope.only,
         fix: args.fix,
         rule_filter: args.rules.clone(),
+        walked: None,
     };
     let outcome = run(&request, &|done| spinner.files(done))?;
     spinner.finish();
@@ -859,6 +860,7 @@ struct Prepared {
     ruff_args: Vec<OsString>,
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
+    walked: Option<Arc<engine::Walked>>,
 }
 
 impl Prepared {
@@ -880,6 +882,7 @@ struct Setup {
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
     stdin: bool,
+    walked: Option<Arc<engine::Walked>>,
 }
 
 impl Setup {
@@ -943,8 +946,9 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
             .collect();
         staged_on_disk(&root, &tree, &named, gone)?;
     }
-    let (overrides, mut unreadable) =
+    let (overrides, mut unreadable, walked) =
         python::overrides(&home.config, &home.base, &scope, &extras.rest)?;
+    let walked = walked.filter(|_| home.base == root);
     if !unreadable.is_empty()
         && let Some(selected) = selection(
             &root,
@@ -967,6 +971,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
         overrides,
         unreadable,
         stdin: false,
+        walked: walked.map(Arc::new),
     })
 }
 
@@ -986,6 +991,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         tree,
         overrides,
         unreadable,
+        walked,
         ..
     } = setup;
     let ruff_args: Vec<OsString> = extras
@@ -1067,6 +1073,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         ruff_args,
         overrides,
         unreadable,
+        walked,
     })
 }
 
@@ -1114,6 +1121,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         oxlint::skip_vendored();
     }
     let script = oxlint::parse(&script_rest);
+    if let Ok(script) = &script {
+        script.start_threads()?;
+    }
     let (ruff, mut script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let (python, scripts) = languages(std::slice::from_ref(&setup.cwd));
@@ -1266,23 +1276,23 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
     for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
         if skip_value {
             skip_value = false;
             continue;
         }
+        let text = arg.to_string_lossy();
         if text == "--" {
             continue;
         }
         if text.starts_with('-') {
             skip_value = !text.contains('=')
-                && (FORMAT_FLAGS.contains(&text)
-                    || python::flag_takes_value(text)
-                        .or_else(|| oxlint::flag_takes_value(text))
+                && (FORMAT_FLAGS.contains(&text.as_ref())
+                    || python::flag_takes_value(&text)
+                        .or_else(|| oxlint::flag_takes_value(&text))
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text));
+        targets.push(cwd.join(arg));
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());
@@ -2553,9 +2563,9 @@ fn without_too_deep(
         for path in &found.too_deep {
             writeln!(
                 err,
-                "error: Failed to format {}: nested more than {} levels deep, too deep to format",
+                "error: Failed to format {}: {}, too deep to format",
                 path.strip_prefix(&cwd).unwrap_or(path).display(),
-                fmt::depth::MAX_NESTING
+                crate::nesting::fmt_reason()
             )?;
         }
     }
@@ -3238,6 +3248,7 @@ fn native_report(
         only: prepared.only.clone(),
         fix: false,
         rule_filter: Vec::new(),
+        walked: prepared.walked.as_deref(),
     };
     fmt::run(&request, &resolver, mode, &|_| {}).map(Native::Report)
 }

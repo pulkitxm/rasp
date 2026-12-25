@@ -1,0 +1,21 @@
+[package]
+name = "rasp-diff"
+version.workspace = true
+edition = "2024"
+description = "Counts the added and removed lines between two texts, ported from similar 3.3 with a tighter search"
+authors = ["Armin Ronacher <armin.ronacher@active-4.com>", "Pierre-Étienne Meunier <pe@pijul.org>", "Brandon Williams <bwilliams.eng@gmail.com>"]
+repository = "https://github.com/pulkitxm/rasp"
+license = "Apache-2.0"
+rust-version = "1.98"
+keywords = ["diff", "lines"]
+categories = ["text-processing"]
+
+[dependencies]
+memchr = "2.8"
+rustc-hash = "2.1"
+
+[dev-dependencies]
+similar = "=3.3.0"
+
+[lints.rust]
+unsafe_code = "forbid"

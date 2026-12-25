@@ -1,4 +1,4 @@
-use oxc_markdown_parser::ast::{Block, Inline, Root};
+use crate::parser::ast::{Block, Inline, Root};
 
 use crate::tag_lines::visit;
 

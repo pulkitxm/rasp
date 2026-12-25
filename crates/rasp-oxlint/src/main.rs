@@ -31,7 +31,7 @@ fn main() -> CliRunResult {
         });
     }
 
-    command.handle_threads();
+    let _ = command.handle_threads();
 
     // stdio is blocked by LineWriter, use a BufWriter to reduce syscalls.
     // See `https://github.com/rust-lang/rust/issues/60673`.

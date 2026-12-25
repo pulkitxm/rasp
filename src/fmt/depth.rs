@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 #[cfg(feature = "js")]
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
 
@@ -17,11 +19,11 @@ pub(crate) enum Syntax {
     Python,
 }
 
-pub(crate) fn is_too_deep(text: &str, syntax: Syntax) -> bool {
-    text.len() > MAX_NESTING && nesting(text, syntax) > MAX_NESTING
+pub(crate) fn is_too_deep(text: &str, syntax: Syntax, most: usize) -> bool {
+    text.len() > most && nesting(text, syntax) > most
 }
 
-fn nesting(text: &str, syntax: Syntax) -> usize {
+pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     let bytes = text.as_bytes();
     match syntax {
         Syntax::Script { jsx } => Script::new(bytes, 0, jsx).run(Stop::End).0,
@@ -37,6 +39,20 @@ fn nesting(text: &str, syntax: Syntax) -> usize {
         Syntax::Astro => Markup::new(true).scan(bytes, after_front_matter(bytes)),
         Syntax::Python => python(bytes),
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Patterns {
+    None,
+    Literals,
+    LiteralsAndStrings,
+}
+
+pub(crate) fn script(bytes: &[u8], jsx: bool, patterns: Patterns, limit: usize) -> (usize, usize) {
+    let mut script = Script::new(bytes, 0, jsx);
+    script.patterns = patterns;
+    script.scan(Stop::End, limit);
+    (script.deepest, script.total)
 }
 
 fn for_language(info: &str) -> Option<Syntax> {
@@ -81,6 +97,7 @@ fn skip_quoted(bytes: &[u8], start: usize) -> usize {
     let mut index = start + 1;
     while let Some(&byte) = bytes.get(index) {
         match byte {
+            b'\\' if bytes.get(index + 1..index + 3) == Some(b"\r\n") => index += 3,
             b'\\' => index += 2,
             b'\n' => return index,
             _ if byte == quote => return index + 1,
@@ -88,6 +105,60 @@ fn skip_quoted(bytes: &[u8], start: usize) -> usize {
         }
     }
     index
+}
+
+fn groups(pattern: impl Iterator<Item = u8>) -> usize {
+    let mut open: usize = 0;
+    let mut deepest = 0;
+    let mut class = false;
+    let mut escaped = false;
+    for byte in pattern {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'[' => class = true,
+            b']' => class = false,
+            b'(' if !class => {
+                open += 1;
+                deepest = deepest.max(open);
+            }
+            b')' if !class => open = open.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
+}
+
+fn unescaped(mut text: &[u8]) -> impl Iterator<Item = u8> {
+    std::iter::from_fn(move || {
+        let (&first, rest) = text.split_first()?;
+        text = rest;
+        if first != b'\\' {
+            return Some(first);
+        }
+        let digits = |from: usize, most: usize, radix: u32| {
+            let digits = rest
+                .iter()
+                .skip(from)
+                .take(most)
+                .take_while(|byte| char::from(**byte).is_digit(radix))
+                .count();
+            let digits = std::str::from_utf8(rest.get(from..from + digits)?).ok()?;
+            let code = u32::from_str_radix(digits, radix).ok()?;
+            Some((from + digits.len(), u8::try_from(code).unwrap_or(b'a')))
+        };
+        let (length, byte) = match rest {
+            [b'x', ..] => digits(1, 2, 16),
+            [b'u', b'{', ..] => digits(2, usize::MAX, 16).map(|(end, byte)| (end + 1, byte)),
+            [b'u', ..] => digits(1, 4, 16),
+            [b'0'..=b'3', ..] => digits(0, 3, 8),
+            [b'4'..=b'7', ..] => digits(0, 2, 8),
+            _ => None,
+        }
+        .or_else(|| Some((1, *rest.first()?)))?;
+        text = rest.get(length..).unwrap_or_default();
+        Some(byte)
+    })
 }
 
 fn find(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
@@ -430,7 +501,11 @@ fn markdown_markers(mut rest: &str) -> (usize, &str) {
                 })
                 .flatten()
         };
-        match bullet.or_else(ordered) {
+        let footnote = || {
+            let (label, after) = trimmed.strip_prefix("[^")?.split_once(']')?;
+            (!label.contains(['[', ' '])).then(|| after.strip_prefix(": "))?
+        };
+        match bullet.or_else(ordered).or_else(footnote) {
             Some(after) => {
                 markers += 1;
                 rest = after;
@@ -1046,6 +1121,7 @@ fn find_closing_tag(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
         })
 }
 
+const NEAR_A_TAG: usize = 1000;
 const STATEMENT: usize = 0;
 const UNARY: usize = 1;
 const MEMBER: usize = 2;
@@ -1073,6 +1149,7 @@ enum Frame {
     },
     Template,
     JsxTag,
+    TypeArguments,
     JsxChildren,
 }
 
@@ -1091,37 +1168,43 @@ struct Script<'b> {
     ended_operand: bool,
     newline: bool,
     pending_head: bool,
+    patterns: Patterns,
+    no_regex_before: usize,
+    before: u8,
 }
 
-const fn is_unary_keyword(word: &[u8]) -> bool {
-    matches!(
-        word,
-        b"typeof" | b"void" | b"delete" | b"await" | b"new" | b"yield"
-    )
+#[derive(Clone, Copy)]
+enum Word {
+    Else,
+    Do,
+    Head,
+    Unary,
+    Label,
+    Operator,
+    Relation,
+    Operand,
 }
 
-const fn is_operator_keyword(word: &[u8]) -> bool {
-    matches!(
-        word,
-        b"return"
-            | b"throw"
-            | b"case"
-            | b"in"
-            | b"of"
-            | b"instanceof"
-            | b"else"
-            | b"extends"
-            | b"export"
-            | b"default"
-            | b"do"
-            | b"satisfies"
-            | b"as"
-    )
+const fn word_kind(word: &[u8]) -> Word {
+    match word {
+        b"else" => Word::Else,
+        b"do" => Word::Do,
+        b"for" | b"while" | b"if" | b"with" => Word::Head,
+        b"typeof" | b"void" | b"delete" | b"await" | b"new" | b"yield" => Word::Unary,
+        b"case" | b"default" => Word::Label,
+        b"return" | b"throw" | b"in" | b"instanceof" | b"extends" | b"export" => Word::Operator,
+        b"of" | b"as" | b"satisfies" => Word::Relation,
+        _ => Word::Operand,
+    }
 }
 
-const fn is_head_keyword(word: &[u8]) -> bool {
-    matches!(word, b"for" | b"while" | b"if" | b"with")
-}
+static IN_WORDS: LazyLock<[bool; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|byte| {
+        u8::try_from(byte).is_ok_and(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$' | b'#') || !byte.is_ascii()
+        })
+    })
+});
 
 impl<'b> Script<'b> {
     fn new(bytes: &'b [u8], index: usize, jsx: bool) -> Self {
@@ -1136,6 +1219,16 @@ impl<'b> Script<'b> {
             ended_operand: false,
             newline: false,
             pending_head: false,
+            patterns: Patterns::None,
+            no_regex_before: 0,
+            before: 0,
+        }
+    }
+
+    fn string_until(&mut self, end: usize) {
+        if self.patterns == Patterns::LiteralsAndStrings {
+            let text = self.bytes.get(self.index..end).unwrap_or_default();
+            self.deepest = self.deepest.max(groups(unescaped(text)));
         }
     }
 
@@ -1162,7 +1255,7 @@ impl<'b> Script<'b> {
         }
     }
 
-    fn clear(&mut self, which: &[usize]) {
+    fn clear<const N: usize>(&mut self, which: [usize; N]) {
         let has_chains = self.total >= self.frames.len();
         if let Some(Frame::Code {
             chains,
@@ -1177,7 +1270,7 @@ impl<'b> Script<'b> {
             if !has_chains {
                 return;
             }
-            for &chain in which {
+            for chain in which {
                 if let Some(count) = chains.get_mut(chain) {
                     if chain == STATEMENT && *count > 0 {
                         *saved_statement = *count;
@@ -1197,13 +1290,13 @@ impl<'b> Script<'b> {
     }
 
     fn end_statement(&mut self) {
-        self.clear(&[
+        self.clear([
             STATEMENT, UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL,
         ]);
     }
 
     fn end_operand_chain(&mut self) {
-        self.clear(&[UNARY, MEMBER, ANGLE]);
+        self.clear([UNARY, MEMBER, ANGLE]);
     }
 
     fn chain(&self, which: usize) -> usize {
@@ -1252,8 +1345,13 @@ impl<'b> Script<'b> {
     }
 
     fn run(mut self, stop: Stop) -> (usize, usize) {
+        self.scan(stop, MAX_NESTING);
+        (self.deepest, self.index)
+    }
+
+    fn scan(&mut self, stop: Stop, limit: usize) {
         let mut started = false;
-        while self.index < self.bytes.len() {
+        while self.index < self.bytes.len() && self.deepest <= limit {
             if self.frames.len() == 1
                 && match stop {
                     Stop::End => false,
@@ -1266,19 +1364,21 @@ impl<'b> Script<'b> {
             match self.frames.last() {
                 Some(Frame::Template) => self.template(),
                 Some(Frame::JsxTag) => self.jsx_tag(),
+                Some(Frame::TypeArguments) => self.type_arguments(),
                 Some(Frame::JsxChildren) => self.jsx_children(),
-                _ => self.code_token(),
+                _ => self.token(),
             }
             started = true;
             self.deepest = self.deepest.max(self.total);
-            if self.deepest > MAX_NESTING {
-                break;
-            }
         }
-        (self.deepest, self.index)
     }
 
     fn skip_to(&mut self, find: impl Fn(&[u8]) -> Option<usize>) {
+        #[cfg(test)]
+        if stepwise::is_on() {
+            self.index += 1;
+            return;
+        }
         self.index = self
             .bytes
             .get(self.index..)
@@ -1317,7 +1417,25 @@ impl<'b> Script<'b> {
                     *last = Frame::JsxChildren;
                 }
             }
-            Some(b'"' | b'\'') => self.index = skip_quoted(self.bytes, self.index),
+            Some(quote @ (b'"' | b'\'')) => {
+                self.index = find(self.bytes, self.index + 1, &[quote])
+                    .map_or(self.bytes.len(), |at| at + 1);
+            }
+            Some(b'/') if self.peek(1) == Some(b'/') => {
+                self.index = line_end(self.bytes, self.index);
+            }
+            Some(b'/') if self.peek(1) == Some(b'*') => {
+                self.index =
+                    find(self.bytes, self.index + 2, b"*/").map_or(self.bytes.len(), |at| at + 2);
+            }
+            Some(b'<') if self.index_before(self.index) == Some(b'=') => {
+                self.index += 1;
+                self.push(Frame::JsxTag);
+            }
+            Some(b'<') => {
+                self.index += 1;
+                self.push(Frame::TypeArguments);
+            }
             Some(b'{') => {
                 self.index += 1;
                 self.push(Self::code(b'}', false));
@@ -1326,8 +1444,24 @@ impl<'b> Script<'b> {
             Some(b'/') => self.index += 1,
             _ => self.skip_to(|rest| {
                 rest.iter()
-                    .position(|c| matches!(c, b'/' | b'>' | b'"' | b'\'' | b'{'))
+                    .position(|c| matches!(c, b'/' | b'>' | b'<' | b'"' | b'\'' | b'{'))
             }),
+        }
+    }
+
+    fn type_arguments(&mut self) {
+        match self.peek(0) {
+            Some(b'"' | b'\'') => self.index = skip_quoted(self.bytes, self.index),
+            Some(b'=') if self.peek(1) == Some(b'>') => self.index += 2,
+            Some(b'<') => {
+                self.index += 1;
+                self.push(Frame::TypeArguments);
+            }
+            Some(b'>') => {
+                self.index += 1;
+                _ = self.pop();
+            }
+            _ => self.index += 1,
         }
     }
 
@@ -1347,13 +1481,20 @@ impl<'b> Script<'b> {
                 self.index += 1;
                 self.push(Frame::JsxTag);
             }
+            Some(b'>') => {
+                self.index += 1;
+                while matches!(self.frames.last(), Some(Frame::JsxChildren)) {
+                    _ = self.pop();
+                }
+                self.operator();
+            }
             Some(b'{') => {
                 self.index += 1;
                 self.push(Self::code(b'}', false));
                 self.operator();
             }
             Some(b'<') => self.index += 1,
-            _ => self.skip_to(|rest| memchr::memchr2(b'<', b'{', rest)),
+            _ => self.skip_to(|rest| memchr::memchr3(b'<', b'>', b'{', rest)),
         }
     }
 
@@ -1367,20 +1508,17 @@ impl<'b> Script<'b> {
         let start = self.index;
         let number = self.bytes.get(start).is_some_and(u8::is_ascii_digit)
             || self.bytes.get(start) == Some(&b'.');
-        let length = self
-            .bytes
+        let rest = self.bytes.get(start..).unwrap_or_default();
+        let in_words = &*IN_WORDS;
+        let length = rest
             .iter()
-            .skip(start)
-            .take_while(|c| {
-                c.is_ascii_alphanumeric()
-                    || matches!(c, b'_' | b'$' | b'#')
-                    || **c >= 0x80
-                    || number && **c == b'.'
+            .position(|&byte| {
+                !(in_words.get(usize::from(byte)) == Some(&true) || number && byte == b'.')
             })
-            .count();
+            .unwrap_or(rest.len());
         self.index += length.max(1);
         let word = self.bytes.get(start..start + length).unwrap_or_default();
-        let member = self.index_before(start) == Some(b'.');
+        let member = self.before == b'.';
         if self.newline && self.ended_operand && !member {
             self.end_statement();
         }
@@ -1388,35 +1526,42 @@ impl<'b> Script<'b> {
             self.operand();
             return;
         }
-        if word == b"else" {
-            if let Some(Frame::Code {
-                chains,
-                saved_statement,
-                ..
-            }) = self.frames.last_mut()
-                && let Some(statement) = chains.get_mut(STATEMENT)
-            {
-                self.total = self.total - *statement + *saved_statement;
-                *statement = *saved_statement;
+        match word_kind(word) {
+            Word::Else => {
+                if let Some(Frame::Code {
+                    chains,
+                    saved_statement,
+                    ..
+                }) = self.frames.last_mut()
+                    && let Some(statement) = chains.get_mut(STATEMENT)
+                {
+                    self.total = self.total - *statement + *saved_statement;
+                    *statement = *saved_statement;
+                }
+                self.operator();
             }
-            self.operator();
-        } else if word == b"do" {
-            self.bump(STATEMENT);
-            self.operator();
-        } else if is_head_keyword(word) {
-            self.pending_head = true;
-            self.operator();
-        } else if self.expect_operand && is_unary_keyword(word) {
-            self.bump(UNARY);
-            self.operator();
-        } else if is_operator_keyword(word) {
-            if word == b"case" || word == b"default" {
-                self.clear(&[LABEL]);
+            Word::Do => {
+                self.bump(STATEMENT);
+                self.operator();
             }
-            self.end_operand_chain();
-            self.operator();
-        } else {
-            self.operand();
+            Word::Head => {
+                self.pending_head = true;
+                self.operator();
+            }
+            Word::Unary if self.expect_operand => {
+                self.bump(UNARY);
+                self.operator();
+            }
+            Word::Label => {
+                self.clear([LABEL, UNARY, MEMBER, ANGLE]);
+                self.operator();
+            }
+            Word::Relation if self.expect_operand => self.operand(),
+            Word::Operator | Word::Relation => {
+                self.end_operand_chain();
+                self.operator();
+            }
+            Word::Unary | Word::Operand => self.operand(),
         }
     }
 
@@ -1442,6 +1587,16 @@ impl<'b> Script<'b> {
                 _ => {}
             }
             index += 1;
+        }
+        if self.bytes.get(index) != Some(&b'/') {
+            self.no_regex_before = index;
+            self.index += 1;
+            self.operator();
+            return;
+        }
+        if self.patterns != Patterns::None {
+            let pattern = self.bytes.get(self.index..index).unwrap_or_default();
+            self.deepest = self.deepest.max(groups(pattern.iter().copied()));
         }
         self.index = index + 1;
         while self.peek(0).is_some_and(|c| c.is_ascii_alphabetic()) {
@@ -1493,6 +1648,16 @@ impl<'b> Script<'b> {
         self.operator();
     }
 
+    fn token(&mut self) {
+        let first = self.peek(0);
+        let blank = first.is_some_and(|byte| byte.is_ascii_whitespace())
+            || first == Some(b'/') && matches!(self.peek(1), Some(b'/' | b'*'));
+        self.code_token();
+        if !blank {
+            self.before = self.bytes.get(self.index - 1).copied().unwrap_or(0);
+        }
+    }
+
     fn code_token(&mut self) {
         let Some(byte) = self.peek(0) else {
             return;
@@ -1502,9 +1667,11 @@ impl<'b> Script<'b> {
             let rest = self.bytes.get(self.index..).unwrap_or_default();
             let blank = rest
                 .iter()
-                .take_while(|c| c.is_ascii_whitespace())
-                .inspect(|c| self.newline |= **c == b'\n')
-                .count();
+                .position(|next| !next.is_ascii_whitespace() || byte != b'\n' && *next == b'\n')
+                .unwrap_or(rest.len());
+            self.newline |= rest
+                .get(..blank)
+                .is_some_and(|blank| blank.contains(&b'\n'));
             self.index += blank;
             return;
         }
@@ -1519,16 +1686,19 @@ impl<'b> Script<'b> {
                     find(self.bytes, self.index + 2, b"*/").map_or(self.bytes.len(), |at| at + 2);
                 self.newline = newline;
             }
-            b'/' if self.expect_operand => self.skip_regex(),
+            b'/' if self.expect_operand && self.index >= self.no_regex_before => self.skip_regex(),
             b'"' | b'\'' => {
                 if newline && self.ended_operand {
                     self.end_statement();
                 }
-                self.index = skip_quoted(self.bytes, self.index);
+                let end = skip_quoted(self.bytes, self.index);
+                self.string_until(end);
+                self.index = end;
                 self.operand();
             }
             b'`' => {
                 self.index += 1;
+                self.string_until(find(self.bytes, self.index, b"`").unwrap_or(self.bytes.len()));
                 self.push(Frame::Template);
             }
             b'(' | b'[' | b'{' => {
@@ -1545,13 +1715,13 @@ impl<'b> Script<'b> {
             }
             b',' => {
                 self.index += 1;
-                self.clear(&[UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL]);
+                self.clear([UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL]);
                 self.operator();
             }
             b'?' => self.question(next),
             b'=' if next == Some(b'>') => {
                 self.index += 2;
-                self.clear(&[UNARY, MEMBER]);
+                self.clear([UNARY, MEMBER]);
                 self.bump(ARROW);
                 self.operator();
             }
@@ -1562,7 +1732,7 @@ impl<'b> Script<'b> {
             }
             b'=' => {
                 self.index += 1;
-                self.clear(&[UNARY, MEMBER, ANGLE]);
+                self.clear([UNARY, MEMBER, ANGLE]);
                 if self.assigned_before() {
                     self.bump(ASSIGN);
                 }
@@ -1612,11 +1782,9 @@ impl<'b> Script<'b> {
     fn colon(&mut self) {
         let label = self.chain(TERNARY) == 0
             && self.ended_operand
-            && self
-                .index_before(self.index)
-                .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$'));
+            && IN_WORDS.get(usize::from(self.before)) == Some(&true);
         self.index += 1;
-        self.clear(&[UNARY, MEMBER, ANGLE]);
+        self.clear([UNARY, MEMBER, ANGLE]);
         if label {
             self.bump(LABEL);
         }
@@ -1637,7 +1805,7 @@ impl<'b> Script<'b> {
             self.index += 1;
         } else {
             self.index += 1;
-            self.clear(&[UNARY, MEMBER, ANGLE]);
+            self.clear([UNARY, MEMBER, ANGLE]);
             self.bump(TERNARY);
             self.operator();
         }
@@ -1648,6 +1816,7 @@ impl<'b> Script<'b> {
         if self.jsx
             && self.expect_operand
             && next.is_some_and(|c| c.is_ascii_alphabetic() || c == b'>')
+            && !self.type_parameters()
         {
             if newline && self.ended_operand {
                 self.end_statement();
@@ -1657,7 +1826,7 @@ impl<'b> Script<'b> {
             return;
         }
         if matches!(next, Some(b'<' | b'=')) || self.expect_operand {
-            self.index += 1;
+            self.index += if next == Some(b'<') { 2 } else { 1 };
             self.end_operand_chain();
             self.operator();
             return;
@@ -1665,6 +1834,32 @@ impl<'b> Script<'b> {
         self.index += 1;
         self.bump(ANGLE);
         self.operator();
+    }
+
+    fn type_parameters(&self) -> bool {
+        let rest = self.bytes.get(self.index + 1..).unwrap_or_default();
+        let word = |text: &'b [u8]| {
+            let text = text.trim_ascii_start();
+            let end = text
+                .iter()
+                .position(|byte| IN_WORDS.get(usize::from(*byte)) != Some(&true))
+                .unwrap_or(text.len());
+            text.split_at(end)
+        };
+        let (name, rest) = word(rest);
+        let (second, rest) = word(rest);
+        match rest.trim_ascii_start().first() {
+            Some(b',' | b'=') if second.is_empty() => true,
+            Some(b'>') if second.is_empty() => {
+                let after = rest.trim_ascii_start().get(1..).unwrap_or_default();
+                let near = after.get(..NEAR_A_TAG).unwrap_or(after);
+                name.first().is_some_and(u8::is_ascii_uppercase)
+                    && after.first() == Some(&b'(')
+                    && find(near, 0, &[b"</", name].concat()).is_none()
+            }
+            Some(b'=' | b'/' | b'>') => name == b"const" && !second.is_empty(),
+            _ => second == b"extends" || name == b"const" && !second.is_empty(),
+        }
     }
 
     fn close_angle(&mut self) {
@@ -1701,5 +1896,7 @@ impl<'b> Script<'b> {
     }
 }
 
+#[cfg(test)]
+mod stepwise;
 #[cfg(test)]
 mod tests;

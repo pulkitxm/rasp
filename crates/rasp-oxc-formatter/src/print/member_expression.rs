@@ -1,6 +1,9 @@
+use std::{cell::RefCell, ops::ControlFlow};
+
 use oxc_ast::ast::*;
 use oxc_formatter_core::Format;
 use oxc_span::{GetSpan, Span};
+use rustc_hash::FxHashMap;
 
 use crate::{
     JsLabels,
@@ -65,7 +68,7 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
         let start = f.elements().len();
         write!(f, [object]);
         f.elements()[start..].has_label(LabelId::of(JsLabels::MemberChain))
-            && !has_non_null_assertion(&object)
+            && !has_non_null_assertion(&object, f)
     };
     write_boundary_after_object(object.span(), f);
     let property_start = property.span().start;
@@ -104,16 +107,57 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
     }
 }
 
-fn has_non_null_assertion(object: &Expression<'_>) -> bool {
-    let member = match object {
-        Expression::TSNonNullExpression(_) => return true,
-        Expression::ChainExpression(chain) => match &chain.expression {
-            ChainElement::TSNonNullExpression(_) => return true,
-            element => element.as_member_expression(),
-        },
-        _ => object.as_member_expression(),
+const STEPS_BEFORE_REMEMBERING: usize = 16;
+
+#[derive(Debug, Default)]
+pub struct ChainAnswers {
+    non_null_below: Answers,
+    breaks_after_object: Answers,
+}
+
+type Answers = RefCell<FxHashMap<Span, bool>>;
+
+fn walk_once<T: Copy>(
+    answers: &Answers,
+    mut node: T,
+    span_of: impl Fn(T) -> Span,
+    step: impl Fn(T) -> ControlFlow<bool, T>,
+) -> bool {
+    let mut passed = Vec::new();
+    let mut walked = 0;
+    let answer = loop {
+        match step(node) {
+            ControlFlow::Break(answer) => break answer,
+            ControlFlow::Continue(next) => {
+                if walked >= STEPS_BEFORE_REMEMBERING {
+                    let span = span_of(node);
+                    if let Some(answer) = answers.borrow().get(&span) {
+                        break *answer;
+                    }
+                    passed.push(span);
+                }
+                walked += 1;
+                node = next;
+            }
+        }
     };
-    member.is_some_and(|member| has_non_null_assertion(member.object()))
+    answers.borrow_mut().extend(passed.into_iter().map(|span| (span, answer)));
+    answer
+}
+
+fn has_non_null_assertion<'a>(object: &Expression<'a>, f: &JsFormatter<'_, 'a>) -> bool {
+    let answers = &f.context().chain_answers().non_null_below;
+    walk_once(answers, object, GetSpan::span, |object| {
+        let member = match object {
+            Expression::TSNonNullExpression(_) => return ControlFlow::Break(true),
+            Expression::ChainExpression(chain) => match &chain.expression {
+                ChainElement::TSNonNullExpression(_) => return ControlFlow::Break(true),
+                element => element.as_member_expression(),
+            },
+            _ => object.as_member_expression(),
+        };
+        member.map_or(ControlFlow::Break(false), |member| ControlFlow::Continue(member.object()))
+    })
 }
 
 #[derive(Debug, Copy, Clone)]
@@ -176,28 +220,29 @@ fn layout<'a>(
     }
 
     let chain_is_a_node = f.context().source_type().is_typescript();
-    let mut first_non_static_member_ancestor = member.parent();
-    while first_non_static_member_ancestor.is_member_expression()
-        || match first_non_static_member_ancestor {
-            AstNodes::ChainExpression(_) => !chain_is_a_node,
-            AstNodes::TSNonNullExpression(_) => true,
-            _ => false,
+    let answers = &f.context().chain_answers().breaks_after_object;
+    let breaks_after_object = walk_once(answers, member.parent(), AstNodes::span, |ancestor| {
+        let is_passed = ancestor.is_member_expression()
+            || match ancestor {
+                AstNodes::ChainExpression(_) => !chain_is_a_node,
+                AstNodes::TSNonNullExpression(_) => true,
+                _ => false,
+            };
+        if is_passed {
+            return ControlFlow::Continue(ancestor.parent());
         }
-    {
-        first_non_static_member_ancestor = first_non_static_member_ancestor.parent();
-    }
-
-    match first_non_static_member_ancestor {
-        AstNodes::NewExpression(expr) if expr.callee.span().contains_inclusive(member.span()) => {
-            StaticMemberLayout::NoBreak
-        }
-        AstNodes::AssignmentExpression(assignment) => {
-            if matches!(assignment.left, AssignmentTarget::AssignmentTargetIdentifier(_)) {
-                StaticMemberLayout::BreakAfterObject
-            } else {
-                StaticMemberLayout::NoBreak
+        ControlFlow::Break(match ancestor {
+            AstNodes::NewExpression(expr) => !expr.callee.span().contains_inclusive(member.span()),
+            AstNodes::AssignmentExpression(assignment) => {
+                matches!(assignment.left, AssignmentTarget::AssignmentTargetIdentifier(_))
             }
-        }
-        _ => StaticMemberLayout::BreakAfterObject,
+            _ => true,
+        })
+    });
+
+    if breaks_after_object {
+        StaticMemberLayout::BreakAfterObject
+    } else {
+        StaticMemberLayout::NoBreak
     }
 }
