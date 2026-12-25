@@ -57,8 +57,17 @@ const CHECK: &[&str] = &[
     "upload",
     "verify",
 ];
-const FETCH: &[&str] = &["add", "ci", "get", "i", "install", "update", "upgrade"];
+const FETCH: &[&str] = &[
+    "add", "ci", "config", "dedupe", "get", "i", "install", "set", "update", "upgrade",
+];
 const CHECKERS: &[&str] = &[
+    "[",
+    "[[",
+    "exit",
+    "false",
+    "read",
+    "sed",
+    "test",
     "actionlint",
     "ansible-lint",
     "biome",
@@ -69,6 +78,7 @@ const CHECKERS: &[&str] = &[
     "ctest",
     "curl",
     "docker",
+    "echo",
     "eslint",
     "flake8",
     "gh",
@@ -92,6 +102,7 @@ const CHECKERS: &[&str] = &[
     "phpunit",
     "playwright",
     "pre-commit",
+    "printf",
     "prettier",
     "ps",
     "psalm",
@@ -119,7 +130,7 @@ const CHECKERS: &[&str] = &[
 ];
 const BUILD_BY_THEMSELVES: &[&str] = &["cargo", "go"];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Builds,
     Checks,
@@ -129,7 +140,7 @@ enum Kind {
 #[derive(Debug)]
 struct Script {
     label: String,
-    may_build: bool,
+    kind: Kind,
 }
 
 #[derive(Debug, Default)]
@@ -150,7 +161,7 @@ fn kind_of_word(word: &str) -> Option<Kind> {
         if BUILD.contains(&part) {
             Some(Kind::Builds)
         } else {
-            CHECK.contains(&part).then_some(Kind::Checks)
+            (CHECK.contains(&part) || part.ends_with("lint")).then_some(Kind::Checks)
         }
     })
 }
@@ -215,7 +226,7 @@ impl Lost {
         if kind == Kind::Builds || is_work(why) {
             self.scripts.push(Script {
                 label: label.to_owned(),
-                may_build: kind != Kind::Checks,
+                kind,
             });
         }
     }
@@ -224,7 +235,7 @@ impl Lost {
         if kind_of(run) == Kind::Builds {
             self.scripts.push(Script {
                 label: label.to_owned(),
-                may_build: true,
+                kind: Kind::Builds,
             });
         }
     }
@@ -233,14 +244,15 @@ impl Lost {
         if words(uses).any(|part| ["bake", "build", "compile", "wasm"].contains(&part)) {
             self.scripts.push(Script {
                 label: label.to_owned(),
-                may_build: true,
+                kind: Kind::Builds,
             });
         }
     }
 
     pub(super) fn needed_by(&self, step: &Step, root: &Path) -> Option<String> {
         let last = self.scripts.last().filter(|_| !only_prepares(&step.run))?;
-        let builds = self.scripts.iter().rfind(|script| script.may_build);
+        let of_kind = |kind: Kind| self.scripts.iter().rfind(|script| script.kind == kind);
+        let builds = of_kind(Kind::Builds).or_else(|| of_kind(Kind::Unknown));
         let script = builds.or_else(|| runs_what_is_built(step, root).then_some(last))?;
         Some(format!(
             "`{}` is left out, and a later step may need what it builds",
@@ -287,6 +299,9 @@ mod tests {
             "frob check-build-files",
             "go get -v -t -d ./...",
             "npx eslint src/build",
+            "scripts/cmakelint.sh",
+            "npm config set loglevel error",
+            "if [ \"$BASE\" != main ]; then echo no; exit 1; fi",
             "prettier --write src",
         ] {
             assert!(kind_of(run) == Kind::Checks, "{run}");

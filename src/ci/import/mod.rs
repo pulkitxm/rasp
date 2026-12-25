@@ -160,6 +160,7 @@ impl Found {
         self.left_out.extend(other.left_out);
         self.notes.extend(other.notes);
         self.waits.extend(other.waits);
+        self.gives.extend(other.gives);
         for (tool, versions) in other.tools {
             self.tools.entry(tool).or_default().extend(versions);
         }

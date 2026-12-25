@@ -670,7 +670,12 @@ impl Reader<'_> {
         }
         step.run = kept;
         if let Some(why) = blocked(&step, place.env, self.root) {
-            built.lost.add(label, &step.run, &why);
+            let runs_here = step
+                .only_on
+                .is_none_or(|(system, wanted)| (system == place.system) == wanted);
+            if runs_here {
+                built.lost.add(label, &step.run, &why);
+            }
             let others = commands::others_in(&step.run, &why);
             let why = if others.is_empty() {
                 why

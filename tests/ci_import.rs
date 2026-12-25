@@ -2118,6 +2118,7 @@ fn a_job_never_tests_what_a_job_that_is_left_out_would_build() {
             "package.json",
             "{ \"scripts\": { \"test\": \"node test.js\" } }\n",
         );
+        write(root, "test.js", "require('./dist');\n");
         write(root, file, text);
         let said = ok(root, &["ci", "import"]);
         assert!(
@@ -2145,6 +2146,18 @@ fn a_job_that_says_all_passed_needs_the_others() {
             is_outside,
             "{said}"
         );
+    }
+}
+
+#[test]
+fn a_look_for_duplicates_is_a_check_and_removing_them_is_not() {
+    for (run, is_in) in [("yarn dedupe --check", true), ("yarn dedupe", false)] {
+        let dir = project(".");
+        let root = dir.path();
+        let steps = format!("      - run: {run}\n      - run: cargo test\n");
+        write(root, ".github/workflows/ci.yml", &job(&steps));
+        drop(ok(root, &["ci", "import"]));
+        assert_eq!(read(root, "rasp.toml").contains(run), is_in, "{run}");
     }
 }
 

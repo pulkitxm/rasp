@@ -53,7 +53,7 @@ rasp hooks report the same findings, and end with `+N more` when the list is cut
 rasp ci
 ```
 
-This runs the project's CI on this machine. Tasks that passed on the same files come from a cache. When a task fails, fix the cause, run `rasp ci --job <task>` until it passes, then run `rasp ci` again.
+This runs the project's CI on this machine, from a cache where it can. Fix what fails and run it again.
 
 ## MCP
 

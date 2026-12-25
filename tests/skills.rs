@@ -150,9 +150,13 @@ fn commands_in_the_rasp_skill_find_and_fix_what_changed() {
             0,
             "Finds console.log, debugger",
         ),
+        step("rasp ci", 0, "1 passed"),
     ];
     assert_covered("rasp", &steps);
-    let project = project(&[]);
+    let project = project(&[(
+        "rasp.toml",
+        "[tasks.test]\nrun = \"echo tested\"\n\n[pipelines.ci]\ntasks = [\"test\"]\n",
+    )]);
     write(
         project.path(),
         "src/app.js",

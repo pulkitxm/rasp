@@ -642,6 +642,7 @@ const VERBS: &[(&str, &[&str])] = &[
             "ci",
             "clean-install",
             "explain",
+            "dedupe",
             "explore",
             "fund",
             "help",
@@ -682,6 +683,7 @@ const VERBS: &[(&str, &[&str])] = &[
         &[
             "approve-builds",
             "audit",
+            "dedupe",
             "bin",
             "fetch",
             "help",
@@ -719,6 +721,7 @@ const VERBS: &[(&str, &[&str])] = &[
             "bin",
             "cache",
             "check",
+            "dedupe",
             "constraints",
             "exec",
             "dlx",

@@ -565,6 +565,7 @@ fn search(args: &VerifyArgs) -> Result<std::result::Result<String, String>> {
 }
 
 pub(super) fn verify(args: &VerifyArgs) -> Result<ExitCode> {
+    crate::footer::say("Looked for a local result");
     let mut out = std::io::stdout().lock();
     let why = match search(args) {
         Ok(Ok(found)) => {
