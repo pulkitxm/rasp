@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const SPREAD: &[(&str, &str)] = &[("RAYON_NUM_THREADS", "4")];
+
 type Files<'a> = &'a [(&'a str, &'a str)];
 
 const QUIET: &str = "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\nLayout/EndOfLine:\n  Enabled: false\n";
@@ -69,6 +71,7 @@ impl Project {
             .args(args)
             .current_dir(&self.root)
             .env("RASP_RUBOCOP", &self.rubocop)
+            .env("RAYON_NUM_THREADS", "1")
             .env("RASP_NO_CACHE", "1")
             .env("NO_COLOR", "1")
             .env_remove("BUNDLE_GEMFILE")
@@ -92,6 +95,7 @@ impl Project {
             .args(args)
             .current_dir(&self.root)
             .env("RASP_RUBOCOP", &self.rubocop)
+            .env("RAYON_NUM_THREADS", "1")
             .env("NO_COLOR", "1")
             .env_remove("BUNDLE_GEMFILE")
             .stdin(std::process::Stdio::piped())
@@ -155,7 +159,7 @@ fn a_missing_plugin_that_leaves_the_layout_alone_does_not_stop_fmt() {
             shown.text
         );
         assert_eq!(project.sources(), as_written());
-        let shown = project.rasp(&["fmt", "."]);
+        let shown = project.rasp_with(&["fmt", "."], SPREAD);
         assert_eq!(shown.code, Some(0), "{config}{}", shown.text);
         assert_eq!(project.sources(), expected, "{config}");
         let again = project.rasp(&["fmt", "--check", "."]);
@@ -182,7 +186,7 @@ fn a_missing_gem_that_can_change_the_layout_leaves_every_file_and_counts_them() 
             return;
         };
         for args in [["fmt", "--check", "."].as_slice(), &["fmt", "."]] {
-            let shown = project.rasp(args);
+            let shown = project.rasp_with(args, SPREAD);
             assert_eq!(shown.code, Some(2), "{}", shown.text);
             for wanted in [
                 "failed .rubocop.yml",
