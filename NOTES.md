@@ -36,11 +36,10 @@ Found on the way and not changed:
 - `main` got its own report of the crates that clippy could not check while this work was open. This branch keeps that report, with one entry per crate, and adds to it: cargo and rustup never download without `--online`, the advice to run `cargo fetch` or `rustup`, the names of the crates when cargo refuses a whole workspace, the warnings for files that no target reads, and members behind a link.
 - `rasp lint --fix` keeps a clippy fix when every target that holds the file was checked in the run after it, the test build included. It does not wait for other targets of the crate, such as `tests/`, because a denied lint that has no fix would then block every other fix of the crate. A crate that only its own denied lints stopped counts as checked.
 - A target is known by its package and its first file, because two packages can share that file.
-- When a crate has a compile error that rasp shows, the targets that waited for it are not named one by one. The run fails with that error either way. When the normal build and the test build of a library both fail, without an error that both have, rasp cannot tell which build an error belongs to, so it also says that the package could not be linted.
+- When a crate has a compile error that rasp shows, the targets that waited for it are not named one by one. The run fails with that error either way.
 
 Known limits:
 
-- When a crate does not list a file in its own folder as its source and could not be checked, `rasp lint --fix` takes back the fix in that file, also when another crate reads the file and compiles, because the module may be declared by a macro.
 - When clippy did not finish a target, rasp follows `mod`, `#[path]` and `include!` in its files to tell what it holds. A path that a macro builds is not followed.
 - `rasp lint --fix` does not confirm a clippy fix for code that cargo does not build here, such as a program whose feature is off or code for another platform. `cargo clippy --fix` does not either.
 - When a fix lets cargo reach a crate with a compile error of its own, and no fix is in that crate, rasp takes back all fixes of that round, because it cannot tell which one is to blame.

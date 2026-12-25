@@ -1,5 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, anyhow};
@@ -71,7 +72,7 @@ fn untidy(root: &Path, module: &Path) -> Found {
 }
 
 fn is_vetted(module: &Path, dir: &Path) -> bool {
-    dir.strip_prefix(module).is_ok_and(|dir| {
+    dir.strip_prefix(module).map_or(true, |dir| {
         dir.components().all(|part| {
             let name = part.as_os_str().to_string_lossy();
             !name.starts_with(['.', '_']) && name != "testdata" && name != "vendor"
@@ -93,16 +94,86 @@ fn go_sources(dir: &Path) -> std::io::Result<Vec<(String, String)>> {
     Ok(sources)
 }
 
-fn vet_package(root: &Path, dir: &Path) -> Vec<Found> {
+fn ignored(module: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(module.join("go.mod")).unwrap_or_default();
+    let mut paths = Vec::new();
+    let mut in_block = false;
+    for line in text.lines() {
+        let line = line.split("//").next().unwrap_or_default();
+        let line = line.replace('(', " ( ");
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let path = match *words {
+            [")", ..] => {
+                in_block = false;
+                continue;
+            }
+            ["ignore", "(", ..] => {
+                in_block = true;
+                continue;
+            }
+            ["ignore", path, ..] if !in_block => path,
+            [path, ..] if in_block => path,
+            _ => continue,
+        };
+        paths.push(path.trim_matches(['"', '`']).to_owned());
+    }
+    paths
+}
+
+fn is_ignored(module: &Path, dir: &Path, ignored: &[String]) -> bool {
+    let dir = format!("/{}/", crate::engine::relative(module, dir));
+    ignored.iter().any(|path| {
+        let path = path.trim_end_matches('/');
+        let folder = format!(
+            "/{}/",
+            path.trim_start_matches("./").trim_start_matches('/')
+        );
+        if path.starts_with("./") {
+            dir.starts_with(&folder)
+        } else {
+            dir.contains(&folder)
+        }
+    })
+}
+
+fn is_disabled(file: &Path) -> bool {
+    file.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with(['_', '.']))
+}
+
+fn platform(go: Option<&Path>) -> rasp_go::Platform {
+    const NAMES: [&str; 4] = ["GOOS", "GOARCH", "CGO_ENABLED", "GOFLAGS"];
+    let written = go
+        .and_then(|go| Command::new(go).arg("env").args(NAMES).output().ok())
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+    rasp_go::Platform::named(|name| match &written {
+        Some(written) => {
+            let index = NAMES.iter().position(|known| *known == name)?;
+            written.lines().nth(index).map(str::to_owned)
+        }
+        None => std::env::var(name).ok(),
+    })
+}
+
+fn vet_package(
+    platform: &rasp_go::Platform,
+    root: &Path,
+    dir: &Path,
+    files: &[&PathBuf],
+) -> Vec<Found> {
     let Ok(texts) = go_sources(dir) else {
         return Vec::new();
     };
+    let asked: HashSet<_> = files.iter().filter_map(|file| file.file_name()).collect();
     let sources: Vec<_> = texts
         .iter()
         .map(|(name, text)| rasp_go::Source { name, text })
         .collect();
-    rasp_go::vet(&sources)
+    rasp_go::vet_loose(platform, &sources, true)
         .into_iter()
+        .flatten()
+        .filter(|finding| asked.contains(std::ffi::OsStr::new(&finding.file)))
         .map(|finding| Found {
             rule: format!("govet/{}", finding.analyzer),
             severity: Severity::Error,
@@ -123,27 +194,6 @@ fn failure(root: &Path, module: &Path, tool: &'static str, error: &anyhow::Error
         path: crate::engine::relative(root, &module.join("go.mod")),
         reason: format!("{error:#}"),
     }
-}
-
-fn syntax_error(root: &Path, file: &Path) -> Option<Found> {
-    let bytes = std::fs::read(file).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
-    let Err(rasp_go::FormatError::Syntax(error)) =
-        rasp_go::format(&text, rasp_go::Options::default())
-    else {
-        return None;
-    };
-    Some(Found {
-        rule: COMPILE.to_owned(),
-        severity: Severity::Error,
-        path: crate::engine::relative(root, file),
-        line: error.line,
-        column: error.column,
-        end_line: error.line,
-        end_column: error.column,
-        message: error.message,
-        fixes: Vec::new(),
-    })
 }
 
 fn module_of(folder: &Path) -> Option<PathBuf> {
@@ -201,8 +251,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             outside.push(file);
         }
     }
-    vet_without_types(root, &outside, &mut linted);
     let go = go_binary();
+    vet_without_types(go.as_deref(), root, &outside, &mut linted);
     let mut without_go = Vec::new();
     for (dir, sources) in modules {
         let manifest = dir.join("go.mod");
@@ -222,7 +272,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             };
             lint_module(&module, root, &sources, manifest, &mut linted);
         } else {
-            vet_without_types(root, &sources, &mut linted);
+            vet_without_types(None, root, &sources, &mut linted);
             without_go.extend(sources.iter().map(|file| (*file).clone()));
             without_go.extend(manifest);
         }
@@ -250,16 +300,20 @@ fn skip(root: &Path, file: &Path, reason: &str) -> Skipped {
     Skipped::new(&crate::engine::relative(root, file), reason)
 }
 
-fn vet_without_types(root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
-    let dirs: BTreeSet<&Path> = sources.iter().filter_map(|file| file.parent()).collect();
-    linted.found.par_extend(
-        sources
-            .par_iter()
-            .filter_map(|file| syntax_error(root, file)),
-    );
+fn vet_without_types(go: Option<&Path>, root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
+    if sources.is_empty() {
+        return;
+    }
+    let platform = platform(go);
+    let mut dirs: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
+    for file in sources {
+        if let Some(dir) = file.parent() {
+            dirs.entry(dir).or_default().push(file);
+        }
+    }
     linted.found.par_extend(
         dirs.into_par_iter()
-            .flat_map_iter(|dir| vet_package(root, dir)),
+            .flat_map_iter(|(dir, files)| vet_package(&platform, root, dir, &files)),
     );
 }
 
@@ -304,6 +358,7 @@ fn lint_module(
             linted
                 .unlinted
                 .extend(sources.iter().map(|file| skip(root, file, "").path));
+            vet_without_types(Some(module.go), root, sources, linted);
             return;
         }
     };
@@ -318,30 +373,55 @@ fn lint_module(
     if !vetted.missing.is_empty() {
         crate::skipped::tell_that_it_waits();
     }
+    let mut unchecked: Vec<&PathBuf> = Vec::new();
     if !vetted.problems.is_empty() && vetted.found.is_empty() && vetted.left.is_empty() {
         linted
             .unlinted
             .extend(sources.iter().map(|file| skip(root, file, "").path));
+        unchecked.extend(sources);
     }
     let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
-    linted.found.extend(vetted.found);
+    let left_out: HashSet<String> = built
+        .iter()
+        .flat_map(|built| {
+            let is_built = |file: &PathBuf| built.contains(dunce::simplified(file));
+            sources.iter().filter(move |file| !is_built(file))
+        })
+        .map(|file| skip(root, file, "").path)
+        .collect();
+    linted.found.extend(vetted.found.into_iter().filter(|item| {
+        item.rule == COMPILE || !left_out.contains(&item.path) && root.join(&item.path).exists()
+    }));
     let with_cgo = built
         .as_ref()
         .map(|built| WithCgo::of(module, sources, built));
-    linted.skipped.extend(sources.iter().filter_map(|file| {
+    for file in sources {
         let why = vetted
             .all_left
             .or_else(|| {
-                let folder = dunce::simplified(file.parent()?);
-                vetted.left.get(folder).copied()
+                let file = dunce::simplified(file);
+                let left = |path| vetted.left.get(path).copied();
+                left(file).or_else(|| left(file.parent()?))
             })
             .or_else(|| {
                 let is_built = built.as_ref()?.contains(dunce::simplified(file));
                 (!is_built).then(|| Some(with_cgo.as_ref()?.why_not(file)))?
-            })?;
+            });
+        let Some(why) = why else {
+            continue;
+        };
+        unchecked.push(file);
         let skipped = skip(root, file, why);
-        (!with_error.contains(&skipped.path)).then_some(skipped)
-    }));
+        if !with_error.contains(&skipped.path) {
+            linted.skipped.push(skipped);
+        }
+    }
+    let ignored = ignored(module.dir);
+    unchecked.retain(|file| {
+        let folder = file.parent().unwrap_or(module.dir);
+        !is_disabled(file) && !is_ignored(module.dir, folder, &ignored)
+    });
+    vet_without_types(Some(module.go), root, &unchecked, linted);
     let is_loaded = vetted.problems.is_empty()
         && !vetted.missing.contains_key(&Missing::Module)
         && !vetted.missing.contains_key(&Missing::Toolchain);

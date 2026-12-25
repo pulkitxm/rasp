@@ -633,8 +633,17 @@ fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         .skip(1)
         .take_while(|dir| dir.starts_with(&root) && *dir != root)
         .any(configured);
-    if below_root {
-        found.target = metadata_from(cargo, &root.join("Cargo.toml"))?.target;
+    let is_relative = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_BUILD_DIR",
+    ]
+    .iter()
+    .filter_map(std::env::var_os)
+    .any(|folder| Path::new(&folder).is_relative());
+    if below_root || is_relative {
+        let above = metadata_from(cargo, &root.join("Cargo.toml"))?;
+        (found.target, found.build) = (above.target, above.build);
     }
     Ok(found)
 }
@@ -846,7 +855,9 @@ fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
             Ok(found) => {
                 known.extend(found.packages.iter().map(|p| canonical(&p.manifest_path)));
                 _ = known.insert(canonical(&found.root.join("Cargo.toml")));
-                workspaces.push(found);
+                if !found.packages.is_empty() {
+                    workspaces.push(found);
+                }
             }
             Err(error) => broken.push((manifest, error)),
         }
@@ -890,8 +901,8 @@ struct CrateError {
 }
 
 impl CrateError {
-    const fn has_no_place(&self) -> bool {
-        self.stops && self.path.is_empty()
+    fn has_no_place(&self) -> bool {
+        self.stops && (self.path.is_empty() || Path::new(&self.path).is_absolute())
     }
 }
 
@@ -1412,6 +1423,7 @@ fn suggestion(line: &str) -> Option<rustfix::Suggestion> {
 struct Reader<'a> {
     root: &'a Path,
     workspace: &'a Path,
+    members: BTreeSet<&'a str>,
     lacking: &'a Lacking,
     run: &'a mut Run,
     seen: BTreeSet<(String, usize, usize, String)>,
@@ -1430,6 +1442,9 @@ impl Reader<'_> {
             return;
         };
         if event.reason == "compiler-artifact" {
+            if !self.members.contains(&*event.package_id) {
+                return;
+            }
             self.run.compiled.add(self.workspace, line);
             if let (Some(target), Some(profile)) = (event.target, event.profile) {
                 let unit = (event.package_id, canonical(&target.src_path));
@@ -1580,6 +1595,11 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let mut reader = Reader {
         root,
         workspace: &workspace.root,
+        members: workspace
+            .packages
+            .iter()
+            .map(|package| &*package.id)
+            .collect(),
         lacking: &lacking,
         run: &mut run,
         seen: BTreeSet::new(),

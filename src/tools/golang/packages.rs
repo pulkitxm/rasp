@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -15,6 +15,10 @@ struct Package {
     incomplete: bool,
     error: Option<Problem>,
     deps_errors: Vec<Problem>,
+    go_files: Vec<String>,
+    cgo_files: Vec<String>,
+    test_go_files: Vec<String>,
+    x_test_go_files: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -26,6 +30,17 @@ struct Problem {
 impl Package {
     fn plain_name(&self) -> &str {
         plain(&self.import_path)
+    }
+
+    fn is_test_variant(&self) -> bool {
+        self.import_path.contains(" [") || is_test_program(&self.import_path)
+    }
+
+    fn tests(&self) -> impl Iterator<Item = PathBuf> {
+        self.test_go_files
+            .iter()
+            .chain(&self.x_test_go_files)
+            .map(|name| self.dir.join(name))
     }
 
     const fn is_unloadable(&self) -> bool {
@@ -57,6 +72,12 @@ fn plain(name: &str) -> &str {
 #[derive(Default)]
 pub(super) struct Packages(Vec<Package>);
 
+#[derive(Default)]
+pub(super) struct WithoutTests<'a> {
+    pub(super) names: Vec<&'a str>,
+    pub(super) tests: Left,
+}
+
 pub(super) type Left = HashMap<PathBuf, &'static str>;
 
 impl Packages {
@@ -65,7 +86,7 @@ impl Packages {
             "list",
             "-e",
             "-test",
-            "-json=ImportPath,Dir,Deps,Incomplete,Error,DepsErrors,EmbedFiles,TestEmbedFiles,XTestEmbedFiles",
+            "-json=ImportPath,Dir,Deps,Incomplete,Error,DepsErrors,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles",
             "./...",
         ]);
         output.map_or_else(|_| Self::default(), |output| Self::read(&output.stdout))
@@ -77,7 +98,9 @@ impl Packages {
                 .into_iter::<Package>()
                 .map_while(Result::ok)
                 .filter(|package| {
-                    !is_test_program(&package.import_path) && !package.dir.as_os_str().is_empty()
+                    let is_named =
+                        package.is_unloadable() || !is_test_program(&package.import_path);
+                    is_named && !package.dir.as_os_str().is_empty()
                 })
                 .collect(),
         )
@@ -93,6 +116,37 @@ impl Packages {
             .filter(|package| package.is_unloadable())
             .map(|package| (package.dir.clone(), package.why_unloadable()))
             .collect()
+    }
+
+    pub(super) fn with_unloadable_tests(&self) -> WithoutTests<'_> {
+        let unloadable: HashMap<&Path, &Package> = self
+            .0
+            .iter()
+            .filter(|package| package.is_unloadable() && package.is_test_variant())
+            .map(|package| (&*package.dir, package))
+            .collect();
+        let mut without = WithoutTests::default();
+        for package in &self.0 {
+            let has_code = !package.go_files.is_empty() || !package.cgo_files.is_empty();
+            if package.is_unloadable() || package.is_test_variant() || !has_code {
+                continue;
+            }
+            if let Some(tested) = unloadable.get(&*package.dir) {
+                without.names.push(&package.import_path);
+                let why = tested.why_unloadable();
+                without
+                    .tests
+                    .extend(package.tests().map(|test| (test, why)));
+            }
+        }
+        without
+    }
+
+    pub(super) fn folder(&self, name: &str) -> Option<&Path> {
+        self.0
+            .iter()
+            .find(|package| package.import_path == name)
+            .map(|package| &*package.dir)
     }
 
     pub(super) fn loadable(&self) -> Vec<&str> {
@@ -147,11 +201,9 @@ impl Packages {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-    use std::path::Path;
-
     use super::super::vet_output::{Broken, NOT_COMPILED};
-    use super::{NOT_REACHED, Packages};
+    use super::{NOT_REACHED, Packages, Path};
+    use std::collections::BTreeMap;
 
     #[test]
     fn a_package_counts_as_reached_unless_it_or_an_import_is_broken() {

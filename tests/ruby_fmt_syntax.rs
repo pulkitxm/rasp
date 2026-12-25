@@ -87,15 +87,20 @@ fn a_ruby_file_that_does_not_parse_is_never_called_formatted() {
         let output = project.fmt(args);
         let told = told(&output);
         assert_eq!(output.status.code(), Some(2), "{told}");
-        for name in ["broken.rb", "my file.rb", "marked.rb", "new.rb"] {
+        let unread = "rubocop cannot parse it: 3:1: unexpected token kEND";
+        for (name, why) in [
+            ("broken.rb", unread),
+            ("my file.rb", unread),
+            ("marked.rb", unread),
+            ("new.rb", "is written for Ruby 3.1"),
+        ] {
             let line = told.lines().find(|line| line.contains(name));
             assert!(
-                line.is_some_and(|line| line.contains("(read as Ruby 2.7)")),
+                line.is_some_and(|line| line.contains(why)),
                 "{name}: {told}"
             );
         }
-        assert!(told.contains("3:1: unexpected token kEND"), "{told}");
-        assert!(told.contains("4 files could not be formatted"), "{told}");
+        assert!(told.contains("3 files could not be formatted"), "{told}");
         assert!(!told.contains("excluded.rb"), "{told}");
     }
     assert_eq!(project.read("a/ugly.rb"), "x = 1\n");
@@ -383,7 +388,7 @@ fn text_from_standard_input_that_does_not_parse_fails() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2), "{}", told(&output));
     assert!(
-        told(&output).contains("(read as Ruby 2.7)"),
+        told(&output).contains("rubocop cannot parse it: 3:1: "),
         "{}",
         told(&output)
     );
