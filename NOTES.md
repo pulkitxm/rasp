@@ -53,3 +53,13 @@
 - Tests that replaced rustfmt, swift-format or hadolint with a fake one were changed, because rasp no longer starts them. `fmt_second_run` reads the kept results and the formatted text for Rust and uses a fake shfmt for the other config, `honest_formatters` covers the four formatters that still run outside rasp, and the language server test uses the built-in rules.
 - A Rust file that is not UTF-8 ends `rasp fmt --check` with exit code 2, as every unchecked file does on this branch. The test of main asked for 0 or 1. Without `--check` it is still skipped with exit code 0.
 - The cache key no longer reads `Cargo.toml` by value. Rust files are formatted inside rasp, and their key holds the settings themselves.
+
+# Choices made while main with the built-in RuboCop cops was merged into land-53
+
+- Main checks and formats Ruby inside rasp and keeps an installed RuboCop only for what the built-in cops cannot follow. That is taken as it is. What this branch had changed in the calls of RuboCop moved with them from `src/tools/ruby.rs` to `src/tools/rubocop.rs`: the limit counts processor time, options of the project that write or hide are dropped a second time, and output without RuboCop's own mark before the source is an error.
+- Main refuses to run the RuboCop of `RASP_RUBOCOP` when the project passes options that write files or hide findings, and names the option. This branch ran it without them. The rule of main stays, because it says what was not followed and changes no file. The test of this branch now asks for that, and for the same options with the built-in cops, which format as if the options were not there.
+- `rasp fmt --check` leaves an unreadable Ruby file unnamed only when the configuration leaves it out. The built-in reader of the configuration now answers that, and RuboCop only where it formats the file. Ruby scripts without an extension are covered too.
+- A Ruby file for a newer Ruby than the configuration names ends `rasp fmt --check` with exit code 2, as every unchecked file does on this branch. The test of main asked for 0. Without `--check` it is still skipped with exit code 0.
+- Tests of main that used Dart as the language without its program, and tests of this branch that used Ruby for it, now use Kotlin without Java, since both of the others are formatted inside rasp.
+- `rasp watch` and the language server also follow `.standard.yml` and `.standard_todo.yml`.
+- `rustfmt_parity` has the checks of both sides for a lost import and a moved comment, because they accept different cases.
