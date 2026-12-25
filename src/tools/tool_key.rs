@@ -202,6 +202,10 @@ impl Key {
             let named = ruby_loads::required_beside(&text);
             let named = named.filter_map(|name| ruby_file(own, name)?.canonicalize().ok());
             queue.extend(named);
+            for name in ruby_loads::required(&text) {
+                let above = path.ancestors().skip(1).take(MOST_FOLDERS);
+                queue.extend(above.filter_map(|dir| ruby_file(dir, name)?.canonicalize().ok()));
+            }
         }
         self.files(read);
         let is_read = |path: &PathBuf| ["rb", "yml", "yaml"].iter().any(|ext| is(path, ext));
@@ -250,6 +254,8 @@ pub(crate) fn answer(command: &mut Command) -> Option<String> {
     Some(told.concat())
 }
 
+const MOST_FOLDERS: usize = 8;
+
 const RUBY_CODE: [&str; 2] = ["require", "plugins"];
 
 fn ruby_file(dir: &Path, name: &str) -> Option<PathBuf> {
@@ -280,6 +286,46 @@ pub(crate) fn stamp(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::Key;
+
+    #[test]
+    fn code_beside_a_config_that_loads_files_it_does_not_name_turns_the_cache_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write(".rubocop.yml", "require: ./ext.rb\n");
+        write("beside.rb", "");
+        let caches = |text: &str| {
+            write("ext.rb", text);
+            let mut key = Key::new(String::new());
+            key.file(dir.path().join(".rubocop.yml"));
+            key.follow_yaml(&["require"]).is_some()
+        };
+        for named in [
+            "require_relative 'beside'\n",
+            "require 'rubocop'\nmodule Cops; end\n",
+            "require 'beside'\n",
+        ] {
+            assert!(caches(named), "{named}");
+        }
+        for unnamed in [
+            "Dir[File.join(__dir__, 'cops', '*.rb')].each { |file| require file }\n",
+            "require File.expand_path('beside', __dir__)\n",
+            "load \"#{__dir__}/beside.rb\"\n",
+            "require \"#{__dir__}/beside\"\n",
+            "WORDS = File.read('words.txt')\n",
+            "WORDS = YAML.load_file('words.yml')\n",
+        ] {
+            assert!(!caches(unnamed), "{unnamed}");
+        }
+        std::fs::create_dir_all(dir.path().join("lib")).unwrap();
+        write(".rubocop.yml", "require: ./lib/deep.rb\n");
+        write(
+            "lib/deep.rb",
+            "Dir[File.join(__dir__, '../cops/*.rb')].each { |file| require file }\n",
+        );
+        assert!(!caches(""));
+        write("lib/deep.rb", "module Cops; end\n");
+        assert!(caches(""));
+    }
 
     #[test]
     fn inherited_files_that_cannot_be_named_turn_the_cache_off() {
