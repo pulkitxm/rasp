@@ -3635,7 +3635,7 @@ fn format_stdin(
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;
         }
-        if ignored || engine::skip_by_name(&rel) || fmt::left_out(root, &rel, resolver) {
+        if ignored || fmt::skips_the_name(&rel) || fmt::left_out(root, &rel, resolver) {
             return Ok(0);
         }
         let (needed, label) = if flags.dry() {

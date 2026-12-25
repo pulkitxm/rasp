@@ -938,6 +938,17 @@ fn a_reply_that_says_nothing_does_not_end_the_server() {
 }
 
 #[test]
+fn a_rust_file_with_an_unusual_name_is_formatted() {
+    let text = "fn  a() {}\n";
+    let dir = project(&[("a.min.rs", text)]);
+    let path = dir.path().join("a.min.rs");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_ne!(client.format(&path).unwrap(), json!([]));
+    assert_eq!(client.stop(), Some(0));
+}
+
+#[test]
 fn malformed_messages_end_the_server_with_an_error() {
     let dir = project(&[]);
     let mut client = Client::start(dir.path(), &json!({}));

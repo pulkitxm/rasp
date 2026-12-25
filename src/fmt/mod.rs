@@ -1030,6 +1030,10 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
     Some([untidy, BROKEN])
 }
 
+pub(crate) fn skips_the_name(rel: &str) -> bool {
+    engine::skip_by_name(rel) && Kind::detect(rel) != Some(RUST)
+}
+
 pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
     let path = root.join(rel);
     let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
@@ -1188,7 +1192,7 @@ fn sorted_out(
         let rel = engine::relative(request.root, &path);
         let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
         match Kind::detect(&rel).or_else(script) {
-            Some(kind) if kind == RUST || !engine::skip_by_name(&rel) => {
+            Some(kind) if !skips_the_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
                 } else if kind.native() {
@@ -1792,7 +1796,7 @@ fn external(
     };
     let Some(text) = source(tool, path, rel) else {
         let is_rust = tool == crate::tools::Formatter::Rustfmt;
-        if !is_rust && engine::skip_by_name(rel) {
+        if skips_the_name(rel) {
             return None;
         }
         return Some(if is_rust && crate::tools::rustfmt::is_opted_out(path) {
