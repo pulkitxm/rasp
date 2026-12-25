@@ -1635,7 +1635,10 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         let linted = tools::linter(&path).is_some();
         let is_python = python && python::is_python(&path);
         let lintable = linted || is_python || (scripts && oxlint::is_lintable(&path));
-        if !lintable || !path.is_file() {
+        if !lintable
+            || !path.is_file()
+            || (path.is_symlink() && tools::ruby::excludes_link(&setup.root, &path))
+        {
             continue;
         }
         let real = if linted || resolve {
@@ -2269,7 +2272,17 @@ struct External {
 }
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
+    let whole_tree =
+        !setup.extras.staged && setup.extras.changed.is_none() && setup.extras.affected.is_none();
+    if whole_tree {
+        let checked = files.iter().map(PathBuf::as_path).collect();
+        let targets = lint_targets(setup);
+        tools::ruby::note_skipped_links(&setup.root, &targets, &checked, &setup.tree)?;
+    }
     if files.is_empty() {
+        for warning in tools::ruby::take_notes() {
+            writeln!(std::io::stderr().lock(), "warning: {warning}")?;
+        }
         return Ok(None);
     }
     let options = tools::LintOptions {
@@ -2753,20 +2766,14 @@ fn is_python_input(path: &Path, mode: python::Mode) -> bool {
     is_shouted
         || python::is_python(path)
         || python::is_named(path, mode)
-        || (!is_stream(path) && python_script(path).unwrap_or(false))
+        || (!engine::is_stream(path) && python_script(path).unwrap_or(false))
 }
 
 fn is_python_file(path: &Path, mode: python::Mode) -> bool {
     python::is_python(path)
         || python::is_named(path, mode)
-        || is_stream(path)
+        || engine::is_stream(path)
         || python_script(path).unwrap_or(false)
-}
-
-fn is_stream(path: &Path) -> bool {
-    path == Path::new("/dev/stdin")
-        || path.starts_with("/dev/fd")
-        || path.starts_with("/proc/self/fd")
 }
 
 fn is_plain_name(path: &Path) -> bool {
@@ -2775,7 +2782,7 @@ fn is_plain_name(path: &Path) -> bool {
         && path
             .file_name()
             .is_some_and(|name| !name.as_encoded_bytes().starts_with(b"."))
-        && (is_stream(path) || !interpreter(path).is_ok_and(|name| name.is_some()))
+        && (engine::is_stream(path) || !interpreter(path).is_ok_and(|name| name.is_some()))
 }
 
 fn is_other_language(path: &Path) -> bool {
@@ -3775,9 +3782,11 @@ fn format_stdin(
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = crate::canonical::named(path)?;
     let rel = engine::relative(root, &absolute);
-    let written = crate::canonical::as_written(root, path)?;
+    let written = engine::without_parents(&crate::canonical::as_written(root, path)?);
     let ignored = is_left_out(resolver, root, &absolute, &bytes)?
-        || (written != absolute && is_left_out(resolver, root, &written, &bytes)?);
+        || (written != absolute
+            && (is_left_out(resolver, root, &written, &bytes)?
+                || tools::ruby::excludes_link(root, &written)));
     if let Some(reason) = fmt::not_text(&rel, &bytes) {
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;
