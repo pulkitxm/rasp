@@ -736,7 +736,7 @@ fn an_encryption_field_without_a_key_is_no_secret() {
         (
             "sum.py",
             format!(
-                "# {start}\n# {field}\nself.sum = \"{}=\"\n",
+                "# {start}\n# {end}\n# {field}\nself.sum = \"{}=\"\n",
                 &short_key()[..43]
             ),
         ),
