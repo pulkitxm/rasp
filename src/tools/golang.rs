@@ -430,6 +430,8 @@ fn lint_module(
     if vetted.has_no_packages && sources.is_empty() {
         return;
     }
+    let is_left = sources.iter().any(|file| vetted.why_left(file).is_some());
+    vetted.take_errors_above_the_root(is_left || selected.is_some());
     if module.online {
         for missing in [Missing::Module, Missing::Toolchain] {
             vetted.problems.extend(vetted.missing.remove(&missing));
@@ -452,24 +454,19 @@ fn lint_module(
         .map(|item| item.path.clone())
         .collect();
     let is_current = is_current(root, sources, built.as_ref());
-    linted
-        .found
-        .extend(vetted.found.into_iter().filter(is_current));
+    linted.found.extend(
+        std::mem::take(&mut vetted.found)
+            .into_iter()
+            .filter(is_current),
+    );
     let with_cgo = built
         .as_ref()
         .map(|built| WithCgo::of(module, sources, built));
     for file in sources {
-        let why = vetted
-            .all_left
-            .or_else(|| {
-                let file = dunce::simplified(file);
-                let left = |path| vetted.left.get(path).copied();
-                left(file).or_else(|| left(file.parent()?))
-            })
-            .or_else(|| {
-                let is_built = built.as_ref()?.contains(dunce::simplified(file));
-                (!is_built).then(|| Some(with_cgo.as_ref()?.why_not(file)))?
-            });
+        let why = vetted.why_left(file).or_else(|| {
+            let is_built = built.as_ref()?.contains(dunce::simplified(file));
+            (!is_built).then(|| Some(with_cgo.as_ref()?.why_not(file)))?
+        });
         let Some(why) = why else {
             continue;
         };

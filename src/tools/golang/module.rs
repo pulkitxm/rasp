@@ -119,6 +119,7 @@ fn finding(root: &Path, module: &Path, analyzer: &str, item: &serde_json::Value)
 pub(super) struct Vetted {
     pub(super) found: Vec<Found>,
     pub(super) problems: Vec<String>,
+    beyond: Vec<String>,
     pub(super) missing: BTreeMap<Missing, String>,
     pub(super) left: Left,
     pub(super) all_left: Option<&'static str>,
@@ -159,7 +160,7 @@ impl Vetted {
         for error in said.errors {
             let found = compile_error(root, module, error);
             if Path::new(&found.path).is_absolute() {
-                self.problems.push(format!(
+                self.beyond.push(format!(
                     "{}:{}:{}: {}",
                     found.path, found.line, found.column, found.message
                 ));
@@ -178,7 +179,24 @@ impl Vetted {
     }
 
     fn is_silent(&self) -> bool {
-        self.found.is_empty() && self.problems.is_empty() && self.missing.is_empty()
+        self.found.is_empty()
+            && self.problems.is_empty()
+            && self.beyond.is_empty()
+            && self.missing.is_empty()
+    }
+
+    pub(super) fn why_left(&self, file: &Path) -> Option<&'static str> {
+        let file = dunce::simplified(file);
+        let left = |path| self.left.get(path).copied();
+        self.all_left
+            .or_else(|| left(file).or_else(|| left(file.parent()?)))
+    }
+
+    pub(super) fn take_errors_above_the_root(&mut self, is_needed: bool) {
+        let beyond = std::mem::take(&mut self.beyond);
+        if is_needed {
+            self.problems.extend(beyond);
+        }
     }
 }
 
@@ -273,6 +291,9 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
     vetted.left.retain(|folder, _| !checked.contains(&**folder));
     vetted.left.extend(without.tests);
     vetted.left.extend(packages.behind(&broken));
+    if packages.is_empty() {
+        vetted.problems.append(&mut vetted.beyond);
+    }
     Ok(vetted)
 }
 
