@@ -451,7 +451,7 @@ fn dispatch<'a>(
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
     let Some(language) = Language::embedded(request.language).filter(|language| {
-        !(matches!(language, Language::Html(_)) && super::server_tags::has(request.text))
+        !(matches!(language, Language::Html(_)) && super::server_tags::has_in_page(request.text))
     }) else {
         return DispatchResponse::PreserveOriginal;
     };

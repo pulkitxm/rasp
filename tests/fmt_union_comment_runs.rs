@@ -3,7 +3,7 @@
 #[path = "support/prettier_options.rs"]
 mod prettier_options;
 
-use prettier_options::assert_matches_prettier;
+use prettier_options::{assert_formats_to, assert_matches_prettier};
 
 const SOURCE: &str = "type A = // c
  /* d
@@ -56,5 +56,14 @@ fn comments_before_a_later_member_print_above_its_bar() {
     assert_matches_prettier(
         "input.ts",
         "type T = X | (// c\n /* d */ A | B);\ntype U = X | (\n /*\n  * d\n  */ A | B);\ntype V = X |\n /*\n  * d\n  */ A;\n",
+    );
+}
+
+#[test]
+fn a_comment_of_several_lines_behind_the_last_member_breaks_the_union() {
+    assert_formats_to(
+        "input.ts",
+        "type T = ((A | B) /* c\n d */)[];\n",
+        "type T = (\n  | A\n  | B /* c\n d */\n)[];\n",
     );
 }

@@ -42,7 +42,10 @@ jobs:
         env:
           RASP_FUZZ_MINUTES: 10
           PROPTEST_RNG_SEED: ${{ github.run_id }}
-        run: cargo test --locked --test fuzz_fmt -- --skip python --skip notebook --skip sql
+        run: >-
+          cargo test --locked --test fuzz_fmt -- --exact
+          markdown javascript typescript tsx css scss less html vue svelte astro yaml toml json
+          saved_cases_stay_fixed
       - name: Format random files with a new seed
         if: github.event_name != 'pull_request'
         env:
@@ -58,6 +61,7 @@ jobs:
 
   c-family:
     name: C family ${{ matrix.shard }} of 4
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:

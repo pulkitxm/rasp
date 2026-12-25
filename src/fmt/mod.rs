@@ -440,7 +440,16 @@ fn format_or_leave(
                 kept.set(Kept::Page);
                 text.to_owned()
             };
-            if matches!(group, Group::Html) && server_tags::has(text) {
+            let is_page = matches!(
+                language,
+                oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml)
+            );
+            let is_left = if is_page {
+                server_tags::has_in_page
+            } else {
+                server_tags::has
+            };
+            if matches!(group, Group::Html) && is_left(text) {
                 return Ok(leave());
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
@@ -454,8 +463,11 @@ fn format_or_leave(
             let format = |text: &str| oxc::format(options, language, text);
             match language {
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
-                    template::format_html(&name, text, format)
-                        .map(|formatted| formatted.unwrap_or_else(leave))
+                    template::format_html(&name, text, format).map(|formatted| {
+                        formatted
+                            .filter(|formatted| !server_tags::is_cms_page(formatted))
+                            .unwrap_or_else(leave)
+                    })
                 }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 oxc::Language::Yaml => erb::format_yaml(text, format),
