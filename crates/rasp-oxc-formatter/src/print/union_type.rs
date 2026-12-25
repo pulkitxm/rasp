@@ -173,7 +173,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let leading_soft_line_break_or_space =
             should_indent && (needs_parentheses || before_pipe_comments.is_empty());
         let types = format_with(|f| {
-            write!(f, [if_group_breaks(&format_args!(token("|"), space()))]);
+            if types.len() > 1 {
+                write!(f, [if_group_breaks(&format_args!(token("|"), space()))]);
+            }
 
             format_union_types(&types, suppressed_node_span, false, f);
         });
@@ -299,16 +301,14 @@ fn comments_inside_parentheses<'a>(
 ) -> &'a [Comment] {
     let end = union.span().end;
     let comments = f.context().comments();
-    let before_paren = comments.comments_before(last_closing_paren(union, f));
-    if before_paren.is_empty() {
-        return &[];
-    }
     let inside = match effective_parent(parent) {
         AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_) => return &[],
         AstNodes::TSArrayType(_) | AstNodes::TSIndexedAccessType(_) => {
-            comments.comments_before_character(end, b'[')
+            // One in the parentheses of the last member can still be left to print
+            let start = comments.first_unprinted_span().map_or(end, |next| end.min(next.start));
+            comments.comments_before_character(start, b'[')
         }
-        _ => before_paren,
+        _ => comments.comments_before(last_closing_paren(union, f)),
     };
     if inside.iter().any(|comment| comments.is_suppression_comment(comment)) {
         return &[];

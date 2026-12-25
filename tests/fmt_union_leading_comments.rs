@@ -888,3 +888,102 @@ type Key = /* prettier-ignore */ (| (X & Y /* one
         assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
     }
 }
+
+const AROUND_KEPT_PARENTHESES: &str = "type A = (A | B) /* c */[];
+type B = (A | B) /* c */[\"x\"];
+function f(a: (string | number) /* ids */[]) {}
+type C = keyof /* c */ (A | B);
+type D = keyof // c
+  (A | B);
+type E = [.../* c */ (A | B)];
+type F = (/* c */ (A | B))[];
+type G = keyof ( // c
+  A | null
+);
+type H = A[ // c
+  /* d */ \"a\"];
+type I = (X | (Y | Z // c
+// d
+))[];
+type J = (
+  | X
+  | (
+      | Y
+      | Z // c
+      // d
+    )
+  // e
+)[];
+";
+
+const MOVED_ON_THE_SECOND_RUN: &str = "type A = { items: ( // may be null
+  Item | null
+)[] };
+type B = ( // c
+  A | null
+) & X;
+type C = X | ( // c
+  A | null
+)[];
+";
+
+#[test]
+fn a_comment_beside_a_kept_parenthesis_goes_where_prettier_puts_it() {
+    assert_matches_prettier("beside.ts", AROUND_KEPT_PARENTHESES);
+    assert_matches_prettier("beside.ts", &AROUND_KEPT_PARENTHESES.replace('\n', "\r\n"));
+}
+
+#[test]
+fn a_line_comment_behind_the_parenthesis_of_a_nullable_type_leaves_it() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let formatted = "type A = {
+  items: (Item | null)[]; // may be null
+};
+type B =
+  // c
+  (A | null) & X;
+type C =
+  | X // c
+  | (A | null)[];
+";
+    let output = prettier::format_stdin(rasp, &["fmt"], "null.ts", MOVED_ON_THE_SECOND_RUN);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
+    assert_matches_prettier("null.ts", formatted);
+}
+
+#[test]
+fn a_comment_left_in_the_last_member_is_printed_before_the_bracket() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let formatted = "type T = (
+  | X
+  | (
+      | Y
+      | Z // c
+    )
+  /* d */ /* e */
+)[];
+type K = (
+  | X
+  | (
+      | Y
+      | Z // c
+    )
+  // d
+  // e
+)[\"k\"];
+";
+    let source = include_str!("fixtures/fuzz/comment-in-last-member-parentheses-before-bracket.ts");
+    for text in [source, formatted] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "bracket.ts", text);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
+    }
+}
+
+#[test]
+fn a_function_type_behind_a_lone_pipe_prints_without_the_pipe() {
+    assert_matches_prettier(
+        "function.ts",
+        include_str!("fixtures/fuzz/function-type-behind-a-lone-pipe.ts"),
+    );
+}

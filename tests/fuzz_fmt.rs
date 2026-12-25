@@ -15,6 +15,7 @@ const SEED_DIRECTORIES: &[&str] = &["tests/fixtures", "site/src", "docs"];
 const SAVED: &str = "tests/fixtures/fuzz";
 const MINUTES: &str = "RASP_FUZZ_MINUTES";
 const CASES_PER_ROUND: u32 = 20;
+const STRICT_PARSERS: &[&str] = &[".js", ".ts", ".tsx"];
 const PIECES: &[&str] = &[
     "\u{e9}",
     "\u{65e5}\u{672c}",
@@ -241,6 +242,7 @@ fn tokens(text: &str) -> Vec<&str> {
 struct Run {
     report: String,
     refused: HashSet<usize>,
+    unreadable: HashSet<usize>,
     texts: Vec<String>,
 }
 
@@ -264,18 +266,22 @@ fn fmt(directory: &Path, names: &[String]) -> Result<Run, String> {
     if crashed || !matches!(output.status.code(), Some(0 | 2)) {
         return Err(format!("rasp fmt ended with {}\n{report}", output.status));
     }
-    let refused = names
-        .iter()
-        .enumerate()
-        .filter(|(_, name)| {
-            report.lines().any(|line| {
-                line.contains(name.as_str())
-                    && !line.starts_with("formatted")
-                    && !line.ends_with("so that code stays as written")
+    let reported = |matches: fn(&str) -> bool| {
+        names
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| {
+                report
+                    .lines()
+                    .any(|line| line.contains(name.as_str()) && matches(line))
             })
-        })
-        .map(|(index, _)| index)
-        .collect();
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let refused = reported(|line| {
+        !line.starts_with("formatted") && !line.ends_with("so that code stays as written")
+    });
+    let unreadable = reported(|line| line.contains("could not be formatted again"));
     let texts = names
         .iter()
         .map(|name| {
@@ -285,6 +291,7 @@ fn fmt(directory: &Path, names: &[String]) -> Result<Run, String> {
     Ok(Run {
         report,
         refused,
+        unreadable,
         texts,
     })
 }
@@ -304,6 +311,10 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
         let refused = first.refused.contains(&index);
         let found = if refused && once != source {
             Some("rasp refused the file but changed it")
+        } else if first.unreadable.contains(&index)
+            && STRICT_PARSERS.iter().any(|end| names[index].ends_with(end))
+        {
+            Some("rasp cannot read the text it would write")
         } else if !refused && second.refused.contains(&index) {
             Some("rasp refuses its own output")
         } else if once != twice {

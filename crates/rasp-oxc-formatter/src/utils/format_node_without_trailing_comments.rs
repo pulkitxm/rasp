@@ -78,7 +78,15 @@ impl<T> FormatBeforeSameLineToken<'_, T> {
 
     pub fn line_comment_run_start(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
         match f.comments().split_at_token_before(self.next_start).1 {
-            [init @ .., _] if init.iter().any(Comment::is_line) => Some(init[0].span.start),
+            // A lone line comment ends the line behind the type, unless a block of several lines follows it
+            [init @ .., last]
+                if init.iter().any(Comment::is_line)
+                    && (last.is_line()
+                        || init.iter().filter(|comment| comment.is_line()).count() > 1
+                        || init.iter().chain([last]).any(Comment::is_multiline_block)) =>
+            {
+                Some(init.first().unwrap_or(last).span.start)
+            }
             _ => None,
         }
     }

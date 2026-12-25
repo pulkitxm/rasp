@@ -450,6 +450,9 @@ pub fn outer_leading_comments_len(
     hoist: CommentHoist,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
+    if hoist == CommentHoist::Nothing {
+        return 0;
+    }
     let mut outside_len = 0;
     for (index, comment) in leading.iter().enumerate() {
         let gap_end = leading.get(index + 1).map_or(start, |next| next.span.start);
@@ -467,7 +470,11 @@ pub fn outer_leading_comments_len(
         CommentHoist::LineEnding => comment.followed_by_newline() || comment.is_multiline_block(),
         CommentHoist::OwnLine => comment.followed_by_newline() || starts_lines(comment),
     };
-    if leading.get(outside_len).is_some_and(starts_lines) {
+    let moves_line_comment = hoist == CommentHoist::LineEnding;
+    if leading
+        .get(outside_len)
+        .is_some_and(|first| starts_lines(first) || moves_line_comment && first.is_line())
+    {
         outside_len =
             leading.iter().rposition(stays_outside).map_or(outside_len, |index| match hoist {
                 CommentHoist::OwnLine => outside_len.max(line_end_len(leading, index)),
