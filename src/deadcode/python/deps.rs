@@ -236,18 +236,10 @@ impl<'a> StatementVisitor<'a> for Imports {
     }
 }
 
-fn position(source: &str, offset: u32) -> (usize, usize) {
-    let before = source.get(..offset as usize).unwrap_or("");
-    let line = before.matches('\n').count() + 1;
-    let col = before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1;
-    (line, col)
-}
-
 static IGNORE: LazyLock<Option<regex::Regex>> =
     LazyLock::new(|| regex::Regex::new(r"#\s*deptry:\s*ignore(?:\[([A-Z0-9,\s]+)\])?").ok());
 
-fn ignored_rules(source: &str, line: usize) -> Vec<String> {
-    let text = source.lines().nth(line - 1).unwrap_or_default();
+fn ignored_rules(text: &str) -> Vec<String> {
     IGNORE
         .as_ref()
         .and_then(|pattern| pattern.captures(text))
@@ -327,7 +319,9 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 raw
             };
             let mut visitor = Imports::default();
-            if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
+            if let Some(reason) = crate::nesting::python_too_deep(&source) {
+                crate::deadcode::too_deep(path, &reason);
+            } else if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
                 visitor.visit_body(&parsed.syntax().body);
             }
             let file = path
@@ -335,17 +329,28 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 .unwrap_or(path)
                 .to_string_lossy()
                 .replace('\\', "/");
+            let lines: Vec<&str> = source.split('\n').collect();
+            let starts: Vec<usize> = lines
+                .iter()
+                .scan(0, |start, line| {
+                    let this = *start;
+                    *start += line.len() + 1;
+                    Some(this)
+                })
+                .collect();
             visitor
                 .found
                 .into_iter()
                 .map(|(module, start)| {
-                    let (line, col) = position(&source, start);
+                    let start = start as usize;
+                    let line = starts.partition_point(|&line| line <= start);
+                    let col = start - starts.get(line - 1).unwrap_or(&0) + 1;
                     ImportSite {
                         module,
                         file: file.clone(),
                         line,
                         col,
-                        ignored: ignored_rules(&source, line),
+                        ignored: ignored_rules(lines.get(line - 1).unwrap_or(&"")),
                     }
                 })
                 .collect::<Vec<_>>()

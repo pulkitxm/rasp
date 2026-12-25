@@ -8,6 +8,7 @@ mod detect_code_removal;
 mod embed_context;
 mod formatter;
 mod ir_transform;
+mod nesting;
 mod options;
 mod parentheses;
 mod print;
@@ -351,6 +352,9 @@ fn parse(mut source: Source<'_>) -> (&str, Result<&Program<'_>, OxcDiagnostic>) 
         || (!ret.fatal_error && ambient::prettier_formats(&ret.program, &ret.diagnostics));
     let program = match ret.diagnostics.into_iter().next() {
         Some(err) if !accepted => Err(err),
+        _ if let Some(reason) = nesting::too_deep(&ret.program) => {
+            Err(OxcDiagnostic::error(reason))
+        }
         _ => Ok(&*allocator.alloc(ret.program)),
     };
     (source_text, program)

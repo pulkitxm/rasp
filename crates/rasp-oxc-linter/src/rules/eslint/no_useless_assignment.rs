@@ -197,7 +197,12 @@ impl Rule for NoUselessAssignment {
             // In `catch (e) { var e = 1 }`, the initializer writes the catch parameter,
             // not the enclosing binding declared by the `var`.
             if var_decl.is_some_and(|var_decl| {
-                var_decl.init.is_some() && declarator_initializes(var_decl, symbol_id)
+                var_decl.init.is_some()
+                    && declarator_initializes(
+                        var_decl,
+                        symbol_id,
+                        ctx.scoping().symbol_span(symbol_id),
+                    )
             }) {
                 Self::push_op(
                     ctx,

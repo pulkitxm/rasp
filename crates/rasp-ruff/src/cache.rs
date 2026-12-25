@@ -213,10 +213,18 @@ impl Cache {
     ///
     /// Finally `settings` is used to ensure we don't open a cache for different
     /// settings. It also defines the directory where to store the cache.
-    fn open(package_root: PathBuf, settings: &Settings, surroundings: AllSurroundings) -> Self {
+    fn open(
+        package_root: PathBuf,
+        settings: &Settings,
+        key: SettingsKey,
+        surroundings: AllSurroundings,
+    ) -> Self {
         debug_assert!(package_root.is_absolute(), "package root not canonicalized");
 
-        let key = format!("{}", cache_key(&package_root, settings));
+        let mut hasher = CacheKeyHasher::new();
+        package_root.cache_key(&mut hasher);
+        key(settings).cache_key(&mut hasher);
+        let key = hasher.finish().to_string();
         let path = PathBuf::from_iter([&settings.cache_dir, Path::new(OWN_CACHE), Path::new(&key)]);
 
         let serialized = match fs::read(&path) {
@@ -526,13 +534,20 @@ enum KnownFormatted {
     ByContent(u64),
 }
 
-/// Returns a hash key based on the `package_root`, `settings` and the crate
-/// version.
-fn cache_key(package_root: &Path, settings: &Settings) -> u64 {
-    let mut hasher = CacheKeyHasher::new();
-    package_root.cache_key(&mut hasher);
-    settings.cache_key(&mut hasher);
+pub(crate) type SettingsKey = fn(&Settings) -> u64;
 
+pub(crate) fn lint_settings(settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    settings.cache_key(&mut hasher);
+    hasher.finish()
+}
+
+pub(crate) fn format_settings(settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    "format".cache_key(&mut hasher);
+    settings.preview.cache_key(&mut hasher);
+    settings.linter.cache_key(&mut hasher);
+    settings.formatter.cache_key(&mut hasher);
     hasher.finish()
 }
 
@@ -607,6 +622,7 @@ impl<'a> PackageCacheMap<'a> {
         package_roots: &FxHashMap<&'a Path, Option<PackageRoot<'a>>>,
         resolver: &Resolver,
         preview: PreviewMode,
+        key: SettingsKey,
     ) -> Self {
         fn init_cache(path: &Path) {
             if let Err(e) = init(path) {
@@ -625,7 +641,7 @@ impl<'a> PackageCacheMap<'a> {
                 .map(|settings| {
                     (
                         address(settings),
-                        Surroundings::new(settings, preview, directory.as_ref()),
+                        Surroundings::new(settings, key(settings), preview, directory.as_ref()),
                     )
                 })
                 .collect(),
@@ -641,6 +657,7 @@ impl<'a> PackageCacheMap<'a> {
                 let cache = Cache::open(
                     cache_root.to_path_buf(),
                     settings,
+                    key,
                     Arc::clone(&surroundings),
                 );
                 (cache_root, cache)

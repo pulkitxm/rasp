@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
@@ -97,6 +97,7 @@ struct Run {
     folders: HashMap<PathBuf, Arc<Folder>>,
     chosen: BTreeMap<PathBuf, Choice>,
     tried: BTreeMap<PathBuf, Choice>,
+    asked: HashSet<PathBuf>,
 }
 
 static RUN: LazyLock<Mutex<Run>> = LazyLock::new(Mutex::default);
@@ -167,6 +168,14 @@ pub(super) fn of_sqlfluff(file: &Path) -> Result<Option<DialectKind>> {
     }
     drop(run);
     found.map_err(|problem| anyhow!(problem))
+}
+
+pub(super) fn ask_the_project(file: &Path) {
+    _ = run().asked.insert(file.to_path_buf());
+}
+
+pub(crate) fn asked_the_project(file: &Path) -> bool {
+    run().asked.contains(file)
 }
 
 pub(super) fn remember(file: &Path, choice: Choice) {

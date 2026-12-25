@@ -273,7 +273,7 @@ pub fn print_label(label: &str) -> String {
     out.push('[');
     let mut space = false;
     for c in label.chars() {
-        if oxc_markdown_parser::unicode::is_whitespace(c) {
+        if crate::parser::unicode::is_whitespace(c) {
             if !space {
                 out.push(' ');
             }

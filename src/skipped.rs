@@ -23,6 +23,7 @@ static LEFT_OUT: Ledger = Mutex::new(BTreeMap::new());
 static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
 static UNSAVED: Ledger = Mutex::new(BTreeMap::new());
+static WARNED: Ledger = Mutex::new(BTreeMap::new());
 static EXCLUDED: Mutex<BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>> =
     Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
@@ -119,7 +120,7 @@ pub(crate) fn leave_out(path: &Path, reason: &str) {
 }
 
 pub(crate) fn start_afresh() {
-    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNSAVED] {
+    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNSAVED, &WARNED] {
         ledger
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -327,6 +328,12 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
             "warning: skipped {}: {reason}",
             shown(path)
         ));
+    }
+}
+
+pub(crate) fn warn(path: &Path, text: &str) {
+    if enter(&WARNED, path, &text) {
+        drop(writeln!(std::io::stderr().lock(), "warning: {text}"));
     }
 }
 

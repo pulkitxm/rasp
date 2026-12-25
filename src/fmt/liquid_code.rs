@@ -1,10 +1,11 @@
 use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::markdown_lines::{FenceTracker, code_spans};
+use super::markdown_lines::{FenceTracker, in_code_span};
 use super::shortcodes;
 
 pub(super) const CODE_TAGS: &[&str] = &["highlight", "codeblock", "code", "mermaid"];
@@ -35,7 +36,9 @@ pub(super) fn format_markdown<E>(
     if blocks.is_empty() {
         return format(text);
     }
-    let Some(mark) = ('\u{E000}'..='\u{F8FF}').find(|mark| !text.contains(*mark)) else {
+    let private = '\u{E000}'..='\u{F8FF}';
+    let used: HashSet<char> = text.chars().filter(|c| private.contains(c)).collect();
+    let Some(mark) = private.into_iter().find(|mark| !used.contains(mark)) else {
         return Ok(text.to_owned());
     };
     let mut hidden = String::with_capacity(text.len());
@@ -49,7 +52,11 @@ pub(super) fn format_markdown<E>(
         hidden.push_str(&placeholder);
         kept.push(Kept {
             code,
-            line: last_line(text.get(..range.start).unwrap_or_default()),
+            line: if moves {
+                last_line(text.get(..range.start).unwrap_or_default())
+            } else {
+                ""
+            },
             placeholder,
             moves,
         });
@@ -87,14 +94,16 @@ fn code_blocks(text: &str) -> Vec<Range<usize>> {
     let Some(open) = OPEN.as_ref().filter(|open| open.is_match(text)) else {
         return blocks;
     };
-    let Some(close) = CLOSE.as_ref() else {
-        return blocks;
-    };
+    let ends = ends(text);
     let mut fences = FenceTracker::default();
     let mut start = 0;
-    while let Some(rest) = text.get(start..).filter(|rest| !rest.is_empty()) {
-        let line = rest.split_inclusive('\n').next().unwrap_or(rest);
-        let end = start + line.len();
+    let mut end = 0;
+    while start < text.len() {
+        if start >= end {
+            end = memchr::memchr(b'\n', text.as_bytes().get(start..).unwrap_or_default())
+                .map_or(text.len(), |at| start + at + 1);
+        }
+        let line = text.get(start..end).unwrap_or_default();
         if fences.covers(line) {
             start = end;
             continue;
@@ -102,17 +111,12 @@ fn code_blocks(text: &str) -> Vec<Range<usize>> {
         let block = open
             .captures(line)
             .and_then(|tag| Some((tag.get(0)?.start(), tag.get(1)?)))
-            .filter(|(at, _)| !code_spans(line).iter().any(|span| span.contains(at)))
+            .filter(|(at, _)| !in_code_span(line, *at))
             .and_then(|(at, name)| {
                 let after = start + name.end();
-                close
-                    .captures_iter(text.get(after..)?)
-                    .find(|tag| {
-                        tag.get(1)
-                            .or_else(|| tag.get(2))
-                            .is_some_and(|closed| closed.as_str() == name.as_str())
-                    })
-                    .and_then(|tag| Some(start + at..after + tag.get(0)?.end()))
+                let ends = ends.get(name.as_str())?;
+                let next = ends.partition_point(|end| end.start < after);
+                ends.get(next).map(|closed| start + at..closed.end)
             });
         start = block.map_or(end, |block| {
             let next = block.end;
@@ -121,6 +125,16 @@ fn code_blocks(text: &str) -> Vec<Range<usize>> {
         });
     }
     blocks
+}
+
+fn ends(text: &str) -> HashMap<&str, Vec<Range<usize>>> {
+    let mut ends: HashMap<&str, Vec<Range<usize>>> = HashMap::new();
+    for tag in CLOSE.iter().flat_map(|close| close.captures_iter(text)) {
+        if let (Some(whole), Some(name)) = (tag.get(0), tag.get(1).or_else(|| tag.get(2))) {
+            ends.entry(name.as_str()).or_default().push(whole.range());
+        }
+    }
+    ends
 }
 
 fn placeholder(code: &str, mark: char) -> String {
@@ -158,3 +172,6 @@ fn restore(formatted: &str, kept: &[Kept<'_>], mark: char) -> Option<String> {
     out.push_str(rest);
     (!out.contains(mark)).then_some(out)
 }
+
+#[cfg(test)]
+mod before;

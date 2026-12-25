@@ -1,8 +1,10 @@
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Result, bail};
+use ruff_python_ast::SourceType;
 use ruff_workspace::FormatterSettings;
 use ruff_workspace::resolver::{
     ResolvedFile, Resolver, RootProject, match_exclusion, project_files_in_path,
@@ -48,12 +50,12 @@ impl Formatted {
 }
 
 pub struct DepthLimit {
-    exceeded: fn(&Path, &str) -> bool,
+    exceeded: fn(&str) -> bool,
     by: Mutex<Vec<PathBuf>>,
 }
 
 impl DepthLimit {
-    pub fn new(exceeded: fn(&Path, &str) -> bool) -> Self {
+    pub fn new(exceeded: fn(&str) -> bool) -> Self {
         Self {
             exceeded,
             by: Mutex::default(),
@@ -61,11 +63,11 @@ impl DepthLimit {
     }
 
     pub(crate) fn none() -> Self {
-        Self::new(|_, _| false)
+        Self::new(|_| false)
     }
 
     pub(crate) fn refuses(&self, path: &Path, text: &str) -> bool {
-        let refused = (self.exceeded)(path, text);
+        let refused = (self.exceeded)(text);
         if refused {
             self.by.lock().unwrap().push(path.to_path_buf());
         }
@@ -129,6 +131,21 @@ impl Found<'_> {
                 && match_exclusion(file.path(), file.file_name(), &settings.linter.exclude);
             (!excluded).then_some(file.path())
         })
+    }
+
+    pub fn markdown_named_as_python(&self) -> HashSet<PathBuf> {
+        self.paths
+            .iter()
+            .flatten()
+            .filter(|file| file.is_root())
+            .map(ResolvedFile::path)
+            .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+            .filter(|path| {
+                let mapped = &self.resolver.resolve(path).formatter.extension;
+                matches!(mapped.get_source_type(path), SourceType::Python(_))
+            })
+            .map(Path::to_path_buf)
+            .collect()
     }
 
     pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {

@@ -76,6 +76,15 @@ impl Invocation {
             || command.basic_options.init
     }
 
+    pub(crate) fn start_threads(&self) -> Result<()> {
+        if let Some(threads) = self.command.asked_threads() {
+            crate::fmt::use_threads(threads);
+        }
+        self.command
+            .handle_threads()
+            .map_err(|error| crate::fmt::no_large_stacks(&error))
+    }
+
     pub(crate) fn replace_paths(&mut self, paths: Vec<PathBuf>) {
         self.command.paths = paths;
     }
@@ -112,11 +121,11 @@ pub(crate) fn is_lintable(path: &Path) -> bool {
 pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let command = invocation.command;
     init_tracing();
+    guard();
     if command.lsp {
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
-    command.handle_threads();
     let mut stdout = BufWriter::new(std::io::stdout());
     let mut stderr = BufWriter::new(std::io::stderr());
     let left_out = Arc::default();
@@ -188,7 +197,6 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     let command = invocation.command;
     init_tracing();
     crate::child::watch_signals();
-    command.handle_threads();
     let mut stdout = Vec::new();
     let mut stderr = BufWriter::new(std::io::stderr());
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
@@ -204,8 +212,17 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     })
 }
 
-fn runner(command: LintCommand) -> CliRunner {
+fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
+    crate::nesting::script_too_deep(script, jsx).map(|reason| format!("{reason}, too deep to lint"))
+}
+
+fn guard() {
     skip_files_with(crate::skipped::too_large);
+    oxc_linter::refuse_scripts_with(too_deep);
+}
+
+fn runner(command: LintCommand) -> CliRunner {
+    guard();
     CliRunner::new(command, None)
 }
 
@@ -272,7 +289,7 @@ mod tests {
     #[test]
     fn a_running_thread_pool_is_reused() {
         rayon::join(|| (), || ());
-        super::parse(&[]).unwrap().command.handle_threads();
+        super::parse(&[]).unwrap().command.handle_threads().unwrap();
     }
 
     #[test]

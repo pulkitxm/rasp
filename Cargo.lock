@@ -4524,6 +4524,7 @@ dependencies = [
  "proptest",
  "quick-xml",
  "rasp-cfamily",
+ "rasp-diff",
  "rasp-go",
  "rasp-grep",
  "rasp-infra",
@@ -4591,6 +4592,15 @@ dependencies = [
  "win32job",
  "winapi-util",
  "zip",
+]
+
+[[package]]
+name = "rasp-diff"
+version = "0.1.6"
+dependencies = [
+ "memchr",
+ "rustc-hash",
+ "similar 3.3.0",
 ]
 
 [[package]]
@@ -4867,6 +4877,7 @@ dependencies = [
  "bpaf",
  "cow-utils",
  "ignore",
+ "memchr",
  "oxc-schemars",
  "oxc_allocator",
  "oxc_ast",

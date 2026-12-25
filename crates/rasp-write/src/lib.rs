@@ -1,6 +1,7 @@
 mod leftover;
 mod pause;
 mod room;
+pub mod stack;
 mod swap;
 mod turns;
 mod writers;

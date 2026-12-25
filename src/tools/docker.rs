@@ -61,8 +61,8 @@ pub(crate) fn may_be_image(name: &str) -> bool {
 }
 
 pub(crate) fn is_image(path: &Path, text: &str) -> bool {
-    let name = path.file_name().and_then(|name| name.to_str());
-    name.is_some_and(may_be_image)
+    path.file_name()
+        .is_some_and(|name| may_be_image(&name.to_string_lossy()))
         && text
             .lines()
             .find(|line| !line.trim().is_empty() && !line.starts_with('#'))

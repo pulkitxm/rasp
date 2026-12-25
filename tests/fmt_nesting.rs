@@ -66,6 +66,7 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
         ("styles.css", wrap("a{", "color:red;", "}") + "\n"),
         ("styles.scss", wrap("a{", "color:red;", "}") + "\n"),
         ("quotes.md", format!("{} x\n", ">".repeat(depth))),
+        ("footnotes.md", format!("{}x\n", "[^a]: ".repeat(depth))),
         ("quotes.mdx", format!("{} x\n", ">".repeat(depth))),
         ("array.mdx", format!("{{{}}}\n", brackets(depth - 1))),
         ("inline.mdx", format!("a {{{}}} b\n", brackets(depth - 1))),
@@ -334,6 +335,35 @@ fn python_files_nested_too_deep_are_skipped_and_the_rest_formats() {
     assert_eq!(output.status.code(), Some(2), "{}", printed(&output));
 }
 
+#[cfg(feature = "python")]
+#[test]
+fn a_notebook_with_a_cell_that_is_too_deep_is_named_and_left_alone() {
+    let notebook = |code: &str| {
+        format!(
+            r#"{{"cells":[{{"cell_type":"code","execution_count":null,"id":"a","metadata":{{}},"outputs":[],"source":["{code}"]}}],"metadata":{{}},"nbformat":4,"nbformat_minor":5}}"#
+        )
+    };
+    let deep = notebook(&format!("x = {}", brackets(8_000)));
+    let (_dir, root) = project(&[
+        ("deep.ipynb", deep.clone()),
+        ("fine.ipynb", notebook("x=1")),
+        ("ok.py", "y=2\n".to_owned()),
+    ]);
+    for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--check"]] {
+        let output = rasp(&root, args);
+        let text = printed(&output);
+        assert_eq!(output.status.code(), Some(2), "{text}");
+        assert!(
+            text.contains(&format!("Failed to format deep.ipynb: {TOO_DEEP}")),
+            "{text}"
+        );
+    }
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("deep.ipynb"), deep);
+    assert!(read("fine.ipynb").contains("x = 1"));
+    assert_eq!(read("ok.py"), "y = 2\n");
+}
+
 #[test]
 fn cached_depth_checks_follow_edits() {
     let deep = format!("x = {}1{}\n", "[".repeat(15000), "]".repeat(15000));
@@ -383,27 +413,99 @@ fn cached_depth_checks_follow_edits() {
 }
 
 #[test]
-#[cfg(target_os = "linux")]
-fn formatting_stops_with_an_error_when_large_stacks_cannot_be_allocated() {
-    let (_dir, root) = project(&[("a.json", "{\"a\":1}\n".to_owned())]);
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(r#"ulimit -v 2000000 && exec "$0" fmt ."#)
-        .arg(env!("CARGO_BIN_EXE_rasp"))
-        .env("RAYON_NUM_THREADS", "64")
-        .current_dir(&root)
-        .output()
-        .unwrap();
+fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
+    const DEPTH: usize = 60_000;
+    let wrap = |open: &str, inner: &str, close: &str| {
+        format!("{}{inner}{}\n", open.repeat(DEPTH), close.repeat(DEPTH))
+    };
+    let deep = [
+        ("arrays.js", wrap("[", "1", "]")),
+        ("functions.js", wrap("function f(){", "a;", "}")),
+        ("classes.ts", wrap("class A{b(){", "", "}}")),
+        ("templates.js", wrap("`${", "a", "}`")),
+        ("unclosed.js", "`${".repeat(DEPTH)),
+        (
+            "page.vue",
+            format!("<script>\n{}</script>\n", wrap("[", "1", "]")),
+        ),
+    ];
+    let mut files = deep.to_vec();
+    files.push(("flat.js", "debugger;\n".to_owned()));
+    files.extend(chains(DEPTH));
+    let (_dir, root) = project(&files);
+    let output = rasp(&root, &["lint", "--output-format", "json"]);
     let text = printed(&output);
-    assert_eq!(output.status.code(), Some(2), "{text}");
-    assert!(
-        text.contains("cannot start formatter threads with 64 MiB stacks"),
-        "{text}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(root.join("a.json")).unwrap(),
-        "{\"a\":1}\n"
-    );
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = |path: &str, message: &str| {
+        report["diagnostics"].as_array().unwrap().iter().any(|one| {
+            one["path"] == path
+                && one["message"]
+                    .as_str()
+                    .is_some_and(|text| text.contains(message))
+        })
+    };
+    for (file, _) in &deep {
+        let message = "nested more than 20000 levels deep, too deep to lint";
+        assert!(found(file, message), "{file}: {text}");
+    }
+    assert!(found("flat.js", "debugger"), "{text}");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn fewer_threads_run_when_the_address_space_cannot_hold_all_of_them() {
+    for command in ["fmt .", "lint --threads 64"] {
+        let (_dir, root) = project(&[
+            ("a.json", "{\"a\":1}\n".to_owned()),
+            ("a.js", "debugger;\n".to_owned()),
+        ]);
+        let output = Command::new("sh")
+            .arg("-c")
+            .arg(format!(r#"ulimit -v 2000000 && exec "$0" {command}"#))
+            .arg(env!("CARGO_BIN_EXE_rasp"))
+            .env("RAYON_NUM_THREADS", "64")
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{command}: {}",
+            printed(&output)
+        );
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_tightest_address_space_that_works_uses_small_stacks_and_names_deep_files() {
+    let deep = format!("x = {}1{};\n", "[".repeat(15_000), "]".repeat(15_000));
+    let (_dir, root) = project(&[
+        ("a.js", "debugger;\n".to_owned()),
+        ("deep.js", deep.clone()),
+    ]);
+    for command in ["lint --threads 1", "fmt --check ."] {
+        let named = (1..400).map(|step| (step * 8) << 10).find_map(|limit| {
+            let output = Command::new("sh")
+                .arg("-c")
+                .arg(format!(r#"ulimit -v {limit} && exec "$0" {command}"#))
+                .arg(env!("CARGO_BIN_EXE_rasp"))
+                .env("RAYON_NUM_THREADS", "1")
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            let text = printed(&output);
+            assert_ne!(output.status.code(), Some(0), "ulimit -v {limit}: {text}");
+            text.contains("levels deep").then_some((limit, text))
+        });
+        let (limit, text) = named.unwrap_or_else(|| panic!("{command}: no limit was enough"));
+        assert!(
+            text.contains("levels deep under this memory limit, too deep to"),
+            "{command} with ulimit -v {limit}: {text}"
+        );
+    }
+    assert_eq!(std::fs::read_to_string(root.join("deep.js")).unwrap(), deep);
 }
 
 #[test]
@@ -554,6 +656,51 @@ fn python_shapes_that_overflow_ruffs_stack_are_reported_before_ruff_runs() {
     }
 }
 
+fn chains(length: usize) -> Vec<(&'static str, String)> {
+    let wrap = |open: &str, inner: &str, close: &str| {
+        format!("{}{inner}{};\n", open.repeat(length), close.repeat(length))
+    };
+    vec![
+        ("powers.js", format!("x = {}", wrap("a ** ", "b", ""))),
+        ("sums.js", format!("x = {}", wrap("a + ", "b", ""))),
+        ("loops_do.js", wrap("do ", "a", "")),
+        (
+            "extends.js",
+            format!("x = {}", wrap("class extends ", "A", "{}")),
+        ),
+        (
+            "pattern.js",
+            format!("x = /{}", wrap("(?:", "a", ")+").replace(';', "/;")),
+        ),
+        ("keys.ts", format!("type A = {}", wrap("keyof ", "B", ""))),
+        ("casts.ts", format!("x = {}", wrap("", "a", " as B"))),
+        ("casts_before.ts", format!("x = {}", wrap("<B>", "a", ""))),
+        ("lists.ts", format!("type A = {}", wrap("B<C, ", "D", ">"))),
+        (
+            "literals.ts",
+            format!("type A = {}", wrap("B<{}, ", "D", ">")),
+        ),
+        ("not_null.ts", wrap("", "a", "()!")),
+    ]
+}
+
+#[test]
+fn deep_chains_of_operators_and_types_never_stop_the_others() {
+    let mut files = chains(60_000);
+    files.push(("flat.js", "a ( )\n".to_owned()));
+    let (_dir, root) = project(&files);
+    let output = rasp(&root, &["fmt", "."]);
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("flat.js")).unwrap(),
+        "a();\n"
+    );
+    for file in ["lists.ts", "literals.ts", "extends.js"] {
+        assert!(text.contains(&format!("failed {file} ")), "{text}");
+    }
+}
+
 #[test]
 fn deep_code_in_mdx_and_front_matter_is_an_error_wherever_it_stands() {
     let deep = brackets(40000);
@@ -583,6 +730,33 @@ fn deep_code_in_mdx_and_front_matter_is_an_error_wherever_it_stands() {
             printed(&output)
         );
     }
+}
+
+#[test]
+fn long_lists_of_comparisons_and_shifts_are_formatted() {
+    let list = |item: &str| item.repeat(3000);
+    let (_dir, root) = project(&[
+        ("a.js", format!("x = [{}];\n", list("a < b,"))),
+        (
+            "a.ts",
+            format!("const x = {{ y: [{}] }};\n", list("a < b,")),
+        ),
+        ("b.ts", format!("x = [a < b, {}];\n", list("(b): c => d,"))),
+        ("c.ts", format!("enum A {{ {} }}\n", list("B = 1 << 2,"))),
+        (
+            "d.ts",
+            format!("if (a! < 3) c();\nx = {{ {} }};\n", list("a: (b) => b,")),
+        ),
+        (
+            "e.ts",
+            format!("switch (a) {{ case 1: f({}); }}\n", list("a < b,")),
+        ),
+        ("f.ts", format!("x = {}b;\n", list("a + "))),
+    ]);
+    let output = rasp(&root, &["fmt", "."]);
+    assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+    let output = rasp(&root, &["fmt", "--check", "."]);
+    assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
 }
 
 #[test]

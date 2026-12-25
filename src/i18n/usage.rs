@@ -6,7 +6,7 @@ use regex::Regex;
 
 use super::message::pattern;
 
-use super::formats::line_at;
+use crate::diagnostic::LineIndex;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Usage {
@@ -188,17 +188,21 @@ fn scan_ast(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Option
         &matcher.names,
         matcher.segments.as_ref(),
     )?;
-    let mut template = text.to_owned();
+    let mut template = String::with_capacity(text.len());
+    let mut from = 0;
     for (start, end, _) in &ranges {
-        if let Some(slice) = text.get(*start..*end) {
-            let blank: String = slice
-                .chars()
-                .map(|c| if c == '\n' { '\n' } else { ' ' })
-                .collect();
-            template.replace_range(*start..*end, &blank);
-        }
+        template.push_str(text.get(from..*start).unwrap_or_default());
+        let script = text.get(*start..*end).unwrap_or_default();
+        template.extend(script.bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }));
+        from = *end;
     }
-    found.extend(scan_regex(rel, &template, &matcher.regex, separator));
+    template.push_str(text.get(from..).unwrap_or_default());
+    found.extend(scan_regex(
+        rel,
+        (&template, text),
+        &matcher.regex,
+        separator,
+    ));
     Some(found)
 }
 
@@ -209,7 +213,7 @@ fn scan_ast(_: &str, _: &str, _: &Matcher, _: &str) -> Option<Vec<Usage>> {
 
 pub(crate) fn scan_file(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<Usage> {
     scan_ast(rel, text, matcher, separator)
-        .unwrap_or_else(|| scan_regex(rel, text, &matcher.regex, separator))
+        .unwrap_or_else(|| scan_regex(rel, (text, text), &matcher.regex, separator))
 }
 
 fn call_regex(functions: &[String]) -> Regex {
@@ -278,8 +282,14 @@ fn rails_scope(rel: &str) -> Option<String> {
     clippy::too_many_lines,
     reason = "one pass per call syntax over the same file text and offsets"
 )]
-fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<Usage> {
+fn scan_regex(
+    rel: &str,
+    (text, original): (&str, &str),
+    functions: &Regex,
+    separator: &str,
+) -> Vec<Usage> {
     let mut found = Vec::new();
+    let index = LineIndex::new(original);
     let mut push = |key: String,
                     dynamic: bool,
                     soft: bool,
@@ -289,14 +299,7 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
         if key.is_empty() && !dynamic {
             return;
         }
-        let line = line_at(text, at);
-        let line_start = text
-            .get(..at)
-            .and_then(|p| p.rfind('\n'))
-            .map_or(0, |i| i + 1);
-        let column = text
-            .get(line_start..at)
-            .map_or(1, |s| s.chars().count() + 1);
+        let (line, column) = index.position(original, at);
         found.push(Usage {
             key,
             dynamic,

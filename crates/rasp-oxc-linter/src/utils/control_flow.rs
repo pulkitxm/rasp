@@ -1,8 +1,10 @@
+use rustc_hash::FxHashMap;
+
 use crate::{AstNode, context::LintContext};
 use oxc_ast::AstKind;
 use oxc_cfg::{
-    EdgeType, ErrorEdgeKind, EvalConstConditionResult, Instruction, InstructionKind,
-    ReturnInstructionKind,
+    BlockNodeId, ControlFlowGraph, EdgeType, ErrorEdgeKind, EvalConstConditionResult, Instruction,
+    InstructionKind, ReturnInstructionKind,
     graph::{
         Direction,
         visit::{Control, DfsEvent, EdgeRef, set_depth_first_search},
@@ -87,6 +89,37 @@ pub fn definitely_returns_in_all_codepaths(
     output.break_value().is_none()
 }
 
+struct IncomingEdges {
+    /// An edge keeps the block reachable, wherever the edge comes from.
+    always_reachable: bool,
+    /// The number of normal and jump edges that come from reachable blocks.
+    from_reachable: usize,
+}
+
+impl IncomingEdges {
+    fn new(cfg: &ControlFlowGraph, node: BlockNodeId, unreachable: &[bool]) -> Self {
+        let mut edges = Self { always_reachable: false, from_reachable: 0 };
+        for edge in cfg.graph().edges_directed(node, Direction::Incoming) {
+            match edge.weight() {
+                EdgeType::NewFunction
+                | EdgeType::Finalize
+                | EdgeType::Error(ErrorEdgeKind::Explicit) => edges.always_reachable = true,
+                EdgeType::Normal | EdgeType::Jump => {
+                    if !unreachable[edge.source().index()] {
+                        edges.from_reachable += 1;
+                    }
+                    edges.always_reachable |= matches!(edge.weight(), EdgeType::Jump)
+                        && cfg.basic_block(edge.source()).instructions().iter().any(
+                            |instruction| matches!(instruction.kind, InstructionKind::Break(_)),
+                        );
+                }
+                _ => {}
+            }
+        }
+        edges
+    }
+}
+
 pub fn effective_unreachable_blocks(ctx: &LintContext<'_>) -> Vec<bool> {
     let nodes = ctx.nodes();
     let cfg = ctx.cfg();
@@ -113,7 +146,24 @@ pub fn effective_unreachable_blocks(ctx: &LintContext<'_>) -> Vec<bool> {
         }
     }
 
+    if infinite_loops.is_empty() {
+        return unreachable;
+    }
+
+    // Many blocks can lead to one block, for example to the end of a function.
+    // Its incoming edges are counted once and not looked at for every loop.
+    let mut incoming: Vec<_> =
+        graph.node_indices().map(|node| IncomingEdges::new(cfg, node, &unreachable)).collect();
+
     for loop_ in infinite_loops {
+        // The edges from the loop start itself do not keep a block reachable.
+        let mut from_loop_start: FxHashMap<BlockNodeId, usize> = FxHashMap::default();
+        for edge in graph.edges_directed(loop_.1, Direction::Outgoing) {
+            if matches!(edge.weight(), EdgeType::Normal | EdgeType::Jump) {
+                *from_loop_start.entry(edge.target()).or_default() += 1;
+            }
+        }
+
         let starts: Vec<_> = graph
             .edges_directed(loop_.1, Direction::Outgoing)
             .filter(|edge| matches!(edge.weight(), EdgeType::Normal))
@@ -122,28 +172,23 @@ pub fn effective_unreachable_blocks(ctx: &LintContext<'_>) -> Vec<bool> {
 
         let _: Control<()> = set_depth_first_search(graph, starts, |event| match event {
             DfsEvent::Discover(node, _) => {
-                let mut incoming = graph.edges_directed(node, Direction::Incoming);
-                if incoming.any(|edge| match edge.weight() {
-                    EdgeType::NewFunction
-                    | EdgeType::Finalize
-                    | EdgeType::Error(ErrorEdgeKind::Explicit) => true,
-                    EdgeType::Normal | EdgeType::Jump
-                        if edge.source() != loop_.1 && !unreachable[edge.source().index()] =>
-                    {
-                        true
-                    }
-                    EdgeType::Jump
-                        if cfg.basic_block(edge.source()).instructions().iter().any(
-                            |instruction| matches!(instruction.kind, InstructionKind::Break(_)),
-                        ) =>
-                    {
-                        true
-                    }
-                    _ => false,
-                }) {
+                let from_loop_start = if unreachable[loop_.1.index()] {
+                    0
+                } else {
+                    from_loop_start.get(&node).copied().unwrap_or_default()
+                };
+                let edges = &incoming[node.index()];
+                if edges.always_reachable || edges.from_reachable > from_loop_start {
                     Control::Prune
                 } else {
-                    unreachable[node.index()] = true;
+                    if !unreachable[node.index()] {
+                        unreachable[node.index()] = true;
+                        for edge in graph.edges_directed(node, Direction::Outgoing) {
+                            if matches!(edge.weight(), EdgeType::Normal | EdgeType::Jump) {
+                                incoming[edge.target().index()].from_reachable -= 1;
+                            }
+                        }
+                    }
                     Control::Continue
                 }
             }

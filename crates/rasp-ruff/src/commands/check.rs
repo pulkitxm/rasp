@@ -25,7 +25,7 @@ use ruff_workspace::resolver::{
 };
 
 use crate::args::ConfigArguments;
-use crate::cache::{Cache, PackageCacheMap, PackageCaches};
+use crate::cache::{self, Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
 use crate::reach::Reach;
 
@@ -78,6 +78,7 @@ pub(crate) fn check(
             &package_roots,
             &resolver,
             root_project.project.settings.linter.preview,
+            cache::lint_settings,
         ))
     } else {
         None

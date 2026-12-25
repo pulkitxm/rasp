@@ -641,7 +641,9 @@ impl Scanner<'_> {
             _ => vec![text.to_owned()],
         };
         for part in parts {
-            if let Ok(parsed) = ruff_python_parser::parse_expression(part.trim()) {
+            if let Some(reason) = crate::nesting::python_too_deep(&part) {
+                crate::deadcode::too_deep(self.path, &reason);
+            } else if let Ok(parsed) = ruff_python_parser::parse_expression(part.trim()) {
                 self.visit_expr(parsed.expr());
             }
         }
@@ -903,6 +905,10 @@ fn scan(
     ignore_decorators: &[Regex],
     is_test: bool,
 ) -> Result<FileResult> {
+    if let Some(reason) = crate::nesting::python_too_deep(source) {
+        crate::deadcode::too_deep(path, &reason);
+        return Ok(FileResult::default());
+    }
     let parsed = ruff_python_parser::parse_module(source)?;
     let module = parsed.syntax();
     let mut scanner = Scanner {

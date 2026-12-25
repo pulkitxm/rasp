@@ -11,6 +11,8 @@ use super::{
     misc_options, validate_paths,
 };
 
+const MAX_THREADS: usize = 64;
+
 #[derive(Debug, Clone, Bpaf)]
 #[bpaf(options, version(VERSION))]
 pub struct LintCommand {
@@ -103,8 +105,16 @@ impl LintCommand {
         options
     }
 
-    pub fn handle_threads(&self) {
-        Self::init_rayon_thread_pool(self.misc_options.threads);
+    #[must_use]
+    pub fn asked_threads(&self) -> Option<usize> {
+        self.misc_options.threads.filter(|&threads| threads > 0)
+    }
+
+    /// # Errors
+    ///
+    /// Returns why the system did not start the threads.
+    pub fn handle_threads(&self) -> Result<(), String> {
+        Self::init_rayon_thread_pool(self.misc_options.threads)
     }
 
     /// Initialize Rayon global thread pool with specified number of threads.
@@ -118,8 +128,8 @@ impl LintCommand {
     /// the same Node process. The thread count from the first call wins;
     /// subsequent calls keep that pool.
     #[expect(clippy::print_stderr)]
-    fn init_rayon_thread_pool(threads: Option<usize>) {
-        static RAYON_INIT: OnceLock<()> = OnceLock::new();
+    fn init_rayon_thread_pool(threads: Option<usize>) -> Result<(), String> {
+        static RAYON_INIT: OnceLock<Result<(), String>> = OnceLock::new();
 
         // Always initialize thread pool, even if using default thread count,
         // to ensure thread pool's thread count is locked after this point.
@@ -137,9 +147,11 @@ impl LintCommand {
         // To ensure we continue to have a "locked" thread count, even after future Rayon upgrades,
         // we always initialize the thread pool and explicitly specify thread count here.
 
-        let thread_count = if let Some(thread_count) = threads
-            && thread_count > 0
-        {
+        let asked = threads.filter(|&threads| threads > 0).or_else(|| {
+            let threads = std::env::var("RAYON_NUM_THREADS").ok()?;
+            threads.parse().ok().filter(|&threads| threads > 0)
+        });
+        let thread_count = if let Some(thread_count) = asked {
             thread_count
         } else if let Ok(thread_count) = std::thread::available_parallelism() {
             thread_count.get()
@@ -148,11 +160,25 @@ impl LintCommand {
                 "Unable to determine available thread count. Defaulting to 1.\nConsider specifying the number of threads explicitly with `--threads` option."
             );
             1
-        };
+        }
+        .min(MAX_THREADS);
 
-        RAYON_INIT.get_or_init(|| {
-            let _ = rayon::ThreadPoolBuilder::new().num_threads(thread_count).build_global();
-        });
+        RAYON_INIT
+            .get_or_init(|| {
+                let (threads, stack) = oxc_linter::stack::start(thread_count, |threads, stack| {
+                    oxc_linter::stack::probe(threads, stack).map(|()| (threads, stack))
+                })
+                .map_err(|error| error.to_string())?;
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    .stack_size(stack)
+                    .build_global()
+                    // A pool that is already there has no source error, and is used as it is.
+                    .or_else(|error| {
+                        std::error::Error::source(&error).map_or(Ok(()), |_| Err(error.to_string()))
+                    })
+            })
+            .clone()
     }
 }
 

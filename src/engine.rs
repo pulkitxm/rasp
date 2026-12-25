@@ -1460,13 +1460,12 @@ impl FilePlan<'_> {
 pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
-    let names = names(&suppressed);
     found
         .iter()
         .filter_map(|(rule, _, finding)| Some((rule, finding, finding.fix.as_ref()?)))
         .filter(|(rule, finding, fix)| {
             !is_suppressed(&suppressed, index.line_of(finding.start) + 1, rule)
-                && !changes_a_name(&names, fix)
+                && !changes_a_name(&suppressed.names, fix)
         })
         .map(|(_, _, fix)| fix.clone())
         .collect()
@@ -1482,13 +1481,11 @@ pub(crate) fn to_diagnostics(
     }
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
-    let names = names(&suppressed);
     let mut diagnostics = Vec::with_capacity(found.len());
     let mut shown = (0, String::new());
-    let mut positions = index.positions(text);
     for (rule, severity, finding) in found {
-        let (line, column) = positions.at(finding.start);
-        let (end_line, end_column) = positions.at(finding.end);
+        let (line, column) = index.position(text, finding.start);
+        let (end_line, end_column) = index.position(text, finding.end);
         if is_suppressed(&suppressed, line, &rule) {
             continue;
         }
@@ -1496,7 +1493,9 @@ pub(crate) fn to_diagnostics(
             shown = (line, rules::shown_line(index.line_text(text, line)));
         }
         diagnostics.push(Diagnostic {
-            fixable: finding.fix.is_some_and(|fix| !changes_a_name(&names, &fix)),
+            fixable: finding
+                .fix
+                .is_some_and(|fix| !changes_a_name(&suppressed.names, &fix)),
             rule,
             severity,
             path: rel.to_owned(),
@@ -1513,11 +1512,7 @@ pub(crate) fn to_diagnostics(
 
 impl FilePlan<'_> {
     fn analyze(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
-        let ctx = FileCtx {
-            path: rel,
-            text,
-            lang,
-        };
+        let ctx = FileCtx::new(rel, text, lang);
         let mut out: Vec<(String, Severity, Finding)> = Vec::new();
         let mut run = |id: &'static str, check: &dyn Fn(&mut Vec<Finding>)| {
             let level = self.level(id);
@@ -1605,79 +1600,138 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
 
 pub(crate) fn apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
     edits.sort_by(|a, b| b.start.cmp(&a.start).then(b.end.cmp(&a.end)));
-    let mut result = text.to_owned();
     let mut floor = usize::MAX;
-    for edit in edits {
-        if edit.end > floor
-            || edit.start > edit.end
-            || !result.is_char_boundary(edit.start)
-            || !result.is_char_boundary(edit.end)
-        {
-            continue;
+    edits.retain(|edit| {
+        let applies = edit.end <= floor
+            && edit.start <= edit.end
+            && text.is_char_boundary(edit.start)
+            && text.is_char_boundary(edit.end);
+        if applies {
+            floor = edit.start;
         }
-        result.replace_range(edit.start..edit.end, &edit.replacement);
-        floor = edit.start;
+        applies
+    });
+    let mut result = String::with_capacity(text.len());
+    let mut copied = 0;
+    for edit in edits.iter().rev() {
+        result.push_str(text.get(copied..edit.start).unwrap_or_default());
+        result.push_str(&edit.replacement);
+        copied = edit.end;
     }
+    result.push_str(text.get(copied..).unwrap_or_default());
     (result != text).then_some(result)
 }
 
-#[derive(Debug)]
-struct Suppression {
-    line: usize,
-    rules: Vec<String>,
+const IGNORE: &str = "rasp-ignore";
+const NEXT_LINE: &str = "-next-line";
+
+#[derive(Debug, Default)]
+struct Suppressions<'a> {
+    lines: HashMap<usize, Suppressed<'a>>,
     names: Vec<Range<usize>>,
 }
 
-fn suppressions(text: &str, index: &LineIndex) -> Vec<Suppression> {
-    let mut found = Vec::new();
-    for at in memchr::memmem::find_iter(text.as_bytes(), b"rasp-ignore") {
-        let line = index.line_of(at) + 1;
-        let rest = text.get(at + "rasp-ignore".len()..).unwrap_or("");
-        let (next_line, rest) = rest
-            .strip_prefix("-next-line")
-            .map_or((false, rest), |r| (true, r));
-        let tail = rest.lines().next().unwrap_or("");
-        let separates = |c: char| c.is_whitespace() || c == ',';
-        let mut next = text.len() - rest.len();
-        let words: Vec<(usize, &str)> = tail
-            .split_inclusive(separates)
-            .map(|piece| {
-                let start = next;
-                next += piece.len();
-                (start, piece.trim_end_matches(separates))
-            })
-            .take_while(|(_, word)| {
-                !word.starts_with("--") && !word.starts_with("*/") && !word.starts_with("-->")
-            })
-            .filter(|(_, word)| {
-                !word.is_empty()
-                    && word
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '/')
-            })
-            .collect();
-        found.push(Suppression {
-            line: if next_line { line + 1 } else { line },
-            rules: words.iter().map(|(_, word)| (*word).to_owned()).collect(),
-            names: words
-                .iter()
-                .filter(|(_, word)| word.starts_with("custom/") || rules::meta(word).is_some())
-                .map(|(start, word)| *start..start + word.len())
-                .collect(),
-        });
+#[derive(Debug, Default)]
+struct Suppressed<'a> {
+    every_rule: bool,
+    rules: HashSet<&'a str>,
+}
+
+const LONGEST_RULE: usize = 128;
+
+fn suppressions<'a>(text: &'a str, index: &LineIndex) -> Suppressions<'a> {
+    let mut found = Suppressions::default();
+    let markers: Vec<usize> =
+        memchr::memmem::find_iter(text.as_bytes(), IGNORE.as_bytes()).collect();
+    for markers in markers.chunk_by(|one, other| index.line_of(*one) == index.line_of(*other)) {
+        if let Some(&first) = markers.first() {
+            let line = index.line_of(first) + 1;
+            let markers = markers.iter().map(|at| at - first);
+            line_suppressions(
+                (first, index.rest_of_line(text, line, first)),
+                markers,
+                line,
+                &mut found,
+            );
+        }
     }
-    found.sort_by_key(|suppression| suppression.line);
+    found
+        .names
+        .sort_unstable_by_key(|name| (name.start, name.end));
+    found.names.dedup();
     found
 }
 
-fn names(suppressions: &[Suppression]) -> Vec<Range<usize>> {
-    let mut names: Vec<Range<usize>> = suppressions
-        .iter()
-        .flat_map(|suppression| suppression.names.iter().cloned())
-        .collect();
-    names.sort_by_key(|name| name.start);
-    names.dedup();
-    names
+fn line_suppressions<'a>(
+    (line_start, line): (usize, &'a str),
+    markers: impl DoubleEndedIterator<Item = usize>,
+    number: usize,
+    found: &mut Suppressions<'a>,
+) {
+    let ends_list = |word: &str| ["--", "*/", "-->"].iter().any(|end| word.starts_with(end));
+    let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '/';
+    let mut markers = markers.rev().peekable();
+    let mut rules: Vec<(usize, &'a str)> = Vec::new();
+    let mut added = [0; 2];
+    let mut named_rules = 0;
+    let mut left = Some(line);
+    while let Some(part) = left {
+        let (before, word) = part
+            .rsplit_once(|c: char| c.is_whitespace() || c == ',')
+            .map_or((None, part), |(before, word)| (Some(before), word));
+        left = before;
+        let word_end = part.len();
+        let word_start = word_end - word.len();
+        let rule_start = word
+            .rfind(|c: char| !allowed(c))
+            .map_or(word_start, |at| word_start + at + 1);
+        while let Some(marker) = markers.next_if(|marker| *marker >= word_start) {
+            let named = line.get(marker + IGNORE.len()..word_end).unwrap_or("");
+            let (next, named) = named
+                .strip_prefix(NEXT_LINE)
+                .map_or((false, named), |rest| (true, rest));
+            let suppressed = found.lines.entry(number + usize::from(next)).or_default();
+            if ends_list(named) {
+                suppressed.every_rule = true;
+                continue;
+            }
+            let is_rule = !named.is_empty() && word_end - named.len() >= rule_start;
+            if is_rule && can_be_a_rule(named) {
+                _ = suppressed.rules.insert(named);
+            }
+            if is_rule && is_rule_name(named) {
+                let end = line_start + word_end;
+                found.names.push(end - named.len()..end);
+            }
+            suppressed.every_rule |= !is_rule && rules.is_empty();
+            for added in added.iter_mut().skip(usize::from(next)).take(1) {
+                let new = rules.iter().skip(*added);
+                suppressed.rules.extend(new.map(|(_, rule)| *rule));
+                *added = rules.len();
+            }
+            let new = rules.iter().skip(named_rules);
+            let new = new.filter(|(_, rule)| is_rule_name(rule));
+            found
+                .names
+                .extend(new.map(|(start, rule)| *start..start + rule.len()));
+            named_rules = rules.len();
+        }
+        if ends_list(word) {
+            rules.clear();
+            added = [0; 2];
+            named_rules = 0;
+        } else if !word.is_empty() && rule_start == word_start {
+            rules.push((line_start + word_start, word));
+        }
+    }
+}
+
+fn can_be_a_rule(named: &str) -> bool {
+    named.len() <= LONGEST_RULE || named.starts_with("custom/") && !named.contains(IGNORE)
+}
+
+fn is_rule_name(word: &str) -> bool {
+    word.starts_with("custom/") || word.len() <= LONGEST_RULE && rules::meta(word).is_some()
 }
 
 fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
@@ -1685,13 +1739,11 @@ fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
     names.get(next).is_some_and(|name| name.start < fix.end)
 }
 
-fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool {
-    let first = suppressions.partition_point(|s| s.line < line);
+fn is_suppressed(suppressions: &Suppressions<'_>, line: usize, rule: &str) -> bool {
     suppressions
-        .iter()
-        .skip(first)
-        .take_while(|s| s.line == line)
-        .any(|s| s.rules.is_empty() || s.rules.iter().any(|r| r == rule))
+        .lines
+        .get(&line)
+        .is_some_and(|found| found.every_rule || found.rules.contains(rule))
 }
 
 fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagnostic> {
@@ -1764,8 +1816,11 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
-    use super::{apply_fixes, collect_files};
+    use super::{apply_fixes, collect_files, is_suppressed, suppressions};
 
     #[test]
     fn many_findings_on_one_long_line_take_little_time() {
@@ -1797,14 +1852,14 @@ mod tests {
                     z\n\
                     // rasp-ignore-next-line\n\
                     w\n";
-        let index = crate::diagnostic::LineIndex::new(text);
-        let suppressed = super::suppressions(text, &index);
+        let index = LineIndex::new(text);
+        let suppressed = suppressions(text, &index);
         let rules = ["rule-a", "rule-b", "rule-c", "rule-d"];
         let silenced: Vec<String> = (0..=7)
             .map(|line| {
                 rules
                     .iter()
-                    .filter(|rule| super::is_suppressed(&suppressed, line, rule))
+                    .filter(|rule| is_suppressed(&suppressed, line, rule))
                     .map(|rule| rule.trim_start_matches("rule-"))
                     .collect()
             })
@@ -1824,7 +1879,47 @@ mod tests {
         );
     }
     use crate::config::Config;
-    use crate::diagnostic::Fix;
+    use crate::diagnostic::{Fix, LineIndex};
+
+    #[test]
+    fn every_marker_on_a_line_names_the_rules_after_it() {
+        let all = ["one", "two", "three"].as_slice();
+        for (text, here, next) in [
+            ("rasp-ignore", all, [].as_slice()),
+            ("rasp-ignore one, two", &["one", "two"], &[]),
+            ("rasp-ignore: one", &["one"], &[]),
+            ("rasp-ignore one -- two", &["one"], &[]),
+            ("rasp-ignore -- one", all, &[]),
+            ("rasp-ignore-- one", all, &[]),
+            ("rasp-ignore one\u{a0}two", &["one", "two"], &[]),
+            ("rasp-ignore (one)", all, &[]),
+            ("rasp-ignore-next-line one", &[], &["one"]),
+            ("rasp-ignore-next-line", &[], all),
+            (
+                "rasp-ignore one rasp-ignore-next-line two",
+                &["one", "two"],
+                &["two"],
+            ),
+            ("rasp-ignore one */ rasp-ignore two", &["one", "two"], &[]),
+            ("rasp-ignore */ rasp-ignore two", all, &[]),
+            ("rasp-ignore (rasp-ignore-old )", all, &[]),
+            ("rasp-ignore one (rasp-ignore)", all, &[]),
+            ("rasp-ignorerasp-ignore one", &["one"], &[]),
+            ("rasp-ignore one\nrasp-ignore two", &["one"], &["two"]),
+            ("rasp-ignore\r\n", all, &[]),
+        ] {
+            let index = LineIndex::new(text);
+            let found = suppressions(text, &index);
+            for (line, want) in [(1, here), (2, next)] {
+                let silent: Vec<&str> = all
+                    .iter()
+                    .copied()
+                    .filter(|rule| is_suppressed(&found, line, rule))
+                    .collect();
+                assert_eq!(silent, want, "line {line} of {text:?}");
+            }
+        }
+    }
 
     #[test]
     fn virtualenvs_and_site_packages_are_skipped() {

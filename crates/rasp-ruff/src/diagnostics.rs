@@ -1,14 +1,16 @@
 #![cfg_attr(target_family = "wasm", allow(dead_code))]
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::io;
 use std::io::Write;
 use std::ops::{Add, AddAssign};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context, Result};
 use colored::Colorize;
-use log::{debug, warn};
+use log::{debug, error, warn};
 use ruff_db::diagnostic::Diagnostic;
 use ruff_linter::codes::Rule;
 use ruff_linter::linter::{
@@ -191,6 +193,41 @@ impl AddAssign for FixMap {
     }
 }
 
+pub type RefuseSource = fn(&str) -> Option<String>;
+
+static REFUSE_SOURCE: OnceLock<RefuseSource> = OnceLock::new();
+static REFUSED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+pub fn refuse_sources_with(refuse: RefuseSource) {
+    _ = REFUSE_SOURCE.set(refuse);
+}
+
+pub(crate) fn refused(path: Option<&Path>, source: &SourceKind) -> Option<Diagnostics> {
+    let reason = REFUSE_SOURCE.get()?(source.source_code())?;
+    let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
+    REFUSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(format!("{name}: {reason}"));
+    let file = SourceFileBuilder::new(name, "").finish();
+    Some(Diagnostics::new(
+        vec![Diagnostic::invalid_syntax(
+            file,
+            reason,
+            TextRange::default(),
+        )],
+        FxHashMap::default(),
+    ))
+}
+
+pub(crate) fn report_refused() -> bool {
+    let refused = std::mem::take(&mut *REFUSED.lock().unwrap_or_else(PoisonError::into_inner));
+    for message in &refused {
+        error!("{message}");
+    }
+    !refused.is_empty()
+}
+
 /// Lint the source code at the given `Path`.
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn lint_path(
@@ -321,6 +358,9 @@ pub(crate) fn lint_path(
             return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
         }
     };
+    if let Some(refused) = refused(Some(path), &source_kind) {
+        return Ok(refused);
+    }
 
     let script = match script(
         project,
@@ -562,6 +602,12 @@ pub(crate) fn lint_stdin(
             return Ok(Diagnostics::from_source_error(&err, path, settings));
         }
     };
+    if let Some(refused) = refused(path, &source_kind) {
+        if fix_mode.is_apply() {
+            source_kind.write(&mut io::stdout().lock())?;
+        }
+        return Ok(refused);
+    }
 
     // Lint the inputs.
     let package = path.and_then(Path::parent).and_then(|parent| {

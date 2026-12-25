@@ -360,15 +360,15 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Run(args)) => pipeline::run(&args),
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
-        Some(Command::Deadcode(args)) => crate::deadcode::run(&args),
-        Some(Command::Doctor(args)) => crate::doctor::run(&args),
+        Some(Command::Deadcode(args)) => fmt::on_large_stacks(|| crate::deadcode::run(&args))?,
+        Some(Command::Doctor(args)) => fmt::on_large_stacks(|| crate::doctor::run(&args))?,
         Some(Command::Cache {
             command: CacheCommand::Clean { all },
         }) => cache_clean(all),
         Some(Command::Cache {
             command: CacheCommand::Stats { all, json },
         }) => cache_stats(all, json),
-        Some(Command::I18n { command }) => i18n::command(command),
+        Some(Command::I18n { command }) => fmt::on_large_stacks(|| i18n::command(command))?,
         Some(Command::Audit { command }) => crate::audit::command(command),
     }
 }
@@ -1276,8 +1276,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
-    let ruff = python::parse(python::Mode::Check, &ruff_rest, &setup.overrides);
-    let ruff = match ruff {
+    let ruff = match python::parse(python::Mode::Check, &ruff_rest, &setup.overrides) {
         Ok(python) if python.stdin => return lint_input(setup, python, to_file),
         Err(error) if names_input(&setup.extras.rest) => error.exit(),
         parsed => parsed,
@@ -1286,6 +1285,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         oxlint::skip_vendored();
     }
     let script = oxlint::parse(&script_rest);
+    if let Ok(script) = &script {
+        script.start_threads()?;
+    }
     let (ruff, mut script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let found = setup.languages(std::slice::from_ref(&setup.cwd));
@@ -1450,23 +1452,23 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
     for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
         if skip_value {
             skip_value = false;
             continue;
         }
+        let text = arg.to_string_lossy();
         if text == "--" {
             continue;
         }
         if text.starts_with('-') {
             skip_value = !text.contains('=')
-                && (FORMAT_FLAGS.contains(&text)
-                    || python::flag_takes_value(text)
-                        .or_else(|| oxlint::flag_takes_value(text))
+                && (FORMAT_FLAGS.contains(&text.as_ref())
+                    || python::flag_takes_value(&text)
+                        .or_else(|| oxlint::flag_takes_value(&text))
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text));
+        targets.push(cwd.join(arg));
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());
@@ -2821,9 +2823,9 @@ fn say_too_deep(paths: &[PathBuf], level: LogLevel) -> Result<()> {
     for path in paths {
         writeln!(
             err,
-            "error: Failed to format {}: nested more than {} levels deep, too deep to format",
+            "error: Failed to format {}: {}, too deep to format",
             path.strip_prefix(&cwd).unwrap_or(path).display(),
-            fmt::depth::MAX_NESTING
+            crate::nesting::fmt_reason()
         )?;
     }
     Ok(())
@@ -3343,6 +3345,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         _ => None,
     };
+    let taken = match &found {
+        Some(Ok((_, found))) => found.markdown_named_as_python(),
+        _ => HashSet::new(),
+    };
     let ruff = if let Some(found) = found {
         let formatted = found.and_then(|(run, found)| match runs {
             Some(runs) => format_homes(
@@ -3360,6 +3366,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         let files = Files {
             selected: None,
             blocks,
+            taken,
         };
         let (code, selected) = format_web(&prepared, &flags, range, ruff.as_ref(), files)?;
         if let Some(((known, ruff), selected)) = known.zip(ruff).zip(selected) {
@@ -3372,6 +3379,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
 
 struct Files {
     selected: Option<Vec<PathBuf>>,
+    taken: HashSet<PathBuf>,
     blocks: python::Blocks,
 }
 
@@ -3712,7 +3720,13 @@ fn native_report(
     let selected = if let Some(selected) = files.selected {
         selected
     } else {
-        let selected = fmt::select(&request, &resolver)?;
+        let mut selected = fmt::select(&request, &resolver)?;
+        if !files.taken.is_empty() {
+            selected.retain(|path| {
+                let real = path.canonicalize();
+                !real.is_ok_and(|real| files.taken.contains(&real))
+            });
+        }
         if prepared.memory.is_some() {
             *picked = Some(selected.clone());
         }

@@ -3,6 +3,7 @@ use oxc_formatter_core::{FormatElement, SourceText};
 use oxc_span::{GetSpan, SourceType, Span};
 use rustc_hash::FxHashMap;
 
+use crate::print::member_expression::ChainAnswers;
 use crate::{
     options::{JsFormatOptions, QuoteStyle},
     utils::assignment_like::AssignmentLikeLayout,
@@ -102,6 +103,8 @@ pub struct JsFormatContext<'ast> {
     tailwind_context_stack: Vec<Option<TailwindContextEntry>>,
 
     embedding: embedding::Embedding<'ast>,
+
+    chain_answers: ChainAnswers,
 }
 
 impl std::fmt::Debug for JsFormatContext<'_> {
@@ -147,7 +150,12 @@ impl<'ast> JsFormatContext<'ast> {
             quote_needed_stack: Vec::new(),
             tailwind_context_stack: Vec::new(),
             embedding: embedding::Embedding::default(),
+            chain_answers: ChainAnswers::default(),
         }
+    }
+
+    pub(crate) fn chain_answers(&self) -> &ChainAnswers {
+        &self.chain_answers
     }
 
     /// Returns a reference to the program's comments.

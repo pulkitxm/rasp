@@ -35,24 +35,22 @@ mod stable;
 mod static_config;
 #[cfg(feature = "js")]
 mod template;
-#[cfg(feature = "js")]
-mod yaml_quotes;
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 #[cfg(feature = "js")]
 use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
-use similar::DiffableStr as _;
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
+use self::external_cache::Found;
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
@@ -282,13 +280,17 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
     })
 }
 
-const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
-fn worker_threads() -> usize {
-    std::env::var("RAYON_NUM_THREADS")
-        .ok()
-        .and_then(|threads| threads.parse::<usize>().ok())
+static ASKED_THREADS: OnceLock<usize> = OnceLock::new();
+
+#[cfg(feature = "js")]
+pub(crate) fn use_threads(threads: usize) {
+    _ = ASKED_THREADS.set(threads);
+}
+
+fn worker_threads(flag: Option<usize>, environment: Option<String>) -> usize {
+    flag.or_else(|| environment?.parse().ok())
         .filter(|&threads| threads > 0)
         .unwrap_or_else(|| {
             std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
@@ -297,37 +299,38 @@ fn worker_threads() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(worker_threads())
-        .stack_size(STACK_SIZE)
-        .build()
-        .map_err(|error| error.to_string())
+    let flag = ASKED_THREADS.get().copied();
+    let threads = worker_threads(flag, std::env::var("RAYON_NUM_THREADS").ok());
+    rasp_write::stack::start(threads, |threads, stack| {
+        rasp_write::stack::probe(threads, stack).map_err(|error| error.to_string())?;
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .stack_size(stack)
+            .build()
+            .map_err(|error| error.to_string())
+    })
 });
 
 pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
     match &*WORKERS {
         Ok(pool) => Ok(pool.install(work)),
-        Err(error) => bail!(
-            "cannot start formatter threads with {} MiB stacks: {error}",
-            STACK_SIZE >> 20
-        ),
+        Err(error) => Err(no_large_stacks(error)),
     }
 }
 
+pub(crate) fn no_large_stacks(error: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "cannot start a thread with a {} MiB stack: {error}",
+        rasp_write::stack::TIGHT >> 20
+    )
+}
+
 pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
-    std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new()
-            .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, work)
-            .with_context(|| {
-                format!(
-                    "cannot start a formatter thread with a {} MiB stack",
-                    STACK_SIZE >> 20
-                )
-            })?;
-        Ok(thread
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    rasp_write::stack::run(work).with_context(|| {
+        format!(
+            "cannot start a formatter thread with a {} MiB stack",
+            rasp_write::stack::TIGHT >> 20
+        )
     })
 }
 
@@ -428,11 +431,14 @@ fn format_or_leave(
     if is_xml(path, text) || is_machine_description(path, text) {
         return Ok(text.to_owned());
     }
-    if depth_syntax(kind, path).is_some_and(|syntax| depth::is_too_deep(text, syntax)) {
-        bail!(
-            "nested more than {} levels deep, too deep to format",
-            depth::MAX_NESTING
-        );
+    let most = crate::nesting::fmt_levels();
+    if depth_syntax(kind, path).is_some_and(|syntax| {
+        depth::is_too_deep(text, syntax, most)
+            || !matches!(kind.group(), Group::Json)
+                && matches!(syntax, depth::Syntax::Script { jsx }
+                    if crate::nesting::overflows_the_formatter(text.as_bytes(), jsx))
+    }) {
+        bail!("{}, too deep to format", crate::nesting::fmt_reason());
     }
     match kind {
         #[cfg(feature = "python")]
@@ -762,37 +768,6 @@ pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
         .then_some("names another encoding than UTF-8")
 }
 
-pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
-    let (old, new) = (before.tokenize_lines(), after.tokenize_lines());
-    let numbers: HashMap<&str, u32> = old.iter().copied().zip(0..).collect();
-    let shared: Vec<u32> = new
-        .iter()
-        .filter_map(|line| numbers.get(line).copied())
-        .collect();
-    let in_both: HashSet<u32> = shared.iter().copied().collect();
-    let kept: Vec<u32> = old
-        .iter()
-        .filter_map(|line| numbers.get(line).copied())
-        .filter(|number| in_both.contains(number))
-        .collect();
-    let equal: usize = similar::capture_diff_slices(similar::Algorithm::Myers, &kept, &shared)
-        .iter()
-        .filter(|op| matches!(op.tag(), similar::DiffTag::Equal))
-        .map(|op| op.old_range().len())
-        .sum();
-    (new.len() - equal, old.len() - equal)
-}
-
-fn shown_changes(before: &str, after: &str) -> (usize, usize) {
-    let diff = similar::TextDiff::from_lines(before, after);
-    diff.iter_all_changes()
-        .fold((0, 0), |(added, removed), change| match change.tag() {
-            similar::ChangeTag::Insert => (added + 1, removed),
-            similar::ChangeTag::Delete => (added, removed + 1),
-            similar::ChangeTag::Equal => (added, removed),
-        })
-}
-
 pub(crate) fn unified_diff(rel: &str, before: &str, after: &str) -> String {
     similar::TextDiff::from_lines(before, after)
         .unified_diff()
@@ -926,6 +901,9 @@ fn settle_external(
         Ok(first) => first,
         Err(settled) => return Ok(settled),
     };
+    if tool.is_built_in() {
+        return stable::resume(text, first, format);
+    }
     let caches =
         external_cache::Caches::open(root, vec![(tool, path.to_path_buf(), Arc::clone(home))]);
     match caches.lookup_text(tool, path, rel, text) {
@@ -970,6 +948,27 @@ pub(crate) fn select(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<P
     Ok(engine::flattened(groups))
 }
 
+fn sizes(selected: &[PathBuf], resolver: &Resolver) -> Result<Vec<Option<u64>>> {
+    let size = |path: &PathBuf| {
+        let unlimited = crate::python::is_python(path);
+        let len = || std::fs::metadata(path).map_or(0, |meta| meta.len());
+        (!resolver.ignored(path)).then(|| if unlimited { 0 } else { len() })
+    };
+    on_large_stacks(|| selected.par_iter().map(size).collect())
+}
+
+fn has_readable_name(root: &Path, path: &Path, kind: Kind) -> bool {
+    match kind {
+        Kind::External(crate::tools::Formatter::Ktlint) => {
+            crate::tools::readable(root, path, "ktlint")
+        }
+        Kind::External(crate::tools::Formatter::GoogleJavaFormat) => {
+            crate::tools::readable(root, path, "google-java-format")
+        }
+        _ => true,
+    }
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     selected: Vec<PathBuf>,
@@ -981,23 +980,20 @@ pub(crate) fn run(
     let view = &mode;
     let named: HashSet<&PathBuf> = request.paths.iter().collect();
     let mut skipped = Vec::new();
+    let sizes = sizes(&selected, resolver)?;
     let selected: Vec<PathBuf> = selected
         .into_iter()
-        .filter(|path| {
-            let ignored = resolver.ignored(path);
-            if ignored && named.contains(path) {
+        .zip(sizes)
+        .filter(|(path, size)| {
+            if size.is_none() && named.contains(path) {
                 skipped.push(Skipped::by_design(
                     &engine::relative(request.root, path),
                     "is listed in an ignore file",
                 ));
             }
-            !ignored
+            size.is_some_and(|size| !crate::skipped::too_large(path, size))
         })
-        .filter(|path| {
-            crate::python::is_python(path)
-                || !std::fs::metadata(path)
-                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
-        })
+        .map(|(path, _)| path)
         .collect();
     let scoped = crate::tools::in_scope(request.root, selected, true, None)?;
     let mut files = Vec::with_capacity(scoped.len());
@@ -1008,7 +1004,7 @@ pub(crate) fn run(
             Some(kind) if !engine::skip_by_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
-                } else if kind.native() {
+                } else if kind.native() && has_readable_name(request.root, &path, kind) {
                     files.push((path, rel, kind));
                 }
             }
@@ -1323,38 +1319,54 @@ fn cached(
             return Some((left, trace));
         }
     };
+    let blocks = if matches!(kind.group(), Group::Markdown) {
+        mode.python_blocks.key(path)
+    } else {
+        String::new()
+    };
     let key = format!(
         "{rel}\n{:032x}",
         twox_hash::XxHash3_128::oneshot(
-            format!(
-                "{kind:?}{:?}{}",
-                settings.options,
-                mode.python_blocks.key(path)
-            )
-            .as_bytes()
+            format!("{kind:?}{:?}{blocks}", settings.options).as_bytes()
         )
     );
+    let counts_are_enough = mode.saves.is_none() && !mode.diff;
     let mut fresh = None;
-    let clean = results.get_or_compute(path, &key, |bytes| {
-        let Some(text) = bytes.and_then(engine::decode) else {
-            fresh = Some(FileOutcome::unread(path, rel));
-            return Some(crate::cache::Computed::skip(false));
-        };
-        let outcome = native(path, rel, kind, &text, &settings.options, mode);
-        let is_clean = matches!(outcome, FileOutcome::Clean);
-        fresh = Some(outcome);
-        Some(if is_clean {
-            crate::cache::Computed::keep(true)
-        } else {
-            crate::cache::Computed::skip(false)
-        })
-    })?;
-    match fresh {
-        Some(outcome) => Some((outcome, trace)),
-        None if clean => Some((FileOutcome::Clean, trace)),
-        None => None,
-    }
+    let known = results.get_valid_or_compute(
+        path,
+        &key,
+        |known: &Option<Lines>| known.is_none() || counts_are_enough,
+        |bytes| {
+            let Some(text) = bytes.and_then(engine::decode) else {
+                fresh = Some(FileOutcome::unread(path, rel));
+                return Some(crate::cache::Computed::skip(None));
+            };
+            let outcome = native(path, rel, kind, &text, &settings.options, mode);
+            let computed = match &outcome {
+                FileOutcome::Clean => crate::cache::Computed::keep(None),
+                FileOutcome::Changed(changed) if counts_are_enough => {
+                    crate::cache::Computed::keep(Some((changed.added, changed.removed)))
+                }
+                _ => crate::cache::Computed::skip(None),
+            };
+            fresh = Some(outcome);
+            Some(computed)
+        },
+    )?;
+    let outcome = match (fresh, known) {
+        (Some(outcome), _) => outcome,
+        (None, None) => FileOutcome::Clean,
+        (None, Some((added, removed))) => FileOutcome::Changed(Changed {
+            path: rel.to_owned(),
+            added,
+            removed,
+            diff: None,
+        }),
+    };
+    Some((outcome, trace))
 }
+
+type Lines = (usize, usize);
 
 fn native(
     path: &Path,
@@ -1483,11 +1495,8 @@ fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Cache
             && !*wanted
                 .entry(tool.name)
                 .or_insert_with(|| tool.is_installed())
-            && matches!(
-                caches.lookup(*formatter, path, rel),
-                external_cache::Cached::Miss(_)
-            )
-            && source(*formatter, path, rel).is_some()
+            && let Found::New(_, bytes) = caches.lookup(*formatter, path, rel)
+            && source(*formatter, bytes).is_some()
         {
             _ = wanted.insert(tool.name, true);
             crate::tools::managed::prefetch([tool]);
@@ -1495,8 +1504,8 @@ fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Cache
     }
 }
 
-fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
-    engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
+fn source(tool: crate::tools::Formatter, bytes: Option<Vec<u8>>) -> Option<String> {
+    engine::decode(bytes?).filter(|text| !crate::tools::is_encoded(tool, text))
 }
 
 const fn yaml_in(kind: Kind) -> Yaml {
@@ -1527,19 +1536,20 @@ fn external(
     mode: &Mode,
 ) -> Option<FileOutcome> {
     let printer = external_printer(tool, path, config);
-    let pending = match caches.lookup(tool, path, rel) {
-        external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
-        external_cache::Cached::Known(settled) => {
-            if let Some(text) = source(tool, path, rel) {
-                return Some(finish(path, rel, &text, &settled, mode, &printer));
-            }
-            None
-        }
-        external_cache::Cached::Miss(pending) => pending,
+    if engine::skip_by_name(rel) {
+        return None;
+    }
+    let (settled, pending, bytes) = match caches.lookup(tool, path, rel) {
+        Found::Clean => return Some(FileOutcome::Clean),
+        Found::Known(settled, bytes) => (Some(settled), None, Some(bytes)),
+        Found::New(pending, bytes) => (None, pending, bytes),
     };
-    let Some(text) = source(tool, path, rel) else {
-        return (!engine::skip_by_name(rel)).then(|| FileOutcome::unread(path, rel));
+    let Some(text) = source(tool, bytes) else {
+        return Some(FileOutcome::unread(path, rel));
     };
+    if let Some(settled) = settled {
+        return Some(finish(path, rel, &text, &settled, mode, &printer));
+    }
     let settled = stable::settle(&text, &printer.format).or_else(LeftAlone::settled);
     Some(match settled {
         Ok(settled) => {
@@ -1710,24 +1720,22 @@ fn look_up<'a>(
     caches: &external_cache::Caches,
     config: &crate::config::FmtConfig,
 ) -> Option<Looked<'a>> {
-    let pending = match caches.lookup(tool, path, rel) {
-        external_cache::Cached::Known(Settled::Clean) => {
-            return Some(Looked::Known(FileOutcome::Clean));
-        }
-        external_cache::Cached::Known(settled) => {
-            if let Some(text) = source(tool, path, rel) {
-                let printer = external_printer(tool, path, config);
-                return Some(Looked::Known(finish(
-                    path, rel, &text, &settled, mode, &printer,
-                )));
-            }
-            None
-        }
-        external_cache::Cached::Miss(pending) => pending,
+    if engine::skip_by_name(rel) {
+        return None;
+    }
+    let (settled, pending, bytes) = match caches.lookup(tool, path, rel) {
+        Found::Clean => return Some(Looked::Known(FileOutcome::Clean)),
+        Found::Known(settled, bytes) => (Some(settled), None, Some(bytes)),
+        Found::New(pending, bytes) => (None, pending, bytes),
     };
-    let Some(text) = source(tool, path, rel) else {
-        return (!engine::skip_by_name(rel)).then(|| Looked::Known(FileOutcome::unread(path, rel)));
+    let Some(text) = source(tool, bytes) else {
+        return Some(Looked::Known(FileOutcome::unread(path, rel)));
     };
+    if let Some(settled) = settled {
+        let printer = external_printer(tool, path, config);
+        let outcome = finish(path, rel, &text, &settled, mode, &printer);
+        return Some(Looked::Known(outcome));
+    }
     Some(Looked::Open(Unsettled {
         path,
         rel,
@@ -1789,19 +1797,14 @@ fn finish(
 }
 
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
-    let count = if mode.diff {
-        shown_changes
-    } else {
-        line_changes
-    };
-    let (added, removed) = count(text, formatted);
+    let changes = rasp_diff::count(text, formatted);
     if let Some(saves) = &mode.saves {
         saves.update(path, text, formatted);
     }
     FileOutcome::Changed(Changed {
         path: rel.to_owned(),
-        added,
-        removed,
+        added: changes.added,
+        removed: changes.removed,
         diff: mode.diff.then(|| unified_diff(rel, text, formatted)),
     })
 }
