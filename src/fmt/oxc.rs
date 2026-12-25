@@ -482,6 +482,34 @@ fn is_sample(request: &DispatchRequest<'_, '_>) -> bool {
     }
 }
 
+fn css_ir<'a>(
+    settings: &Settings,
+    session: &FormatSession<'a>,
+    request: &DispatchRequest<'a, '_>,
+    variant: CssVariant,
+) -> Result<EmbeddedIr<'a>, EmbeddedError> {
+    let (variant, embedded_in) = if request.parent_context_as::<CssInJsTemplate>().is_some() {
+        (
+            CssVariant::Scss,
+            Some(CssEmbeddedIn::CssInJsTemplate(CssInJsTemplate::PLACEHOLDER)),
+        )
+    } else if request
+        .parent_context_as::<CssInHtmlStyleAttribute>()
+        .is_some()
+    {
+        (variant, Some(CssEmbeddedIn::HtmlStyleAttribute))
+    } else {
+        (variant, None)
+    };
+    oxc_formatter_css::format_to_ir(
+        session,
+        request.text,
+        settings.css_options(variant),
+        embedded_in,
+    )
+    .map_err(Into::into)
+}
+
 fn dispatch<'a>(
     settings: &Arc<Settings>,
     refused: &Refused,
@@ -526,29 +554,7 @@ fn dispatch<'a>(
                 request.preformatted,
             )
         }
-        Language::Css(variant) => {
-            let (variant, embedded_in) = if request.parent_context_as::<CssInJsTemplate>().is_some()
-            {
-                (
-                    CssVariant::Scss,
-                    Some(CssEmbeddedIn::CssInJsTemplate(CssInJsTemplate::PLACEHOLDER)),
-                )
-            } else if request
-                .parent_context_as::<CssInHtmlStyleAttribute>()
-                .is_some()
-            {
-                (variant, Some(CssEmbeddedIn::HtmlStyleAttribute))
-            } else {
-                (variant, None)
-            };
-            oxc_formatter_css::format_to_ir(
-                session,
-                text,
-                settings.css_options(variant),
-                embedded_in,
-            )
-            .map_err(Into::into)
-        }
+        Language::Css(variant) => css_ir(settings, session, request, variant),
         Language::Yaml => {
             let text = session.allocator().alloc_str(&format!("{text}\n"));
             oxc_formatter_yaml::format_to_ir(session, text, settings.yaml).map_err(Into::into)
