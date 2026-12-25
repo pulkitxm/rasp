@@ -990,6 +990,12 @@ fn work_in_a_submodule_is_kept_too() {
     let said = exits(root, &["ci"], 0);
     assert!(said.contains("lib/tea.md (as it was before:"), "{said}");
     assert!(said.contains("lib/milk.md (it was as committed"), "{said}");
+    let commit = git(root, &["-C", "lib", "rev-parse", "HEAD"]);
+    let removes = "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"git -C lib checkout -q --orphan other\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n";
+    write(root, "rasp.toml", removes);
+    let said = exits(root, &["ci"], 0);
+    let wanted = format!("lib/ (a submodule that was at commit {})", commit.trim());
+    assert!(said.contains(&wanted), "{said}");
 }
 
 #[test]

@@ -51,7 +51,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     };
     let stages = reader.stages();
     let mut images = BTreeSet::new();
-    let mut made: Vec<(usize, Option<Vec<String>>, Option<Vec<String>>, Job)> = Vec::new();
+    let mut made: Vec<(usize, Option<Vec<String>>, Takes, Job)> = Vec::new();
     let mut listed: Vec<(String, usize, Option<Vec<String>>)> = Vec::new();
     for (name, job) in yaml::entries(Some(&config)) {
         if name.starts_with('.') || KEYWORDS.contains(&name.as_str()) || !job.is_mapping() {
@@ -63,7 +63,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             .iter()
             .position(|known| *known == stage)
             .unwrap_or(stages.len());
-        let needs = job.get("needs").and_then(Yaml::as_sequence).map(|needs| {
+        let needs = job.get("needs").and_then(plain_list).map(|needs| {
             needs
                 .iter()
                 .filter_map(|need| yaml::scalar(need).or_else(|| yaml::text(need, "job")))
@@ -71,9 +71,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
                 .collect()
         });
         let source = format!("{FILE}#{name}");
-        let has_artifacts = reader
-            .inherited(&job, "artifacts")
-            .is_some_and(|artifacts| artifacts.get("paths").is_some());
+        let has_artifacts = reader.inherited(&job, "artifacts").is_some_and(gives);
         if has_artifacts {
             _ = found.gives.insert(source.clone());
         }
@@ -119,7 +117,14 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     found.jobs = made
         .into_iter()
         .map(|(stage, needs, takes, job)| Job {
-            takes: waits_for(takes, stage),
+            takes: match takes {
+                Takes::FromEarlierStages => waits_for(None, stage),
+                Takes::From(named) => named,
+                Takes::Unclear => {
+                    let others = found.gives.iter().filter(|source| **source != job.source);
+                    others.cloned().collect()
+                }
+            },
             needs: waits_for(needs, stage),
             ..job
         })
@@ -283,18 +288,42 @@ fn holds(condition: &str) -> Holds {
     if foreign { Holds::Unknown } else { Holds::Yes }
 }
 
-fn takes(job: &Yaml) -> Option<Vec<String>> {
+#[derive(Clone, Debug)]
+enum Takes {
+    FromEarlierStages,
+    From(Vec<String>),
+    Unclear,
+}
+
+fn plain_list(value: &Yaml) -> Option<&Vec<Yaml>> {
+    let is_plain = |value: &Yaml| !matches!(value, Yaml::Tagged(_) | Yaml::Sequence(_));
+    match value {
+        Yaml::Sequence(listed) => Some(listed).filter(|listed| listed.iter().all(is_plain)),
+        _ => None,
+    }
+}
+
+fn takes(job: &Yaml) -> Takes {
     let named = |need: &Yaml| yaml::scalar(need).or_else(|| yaml::text(need, "job"));
     let has_files = |need: &&Yaml| need.get("artifacts").and_then(Yaml::as_bool) != Some(false);
-    let given = ["dependencies", "needs"]
+    let Some(given) = ["dependencies", "needs"]
         .iter()
-        .find_map(|key| job.get(*key))?;
-    let is_plain = |value: &Yaml| !matches!(value, Yaml::Tagged(_));
-    let listed = given
-        .as_sequence()
-        .filter(|listed| is_plain(given) && listed.iter().all(is_plain))?;
+        .find_map(|key| job.get(*key))
+    else {
+        return Takes::FromEarlierStages;
+    };
+    let Some(listed) = plain_list(given) else {
+        return Takes::Unclear;
+    };
     let taken = listed.iter().filter(has_files).filter_map(named);
-    Some(taken.map(|need| format!("{FILE}#{need}")).collect())
+    Takes::From(taken.map(|need| format!("{FILE}#{need}")).collect())
+}
+
+fn gives(artifacts: &Yaml) -> bool {
+    matches!(artifacts, Yaml::Tagged(_))
+        || ["paths", "untracked"]
+            .iter()
+            .any(|key| artifacts.get(*key).is_some())
 }
 
 fn split(

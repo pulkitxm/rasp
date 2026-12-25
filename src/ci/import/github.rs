@@ -268,12 +268,23 @@ struct Place<'a> {
     depth: usize,
 }
 
-fn gives_artifacts(job: &Yaml) -> bool {
-    let steps = job.get("steps").and_then(Yaml::as_sequence);
-    job.get("uses").is_some()
-        || steps.into_iter().flatten().any(|step| {
-            yaml::text(step, "uses").is_some_and(|uses| uses.contains("upload-artifact"))
+fn gives_artifacts(root: &Root, steps: Option<&Yaml>, depth: usize) -> bool {
+    let steps = steps.and_then(Yaml::as_sequence);
+    steps.into_iter().flatten().any(|step| {
+        let uses = yaml::text(step, "uses").unwrap_or_default();
+        let Some(folder) = uses.strip_prefix("./").filter(|_| depth < DEEPEST) else {
+            return uses.contains("upload-artifact");
+        };
+        ["action.yml", "action.yaml"].iter().any(|file| {
+            let shown = format!("{}/{file}", folder.trim_end_matches('/'));
+            let text = yaml::read(root, &shown).ok().flatten();
+            let action = text.and_then(|text| yaml::parse(&text, &shown).ok());
+            action.is_some_and(|action| {
+                let steps = action.get("runs").and_then(|runs| runs.get("steps"));
+                gives_artifacts(root, steps, depth + 1)
+            })
         })
+    })
 }
 
 impl Reader<'_> {
@@ -285,7 +296,7 @@ impl Reader<'_> {
                 .map(|need| format!("{}#{}{need}", self.file, self.prefix))
                 .collect();
             let source = format!("{}#{}{id}", self.file, self.prefix);
-            if gives_artifacts(job) {
+            if gives_artifacts(self.root, job.get("steps"), 0) || job.get("uses").is_some() {
                 _ = self.found.gives.insert(source.clone());
             }
             drop(self.found.waits.insert(source, needs));
@@ -891,7 +902,7 @@ impl Reader<'_> {
             .into_iter()
             .map(|need| format!("{}#{}{need}", self.file, self.prefix))
             .collect();
-        let mut inside = needs.clone();
+        let mut inside = Vec::new();
         for (source, waits) in &mut self.found.waits {
             if !before.contains(source) {
                 waits.extend(needs.iter().cloned());
@@ -899,7 +910,7 @@ impl Reader<'_> {
             }
         }
         let call = format!("{}#{shown}", self.file);
-        if inside.len() > needs.len() {
+        if !inside.is_empty() {
             _ = self.found.gives.remove(&call);
             drop(self.found.waits.insert(call.clone(), inside));
         }

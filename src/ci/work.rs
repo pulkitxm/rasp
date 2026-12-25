@@ -28,6 +28,8 @@ struct Kept {
 struct Work {
     top: PathBuf,
     folders: Vec<String>,
+    unreadable: Vec<String>,
+    heads: Vec<(String, String)>,
     folder: PathBuf,
     kept: Vec<Kept>,
     changed: BTreeSet<String>,
@@ -78,8 +80,22 @@ fn stamp(path: &Path) -> Option<(u64, SystemTime)> {
     Some((found.len(), found.modified().ok()?))
 }
 
-fn repositories(top: &Path) -> Vec<String> {
+fn is_readable(top: &Path, folder: &str) -> bool {
+    let inside = top.join(folder);
+    git::paths_of_a_submodule(&inside, &["ls-files", "-z", "--stage"]).is_ok()
+        && git::paths_of_a_submodule(&inside, &["rev-parse", "--show-prefix"])
+            .is_ok_and(|prefix| prefix.concat().trim().is_empty())
+}
+
+fn head_of(top: &Path, folder: &str) -> Option<String> {
+    let args = ["rev-parse", "-q", "--verify", "HEAD"];
+    let found = listed_in(top, folder, &args).ok()?.concat();
+    is_readable(top, folder).then(|| found.trim().to_owned())
+}
+
+fn repositories(top: &Path) -> (Vec<String>, Vec<String>) {
     let mut found = vec![String::new()];
+    let mut unreadable = Vec::new();
     let mut next = 0;
     while let Some(folder) = found
         .get(next)
@@ -87,16 +103,24 @@ fn repositories(top: &Path) -> Vec<String> {
         .cloned()
     {
         next += 1;
-        let entries = listed_in(top, &folder, &["ls-files", "-z", "--stage"]);
-        for entry in entries.unwrap_or_default() {
-            let path = entry
-                .strip_prefix("160000 ")
-                .and_then(|entry| entry.split_once('\t'));
-            let inside = path.map(|(_, path)| format!("{folder}{path}/"));
-            found.extend(inside.filter(|inside| top.join(inside).join(".git").exists()));
+        let entries = listed_in(top, &folder, &["ls-files", "-z", "--stage"]).unwrap_or_default();
+        let paths: BTreeSet<&str> = entries
+            .iter()
+            .filter_map(|entry| Some(entry.strip_prefix("160000 ")?.split_once('\t')?.1))
+            .collect();
+        for path in paths {
+            let inside = format!("{folder}{path}/");
+            if !top.join(&inside).join(".git").exists() {
+                continue;
+            }
+            if is_readable(top, &inside) {
+                found.push(inside);
+            } else {
+                unreadable.push(inside);
+            }
         }
     }
-    found
+    (found, unreadable)
 }
 
 fn listed_in(top: &Path, folder: &str, args: &[&str]) -> Result<Vec<String>> {
@@ -172,7 +196,12 @@ fn prune(folder: &Path) {
 impl Work {
     fn keep(root: &Path) -> Option<Self> {
         let top = git::toplevel(root).ok()?;
-        let folders = repositories(&top);
+        let (folders, unreadable) = repositories(&top);
+        let heads = folders
+            .iter()
+            .skip(1)
+            .filter_map(|folder| Some((folder.clone(), head_of(&top, folder)?)))
+            .collect();
         let changed = differing(&top, &folders).ok()?;
         let others = ["ls-files", "-z", "--others", "--exclude-standard"];
         let new = listed(&top, &folders, &others).ok()?;
@@ -218,6 +247,8 @@ impl Work {
         Some(Self {
             top,
             folders,
+            unreadable,
+            heads,
             folder,
             kept,
             changed,
@@ -225,14 +256,7 @@ impl Work {
     }
 
     fn name_the_unreadable(&self, out: &mut dyn Write) -> Result<()> {
-        let is_readable =
-            |folder: &String| listed_in(&self.top, folder, &["rev-parse", "HEAD"]).is_ok();
-        for folder in self
-            .folders
-            .iter()
-            .skip(1)
-            .filter(|name| !is_readable(name))
-        {
+        for folder in &self.unreadable {
             writeln!(
                 out,
                 "note: git cannot read {folder}, so rasp keeps no copies of your files there"
@@ -263,15 +287,28 @@ impl Work {
             .unwrap_or_default()
             .into_iter()
             .filter(|name| !self.changed.contains(name) && !known.contains(name.as_str()))
+            .filter(|name| {
+                let is_it = |folder: &str| folder.strip_suffix('/') == Some(name);
+                !self.heads.iter().any(|(folder, _)| is_it(folder))
+            })
             .collect();
-        if touched.is_empty() && committed.is_empty() {
+        let moved: Vec<&(String, String)> = self
+            .heads
+            .iter()
+            .filter(|(folder, head)| head_of(&self.top, folder).as_ref() != Some(head))
+            .collect();
+        let changed = touched.len() + committed.len() + moved.len();
+        if changed == 0 {
             return Ok(());
         }
         writeln!(
             out,
             "note: {} of your project changed while the tasks ran",
-            plural(touched.len() + committed.len(), "file")
+            plural(changed, "file")
         )?;
+        for (folder, head) in &moved {
+            writeln!(out, "  {folder} (a submodule that was at commit {head})")?;
+        }
         for kept in touched.iter().take(MOST_NAMED) {
             let before = if kept.is_copied {
                 format!(
@@ -286,18 +323,9 @@ impl Work {
             writeln!(out, "  {} ({before})", kept.name)?;
         }
         for name in committed.iter().take(MOST_NAMED) {
-            let is_a_submodule = self
-                .folders
-                .iter()
-                .any(|folder| folder.strip_suffix('/') == Some(name));
-            let back = if is_a_submodule {
-                "git submodule update"
-            } else {
-                "git restore --staged --worktree"
-            };
             writeln!(
                 out,
-                "  {name} (it was as committed; `{back}` brings it back)"
+                "  {name} (it was as committed; `git restore --staged --worktree` brings it back)"
             )?;
         }
         let shown = touched.len().min(MOST_NAMED) + committed.len().min(MOST_NAMED);
