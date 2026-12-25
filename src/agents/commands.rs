@@ -219,7 +219,14 @@ pub(super) fn apart(
     reply
         .get_mut("result")
         .map(Value::take)
-        .ok_or_else(|| failure("mcp", &finished))
+        .ok_or_else(|| {
+            let ToolError(message) = failure("mcp", &finished);
+            ToolError(if writes {
+                format!("{message}\nSome files may already have been changed; look at the diff before the next call")
+            } else {
+                message
+            })
+        })
 }
 
 fn as_input(request: &Value) -> std::io::Result<Stdio> {

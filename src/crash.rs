@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::io::{IsTerminal as _, Write as _};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use rasp_crash::{Crash, Earlier};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize as _, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 
 use crate::engine::{Problem, ToolFailure};
 use crate::skipped::shown;
@@ -17,6 +19,7 @@ use crate::skipped::shown;
 const STATE: &str = "RASP_CRASH_STATE";
 const STATE_PREFIX: &str = "rasp-crash-";
 const STATE_FILE: &str = "state.json";
+const LEFT: &str = "left";
 const RESTARTED: &str = "RASP_CRASH_RESTARTED";
 const DETAILS: &str = "RASP_CRASH_DETAILS";
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
@@ -31,6 +34,7 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static LET_GO: AtomicBool = AtomicBool::new(false);
 static ANSWERED: AtomicBool = AtomicBool::new(false);
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
@@ -87,7 +91,18 @@ fn earlier(folder: &Path) -> Option<Earlier> {
     crate::child::end_by_noted_signal(folder);
     let text = std::fs::read(folder.join(STATE_FILE)).ok()?;
     remove_state(folder);
-    Earlier::from_json(&serde_json::from_slice(&text).ok()?)
+    let state: Value = serde_json::from_slice(&text).ok()?;
+    let left = state
+        .get(LEFT)
+        .and_then(|left| Vec::<PathBuf>::deserialize(left).ok())
+        .unwrap_or_default();
+    remove_all(
+        &left
+            .into_iter()
+            .filter(|path| is_temporary(path))
+            .collect::<Vec<_>>(),
+    );
+    Earlier::from_json(&state)
 }
 
 pub(crate) fn remove_state(folder: &Path) {
@@ -96,26 +111,55 @@ pub(crate) fn remove_state(folder: &Path) {
 }
 
 pub(crate) fn folder() -> std::io::Result<tempfile::TempDir> {
-    let folder = crate::child::private_temp_folder()?;
-    FOLDERS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(folder.path().to_path_buf());
-    Ok(folder)
+    note(&FOLDERS, crate::child::private_temp_folder, |folder| {
+        folder.path()
+    })
+}
+
+pub(crate) fn file() -> std::io::Result<tempfile::NamedTempFile> {
+    note(&FILES, tempfile::NamedTempFile::new, |file| file.path())
+}
+
+fn note<T>(
+    paths: &Mutex<Vec<PathBuf>>,
+    make: impl FnOnce() -> std::io::Result<T>,
+    path: impl FnOnce(&T) -> &Path,
+) -> std::io::Result<T> {
+    let mut paths = paths.lock().unwrap_or_else(PoisonError::into_inner);
+    if crate::child::rasp_ends() {
+        drop(paths);
+        stay_here();
+    }
+    let temporary = make()?;
+    paths.push(path(&temporary).to_path_buf());
+    drop(paths);
+    Ok(temporary)
 }
 
 pub(crate) fn may_restart(may: bool) {
     RESTARTS.store(may, Ordering::Release);
 }
 
-fn remove_folders() {
-    for folder in FOLDERS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-    {
-        drop(std::fs::remove_dir_all(folder));
+fn temporary() -> Vec<PathBuf> {
+    let noted = [&FOLDERS, &FILES]
+        .map(|paths| paths.lock().unwrap_or_else(PoisonError::into_inner).clone());
+    noted.concat()
+}
+
+fn remove_all(paths: &[PathBuf]) {
+    for path in paths {
+        if path.is_dir() {
+            drop(std::fs::remove_dir_all(path));
+        } else {
+            drop(std::fs::remove_file(path));
+        }
     }
+}
+
+fn is_temporary(path: &Path) -> bool {
+    path.file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| name.starts_with(".tmp"))
 }
 
 fn crashed(info: &PanicHookInfo<'_>) {
@@ -158,7 +202,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
     let written = rasp_write::block_within(LONGEST_WRITE);
     crate::progress::stop();
     crate::child::end_all(idle.is_some());
-    remove_folders();
+    remove_all(&temporary());
     if std::io::stderr().is_terminal() {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }
@@ -192,6 +236,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
         holder.thread().unpark();
         drop(holder.join());
     }
+    remove_all(&temporary());
     drop(idle);
     end(2);
 }
@@ -266,7 +311,14 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
         crashes,
         kept: rasp_crash::all_kept(),
     };
-    let folder = save(earlier.to_json().to_string().as_bytes())?;
+    let mut state = earlier.to_json();
+    let mut left = temporary();
+    left.extend(crate::child::scratch());
+    left.retain(|path| path.to_str().is_some());
+    if let Some(state) = state.as_object_mut() {
+        drop(state.insert(LEFT.to_owned(), json!(left)));
+    }
+    let folder = save(state.to_string().as_bytes())?;
     let mut command = Command::new(this_program()?);
     _ = command
         .args(std::env::args_os().skip(1))
@@ -336,7 +388,7 @@ fn replace_with(command: &mut Command, state: &Path) -> std::io::Error {
     match command.status() {
         Ok(status) => {
             remove_state(state);
-            remove_folders();
+            remove_all(&temporary());
             end(status.code().unwrap_or(2))
         }
         Err(error) => error,

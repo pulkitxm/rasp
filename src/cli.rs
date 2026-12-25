@@ -3159,9 +3159,11 @@ fn format_homes(
 ) -> Result<(Option<ruff_capture::Captured>, Vec<PathBuf>)> {
     let mut captured = Vec::with_capacity(runs.len());
     let mut too_deep = Vec::new();
-    for run in runs {
-        let run = ruff_capture::Run::start(run, summarized, terse)?;
-        let (more, mut deep) = run.format(run.find()?)?;
+    for (place, run) in runs.into_iter().enumerate() {
+        let (more, mut deep) = crash::once(&format!("ruff format {place}"), || {
+            let run = ruff_capture::Run::start(run, summarized, terse)?;
+            run.format(run.find()?)
+        })?;
         captured.extend(more);
         too_deep.append(&mut deep);
     }

@@ -767,7 +767,7 @@ const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
 
 fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
     let mut found = Vec::new();
-    let report = tempfile::NamedTempFile::new()?.into_temp_path();
+    let report = crate::crash::file()?.into_temp_path();
     let mut args = vec![
         "--format=json".to_owned(),
         format!("--out={}", report.display()),

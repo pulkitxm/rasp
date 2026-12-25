@@ -154,6 +154,17 @@ pub(crate) fn private_temp_folder() -> std::io::Result<tempfile::TempDir> {
 static SCRATCH: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 #[cfg(target_os = "linux")]
+pub(crate) fn scratch() -> Vec<PathBuf> {
+    let folders = SCRATCH.lock().unwrap_or_else(PoisonError::into_inner);
+    folders.iter().cloned().collect()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) const fn scratch() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) struct Scratch(tempfile::TempDir);
 
 #[cfg(target_os = "linux")]
@@ -187,7 +198,7 @@ impl Drop for Scratch {
 
 static ENDING: AtomicBool = AtomicBool::new(false);
 
-fn rasp_ends() -> bool {
+pub(crate) fn rasp_ends() -> bool {
     ENDING.load(Ordering::SeqCst)
 }
 
