@@ -702,8 +702,11 @@ fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
     };
     let syntax = |dialect| {
         let is_unsure = |score: &syntax::Score| score.dialect == dialect && !score.is_sure();
-        let needs_proof =
-            !speaks_for(dialect) && around != Some(dialect) && all.iter().any(is_unsure);
+        let is_that_of_many = |(against, files): &(DialectKind, usize)| {
+            *against == dialect && !is_covered && *files >= FILES_AGAINST_A_NAME
+        };
+        let is_around = around == Some(dialect) || against.iter().any(is_that_of_many);
+        let needs_proof = !speaks_for(dialect) && !is_around && all.iter().any(is_unsure);
         let sign = if needs_proof {
             Sign::Parser
         } else {

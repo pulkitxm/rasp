@@ -3759,3 +3759,21 @@ fn clear_signs_of_postgres_make_a_hash_an_operator() {
         assert_eq!(unread(dir.path()).len(), 1, "{broken}");
     }
 }
+
+#[test]
+fn many_files_around_a_file_spare_its_sql_the_proof() {
+    let table = "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n";
+    let setting = "SELECT a FROM t LIMIT 10 SETTINGS max_threads = 1;\n";
+    for (count, unclear) in [(2, 1), (6, 0)] {
+        let around: Vec<_> = (0..count)
+            .map(|at| (format!("q/{at}.sql"), table))
+            .collect();
+        let mut files: Vec<_> = around
+            .iter()
+            .map(|(name, text)| (name.as_str(), *text))
+            .collect();
+        files.push(("q/cte_postgres_1.sql", setting));
+        let dir = project(&files);
+        assert_eq!(unread(dir.path()).len(), unclear, "{count}");
+    }
+}
