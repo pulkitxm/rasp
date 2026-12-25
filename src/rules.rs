@@ -600,8 +600,10 @@ pub(crate) fn shown_line(line: &str) -> String {
 pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     let patterns: &[(&str, Regex)] = if may_hold_a_secret(line) {
         &SECRET_PATTERNS
-    } else {
+    } else if private_key::may_start_in(line) {
         &[]
+    } else {
+        return std::borrow::Cow::Borrowed(line);
     };
     let mut hidden: Vec<(usize, usize)> = patterns
         .iter()
@@ -1119,6 +1121,8 @@ mod tests {
             super::mask_secrets(&line),
             format!("é AKIA{hidden} é ----{block}-----END AKIA{hidden} é")
         );
+        let alone = format!("const key = '{header}'; ");
+        assert_eq!(super::mask_secrets(&alone), alone);
     }
 
     #[test]

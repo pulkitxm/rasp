@@ -423,7 +423,18 @@ fn code_after_a_header_is_no_key() {
     assert!(!report.contains("private key"), "{report}");
 }
 
-const KEY_STARTS: [(&str, &str); 24] = [
+const KEY_STARTS: [(&str, &str); 35] = [
+    ("pgp_ed448", "lIwFay5CMBYAAAA/"),
+    ("pgp_ed448_new_algorithm", "xXkGay5CMBwAAAA5"),
+    ("pgp_rsa", "lQOYBGsuP5gB"),
+    ("pgp_rsa_4096", "lQcYBGsuP5wBEACq"),
+    ("pgp_dsa", "lQNTBGsuP54RCACI"),
+    ("pgp_ed25519", "lFgEay4/oRYJKw"),
+    ("pgp_p256", "lHcEay4/ohMIKoZIzj0D"),
+    ("pgp_new_format", "xVgEay4/oRYJKwYB"),
+    ("pgp_new_format_rsa", "xcLYBGsuP5gBCACh"),
+    ("brainpool_p160_pkcs8", "MHwCAQAwFAYHKoZIzj0C"),
+    ("brainpool_p160", "MFQCAQEEF"),
     ("rsa_three_primes", "MIIFWQIBAQKCAQEA"),
     ("ml_dsa", "MDQCAQAwCwYJYIZIAWUDBAMR"),
     ("encrypted_sha1", "MFcwGwYJKoZIhvcNAQUDMA4E"),
@@ -576,6 +587,175 @@ fn a_key_apart_from_its_header_is_found_and_hidden() {
     );
 }
 
+fn encrypted_shapes() -> Vec<(&'static str, String)> {
+    let salt = "0123456789ABCDEF".repeat(2);
+    let field = format!("DEK-Info: AES-256-CBC,{salt}");
+    let secret = short_key();
+    let rest: String = pieces(&secret, 8).into_iter().rev().collect();
+    let start = header("RSA ");
+    let end = "-----END RSA PRIVATE KEY-----";
+    vec![
+        (
+            "divider.py",
+            format!(
+                "KEY = (\n    \"{start}\\n\"\n    # ----------\n    \"Proc-Type: 4,ENCRYPTED\\n\"\n    \"{field}\\n\"\n    \"\\n\"\n    \"{secret}\\n\"\n    \"{rest}\\n\"\n    \"{end}\\n\"\n)\n"
+            ),
+        ),
+        (
+            "constants.js",
+            format!(
+                "const HEADER = '{start}';\nconst FOOTER = '{end}';\nconst body = `Proc-Type: 4,ENCRYPTED\n{field}\n\n{secret}\n{rest}`;\n"
+            ),
+        ),
+        (
+            "before.js",
+            format!(
+                "const body = `Proc-Type: 4,ENCRYPTED\r\n{field}\r\n\r\n{secret}\r\n{rest}`;\r\nuse(`{start}${{body}}{end}`);\r\n"
+            ),
+        ),
+        (
+            "fields.json",
+            format!(
+                "{{\"é\": \"{start}\", \"info\": \"{field}\", \"end\": \"{end}\", \"body\": \"{secret}{rest}\"}}"
+            ),
+        ),
+        (
+            "one line.js",
+            format!(
+                "const H='{start}',F='{end}',P='Proc-Type: 4,ENCRYPTED\\n{field}\\n\\n',b='{secret}{rest}';"
+            ),
+        ),
+        (
+            "field first.js",
+            format!(
+                "const P = '{field}\\n\\n';\nconst H = '{start}';\nconst F = '{end}';\nconst b = '{secret}{rest}';\n"
+            ),
+        ),
+        (
+            "joined_salt.js",
+            format!(
+                "const H = '{start}', F = '{end}';\nconst P = 'DEK-Info: AES-256-CBC,' + '{salt}';\nconst b = '{secret}{rest}';\n"
+            ),
+        ),
+        (
+            "sample.js",
+            format!(
+                "const H = '{start}', F = '{end}';\n// {field}\nconst b = `{field}\n\n{secret}\n{rest}`;\n"
+            ),
+        ),
+        (
+            "plain.js",
+            format!(
+                "const H = '{start}', F = '{end}';\n// {field}\nconst b = 'MIIEowIBAAKCAQEA{secret}{rest}';\n"
+            ),
+        ),
+        (
+            "narrow.js",
+            format!(
+                "const HEADER = '{start}';\nconst FOOTER = '{end}';\nconst body = `{field}\n\n{}`;\n",
+                pieces(&secret, 20).join("\n")
+            ),
+        ),
+    ]
+}
+
+#[test]
+fn an_encrypted_key_apart_from_its_header_is_found_and_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let shapes = encrypted_shapes();
+    for (file, text) in &shapes {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for (file, _) in &shapes {
+        assert_eq!(
+            report.matches(&format!("{file}:")).count(),
+            1,
+            "{file}: {report}"
+        );
+    }
+    let secret = short_key();
+    for format in [
+        "pretty", "compact", "json", "sarif", "github", "junit", "gitlab",
+    ] {
+        let report = check(dir.path(), format);
+        for part in pieces(&secret, 8) {
+            assert!(!report.contains(part), "{format} {part}: {report}");
+        }
+    }
+    for (file, line) in shapes.iter().filter(|(_, text)| text.lines().count() == 1) {
+        std::fs::write(dir.path().join(file), format!("{line} \n")).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--format", "json", "--rule", "trailing-whitespace"])
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        report.matches("\"trailing-whitespace\"").count(),
+        2,
+        "{report}"
+    );
+    let start: String = secret.chars().take(8).collect();
+    assert!(!report.contains(&start), "{report}");
+}
+
+#[test]
+fn an_encryption_field_without_a_key_is_no_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = header("RSA ");
+    let end = "-----END RSA PRIVATE KEY-----";
+    let field = format!("DEK-Info: AES-256-CBC,{}", "0123456789ABCDEF".repeat(2));
+    let sum: String = short_key().chars().take(43).collect();
+    let public = format!(
+        "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----",
+        short_key()
+    );
+    let files = [
+        (
+            "fields.txt",
+            format!("{start}\nProc-Type: 4,ENCRYPTED\n{field}\n{end}\n"),
+        ),
+        (
+            "cut.md",
+            format!("{start}\nProc-Type: 4,ENCRYPTED\n{field}\n\n...\n{end}\n\n{public}\n"),
+        ),
+        (
+            "parser.go",
+            format!(
+                "var start = \"{start}\"\n\n// ----------\nvar info = \"{field}\"\n\nfunc parseTheFieldsOfAnEncryptedPrivateKeyFile(text string) error {{\n\treturn errors.New(\"no key\")\n}}\n"
+            ),
+        ),
+        (
+            "public.js",
+            format!(
+                "const H = '{start}';\nconst F = '{end}';\nconst I = '{field}';\nconst P = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE{}';\n",
+                short_key()
+            ),
+        ),
+        (
+            "sum.py",
+            format!("# {start}\n# {end}\n# {field}\nself.sum = \"{sum}=\"\n"),
+        ),
+        (
+            "digest.txt",
+            format!(
+                "{start}\n{field}\n...\n{end}\nsha1 {}\nsee https://example.com/{}\nsha256 {}\n",
+                "0123456789abcdef".repeat(3),
+                short_key(),
+                sum
+            ),
+        ),
+    ];
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
+}
+
 #[test]
 fn text_that_only_resembles_a_key_apart_from_a_header_is_no_secret() {
     let dir = tempfile::tempdir().unwrap();
@@ -593,6 +773,7 @@ fn text_that_only_resembles_a_key_apart_from_a_header_is_no_secret() {
             "cut.js",
             "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj".to_owned(),
         ),
+        ("pgp_start.js", "lFgEay4/oRYJKwYBBAHa".to_owned()),
         (
             "inside.js",
             format!("{}MIIEowIBAAKCAQEA{secret}", short_key()),
@@ -832,6 +1013,70 @@ fn a_key_apart_from_its_header_is_found_and_hidden_however_its_lines_are_joined(
 }
 
 #[test]
+fn an_encrypted_openssh_key_with_a_plain_second_line_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = short_key();
+    let start = "b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABBZ6tKVtG";
+    let plain = "AAAAEAAAAAEAAABoAAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBA";
+    let rest: String = pieces(&secret, 8).into_iter().rev().collect();
+    let key = format!("{start}{plain}{secret}{rest}{secret}");
+    let mut files = Vec::new();
+    for (name, join) in [
+        ("array.js", "',\n  '"),
+        ("added.js", "\\n';\nk += '"),
+        ("numbered.env", "\nKEY_LINE_2="),
+        ("built.java", "\").append(\"\\n\");\nsb.append(\""),
+    ] {
+        files.push((
+            name,
+            format!(
+                "k = '{}';\nuse({});\n",
+                pieces(&key, 70).join(join),
+                template("OPENSSH ")
+            ),
+        ));
+    }
+    let narrow = pieces(
+        &format!("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj{secret}{rest}"),
+        16,
+    )
+    .join("\")\nself.private_key.append_line(\"");
+    files.push((
+        "narrow.py",
+        format!(
+            "self.private_key.append_line(\"{narrow}\")\nuse({});\n",
+            template("")
+        ),
+    ));
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    for (file, lines) in [
+        ("sample.js", &["..."][..]),
+        (
+            "redacted.js",
+            &[&*"X".repeat(70), &*"Y".repeat(70), pieces(&key, 70)[4]][..],
+        ),
+    ] {
+        let lines = lines.join("',\n  '");
+        std::fs::write(
+            dir.path().join(file),
+            format!(
+                "k = '{start}',\n  '{plain}',\n  '{lines}';\nuse({});\n",
+                template("OPENSSH ")
+            ),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for (file, _) in &files {
+        assert!(report.contains(file), "{file}: {report}");
+    }
+    assert!(!report.contains("sample.js"), "{report}");
+    assert!(!report.contains("redacted.js"), "{report}");
+}
+
+#[test]
 fn cut_samples_of_keys_next_to_other_text_are_no_secret() {
     let dir = tempfile::tempdir().unwrap();
     let cut = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj";
@@ -922,6 +1167,71 @@ fn an_encrypted_key_in_lines_with_long_prefixes_is_found() {
     let report = check(dir.path(), "compact");
     for (file, _) in &files {
         assert!(report.contains(&format!("{file}:")), "{file}: {report}");
+    }
+}
+
+#[test]
+fn a_key_in_lines_that_name_a_link_or_a_hash_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let random = short_key();
+    let long = "2026-01-01 00:00:00 ".repeat(20);
+    for (number, (width, prefix)) in [
+        (64, format!("{long}url=https://a.example.com/b;msg=")),
+        (64, format!("{long}https://ci.example.com/a#L1:")),
+        (64, format!("{long}[https://ci.example.com/a]")),
+        (24, "gs://bucket/app.log:".to_owned()),
+        (24, "https://ci.example.com/a#L1:".to_owned()),
+        (12, "https://ci.example.com/a#L1:".to_owned()),
+        (24, "sha256:".to_owned()),
+        (16, "//".to_owned()),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let lines = pieces(&random.repeat(2), *width).join(&format!("\n{prefix}"));
+        let file = format!("{number}.log");
+        let text = format!(
+            "{prefix}{}\n{prefix}{}\n{prefix}-----END PRIVATE KEY-----\n",
+            header(""),
+            if *width == 64 {
+                &random
+            } else {
+                lines.as_str()
+            }
+        );
+        std::fs::write(dir.path().join(&file), text).unwrap();
+        let report = check(dir.path(), "compact");
+        assert!(report.contains(&format!("{file}:1:")), "{prefix}: {report}");
+    }
+}
+
+#[test]
+fn a_cut_off_key_in_lines_with_long_prefixes_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let random = short_key();
+    let prefix = "2026-01-01 00:00:00 ".repeat(20);
+    for (file, start) in [
+        (
+            "encrypted.log",
+            ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-256-CBC,0A1B2C3D"].as_slice(),
+        ),
+        (
+            "openssh.log",
+            &["b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAA"],
+        ),
+    ] {
+        let lines: String = start
+            .iter()
+            .chain(&[random.as_str(); 4])
+            .flat_map(|line| [prefix.as_str(), line, "\n"])
+            .collect();
+        std::fs::write(
+            dir.path().join(file),
+            format!("{prefix}{}\n{lines}", header("RSA ")),
+        )
+        .unwrap();
+        let report = check(dir.path(), "compact");
+        assert!(report.contains(&format!("{file}:1:")), "{file}: {report}");
     }
 }
 
@@ -1019,11 +1329,63 @@ fn public_text_between_the_two_markers_is_no_key() {
         ),
         ("public.js", format!("MIIBIjANBgkqhkiG9w0BAQEF{random}")),
         ("ssh.js", format!("AAAAC3NzaC1lZDI1NTE5AAAAI{random}")),
+        (
+            "image.js",
+            format!("data:image/png;base64,iVBORw0KGgo{random}"),
+        ),
+        ("integrity.js", format!("sha256-{}", pieces(&random, 43)[0])),
+        (
+            "fingerprint.txt",
+            format!("256 SHA256:{} me", pieces(&random, 43)[0]),
+        ),
+        (
+            "joined.js",
+            pieces(&format!("MIIBojANBgkqhkiG9w0BAQEF{random}"), 44).join("' +\n  '"),
+        ),
+        ("wrapped.pem", format!("MFkwEwYHKoZIzj0CAQYIKoZI\n{random}")),
+        ("curve.js", format!("MHYwEAYHKoZIzj0CAQYFK4EE{random}")),
+        ("largest.js", format!("MIGbMBAGByqGSM49AgEGBSuB{random}")),
+        ("edwards.js", format!("MCowBQYDK2VwAyEA{random}")),
+        ("small.js", format!("MIGfMA0GCSqGSIb3DQEBAQUA{random}")),
+        ("large.js", format!("MIICIjANBgkqhkiG9w0BAQEF{random}")),
+        (
+            "links.md",
+            pieces(&random, 11)
+                .iter()
+                .flat_map(|id| ["https://youtu.be/", id, "\n"])
+                .collect(),
+        ),
     ] {
         std::fs::write(
             dir.path().join(file),
             format!(
                 "const start = '{}';\n{filler}use('{text}');\n{filler}const end = '-----END PRIVATE KEY-----';\n",
+                header("")
+            ),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
+}
+
+#[test]
+fn links_behind_a_header_are_no_key() {
+    let dir = tempfile::tempdir().unwrap();
+    for (file, before, after) in [
+        ("short.js", "// https://youtu.be/", ""),
+        ("video.js", "// https://www.youtube.com/watch?v=", ""),
+        ("time.js", "// https://www.youtube.com/watch?v=", "&t=30"),
+        ("anchor.md", "[link](https://example.com/page#", ")"),
+    ] {
+        let links: String = pieces(&short_key(), 11)
+            .iter()
+            .flat_map(|id| [before, id, after, "\n"])
+            .collect();
+        std::fs::write(
+            dir.path().join(file),
+            format!(
+                "const start = '{}';\n{links}const end = '-----END PRIVATE KEY-----';\n",
                 header("")
             ),
         )
@@ -1114,6 +1476,20 @@ fn a_file_full_of_key_starts_is_checked_in_time() {
             .join("\n")
     );
     std::fs::write(dir.path().join("a.txt"), text).unwrap();
+    let lines: Vec<String> = (b'C'..=b'H')
+        .flat_map(|first| (b'A'..=b'Z').map(move |second| [b'M', first, second]))
+        .map(|start| {
+            format!(
+                "{}CAQAwBQYDK2VAAAAA",
+                start.map(char::from).iter().collect::<String>()
+            )
+        })
+        .collect();
+    std::fs::write(
+        dir.path().join("c.txt"),
+        format!("{}\n{}", header(""), (lines.join("\n") + "\n").repeat(500)),
+    )
+    .unwrap();
     let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["check", "--rule", "secrets", "--quiet"])
         .current_dir(dir.path())

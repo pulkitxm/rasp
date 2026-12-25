@@ -19,6 +19,10 @@ const SHADERS: &[(&str, &str)] = &[
         "#include \"common.sh\"\n\nLight  sun = u_sun;\nBEGIN_X\nvec4  x;\n",
     ),
     (
+        "shaders/fs_blur.sh",
+        "#pragma include \"common.sh\"\n#define PI   3.14\nuniform  vec4 u_a;\n",
+    ),
+    (
         "shaders/noise.sh",
         "\n// Value noise.\nuniform vec4 u_seed;\n",
     ),

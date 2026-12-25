@@ -32,13 +32,27 @@ const DIRECTIVE_NAMES: &[&str] = &[
 
 const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
 
-static HERE_DOCUMENT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?:^|[^<])<<(-?)\s*["'\\]?([A-Za-z_]\w*)"#).ok());
+static HERE_DOCUMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?:^|[^<])<<(?<tabs>-?)\s*",
+        r#"(?:"(?<double>[^"]+)"|'(?<single>[^']+)'|\\?(?<plain>[A-Za-z_]\w*))"#,
+    ))
+    .ok()
+});
+
+static OPEN_QUOTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?:^(?:(?:declare|export|local|readonly|typeset)\s+(?:-\w+\s+)*)?[A-Za-z_]\w*\+?=[$(]*",
+        r"|(?:^|[;&|(]\s*)(?:echo|printf)\s",
+        r#"(?:(?:[^"']|"[^"]*"|'[^']*')*[\s=$])?)(?:"[^"]*|'[^']*)$"#,
+    ))
+    .ok()
+});
 
 static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"^(?:fi|done|esac)\s*(?:$|[;&|<>)])|;;$|(?:^|;\s*)then$|;\s*do$",
-        r#"|\$[\w{(@#?*"'!]"#,
+        r#"|`|\$[\w{(@#?*"'!]"#,
         r"|^(?:if|elif|while|until)\s+[^(\s]|^function\s+\w",
         r#"|^\[{1,2}\s+(?:-[a-z]\s|["!])"#,
         r"|^[A-Za-z_]\w*\+?=[^\s=][^;,]*$",
@@ -46,6 +60,15 @@ static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"|^(?:alias|awk|cat|cd|chmod|cp|curl|declare|echo|eval|exec|exit|export|find|git|grep",
         r"|local|make|mkdir|mv|printf|python3?|readonly|rm|sed|set|shift|source|sudo|test|touch",
         r"|trap|unset|wget|\.)\s+[^=(\s]",
+    ))
+    .ok()
+});
+
+static SHELL_STATEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"`|\$\(|=\$|^[^=]*\$[^=]*$",
+        r"|^(?:cat|cd|chmod|cp|curl|echo|exec|exit|git|grep|mkdir|mv|rm|sed|sudo|touch|unset|wget)",
+        r"\s+[^=(\s]",
     ))
     .ok()
 });
@@ -69,10 +92,17 @@ pub(super) fn is_shader(text: &str) -> bool {
     else {
         return false;
     };
-    let is_quoted = text.lines().take(directive).map(str::trim).any(|line| {
-        line.contains("<<") && !is_statement(line)
-            || line.ends_with(['\'', '"']) && comment_start(line).is_none()
-    });
+    let is_quoted = text
+        .lines()
+        .take(directive)
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .any(|line| {
+            line.contains("<<<")
+                || line.contains("<<") && !is_statement(line)
+                || line.ends_with(['\'', '"']) && comment_start(line).is_none()
+                || matches(&OPEN_QUOTE, line)
+        });
     if is_quoted || has_here_document(text) {
         return false;
     }
@@ -80,12 +110,13 @@ pub(super) fn is_shader(text: &str) -> bool {
     if code.iter().any(|line| is_shellcheck_comment(line)) {
         return false;
     }
-    let statements = code.iter().filter(|line| is_statement(line)).count();
-    let scripts = code
+    let (statements, others): (Vec<&str>, Vec<&str>) = code
         .iter()
-        .filter(|line| !is_statement(line) && is_script(line))
-        .count();
-    scripts <= statements && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
+        .copied()
+        .partition(|line| is_statement(line) && !matches(&SHELL_STATEMENT, line));
+    let scripts = others.iter().filter(|line| is_script(line)).count();
+    scripts <= statements.len()
+        && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
 }
 
 fn has_here_document(text: &str) -> bool {
@@ -103,7 +134,10 @@ fn has_here_document(text: &str) -> bool {
             .filter(|(_, line)| !line.starts_with('#') && !line.trim_start().starts_with("//"))
             .filter_map(|(at, line)| {
                 let found = start.captures(line)?;
-                Some((at, (found.get(1)?.as_str(), found.get(2)?.as_str())))
+                let end = ["double", "single", "plain"]
+                    .into_iter()
+                    .find_map(|name| found.name(name))?;
+                Some((at, (found.name("tabs")?.as_str(), end.as_str().trim_end())))
             })
             .any(|(at, end)| last.get(&end).is_some_and(|end| *end > at))
     })
@@ -243,6 +277,10 @@ mod tests {
             "#define A 1\nvec4 $name = x;\n",
             "#define A 1\nfloat x = a;;\nfloat y;\n",
             "#define A 1\nfloat  y; /* start\n costs $x\n*/\n",
+            "uniform vec4 u_a;\n/*\n  printf doesn't work here\n*/\n#define A 1\n",
+            "#import \"common.sh\"\n#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec4 u_a;\n",
+            "#pragma include \"common.sh\"\n#define PI 3.14\nuniform vec4 u_a;\n",
+            "#if !defined(A)\n#error \"no A\"\n#endif\n#define B 1\nuniform vec4 u_a;\n",
         ] {
             assert!(is_shader(text), "{text:?}");
         }
@@ -254,6 +292,12 @@ mod tests {
             "cat >a.c<<EOF\n#include <a.h>\nint a;\nint b;\nint c;\nEOF\n",
             "#define the probe\ncat >a.c<<'EOF'\nint a;\nint b;\nint c;\nEOF\n",
             "cat >a.c <<'END CODE'\n#include <a.h>\nint a;\nint b;\nint c;\nEND CODE\n",
+            "cat >a.c <<'END CODE';\n#include <a.h>\nint a;\nint b;\nint c;\nEND CODE\n",
+            "flags=$((1 << 3));\n#define the pigeon run\ndart run pigeon --input $1\n",
+            "# x << y\n#define the folders\ncd build;\nrm *.o;\necho `date`;\n",
+            "\u{feff}#define the folders\ncd $1;\nrm -rf $2;\n",
+            "mask=$((1 << 3));\n#define the tools\ncd $1\nrm -rf $2;\n",
+            "# bits: 1 << 3\n#define the list\nXa;\necho $NAME;\n",
             "cat >a.c <<EOF-C\n#include <a.h>\nint a;\nint b;\nint c;\nEOF-C\n",
             "cat >a.c <<!\n#include <a.h>\nint a;\nint b;\nint c;\n!\n",
             "cat 0<<1 >a.c\n#include <a.h>\nint a;\nint b;\nint c;\n1\n",
@@ -290,6 +334,17 @@ mod tests {
             "#shellcheck shell=bash\n#define the dir\nGET url;\n",
             "#define the dir\n# Say hello.\nhello\n",
             "#define the page\nxdg-open https://example.com\n",
+            "SRC=\"#version 330\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "declare -r SRC=\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "printf %s \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "printf '%s\\n' 'int x;\n#define A 1\nint a;\nint b;\nint c;\n'\n",
+            "SRC+=\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "SRC=$'int x;\n#define A 1\nint a;\nint b;\nint c;\n'\n",
+            "SRC=$(echo \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\")\n",
+            "true || echo \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "cc -x c - <<<\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "export SRC='// Probe.\n#include <a.h>\nint a;\nint b;\nint c;\n'\n",
+            "# Write the \"probe\"\necho '\n#define A 1\nint a;\nint b;\n' >a.c\n",
         ] {
             assert!(!is_shader(text), "{text:?}");
         }

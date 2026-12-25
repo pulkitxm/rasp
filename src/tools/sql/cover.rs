@@ -20,6 +20,11 @@ const READ_TOKENS_ONLY: &[&str] = &["CV01", "CV02", "CV04", "CV05", "CV09", "CV1
 
 const RULES_WITHOUT_NAMES: &str =
     "the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV11";
+const READ_ONE_COLUMN: &[&str] = &["AL02", "AL09", "CV03", "ST08"];
+const ENDS_OF_A_LIST: &[&str] = &[
+    "where", "having", "order", "join", "on", "update", "delete", "fetch", "revoke", "merge",
+    "create", "restore",
+];
 
 fn with_name(message: &str, shown: &str, source: &str) -> String {
     let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_';
@@ -149,6 +154,8 @@ pub(super) struct Covers {
     unjudged: Vec<Range<usize>>,
     holes: Vec<Range<usize>>,
     ends: Vec<usize>,
+    edges: Vec<usize>,
+    hidden_clauses: Vec<Range<usize>>,
 }
 
 impl Covers {
@@ -188,6 +195,18 @@ impl Covers {
         self.unread.get(first).is_none_or(|span| span.start >= end)
     }
 
+    fn reads_the_columns_of(&self, place: &Range<usize>, text: &str) -> bool {
+        let next = self.edges.partition_point(|edge| *edge <= place.start);
+        let start = next.checked_sub(1).and_then(|last| self.edges.get(last));
+        let last = self.edges.partition_point(|edge| *edge < place.end);
+        let end = self.edges.get(last.max(next)).copied();
+        let mut hidden = self.hidden_clauses.iter();
+        self.last_before(end.unwrap_or(usize::MAX))
+            .is_none_or(|cover| cover.source.end <= start.copied().unwrap_or_default())
+            && (text.get(place.clone()) == Some(",")
+                || !hidden.any(|span| span.contains(&place.start)))
+    }
+
     pub(super) fn trusts_fixes_of(&self, code: &str, text: &str) -> bool {
         let hidden = || self.spans.values().filter(|cover| cover.hides());
         self.trusts(code)
@@ -203,7 +222,9 @@ impl Covers {
         if code == "LT12" {
             return true;
         }
-        if !(self.trusts(code) && (reads_tokens_only(code) || self.is_read_whole(place.start))) {
+        let is_trusted = self.trusts(code)
+            || READ_ONE_COLUMN.contains(&code) && self.reads_the_columns_of(place, text);
+        if !(is_trusted && (reads_tokens_only(code) || self.is_read_whole(place.start))) {
             return false;
         }
         let around = self
@@ -279,7 +300,8 @@ impl Covers {
         };
         let hole = |span: &Range<usize>| {
             let message = format!(
-                "sqruff cannot read `{}`, so only {RULES_WITHOUT_NAMES} ran on this file",
+                "sqruff cannot read `{}`, so only {RULES_WITHOUT_NAMES} ran on this file, and \
+                 AL02, AL09, CV03 and ST08 on the columns without such a part",
                 words(span)
             );
             (span.start, message)
@@ -392,6 +414,79 @@ fn ends_a_statement(token: &Token<'_>) -> bool {
     token.text == ";" || token.kind == Kind::Raw
 }
 
+fn is_word(token: &Token<'_>, word: &str) -> bool {
+    token.kind == Kind::Word && token.text.eq_ignore_ascii_case(word)
+}
+
+fn is_an_edge(token: &Token<'_>) -> bool {
+    token.text == ","
+        || ends_a_statement(token)
+        || is_word(token, "select")
+        || is_word(token, "from")
+}
+
+fn wants_a_value(token: &Token<'_>) -> bool {
+    token.kind == Kind::Symbol && !matches!(token.text, ")" | "]" | "}" | "*" | "?" | ",")
+}
+
+#[derive(Debug, Default)]
+struct Level {
+    is_a_list: bool,
+    hidden: Option<usize>,
+}
+
+fn hidden_clauses(tokens: &[Token<'_>], covers: &Covers, end: usize) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let mut levels = Vec::new();
+    let mut level = Level::default();
+    let mut spans = covers.spans.values().peekable();
+    let mut read = 0;
+    let mut before: Option<&Token<'_>> = None;
+    for token in tokens.iter().filter(|token| token.kind != Kind::Comment) {
+        while let Some(cover) = spans.next_if(|cover| cover.source.start <= token.start) {
+            if level.is_a_list && !before.is_some_and(wants_a_value) {
+                _ = level.hidden.get_or_insert(cover.source.start);
+            }
+            read = cover.source.end;
+            before = None;
+        }
+        if token.start < read {
+            continue;
+        }
+        while let Some(cover) = spans.next_if(|cover| cover.source.start < span(token).end) {
+            read = cover.source.end;
+        }
+        let hides = |level: &Level| level.hidden.map(|start| start..token.start);
+        if token.text == "(" {
+            levels.push(std::mem::take(&mut level));
+        } else if token.text == ")" {
+            found.extend(hides(&level));
+            level = levels.pop().unwrap_or_default();
+        } else if ends_a_statement(token) {
+            levels.push(std::mem::take(&mut level));
+            found.extend(levels.iter().filter_map(hides));
+            levels.clear();
+        } else if is_word(token, "select") {
+            found.extend(hides(&level));
+            level = Level {
+                is_a_list: true,
+                hidden: None,
+            };
+        } else if ENDS_OF_A_LIST.iter().any(|word| is_word(token, word)) {
+            level.is_a_list &= level.hidden.is_none();
+        } else if is_word(token, "from")
+            && !before.is_some_and(|word| is_word(word, "distinct"))
+            && (level.is_a_list || level.hidden.is_none())
+        {
+            level = Level::default();
+        }
+        before = Some(token);
+    }
+    levels.push(level);
+    found.extend(levels.iter().filter_map(|level| Some(level.hidden?..end)));
+    found
+}
+
 fn first_word(text: &str) -> &str {
     text.split_whitespace().next().unwrap_or_default()
 }
@@ -462,6 +557,9 @@ pub(super) fn covers(text: &str, dialect: DialectKind) -> Option<Covers> {
     let ends = tokens.iter().filter(|token| ends_a_statement(token));
     covers.ends.extend(ends.map(|token| token.start));
     covers.ends.sort_unstable();
+    let edges = tokens.iter().filter(|token| is_an_edge(token));
+    covers.edges.extend(edges.map(|token| token.start));
+    covers.hidden_clauses = hidden_clauses(&tokens, &covers, text.len());
     (!covers.spans.is_empty()).then_some(covers)
 }
 
