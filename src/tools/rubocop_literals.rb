@@ -93,6 +93,7 @@ end
 module Dedent
   CONTINUED = /(?<!\\)(?:\\\\)*\\\z/
   CODE = /\#\{[^}]*\}/
+  ESCAPED = /\A\\([ \t]+)/
   WRITTEN_OUT = /\A\#\{'([ \t]*)'\}\z/
 
   class << self
@@ -135,7 +136,7 @@ module Dedent
       indent = line[/\A[ \t]*/]
       text = line[indent.size..-1]
       written = text[WRITTEN_OUT, 1]
-      left = indent[cut(indent, limit)..-1] + written.to_s
+      left = indent[cut(indent, limit)..-1] + written.to_s + text[ESCAPED, 1].to_s
       missing = limit - width(indent, 0)
       text.start_with?('\\') && missing.positive? ? [left, missing] : left
     end
@@ -301,9 +302,13 @@ module SourceOnly
 
     def with_data(text)
       written = data.to_s.b
-      saved = written.gsub("\r\n", "\n")
-      return text if written == saved || !text.b.end_with?(saved)
+      saved = written
+      until text.b.end_with?(saved)
+        shorter = saved.gsub("\r\n", "\n")
+        raise 'RuboCop changed the data below __END__' if shorter == saved
 
+        saved = shorter
+      end
       (text.b.delete_suffix(saved) + written).force_encoding(text.encoding)
     end
   end

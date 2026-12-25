@@ -94,6 +94,34 @@ fn a_fix_keeps_the_text_of_a_heredoc() {
 }
 
 #[test]
+fn a_fix_keeps_the_escaped_indentation_of_a_heredoc() {
+    let Some(rubocop) = rubocop() else {
+        return;
+    };
+    let source = "# frozen_string_literal: true\n\nputs <<~TEXT\n  \\  x\n  \\  x\nTEXT\n";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".rubocop.yml"),
+        "AllCops:\n  NewCops: enable\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("a.rb"), source).unwrap();
+    drop(
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "a.rb"])
+            .current_dir(dir.path())
+            .env("RASP_RUBOCOP", rubocop)
+            .env("RASP_NO_CACHE", "1")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.rb")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn code_in_a_heredoc_is_still_fixed() {
     assert_fixed(
         "# frozen_string_literal: true\n\nputs <<~TEXT\n  a #{\"b\" + 1.to_s}\nTEXT\n",

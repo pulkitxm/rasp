@@ -171,9 +171,11 @@ impl Key {
                 .as_ref()
                 .is_some_and(|folder| dir.starts_with(folder))
         });
-        let loads_more = self.required_code(code);
+        if self.required_code(code) {
+            return None;
+        }
         let Some(folder) = folder.filter(|_| !own) else {
-            return (!loads_more).then_some(());
+            return Some(());
         };
         let beside = ignore::WalkBuilder::new(folder)
             .standard_filters(false)
@@ -265,7 +267,7 @@ fn pattern(text: &str) -> Regex {
 
 static LOADS_BY_CODE: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r#"\bDir\b|\bload\b|\bautoload\b|\$LOAD_PATH|\$:|\brequire(?:_relative)?\b[ \t(]*(?:[^\s'"(_]|"[^"\n]*#\{)"#,
+        r#"\bDir\b|\bload\b|\bautoload\b|\$LOAD_PATH|\$:|\b(?:File|IO)\.(?:binread|exist|foreach|open|read)|load_file|\.read(?:lines)?\b|\brequire(?:_relative)?\b[ \t(]*(?:[^\s'"(_]|"[^"\n]*#\{)"#,
     )
 });
 static REQUIRED: LazyLock<Regex> =
@@ -341,9 +343,20 @@ mod tests {
             "load \"#{__dir__}/beside.rb\"\n",
             "require \"#{__dir__}/beside\"\n",
             "require 'beside'\n",
+            "WORDS = File.read('words.txt')\n",
+            "WORDS = YAML.load_file('words.yml')\n",
         ] {
             assert!(!caches(unnamed), "{unnamed}");
         }
+        std::fs::create_dir_all(dir.path().join("lib")).unwrap();
+        write(".rubocop.yml", "require: ./lib/deep.rb\n");
+        write(
+            "lib/deep.rb",
+            "Dir[File.join(__dir__, '../cops/*.rb')].each { |file| require file }\n",
+        );
+        assert!(!caches(""));
+        write("lib/deep.rb", "module Cops; end\n");
+        assert!(caches(""));
     }
 
     #[test]
