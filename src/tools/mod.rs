@@ -73,7 +73,7 @@ use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
 use twox_hash::XxHash3_128;
 
-use crate::config::{Config, FmtConfig, Home, Tree};
+use crate::config::{Config, FmtConfig, Group, Home, Tree};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
 pub(crate) use settings_keys::SettingsKeys;

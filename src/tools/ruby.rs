@@ -898,6 +898,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             tool: "rubocop",
             path,
             reason: format!("{error:#}"),
+            stopped: super::hit_a_limit(&error),
         })
         .collect();
     Ok(linted)

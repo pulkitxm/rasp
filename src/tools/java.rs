@@ -756,31 +756,36 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     if super::kotlin::java().is_none() {
         return Ok(Linted::default());
     }
-    let mut linted = Linted::default();
-    if options.config.is_some() {
+    let mut linted = if options.config.is_some() {
         let files: Vec<&PathBuf> = files.iter().collect();
-        linted = lint_alike(root, &files, options, &build_options::Options::default())?;
+        lint_alike(root, &files, options, &build_options::Options::default())?
     } else {
-        let build = build_options::declared(root, options.engine);
-        let mut groups: Vec<(build_options::Options, Vec<&PathBuf>)> = Vec::new();
-        for (set, files) in build_options::by_module(root, files, options.engine) {
-            let own = build.below(set.as_ref());
-            match groups.iter_mut().find(|(known, _)| *known == own) {
-                Some((_, known)) => known.extend(files),
-                None => groups.push((own, files)),
-            }
-        }
-        for (build, files) in &groups {
-            let own = lint_alike(root, files, options, build)?;
-            linted.found.extend(own.found);
-            linted.failed.extend(own.failed);
-        }
-    }
+        lint_modules(root, files, options)?
+    };
     let mut seen = HashSet::new();
     linted.found.retain(|found| {
         !matches!(found.rule.as_str(), PMD_CONFIG | "checkstyle/config")
             || seen.insert((found.path.clone(), found.line, found.message.clone()))
     });
+    Ok(linted)
+}
+
+fn lint_modules(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
+    let build = build_options::declared(root, options.engine);
+    let mut groups: Vec<(build_options::Options, Vec<&PathBuf>)> = Vec::new();
+    for (set, files) in build_options::by_module(root, files, options.engine) {
+        let own = build.below(set.as_ref());
+        match groups.iter_mut().find(|(known, _)| *known == own) {
+            Some((_, known)) => known.extend(files),
+            None => groups.push((own, files)),
+        }
+    }
+    let mut linted = Linted::default();
+    for (build, files) in &groups {
+        let own = lint_alike(root, files, options, build)?;
+        linted.found.extend(own.found);
+        linted.failed.extend(own.failed);
+    }
     Ok(linted)
 }
 
