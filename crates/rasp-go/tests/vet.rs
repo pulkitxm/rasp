@@ -1,4 +1,4 @@
-use rasp_go::{Platform, Source, vet, vet_left_out};
+use rasp_go::{Platform, Source, vet};
 
 fn findings(sources: &[(&str, &str)]) -> Vec<(String, usize, String)> {
     let files: Vec<_> = sources
@@ -158,11 +158,14 @@ fn build_constraints() {
 }
 
 #[test]
-fn a_directory_without_a_file_for_this_platform_is_not_checked() {
-    check(&[(
-        "a.go",
-        "//go:build ignore\n\npackage a\n\n//go:build linux\n",
-    )]);
+fn a_directory_without_a_file_for_this_platform_is_checked() {
+    let late = "//go:build ignore\n\npackage a\n\n//go:build linux\n";
+    let wanted = (
+        "a.go".to_owned(),
+        5,
+        "misplaced //go:build comment".to_owned(),
+    );
+    assert_eq!(findings(&[("a.go", late)]), [wanted]);
 }
 
 #[test]
@@ -276,13 +279,16 @@ func a(t *T, x, y int, m map[int]int) bool {
 }
 
 #[test]
-fn a_package_that_does_not_parse_is_not_checked() {
+fn a_file_that_does_not_parse_leaves_the_others_checked() {
     check(&[
         (
             "a.go",
-            "package a\n\nfunc a() int {\n\treturn 1\n\tprintln()\n}\n",
+            "package a\n\nfunc a() int {\n\treturn 1\n\tprintln() // want unreachable code\n}\n",
         ),
-        ("b.go", "package a\n\nfunc {\n"),
+        (
+            "b.go",
+            "package a\n\nfunc { // want expected 'IDENT', found '{'\n",
+        ),
     ]);
 }
 
@@ -379,50 +385,6 @@ fn the_environment_chooses_the_platform_and_the_tags() {
 }
 
 #[test]
-fn only_files_left_out_of_the_build_are_checked_alone() {
-    let plan9 = Platform::named(|name| match name {
-        "GOOS" => Some("plan9".to_owned()),
-        "GOARCH" => Some("386".to_owned()),
-        _ => None,
-    });
-    let body = "func f(x int) {\n\tx = x\n}\n";
-    let built = [
-        ("a.go", format!("package p\n\n{body}")),
-        ("a_plan9.go", format!("package p\n\n{body}")),
-        (
-            "text.go",
-            format!("package p\n\n// package documentation\n{body}"),
-        ),
-        ("near.go", format!("package documentation_x\n\n{body}")),
-    ];
-    let left_out = [
-        ("_a.go", format!("package p\n\n{body}")),
-        (".a.go", format!("package p\n\n{body}")),
-        ("a_linux.go", format!("package p\n\n{body}")),
-        ("c.go", format!("package p\n\nimport \"C\"\n\n{body}")),
-        ("doc.go", format!("package documentation\n\n{body}")),
-        (
-            "gen.go",
-            format!("//go:build ignore\n\npackage p\n\n{body}"),
-        ),
-    ];
-    let sources: Vec<_> = built
-        .iter()
-        .chain(&left_out)
-        .map(|(name, text)| Source { name, text })
-        .collect();
-    let mut found: Vec<_> = vet_left_out(&plan9, &sources)
-        .unwrap()
-        .into_iter()
-        .map(|finding| finding.file)
-        .collect();
-    found.sort();
-    let mut wanted = left_out.map(|(name, _)| name);
-    wanted.sort_unstable();
-    assert_eq!(found, wanted);
-}
-
-#[test]
 fn text_that_looks_like_a_package_clause_or_an_import_keeps_the_file() {
     let no_cgo = Platform::named(|name| (name == "CGO_ENABLED").then(|| "0".to_owned()));
     let sources = [
@@ -442,28 +404,4 @@ fn text_that_looks_like_a_package_clause_or_an_import_keeps_the_file() {
     ]
     .map(|(name, text)| Source { name, text });
     assert_eq!(vet(&no_cgo, &sources), Some(Vec::new()));
-    assert_eq!(vet_left_out(&no_cgo, &sources), Some(Vec::new()));
-}
-
-#[test]
-fn the_tags_of_the_installed_go_decide() {
-    let text = |constraint: &str| {
-        format!("//go:build {constraint}\n\npackage p\n\nfunc f(x int) {{\n\tx = x\n}}\n")
-    };
-    let tags = ["one", "go1.23", "go1.24", "amd64.v1"].map(str::to_owned);
-    let old = Platform::exact("linux", "amd64", false, tags.to_vec());
-    let is_left_out = |constraint: &str| {
-        let text = text(constraint);
-        let sources = [Source {
-            name: "a.go",
-            text: &text,
-        }];
-        !vet_left_out(&old, &sources).unwrap().is_empty()
-    };
-    for left_out in ["go1.26", "goexperiment.jsonv2", "!amd64.v1", "cgo", "two"] {
-        assert!(is_left_out(left_out), "{left_out}");
-    }
-    for built in ["go1.24", "!go1.28", "one", "unix && gc && linux", "!cgo"] {
-        assert!(!is_left_out(built), "{built}");
-    }
 }

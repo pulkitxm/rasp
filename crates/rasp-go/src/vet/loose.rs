@@ -59,13 +59,9 @@ fn is_declared_once(files: &[Parsed<'_>]) -> bool {
     declared(files).into_iter().all(|name| seen.insert(name))
 }
 
-pub(super) fn check(
-    platform: &Platform,
-    sources: &[Source<'_>],
-    mut is_whole: bool,
-    findings: &mut Vec<Finding>,
-) {
+pub(super) fn check(platform: &Platform, sources: &[Source<'_>], findings: &mut Vec<Finding>) {
     let arena = Bump::new();
+    let mut is_whole = true;
     let mut packages: BTreeMap<String, Vec<Parsed<'_>>> = BTreeMap::new();
     let mut alone = Vec::new();
     for source in sources {
@@ -94,37 +90,6 @@ pub(super) fn check(
         }
     }
     for file in &alone {
-        check_package(slice::from_ref(file), Some(&elsewhere), findings);
-    }
-}
-
-pub(super) fn check_left_out(
-    platform: &Platform,
-    sources: &[Source<'_>],
-    findings: &mut Vec<Finding>,
-) {
-    if sources
-        .iter()
-        .all(|source| platform.certainly_compiles(source))
-    {
-        return;
-    }
-    let arena = Bump::new();
-    let mut elsewhere = HashSet::new();
-    let mut left_out = Vec::new();
-    for source in sources {
-        match parse(&arena, source) {
-            Ok(parsed) => {
-                elsewhere.extend(declared(slice::from_ref(&parsed)));
-                if !platform.compiles(source, &parsed) {
-                    left_out.push(parsed);
-                }
-            }
-            Err(failure) if !platform.builds(source) => findings.push(refused(source, failure)),
-            Err(_) => {}
-        }
-    }
-    for file in &left_out {
         check_package(slice::from_ref(file), Some(&elsewhere), findings);
     }
 }

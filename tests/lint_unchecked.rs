@@ -98,16 +98,6 @@ impl Project {
             .map(|file| format!("{}: {}", text(&file["path"]), text(&file["reason"])))
             .collect();
         skipped.sort();
-        eprintln!(
-            "DEBUG {paths:?} code={:?}\n rules={rules:#?}\n failed={:#?}\n skipped={skipped:#?}\n stderr={stderr}",
-            output.status.code(),
-            report["failed"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|failure| text(&failure["message"]))
-                .collect::<Vec<_>>()
-        );
         Report {
             findings,
             skipped,

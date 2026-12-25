@@ -72,7 +72,6 @@ pub struct Platform {
     arch: String,
     cgo: bool,
     tags: Vec<String>,
-    knows_every_tag: bool,
 }
 
 struct Header<'s> {
@@ -155,18 +154,6 @@ impl Platform {
             tags: set("GOFLAGS").map_or_default(|flags| tags(&flags)),
             os,
             arch,
-            knows_every_tag: false,
-        }
-    }
-
-    #[must_use]
-    pub fn exact(os: &str, arch: &str, cgo: bool, tags: Vec<String>) -> Self {
-        Self {
-            os: os.to_owned(),
-            arch: arch.to_owned(),
-            cgo,
-            tags,
-            knows_every_tag: true,
         }
     }
 
@@ -176,7 +163,6 @@ impl Platform {
             os: if OS == "macos" { "darwin" } else { OS }.to_owned(),
             cgo: true,
             tags: Vec::new(),
-            knows_every_tag: false,
             arch: match ARCH {
                 "x86" => "386",
                 "x86_64" => "amd64",
@@ -201,9 +187,6 @@ impl Platform {
             "linux" => self.os == "android",
             "darwin" => self.os == "ios",
             "solaris" => self.os == "illumos",
-            _ if self.knows_every_tag => {
-                tag == "boringcrypto" && self.has_tag("goexperiment.boringcrypto")
-            }
             _ if let Some(experiment) = tag.strip_prefix("goexperiment.") => {
                 DEFAULT_EXPERIMENTS.contains(&experiment)
             }
@@ -241,15 +224,7 @@ impl Platform {
             && (self.cgo || !parsed.imports_c())
     }
 
-    pub(super) fn certainly_compiles(&self, source: &Source<'_>) -> bool {
-        let mentions = |text| source.text.contains(text);
-        self.builds(source)
-            && !mentions("documentation")
-            && (self.cgo || !mentions("\"C\"") && !mentions("`C`"))
-    }
-
-    #[must_use]
-    pub fn builds(&self, source: &Source<'_>) -> bool {
+    fn builds(&self, source: &Source<'_>) -> bool {
         if source.name.starts_with(['_', '.']) || !self.accepts_name(source.name) {
             return false;
         }

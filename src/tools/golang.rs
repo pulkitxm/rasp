@@ -170,7 +170,7 @@ fn vet_package(
         .iter()
         .map(|(name, text)| rasp_go::Source { name, text })
         .collect();
-    rasp_go::vet_loose(platform, &sources, true)
+    rasp_go::vet(platform, &sources)
         .into_iter()
         .flatten()
         .filter(|finding| asked.contains(std::ffi::OsStr::new(&finding.file)))
@@ -336,6 +336,25 @@ fn note_missing(manifest: &str, missing: Missing, line: &str) {
     });
 }
 
+fn is_current(
+    root: &Path,
+    sources: &[&PathBuf],
+    built: Option<&HashSet<PathBuf>>,
+) -> impl Fn(&Found) -> bool {
+    let left_out: HashSet<String> = built
+        .iter()
+        .flat_map(|built| {
+            let is_built = |file: &PathBuf| built.contains(dunce::simplified(file));
+            sources.iter().filter(move |file| !is_built(file))
+        })
+        .map(|file| skip(root, file, "").path)
+        .collect();
+    move |item| {
+        !COMMENTS.contains(&&*item.rule)
+            || !left_out.contains(&item.path) && root.join(&item.path).exists()
+    }
+}
+
 fn lint_module(
     module: &Module<'_>,
     root: &Path,
@@ -382,18 +401,10 @@ fn lint_module(
         unchecked.extend(sources);
     }
     let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
-    let left_out: HashSet<String> = built
-        .iter()
-        .flat_map(|built| {
-            let is_built = |file: &PathBuf| built.contains(dunce::simplified(file));
-            sources.iter().filter(move |file| !is_built(file))
-        })
-        .map(|file| skip(root, file, "").path)
-        .collect();
-    linted.found.extend(vetted.found.into_iter().filter(|item| {
-        !COMMENTS.contains(&&*item.rule)
-            || !left_out.contains(&item.path) && root.join(&item.path).exists()
-    }));
+    let is_current = is_current(root, sources, built.as_ref());
+    linted
+        .found
+        .extend(vetted.found.into_iter().filter(is_current));
     let with_cgo = built
         .as_ref()
         .map(|built| WithCgo::of(module, sources, built));
