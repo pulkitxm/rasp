@@ -1,5 +1,5 @@
 [files]
-extend-exclude = ["Cargo.lock", "target/", "data/languages.json", "scripts/infra-corpus.json", "schema/rasp.schema.json", "tests/fixtures/", "tests/encrypted_files.rs", "tests/lsp.rs", "eval/results/", "REPORT.md", "PARITY.md", "data/vulture-whitelists/", "data/knip-plugins.json", "data/knip-global-binaries.json", "data/LICENSE-knip", "data/LICENSE-vulture", "crates/rasp-oxc-*/", "crates/rasp-oxlint/", "crates/rasp-ruff/", "crates/rasp-infra/tests/", "crates/rasp-cfamily/parity/", "src/i18n/plural.rs", "src/audit/fix/languages.rs", "packaging/keys/", "site/public/research/", "THIRD-PARTY-LICENSES.txt", "packaging/licenses/", "site/src/data/licenses.json", "crates/rasp-dart/tests/cases/", "crates/rasp-dart/compare/packages.tsv", "crates/rasp-dart/LICENSE-lint-sets", "crates/rasp-dart/src/lint/without_print.txt"]
+extend-exclude = ["Cargo.lock", "target/", "data/languages.json", "scripts/infra-corpus.json", "schema/rasp.schema.json", "tests/fixtures/", "tests/encrypted_files.rs", "tests/lsp.rs", "eval/results/", "REPORT.md", "PARITY.md", "data/vulture-whitelists/", "data/knip-plugins.json", "data/knip-global-binaries.json", "data/LICENSE-knip", "data/LICENSE-vulture", "crates/rasp-ci/src/actions/data/", "crates/rasp-ci/src/docker/licenses.rs", "crates/rasp-oxc-*/", "crates/rasp-oxlint/", "crates/rasp-rustfmt/src/", "crates/rasp-ruff/", "crates/rasp-swift/tests/", "crates/rasp-infra/tests/", "crates/rasp-cfamily/parity/", "src/i18n/plural.rs", "src/audit/fix/languages.rs", "packaging/keys/", "site/public/research/", "THIRD-PARTY-LICENSES.txt", "packaging/licenses/", "site/src/data/licenses.json", "crates/rasp-dart/tests/cases/", "crates/rasp-dart/compare/packages.tsv", "crates/rasp-dart/LICENSE-lint-sets", "crates/rasp-dart/src/lint/without_print.txt"]
 
 [default]
 locale = "en"
@@ -21,5 +21,7 @@ CPY001 = "CPY001"
 Nd = "Nd"
 OT = "OT"
 Pn = "Pn"
+nd = "nd"
 Vertica = "Vertica"
 vertica = "vertica"
+xdescribe = "xdescribe"

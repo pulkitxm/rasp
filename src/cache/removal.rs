@@ -7,9 +7,11 @@ use anyhow::Context as _;
 
 pub(crate) const PATIENTLY: usize = 200;
 pub(crate) const ONCE: usize = 1;
+const PAUSE: Duration = Duration::from_millis(5);
+const LONG_PAUSE: Duration = Duration::from_millis(45);
+const SHORT_PAUSES: usize = 100;
 const WINDOWS_SHARING_VIOLATION: i32 = 32;
 const WINDOWS_DELETE_PENDING: i32 = 303;
-const PAUSE: Duration = Duration::from_millis(5);
 const ASIDE: &str = ".rasp-removed-";
 const HELD: &str = "held";
 const MOVED: &str = "folder";
@@ -208,27 +210,37 @@ fn finish_one(aside: &Path, finished: &mut bool) -> Result<()> {
     clear(aside, held)
 }
 
+const fn pause(tried: usize) -> Duration {
+    if tried <= SHORT_PAUSES {
+        PAUSE
+    } else {
+        LONG_PAUSE
+    }
+}
+
 fn until_gone(
     path: &Path,
     attempts: usize,
     mut remove: impl FnMut(&Path) -> Result<()>,
 ) -> Result<()> {
-    let mut left = attempts;
+    let mut tried = 0;
     loop {
-        left = left.saturating_sub(1);
+        tried += 1;
         match remove(path) {
             Err(_) if is_gone(path) => return Ok(()),
-            Err(error) if left > 0 && may_pass_soon(&error) => std::thread::sleep(PAUSE),
+            Err(error) if tried < attempts && may_pass_soon(&error) => {
+                std::thread::sleep(pause(tried));
+            }
             result => return result,
         }
     }
 }
 
 pub(crate) fn once_settled<T>(look: impl Fn() -> Result<T>) -> Result<T> {
-    for _ in ONCE..PATIENTLY {
+    for tried in ONCE..PATIENTLY {
         match look() {
             Err(error) if error.kind() != ErrorKind::NotFound && may_pass_soon(&error) => {
-                std::thread::sleep(PAUSE);
+                std::thread::sleep(pause(tried));
             }
             seen => return seen,
         }
@@ -292,6 +304,28 @@ mod tests {
         folder(&missing, PATIENTLY).unwrap();
         file(&missing).unwrap();
         until_gone(&missing, ONCE, |path| std::fs::remove_dir_all(path)).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_another_process_still_uses_is_waited_for() {
+        const ACCESS_DENIED: i32 = 5;
+        for code in [
+            ACCESS_DENIED,
+            super::WINDOWS_SHARING_VIOLATION,
+            super::WINDOWS_DELETE_PENDING,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let first = std::cell::Cell::new(true);
+            until_gone(dir.path(), PATIENTLY, |path| {
+                if first.replace(false) {
+                    return Err(std::io::Error::from_raw_os_error(code));
+                }
+                std::fs::remove_dir_all(path)
+            })
+            .unwrap();
+            assert!(!dir.path().exists(), "{code}");
+        }
     }
 
     #[test]

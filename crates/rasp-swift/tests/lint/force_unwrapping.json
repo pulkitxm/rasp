@@ -1,0 +1,48 @@
+[
+{"config": "only_rules:\n  - force_unwrapping\n", "examples": [
+{"path": "2.swift", "source": "navigationController?.pushViewController(viewController, animated: true)", "findings": []},
+{"path": "4.swift", "source": "try! canThrowErrors()", "findings": []},
+{"path": "5.swift", "source": "let object: Any!", "findings": []},
+{"path": "6.swift", "source": "@IBOutlet var constraints: [NSLayoutConstraint]!", "findings": []},
+{"path": "7.swift", "source": "setEditing(!editing, animated: true)", "findings": []},
+{"path": "8.swift", "source": "navigationController.setNavigationBarHidden(!navigationController.navigationBarHidden, animated: true)", "findings": []},
+{"path": "9.swift", "source": "if addedToPlaylist && (!self.selectedFilters.isEmpty || self.searchBar?.text?.isEmpty == false) {}", "findings": []},
+{"path": "10.swift", "source": "print(\"\\(xVar)!\")", "findings": []},
+{"path": "11.swift", "source": "var test = (!bar)", "findings": []},
+{"path": "12.swift", "source": "var a: [Int]!", "findings": []},
+{"path": "15.swift", "source": "func foo() -> [Int]!", "findings": []},
+{"path": "16.swift", "source": "func foo() -> [AnyHashable: Any]!", "findings": []},
+{"path": "17.swift", "source": "func foo() -> [Int]! { return [] }", "findings": []},
+{"path": "18.swift", "source": "return self", "findings": []},
+{"path": "19.swift", "source": "let url = URL(string: \"https://www.example.com\")!", "findings": []},
+{"path": "20.swift", "source": "let data = Data(hexString: \"AABBCCDD\")!", "findings": []},
+{"path": "21.swift", "source": "let image = UIImage(named: \"icon\")!", "findings": []},
+{"path": "22.swift", "source": "let url = NSURL(string: \"http://www.google.com\")!", "findings": []},
+{"path": "23.swift", "source": "let url = URL.init(string: \"https://www.example.com\")!", "findings": []},
+{"path": "25.swift", "source": "let url = NSURL(string: query)!", "findings": ["1:31 warning: Force unwrapping should be avoided"]},
+{"path": "26.swift", "source": "navigationController!.pushViewController(viewController, animated: true)", "findings": ["1:21 warning: Force unwrapping should be avoided"]},
+{"path": "27.swift", "source": "let unwrapped = optional!", "findings": ["1:25 warning: Force unwrapping should be avoided"]},
+{"path": "28.swift", "source": "return cell!", "findings": ["1:12 warning: Force unwrapping should be avoided"]},
+{"path": "29.swift", "source": "let dict = [\"Boooo\": \"👻\"]\nfunc bla() -> String {\n    return dict[\"Boooo\"]!\n}", "findings": ["3:25 warning: Force unwrapping should be avoided"]},
+{"path": "30.swift", "source": "let dict = [\"Boooo\": \"👻\"]\nfunc bla() -> String {\n    return dict[\"Boooo\"]!.contains(\"B\")\n}", "findings": ["3:25 warning: Force unwrapping should be avoided"]},
+{"path": "31.swift", "source": "let a = dict[\"abc\"]!.contains(\"B\")", "findings": ["1:20 warning: Force unwrapping should be avoided"]},
+{"path": "32.swift", "source": "dict[\"abc\"]!.bar(\"B\")", "findings": ["1:12 warning: Force unwrapping should be avoided"]},
+{"path": "33.swift", "source": "if dict[\"a\"]!!!! {}", "findings": ["1:13 warning: Force unwrapping should be avoided", "1:14 warning: Force unwrapping should be avoided", "1:15 warning: Force unwrapping should be avoided", "1:16 warning: Force unwrapping should be avoided"]},
+{"path": "34.swift", "source": "var foo: [Bool]! = dict[\"abc\"]!", "findings": ["1:31 warning: Force unwrapping should be avoided"]},
+{"path": "35.swift", "source": "realm.objects(SwiftUTF8Object.self).filter(\"%K == %@\", \"柱нǢкƱаم👍\", utf8TestString).first!", "findings": ["1:90 warning: Force unwrapping should be avoided"]},
+{"path": "36.swift", "source": "context(\"abc\") {\n  var foo: [Bool]! = dict[\"abc\"]!\n}", "findings": ["2:33 warning: Force unwrapping should be avoided"]},
+{"path": "37.swift", "source": "open var computed: String { return foo.bar! }", "findings": ["1:43 warning: Force unwrapping should be avoided"]},
+{"path": "38.swift", "source": "return self!", "findings": ["1:12 warning: Force unwrapping should be avoided"]},
+{"path": "39.swift", "source": "[1, 3, 5, 6].first { $0.isMultiple(of: 2) }!", "findings": ["1:44 warning: Force unwrapping should be avoided"]},
+{"path": "40.swift", "source": "map[\"a\"]!!", "findings": ["1:9 warning: Force unwrapping should be avoided", "1:10 warning: Force unwrapping should be avoided"]},
+{"path": "41.swift", "source": "let url = URL(string: variable)!", "findings": ["1:32 warning: Force unwrapping should be avoided"]},
+{"path": "42.swift", "source": "let url = URL(string: \"\\(dynamicValue)\")!", "findings": ["1:41 warning: Force unwrapping should be avoided"]},
+{"path": "43.swift", "source": "let result = someFunction(\"constant\")!", "findings": ["1:38 warning: Force unwrapping should be avoided"]}
+]},
+{"config": "only_rules:\n  - force_unwrapping\nforce_unwrapping:\n  ignored_literal_argument_functions: [\"someFunction(_:)\"]\n", "examples": [
+{"path": "24.swift", "source": "//\n// ignored_literal_argument_functions: [\"someFunction(_:)\"]\n//\n\nlet result = someFunction(\"constant\")!\n", "findings": []}
+]},
+{"config": "only_rules:\n  - force_unwrapping\nforce_unwrapping:\n  ignored_literal_argument_functions: []\n", "examples": [
+{"path": "44.swift", "source": "//\n// ignored_literal_argument_functions: []\n//\n\nlet url = URL(string: \"https://www.example.com\")!\n", "findings": ["5:49 warning: Force unwrapping should be avoided"]}
+]}
+]

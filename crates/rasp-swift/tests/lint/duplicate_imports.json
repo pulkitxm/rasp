@@ -1,0 +1,30 @@
+[
+{"config": "only_rules:\n  - duplicate_imports\n", "examples": [
+{"path": "1.swift", "source": "import A\nimport B\nimport C", "findings": []},
+{"path": "2.swift", "source": "import A.B\nimport A.C", "findings": []},
+{"path": "3.swift", "source": "@_implementationOnly import A\n@_implementationOnly import B", "findings": []},
+{"path": "4.swift", "source": "@testable import A\n@testable import B", "findings": []},
+{"path": "5.swift", "source": "#if DEBUG\n    @testable import KsApi\n#else\n    import KsApi\n#endif", "findings": []},
+{"path": "6.swift", "source": "import A // module\nimport B // module", "findings": []},
+{"path": "8.swift", "source": "import Foo\n@testable import struct Foo.Bar", "findings": []},
+{"path": "9.swift", "source": "import CoreImage\nimport CoreImage.CIFilterBuiltins", "findings": []},
+{"path": "10.swift", "source": "@_implementationOnly import A\n@_implementationOnly import A\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "@_implementationOnly import A\n"},
+{"path": "11.swift", "source": "@testable import A\n@testable import A\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "@testable import A\n"},
+{"path": "12.swift", "source": "@testable import Foo\nimport struct Foo.Bar", "findings": ["2:1 warning: Imports should be unique"], "fixed": "@testable import Foo"},
+{"path": "13.swift", "source": "import A\n#if DEBUG\n    @testable import KsApi\n#else\n    import KsApi\n#endif\nimport A\n", "findings": ["7:1 warning: Imports should be unique"], "fixed": "import A\n#if DEBUG\n    @testable import KsApi\n#else\n    import KsApi\n#endif\n"},
+{"path": "14.swift", "source": "import A\nimport class A.Foo\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import A\n"},
+{"path": "15.swift", "source": "import A\nimport enum A.Foo\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import A\n"},
+{"path": "16.swift", "source": "import A\nimport func A.Foo\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import A\n"},
+{"path": "17.swift", "source": "import A\nimport let A.Foo\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import A\n"},
+{"path": "18.swift", "source": "import A\nimport protocol A.Foo\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import A\n"},
+{"path": "19.swift", "source": "import A\nimport struct A.Foo\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import A\n"},
+{"path": "20.swift", "source": "import A\nimport typealias A.Foo\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import A\n"},
+{"path": "21.swift", "source": "import A\nimport var A.Foo\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import A\n"},
+{"path": "22.swift", "source": "import A.B\nimport A.B.C\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import A.B\n"},
+{"path": "23.swift", "source": "import Foundation\nimport Dispatch\nimport Foundation\n", "findings": ["3:1 warning: Imports should be unique"], "fixed": "import Foundation\nimport Dispatch\n"},
+{"path": "24.swift", "source": "import Foundation\nimport Foundation\nimport Foundation\n", "findings": ["2:1 warning: Imports should be unique", "3:1 warning: Imports should be unique"], "fixed": "import Foundation\n"},
+{"path": "25.swift", "source": "import Foundation\nimport Foundation.NSString\n", "findings": ["2:1 warning: Imports should be unique"], "fixed": "import Foundation\n"},
+{"path": "26.swift", "source": "import A.B.C\nimport A.B\n", "findings": ["1:1 warning: Imports should be unique"], "fixed": "import A.B\n"},
+{"path": "27.swift", "source": "import Foundation.NSString\nimport Foundation\n", "findings": ["1:1 warning: Imports should be unique"], "fixed": "import Foundation\n"}
+]}
+]

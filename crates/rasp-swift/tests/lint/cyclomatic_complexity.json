@@ -1,0 +1,8 @@
+[
+{"config": "only_rules:\n  - cyclomatic_complexity\n", "examples": [
+{"path": "1.swift", "source": "func f1() {\n    if true {\n        for _ in 1..5 { }\n    }\n    if false { }\n}", "findings": []},
+{"path": "2.swift", "source": "func f(code: Int) -> Int {\n    switch code {\n    case 0: fallthrough\n    case 1: return 1\n    case 2: return 1\n    case 3: return 1\n    case 4: return 1\n    case 5: return 1\n    case 6: return 1\n    case 7: return 1\n    case 8: return 1\n    default: return 1\n    }\n}", "findings": []},
+{"path": "3.swift", "source": "func f1() {\n    if true {}; if true {}; if true {}; if true {}; if true {}; if true {}\n    func f2() {\n        if true {}; if true {}; if true {}; if true {}; if true {}\n    }\n}", "findings": []},
+{"path": "4.swift", "source": "func f1() {\n    if true {\n        if true {\n            if false {}\n        }\n    }\n    if false {}\n    let i = 0\n    switch i {\n        case 1: break\n        case 2: break\n        case 3: break\n        case 4: break\n        default: break\n    }\n    for _ in 1...5 {\n        guard true else {\n            return\n        }\n    }\n}", "findings": ["1:1 warning: Function should have complexity 10 or less; currently complexity is 11"]}
+]}
+]

@@ -27,10 +27,6 @@ impl Span {
     }
 }
 
-fn without_ending(line: &str) -> &str {
-    line.trim_end_matches(['\r', '\n'])
-}
-
 fn essence(line: &str) -> String {
     line.trim_end()
         .trim_end_matches([';', ','])
@@ -38,6 +34,33 @@ fn essence(line: &str) -> String {
         .filter(|c| !c.is_whitespace())
         .map(|c| if c == '\'' { '"' } else { c })
         .collect()
+}
+
+fn plain(line: &str) -> &str {
+    let line = line.strip_suffix('\n').unwrap_or(line);
+    line.strip_suffix('\r').unwrap_or(line)
+}
+
+fn usual_ending(lines: &[&str]) -> &'static str {
+    let with = |ending: &str| lines.iter().filter(|line| line.ends_with(ending)).count();
+    if with("\r\n") * 2 > with("\n") {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
+fn ending_of<'l>(line: &'l str, usual: &'l str) -> &'l str {
+    line.strip_prefix(plain(line))
+        .filter(|ending| ending.ends_with('\n'))
+        .unwrap_or(usual)
+}
+
+fn push(out: &mut String, line: &str, ending: &str) {
+    out.push_str(plain(line));
+    if line.ends_with('\n') {
+        out.push_str(ending);
+    }
 }
 
 struct Hunks<'t> {
@@ -65,9 +88,9 @@ impl<'t> Hunks<'t> {
                 let (first_old, first_new) = (old_range.start, new_range.start);
                 let (old, new) = (&old, &new);
                 old_range.map(move |line| {
-                    let (old, new) = (old.get(line), new.get(first_new + line - first_old));
+                    let written = new.get(first_new + line - first_old);
                     !is_paired
-                        || old.copied().map(without_ending) != new.copied().map(without_ending)
+                        || old.get(line).map(|line| plain(line)) != written.map(|line| plain(line))
                 })
             })
             .collect();
@@ -117,18 +140,20 @@ impl<'t> Hunks<'t> {
     }
 
     fn within(&self, start: usize, end: usize) -> String {
+        let usual = usual_ending(&self.old);
         let mut out = String::new();
         for op in &self.diff {
             let old_range = op.old_range();
             let new_range = op.new_range();
             if old_range.len() == new_range.len() {
                 for (line, replacement) in old_range.zip(new_range) {
-                    let pick = if (start..=end).contains(&line) {
-                        self.new.get(replacement)
+                    let old = self.old.get(line).copied().unwrap_or_default();
+                    if (start..=end).contains(&line) {
+                        let new = self.new.get(replacement).copied().unwrap_or_default();
+                        push(&mut out, new, ending_of(old, usual));
                     } else {
-                        self.old.get(line)
-                    };
-                    out.extend(pick.copied());
+                        out.push_str(old);
+                    }
                 }
                 continue;
             }
@@ -137,12 +162,13 @@ impl<'t> Hunks<'t> {
             } else {
                 old_range.start <= end && old_range.end > start
             };
-            let lines = if touches {
-                self.new.get(new_range)
+            if touches {
+                for line in self.new.get(new_range).unwrap_or_default() {
+                    push(&mut out, line, usual);
+                }
             } else {
-                self.old.get(old_range)
-            };
-            out.extend(lines.unwrap_or_default().iter().copied());
+                out.extend(self.old.get(old_range).unwrap_or_default().iter().copied());
+            }
         }
         out
     }
@@ -276,6 +302,52 @@ mod tests {
                 "{span:?}"
             );
         }
+    }
+
+    #[test]
+    fn each_line_of_a_range_keeps_its_ending() {
+        for (original, expected) in [
+            (
+                "a  =  1\r\nb  =  2\r\nc  =  3\n",
+                "a  =  1\r\nb = 2\r\nc  =  3\n",
+            ),
+            (
+                "a  =  1\r\nb  =  2\nc  =  3\n",
+                "a  =  1\r\nb = 2\nc  =  3\n",
+            ),
+            (
+                "a  =  1\r\nb  =  2\nc  =  3\r\n",
+                "a  =  1\r\nb = 2\nc  =  3\r\n",
+            ),
+        ] {
+            for ending in ["\n", "\r\n"] {
+                let formatted = FORMATTED.replace('\n', ending);
+                let format = |text: &str| {
+                    Ok(text
+                        .replace("  ", " ")
+                        .replace("\r\n", "\n")
+                        .replace('\n', ending))
+                };
+                assert_eq!(
+                    formatted_part(original, &formatted, Span::Lines(2, 2), Yaml::None, format)
+                        .unwrap(),
+                    expected,
+                    "{original:?} {ending:?}"
+                );
+            }
+        }
+        let format = |_: &str| Ok("a = 1\nb = 2\n".to_owned());
+        assert_eq!(
+            formatted_part(
+                "a  =  1\r\nb  =  2",
+                "a = 1\nb = 2\n",
+                Span::Lines(1, 1),
+                Yaml::None,
+                format
+            )
+            .unwrap(),
+            "a = 1\r\nb  =  2"
+        );
     }
 
     #[test]

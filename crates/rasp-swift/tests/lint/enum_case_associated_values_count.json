@@ -1,0 +1,8 @@
+[
+{"config": "only_rules:\n  - enum_case_associated_values_count\n", "examples": [
+{"path": "1.swift", "source": "enum Employee {\n    case fullTime(name: String, retirement: Date, designation: String, contactNumber: Int)\n    case partTime(name: String, age: Int, contractEndDate: Date)\n}", "findings": []},
+{"path": "2.swift", "source": "enum Barcode {\n    case upc(Int, Int, Int, Int)\n}", "findings": []},
+{"path": "3.swift", "source": "enum Employee {\n    case fullTime(name: String, retirement: Date, age: Int, designation: String, contactNumber: Int)\n    case partTime(name: String, contractEndDate: Date, age: Int, designation: String, contactNumber: Int)\n}", "findings": ["2:10 warning: Enum case fullTime should contain less than 5 associated values: currently contains 5", "3:10 warning: Enum case partTime should contain less than 5 associated values: currently contains 5"]},
+{"path": "4.swift", "source": "enum Barcode {\n    case upc(Int, Int, Int, Int, Int, Int)\n}", "findings": ["2:10 error: Enum case upc should contain less than 5 associated values: currently contains 6"]}
+]}
+]

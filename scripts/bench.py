@@ -23,8 +23,11 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       so a command past the limit is counted 10 more times in both binaries,
       and the lowest counts are compared. A command that the old rasp cannot
       run is reported and not compared. Also lists the size of both binaries,
-      which never fails the run. lint reads only the Python and TypeScript
-      files, as other linters are separate programs whose work is not counted.
+      which never fails the run. fmt cold and fmt warm read no Rust files.
+      fmt rust reads a few of them and also counts the programs that rasp
+      starts, so that the built-in formatter is compared with the rustfmt it
+      replaced. lint reads only the Python and TypeScript files, as other
+      linters are separate programs whose work is not counted.
       files keeps its answer until the end, as it would otherwise print early
       or late depending on the clock. spell cold may need 2 percent more than
       the limit: typos searches a short text once for each character, and where
@@ -47,6 +50,7 @@ COMMANDS = {
     "check warm": ["check", "--quiet"],
     "fmt cold": ["fmt", "--check"],
     "fmt warm": ["fmt", "--check"],
+    "fmt rust": ["fmt", "--check"],
     "lint cold": ["lint", "--quiet"],
     "lint warm": ["lint", "--quiet"],
     "spell cold": ["spell", "--quiet"],
@@ -75,7 +79,10 @@ SOURCES = {
 }
 
 
-def project(root: Path, files: int, kinds: tuple[str, ...] = tuple(SOURCES)) -> None:
+RUST_FILES = 16
+
+
+def project(root: Path, files: int, kinds: tuple[str, ...]) -> None:
     for number in range(files):
         kind = kinds[number % len(kinds)]
         folder = root / f"area{number % 7}" / f"part{number % 40}"
@@ -116,18 +123,31 @@ def run(command: list, root: Path, cache: Path) -> subprocess.CompletedProcess:
     )
 
 
-def instructions(command: list, root: Path, cache: Path, cpu: int) -> int | None:
+def instructions(
+    command: list, root: Path, cache: Path, cpu: int, children: bool
+) -> int | None:
     counter = (
         "valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null"
     )
-    done = run(["taskset", "-c", str(cpu), *counter.split(), *command], root, cache)
+    with tempfile.TemporaryDirectory() as reports:
+        watch = [
+            f"--trace-children={'yes' if children else 'no'}",
+            f"--log-file={reports}/%p",
+        ]
+        done = run(
+            ["taskset", "-c", str(cpu), *counter.split(), *watch, *command],
+            root,
+            cache,
+        )
+        report = "".join(
+            path.read_text(errors="replace") for path in sorted(Path(reports).iterdir())
+        )
     if done.returncode not in (0, 1):
         return None
-    report = done.stderr.decode(errors="replace")
-    found = re.search(r"I\s+refs:\s+([\d,]+)", report)
-    if found is None:
+    found = re.findall(r"I\s+refs:\s+([\d,]+)", report)
+    if not found:
         sys.exit(f"valgrind exited with {done.returncode}:\n{report[-2000:]}")
-    return int(found.group(1).replace(",", ""))
+    return sum(int(refs.replace(",", "")) for refs in found)
 
 
 def measure(
@@ -143,7 +163,9 @@ def measure(
             if name.endswith("warm"):
                 for _ in range(2):
                     run(command, root, Path(cache))
-            counts.append(instructions(command, root, Path(cache), cpu))
+            counts.append(
+                instructions(command, root, Path(cache), cpu, name == "fmt rust")
+            )
     cpus.put(cpu)
     return None if None in counts else min(counts)
 
@@ -175,9 +197,17 @@ def count(options: argparse.Namespace) -> int:
     )
     with tempfile.TemporaryDirectory() as folder:
         base = Path(folder).resolve()
-        for name, kinds in {"project": tuple(SOURCES), "python": ("py",)}.items():
+        every = tuple(SOURCES)
+        folders = {
+            "project": (every, options.files),
+            "plain": (tuple(kind for kind in SOURCES if kind != "rs"), options.files),
+            "python": (("py",), options.files),
+            "rust": (("rs",), RUST_FILES),
+        }
+        for name, (kinds, files) in folders.items():
             (base / name).mkdir()
-            project(base / name, options.files, kinds)
+            project(base / name, files, kinds)
+        roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
         for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))
         settle(base)
@@ -193,7 +223,10 @@ def count(options: argparse.Namespace) -> int:
                     lambda job: measure(
                         binaries[job[0]],
                         job[1],
-                        base / ("python" if job[1][:6] == "python" else "project"),
+                        base
+                        / roots.get(
+                            job[1], "python" if job[1][:6] == "python" else "project"
+                        ),
                         repeat,
                         cpus,
                     ),
