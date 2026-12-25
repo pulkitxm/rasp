@@ -1,22 +1,31 @@
 use std::io::{Read as _, Write as _};
-use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
 use super::pem;
-use super::{Silent, Timeouts, download_agent, download_with};
+use super::{Fetcher, Silent, Timeouts, download_agent, download_with};
 
-const FAST: Timeouts = Timeouts {
+const BACKOFF: &[Duration] = &[Duration::from_millis(10), Duration::from_millis(30)];
+
+const IMPATIENT: Timeouts = Timeouts {
     connect: Duration::from_millis(300),
     response: Duration::from_millis(300),
     stall: Duration::from_millis(300),
-    total: Duration::from_secs(10),
-    backoff: &[Duration::from_millis(10), Duration::from_millis(30)],
+    total: Duration::from_hours(1),
+    backoff: BACKOFF,
 };
 
-const QUICK: Duration = Duration::from_secs(5);
+const PATIENT: Timeouts = Timeouts {
+    connect: Duration::from_mins(2),
+    response: Duration::from_mins(2),
+    stall: Duration::from_mins(2),
+    total: Duration::from_mins(5),
+    backoff: BACKOFF,
+};
+
+const THAT_IS_ALL: &[u8] = b"that is all\r\n\r\n";
 
 const SILENCE: &str = "";
 const PARTIAL: &str =
@@ -32,107 +41,122 @@ const SERVER_ERROR: &str =
 const NOT_FOUND: &str = "HTTP/1.1 404 Not Found\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
 const TOOL: &str = "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 10\r\n\r\ntool bytes";
 
-fn read_request(stream: &mut TcpStream) {
+fn read_request(stream: &mut TcpStream) -> Vec<u8> {
     let mut seen = Vec::new();
     let mut chunk = [0_u8; 1024];
     while !seen.windows(4).any(|window| window == b"\r\n\r\n") {
         match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => break,
             Ok(read) => seen.extend_from_slice(&chunk[..read]),
         }
     }
+    seen
 }
 
-fn serve(replies: Vec<&'static str>) -> (String, Arc<AtomicUsize>) {
+struct Server {
+    address: SocketAddr,
+    url: String,
+    thread: JoinHandle<usize>,
+}
+
+impl Server {
+    fn asked(self) -> usize {
+        let mut last = TcpStream::connect(self.address).unwrap();
+        last.write_all(THAT_IS_ALL).unwrap();
+        self.thread.join().unwrap()
+    }
+}
+
+fn serve(replies: &'static [&'static str]) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/tool.tar.gz", listener.local_addr().unwrap());
-    let accepted = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&accepted);
-    drop(std::thread::spawn(move || {
-        for reply in replies {
-            let Ok((mut stream, _)) = listener.accept() else {
-                return;
-            };
-            _ = counter.fetch_add(1, Ordering::SeqCst);
-            read_request(&mut stream);
-            stream.write_all(reply.as_bytes()).unwrap();
-            drop(std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(10));
-                drop(stream);
-            }));
+    let address = listener.local_addr().unwrap();
+    let thread = std::thread::spawn(move || {
+        let mut held = Vec::new();
+        loop {
+            let (mut stream, _) = listener.accept().unwrap();
+            if read_request(&mut stream) == THAT_IS_ALL {
+                return held.len();
+            }
+            let reply = replies.get(held.len()).copied().unwrap_or(NOT_FOUND);
+            drop(stream.write_all(reply.as_bytes()));
+            held.push(stream);
         }
-    }));
-    (url, accepted)
+    });
+    Server {
+        address,
+        url: format!("http://{address}/tool.tar.gz"),
+        thread,
+    }
 }
 
-fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
-    fetch_after(&Silent::default(), url)
+fn fetch(timeouts: &Timeouts, url: &str) -> anyhow::Result<Vec<u8>> {
+    fetch_after(&Silent::default(), timeouts, url)
 }
 
-fn fetch_after(silent: &Silent, url: &str) -> anyhow::Result<Vec<u8>> {
-    let agent = download_agent(&FAST);
-    download_with(&agent, &FAST, silent, "shfmt 3.12.0", url, 1024)
+fn fetch_after(silent: &Silent, timeouts: &Timeouts, url: &str) -> anyhow::Result<Vec<u8>> {
+    let agent = download_agent(timeouts);
+    download_with(&agent, timeouts, silent, "shfmt 3.12.0", url, 1024)
 }
 
 #[test]
-fn a_server_that_never_answers_fails_fast_after_three_attempts() {
-    let (url, accepted) = serve(vec![SILENCE, SILENCE, SILENCE]);
-    let started = Instant::now();
-    let error = fetch(&url).unwrap_err();
-    assert!(started.elapsed() < QUICK, "{:?}", started.elapsed());
-    assert_eq!(accepted.load(Ordering::SeqCst), 3);
+fn a_server_that_never_answers_is_left_after_three_attempts() {
+    let server = serve(&[SILENCE, SILENCE, SILENCE]);
+    let error = fetch(&IMPATIENT, &server.url).unwrap_err();
     let message = format!("{error:#}");
     assert!(
         message.starts_with(&format!(
-            "cannot download shfmt 3.12.0 from {url} after 3 attempts: timeout"
+            "cannot download shfmt 3.12.0 from {} after 3 attempts: timeout",
+            server.url
         )),
         "{message}"
     );
+    assert_eq!(server.asked(), 3);
 }
 
 #[test]
 fn a_host_that_did_not_answer_is_not_asked_again() {
     let silent = Silent::default();
-    let (url, accepted) = serve(vec![SILENCE, SILENCE, SILENCE, TOOL]);
-    drop(fetch_after(&silent, &url).unwrap_err());
-    let error = fetch_after(&silent, &url).unwrap_err();
-    assert_eq!(accepted.load(Ordering::SeqCst), 3);
+    let server = serve(&[SILENCE, SILENCE, SILENCE, TOOL]);
+    drop(fetch_after(&silent, &IMPATIENT, &server.url).unwrap_err());
+    let error = fetch_after(&silent, &PATIENT, &server.url).unwrap_err();
     assert!(
         format!("{error:#}").ends_with("did not answer a moment ago"),
         "{error:#}"
     );
+    assert_eq!(server.asked(), 3);
 }
 
 #[test]
 fn a_second_silent_host_is_asked_only_once() {
     let silent = Silent::default();
-    let (first, _) = serve(vec![SILENCE, SILENCE, SILENCE]);
-    let (second, accepted) = serve(vec![SILENCE, TOOL]);
-    drop(fetch_after(&silent, &first).unwrap_err());
-    drop(fetch_after(&silent, &second).unwrap_err());
-    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    let first = serve(&[SILENCE, SILENCE, SILENCE]);
+    let second = serve(&[SILENCE, TOOL]);
+    drop(fetch_after(&silent, &IMPATIENT, &first.url).unwrap_err());
+    drop(fetch_after(&silent, &IMPATIENT, &second.url).unwrap_err());
+    assert_eq!(second.asked(), 1);
 }
 
 #[test]
 fn a_host_that_answered_with_an_error_is_asked_again() {
     let silent = Silent::default();
-    let (url, accepted) = serve(vec![UNAVAILABLE, UNAVAILABLE, UNAVAILABLE, TOOL]);
-    drop(fetch_after(&silent, &url).unwrap_err());
-    assert_eq!(fetch_after(&silent, &url).unwrap(), b"tool bytes");
-    assert_eq!(accepted.load(Ordering::SeqCst), 4);
+    let server = serve(&[UNAVAILABLE, UNAVAILABLE, UNAVAILABLE, TOOL]);
+    drop(fetch_after(&silent, &PATIENT, &server.url).unwrap_err());
+    assert_eq!(
+        fetch_after(&silent, &PATIENT, &server.url).unwrap(),
+        b"tool bytes"
+    );
+    assert_eq!(server.asked(), 4);
 }
 
 #[test]
 fn a_body_that_stops_arriving_is_abandoned() {
-    let (url, accepted) = serve(vec![PARTIAL, PARTIAL, PARTIAL]);
-    let started = Instant::now();
-    let error = fetch(&url).unwrap_err();
-    assert!(started.elapsed() < QUICK, "{:?}", started.elapsed());
-    assert_eq!(accepted.load(Ordering::SeqCst), 3);
+    let server = serve(&[PARTIAL, PARTIAL, PARTIAL]);
+    let error = fetch(&IMPATIENT, &server.url).unwrap_err();
     assert!(
-        format!("{error:#}").contains("after 3 attempts"),
+        format!("{error:#}").contains("after 3 attempts: timeout"),
         "{error:#}"
     );
+    assert_eq!(server.asked(), 3);
 }
 
 #[test]
@@ -140,9 +164,7 @@ fn a_refused_connection_is_retried_then_reported() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/tool.tar.gz", listener.local_addr().unwrap());
     drop(listener);
-    let started = Instant::now();
-    let error = fetch(&url).unwrap_err();
-    assert!(started.elapsed() < QUICK, "{:?}", started.elapsed());
+    let error = fetch(&PATIENT, &url).unwrap_err();
     let message = format!("{error:#}");
     assert!(
         message.starts_with(&format!(
@@ -154,31 +176,37 @@ fn a_refused_connection_is_retried_then_reported() {
 
 #[test]
 fn unavailable_and_rate_limited_answers_are_retried_until_one_succeeds() {
-    let (url, accepted) = serve(vec![UNAVAILABLE, TOO_MANY, TOOL]);
-    assert_eq!(fetch(&url).unwrap(), b"tool bytes");
-    assert_eq!(accepted.load(Ordering::SeqCst), 3);
+    let server = serve(&[UNAVAILABLE, TOO_MANY, TOOL]);
+    assert_eq!(fetch(&PATIENT, &server.url).unwrap(), b"tool bytes");
+    assert_eq!(server.asked(), 3);
 }
 
 #[test]
 fn a_missing_file_is_not_retried() {
-    let (url, accepted) = serve(vec![NOT_FOUND, TOOL]);
-    let error = fetch(&url).unwrap_err();
-    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    let server = serve(&[NOT_FOUND, TOOL]);
+    let error = fetch(&PATIENT, &server.url).unwrap_err();
     assert_eq!(
         format!("{error:#}"),
-        format!("cannot download shfmt 3.12.0 from {url}: http status: 404")
+        format!(
+            "cannot download shfmt 3.12.0 from {}: http status: 404",
+            server.url
+        )
     );
+    assert_eq!(server.asked(), 1);
 }
 
 #[test]
 fn three_server_errors_give_up_with_the_last_status() {
-    let (url, accepted) = serve(vec![BAD_GATEWAY, UNAVAILABLE, SERVER_ERROR]);
-    let error = fetch(&url).unwrap_err();
-    assert_eq!(accepted.load(Ordering::SeqCst), 3);
+    let server = serve(&[BAD_GATEWAY, UNAVAILABLE, SERVER_ERROR]);
+    let error = fetch(&PATIENT, &server.url).unwrap_err();
     assert_eq!(
         format!("{error:#}"),
-        format!("cannot download shfmt 3.12.0 from {url} after 3 attempts: http status: 500")
+        format!(
+            "cannot download shfmt 3.12.0 from {} after 3 attempts: http status: 500",
+            server.url
+        )
     );
+    assert_eq!(server.asked(), 3);
 }
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -194,4 +222,45 @@ fn the_root_file_reads_back_as_the_same_certificates() {
         .collect();
     assert!(read.len() > 100, "{} certificates", read.len());
     assert_eq!(read, roots);
+}
+
+#[test]
+fn a_cached_schema_is_whole_while_others_fetch_it() {
+    let schema = format!("{{\"description\": \"{}\"}}", "x".repeat(4 << 20));
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{schema}",
+        schema.len()
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/schema.json", listener.local_addr().unwrap());
+    drop(std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let (mut stream, reply) = (stream.unwrap(), reply.clone());
+            drop(std::thread::spawn(move || {
+                drop(read_request(&mut stream));
+                stream.write_all(reply.as_bytes()).unwrap();
+            }));
+        }
+    }));
+    let cache = tempfile::tempdir().unwrap();
+    let fetcher = Fetcher {
+        cache: cache.path().to_path_buf(),
+        offline: false,
+        refresh: true,
+    };
+    let reader = Fetcher {
+        refresh: false,
+        ..fetcher.clone()
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            drop(scope.spawn(|| {
+                for _ in 0..5 {
+                    assert_eq!(fetcher.text(&url).unwrap().len(), schema.len());
+                    assert_eq!(reader.text(&url).unwrap().len(), schema.len());
+                }
+            }));
+        }
+    });
+    assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 1);
 }

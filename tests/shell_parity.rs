@@ -249,9 +249,13 @@ type Key = (String, u64, u64, u64, u64, String);
 
 fn shellcheck_findings(shellcheck: &Path, root: &Path) -> BTreeSet<Key> {
     let rels: Vec<&str> = SCRIPTS.iter().map(|(rel, _)| *rel).collect();
+    shellcheck_findings_in(shellcheck, root, &rels)
+}
+
+fn shellcheck_findings_in(shellcheck: &Path, root: &Path, rels: &[&str]) -> BTreeSet<Key> {
     let output = Command::new(shellcheck)
         .arg("--format=json1")
-        .args(&rels)
+        .args(rels)
         .current_dir(root)
         .output()
         .unwrap();
@@ -324,6 +328,72 @@ fn lint_matches_shellcheck() {
     let want = shellcheck_findings(&shellcheck, &root);
     assert!(!want.is_empty(), "the corpus triggers shellcheck");
     assert_eq!(rasp_findings(&root), want);
+}
+
+#[test]
+fn scripts_that_source_each_other_are_linted_as_in_one_run() {
+    let Some(shellcheck) = official("RASP_PARITY_SHELLCHECK", "shellcheck") else {
+        return;
+    };
+    let dir = project();
+    let mut scripts = vec![
+        (
+            "lib/common.sh".to_owned(),
+            "#!/bin/bash\nshared=1\nunset_here() { echo $1; }\n. lib/Deep.bash\n".to_owned(),
+        ),
+        (
+            "lib/Deep.bash".to_owned(),
+            "deep=2\n. lib/common.sh\n".to_owned(),
+        ),
+        (
+            "lib/with space.sh".to_owned(),
+            "spaced=3\ncd /tmp\n".to_owned(),
+        ),
+    ];
+    for n in 0..60 {
+        let source = match n % 5 {
+            0 => "source lib/common.sh",
+            1 => ". ./lib/common.sh",
+            2 => "# shellcheck source=lib/Deep.bash\n. \"$DIR/x\"",
+            3 => "source 'lib/with space.sh'",
+            _ => "source lib/missing.sh",
+        };
+        scripts.push((
+            format!("run/{n}.sh"),
+            format!(
+                "#!/bin/bash\n{source}\necho $shared \"$deep\" \"$spaced\" \"$other\"\n{}",
+                "echo $((n + 1))\n".repeat(n)
+            ),
+        ));
+    }
+    for (rel, text) in &scripts {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+    }
+    let root = dir.path().canonicalize().unwrap();
+    let rels: Vec<&str> = scripts.iter().map(|(rel, _)| rel.as_str()).collect();
+    let want = shellcheck_findings_in(&shellcheck, &root, &rels);
+    let rules: BTreeSet<&str> = want.iter().map(|key| key.5.as_str()).collect();
+    assert!(rules.contains("shellcheck/SC2154"), "{rules:?}");
+    assert!(rules.contains("shellcheck/SC1091"), "{rules:?}");
+    assert_eq!(rasp_findings(&root), want);
+}
+
+#[test]
+fn a_mistake_in_shellcheckrc_is_reported_once() {
+    if official("RASP_PARITY_SHELLCHECK", "shellcheck").is_none() {
+        return;
+    }
+    let dir = project();
+    for name in ["a.sh", "b.sh"] {
+        std::fs::write(dir.path().join(name), "#!/bin/bash\necho hi\n").unwrap();
+    }
+    std::fs::write(dir.path().join(".shellcheckrc"), "unknown-key=all\n").unwrap();
+    let output = rasp(dir.path(), &["lint", "."]);
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{shown}");
+    assert_eq!(shown.matches("SC1107").count(), 1, "{shown}");
 }
 
 #[test]

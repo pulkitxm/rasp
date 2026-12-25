@@ -772,6 +772,31 @@ fn diff_summary_counts_lines() {
 }
 
 #[test]
+fn the_diff_summary_of_a_short_text_counts_what_the_whole_diff_shows() {
+    let mut seed = 7_u64;
+    let mut next = |most: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        usize::try_from(seed >> 33).unwrap() % most
+    };
+    for round in 0..3000 {
+        let mut text = || {
+            let lines = (0..next(14)).map(|_| {
+                let end = ["\n", "\n", "\r\n", "\r", "\n\n"][next(5)];
+                format!("{}{end}", ["a", "b", "c", " d", "\u{e9}", ""][next(6)])
+            });
+            let text: String = lines.collect();
+            text + ["", "", "z"][next(3)]
+        };
+        let (before, after) = (text(), text());
+        assert_eq!(
+            super::line_changes(&before, &after),
+            super::shown_changes(&before, &after),
+            "{round}: {before:?} {after:?}"
+        );
+    }
+}
+
+#[test]
 #[cfg(all(feature = "markup", feature = "js"))]
 fn svelte_keeps_identifiers_attributes_and_comments_that_end_in_multibyte_characters() {
     let text = "<script>\n  let \u{3b1}\u{3b2} = 1; // \u{65e5}\u{672c}\n</script>\n\n{#each things as \u{102a7}}\n  <p class=\u{3b1}\u{3b2}>{\u{102a7}}</p>\n{/each}\n";
@@ -1217,22 +1242,102 @@ fn a_config_that_never_finishes_loading_is_stopped() {
 }
 
 #[test]
-fn a_config_that_leaves_a_timer_running_still_loads() {
+fn a_config_loads_as_soon_as_node_printed_it() {
+    if !node_on_path() {
+        return;
+    }
+    for (name, keeps_node) in [
+        ("a timer", "setTimeout(() => process.exit(3), 60000);"),
+        (
+            "an exit handler",
+            "process.on('exit', () => { for (const end = Date.now() + 60000; Date.now() < end; ); process.exitCode = 3; });",
+        ),
+    ] {
+        let project = Project::new(&[(
+            ".prettierrc.cjs",
+            &format!("{keeps_node}\nmodule.exports = {{ semi: false }};\n"),
+        )]);
+        let started = std::time::Instant::now();
+        let result = super::node_config::run(
+            &project.root().join(".prettierrc.cjs"),
+            None,
+            std::time::Duration::MAX,
+        );
+        assert_eq!(
+            result
+                .unwrap_or_else(|error| panic!("{name}: {error:?} after {:?}", started.elapsed())),
+            serde_json::json!({ "semi": false }),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_exit_handlers_of_a_config_still_run() {
     if !node_on_path() {
         return;
     }
     let project = Project::new(&[(
         ".prettierrc.cjs",
-        "setInterval(() => {}, 1000);\nmodule.exports = { semi: false };\n",
+        "const fs = require('node:fs');\nfs.writeFileSync('scratch', '');\nsetTimeout(() => {}, 60000);\nprocess.on('exit', () => { for (const end = Date.now() + 20; Date.now() < end; ); fs.rmSync('scratch'); });\nmodule.exports = { semi: false };\n",
     )]);
     let result = super::node_config::run(
         &project.root().join(".prettierrc.cjs"),
         None,
-        std::time::Duration::from_secs(20),
+        std::time::Duration::MAX,
     );
     assert_eq!(
-        result.ok(),
-        Some(serde_json::json!({ "semi": false })),
-        "node exits once the config is printed"
+        result.unwrap_or_else(|error| panic!("{error:?}")),
+        serde_json::json!({ "semi": false })
+    );
+    assert!(!project.root().join("scratch").exists());
+}
+
+#[test]
+fn a_config_that_throws_is_reported_while_what_it_started_still_talks() {
+    if !node_on_path() {
+        return;
+    }
+    for (name, stdio) in [
+        ("stdout", "['ignore', 'inherit', 'ignore']"),
+        ("stderr", "['ignore', 'ignore', 'inherit']"),
+    ] {
+        let project = Project::new(&[(
+            ".prettierrc.cjs",
+            &format!(
+                "const talks = \"setInterval(() => process.{name}.write('.'), 50); setTimeout(() => {{ require('node:fs').writeFileSync('silent', ''); process.exit(); }}, 20000);\";\nrequire('node:child_process').spawn(process.execPath, ['-e', talks], {{ cwd: __dirname, detached: true, stdio: {stdio} }}).unref();\nthrow new Error('broken config');\n"
+            ),
+        )]);
+        let error = super::node_config::run(
+            &project.root().join(".prettierrc.cjs"),
+            None,
+            std::time::Duration::MAX,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:?}").contains("broken config"),
+            "{name}: {error:?}"
+        );
+        assert!(!project.root().join("silent").exists(), "{name}");
+    }
+}
+
+#[test]
+fn what_a_config_prints_neither_slows_it_down_nor_replaces_it() {
+    if !node_on_path() {
+        return;
+    }
+    let project = Project::new(&[(
+        ".prettierrc.cjs",
+        "const mark = 'rasp-0123456789abcdef';\nconsole.log(process.argv, process.execArgv, process._eval);\nprocess.stdout.write('x'.repeat(30e6) + mark + '{\"semi\":true}' + mark);\nmodule.exports = { semi: false };\n",
+    )]);
+    let result = super::node_config::run(
+        &project.root().join(".prettierrc.cjs"),
+        None,
+        std::time::Duration::from_secs(30),
+    );
+    assert_eq!(
+        result.unwrap_or_else(|error| panic!("{error:?}")),
+        serde_json::json!({ "semi": false })
     );
 }

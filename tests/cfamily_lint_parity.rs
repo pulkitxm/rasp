@@ -375,8 +375,6 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
     };
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    std::fs::create_dir_all(root.join("include")).unwrap();
-    std::fs::write(root.join("include/size.h"), "int size(void);\n").unwrap();
     for name in ["a.c", "b.c"] {
         std::fs::write(root.join(name), "#include \"size.h\"\n").unwrap();
     }
@@ -391,6 +389,8 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
             .unwrap();
         String::from_utf8(output.stderr).unwrap()
     };
+    let away = tempfile::tempdir().unwrap();
+    std::fs::write(away.path().join("size.h"), "int size(void);\n").unwrap();
     let hint = "warning: clang-tidy could not find headers included in 2 files, because there is no compile_commands.json";
     assert_eq!(stderr().matches(hint).count(), 1, "{}", stderr());
     let commands: Vec<serde_json::Value> = ["a.c", "b.c"]
@@ -399,7 +399,7 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
             serde_json::json!({
                 "directory": root,
                 "file": name,
-                "arguments": ["clang", "-I", "include", "-c", name],
+                "arguments": ["clang", "-I", away.path(), "-c", name],
             })
         })
         .collect();
@@ -622,6 +622,38 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
 }
 
 #[test]
+fn a_part_that_no_file_includes_is_named_and_a_fragment_is_not() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("ok.c"),
+        "int size(int *p) {\n  return sizeof(p) / sizeof(int *);\n}\n",
+    )
+    .unwrap();
+    for name in ["values.inl", "values.h++"] {
+        std::fs::write(root.join(name), "{1, 2},\n{3, 4},\n").unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found = value["diagnostics"].as_array().unwrap();
+        assert_eq!(found.len(), 1, "{value}");
+        assert_eq!(found[0]["path"], "ok.c", "{value}");
+        assert_eq!(value["failed"].as_array().unwrap().len(), 0, "{value}");
+        let [(path, reason)] = &skipped_files(&value)[..] else {
+            panic!("{value}")
+        };
+        assert_eq!(path, "values.h++", "{value}");
+        assert!(
+            reason.starts_with("does not compile on its own (values.h++:1: "),
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn headers_are_linted_in_the_language_of_their_project() {
     let Some(tidy) = official() else {
         return;
@@ -710,6 +742,18 @@ fn a_nested_clang_tidy_file_that_disables_every_check_silences_only_its_folder()
     }
 }
 
+fn skipped_files(report: &serde_json::Value) -> Vec<(String, String)> {
+    report["skipped"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|file| {
+            let text = |key: &str| file[key].as_str().unwrap().to_owned();
+            (text("path"), text("reason"))
+        })
+        .collect()
+}
+
 #[test]
 fn cuda_files_get_no_error_when_cuda_is_missing() {
     let Some(tidy) = official() else {
@@ -745,7 +789,12 @@ fn cuda_files_get_no_error_when_cuda_is_missing() {
                 (text("path"), text("rule"))
             })
             .collect();
-        (found, String::from_utf8_lossy(&output.stderr).into_owned())
+        let skipped = skipped_files(&value);
+        (
+            found,
+            skipped,
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
     };
     let wanted = |paths: &[&str]| -> Vec<(String, String)> {
         paths
@@ -758,16 +807,19 @@ fn cuda_files_get_no_error_when_cuda_is_missing() {
             })
             .collect()
     };
-    let note =
-        "warning: clang-tidy could not lint kernel.cu and 1 more file: CUDA is not installed,";
+    let waiting = "waiting for the CUDA toolkit, which it is written for";
     for _ in 0..2 {
-        let (found, stderr) = run();
+        let (found, skipped, stderr) = run();
         assert_eq!(
             found,
             wanted(&["host.c", "kernel.cu", "size.cuh"]),
             "{stderr}"
         );
-        assert_eq!(stderr.matches(note).count(), 1, "{stderr}");
+        assert_eq!(
+            skipped,
+            ["kernel.cu", "size.cuh"].map(|path| (path.to_owned(), waiting.to_owned())),
+            "{stderr}"
+        );
     }
     let command = |file: &str| {
         serde_json::json!({
@@ -786,12 +838,13 @@ fn cuda_files_get_no_error_when_cuda_is_missing() {
         {"directory": root, "file": "host.c", "arguments": ["clang", "-c", "host.c"]},
     ]);
     std::fs::write(root.join("compile_commands.json"), commands.to_string()).unwrap();
-    let (found, stderr) = run();
+    let (found, skipped, stderr) = run();
     assert_eq!(
         found,
         wanted(&["host.c", "kernel.cu", "size.cuh"]),
         "{stderr}"
     );
+    assert!(skipped.is_empty(), "{skipped:?}");
     assert!(!stderr.contains("CUDA"), "{stderr}");
 }
 
@@ -827,14 +880,12 @@ fn cuda_files_that_compile_without_cuda_keep_every_finding() {
         found.iter().all(|(path, _)| *path == "empty.cuh"),
         "{value}"
     );
-    assert_eq!(value["summary"]["complete"], false, "{value}");
-    let failed = value["failed"].as_array().unwrap();
-    assert_eq!(failed.len(), 1, "{value}");
-    assert!(
-        failed[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("wrong.cu: CUDA is not installed"),
+    assert_eq!(
+        skipped_files(&value),
+        [(
+            "wrong.cu".to_owned(),
+            "waiting for the CUDA toolkit, which it is written for".to_owned()
+        )],
         "{value}"
     );
 }
@@ -920,17 +971,11 @@ fn a_correct_header_gets_no_compile_error_from_its_neighbours() {
             [("own.h", "clang-tidy/bugprone-sizeof-expression")],
             "{value}"
         );
-        let failed: Vec<&str> = value["failed"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|f| f["message"].as_str().unwrap())
-            .collect();
-        assert_eq!(failed.len(), 1, "{value}");
+        let skipped = skipped_files(&value);
+        assert_eq!(skipped.len(), 1, "{value}");
         assert!(
-            failed[0].contains("table.h++")
-                && failed[0].contains("without the file that includes it"),
-            "{failed:?}"
+            skipped[0].0 == "table.h++" && skipped[0].1.contains("no source file here includes it"),
+            "{skipped:?}"
         );
     }
 }
@@ -964,12 +1009,11 @@ fn a_broken_header_keeps_the_errors_of_its_own_language() {
             .map(|d| (d["path"].as_str().unwrap(), d["line"].as_u64().unwrap()))
             .collect();
         assert_eq!(found, [("bar.h", 3), ("bar.h", 4)], "{value}");
-        let failed = value["failed"].as_array().unwrap();
-        assert_eq!(failed.len(), 1, "{value}");
-        let message = failed[0]["message"].as_str().unwrap();
+        let skipped = skipped_files(&value);
+        assert_eq!(skipped.len(), 1, "{value}");
         assert!(
-            message.contains("part.h++") && message.contains("'Missing'"),
-            "{message}"
+            skipped[0].0 == "part.h++" && skipped[0].1.contains("'Missing'"),
+            "{skipped:?}"
         );
     }
 }
@@ -1011,8 +1055,8 @@ fn a_part_that_does_not_compile_alone_is_checked_once() {
     let cold = runs();
     assert!(cold > 0, "{first}");
     let second = lint_json(&root, &fake, true);
-    assert_eq!(second["failed"], first["failed"]);
-    assert_eq!(second["failed"].as_array().unwrap().len(), 1, "{second}");
+    assert_eq!(second["skipped"], first["skipped"]);
+    assert_eq!(skipped_files(&second).len(), 1, "{second}");
     assert_eq!(runs(), cold, "the second run started clang-tidy again");
 }
 
