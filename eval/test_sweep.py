@@ -97,6 +97,19 @@ class FindingsTest(unittest.TestCase):
             {"js:exports": 2, "js:files": 1, "python:function": 2, "python:import": 1},
         )
 
+    def test_long_reports_that_differ_are_compared_at_once(self):
+        first = [f'"line": {number % 200}' for number in range(400_000)]
+        second = [*first[:1000], '"line": "new"', *first[200_100:]]
+        started = time.process_time()
+        found = sweep.difference("\n".join(first), "\n".join(second), shown=1)
+        self.assertLess(time.process_time() - started, 5)
+        self.assertEqual(found, ['-"line": 0', '+"line": "new"'])
+
+    def test_a_difference_starts_at_the_first_line_that_differs(self):
+        self.assertEqual(sweep.difference("a\nb", "a\nb\nc"), ["+c"])
+        self.assertEqual(sweep.difference("a\nb", "a\nx"), ["-b", "+x"])
+        self.assertEqual(sweep.difference("a\r\nb", "a\nb"), [])
+
     def test_volatile_timings_do_not_break_determinism(self):
         first = '{"durationMs": 12.5, "diagnostics": []}\nScanned 10 files in 31ms\n'
         second = '{"durationMs": 9.1, "diagnostics": []}\nScanned 10 files in 1.2s\n'

@@ -774,6 +774,13 @@ impl ConfigurationTransformer for ConfigArguments {
 }
 
 impl CheckCommand {
+    pub fn config_arguments(
+        self,
+        global_options: GlobalConfigArgs,
+    ) -> anyhow::Result<ConfigArguments> {
+        Ok(self.partition(global_options)?.1)
+    }
+
     /// Partition the CLI into command-line arguments and configuration
     /// overrides.
     pub(crate) fn partition(

@@ -1,7 +1,9 @@
 import collections
+import json
 import unittest
 
 import gate
+import sweep
 
 LOST = {"class": "lost finding", "command": "lint", "rule": "F401", "detail": "1 lost"}
 PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
@@ -65,6 +67,28 @@ class JudgeTest(unittest.TestCase):
         verdict = gate.judge([result("a/a", LOST, PANIC)], known, ["a/a"])
         self.assertEqual(len(verdict["new"]), 2)
         self.assertEqual([entry["issue"] for entry in verdict["gone"]], [7])
+
+    def test_a_known_failure_of_one_tool_does_not_cover_another(self):
+        broken = {"class": "tool failure", "command": "lint"}
+        known = [{"repo": "a/a", **broken, "tools": ["buf"], "issue": 3}]
+        for tools, new in ((["buf"], 0), (["ktlint"], 1), (["buf", "ktlint"], 1)):
+            stopped = ["stopped"] * len(tools)
+            failure = {**broken, "tools": tools, "messages": stopped}
+            verdict = gate.judge([result("a/a", failure)], known, ["a/a"])
+            self.assertEqual(len(verdict["new"]), new, tools)
+
+    def test_a_tool_failure_names_its_tools(self):
+        failure = {"class": "tool failure", "command": "lint"}
+        failed = [{"tool": "pmd", "message": "stopped"}] * 30 + [{"tool": "buf"}]
+        report = {"stdout": json.dumps({"failed": failed})}
+        record = {"tool_failures": sweep.tool_failures(report)}
+        found = {"stability": {"commands": {"lint": record}}}
+        named = {
+            "messages": ["stopped"] * 30 + [""],
+            "tools": ["pmd"] * 30 + ["buf"],
+        }
+        self.assertEqual(gate.messages(found, failure), named)
+        self.assertEqual(gate.messages(found, PANIC), {})
 
     def test_a_known_failure_without_a_repo_covers_every_repo(self):
         known = [
@@ -263,7 +287,12 @@ class RunTest(unittest.TestCase):
         for entry in known:
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertTrue(entry.get("reason") or entry.get("issue"))
-            if entry["class"] == "tool failure":
+            if entry["class"] == "tool failure" and "issue" not in entry:
                 self.assertTrue(entry["files"] and entry["message"])
+        keys = [
+            json.dumps({**entry, "files": None, "reason": None, "issue": None})
+            for entry in known
+        ]
+        self.assertEqual(len(set(keys)), len(keys))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))

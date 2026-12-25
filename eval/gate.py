@@ -104,7 +104,7 @@ def compare(path, baseline, candidate):
     return failures
 
 
-def matches(known, name, failure, message):
+def matches(known, name, failure, message, tool):
     command = failure.get("command", "")
     return (
         known.get("repo", name) == name
@@ -112,6 +112,7 @@ def matches(known, name, failure, message):
         and all(known.get(key) == failure.get(key) for key in ("class", "rule"))
         and known.get("command") in (command, command.removesuffix(AGAIN))
         and known.get("message", "") in message
+        and ("tools" not in known or tool in known["tools"])
         and (
             "files" not in known or any(names(file, message) for file in known["files"])
         )
@@ -124,12 +125,14 @@ def names(file, message):
 
 def parts(known, name, failure):
     groups = {}
-    for message in failure.get("messages") or [""]:
+    messages = failure.get("messages") or [""]
+    tools = failure.get("tools") or [None] * len(messages)
+    for message, tool in zip(messages, tools, strict=True):
         index = next(
             (
                 index
                 for index, entry in enumerate(known)
-                if matches(entry, name, failure, message)
+                if matches(entry, name, failure, message, tool)
             ),
             None,
         )
@@ -251,7 +254,11 @@ def messages(result, failure):
     if failure["class"] != "tool failure":
         return {}
     command = result["stability"]["commands"][failure["command"]]
-    return {"messages": [entry["message"] for entry in command["tool_failures"]]}
+    failed = command["tool_failures"]
+    return {
+        "messages": [entry["message"] for entry in failed],
+        "tools": [entry["tool"] for entry in failed],
+    }
 
 
 def check(repo, baseline):

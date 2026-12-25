@@ -1,6 +1,5 @@
 import argparse
 import ctypes
-import difflib
 import importlib
 import json
 import os
@@ -717,6 +716,16 @@ def normalized(text):
     return VOLATILE.sub("", run.ANSI.sub("", text)).strip()
 
 
+def difference(first, second, shown=5):
+    first, second = first.splitlines(), second.splitlines()
+    pairs = enumerate(zip(first, second, strict=False))
+    shorter = min(len(first), len(second))
+    start = next((at for at, (one, other) in pairs if one != other), shorter)
+    return [f"-{line}" for line in first[start:][:shown]] + [
+        f"+{line}" for line in second[start:][:shown]
+    ]
+
+
 def git(path, *args):
     return subprocess.run(
         ["git", *args],
@@ -800,11 +809,7 @@ def stability(path, rasp, env, track):
                     first == second and result["exit"] == again["exit"]
                 )
                 if first != second:
-                    commands[name]["difference"] = list(
-                        difflib.unified_diff(
-                            first.splitlines(), second.splitlines(), n=0, lineterm=""
-                        )
-                    )[2:12]
+                    commands[name]["difference"] = difference(first, second)
         restore(path)
     return commands, findings
 
