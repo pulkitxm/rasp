@@ -125,6 +125,7 @@ pub(crate) struct Linted {
     pub(crate) absent: Vec<super::missing::Absent>,
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
+    pub(crate) behind: Vec<super::Behind>,
 }
 
 impl From<Vec<Found>> for Linted {

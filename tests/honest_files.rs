@@ -234,8 +234,8 @@ fn a_language_without_its_runtime_is_named_and_fails_the_check() {
     for said in [
         "failed a.rb  RuboCop is not installed",
         "failed b.kt  ktlint needs Java, which is not installed",
-        "failed c.dart  the Dart SDK is not installed",
-        "3 files could not be formatted because Java, RuboCop and the Dart SDK are not installed",
+        "would reformat c.dart",
+        "1 file needs formatting, 2 files could not be formatted because Java and RuboCop are not installed",
     ] {
         assert!(ran.stdout.contains(said), "{said}: {}", ran.both());
     }
@@ -267,7 +267,7 @@ fn valid_sql_that_sqruff_cannot_parse_is_named_and_fails_the_check() {
 fn many_files_skipped_for_the_same_kind_of_reason_share_one_warning() {
     let project = Project::new(&[(".sqruff", b"[sqruff]\ndialect = ansi\n")]);
     for n in 0..12 {
-        let pad = " ".repeat(n);
+        let pad = "\n".repeat(n);
         project.write(
             &format!("m{n}.sql"),
             format!("SELECT 1;\n{pad}CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql;\n").as_bytes(),

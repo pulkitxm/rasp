@@ -71,7 +71,7 @@ pub(crate) struct Languages {
 pub(crate) struct Survey {
     files: Vec<Entry>,
     named_dirs: Vec<Entry>,
-    skipped_vendored: bool,
+    vendored: Vec<PathBuf>,
     trail: Mutex<Option<Trail>>,
 }
 
@@ -285,7 +285,7 @@ impl Survey {
         for error in &seen.errors {
             crate::skipped::walk_error(error);
         }
-        let skipped_vendored = !left_out.is_empty();
+        let named_vendored = left_out.clone();
         if wider {
             let more = walk(&dirs, vendored, true, false);
             seen.trail = more.0.trail.filter(|_| more.0.errors.is_empty());
@@ -307,7 +307,7 @@ impl Survey {
         }));
         engine::sort_by_path(&mut seen.files);
         Self {
-            skipped_vendored,
+            vendored: named_vendored,
             trail: Mutex::new(trail),
             files: seen.files,
             named_dirs: seen.named_dirs,
@@ -334,26 +334,31 @@ impl Survey {
             .map(Entry::path)
     }
 
+    pub(crate) fn left_out(&self) -> &[PathBuf] {
+        &self.vendored
+    }
+
     pub(crate) fn named_dirs(&self) -> &[Entry] {
         &self.named_dirs
     }
 
     pub(crate) fn languages(&self) -> Option<Languages> {
-        let holds = |wanted: fn(&Path) -> bool| {
+        let holds = |wanted: fn(&Path) -> bool, leaves_out: fn(&Path) -> bool| {
             let mut candidates = self
                 .files
                 .iter()
                 .chain(&self.named_dirs)
                 .filter(|entry| wanted(&entry.path))
+                .filter(|entry| !entry.below_target().skip(1).any(leaves_out))
                 .peekable();
-            if candidates.peek().is_none() && !self.skipped_vendored {
+            if candidates.peek().is_none() && self.vendored.is_empty() {
                 return Some(false);
             }
             candidates.any(Entry::surely_visible).then_some(true)
         };
         Some(Languages {
-            python: holds(python::is_python)?,
-            scripts: holds(oxlint::is_lintable)?,
+            python: holds(python::is_python, crate::left_out::is_hidden_from_ruff)?,
+            scripts: holds(oxlint::is_lintable, engine::is_installed)?,
         })
     }
 }

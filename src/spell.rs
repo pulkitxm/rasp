@@ -402,9 +402,6 @@ mod checker {
         let fixes_applied = AtomicUsize::new(0);
         let too_big = std::sync::Mutex::new(Vec::new());
         let left_out = std::sync::Mutex::new(Vec::new());
-        let leave_out = |rel: &str, reason: &str| {
-            push(&left_out, Skipped::new(rel, reason));
-        };
         let unsaved = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
@@ -415,27 +412,30 @@ mod checker {
                 }
                 let home = &scope.group.home;
                 let rel = home.rel(path);
-                let shown = home.shown(request.root, &rel);
                 let level = scope.plan.engine_level(RULE, &rel);
+                let leave_out = |reason: &str| {
+                    let shown = home.shown(request.root, &rel);
+                    push(&left_out, Skipped::new(&shown, reason));
+                };
                 let mut found = (|| {
                     let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off)
                     else {
-                        leave_out(&shown, crate::skipped::TURNED_OFF);
+                        leave_out(crate::skipped::TURNED_OFF);
                         return Vec::new();
                     };
-                    let (policy, explicit) = (&resolved.policy, resolved.explicit);
+                    let policy = &resolved.policy;
                     let size = std::fs::metadata(path).map(|meta| meta.len());
                     if size.as_ref().is_err_and(is_gone) {
-                        leave_out(&shown, crate::skipped::REMOVED);
+                        leave_out(crate::skipped::REMOVED);
                         return Vec::new();
                     }
                     if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
-                        push(&too_big, too_large(&shown, size));
-                        leave_out(&shown, "over the size limit");
+                        push(&too_big, too_large(&home.shown(request.root, &rel), size));
+                        leave_out("over the size limit");
                         return Vec::new();
                     }
                     if let Some(reason) = unread_kind(&rel, policy) {
-                        leave_out(&shown, reason);
+                        leave_out(reason);
                         return diagnose(path, &rel, level, &resolved, None);
                     }
                     let (left, cached): (Option<String>, Vec<Diagnostic>) = scope
@@ -452,21 +452,18 @@ mod checker {
                         })
                         .unwrap_or_default();
                     if let Some(reason) = left {
-                        leave_out(&shown, &reason);
+                        leave_out(&reason);
                     }
                     if !request.fix || !cached.iter().any(|d| d.fixable) {
                         return cached;
                     }
-                    let Some(Source { text, lossless, .. }) = read(path, explicit, policy) else {
-                        return cached;
-                    };
-                    let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
-                    let count = edits.len();
-                    let updated = engine::apply_fixes(&text, edits).filter(|_| lossless);
-                    let Some(updated) =
-                        updated.filter(|updated| is_saved(path, &text, updated, &unsaved))
-                    else {
-                        return cached;
+                    let (count, updated) = match fixed(path, level, &resolved) {
+                        Ok(Some(fixed)) => fixed,
+                        Ok(None) => return cached,
+                        Err(failure) => {
+                            push(&unsaved, failure);
+                            return cached;
+                        }
                     };
                     _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                     _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
@@ -478,11 +475,15 @@ mod checker {
                         Some(Source {
                             text: updated,
                             raw: None,
-                            lossless,
+                            lossless: true,
                         }),
                     )
                 })();
-                engine::show_from(request.root, scope, &mut found);
+                if !scope.at_root {
+                    for diagnostic in &mut found {
+                        diagnostic.path = home.shown(request.root, &diagnostic.path);
+                    }
+                }
                 found
             })
             .collect();
@@ -496,6 +497,7 @@ mod checker {
         failed.extend(unlocked(unsaved));
         skipped.extend(crate::skipped::reported(request.root));
         skipped.sort();
+        crate::lsp::details::notes(&notes);
         Ok(Outcome {
             notes,
             failed,
@@ -509,18 +511,24 @@ mod checker {
         })
     }
 
-    fn is_saved(
+    fn fixed(
         path: &Path,
-        text: &str,
-        updated: &str,
-        unsaved: &std::sync::Mutex<Vec<engine::ToolFailure>>,
-    ) -> bool {
-        crate::write::update(path, text, updated)
-            .map_err(|error| {
-                let error = engine::Unsaved::new(path, error).into();
-                push(unsaved, engine::ToolFailure::new("spell", &error));
-            })
-            .is_ok()
+        level: Severity,
+        resolved: &Resolved<'_>,
+    ) -> Result<Option<(usize, String)>, engine::ToolFailure> {
+        let source = read(path, resolved.explicit, &resolved.policy);
+        let Some(Source { text, .. }) = source.filter(|source| source.lossless) else {
+            return Ok(None);
+        };
+        let edits = engine::wanted_fixes(&text, &tagged(find(&text, resolved), level));
+        let count = edits.len();
+        let Some(updated) = engine::apply_fixes(&text, edits) else {
+            return Ok(None);
+        };
+        crate::write::update(path, &text, &updated).map_err(|error| {
+            engine::ToolFailure::new("spell", &engine::Unsaved::new(path, error).into())
+        })?;
+        Ok(Some((count, updated)))
     }
 
     fn too_large(rel: &str, size: u64) -> String {

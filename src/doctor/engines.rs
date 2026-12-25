@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -137,24 +139,25 @@ impl Files {
     }
 
     pub(crate) fn turn_off(&mut self, root: &Path, excluded: &Excluded<'_>) -> Result<()> {
-        let project = excluded.tree.home(excluded.root)?;
-        let turned_off = crate::engine::Plan::new(&project.config, &[])?
-            .switch(&["swiftlint"])
-            .is_some();
-        let any = turned_off || !self.swift.is_empty();
+        let mut plans = BTreeMap::new();
         let mut kept = Vec::with_capacity(self.swift.len());
         for file in std::mem::take(&mut self.swift) {
-            let (seen, home) = excluded.home_of(root, &file)?;
-            let plan = crate::engine::Plan::new(&home.config, &[])?;
+            let seen = excluded.root.join(crate::engine::relative(root, &file));
+            let home = excluded.tree.home(seen.parent().unwrap_or(excluded.root))?;
+            let plan = match plans.entry(home.key().to_path_buf()) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => new.insert(crate::engine::Plan::new(&home.config, &[])?),
+            };
             let is_off = plan
                 .switch(&["swiftlint"])
                 .is_some_and(|swiftlint| swiftlint.is_off(&home.rel(&seen)));
+            self.swift_is_off |= is_off;
             if !is_off {
                 kept.push(file);
             }
         }
+        self.swift_is_off &= kept.is_empty();
         self.swift = kept;
-        self.swift_is_off = any && self.swift.is_empty();
         Ok(())
     }
 }
