@@ -165,3 +165,12 @@ fn many_unclosed_markdown_directives_format_in_linear_time() {
     let listed = repeated(8_000, |_| "- :::{code} py\n  a\n".to_owned());
     assert_formats_in_time("lists.md", &listed);
 }
+
+#[test]
+fn many_markdown_tags_on_one_line_format_in_linear_time() {
+    let count = 16_000;
+    let opened = "{{< a >}} ".repeat(count);
+    let closed = "{{< /a >}} ".repeat(count);
+    assert_formats_in_time("tags.md", &format!("{opened}\n{closed}\n"));
+    assert_formats_in_time("items.md", &format!("- {opened}\n- {closed}\n"));
+}

@@ -1835,6 +1835,25 @@ b: _c_
 :::
 ```
 
+## Markdown: the options of a MyST directive stay on their lines
+
+MyST reads the lines that start with `:` right below `:::{name}`, or a block between two `---` lines there, as the options of the directive. Prettier 3.10.3 takes them for text: with `proseWrap` set to `always` or `never` it joins them, and in every mode it turns `*` in a value into `_`. rasp prints them as written and formats the text below them.
+
+With `proseWrap: always` and the source:
+
+```text
+:::{figure} a.png
+:alt: a *b*
+:width: 3
+:::
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+:::{figure} a.png :alt: a _b_ :width: 3 :::
+```
+
 ## Markdown: the blocks inside a definition stay there
 
 Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written. That includes a line with a tag such as `<br>` directly below a list in it.
