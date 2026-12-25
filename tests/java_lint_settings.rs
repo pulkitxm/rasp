@@ -986,3 +986,22 @@ fn rules_in_a_variable_that_cannot_be_read_are_named() {
         );
     }
 }
+
+#[test]
+fn settings_in_the_parent_of_the_root_pom_are_named() {
+    let Some(java) = java() else {
+        return;
+    };
+    let own = "<project><parent><groupId>demo</groupId><artifactId>root</artifactId><relativePath>parent/pom.xml</relativePath></parent><artifactId>app</artifactId></project>\n";
+    let parent = pom(&format!(
+        "<configuration>{LOCATION}<excludes>**/gen/**</excludes></configuration>"
+    ));
+    let run = lint(&java, &[("pom.xml", own), ("parent/pom.xml", &parent)]);
+    assert_eq!(run.warnings.len(), 1, "{:?}", run.warnings);
+    assert!(
+        run.warnings[0].starts_with("warning: parent/pom.xml sets ")
+            && run.warnings[0].ends_with(" for Checkstyle, which rasp does not follow"),
+        "{:?}",
+        run.warnings
+    );
+}

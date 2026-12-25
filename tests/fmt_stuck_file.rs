@@ -70,7 +70,6 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
         .args(["fmt", "."])
         .current_dir(dir.path())
         .env("RASP_DART", &formatter)
-        .env("RASP_SWIFT_FORMAT", &formatter)
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
         .env("LOG", &log)
         .output()
@@ -89,39 +88,37 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
 
 #[test]
 fn a_file_that_the_formatter_never_finishes_fails_alone() {
-    for ext in ["swift", "dart"] {
-        let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
-            .iter()
-            .map(|name| format!("{name}.{ext}"))
-            .collect();
-        let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "x\n")).collect();
-        let run = fmt(&files);
-        assert_eq!(
-            run.texts,
-            [
-                "formatted\n",
-                "formatted\n",
-                "x\n",
-                "formatted\n",
-                "formatted\n"
-            ],
-            "{ext}: {}",
-            run.report
-        );
-        assert!(
-            run.report.contains(&format!(
-                "failed Slow.{ext}  formatter timed out after {}s",
-                run.limit
-            )),
-            "{ext}: {}",
-            run.report
-        );
-        assert_eq!(run.code, Some(2), "{}", run.report);
-        let halvings = 3;
-        let stuck = run.log.lines().filter(|run| run.contains("Slow.")).count();
-        assert!(
-            (1..=1 + halvings).contains(&stuck),
-            "{ext}: {stuck} runs waited for the limit"
-        );
-    }
+    let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
+        .iter()
+        .map(|name| format!("{name}.dart"))
+        .collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "x\n")).collect();
+    let run = fmt(&files);
+    assert_eq!(
+        run.texts,
+        [
+            "formatted\n",
+            "formatted\n",
+            "x\n",
+            "formatted\n",
+            "formatted\n"
+        ],
+        "{}",
+        run.report
+    );
+    assert!(
+        run.report.contains(&format!(
+            "failed Slow.dart  formatter timed out after {}s",
+            run.limit
+        )),
+        "{}",
+        run.report
+    );
+    assert_eq!(run.code, Some(2), "{}", run.report);
+    let halvings = 3;
+    let stuck = run.log.lines().filter(|run| run.contains("Slow.")).count();
+    assert!(
+        (1..=1 + halvings).contains(&stuck),
+        "{stuck} runs waited for the limit"
+    );
 }

@@ -147,7 +147,11 @@ fn check_one(script: &PythonScript) -> Result<Vec<PythonIssue>, String> {
     if script.text.len() > MAX_LENGTH {
         return Err("it is too large".to_owned());
     }
-    if depth::is_too_deep(&script.text, depth::Syntax::Python) {
+    if depth::is_too_deep(
+        &script.text,
+        depth::Syntax::Python,
+        crate::nesting::fmt_levels(),
+    ) {
         return Err("it is nested too deeply".to_owned());
     }
     Ok(issues(script))

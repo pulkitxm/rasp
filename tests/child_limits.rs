@@ -93,18 +93,17 @@ fn a_formatter_past_the_time_limit_fails_its_file_and_the_run_finishes() {
 fn a_batched_format_past_the_time_limit_fails_its_files() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
-        std::fs::write(dir.path().join(format!("{name}.swift")), "let a = 1\n")
+        std::fs::write(dir.path().join(format!("{name}.dart")), "int a = 1;\n")
             .unwrap_or_else(|error| panic!("{error}"));
     }
     std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
-    let output =
-        output_before_the_tool_ends(&mut rasp_with(dir.path(), "RASP_SWIFT_FORMAT", &slow));
+    let output = output_before_the_tool_ends(&mut rasp_with(dir.path(), "RASP_DART", &slow));
     let text = text(&output);
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!("failed {name}.swift  slow timed out after 1s")),
+            text.contains(&format!("failed {name}.dart  slow timed out after 1s")),
             "{text}"
         );
     }

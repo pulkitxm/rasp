@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::sync::LazyLock;
 use std::time::UNIX_EPOCH;
 
@@ -39,18 +38,6 @@ impl Key {
 
     pub(crate) fn binary(&mut self, path: &Path) -> Option<()> {
         self.part(stamp(path))
-    }
-
-    pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
-        let output = crate::child::unlimited(Command::new(binary).args(args).current_dir(dir))
-            .ok()
-            .filter(|output| output.status.success())?;
-        self.parts.push(format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ));
-        Some(())
     }
 
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {

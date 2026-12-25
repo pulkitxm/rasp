@@ -48,20 +48,6 @@ esac
     rules: None,
 };
 
-const SWIFTLINT: Tool = Tool {
-    variable: "RASP_SWIFTLINT",
-    extension: "swift",
-    script: r#"
-case "$*" in
-  *Slow.swift*) sleep 30 ;;
-  *--fix*Good.swift*) echo fixed > Good.swift ;;
-  *) echo '[{"character":1,"file":"Good.swift","line":1,"reason":"bad","rule_id":"x","severity":"Error","type":"X"}]' ;;
-esac
-"#,
-    settings: "",
-    rules: None,
-};
-
 const CHECKSTYLE: Tool = Tool {
     variable: "RASP_JAVA",
     extension: "java",
@@ -116,41 +102,10 @@ const BUF: Tool = Tool {
     rules: None,
 };
 
-const SWIFT_FORMAT: Tool = Tool {
-    variable: "RASP_SWIFT_FORMAT",
-    extension: "swift",
-    script: r#"
-case "$*" in *Slow.swift*) sleep 30 ;; *) echo fixed ;; esac
-"#,
-    settings: "",
-    rules: None,
-};
-
 const SHELLCHECK: Tool = Tool {
     variable: "RASP_SHELLCHECK",
     extension: "sh",
     script: "echo '{\"comments\":[]}'\n",
-    settings: "",
-    rules: None,
-};
-
-const ACTIONLINT: Tool = Tool {
-    variable: "RASP_ACTIONLINT",
-    extension: "yml",
-    script: r#"
-case "$*" in
-  *Good.yml*) echo '[{"message":"bad","filepath":".github/workflows/Good.yml","line":1,"column":1,"kind":"x","end_column":2}]' ;;
-  *) echo '[]' ;;
-esac
-"#,
-    settings: "",
-    rules: None,
-};
-
-const HADOLINT: Tool = Tool {
-    variable: "RASP_HADOLINT",
-    extension: "dockerfile",
-    script: "echo '[]'\n",
     settings: "",
     rules: None,
 };
@@ -303,11 +258,6 @@ fn a_file_that_stops_mago_costs_no_other_file_its_findings() {
 }
 
 #[test]
-fn a_file_that_stops_swiftlint_costs_no_other_file_its_findings() {
-    keeps_the_other_files_findings(&SWIFTLINT);
-}
-
-#[test]
 fn a_file_that_stops_checkstyle_costs_no_other_file_its_findings() {
     keeps_the_other_files_findings(&CHECKSTYLE);
 }
@@ -333,11 +283,6 @@ fn a_file_that_stops_mago_costs_no_other_file_its_fixes() {
 }
 
 #[test]
-fn a_file_that_stops_swiftlint_costs_no_other_file_its_fixes() {
-    still_fixes_the_other_files(&SWIFTLINT);
-}
-
-#[test]
 fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
     let java = &["Bad.java", "Good.java", "Slow.java"][..];
     let modules = &[
@@ -347,18 +292,12 @@ fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
         "Slow/buf.yaml",
     ];
     let workspaces = &["Bad/mago.toml", "Bad/a.php", "Slow.php"];
-    let sources: [(&Tool, &str, &[&str]); 10] = [
+    let sources: [(&Tool, &str, &[&str]); 8] = [
         (&RUBOCOP, "", &["Bad.rb", "Good.rb", "Slow.rb"]),
         (&SHELLCHECK, "", &["Bad.sh", "Good.sh", "Slow.sh"]),
-        (&SWIFTLINT, "", &["Bad.swift", "Good.swift", "Slow.swift"]),
         (&CHECKSTYLE, "", java),
         (&PMD, "", java),
         (&DART, "", &["Bad.dart", "Good.dart", "Slow.dart"]),
-        (
-            &ACTIONLINT,
-            ".github/workflows",
-            &["Bad.yml", "Good.yml", "Slow.yml"],
-        ),
         (&MAGO, "", &["Bad.php", "Good.php", "Slow.php"]),
         (&MAGO, "", workspaces),
         (&BUF, "", modules),
@@ -380,36 +319,22 @@ fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
 
 #[test]
 fn a_tool_that_fails_on_one_file_keeps_the_findings_of_the_others() {
-    let workflows = &["Bad.yml", "Good.yml"][..];
-    for (tool, folder, files, good) in [
-        (
-            &ACTIONLINT,
-            ".github/workflows",
-            workflows,
-            ".github/workflows/Good.yml",
-        ),
-        (
-            &MAGO,
-            "",
-            &["Bad/mago.toml", "Bad/a.php", "Good.php"],
-            "Good.php",
-        ),
-    ] {
-        let output = Project::with_a_broken_file(tool, folder, files).rasp(&["lint", "."]);
-        let text = format!("{output:?}");
-        assert_eq!(output.status.code(), Some(2), "{text}");
-        assert!(text.contains(good) && text.contains("broken"), "{text}");
-    }
+    let files = &["Bad/mago.toml", "Bad/a.php", "Good.php"];
+    let output = Project::with_a_broken_file(&MAGO, "", files).rasp(&["lint", "."]);
+    let text = format!("{output:?}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("Good.php") && text.contains("broken"),
+        "{text}"
+    );
 }
 
 #[test]
 fn a_batch_that_failed_is_not_cached_as_clean() {
-    let names: Vec<String> = (0..300)
-        .map(|name| format!("{name:03}.dockerfile"))
-        .collect();
+    let names: Vec<String> = (0..300).map(|name| format!("{name:03}.sh")).collect();
     let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
-    names.push("Bad.dockerfile");
-    let project = Project::with_a_broken_file(&HADOLINT, "", &names);
+    names.push("Bad.sh");
+    let project = Project::with_a_broken_file(&SHELLCHECK, "", &names);
     let cache = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     for run in 0..3 {
         let output = project
@@ -420,7 +345,7 @@ fn a_batch_that_failed_is_not_cached_as_clean() {
             .unwrap_or_else(|error| panic!("{error}"));
         let text = String::from_utf8_lossy(&output.stderr);
         assert!(
-            text.contains("more: hadolint failed: broken"),
+            text.contains("more: shellcheck failed: broken"),
             "{run}: {output:?}"
         );
     }
@@ -458,15 +383,4 @@ fn a_stopped_tflint_names_its_folder_and_lints_the_other_modules() {
         text.contains("own/main.tf") && text.contains("tflint/x"),
         "{text}"
     );
-}
-
-#[test]
-fn a_file_that_stops_swift_format_fails_the_run_alone() {
-    let project = Project::new(&SWIFT_FORMAT);
-    let output = project.rasp(&["fmt", "."]);
-    let text = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(output.status.code(), Some(2), "{text}");
-    assert!(text.contains("failed Slow.swift"), "{text}");
-    let good = std::fs::read_to_string(project.dir.path().join("Good.swift"));
-    assert_eq!(good.unwrap_or_default(), "fixed\n", "{text}");
 }

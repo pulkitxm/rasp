@@ -93,9 +93,6 @@ fn each_name_is_fixed_like_the_plain_one(extension: &str, text: &str) {
 
 #[test]
 fn swift_files() {
-    if official("RASP_PARITY_SWIFTLINT").is_none() {
-        return;
-    }
     let text = "let a: Int? = nil\nlet b = a as! Int;\n";
     each_name_has_the_findings_of_the_plain_one("swift", text, "swiftlint/force_cast");
     each_name_is_fixed_like_the_plain_one("swift", text);
@@ -103,9 +100,6 @@ fn swift_files() {
 
 #[test]
 fn kotlin_files() {
-    if official("RASP_PARITY_JAVA").is_none() {
-        return;
-    }
     let text = "class Plain {\n  fun a(){ println(1) }\n}\n";
     each_name_has_the_findings_of_the_plain_one("kt", text, "ktlint/");
     each_name_is_formatted_like_the_plain_one("kt", text);

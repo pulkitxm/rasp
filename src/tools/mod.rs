@@ -41,7 +41,6 @@ mod python_steps;
 #[cfg(not(feature = "python"))]
 #[path = "python_steps_lean.rs"]
 mod python_steps;
-pub(crate) mod relative;
 mod rubocop_args;
 pub(crate) mod ruby;
 pub(crate) mod rust;
@@ -633,7 +632,7 @@ pub(crate) fn format(
     not_emptied(text, output)
 }
 
-pub(crate) const BATCHED: [Formatter; 6] = [
+pub(crate) const BATCHED: [Formatter; 4] = [
     Formatter::Shfmt,
     Formatter::Mago,
     Formatter::Rubocop,
@@ -1491,24 +1490,6 @@ fn first_of(paths: &[String]) -> String {
 
 fn ends_one_file(error: &anyhow::Error) -> bool {
     error.is::<Crashed>() || error.is::<crate::child::Stopped>()
-}
-
-fn lint_batches(
-    tool: &'static str,
-    root: &Path,
-    files: &[PathBuf],
-    check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
-) -> Result<lint_cache::Linted> {
-    let chunks = files
-        .chunks(256)
-        .map(|chunk| {
-            chunk
-                .iter()
-                .map(|file| engine::relative(root, file))
-                .collect()
-        })
-        .collect();
-    lint_chunks(tool, cores(), chunks, check)
 }
 
 fn lint_chunks(

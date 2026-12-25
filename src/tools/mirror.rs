@@ -100,22 +100,6 @@ impl Mirror {
         write(&self.root().join(EDITORCONFIG), &top)
     }
 
-    pub(crate) fn write(&self, target: &Path, text: &str) -> Result<()> {
-        write(&self.dir.path().join(target), text.as_bytes())
-    }
-
-    pub(crate) fn append(&self, target: &Path, text: &str) -> Result<()> {
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.dir.path().join(target))?;
-        Ok(file.write_all(text.as_bytes())?)
-    }
-
-    pub(crate) fn batches(&self) -> Vec<Range<usize>> {
-        batches(&self.relative)
-    }
-
     pub(crate) fn read(&self, target: &Path) -> Result<String> {
         Ok(std::fs::read_to_string(self.dir.path().join(target))?)
     }
