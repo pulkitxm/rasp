@@ -94,6 +94,7 @@ struct Rule {
 
 #[derive(Debug, Default)]
 pub(crate) struct Sheet {
+    pub(crate) print: bool,
     text: String,
     rules: Vec<Rule>,
     by_id: HashMap<String, Vec<usize>>,
